@@ -1400,3 +1400,8 @@ export function untitledTodayChats(notes: DeskNotes): Array<{ key: string; title
       : [],
   );
 }
+
+/** "With Austin: level one trade…" → "Austin": a to-do he runs with someone, so he books time first. */
+export function todoPerson(text: string): string | null {
+  return /^With ([A-Z][\w'-]*(?: [A-Z][\w'-]*)?):/.exec(text)?.[1] ?? null;
+}

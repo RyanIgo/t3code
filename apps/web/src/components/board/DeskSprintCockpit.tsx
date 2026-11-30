@@ -45,6 +45,7 @@ import {
   type InboxNote,
   type PlanLine,
   type PlannerTodo,
+  todoPerson,
   waitingReports,
 } from "./deskNotes.logic";
 import { recordMeasure, savePlanLineDone, savePlanLineQuestion } from "./deskNotesStore";
@@ -53,7 +54,13 @@ import { DeskHeading, openExternal, TypeTag, useMachineName } from "./DeskParts"
 import { type DeskPr, isDependencyUpdate, PR_STAGES } from "./deskPrs.logic";
 import { useTodoHelper } from "./deskHelper";
 import { useSendToChat } from "./deskSend";
-import { type SheetSummary, sheetsForItem, testPageUrl, useHubSheets } from "./deskSheets";
+import {
+  type SheetSummary,
+  sheetFinished,
+  sheetsForItem,
+  testPageUrl,
+  useHubSheets,
+} from "./deskSheets";
 import { formatFleetBoardAge } from "./fleetBoard.logic";
 import {
   featureGroups,
@@ -183,6 +190,68 @@ function TodoDetails(props: {
     ? (Object.values(props.notes.work).find((work) => work.plan?.includes(line))?.planAt ?? null)
     : null;
   const checkedAgo = planAt ? formatFleetBoardAge(planAt, props.nowMs) : null;
+  // The page beside, when it's a test sheet: a finished one is from an earlier pass, not this to-do.
+  const besideSheet = props.pageBeside
+    ? (props.sheets.find((sheet) => props.pageBeside?.endsWith(`/a/${sheet.id}`)) ?? null)
+    : null;
+  const finishedSheet = besideSheet && sheetFinished(besideSheet) ? besideSheet : null;
+  const person = todoPerson(line.text);
+  const where = (
+    <>
+      <span className="lg:hidden">below ↓</span>
+      <span className="max-lg:hidden">beside →</span>
+    </>
+  );
+  const moves: ReadonlyArray<{ readonly key: string; readonly body: ReactNode }> = [
+    ...(person
+      ? [
+          {
+            key: "person",
+            body: (
+              <span>
+                Book time with <span className="font-semibold">{person}</span>: you run this
+                together.
+              </span>
+            ),
+          },
+        ]
+      : []),
+    ...(props.rightLink
+      ? [
+          {
+            key: "open",
+            body: (
+              <>
+                <Button size="sm" onClick={props.rightLink.open}>
+                  Open {new URL(props.rightLink.url).hostname} on the right ↗
+                </Button>
+                <span className="text-xs text-muted-foreground">The steps stay here.</span>
+              </>
+            ),
+          },
+        ]
+      : []),
+    line.how
+      ? { key: "steps", body: <span>Work through the Steps below ↓</span> }
+      : { key: "steps", body: <span>Follow the instructions page {where}</span> },
+    ...(besideSheet && line.how
+      ? [
+          {
+            key: "mark",
+            body: <span>Mark each check on the sheet {where}, then Send results</span>,
+          },
+        ]
+      : []),
+    {
+      key: "done",
+      body: (
+        <span>
+          Press <span className="font-semibold">Done</span> at the bottom. Stuck or it looks wrong?
+          Ask there.
+        </span>
+      ),
+    },
+  ];
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-base font-medium">{line.text}</p>
@@ -198,24 +267,12 @@ function TodoDetails(props: {
         <div className="flex flex-col gap-1.5 rounded-md border border-border bg-muted/40 px-3 py-2">
           <span className="text-xs font-semibold">Your move</span>
           <ol className="flex flex-col gap-1.5">
-            {props.rightLink ? (
-              <li className="flex flex-wrap items-center gap-2">
-                <span>1 ·</span>
-                <Button size="sm" onClick={props.rightLink.open}>
-                  Open {new URL(props.rightLink.url).hostname} on the right ↗
-                </Button>
-                <span className="text-xs text-muted-foreground">The steps stay here.</span>
+            {moves.map((move, index) => (
+              <li key={move.key} className="flex flex-wrap items-center gap-2">
+                <span>{index + 1} ·</span>
+                {move.body}
               </li>
-            ) : null}
-            <li>
-              {props.rightLink ? "2" : "1"} · Follow the steps on the instructions page
-              <span className="lg:hidden"> below ↓</span>
-              <span className="max-lg:hidden"> beside →</span>
-            </li>
-            <li>
-              {props.rightLink ? "3" : "2"} · Press <span className="font-semibold">Done</span> at
-              the bottom. Stuck or it looks wrong? Ask there.
-            </li>
+            ))}
           </ol>
         </div>
       ) : start ? (
@@ -232,6 +289,18 @@ function TodoDetails(props: {
           </span>
         </div>
       ) : null}
+      {formSteps || !finishedSheet ? null : (
+        <div className="flex flex-col gap-0.5 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-xs">
+          <span className="font-semibold">The sheet beside is already finished</span>
+          <span>
+            {finishedSheet.counts.total} of {finishedSheet.counts.total} checked
+            {finishedSheet.submittedAt
+              ? `, results sent ${formatFleetBoardAge(finishedSheet.submittedAt, props.nowMs)} ago`
+              : ""}
+            . If this to-do is done, press Done. If not, ask for a fresh sheet below.
+          </span>
+        </div>
+      )}
       {formSteps ? null : props.inlinePage}
       {formSteps ? null : (
         <section className="flex flex-col gap-1">
@@ -243,16 +312,9 @@ function TodoDetails(props: {
           )}
         </section>
       )}
-      {formSteps ? null : props.pageBeside && line.how ? (
-        <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer">The planner's short version of the steps</summary>
-          <div className="mt-1 rounded-md bg-muted/50 px-3 py-2 text-sm text-foreground">
-            <ChatMarkdown text={line.how} cwd={undefined} threadRef={props.threadRef} />
-          </div>
-        </details>
-      ) : (
+      {formSteps ? null : props.pageBeside && !line.how ? null : (
         <section className="flex flex-col gap-1">
-          <DeskHeading>How</DeskHeading>
+          <DeskHeading>{props.pageBeside ? "Steps" : "How"}</DeskHeading>
           {line.how ? (
             <div className="rounded-md bg-muted/50 px-3 py-2">
               <ChatMarkdown text={line.how} cwd={undefined} threadRef={props.threadRef} />

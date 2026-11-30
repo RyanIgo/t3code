@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type SheetSummary, sheetsTestingPr, sheetTurn, uncheckedRows } from "./deskSheets";
+import {
+  type SheetSummary,
+  sheetFinished,
+  sheetsTestingPr,
+  sheetTurn,
+  uncheckedRows,
+} from "./deskSheets";
 
 const sheet = (
   title: string,
@@ -23,6 +29,9 @@ describe("sheetTurn", () => {
     const sent = sheet("a", { pass: 3, noted: 1 }, { submittedAt: "2026-11-24T11:00:00.000Z" });
     expect(sheetTurn(sent)).toBe("agent");
     expect(sheetTurn({ ...sent, updatedAt: "2026-11-24T12:00:00.000Z" })).toBe("issues");
+    // Every check answered and sent: a to-do pointing at it is pointing at an earlier pass.
+    expect(sheetFinished(sent)).toBe(true);
+    expect(sheetFinished(sheet("a", { pass: 4 }))).toBe(false);
   });
   it("is the chat's turn after a submit even with checks left", () => {
     expect(sheetTurn(sheet("a", { pass: 1 }, { submittedAt: "2026-11-24T11:00:00.000Z" }))).toBe(

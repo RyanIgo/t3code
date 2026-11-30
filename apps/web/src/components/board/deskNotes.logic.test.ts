@@ -14,6 +14,7 @@ import {
   focusedChat,
   untitledTodayChats,
   liveTodos,
+  todoPerson,
   plannerTodos,
   goalOf,
   waitingReports,
@@ -227,6 +228,8 @@ describe("desk notes", () => {
     }));
     expect(liveTodos(onItem, () => true)).toEqual([]);
     expect(liveTodos(onItem, () => false)).toHaveLength(1);
+    expect(todoPerson("With Austin: level one Round 2 trade")).toBe("Austin");
+    expect(todoPerson("Publish the bids instructions")).toBeNull();
     // The Do form survives a save: steps keep their link and done-when; bad links drop.
     const form = {
       ...notes,

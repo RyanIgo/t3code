@@ -126,6 +126,10 @@ export const uncheckedRows = (counts: SheetCounts) =>
     counts.total - counts.pass - counts.fail - counts.skip - counts.blocked - (counts.noted ?? 0),
   );
 
+/** Every check answered and the results sent: nothing left on it for Rigo. */
+export const sheetFinished = (sheet: SheetSummary) =>
+  sheet.counts.total > 0 && uncheckedRows(sheet.counts) === 0 && sheetTurn(sheet) === "agent";
+
 /**
  * Whose move a sheet is. "agent": Rigo submitted and the chat hasn't republished since (its
  * fixes come back as re-tests). "rigo": checks left or re-tests. "clean": every check passed or
