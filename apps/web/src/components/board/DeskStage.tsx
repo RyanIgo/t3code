@@ -2,7 +2,7 @@
  * Fleet fork: the frame every stage screen shares (the Board contract, Nov 28). No Back button:
  * each stage screen is its own tab with its own address, and the rest sits under ⋯ More.
  */
-import { type ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -172,5 +172,126 @@ export function SentState(props: {
         You can leave this screen; the result also shows on Now.
       </span>
     </section>
+  );
+}
+
+interface LiveCheck {
+  readonly repo: string;
+  readonly pr: string;
+  readonly title: string;
+  readonly state: "open" | "merged" | "closed";
+  readonly mergedAt: string | null;
+  readonly checks: "success" | "failure" | "pending" | null;
+  readonly checksAt: string | null;
+  readonly live: { readonly url: string | null; readonly includes: boolean | null };
+}
+
+/** The hub's live check for each PR, refreshed every minute while the sheet is open. */
+function useLiveChecks(prs: ReadonlyArray<{ readonly repo: string; readonly pr: string }>) {
+  const key = prs.map((entry) => `${entry.repo}#${entry.pr}`).join(",");
+  const [checks, setChecks] = useState<ReadonlyArray<LiveCheck>>([]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the hub for whether the sheet's PRs are live
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    const load = () =>
+      Promise.all(
+        key.split(",").map((entry) => {
+          const [repo, pr] = entry.split("#");
+          return fetch(
+            `/fleet/desk/live-check?${new URLSearchParams({ repo: repo ?? "", pr: pr ?? "" })}`,
+            { signal: AbortSignal.timeout(20_000) },
+          ).then((response) => (response.ok ? (response.json() as Promise<LiveCheck>) : null));
+        }),
+      ).then(
+        (results) => {
+          if (alive) setChecks(results.filter((entry): entry is LiveCheck => entry !== null));
+        },
+        () => undefined,
+      );
+    void load();
+    const timer = window.setInterval(() => void load(), 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [key]);
+  return checks;
+}
+
+const hostOf = (url: string | null) => {
+  try {
+    return url ? new URL(url).host : "production";
+  } catch {
+    return "production";
+  }
+};
+
+/** On a Live sheet: is the change it checks actually running in production? */
+export function LiveStatus(props: {
+  readonly prs: ReadonlyArray<{ readonly repo: string; readonly pr: string }>;
+}) {
+  const checks = useLiveChecks(props.prs);
+  if (props.prs.length === 0) {
+    return (
+      <p className="rounded-md border border-warning/40 bg-warning/8 px-3 py-2 text-sm">
+        ⚠ This Live sheet names no pull request, so whether the change is deployed can't be checked.
+      </p>
+    );
+  }
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {checks.map((check) => {
+        const pr = `PR #${check.pr}`;
+        const merged = check.mergedAt ? `merged ${clock(check.mergedAt)}` : "";
+        const [tone, text] =
+          check.state === "open"
+            ? (["bad", `Not live: ${pr} isn't merged yet. Don't test yet.`] as const)
+            : check.state === "closed"
+              ? (["bad", `Not live: ${pr} was closed without merging.`] as const)
+              : check.checks === "failure"
+                ? ([
+                    "bad",
+                    `${pr} ${merged}, but its checks failed, so it may not have deployed.`,
+                  ] as const)
+                : check.checks === "pending"
+                  ? ([
+                      "wait",
+                      `${pr} ${merged}; checks still running. Wait before testing.`,
+                    ] as const)
+                  : check.live.includes === true
+                    ? ([
+                        "ok",
+                        `Live: ${pr} is running on ${hostOf(check.live.url)}. Test away.`,
+                      ] as const)
+                    : check.live.includes === false
+                      ? ([
+                          "wait",
+                          `${pr} ${merged}, but ${hostOf(check.live.url)} still runs an older version. Wait for the deploy.`,
+                        ] as const)
+                      : ([
+                          "wait",
+                          `${pr} ${merged}${check.checksAt ? `, checks passed ${clock(check.checksAt)}` : ""}. ${hostOf(check.live.url)} doesn't report its version, so the deploy itself can't be confirmed.`,
+                        ] as const);
+        return (
+          <li
+            key={`${check.repo}#${check.pr}`}
+            role="status"
+            className={cn(
+              "rounded-md border px-3 py-2 text-sm font-medium",
+              tone === "ok" && "border-success/50 bg-success/10",
+              tone === "wait" && "border-warning/50 bg-warning/10",
+              tone === "bad" && "border-destructive/50 bg-destructive/10",
+            )}
+          >
+            {tone === "ok" ? "✓ " : tone === "bad" ? "✕ " : "⏳ "}
+            {text}
+          </li>
+        );
+      })}
+      {checks.length === 0 ? (
+        <li className="text-xs text-muted-foreground">Checking whether the change is live…</li>
+      ) : null}
+    </ul>
   );
 }

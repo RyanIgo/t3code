@@ -30,7 +30,8 @@ import type { DeskNotes } from "./deskNotes.logic";
 import { useSendToChat } from "./deskSend";
 import { openSplitScreen } from "./DeskParts";
 import { type SheetSummary, testPageUrl, useSheetDetail, useSheetRelay } from "./deskSheets";
-import { SentState, StageBar } from "./DeskStage";
+import { LiveStatus, SentState, StageBar } from "./DeskStage";
+import { sheetPrs } from "./deskStage.logic";
 import { openChatTerminal, ReviewAppCard } from "./DeskWork";
 import { uploadPicture } from "./deskStore";
 
@@ -321,6 +322,20 @@ export function TestPage(props: {
 
   const sheet: ReactNode = (
     <>
+      {detail?.where?.env === "live" ? (
+        <div className="shrink-0 px-3 pt-3">
+          <LiveStatus
+            prs={sheetPrs(
+              title,
+              [
+                ...detail.rows,
+                ...(props.item?.pullRequests ?? []).map((pull) => ({ url: pull.url })),
+              ],
+              props.item?.repo?.split("/")[0] ?? null,
+            )}
+          />
+        </div>
+      ) : null}
       {sentAt ? (
         <div className="shrink-0 px-3 pt-3">
           <SentState

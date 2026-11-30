@@ -11,6 +11,7 @@ import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
 import { auditDesk, tidyChanges } from "./audit.mjs";
+import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
 
@@ -831,6 +832,19 @@ const desk = createDesk({
   onSynced: () => void tidyDesk(),
 });
 
+// Whether a PR a Live test sheet checks is running in production (liveCheck.mjs), a minute's cache.
+const liveChecks = new Map();
+const liveApps = () => {
+  try {
+    return {
+      ...DEFAULT_LIVE_APPS,
+      ...JSON.parse(NodeFS.readFileSync(NodePath.join(DATA_ROOT, "live-apps.json"), "utf8")),
+    };
+  } catch {
+    return DEFAULT_LIVE_APPS;
+  }
+};
+
 async function readNotesDocument() {
   const record = await readDocument("desknotes");
   try {
@@ -899,6 +913,34 @@ async function tidyDesk() {
 async function handleDesk(pathname, req, res) {
   if (pathname === "/fleet/desk" && req.method === "GET") {
     send(res, 200, desk.view());
+    return true;
+  }
+  if (pathname === "/fleet/desk/live-check" && req.method === "GET") {
+    const params = new URL(req.url, "http://hub").searchParams;
+    const repo = params.get("repo") ?? "";
+    const pr = params.get("pr") ?? "";
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d{1,7}$/.test(pr)) {
+      send(res, 400, { error: "repo (owner/name) and pr (number) required" });
+      return true;
+    }
+    const key = `${repo}#${pr}`;
+    const cached = liveChecks.get(key);
+    if (cached && Date.now() - cached.at < 60_000) {
+      send(res, 200, cached.body);
+      return true;
+    }
+    try {
+      const body = await liveCheck({
+        repo,
+        pr,
+        token: readSetting("github-token", "HUB_GITHUB_TOKEN"),
+        health: liveApps()[repo] ?? null,
+      });
+      liveChecks.set(key, { at: Date.now(), body });
+      send(res, 200, body);
+    } catch (error) {
+      send(res, 502, { error: error instanceof Error ? error.message : String(error) });
+    }
     return true;
   }
   if (pathname === "/fleet/desk/audit" && req.method === "GET") {
