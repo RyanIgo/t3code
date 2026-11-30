@@ -25,7 +25,8 @@ import { openSplitScreen } from "./DeskParts";
 import { doPageUrl } from "./deskChat.logic";
 import { SentState, StageBar } from "./DeskStage";
 import { TodoBody } from "./DeskSprintCockpit";
-import { isDevAddress, useThreadBrowser } from "./DeskTest";
+import { isDevAddress } from "./deskStage.logic";
+import { useThreadBrowser } from "./DeskTest";
 
 /** A page the hub serves (/a/<id>), shown inside the Do page rather than in a browser. */
 function isHubPage(url: string): boolean {

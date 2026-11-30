@@ -615,6 +615,9 @@ async function handleArtifacts(pathname, req, res, login, owner) {
             ? {
                 counts: sheetCounts(artifact),
                 submittedAt: artifact.submissions?.at(-1)?.at ?? null,
+                // For Now: a Live sheet on production waits until its change is deployed.
+                env: artifact.where?.env ?? null,
+                appUrl: typeof artifact.app?.url === "string" ? artifact.app.url : null,
               }
             : {}),
         });

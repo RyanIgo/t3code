@@ -21,6 +21,28 @@ const EDITABLE_FIELDS = new Set([
   "App",
 ]);
 
+/**
+ * The PRs that close an issue, plus same-repo PRs that name it in their title: agents write
+ * "Refs" rather than "Closes" so the issue stays open until its test sheet passes.
+ */
+export function itemPullRequests(content) {
+  const closing = content.closedByPullRequestsReferences?.nodes ?? [];
+  const seen = new Set(closing.map((pr) => pr.url));
+  const repo = content.repository?.nameWithOwner;
+  const named = new RegExp(`#${content.number}(?!\\d)`);
+  const mentioning = (content.timelineItems?.nodes ?? [])
+    .map((event) => event?.source)
+    .filter(
+      (pr) =>
+        pr?.url &&
+        !seen.has(pr.url) &&
+        pr.repository?.nameWithOwner === repo &&
+        named.test(pr.title ?? "") &&
+        (seen.add(pr.url), true),
+    );
+  return [...closing, ...mentioning];
+}
+
 const DETAIL_QUERY = `query($id: ID!) { node(id: $id) { ... on ProjectV2Item { content {
   __typename
   ... on Issue { number title url state body createdAt author { login }
@@ -84,7 +106,9 @@ const PROJECT_QUERY = `query($owner: String!, $number: Int!, $cursor: String) {
           ... on Issue { number title url state body updatedAt closedAt
             repository { nameWithOwner }
             assignees(first: 5) { nodes { login } }
-            closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number title url state isDraft reviewDecision mergeable ${BRANCH_FIELDS} } } }
+            closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number title url state isDraft reviewDecision mergeable ${BRANCH_FIELDS} } }
+            timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], last: 10) { nodes { ... on CrossReferencedEvent { source {
+              ... on PullRequest { number title url state isDraft reviewDecision mergeable repository { nameWithOwner } ${BRANCH_FIELDS} } } } } } }
           ... on PullRequest { number title url state body updatedAt closedAt isDraft reviewDecision mergeable ${BRANCH_FIELDS}
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
             repository { nameWithOwner } assignees(first: 5) { nodes { login } } }
@@ -176,7 +200,7 @@ function normalizeItem(node) {
     sprint,
     lane: LANES.includes(fields.Lane) ? fields.Lane : null,
     assignees: (content.assignees?.nodes ?? []).map((user) => user.login),
-    pullRequests: (content.closedByPullRequestsReferences?.nodes ?? []).map((pr) => ({
+    pullRequests: itemPullRequests(content).map((pr) => ({
       number: pr.number,
       title: pr.title,
       url: pr.url,

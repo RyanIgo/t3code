@@ -34,6 +34,9 @@ export interface SheetSummary {
   readonly counts: SheetCounts;
   /** When Rigo last pressed Submit (from a newer hub). */
   readonly submittedAt?: string | null;
+  /** Dev or Live, and the app it opens (from a newer hub). */
+  readonly env?: "dev" | "live" | null;
+  readonly appUrl?: string | null;
 }
 
 /** The parts of a full sheet the Review tab shows above the checks. */

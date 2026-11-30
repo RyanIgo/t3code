@@ -40,6 +40,8 @@ import {
   VerbChip,
 } from "./deskLevels";
 import { arrivals, backAgain, stamp } from "./deskFocus.logic";
+import { awaitedPr } from "./deskStage.logic";
+import { BEHIND_GROUPS, type BehindGroup, behindGroup } from "./nowGroups.logic";
 import { isStaleAsk, shippedFocus, WRAP_ASKED } from "./wrapUp.logic";
 
 const SHEET_DAYS = 14;
@@ -102,7 +104,7 @@ export interface Entry {
   /** The planner to-do behind the row, for Done and "give it to an agent". */
   readonly todo?: PlannerTodo;
   /** Groups rows that aren't Rigo's: agents working, finished turns, older sheets. */
-  readonly fold?: "agents" | "sheets" | "release";
+  readonly fold?: "agents" | "sheets" | "release" | "deploy";
   /** The priority (P0–P3) of the item behind the row, when there is one. */
   readonly priority?: string | null;
   /** The area ("<App> · <feature>") of the item behind the row, for stars. */
@@ -236,7 +238,17 @@ export function NowView(
     ...ordered.filter((entry) => !pushedOf(entry)),
     ...ordered.filter((entry) => pushedOf(entry)),
   ];
-  const agents = entries.filter((entry) => entry.fold === "agents");
+  const agents = entries.filter((entry) => entry.fold === "agents" || entry.fold === "deploy");
+  const behind = new Map<BehindGroup, Entry[]>();
+  for (const entry of agents) {
+    const group = behindGroup(entry);
+    behind.set(group, [...(behind.get(group) ?? []), entry]);
+  }
+  const showGroup = (group: BehindGroup) => {
+    const fold = document.getElementById(`now-behind-${group}`);
+    if (fold instanceof HTMLDetailsElement) fold.open = true;
+    fold?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const older = entries.filter((entry) => entry.fold === "sheets");
   const release = entries.filter((entry) => entry.fold === "release");
   const mineAll = all.filter((entry) => entry.mine);
@@ -248,7 +260,6 @@ export function NowView(
   const minutes = queue
     .filter((entry) => !pushedOf(entry))
     .reduce((sum, entry) => sum + (entry.minutes ?? 0), 0);
-  const working = agents.filter((entry) => entry.lane === "working").length;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-6 scrollbar-gutter-both">
       {props.pinned}
@@ -260,13 +271,30 @@ export function NowView(
               : `Your queue · ${queue.length - pushed.length}${minutes > 0 ? ` · about ${minutes} min` : ""}${pushed.length > 0 ? ` · ${pushed.length} later` : ""}`}
           </h2>
           <span className="text-xs text-muted-foreground">
-            {queue.length > 0 ? "Work it top to bottom. " : ""}
-            {agents.length > 0
-              ? `Agents have ${agents.length} more (${working} working): nothing to do there.`
-              : "No agent is busy."}
+            {queue.length > 0 ? "Work it top to bottom." : ""}
             {bumps > 0 ? ` ${bumps} version bumps not shown.` : ""}
           </span>
         </header>
+        <nav
+          aria-label="Behind the scenes"
+          className="flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-muted-foreground"
+        >
+          <span>Behind the scenes:</span>
+          {BEHIND_GROUPS.map(({ group, label }) => {
+            const count = behind.get(group)?.length ?? 0;
+            return (
+              <Button
+                key={group}
+                size="xs"
+                variant="ghost"
+                disabled={count === 0}
+                onClick={() => showGroup(group)}
+              >
+                {count} {label.toLowerCase()}
+              </Button>
+            );
+          })}
+        </nav>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <label htmlFor="now-app" className="text-muted-foreground">
             App
@@ -336,11 +364,15 @@ export function NowView(
           hint="Ready PRs you said merge when you next release. Open one to Release now."
           entries={release}
         />
-        <Fold
-          label={`Agents on it · ${agents.length}`}
-          hint="Working, waiting on a build, tests or a merge, or finished with nothing asked of you."
-          entries={agents}
-        />
+        {BEHIND_GROUPS.map(({ group, label, hint }) => (
+          <Fold
+            key={group}
+            id={`now-behind-${group}`}
+            label={`${label} · ${behind.get(group)?.length ?? 0}`}
+            hint={hint}
+            entries={behind.get(group) ?? []}
+          />
+        ))}
         <Fold
           label={`Older sheets · ${older.length}`}
           hint={`Test sheets nobody touched or asked about in ${FRESH_SHEET_DAYS} days.`}
@@ -461,13 +493,17 @@ function QueueRow(props: {
 }
 
 function Fold(props: {
+  readonly id?: string;
   readonly label: string;
   readonly hint: string;
   readonly entries: ReadonlyArray<Entry>;
 }) {
   if (props.entries.length === 0) return null;
   return (
-    <details className="rounded-lg border border-border bg-muted/40 px-3 py-2">
+    <details
+      id={props.id}
+      className="scroll-mt-3 rounded-lg border border-border bg-muted/40 px-3 py-2"
+    >
       <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-2">
         <span aria-hidden className="text-xs text-muted-foreground">
           ▸
@@ -714,6 +750,7 @@ export function useNowEntries(props: NowInput): {
       const prs = prsBySheet.get(sheet.id) ?? [];
       const fixing = prs.find((pr) => pr.stage === "fix");
       const merging = prs.find((pr) => pr.stage === "ready");
+      const sheetItem = props.notes ? itemForSheet(sheet, props.items ?? [], props.notes) : null;
       const common = {
         key: `sheet:${sheet.id}`,
         level: "lead" as const,
@@ -721,9 +758,7 @@ export function useNowEntries(props: NowInput): {
         app: appBySheet.get(sheet.id) ?? sheetApp(sheet),
         title: sheet.title,
         meta: `${pass + fail + skip + blocked + noted} of ${total} answered`,
-        priority:
-          (props.notes ? itemForSheet(sheet, props.items ?? [], props.notes)?.priority : null) ??
-          null,
+        priority: sheetItem?.priority ?? null,
         href: testPageUrl(sheet.id),
         onClick: () => props.onOpenSheet(sheet),
       };
@@ -736,6 +771,22 @@ export function useNowEntries(props: NowInput): {
           ask: `You submitted ${ago(props.nowMs, sheet.submittedAt)} ago; the chat is acting on your ${fail + noted > 0 ? "notes" : "results"}`,
           mine: false,
           fold: "agents",
+        };
+      // A Live sheet on production can't be tested before its change is merged and deployed.
+      const awaited = awaitedPr(sheet, [
+        ...(sheetItem?.pullRequests ?? []),
+        ...props.prs
+          .filter((pr) => sheetsTestingPr([sheet], pr, sheetApp).length > 0)
+          .map((pr) => ({ number: pr.number, url: pr.url, state: pr.draft ? "draft" : "open" })),
+      ]);
+      if (awaited && retest === 0)
+        return {
+          ...common,
+          badge: "Test",
+          tone: "secondary",
+          ask: `Comes back when ${/github\.com\/[^/]+\/([^/]+)\//.exec(awaited.url)?.[1] ?? ""}#${awaited.number} is merged and deployed`,
+          mine: false,
+          fold: "deploy",
         };
       // Its chat is working (on feedback sent from the Test page, say): nothing to test until it's done.
       const busy = props.chats.find(

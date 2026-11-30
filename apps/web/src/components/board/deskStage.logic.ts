@@ -40,3 +40,36 @@ export function sheetPrs(
   }
   return [...found.values()];
 }
+
+/**
+ * A dev copy on the tailnet or this machine. Anything else is a real site (production): the
+ * chat's browser runs headless on the chat's machine, where a passkey sign-in can't reach Rigo's
+ * phone or Windows Hello, so those open in his own browser instead.
+ */
+export function isDevAddress(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return (
+      host === "localhost" ||
+      host.endsWith(".ts.net") ||
+      // A bare machine name on the tailnet (MagicDNS), e.g. admins-mac-mini.
+      !host.includes(".") ||
+      /^(127\.|10\.|192\.168\.|100\.)/.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The pull request a Live sheet waits for: on production, its change still unmerged. Null when
+ * it tests a dev copy or a preview (that's testing before the merge), or a PR of it has merged.
+ */
+export function awaitedPr<Pr extends { readonly state: string }>(
+  sheet: { readonly env?: "dev" | "live" | null; readonly appUrl?: string | null },
+  prs: ReadonlyArray<Pr>,
+): Pr | null {
+  if (sheet.env !== "live" || (sheet.appUrl && isDevAddress(sheet.appUrl))) return null;
+  if (prs.some((pr) => pr.state === "merged")) return null;
+  return prs.find((pr) => pr.state === "open" || pr.state === "draft") ?? null;
+}

@@ -31,7 +31,7 @@ import { useSendToChat } from "./deskSend";
 import { openSplitScreen } from "./DeskParts";
 import { type SheetSummary, testPageUrl, useSheetDetail, useSheetRelay } from "./deskSheets";
 import { LiveStatus, SentState, StageBar } from "./DeskStage";
-import { sheetPrs } from "./deskStage.logic";
+import { isDevAddress, sheetPrs } from "./deskStage.logic";
 import { openChatTerminal, ReviewAppCard } from "./DeskWork";
 import { uploadPicture } from "./deskStore";
 
@@ -42,26 +42,6 @@ function sessionUrl(snapshot: { readonly navStatus: { readonly _tag: string } })
   return "url" in snapshot.navStatus && typeof snapshot.navStatus.url === "string"
     ? snapshot.navStatus.url
     : null;
-}
-
-/**
- * A dev copy on the tailnet or this machine. Anything else is a real site (production): the
- * chat's browser runs headless on the chat's machine, where a passkey sign-in can't reach Rigo's
- * phone or Windows Hello, so those open in his own browser instead.
- */
-export function isDevAddress(url: string): boolean {
-  try {
-    const host = new URL(url).hostname;
-    return (
-      host === "localhost" ||
-      host.endsWith(".ts.net") ||
-      // A bare machine name on the tailnet (MagicDNS), e.g. admins-mac-mini.
-      !host.includes(".") ||
-      /^(127\.|10\.|192\.168\.|100\.)/.test(host)
-    );
-  } catch {
-    return false;
-  }
 }
 
 /** Opens a URL in the chat's integrated browser (its tab for that URL if it has one). */
