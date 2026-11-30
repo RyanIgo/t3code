@@ -904,11 +904,16 @@ export function useNowEntries(props: NowInput): {
       };
       // Submitted: the chat has his results and notes; it comes back as re-tests when fixed. A
       // chat that stopped without re-publishing, or never picked them up, is stuck: his to move.
-      if (turn === "agent") {
+      // The chat handed the turn back ("waiting on Rigo's merge"): nothing waits on the chat. With
+      // checks left they're his to finish (below); with none, its word is news.
+      const next = sheet.thread ? props.notes?.work[sheet.thread.threadId]?.next : null;
+      const handedBack =
+        turn === "agent" && next && (RIGO_NEXT.test(next) || /\bwaiting on rigo\b/i.test(next))
+          ? next
+          : null;
+      if (turn === "agent" && !(handedBack && left > 0)) {
         const { target, state } = sheetChat(sheet);
-        // The chat handed it back ("waiting on Rigo's merge"): nothing waits on the chat.
-        const handedBack = sheet.thread ? props.notes?.work[sheet.thread.threadId]?.next : null;
-        if (handedBack && (RIGO_NEXT.test(handedBack) || /\bwaiting on rigo\b/i.test(handedBack)))
+        if (handedBack)
           return {
             ...common,
             badge: "Read",
