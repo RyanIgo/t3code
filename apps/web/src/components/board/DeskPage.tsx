@@ -1444,6 +1444,8 @@ export function DeskPage(props: {
         />
       ) : mode === "stories" ? (
         <StoriesView
+          app={app ?? ALL}
+          onApp={setStoredApp}
           cards={buildStoryBoard({
             items,
             prs,

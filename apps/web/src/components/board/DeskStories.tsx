@@ -217,8 +217,11 @@ export function StoriesView(props: {
   readonly onOpenItem: (item: DeskItem) => void;
   /** Stars a card's area (or its app) for some days; null takes it off. */
   readonly onStar: (star: Omit<Star, "until" | "updatedAt">, days: number | null) => void;
+  /** The Board's application (the header dropdown); the app pills here change the same choice. */
+  readonly app: string;
+  readonly onApp: (app: string) => void;
 }) {
-  const [app, setApp] = useLocalStorage("t3-fleet:stories-app", ALL, Schema.String);
+  const { app, onApp: setApp } = props;
   // Board: every story at its stage. Map: each area this sprint, next sprint and later.
   const [view, setView] = useLocalStorage("t3-fleet:stories-view", "board", Schema.String);
   const [priority, setPriority] = useLocalStorage("t3-fleet:stories-priority", ALL, Schema.String);
