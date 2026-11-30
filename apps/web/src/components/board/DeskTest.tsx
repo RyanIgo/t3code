@@ -31,6 +31,8 @@ import { useSendToChat } from "./deskSend";
 import { openSplitScreen } from "./DeskParts";
 import {
   closeSheet,
+  completeSheetAsk,
+  sheetIsIncomplete,
   type SheetSummary,
   testPageUrl,
   useSheetDetail,
@@ -326,6 +328,43 @@ export function TestPage(props: {
           >
             Reopen
           </Button>
+        </div>
+      ) : null}
+      {detail && sheetIsIncomplete(detail) ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
+          <span>
+            <b>No way to run it:</b>{" "}
+            {detail.app?.url && !detail.app.start
+              ? "this sheet doesn't give the command that starts the app."
+              : detail.app?.url
+                ? "its checks have no links to open."
+                : "this sheet doesn't say where the app runs or how to start it."}
+          </span>
+          {props.chat ? (
+            <Button
+              size="xs"
+              onClick={() => {
+                const chat = props.chat;
+                if (!chat) return;
+                void sendToChat(
+                  chat,
+                  completeSheetAsk(
+                    new URL(`/a/${props.sheetId}`, window.location.origin).toString(),
+                  ),
+                ).then((ok) =>
+                  toastManager.add(
+                    ok
+                      ? { type: "success", title: "Asked the chat to add it" }
+                      : { type: "error", title: "Couldn't send it" },
+                  ),
+                );
+              }}
+            >
+              Ask the chat to add it
+            </Button>
+          ) : (
+            <span className="text-muted-foreground">No chat is linked to this sheet.</span>
+          )}
         </div>
       ) : null}
       {detail?.where?.env === "live" ? (

@@ -618,6 +618,8 @@ async function handleArtifacts(pathname, req, res, login, owner) {
                 // For Now: a Live sheet on production waits until its change is deployed.
                 env: artifact.where?.env ?? null,
                 closedAt: artifact.closedAt ?? null,
+                // Older sheets came before the start command was required.
+                runnable: Boolean(artifact.app?.start) || artifact.checklist === true,
                 appUrl: typeof artifact.app?.url === "string" ? artifact.app.url : null,
               }
             : {}),
@@ -814,6 +816,8 @@ async function publishArtifact(id, create, req, reply, login) {
       ...(kind === "html" ? { html: body.html } : {}),
       ...(cleanApp(body.app) ? { app: cleanApp(body.app) } : {}),
       ...(cleanWhere(body.where) ? { where: cleanWhere(body.where) } : {}),
+      // A plain checklist runs nothing, so it needs no start command.
+      ...(kind === "sheet" && body.checklist === true ? { checklist: true } : {}),
       ...(typeof body.intro === "string" && body.intro.trim()
         ? { intro: body.intro.trim().slice(0, 2000) }
         : {}),

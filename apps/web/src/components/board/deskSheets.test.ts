@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type SheetSummary,
   sheetFinished,
+  sheetIsIncomplete,
   sheetsForItem,
   sheetsTestingPr,
   sheetTurn,
@@ -96,5 +97,20 @@ describe("sheetsForItem", () => {
       "cfe-drawings#156 Export watermark",
       "#156 no repo named",
     ]);
+  });
+});
+
+describe("sheetIsIncomplete", () => {
+  it("needs the app's address, its start command and a link on a check, unless it's a checklist", () => {
+    const rows = [{ title: "Opens", goTo: "https://app.ts.net/x" }];
+    const where = null;
+    const results = {};
+    const app = { url: "https://app.ts.net", start: "pnpm dev", machine: "dell" };
+    expect(sheetIsIncomplete({ id: "a", app, where, rows, results })).toBe(false);
+    expect(sheetIsIncomplete({ id: "a", app: { url: app.url }, where, rows, results })).toBe(true);
+    expect(sheetIsIncomplete({ id: "a", app: null, where, rows, results })).toBe(true);
+    expect(sheetIsIncomplete({ id: "a", app: null, checklist: true, where, rows, results })).toBe(
+      false,
+    );
   });
 });

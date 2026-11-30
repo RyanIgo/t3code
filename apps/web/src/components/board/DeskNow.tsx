@@ -15,6 +15,7 @@ import { decidePageUrl, doPageUrl, mergePageUrl } from "./deskChat.logic";
 import { DeskHeading } from "./DeskParts";
 import {
   closeSheet,
+  completeSheetAsk,
   itemForSheet,
   type SheetSummary,
   sheetsTestingPr,
@@ -936,6 +937,38 @@ export function useNowEntries(props: NowInput): {
       // Untouched for days: still his turn, so it stays on the queue, asking to test or close.
       const untouched = ago(props.nowMs, sheet.updatedAt);
       const stale = retest === 0 && asks.length === 0 && !fresh && turn === "rigo" && !merging;
+      // A sheet that doesn't say how to run the app can't be tested: get that first, or close it.
+      if (sheet.runnable === false && turn === "rigo" && retest === 0) {
+        const owner = props.chats.find((chat) => chat.threadId === sheet.thread?.threadId) ?? null;
+        const pageUrl = new URL(`/a/${sheet.id}`, window.location.origin).toString();
+        return {
+          ...common,
+          badge: "Stuck",
+          tone: "error",
+          ask: `It doesn't give the command that runs the app: ask ${owner ? chatTitle(owner.title) : "its chat"} to add it, or close it`,
+          mine: true,
+          minutes: 1,
+          waiting: untouched,
+          since: sheet.updatedAt,
+          actions: [
+            ...(owner
+              ? [
+                  {
+                    label: "Ask the chat to add it",
+                    run: () => say(owner, completeSheetAsk(pageUrl), "Asked the chat"),
+                  },
+                ]
+              : []),
+            ...stuckActions({
+              chat: null,
+              app: common.app,
+              nudge: "",
+              handOff: "",
+              sheetId: sheet.id,
+            }),
+          ],
+        };
+      }
       if (stale) {
         const keep = props.nowMs - Date.parse(sheet.updatedAt) > KEEP_OR_CLOSE_MS;
         return {

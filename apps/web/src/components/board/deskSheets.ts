@@ -39,7 +39,13 @@ export interface SheetSummary {
   readonly appUrl?: string | null;
   /** When Rigo closed it: off the Board until it's reopened or republished. */
   readonly closedAt?: string | null;
+  /** It says how to start the app, or it's a checklist with nothing to run (from a newer hub). */
+  readonly runnable?: boolean;
 }
+
+/** What to send a chat whose sheet doesn't say how to run what it tests. */
+export const completeSheetAsk = (pageUrl: string) =>
+  `The test sheet ${pageUrl} doesn't say how to run what it tests. Republish it with the same id (t3-artifacts skill): add the app block (url on this machine's Tailscale address, the one-line start command, machine) and a url or links on every check. Start the app first if it isn't running. If what it tests has shipped or no longer matters, say so in one line instead.`;
 
 /** Closes a sheet (off the Board; its link still opens it), or reopens it. */
 export async function closeSheet(id: string, closed: boolean): Promise<boolean> {
@@ -56,6 +62,8 @@ export async function closeSheet(id: string, closed: boolean): Promise<boolean> 
 interface SheetDetail {
   readonly id: string;
   readonly app: { readonly url: string; readonly start?: string; readonly machine?: string } | null;
+  /** A plain checklist: nothing runs, so no start command. */
+  readonly checklist?: boolean;
   /** Dev (a test build, opens beside) or Live (production data, opens split screen). */
   readonly where: { readonly env: "dev" | "live"; readonly why?: string } | null;
   readonly rows: ReadonlyArray<{
@@ -120,6 +128,7 @@ export function useSheetDetail(id: string | null): SheetDetail | null {
             setDetail({
               id,
               app: body.app ?? null,
+              checklist: body.checklist === true,
               where: body.where?.env === "dev" || body.where?.env === "live" ? body.where : null,
               rows: body.rows ?? [],
               results: Object.fromEntries(
@@ -209,8 +218,10 @@ export function sheetsTestingPr(
 
 /** A sheet an agent left without the app block or a single link to open. */
 export function sheetIsIncomplete(detail: SheetDetail): boolean {
+  if (detail.checklist) return false;
   return (
     !detail.app?.url ||
+    !detail.app.start ||
     !detail.rows.some(
       (row) =>
         row.url || row.goTo || (row.links?.length ?? 0) > 0 || /https?:\/\//.test(row.detail ?? ""),
