@@ -344,6 +344,7 @@ export function TestPage(props: {
             who={chat ? chatTitle(chat.title) : "The chat"}
             chat={chat}
             onOpenResult={() => setConversation(true)}
+            onNext={props.onBack}
           />
         </div>
       ) : null}

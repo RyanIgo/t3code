@@ -1004,17 +1004,20 @@ function NowQuickView(props: {
               </section>
             ) : null}
             <div className="mt-auto flex flex-wrap gap-2 border-t border-border pt-3">
-              <Button className="flex-1" onClick={() => props.onOpen(entry)}>
-                Open: full screen
-              </Button>
+              {/* A stage screen is its own tab (the Board contract), so the Board stays where it was. */}
               {entry.href ? (
                 <Button
-                  variant="outline"
+                  className="flex-1"
                   render={<a href={entry.href} target="_blank" rel="noreferrer" />}
+                  onClick={props.onClose}
                 >
-                  New tab ↗
+                  Open ↗
                 </Button>
-              ) : null}
+              ) : (
+                <Button className="flex-1" onClick={() => props.onOpen(entry)}>
+                  Open
+                </Button>
+              )}
               {props.onLater ? (
                 <Button variant="ghost" onClick={() => props.onLater?.(entry)}>
                   Later

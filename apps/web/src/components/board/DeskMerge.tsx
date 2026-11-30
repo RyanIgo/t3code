@@ -69,7 +69,9 @@ export function MergePage(props: {
   );
   const frame = (body: ReactNode) => (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-2 border-b border-border px-3 py-2">{bar}</header>
+      <header className="flex items-center gap-2 border-b border-border py-2 ps-11 pe-3">
+        {bar}
+      </header>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
         <div className="mx-auto flex max-w-2xl flex-col gap-4 p-4 text-sm">{body}</div>
       </div>
@@ -153,6 +155,7 @@ export function MergePage(props: {
           what={sent.what}
           who={merger ? "The chat that merges it" : "The chat"}
           chat={merger}
+          onNext={props.onBoard}
           {...(merger ? { onOpenResult: () => props.onOpenChat(merger) } : {})}
         />
       </>,

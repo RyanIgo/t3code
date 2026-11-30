@@ -58,7 +58,9 @@ export function DecidePage(props: {
   if (!decision) {
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <header className="flex items-center gap-2 border-b border-border px-3 py-2">{bar}</header>
+        <header className="flex items-center gap-2 border-b border-border py-2 ps-11 pe-3">
+          {bar}
+        </header>
         <p className="p-6 text-sm text-muted-foreground">
           This decision isn't on the Board any more: the planner withdrew or replaced it.
         </p>
@@ -69,7 +71,9 @@ export function DecidePage(props: {
   const optionNumber = answered ? decision.options.indexOf(answered.choice) + 1 : 0;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-2 border-b border-border px-3 py-2">{bar}</header>
+      <header className="flex items-center gap-2 border-b border-border py-2 ps-11 pe-3">
+        {bar}
+      </header>
       <div className="flex min-h-0 flex-1 max-lg:flex-col">
         <div className="min-h-0 w-[min(36rem,45%)] shrink-0 overflow-y-auto border-e border-border scrollbar-gutter-both max-lg:w-full">
           <div className="mx-auto flex max-w-2xl flex-col gap-3 p-4">
@@ -92,6 +96,7 @@ export function DecidePage(props: {
                   what={`option ${optionNumber > 0 ? optionNumber : answered.choice}${answered.note ? " with your note" : ""}`}
                   who="Planner"
                   chat={asker}
+                  onNext={props.onBoard}
                   {...(asker ? { onOpenResult: () => props.onOpenChat(asker) } : {})}
                 />
               </>

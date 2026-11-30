@@ -239,6 +239,7 @@ export function DoPage(props: {
           what={`Done on "${props.todo.line.text}"`}
           who="Planner"
           chat={planner}
+          onNext={props.onBack}
           {...(planner ? { onOpenResult: () => setConversation(true) } : {})}
         />
       </div>

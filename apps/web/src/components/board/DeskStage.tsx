@@ -55,6 +55,15 @@ export interface StageMoreItem {
   readonly onClick: () => void;
 }
 
+/**
+ * Leaves a stage screen. A tab the Board opened (one page in its history) closes, so the Board
+ * tab underneath is back in view; otherwise this tab shows the Board.
+ */
+function leaveStage(showBoard: () => void) {
+  if (window.history.length <= 1) window.close();
+  showBoard();
+}
+
 export function StageBar(props: {
   readonly stage: Stage;
   readonly title: string;
@@ -105,7 +114,7 @@ export function StageBar(props: {
             </MenuItem>
           ))}
           <MenuItem onClick={copy}>Copy link</MenuItem>
-          <MenuItem onClick={props.onBoard}>Show the Board</MenuItem>
+          <MenuItem onClick={() => leaveStage(props.onBoard)}>Show the Board</MenuItem>
         </MenuPopup>
       </Menu>
     </div>
@@ -129,6 +138,8 @@ export function SentState(props: {
   readonly who: string;
   readonly chat: CardChatState | null;
   readonly onOpenResult?: () => void;
+  /** Back to the Board for the next item (closes this tab when the Board opened it). */
+  readonly onNext?: () => void;
 }) {
   const phase = sentPhase(props.at, props.chat);
   return (
@@ -168,7 +179,12 @@ export function SentState(props: {
           {props.who}'s chat isn't on this Board, so its progress can't show here.
         </span>
       )}
-      <span className="text-xs text-muted-foreground">
+      <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {props.onNext ? (
+          <Button size="sm" onClick={() => leaveStage(props.onNext ?? (() => undefined))}>
+            Back to the Board: next item
+          </Button>
+        ) : null}
         You can leave this screen; the result also shows on Now.
       </span>
     </section>

@@ -530,7 +530,9 @@ export function DeskPage(props: {
   };
   // A planner's question opens its planning session, where it can be answered in context.
   // A decision opens as its card in a side panel; the chat that asked is one click from there.
-  const openDecision = (decision: PlannerDecision) => setDecidePage(decision.id);
+  // Stage screens open in a tab of their own, so the Board stays on the next item.
+  const openDecision = (decision: PlannerDecision) =>
+    window.open(decidePageUrl(decision.id), "_blank", "noreferrer");
   // A planner's to-do opens as its steps in a side panel, found again by its planner and text.
   const [todoShown, setTodoShown] = useState<{ threadId: string; text: string } | null>(null);
   // On a wide screen a to-do opens as the Do page (its links beside it, like testing).
@@ -1457,7 +1459,7 @@ export function DeskPage(props: {
       {mode === "now" ? (
         <NowView
           onPushBack={pushBack}
-          onOpenMerge={(pr) => setMergePage(pr.url)}
+          onOpenMerge={(pr) => window.open(mergePageUrl(pr.url), "_blank", "noreferrer")}
           nowMs={nowMs}
           chats={props.chats}
           waiting={waitingOnYou(items)}
