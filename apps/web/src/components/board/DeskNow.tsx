@@ -662,6 +662,12 @@ export function useNowEntries(props: NowInput): {
   const sheetApp = (sheet: SheetSummary) => {
     const chat = props.chats.find((entry) => entry.threadId === sheet.thread?.threadId);
     if (chat) return appOfChat(chat);
+    // A chat not on the Board's list (a story chat nested under its planner): the app its notes
+    // record, else the app of the item the sheet tests.
+    const recorded = sheet.thread ? props.notes?.work[sheet.thread.threadId]?.app : null;
+    if (recorded) return recorded;
+    const tested = props.notes ? itemForSheet(sheet, props.items ?? [], props.notes)?.app : null;
+    if (tested) return tested;
     const title = sheet.title.toLowerCase();
     const named = props.apps.find((app) => title.includes(app.toLowerCase()));
     if (named) return named;
