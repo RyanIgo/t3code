@@ -9,6 +9,7 @@ import type { CardChatState } from "./boardCards.logic";
 import { type DeskItem, itemByTitleRef } from "./desk.logic";
 import { useSendToChat } from "./deskSend";
 import { type DeskNotes, focusedThreads } from "./deskNotes.logic";
+import { hubPushConnected, onHubChange } from "./hubEvents";
 import { boardHref } from "./boardSearch.logic";
 
 interface SheetCounts {
@@ -73,11 +74,13 @@ export function useHubSheets(): SheetSummary[] {
           () => undefined,
         );
     void load();
+    const stopPush = onHubChange("sheets", () => void load());
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible" && !hubPushConnected()) void load();
     }, SHEET_POLL_MS);
     return () => {
       live = false;
+      stopPush();
       clearInterval(timer);
     };
   }, []);

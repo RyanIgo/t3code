@@ -14,6 +14,7 @@ import { auditDesk, tidyChanges } from "./audit.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
+import { openNotesDb } from "./notesDb.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
 // The Dev Desk connector's own port, published by `tailscale funnel`; only connector paths answer.
@@ -77,6 +78,31 @@ function send(res, status, body, headers = {}) {
   res.end(payload);
 }
 
+// Open Boards listen here (Server-Sent Events) and refetch what changed instead of polling.
+const listeners = new Set();
+function broadcast(topic, data = {}) {
+  const line = `event: ${topic}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of listeners) res.write(line);
+}
+function handleEvents(req, res) {
+  res.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-store",
+    // Proxies must pass each event on as it's written.
+    "x-accel-buffering": "no",
+  });
+  res.write(`retry: 5000\nevent: hello\ndata: {}\n\n`);
+  listeners.add(res);
+  const beat = setInterval(() => res.write(": beat\n\n"), 25_000);
+  req.on("close", () => {
+    clearInterval(beat);
+    listeners.delete(res);
+  });
+}
+
+// The Dev Desk notes live in SQLite (notesDb.mjs); opened at start-up, after the data folder.
+let notes = null;
+
 /** The caller's Tailscale login, or null. Only `tailscale serve` on this machine sets it. */
 function callerLogin(req) {
   const login = req.headers["tailscale-user-login"];
@@ -137,7 +163,7 @@ let writeQueue = Promise.resolve();
 
 async function handleDocument(name, req, res, login) {
   if (req.method === "GET") {
-    const record = await readDocument(name);
+    const record = name === "desknotes" ? notes.read() : await readDocument(name);
     send(res, 200, record);
     return;
   }
@@ -153,6 +179,15 @@ async function handleDocument(name, req, res, login) {
   const parsed = JSON.parse(body.document);
   if (!DOCUMENTS[name](parsed)) {
     send(res, 400, { error: `not a ${name} document` });
+    return;
+  }
+  if (name === "desknotes") {
+    const outcome = notes.save({ baseVersion: body.baseVersion, document: parsed, by: login });
+    if (outcome.conflict) {
+      send(res, 409, { error: "version-conflict", ...outcome.conflict });
+      return;
+    }
+    send(res, 200, outcome.saved);
     return;
   }
   const result = (writeQueue = writeQueue.then(async () => {
@@ -314,6 +349,7 @@ async function writeArtifact(artifact) {
   const tmp = `${file}.${process.pid}.tmp`;
   await NodeFSP.writeFile(tmp, JSON.stringify(artifact), { mode: 0o600 });
   await NodeFSP.rename(tmp, file);
+  broadcast("sheets", { id: artifact.id });
 }
 
 // Pages may be opened from a chat on another origin, so the artifact API answers any origin.
@@ -829,7 +865,10 @@ const desk = createDesk({
   project: readSetting("desk-project", "HUB_DESK_PROJECT"),
   token: readSetting("github-token", "HUB_GITHUB_TOKEN"),
   log,
-  onSynced: () => void tidyDesk(),
+  onSynced: () => {
+    broadcast("desk");
+    void tidyDesk();
+  },
 });
 
 // Whether a PR a Live test sheet checks is running in production (liveCheck.mjs), a minute's cache.
@@ -846,7 +885,7 @@ const liveApps = () => {
 };
 
 async function readNotesDocument() {
-  const record = await readDocument("desknotes");
+  const record = notes.read();
   try {
     return record.document ? JSON.parse(record.document) : {};
   } catch {
@@ -1173,6 +1212,10 @@ const server = NodeHttp.createServer(async (req, res) => {
     if (pathname.startsWith("/fleet/files") && (await handleFiles(pathname, req, res))) return;
     if (pathname.startsWith("/fleet/updates") && (await handleUpdates(pathname, req, res, login)))
       return;
+    if (pathname === "/fleet/events" && owner) {
+      handleEvents(req, res);
+      return;
+    }
     if (pathname === "/fleet/whoami") {
       send(res, 200, { login });
       return;
@@ -1197,6 +1240,44 @@ if (OWNERS.size === 0) {
   process.exit(1);
 }
 await NodeFSP.mkdir(DATA_ROOT, { recursive: true, mode: 0o700 });
+notes = openNotesDb(NodePath.join(DATA_ROOT, "hub.sqlite"));
+if (notes.importOnce(await readDocument("desknotes"))) log("desknotes imported into hub.sqlite");
+// desknotes.json stays a copy of the latest notes (a few seconds behind), so an older hub release
+// still starts with today's notes if this one is rolled back.
+let mirror = null;
+notes.onChange((saved) => {
+  log("desknotes saved", saved);
+  broadcast("desknotes", { version: saved.version });
+  clearTimeout(mirror);
+  mirror = setTimeout(() => {
+    const file = documentFile("desknotes");
+    const tmp = `${file}.${process.pid}.tmp`;
+    NodeFSP.writeFile(tmp, JSON.stringify(notes.read()), { mode: 0o600 })
+      .then(() => NodeFSP.rename(tmp, file))
+      .catch((error) => log("desknotes mirror failed", { error: String(error) }));
+  }, 5_000);
+});
+// Nightly: drop old superseded changes and keep 14 days of database copies in data/backups.
+const BACKUP_DIR = NodePath.join(DATA_ROOT, "backups");
+async function nightly() {
+  try {
+    notes.prune();
+    await NodeFSP.mkdir(BACKUP_DIR, { recursive: true, mode: 0o700 });
+    await notes.backup(
+      NodePath.join(BACKUP_DIR, `hub-${new Date().toISOString().slice(0, 10)}.sqlite`),
+    );
+    const kept = (await NodeFSP.readdir(BACKUP_DIR))
+      .filter((name) => name.startsWith("hub-"))
+      .sort();
+    for (const name of kept.slice(0, Math.max(0, kept.length - 14))) {
+      await NodeFSP.rm(NodePath.join(BACKUP_DIR, name), { force: true });
+    }
+  } catch (error) {
+    log("nightly backup failed", { error: String(error) });
+  }
+}
+setTimeout(() => void nightly(), 60_000);
+setInterval(() => void nightly(), 24 * 60 * 60 * 1000);
 await desk.start();
 const connector = createConnector({
   dataRoot: DATA_ROOT,
@@ -1204,24 +1285,14 @@ const connector = createConnector({
   readSetting,
   desk,
   // The connector's writes (inbox notes) go through the same queue and version as the Board's.
-  changeNotes: (change) => {
-    const run = writeQueue.then(async () => {
-      const current = await readDocument("desknotes");
-      const doc = current.document ? JSON.parse(current.document) : { schemaVersion: 1 };
-      change(doc, new Date().toISOString());
-      await writeDocument("desknotes", {
-        version: current.version + 1,
-        updatedAt: new Date().toISOString(),
-        updatedBy: "connector",
-        document: JSON.stringify(doc),
-      });
-    });
-    // A failed write mustn't stop the queue for the Board's saves.
-    writeQueue = run.catch(() => undefined);
-    return run;
+  changeNotes: async (change) => {
+    notes.change((doc, at) => {
+      doc.schemaVersion ??= 1;
+      change(doc, at);
+    }, "connector");
   },
   readNotes: async () => {
-    const record = await readDocument("desknotes");
+    const record = notes.read();
     try {
       return record.document ? JSON.parse(record.document) : null;
     } catch {

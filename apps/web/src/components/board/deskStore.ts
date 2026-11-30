@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { isHostedStaticApp } from "../../hostedPairing";
 import { toastManager } from "../ui/toast";
 import type { DeskDetail, DeskItem, DeskView } from "./desk.logic";
+import { hubPushConnected, onHubChange } from "./hubEvents";
 
 /**
  * Fleet fork: the Dev Desk's data, from the fleet hub (`/fleet/desk`), which keeps a synced copy
@@ -19,6 +20,7 @@ const POLL_MS = 60_000;
 let snapshot: DeskSnapshot = { view: null, loading: false, error: null, onHub: false };
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | null = null;
+let stopPush: (() => void) | null = null;
 
 function publish(next: Partial<DeskSnapshot>) {
   snapshot = { ...snapshot, ...next };
@@ -52,8 +54,9 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
     void load();
+    stopPush = onHubChange("desk", () => void load());
     timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible" && !hubPushConnected()) void load();
     }, POLL_MS);
   }
   return () => {
@@ -61,6 +64,8 @@ function subscribe(listener: () => void) {
     if (listeners.size === 0 && timer !== null) {
       clearInterval(timer);
       timer = null;
+      stopPush?.();
+      stopPush = null;
     }
   };
 }

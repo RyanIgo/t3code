@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { isHostedStaticApp } from "../../hostedPairing";
 import { toastManager } from "../ui/toast";
+import { hubPushConnected, onHubChange } from "./hubEvents";
 import {
   type DeskNotes,
   type DeskNoteTarget,
@@ -50,6 +51,7 @@ interface NotesSnapshot {
 let snapshot: NotesSnapshot = { notes: EMPTY_DESK_NOTES, version: 0, loaded: false };
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | null = null;
+let stopPush: (() => void) | null = null;
 let saving: Promise<void> = Promise.resolve();
 
 function publish(next: NotesSnapshot) {
@@ -82,8 +84,9 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
     void load();
+    stopPush = onHubChange("desknotes", () => void load());
     timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible" && !hubPushConnected()) void load();
     }, POLL_MS);
   }
   return () => {
@@ -91,6 +94,8 @@ function subscribe(listener: () => void) {
     if (listeners.size === 0 && timer !== null) {
       clearInterval(timer);
       timer = null;
+      stopPush?.();
+      stopPush = null;
     }
   };
 }
