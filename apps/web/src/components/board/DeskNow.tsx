@@ -6,7 +6,7 @@ import { cn } from "../../lib/utils";
 
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Sheet, SheetPopup, SheetTitle } from "../ui/sheet";
+import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { toastManager } from "../ui/toast";
 import type { CardChatState } from "./boardCards.logic";
 import { chatTitle, type DeskItem, deskRef, deskTitle } from "./desk.logic";
@@ -986,10 +986,10 @@ function NowQuickView(props: {
   const { entry } = props;
   const line = entry?.todo?.line;
   return (
-    <Sheet open={entry !== null} onOpenChange={(open) => (open ? undefined : props.onClose())}>
-      <SheetPopup side="right" className="w-[min(30rem,100vw)]">
+    <Dialog open={entry !== null} onOpenChange={(open) => (open ? undefined : props.onClose())}>
+      <DialogPopup className="sm:max-w-xl">
         {entry ? (
-          <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-5 text-sm">
+          <div className="flex max-h-[80vh] min-h-0 flex-col gap-4 overflow-y-auto p-5 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <VerbChip verb={entry.badge} />
               {entry.app === OTHER ? null : (
@@ -1002,7 +1002,7 @@ function NowQuickView(props: {
                 <span className="text-xs text-muted-foreground">waiting {entry.waiting}</span>
               ) : null}
             </div>
-            <SheetTitle>{entry.title}</SheetTitle>
+            <DialogTitle>{entry.title}</DialogTitle>
             <section className="flex flex-col gap-1 rounded-md border border-warning/40 bg-warning/5 px-3 py-2">
               <span className="text-xs font-semibold">
                 Required from you{entry.minutes ? ` · about ${entry.minutes} min` : ""}
@@ -1047,7 +1047,7 @@ function NowQuickView(props: {
             </div>
           </div>
         ) : null}
-      </SheetPopup>
-    </Sheet>
+      </DialogPopup>
+    </Dialog>
   );
 }
