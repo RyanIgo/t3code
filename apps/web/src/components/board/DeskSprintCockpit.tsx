@@ -129,6 +129,8 @@ function TodoDetails(props: {
   readonly onOpenPr: (pr: DeskPr) => void;
   readonly onOpenItem: (item: DeskItem) => void;
   readonly onDone: () => void;
+  /** Hands it back to the planner: an agent does it, or it returns when it's truly his. */
+  readonly onNotMine?: (() => void) | undefined;
   /** Puts Rigo's question on the line and sends it to the planner; the answer comes back here. */
   readonly onQuestion: (question: string) => void;
   /** The to-do agent's state, for while an answer is pending. */
@@ -443,6 +445,11 @@ function TodoDetails(props: {
         <Button size="sm" onClick={props.onDone}>
           Done
         </Button>
+        {props.onNotMine ? (
+          <Button size="sm" variant="ghost" onClick={props.onNotMine}>
+            Not mine
+          </Button>
+        ) : null}
         <span className="flex-1" />
         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent">
           <ImagePlusIcon className="size-3.5" aria-hidden />
@@ -2028,9 +2035,20 @@ export function TodoBody(
   const question = (text: string) => {
     if (planner) askHelper(helper, planner, todo.line, text);
   };
+  const notMine = () => {
+    if (!planner) return;
+    recordMeasure("sentBack");
+    void sendToChat(
+      planner,
+      `Not mine: "${todo.line.text}". Have an agent do it, or wait until it's ready for me (then put it back with what I do and where). If only I can do it, tell me why in one line. Update the checklist either way.`,
+    );
+    if (props.onSent) props.onSent(new Date().toISOString());
+    else props.onClose();
+  };
   return (
     <TodoDetails
       key={line.text}
+      onNotMine={planner ? notMine : undefined}
       line={line}
       context={{ why: "", item, pr, chat: item ? (props.chatsFor(item)[0] ?? null) : null }}
       items={props.items}

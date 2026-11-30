@@ -30,7 +30,6 @@ import {
   type PlannerTodo,
   pushedUntil,
 } from "./deskNotes.logic";
-import { recordMeasure, savePlanLineDone } from "./deskNotesStore";
 import {
   AppDot,
   appColor,
@@ -42,8 +41,6 @@ import {
 } from "./deskLevels";
 import { arrivals, backAgain, stamp } from "./deskFocus.logic";
 import { isStaleAsk, shippedFocus, WRAP_ASKED } from "./wrapUp.logic";
-import { useTodoHelper } from "./deskHelper";
-import { useSendToChat } from "./deskSend";
 
 const SHEET_DAYS = 14;
 /** A sheet nobody touched or asked about for this long waits in "Older sheets", not the queue. */
@@ -391,43 +388,6 @@ function QueueRow(props: {
   readonly onOpen?: (() => void) | undefined;
 }) {
   const { entry } = props;
-  const sendToChat = useSendToChat();
-  const helper = useTodoHelper();
-  const [handed, setHanded] = useState<"done" | "agent" | "yes" | "no" | null>(null);
-  const decide = entry.badge === "Decide";
-  const planner = entry.todo
-    ? (props.chats.find((chat) => chat.threadId === entry.todo?.threadId) ?? null)
-    : null;
-  const todoText = entry.todo?.line.text ?? "";
-  const done = () => {
-    if (!entry.todo) return;
-    savePlanLineDone(entry.todo.threadId, todoText);
-    if (planner) {
-      void sendToChat(planner, `Done: ${todoText}`);
-      void helper.finish(planner, entry.todo.line);
-    }
-    setHanded("done");
-  };
-  // A planner's question written as a to-do: answer it from the row, and the line is settled.
-  const answer = (choice: "yes" | "no") => {
-    if (!entry.todo) return;
-    savePlanLineDone(entry.todo.threadId, todoText);
-    if (planner)
-      void sendToChat(
-        planner,
-        `Decision on "${todoText}": ${choice === "yes" ? "yes, go ahead" : "no"}. Update the checklist; tell me only if it changes what I do.`,
-      );
-    setHanded(choice);
-  };
-  const toAgent = () => {
-    if (!planner) return;
-    recordMeasure("sentBack");
-    void sendToChat(
-      planner,
-      `Not mine: "${todoText}". Have an agent do it, or wait until it's ready for me (then put it back with what I do and where). If only I can do it, tell me why in one line. Update the checklist either way.`,
-    );
-    setHanded("agent");
-  };
   const meta = [
     entry.priority ?? null,
     entry.meta,
@@ -473,39 +433,6 @@ function QueueRow(props: {
         </span>
       </button>
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
-        {entry.todo ? (
-          handed ? (
-            <span className="text-xs text-muted-foreground">
-              {handed === "done"
-                ? "Ticked, planner told"
-                : handed === "agent"
-                  ? "Handed to the planner"
-                  : `Answered ${handed}, planner told`}
-            </span>
-          ) : (
-            <>
-              {decide ? (
-                <>
-                  <Button size="xs" onClick={() => answer("yes")}>
-                    Yes
-                  </Button>
-                  <Button size="xs" variant="outline" onClick={() => answer("no")}>
-                    No
-                  </Button>
-                </>
-              ) : (
-                <Button size="xs" variant="outline" onClick={done}>
-                  Done
-                </Button>
-              )}
-              {planner ? (
-                <Button size="xs" variant="ghost" onClick={toAgent}>
-                  Not mine
-                </Button>
-              ) : null}
-            </>
-          )
-        ) : null}
         {props.onPushBack ? (
           <Button
             size="xs"
@@ -518,17 +445,13 @@ function QueueRow(props: {
         {entry.href ? (
           <Button
             size="xs"
-            variant={decide && entry.todo ? "ghost" : "default"}
+            variant="default"
             render={<a href={entry.href} target="_blank" rel="noreferrer" />}
           >
             Open ↗
           </Button>
         ) : (
-          <Button
-            size="xs"
-            variant={decide && entry.todo ? "ghost" : "default"}
-            onClick={entry.onClick}
-          >
+          <Button size="xs" variant="default" onClick={entry.onClick}>
             Open
           </Button>
         )}
@@ -718,12 +641,12 @@ export function useNowEntries(props: NowInput): {
             ask: `${deskRef(shipped) ?? "Its item"} shipped: ${next?.startsWith(WRAP_ASKED) ? "wrapping up" : "wrap-up next"}`,
           });
         return next && RIGO_NEXT.test(next) && !planner
-          ? chatEntry(chat, "review", "Read", "success", {
-              mine: true,
+          ? // A turn's report is news, not a guided step (the Board contract): its planner turns
+            // anything he must do into a Decide or Do.
+            chatEntry(chat, "review", "Read", "success", {
+              mine: false,
+              fold: "agents",
               ask: next.replace(RIGO_NEXT, ""),
-              minutes: 2,
-              waiting: ago(props.nowMs, chat.since),
-              since: chat.since,
             })
           : chatEntry(chat, "review", "Finished", "secondary", {
               mine: false,
@@ -746,7 +669,16 @@ export function useNowEntries(props: NowInput): {
         onClick: () => props.onOpenItem(item),
       };
       if (item.lane === "Blocked")
-        return [{ ...base, badge: "Blocked", tone: "error", mine: true }];
+        return [
+          {
+            ...base,
+            badge: "Blocked",
+            tone: "error",
+            mine: false,
+            fold: "agents",
+            ask: "Its planner turns what it needs from you into a Decide or Do",
+          },
+        ];
       const urls = new Set(item.pullRequests.map((pr) => pr.url));
       const prs = props.prs.filter((pr) => urls.has(pr.url) || pr.item?.itemId === item.itemId);
       if (prs.some((pr) => pr.stage === "ready" || pr.stage === "fix" || pr.stage === "landed"))
@@ -923,8 +855,17 @@ export function useNowEntries(props: NowInput): {
                 title,
                 meta: ref,
                 priority: pr.item?.priority ?? null,
-                mine: true,
-                minutes: 2,
+                // Only Merge is his; a failing PR goes back to its chat, a landed one wraps up.
+                ...(pr.stage === "ready"
+                  ? { mine: true, minutes: 2 }
+                  : {
+                      mine: false,
+                      fold: "agents" as const,
+                      ask:
+                        pr.stage === "fix"
+                          ? `Its chat fixes: ${pr.reasons.join(", ")}`
+                          : "Already in main: wrap-up closes it",
+                    }),
                 ...(pr.stage === "ready" ? { href: mergePageUrl(pr.url) } : {}),
                 onClick: () =>
                   pr.stage === "ready" && props.onOpenMerge
