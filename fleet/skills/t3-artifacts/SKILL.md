@@ -45,7 +45,7 @@ missing (checklists with `"checklist": true` are exempt).
       "group": "Matching",
       "type": "verify",
       "title": "Exact login matches",
-      "goTo": "https://igo-dell.tail0392d7.ts.net:5190/people/42",
+      "goTo": "http://igo-dell.tail0392d7.ts.net:5190/people/42",
       "steps": ["Open the person", "Look at the Procore column"],
       "pass": "Shows Linked with their Procore login"
     },
@@ -53,7 +53,7 @@ missing (checklists with `"checklist": true` are exempt).
       "id": "unlink",
       "type": "workflow",
       "title": "Unlink and relink",
-      "goTo": "https://igo-dell.tail0392d7.ts.net:5190/people/42",
+      "goTo": "http://igo-dell.tail0392d7.ts.net:5190/people/42",
       "steps": ["Press Unlink", "Press Link, pick the same login"],
       "pass": "Linked again, nobody else changed"
     }
@@ -67,7 +67,8 @@ missing (checklists with `"checklist": true` are exempt).
 - `type` on every check: `verify` (look and confirm a screen), `workflow` (do the steps, check the
   result), `data` (compare numbers or records), `reconcile` (the approved mockup against the built
   screen; open a sheet with these when screens changed). The sheet shows each as a coloured card.
-- `goTo`: the exact https page the check starts on, as deep as the routes go. `steps`: short
+- `goTo`: the exact page the check starts on, as deep as the routes go (a dev build's `http://`
+  Tailscale address, or the live `https://` site). `steps`: short
   actions, one per line. `pass`: one line, what he sees when it passes.
 - The intro says what happened and what it means for him ("We fixed the 2 checks that failed;
   re-run them"), not how you built it.
@@ -113,6 +114,9 @@ as one message. Publish later rounds in place (same `id`, round + 1).
   works on it beside the chat, not in it.
 
 - Say in one line what the user should do on it; don't restate the page.
-- One artifact per job. Update it in place rather than publishing a new one.
+- One artifact per job. Update it in place rather than publishing a new one, but a new story or
+  quick fix is a new job: publish a fresh sheet (no `"id"`) with the item's `#number` in its
+  title, never append its checks to another story's sheet. The hub refuses a sheet whose title
+  moves to a different `#number`.
 - For a few quick decisions, a question sheet (`t3-questions`) is faster. Use an artifact when
   results should persist, be filled in over time, or be filled in by someone else.

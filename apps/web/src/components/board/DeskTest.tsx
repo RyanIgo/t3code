@@ -54,6 +54,8 @@ export function isDevAddress(url: string): boolean {
     return (
       host === "localhost" ||
       host.endsWith(".ts.net") ||
+      // A bare machine name on the tailnet (MagicDNS), e.g. admins-mac-mini.
+      !host.includes(".") ||
       /^(127\.|10\.|192\.168\.|100\.)/.test(host)
     );
   } catch {

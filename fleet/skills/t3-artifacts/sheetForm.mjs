@@ -15,8 +15,9 @@ export function sheetProblems(spec) {
     const n = `check ${index + 1}${row?.title ? ` ("${String(row.title).slice(0, 40)}")` : ""}`;
     if (!CHECK_TYPES.includes(row?.type))
       problems.push(`${n} needs "type": ${CHECK_TYPES.join(", ")}`);
-    if (typeof row?.goTo !== "string" || !/^https:\/\//.test(row.goTo))
-      problems.push(`${n} needs "goTo": the https page it starts on`);
+    // Dev builds run on a machine's plain http Tailscale address; live sites are https.
+    if (typeof row?.goTo !== "string" || !/^https?:\/\//.test(row.goTo))
+      problems.push(`${n} needs "goTo": the page it starts on (http or https)`);
     if (!Array.isArray(row?.steps) || row.steps.length === 0)
       problems.push(`${n} needs "steps": short actions, one per line`);
     if (typeof row?.pass !== "string" || !row.pass.trim())

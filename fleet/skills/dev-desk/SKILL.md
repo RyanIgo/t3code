@@ -113,7 +113,8 @@ node ~/.claude/skills/dev-desk/desk.mjs agents "BizDev Leads"                   
   (batched, at most one every few minutes). So keep `next` true; you don't need to tell the
   planner what you did. Message it yourself only for a question or a decision it must make.
 - **One test sheet per story or quick fix**, made by its story lead (t3-app-review), never one
-  sheet per piece or for a whole sprint: Rigo tests it on the Board's Test page with that chat
+  sheet per piece or for a whole sprint, and never another story's old sheet with new checks
+  appended (start a fresh one, `#number` in its title): Rigo tests it on the Board's Test page with that chat
   under it, and his feedback, blockers and submitted results go straight to the chat that can
   fix them. When the story had a mockup, the sheet checks "does it match the marked mockup, and
   is the data right", nothing more.

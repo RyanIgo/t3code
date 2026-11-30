@@ -396,7 +396,7 @@ function cleanRows(rows) {
       // Check cards (Board contract, 2026-11-28): what kind of check, where to go, the steps, and
       // what passing looks like. Older sheets without them render as before.
       ...(CHECK_TYPES.has(row.type) ? { type: row.type } : {}),
-      ...(typeof row.goTo === "string" && /^https:\/\/\S+$/.test(row.goTo)
+      ...(typeof row.goTo === "string" && /^https?:\/\/\S+$/.test(row.goTo)
         ? { goTo: row.goTo.slice(0, 2000) }
         : {}),
       ...(Array.isArray(row.steps)
@@ -737,6 +737,23 @@ async function publishArtifact(id, create, req, reply, login) {
     if (!create && !existing) return { status: 404, body: { error: "not-found" } };
     if (existing && existing.kind !== kind) {
       return { status: 400, body: { error: `this artifact is a ${existing.kind}` } };
+    }
+    // One sheet per story: a sheet named for one item can't be reused for another.
+    const refsOf = (text) => new Set(String(text ?? "").match(/#\d+/g) ?? []);
+    const before = refsOf(existing?.title);
+    const after = refsOf(title);
+    if (
+      kind === "sheet" &&
+      before.size > 0 &&
+      after.size > 0 &&
+      ![...after].some((ref) => before.has(ref))
+    ) {
+      return {
+        status: 409,
+        body: {
+          error: `this sheet is for ${[...before].join(", ")}; publish a new sheet (no "id") for ${[...after].join(", ")}`,
+        },
+      };
     }
     const at = new Date().toISOString();
     const keep = new Set((rows ?? []).map((row) => row.id));
