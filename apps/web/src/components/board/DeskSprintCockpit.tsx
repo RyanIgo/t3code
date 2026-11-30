@@ -36,7 +36,8 @@ import {
   wrapUpLeft,
 } from "./desk.logic";
 import { DoSteps } from "./DeskDoSteps";
-import { BigPicture, DecisionCard, LinkedThing, linkName, useDecisionActions } from "./DeskAgents";
+import { BigPicture, LinkedThing, linkName } from "./DeskAgents";
+import { decidePageUrl } from "./deskChat.logic";
 import ChatMarkdown from "../ChatMarkdown";
 import {
   noteAt,
@@ -1085,17 +1086,7 @@ function useNeedRows(input: NeedInput): Need[] {
   const [openDecision, setOpenDecision] = useState<string | null>(null);
   // A to-do opened from its Ask button starts in the question box.
   const [askFocus, setAskFocus] = useState<string | null>(null);
-  // Asking closes the window: the answer arrives in the planner chat beside the list.
-  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
-  const askedPlanner = (key: string) => {
-    setOpenDecision(null);
-    setAsked((current) => new Set([...current, key]));
-    toastManager.add({
-      type: "info",
-      title: "Asked the planner",
-      description: "Its answer comes in the planner chat on the right.",
-    });
-  };
+
   const sheets = useHubSheets();
   const featureOf = (item: DeskItem | null | undefined) =>
     (item ? featureName(item) : null) ?? GENERAL;
@@ -1269,7 +1260,6 @@ function useNeedRows(input: NeedInput): Need[] {
       );
     }
   }
-  const { answer, tellMore, reply } = useDecisionActions(input.planner, input.app);
   // Notes Rigo took about this app: sort them, or approve where triage says they go.
   for (const note of Object.values(input.notes.inbox)) {
     if (note.state !== "new" && note.state !== "proposed") continue;
@@ -1331,50 +1321,14 @@ function useNeedRows(input: NeedInput): Need[] {
   if (input.planner) {
     const planner = input.planner;
     for (const decision of openDecisions(input.notes, input.app)) {
-      const open = openDecision === decision.id;
       rows.push({
         key: `decision:${decision.id}`,
         kind: "decide",
         title: decision.question,
-        meta: asked.has(decision.id)
-          ? "Asked for more: the planner is updating this card"
-          : decision.recommended
-            ? `rec: ${decision.recommended}`
-            : "from the planner",
+        meta: decision.recommended ? `rec: ${decision.recommended}` : "from the planner",
         feature: featureOfUrls([decision.itemUrl, ...decision.links]),
-        action: button("Answer", () => setOpenDecision(decision.id), true),
-        dialog: {
-          title: "Your call",
-          open,
-          onOpenChange: (next) => setOpenDecision(next ? decision.id : null),
-        },
-        info: (
-          <DecisionCard
-            decision={decision}
-            items={input.items}
-            sheets={sheets}
-            chatsFor={input.relatedChatsFor}
-            notes={input.notes}
-            nowMs={input.nowMs}
-            onOpenChat={(chat) => {
-              setOpenDecision(null);
-              input.onOpenChat(chat);
-            }}
-            onAnswer={(asked, choice, note) => {
-              answer(asked, choice, note);
-              setOpenDecision(null);
-            }}
-            onTellMore={() => {
-              tellMore(decision);
-              askedPlanner(decision.id);
-            }}
-            onReply={(asked, note) => {
-              askedPlanner(decision.id);
-              return reply(asked, note);
-            }}
-            voiceEnvironmentId={planner.environmentId}
-          />
-        ),
+        // The Decide page, in a tab of its own (the Board contract).
+        action: button("Decide ↗", () => window.open(decidePageUrl(decision.id), "_blank"), true),
       });
     }
     for (const line of checklist) {
@@ -2027,6 +1981,8 @@ export function TodoBody(
     readonly rightLink?: { readonly url: string; readonly open: () => void } | null | undefined;
     /** The instructions page, stacked under Your move when the window is too narrow for beside. */
     readonly inlinePage?: ReactNode;
+    /** The Do page stays open after Done and shows the planner picking it up. */
+    readonly onSent?: (at: string) => void;
   },
 ) {
   const sheets = useHubSheets();
@@ -2058,6 +2014,10 @@ export function TodoBody(
     if (planner) {
       void sendToChat(planner, `Done: ${todo.line.text}`);
       void helper.finish(planner, todo.line);
+    }
+    if (props.onSent) {
+      props.onSent(new Date().toISOString());
+      return;
     }
     toastManager.add({ type: "success", title: "Ticked, planner told" });
     props.onClose();

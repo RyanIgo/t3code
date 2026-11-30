@@ -29,7 +29,8 @@ import { chatStatus, chatTitle, type DeskItem, deskRef, deskTitle } from "./desk
 import type { DeskNotes } from "./deskNotes.logic";
 import { useSendToChat } from "./deskSend";
 import { openSplitScreen } from "./DeskParts";
-import { type SheetSummary, useSheetDetail, useSheetRelay } from "./deskSheets";
+import { type SheetSummary, testPageUrl, useSheetDetail, useSheetRelay } from "./deskSheets";
+import { SentState, StageBar } from "./DeskStage";
 import { openChatTerminal, ReviewAppCard } from "./DeskWork";
 import { uploadPicture } from "./deskStore";
 
@@ -173,20 +174,14 @@ export function TestPage(props: {
   // Links from the sheet follow the mode: T3's browser beside, or his own browser split screen.
   const openLink = (url: string) => (shown === "split" ? openSplit(url) : void openInBrowser(url));
 
-  // Submitted: the sheet is the chat's now, so he goes back to his queue, told where it went.
+  // Submitted: the page stays and shows the chat working on the results, then its reply.
+  const [sentAt, setSentAt] = useState<string | null>(null);
   useSheetRelay(
     frame,
     chat,
     title,
     (url) => openLink(url),
-    () => {
-      toastManager.add({
-        type: "success",
-        title: `Results sent to ${chat ? chatTitle(chat.title) : "the chat"}`,
-        description: "It's off your queue while the chat acts on it. Fixes come back as Retest.",
-      });
-      props.onBack();
-    },
+    () => setSentAt(new Date().toISOString()),
   );
 
   const openApp = useEffectEvent((url: string) => openLink(url));
@@ -251,42 +246,48 @@ export function TestPage(props: {
   };
 
   // One row: in the chat's header when there's a chat, on its own otherwise.
+  const more = [
+    ...(threadRef && terminal.terminalOpen
+      ? [
+          { label: terminalBig ? "Shrink terminal" : "Expand terminal", onClick: sizeTerminal },
+          { label: `Hide terminal${runningLabel}`, onClick: () => showTerminal(false) },
+        ]
+      : []),
+    ...(chat
+      ? [
+          {
+            label: conversation ? "Back to the sheet" : "The chat that built it",
+            onClick: () => setConversation(!conversation),
+          },
+        ]
+      : []),
+  ];
   const bar = (
-    <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-      <Button size="xs" variant="ghost" onClick={props.onBack}>
-        ← Board
-      </Button>
-      <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-        {props.item
+    <StageBar
+      stage="Test"
+      title={
+        props.item
           ? `${deskRef(props.item) ?? ""} ${deskTitle(props.item)}`
-          : title.replace(/^(?:test sheet|review)\s*[—–-]\s*/i, "")}
-      </span>
+          : title.replace(/^(?:test sheet|review)\s*[—–-]\s*/i, "")
+      }
+      app={props.item?.app ?? null}
+      address={testPageUrl(props.sheetId)}
+      more={more}
+      onBoard={props.onBack}
+    >
       {counts ? (
         <Badge variant={counts.fail > 0 ? "error" : "outline"} size="sm">
           {checked} of {counts.total} checked{counts.fail ? ` · ${counts.fail} failed` : ""}
         </Badge>
       ) : null}
-      {counts?.retest ? (
-        <Badge variant="info" size="sm">
-          ↻ {counts.retest} to re-test
+      {detail?.where ? (
+        <Badge variant={detail.where.env === "live" ? "error" : "outline"} size="sm">
+          {detail.where.env === "live" ? "Live data" : "Dev"}
         </Badge>
       ) : null}
-      {threadRef && terminal.terminalOpen ? (
-        <>
-          <Button size="xs" variant="outline" onClick={sizeTerminal}>
-            {terminalBig ? "Shrink terminal" : "Expand terminal"}
-          </Button>
-          <Button size="xs" variant="ghost" onClick={() => showTerminal(false)}>
-            Hide terminal{runningLabel}
-          </Button>
-        </>
-      ) : threadRef ? (
-        <Button
-          size="xs"
-          variant={running > 0 ? "outline" : "ghost"}
-          onClick={() => showTerminal(true)}
-        >
-          Terminal{runningLabel}
+      {conversation ? (
+        <Button size="xs" variant="outline" onClick={() => setConversation(false)}>
+          Back to the sheet
         </Button>
       ) : null}
       {appUrl ? (
@@ -304,21 +305,31 @@ export function TestPage(props: {
           ))}
         </span>
       ) : null}
-      {detail?.where ? (
-        <Badge variant={detail.where.env === "live" ? "error" : "outline"} size="sm">
-          {detail.where.env === "live" ? "Live data" : "Dev"}
-        </Badge>
-      ) : null}
-      {chat ? (
-        <Button size="xs" variant="outline" onClick={() => setConversation(!conversation)}>
-          {conversation ? "Back to the sheet" : "Conversation"}
+      {threadRef && !terminal.terminalOpen ? (
+        <Button
+          size="xs"
+          variant={running > 0 ? "outline" : "ghost"}
+          onClick={() => showTerminal(true)}
+        >
+          Terminal{runningLabel}
         </Button>
       ) : null}
-    </div>
+    </StageBar>
   );
 
   const sheet: ReactNode = (
     <>
+      {sentAt ? (
+        <div className="shrink-0 px-3 pt-3">
+          <SentState
+            at={sentAt}
+            what="your results"
+            who={chat ? chatTitle(chat.title) : "The chat"}
+            chat={chat}
+            onOpenResult={() => setConversation(true)}
+          />
+        </div>
+      ) : null}
       {detail?.app ? (
         <div className="shrink-0 px-3 pt-3">
           <ReviewAppCard

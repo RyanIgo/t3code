@@ -11,7 +11,7 @@ import { toastManager } from "../ui/toast";
 import type { CardChatState } from "./boardCards.logic";
 import { chatTitle, type DeskItem, deskRef, deskTitle } from "./desk.logic";
 import { isDependencyUpdate, type DeskPr } from "./deskPrs.logic";
-import { doPageUrl } from "./deskChat.logic";
+import { decidePageUrl, doPageUrl } from "./deskChat.logic";
 import { DeskHeading } from "./DeskParts";
 import {
   itemForSheet,
@@ -927,7 +927,8 @@ export function useNowEntries(props: NowInput): {
       waiting: ago(props.nowMs, decision.createdAt),
       since: decision.createdAt,
       mine: true,
-      minutes: 1,
+      minutes: 2,
+      href: decidePageUrl(decision.id),
       onClick: () => props.onOpenDecision?.(decision),
     };
   });

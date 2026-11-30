@@ -113,7 +113,9 @@ export type DeskTarget =
   /** The Do page for one of Rigo's to-dos: its planner (thread id) and the line's text. */
   | { readonly kind: "do"; readonly planner: string; readonly todo: string }
   /** The Test page for one hub test sheet. */
-  | { readonly kind: "test"; readonly sheet: string };
+  | { readonly kind: "test"; readonly sheet: string }
+  /** The Decide page for one planner decision card. */
+  | { readonly kind: "decide"; readonly id: string };
 
 /** Reads a `#desk=…` fragment back into the place on the Desk it names. */
 export function readDeskFragment(fragment: string): DeskTarget | null {
@@ -124,6 +126,10 @@ export function readDeskFragment(fragment: string): DeskTarget | null {
   if (kind === "test") {
     const sheet = params.get("sheet");
     return sheet && /^[\w-]{6,40}$/.test(sheet) ? { kind, sheet } : null;
+  }
+  if (kind === "decide") {
+    const id = params.get("id");
+    return id && /^[\w-]{3,80}$/.test(id) ? { kind, id } : null;
   }
   if (kind === "do") {
     const planner = params.get("planner");
@@ -160,6 +166,11 @@ export function readDeskFragment(fragment: string): DeskTarget | null {
 export function doPageUrl(planner: string, todo: string): string {
   const params = new URLSearchParams({ desk: "do", planner, todo });
   return `${window.location.origin}/board#${params.toString()}`;
+}
+
+/** The Decide page's own address. */
+export function decidePageUrl(id: string): string {
+  return `${window.location.origin}/board#${new URLSearchParams({ desk: "decide", id }).toString()}`;
 }
 
 /** The chat's opening message: what Rigo is on, a snapshot, and how to build context. */

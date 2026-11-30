@@ -101,7 +101,8 @@ import { useSendToChat } from "./deskSend";
 import { FeedbackButton, InboxStrip, QuickNoteButton, QuickNoteDialog } from "./DeskInbox";
 import { MobileBottomBar, MobileNow, type MobileScreen, MobileSprint } from "./DeskMobile";
 import { SidebarWork } from "./SidebarWork";
-import { AgentsView, DecisionPanel, PlanPane } from "./DeskAgents";
+import { AgentsView, PlanPane } from "./DeskAgents";
+import { DecidePage } from "./DeskDecide";
 import { MachinesCard } from "./DeskMachines";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -124,6 +125,7 @@ import {
   buildChatPrompt,
   contextLink,
   type DeskChatContext,
+  decidePageUrl,
   doPageUrl,
   readDeskFragment,
 } from "./deskChat.logic";
@@ -323,11 +325,22 @@ export function DeskPage(props: {
   const [doTodo, setDoTodo] = useState<{ threadId: string; text: string } | null>(
     deepLink?.kind === "do" ? { threadId: deepLink.planner, text: deepLink.todo } : null,
   );
-  // The Do page keeps its own address while it shows, so the tab can be bookmarked or sent.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the open Do page into the browser's address
+  const [doSent, setDoSent] = useState<{ todo: PlannerTodo; at: string } | null>(null);
+  const [decidePage, setDecidePage] = useState<string | null>(
+    deepLink?.kind === "decide" ? deepLink.id : null,
+  );
+  // A stage page keeps its own address while it shows, so the tab can be bookmarked or sent.
+  const stageUrl = testSheet
+    ? testPageUrl(testSheet)
+    : doTodo
+      ? doPageUrl(doTodo.threadId, doTodo.text)
+      : decidePage
+        ? decidePageUrl(decidePage)
+        : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the open stage page into the browser's address
   useEffect(() => {
-    if (!doTodo) return;
-    const url = doPageUrl(doTodo.threadId, doTodo.text);
+    if (!stageUrl) return;
+    const url = stageUrl;
     window.history.replaceState(window.history.state, "", url.slice(window.location.origin.length));
     return () =>
       window.history.replaceState(
@@ -335,7 +348,7 @@ export function DeskPage(props: {
         "",
         window.location.pathname + window.location.search,
       );
-  }, [doTodo]);
+  }, [stageUrl]);
   const { handleNewThread } = useHandleNewThread();
   const [launcher, setLauncher] = useState<DeskChatContext | null>(null);
   const desk = useDesk();
@@ -423,6 +436,9 @@ export function DeskPage(props: {
       } else if (target.kind === "do") {
         setDoTodo({ threadId: target.planner, text: target.todo });
         return;
+      } else if (target.kind === "decide") {
+        setDecidePage(target.id);
+        return;
       } else if (target.kind === "today") {
         setMode("now");
       } else if (target.kind === "item") {
@@ -504,8 +520,7 @@ export function DeskPage(props: {
   };
   // A planner's question opens its planning session, where it can be answered in context.
   // A decision opens as its card in a side panel; the chat that asked is one click from there.
-  const [decisionShown, setDecisionShown] = useState<string | null>(null);
-  const openDecision = (decision: PlannerDecision) => setDecisionShown(decision.id);
+  const openDecision = (decision: PlannerDecision) => setDecidePage(decision.id);
   // A planner's to-do opens as its steps in a side panel, found again by its planner and text.
   const [todoShown, setTodoShown] = useState<{ threadId: string; text: string } | null>(null);
   // On a wide screen a to-do opens as the Do page (its links beside it, like testing).
@@ -1092,33 +1107,6 @@ export function DeskPage(props: {
         />
       ) : null}
       {(() => {
-        const decision = decisionShown ? (notes.notes.decisions[decisionShown] ?? null) : null;
-        return (
-          <DecisionPanel
-            decision={decision}
-            asker={
-              decision
-                ? (props.pinnable.find((entry) => entry.threadId === decision.threadId) ?? null)
-                : null
-            }
-            items={items}
-            chatsFor={(entry) =>
-              chatsForItem(entry, props.pinnable, linksByChat, {
-                focused: focusedThreads(notes.notes, entry.url),
-                repoOf: chatRepo,
-              })
-            }
-            notes={notes.notes}
-            nowMs={nowMs}
-            onOpenChat={(chat) => {
-              setDecisionShown(null);
-              setModal({ itemId: null, chat, sequence: [] });
-            }}
-            onClose={() => setDecisionShown(null)}
-          />
-        );
-      })()}
-      {(() => {
         const todo = todoShown
           ? (plannerTodos(notes.notes).find(
               (entry) =>
@@ -1183,8 +1171,42 @@ export function DeskPage(props: {
   const doing = doTodo
     ? (plannerTodos(notes.notes).find(
         (entry) => entry.threadId === doTodo.threadId && entry.line.text === doTodo.text,
-      ) ?? null)
+      ) ??
+      // Done takes the line off the planner's list; the page stays to show it picked up.
+      (doSent?.todo.threadId === doTodo.threadId && doSent.todo.line.text === doTodo.text
+        ? doSent.todo
+        : null))
     : null;
+  if (decidePage && !testSheet && !doing) {
+    const decision = notes.notes.decisions[decidePage] ?? null;
+    return (
+      <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+        <DecidePage
+          id={decidePage}
+          decision={decision}
+          asker={
+            decision
+              ? (props.pinnable.find((entry) => entry.threadId === decision.threadId) ?? null)
+              : null
+          }
+          items={items}
+          chatsFor={(entry) =>
+            chatsForItem(entry, props.pinnable, linksByChat, {
+              focused: focusedThreads(notes.notes, entry.url),
+              repoOf: chatRepo,
+            })
+          }
+          notes={notes.notes}
+          nowMs={nowMs}
+          onOpenChat={(chat) => {
+            setDecidePage(null);
+            setModal({ itemId: null, chat, sequence: [] });
+          }}
+          onBoard={() => setDecidePage(null)}
+        />
+      </SidebarInset>
+    );
+  }
   if (doing && !testSheet) {
     return (
       <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -1214,6 +1236,8 @@ export function DeskPage(props: {
             openItemIn([])(entry);
           }}
           onBack={() => setDoTodo(null)}
+          sentAt={doSent?.todo === doing ? doSent.at : null}
+          onSent={(at) => setDoSent({ todo: doing, at })}
         />
       </SidebarInset>
     );

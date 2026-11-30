@@ -31,10 +31,10 @@ import {
 } from "./deskNotes.logic";
 import { saveChatRole, saveDecisionAnswer, saveDeskNote, savePlanLineDone } from "./deskNotesStore";
 import { useSendToChat } from "./deskSend";
-import { type SheetSummary, useHubSheets } from "./deskSheets";
+import { decidePageUrl } from "./deskChat.logic";
+import type { SheetSummary } from "./deskSheets";
 import { uploadPicture } from "./deskStore";
 import ChatMarkdown from "../ChatMarkdown";
-import { Sheet, SheetPopup } from "../ui/sheet";
 import { Textarea } from "../ui/textarea";
 import { commentsText, contextSections } from "./decisionFeedback.logic";
 import { DeskNoteField } from "./DeskNoteField";
@@ -392,64 +392,6 @@ export function useDecisionActions(planner: CardChatState | null, app: string) {
   };
 }
 
-/**
- * A decision opened from Now or Start review: its card in a side panel, never the chat that
- * asked it (Rigo, 2026-11-25: "I really don't want the Start Review to then open a New Chat").
- */
-export function DecisionPanel(props: {
-  readonly decision: PlannerDecision | null;
-  /** The chat that asked it; answers and comments go there. */
-  readonly asker: CardChatState | null;
-  readonly items: ReadonlyArray<DeskItem>;
-  readonly chatsFor: (item: DeskItem) => ReadonlyArray<CardChatState>;
-  readonly notes: DeskNotes;
-  readonly nowMs: number;
-  readonly onOpenChat: (chat: CardChatState) => void;
-  readonly onClose: () => void;
-}) {
-  const sheets = useHubSheets();
-  const actions = useDecisionActions(props.asker, props.decision?.app ?? "");
-  const { decision } = props;
-  return (
-    <Sheet open={decision !== null} onOpenChange={(open) => !open && props.onClose()}>
-      <SheetPopup side="right" className="w-[min(94vw,40rem)] max-w-[40rem]">
-        {decision ? (
-          <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
-            <DeskHeading>Decide{decision.app ? ` · ${decision.app}` : ""}</DeskHeading>
-            <DecisionCard
-              key={decision.id}
-              decision={decision}
-              items={props.items}
-              sheets={sheets}
-              chatsFor={props.chatsFor}
-              notes={props.notes}
-              nowMs={props.nowMs}
-              onOpenChat={props.onOpenChat}
-              onAnswer={(entry, choice, note) => {
-                actions.answer(entry, choice, note);
-                props.onClose();
-              }}
-              onTellMore={() => actions.tellMore(decision)}
-              onReply={actions.reply}
-              voiceEnvironmentId={props.asker?.environmentId ?? null}
-            />
-            {props.asker ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                className="self-start"
-                onClick={() => props.asker && props.onOpenChat(props.asker)}
-              >
-                Open the chat that asked
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </SheetPopup>
-    </Sheet>
-  );
-}
-
 /** The time now, as "10:52 AM", for a sent message's confirmation. */
 const clockNow = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -481,7 +423,6 @@ export function PlanPane(props: {
   readonly notes: DeskNotes;
 }) {
   const sendToChat = useSendToChat();
-  const hubSheets = useHubSheets();
   const decisions = openDecisions(props.notes, props.app);
   const decided = Object.values(props.notes.decisions)
     .filter((entry) => entry.app === props.app && entry.answer !== null)
@@ -494,7 +435,6 @@ export function PlanPane(props: {
       props.notes,
       (url) => props.items.find((item) => item.url === url)?.app ?? null,
     ).get(props.planner.threadId)?.length ?? 0;
-  const { answer, tellMore, reply } = useDecisionActions(props.planner, props.app);
   const day = 86_400_000;
   const daysLeft = Math.max(
     0,
@@ -622,22 +562,23 @@ export function PlanPane(props: {
       {decisions.length > 0 || decided.length > 0 ? (
         <section className="flex flex-col gap-2">
           <DeskHeading>Decisions · {decisions.length}</DeskHeading>
-          {decisions.map((decision) => (
-            <DecisionCard
-              key={decision.id}
-              decision={decision}
-              items={props.items}
-              sheets={hubSheets}
-              chatsFor={props.relatedChatsFor}
-              notes={props.notes}
-              nowMs={props.nowMs}
-              onOpenChat={props.onOpenChat}
-              onAnswer={answer}
-              onTellMore={() => tellMore(decision)}
-              onReply={reply}
-              voiceEnvironmentId={props.planner.environmentId}
-            />
-          ))}
+          <ol className="flex flex-col gap-1.5">
+            {decisions.map((decision, index) => (
+              <li
+                key={decision.id}
+                className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm"
+              >
+                <span className="text-xs text-muted-foreground">{index + 1}</span>
+                <span className="min-w-0 flex-1 truncate font-medium">{decision.question}</span>
+                <Button
+                  size="xs"
+                  render={<a href={decidePageUrl(decision.id)} target="_blank" rel="noreferrer" />}
+                >
+                  Decide ↗
+                </Button>
+              </li>
+            ))}
+          </ol>
           {decided.length > 0 ? (
             <details>
               <summary className="cursor-pointer text-xs text-muted-foreground">
@@ -1126,6 +1067,8 @@ export function DecisionCard(props: {
   readonly onReply?: (decision: PlannerDecision, note: string) => Promise<boolean>;
   /** The planner's machine, which voice input runs through. */
   readonly voiceEnvironmentId?: string | null;
+  /** The Decide page shows the links beside the card instead. */
+  readonly hideLinks?: boolean;
 }) {
   const { decision } = props;
   const [note, setNote] = useState("");
@@ -1235,7 +1178,7 @@ export function DecisionCard(props: {
           )}
         </details>
       ) : null}
-      {links.length > 0 ? (
+      {links.length > 0 && !props.hideLinks ? (
         <div className="flex flex-col gap-1">
           {links.map((url) => (
             <LinkedThing
@@ -1308,13 +1251,13 @@ export function DecisionCard(props: {
         <label htmlFor={`decision-note-${decision.id}`} className="text-xs font-medium">
           {decision.goalFor
             ? "Your wording for the goal (optional)"
-            : "Add context for the planner (optional)"}
+            : "Your comments or steering (optional, sent with your pick)"}
         </label>
         {noteField(
           `decision-note-${decision.id}`,
           note,
           setNote,
-          "Anything the planner should know: what you heard, the focus you want, what to watch out for. Use the microphone to talk it through.",
+          'Refer to options and rows by number, e.g. "2, but drop row 3". Use the microphone to talk it through.',
         )}
         {sent ? (
           <span

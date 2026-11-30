@@ -74,7 +74,10 @@ export function BoardPage() {
     const target = readDeskFragment(window.location.hash);
     if (target === null) return null;
     const tab: BoardTab =
-      target.kind === "today" || target.kind === "test" || target.kind === "do"
+      target.kind === "today" ||
+      target.kind === "test" ||
+      target.kind === "do" ||
+      target.kind === "decide"
         ? "now"
         : target.kind === "sprint"
           ? "sprint"

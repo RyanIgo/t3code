@@ -14,7 +14,6 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "~/terminal
 import { DEFAULT_THREAD_TERMINAL_HEIGHT } from "~/types";
 import ChatView from "../ChatView";
 import { ChatPeekContext, ChatWorkbenchContext } from "../chat/ChatEmbedContext";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
 import type { CardChatState } from "./boardCards.logic";
@@ -23,6 +22,8 @@ import type { DeskPr } from "./deskPrs.logic";
 import type { DeskNotes, PlannerTodo } from "./deskNotes.logic";
 import { toastManager } from "../ui/toast";
 import { openSplitScreen } from "./DeskParts";
+import { doPageUrl } from "./deskChat.logic";
+import { SentState, StageBar } from "./DeskStage";
 import { TodoBody } from "./DeskSprintCockpit";
 import { isDevAddress, useThreadBrowser } from "./DeskTest";
 
@@ -48,6 +49,9 @@ export function DoPage(props: {
   readonly onOpenPr: (pr: DeskPr) => void;
   readonly onOpenItem: (item: DeskItem) => void;
   readonly onBack: () => void;
+  /** Set once he pressed Done: the page shows Sent and the planner working instead of the steps. */
+  readonly sentAt: string | null;
+  readonly onSent: (at: string) => void;
 }) {
   const { planner } = props;
   const [conversation, setConversation] = useState(false);
@@ -119,30 +123,50 @@ export function DoPage(props: {
     else useRightPanelStore.getState().close(threadRef);
   };
 
+  const more = [
+    ...(threadRef && terminal.terminalOpen
+      ? [
+          { label: terminalBig ? "Shrink terminal" : "Expand terminal", onClick: sizeTerminal },
+          { label: `Hide terminal${runningLabel}`, onClick: () => showTerminal(false) },
+        ]
+      : []),
+    ...(threadRef
+      ? [
+          {
+            label: panelOpen ? "Hide side panel" : "Side panel",
+            onClick: () => showPanel(!panelOpen),
+          },
+        ]
+      : []),
+    ...(planner
+      ? [
+          {
+            label: conversation ? "Back to the to-do" : "Planner chat",
+            onClick: () => setConversation(!conversation),
+          },
+        ]
+      : []),
+  ];
   const bar = (
-    <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-      <Button size="xs" variant="ghost" onClick={props.onBack}>
-        ← Board
-      </Button>
-      <Badge variant="warning" size="sm">
-        Do
-      </Badge>
-      <span className="min-w-0 flex-1 truncate text-sm font-semibold">{props.todo.line.text}</span>
-      {props.todo.app ? (
-        <span className="shrink-0 text-xs text-muted-foreground max-md:hidden">
-          {props.todo.app}
-        </span>
+    <StageBar
+      stage="Do"
+      title={props.todo.line.text}
+      app={props.todo.app}
+      address={doPageUrl(props.todo.threadId, props.todo.line.text)}
+      more={more}
+      onBoard={props.onBack}
+    >
+      {conversation ? (
+        <Button size="xs" variant="outline" onClick={() => setConversation(false)}>
+          Back to the to-do
+        </Button>
       ) : null}
-      {threadRef && terminal.terminalOpen ? (
-        <>
-          <Button size="xs" variant="outline" onClick={sizeTerminal}>
-            {terminalBig ? "Shrink terminal" : "Expand terminal"}
-          </Button>
-          <Button size="xs" variant="ghost" onClick={() => showTerminal(false)}>
-            Hide terminal{runningLabel}
-          </Button>
-        </>
-      ) : threadRef ? (
+      {rightLink ? (
+        <Button size="xs" variant="outline" onClick={rightLink.open}>
+          Split screen
+        </Button>
+      ) : null}
+      {threadRef && !terminal.terminalOpen ? (
         <Button
           size="xs"
           variant={running > 0 ? "outline" : "ghost"}
@@ -151,17 +175,7 @@ export function DoPage(props: {
           Terminal{runningLabel}
         </Button>
       ) : null}
-      {threadRef ? (
-        <Button size="xs" variant="ghost" onClick={() => showPanel(!panelOpen)}>
-          {panelOpen ? "Hide side panel" : "Side panel"}
-        </Button>
-      ) : null}
-      {planner ? (
-        <Button size="xs" variant="outline" onClick={() => setConversation(!conversation)}>
-          {conversation ? "Back to the to-do" : "Planner chat"}
-        </Button>
-      ) : null}
-    </div>
+    </StageBar>
   );
 
   const brief: ReactNode = (
@@ -184,6 +198,7 @@ export function DoPage(props: {
           onOpenPr={props.onOpenPr}
           onOpenItem={props.onOpenItem}
           onClose={props.onBack}
+          onSent={props.onSent}
           threadRef={threadRef ?? undefined}
           onOpenLink={open}
           pageBeside={page}
@@ -215,7 +230,20 @@ export function DoPage(props: {
       </div>
     </div>
   );
-  const body: ReactNode = (
+  const body: ReactNode = props.sentAt ? (
+    <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
+      <div className="mx-auto flex max-w-2xl flex-col gap-3 p-4">
+        <span className="text-sm font-medium">Nothing needed from you</span>
+        <SentState
+          at={props.sentAt}
+          what={`Done on "${props.todo.line.text}"`}
+          who="Planner"
+          chat={planner}
+          {...(planner ? { onOpenResult: () => setConversation(true) } : {})}
+        />
+      </div>
+    </div>
+  ) : (
     <div
       className="flex min-h-0 flex-1"
       // Links in the steps and answers: hub pages show beside, not in the chat's browser.

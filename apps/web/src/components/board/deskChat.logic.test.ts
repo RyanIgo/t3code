@@ -141,6 +141,11 @@ describe("desk links back", () => {
       readDeskFragment("#desk=do&planner=35561033-aaaa&todo=Add+the+bid-intake+routine"),
     ).toEqual({ kind: "do", planner: "35561033-aaaa", todo: "Add the bid-intake routine" });
     expect(readDeskFragment("#desk=do&planner=x&todo=y")).toBeNull();
+    expect(readDeskFragment("#desk=decide&id=4cmns031")).toEqual({
+      kind: "decide",
+      id: "4cmns031",
+    });
+    expect(readDeskFragment("#desk=decide&id=../x")).toBeNull();
     const app = {
       kind: "app",
       view: "board",
