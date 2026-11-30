@@ -30,7 +30,7 @@ export interface SheetSummary {
   readonly title: string;
   readonly updatedAt: string;
   /** The chat that published it, when it was published from one. */
-  readonly thread: { readonly threadId: string } | null;
+  readonly thread: { readonly threadId: string; readonly environmentId?: string } | null;
   readonly counts: SheetCounts;
   /** When Rigo last pressed Submit (from a newer hub). */
   readonly submittedAt?: string | null;

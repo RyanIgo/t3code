@@ -2,6 +2,7 @@ import { Fragment, type ReactNode, useEffect, useEffectEvent, useState } from "r
 import { Schema } from "effect";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useQuietThreadShells } from "../../state/entities";
 import { cn } from "../../lib/utils";
 
 import { Badge } from "../ui/badge";
@@ -42,6 +43,7 @@ import {
   VerbChip,
 } from "./deskLevels";
 import { arrivals, backAgain, stamp } from "./deskFocus.logic";
+import { resolveFleetBoardCard } from "./fleetBoard.logic";
 import { useSendToChat } from "./deskSend";
 import { awaitedPr } from "./deskStage.logic";
 import {
@@ -125,6 +127,13 @@ export interface Entry {
 }
 
 const OTHER = "Other";
+
+/** Where a message goes: a chat on the Board, or one known only by its ids. */
+interface ChatTarget {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly title: string;
+}
 /** Queue order: finishing what's half done first, then quick calls, then longer work. */
 const VERB_ORDER: Record<string, number> = {
   Retest: 0,
@@ -549,7 +558,9 @@ export function useNowEntries(props: NowInput): {
   const allSheets = useHubSheets();
   const sheets = sheetsToTest(allSheets);
   const sendToChat = useSendToChat();
-  const say = (chat: CardChatState, text: string, done: string) =>
+  // Every chat this device knows, including ones the Board lists under their parent.
+  const shells = useQuietThreadShells();
+  const say = (chat: ChatTarget, text: string, done: string) =>
     void sendToChat(chat, text).then((ok) =>
       toastManager.add(
         ok
@@ -557,13 +568,39 @@ export function useNowEntries(props: NowInput): {
           : { type: "error", title: "Couldn't send it", description: chatTitle(chat.title) },
       ),
     );
+  // The chat that published a sheet. It may not be on the Board's list (a delegated story chat
+  // shown under its planner, or a settled one): then it's still there, just not watched here.
+  const sheetChat = (
+    sheet: SheetSummary,
+  ): {
+    readonly chat: CardChatState | null;
+    readonly target: ChatTarget | null;
+    readonly state: { working: boolean; needsYou: boolean; since: string | null } | null;
+  } => {
+    const threadId = sheet.thread?.threadId;
+    if (!threadId) return { chat: null, target: null, state: null };
+    const chat = props.chats.find((entry) => entry.threadId === threadId) ?? null;
+    if (chat) return { chat, target: chat, state: chat };
+    const shell = shells.find((thread) => thread.id === threadId);
+    if (!shell) return { chat: null, target: null, state: null };
+    const card = resolveFleetBoardCard(shell);
+    return {
+      chat: null,
+      target: { environmentId: shell.environmentId, threadId, title: shell.title },
+      state: {
+        working: card.tone === "working",
+        needsYou: card.column === "needs",
+        since: card.since ?? shell.updatedAt ?? null,
+      },
+    };
+  };
   const plannerOf = (app: string) =>
     props.chats.find(
       (chat) => props.notes?.work[chat.threadId]?.role === "planner" && appOfChat(chat) === app,
     ) ?? null;
   // A stuck hand-off's moves: nudge the chat, give it to the app's planner, or close the sheet.
   const stuckActions = (input: {
-    readonly chat: CardChatState | null;
+    readonly chat: ChatTarget | null;
     readonly app: string;
     readonly nudge: string;
     readonly handOff: string;
@@ -862,27 +899,36 @@ export function useNowEntries(props: NowInput): {
       // Submitted: the chat has his results and notes; it comes back as re-tests when fixed. A
       // chat that stopped without re-publishing, or never picked them up, is stuck: his to move.
       if (turn === "agent") {
-        const owner = props.chats.find((chat) => chat.threadId === sheet.thread?.threadId) ?? null;
-        const wait = chatWait(owner, sheet.submittedAt, props.nowMs);
+        const { target, state } = sheetChat(sheet);
+        // Its thread id but no chat on this device (another machine): only the time counts.
+        const wait = chatWait(
+          state ??
+            (sheet.thread
+              ? { working: false, needsYou: false, since: sheet.submittedAt ?? null }
+              : null),
+          sheet.submittedAt,
+          props.nowMs,
+        );
         const sent = ago(props.nowMs, sheet.submittedAt);
         const what = fail + noted > 0 ? "notes" : "results";
+        const who = target ? chatTitle(target.title) : sheet.thread ? "its chat" : null;
         if (wait.status === "stuck")
           return {
             ...common,
             badge: "Stuck",
             tone: "error",
-            ask: owner
-              ? `${chatTitle(owner.title)} has your ${what} from ${sent} ago and stopped without a fix`
+            ask: who
+              ? `${who} has your ${what} from ${sent} ago and hasn't re-published`
               : `No chat has your ${what} from ${sent} ago`,
             mine: true,
             minutes: 1,
             waiting: sent,
             since: sheet.submittedAt ?? sheet.updatedAt,
             actions: stuckActions({
-              chat: owner,
+              chat: target,
               app: common.app,
               nudge: `You have my test results on "${sheet.title}" from ${sent} ago (${testPageUrl(sheet.id)}). Fix what failed and re-publish the sheet for a re-test, or tell me in one line what's blocking you.`,
-              handOff: `"${sheet.title}" (${testPageUrl(sheet.id)}) has my test results from ${sent} ago and ${owner ? `its chat (${chatTitle(owner.title)}) stopped` : "no chat has them"}. Give it to a chat to fix and re-publish, or close the sheet if it no longer matters.`,
+              handOff: `"${sheet.title}" (${testPageUrl(sheet.id)}) has my test results from ${sent} ago and ${who ? `${who} hasn't re-published` : "no chat has them"}. Give it to a chat to fix and re-publish, or close the sheet if it no longer matters.`,
               sheetId: sheet.id,
             }),
           };
@@ -890,7 +936,7 @@ export function useNowEntries(props: NowInput): {
           ...common,
           badge: "Sent",
           tone: "secondary",
-          ask: `Waiting on ${owner ? chatTitle(owner.title) : "its chat"} · ${wait.status === "working" ? `working on your ${what}` : "quiet, not stuck yet"} · you submitted ${sent} ago`,
+          ask: `Waiting on ${who ?? "its chat"} · ${wait.status === "working" ? `working on your ${what}` : "quiet, not stuck yet"} · you submitted ${sent} ago`,
           mine: false,
           fold: "agents",
         };
@@ -939,7 +985,7 @@ export function useNowEntries(props: NowInput): {
       const stale = retest === 0 && asks.length === 0 && !fresh && turn === "rigo" && !merging;
       // A sheet that doesn't say how to run the app can't be tested: get that first, or close it.
       if (sheet.runnable === false && turn === "rigo" && retest === 0) {
-        const owner = props.chats.find((chat) => chat.threadId === sheet.thread?.threadId) ?? null;
+        const { chat: owner, target } = sheetChat(sheet);
         const pageUrl = new URL(`/a/${sheet.id}`, window.location.origin).toString();
         return {
           ...common,
@@ -951,11 +997,11 @@ export function useNowEntries(props: NowInput): {
           waiting: untouched,
           since: sheet.updatedAt,
           actions: [
-            ...(owner
+            ...(target
               ? [
                   {
                     label: "Ask the chat to add it",
-                    run: () => say(owner, completeSheetAsk(pageUrl), "Asked the chat"),
+                    run: () => say(target, completeSheetAsk(pageUrl), "Asked the chat"),
                   },
                 ]
               : []),
