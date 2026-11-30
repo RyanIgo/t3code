@@ -326,7 +326,9 @@ node ~/.claude/skills/dev-desk/desk.mjs decisions "Data warehouse & company conn
   round), **test** (the sheet), **merge**, or **do** (a step only he can take), e.g.
   `next "Rigo: review mockup round 2 of #276 (3 screens, ~5 min)"` or
   `next "Rigo: test bid intake on its sheet (11 checks, ~15 min)"`; `next` refuses any other
-  verb after "Rigo:". Never "Rigo: read …",
+  verb after "Rigo:". Only **review** puts the turn itself on his queue: a test reaches him as its
+  sheet, a merge as its PR, and a **do** only as its planner's Do to-do (`plan set` on the Do form),
+  so ask the planner for one; a "Rigo: do …" next alone folds under "Agents on it". Never "Rigo: read …",
   "look at …" or "check the chat": if he needs to know something, it belongs on the sheet, the
   mockup or a `decide` card. Anything else ("waiting on CI", "merging after the release") folds
   under "Agents on it", where he doesn't need to open it.

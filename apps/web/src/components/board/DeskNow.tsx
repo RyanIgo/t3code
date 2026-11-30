@@ -641,13 +641,21 @@ export function useNowEntries(props: NowInput): {
             ask: `${deskRef(shipped) ?? "Its item"} shipped: ${next?.startsWith(WRAP_ASKED) ? "wrapping up" : "wrap-up next"}`,
           });
         return next && RIGO_NEXT.test(next) && !planner
-          ? // A turn's report is news, not a guided step (the Board contract): its planner turns
-            // anything he must do into a Decide or Do.
-            chatEntry(chat, "review", "Read", "success", {
-              mine: false,
-              fold: "agents",
-              ask: next.replace(RIGO_NEXT, ""),
-            })
+          ? // A mockup review round is his until the Review page exists; tests, merges and Do steps
+            // reach him as their own rows, so any other report is news under Agents on it.
+            /^review\b/i.test(next.replace(RIGO_NEXT, ""))
+            ? chatEntry(chat, "review", "Review", "success", {
+                mine: true,
+                ask: next.replace(RIGO_NEXT, ""),
+                minutes: 5,
+                waiting: ago(props.nowMs, chat.since),
+                since: chat.since,
+              })
+            : chatEntry(chat, "review", "Read", "success", {
+                mine: false,
+                fold: "agents",
+                ask: next.replace(RIGO_NEXT, ""),
+              })
           : chatEntry(chat, "review", "Finished", "secondary", {
               mine: false,
               fold: "agents",
