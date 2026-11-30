@@ -39,10 +39,9 @@ function StageChip(props: { readonly stage: Stage }) {
 function shownAddress(url: string): string {
   try {
     const parsed = new URL(url);
-    const params = new URLSearchParams(parsed.hash.replace(/^#/, ""));
-    const kind = params.get("desk") ?? "";
-    const id =
-      params.get("id") ?? params.get("sheet") ?? params.get("todo") ?? params.get("url") ?? "";
+    const params = parsed.searchParams;
+    const kind = params.get("stage") ?? "";
+    const id = params.get("id") ?? params.get("todo") ?? params.get("url") ?? "";
     const tail = id.length > 40 ? `${id.slice(0, 39)}…` : id;
     return `${parsed.host}/${kind}${tail ? `/${tail}` : ""}`;
   } catch {

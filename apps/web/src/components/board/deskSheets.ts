@@ -9,6 +9,7 @@ import type { CardChatState } from "./boardCards.logic";
 import { type DeskItem, itemByTitleRef } from "./desk.logic";
 import { useSendToChat } from "./deskSend";
 import { type DeskNotes, focusedThreads } from "./deskNotes.logic";
+import { boardHref } from "./boardSearch.logic";
 
 interface SheetCounts {
   readonly total: number;
@@ -248,11 +249,7 @@ export function sheetsForPullRequest(
 }
 
 /** The Board's Test page for a sheet: the sheet with its work chat, for the left half of the screen. */
-export const testPageUrl = (sheetId: string) =>
-  new URL(
-    `/board#desk=test&sheet=${encodeURIComponent(sheetId)}`,
-    window.location.origin,
-  ).toString();
+export const testPageUrl = (sheetId: string) => boardHref({ stage: "test", id: sheetId });
 
 /**
  * The sheet in `frame` hands its page its Submit (results go to the work chat) and, when

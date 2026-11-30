@@ -9,7 +9,8 @@ import {
 } from "@dnd-kit/core";
 import * as Schema from "effect/Schema";
 import { RefreshCwIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
@@ -103,6 +104,7 @@ import { MobileBottomBar, MobileNow, type MobileScreen, MobileSprint } from "./D
 import { SidebarWork } from "./SidebarWork";
 import { AgentsView, PlanPane } from "./DeskAgents";
 import { DecidePage } from "./DeskDecide";
+import { type BoardSearch, EMPTY_STAGE, stageOfTarget } from "./boardSearch.logic";
 import { MergePage } from "./DeskMerge";
 import { MachinesCard } from "./DeskMachines";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -127,7 +129,6 @@ import {
   contextLink,
   type DeskChatContext,
   decidePageUrl,
-  doPageUrl,
   mergePageUrl,
   readDeskFragment,
 } from "./deskChat.logic";
@@ -320,42 +321,40 @@ export function DeskPage(props: {
     );
     return target;
   });
-  // The Test page for one sheet, opened by a `#desk=test` link (usually in a tab of its own).
-  const [testSheet, setTestSheet] = useState<string | null>(
-    deepLink?.kind === "test" ? deepLink.sheet : null,
-  );
-  const [doTodo, setDoTodo] = useState<{ threadId: string; text: string } | null>(
-    deepLink?.kind === "do" ? { threadId: deepLink.planner, text: deepLink.todo } : null,
-  );
-  const [doSent, setDoSent] = useState<{ todo: PlannerTodo; at: string } | null>(null);
-  const [decidePage, setDecidePage] = useState<string | null>(
-    deepLink?.kind === "decide" ? deepLink.id : null,
-  );
-  const [mergePage, setMergePage] = useState<string | null>(
-    deepLink?.kind === "merge" ? deepLink.url : null,
-  );
-  // A stage page keeps its own address while it shows, so the tab can be bookmarked or sent.
-  const stageUrl = testSheet
-    ? testPageUrl(testSheet)
-    : doTodo
-      ? doPageUrl(doTodo.threadId, doTodo.text)
-      : decidePage
-        ? decidePageUrl(decidePage)
-        : mergePage
-          ? mergePageUrl(mergePage)
-          : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the open stage page into the browser's address
+  // The stage screens live in the address (/board?stage=decide&id=…), so Back, Forward and
+  // refresh work and every screen can open in a tab of its own.
+  const search = useSearch({ from: "/_chat/board" });
+  const navigate = useNavigate();
+  const openStage = (next: Partial<BoardSearch> | null) =>
+    void navigate({
+      to: "/board",
+      search: (current) => ({ ...current, ...EMPTY_STAGE, ...next }),
+    });
+  // An old `#desk=…` stage link moves to its address once, replacing the hash.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- turns a legacy #desk= link into a router address once
   useEffect(() => {
-    if (!stageUrl) return;
-    const url = stageUrl;
-    window.history.replaceState(window.history.state, "", url.slice(window.location.origin.length));
-    return () =>
-      window.history.replaceState(
-        window.history.state,
-        "",
-        window.location.pathname + window.location.search,
-      );
-  }, [stageUrl]);
+    const stage = stageOfTarget(deepLink);
+    if (stage) {
+      void navigate({
+        to: "/board",
+        search: (current) => ({ ...current, ...EMPTY_STAGE, ...stage }),
+        replace: true,
+      });
+    }
+  }, [deepLink, navigate]);
+  const testSheet = search.stage === "test" ? (search.id ?? null) : null;
+  const setTestSheet = (id: string | null) => openStage(id ? { stage: "test", id } : null);
+  const doTodo =
+    search.stage === "do" && search.planner && search.todo
+      ? { threadId: search.planner, text: search.todo }
+      : null;
+  const setDoTodo = (todo: { threadId: string; text: string } | null) =>
+    openStage(todo ? { stage: "do", planner: todo.threadId, todo: todo.text } : null);
+  const [doSent, setDoSent] = useState<{ todo: PlannerTodo; at: string } | null>(null);
+  const decidePage = search.stage === "decide" ? (search.id ?? null) : null;
+  const setDecidePage = (id: string | null) => openStage(id ? { stage: "decide", id } : null);
+  const mergePage = search.stage === "merge" ? (search.url ?? null) : null;
+  const setMergePage = (url: string | null) => openStage(url ? { stage: "merge", url } : null);
   const { handleNewThread } = useHandleNewThread();
   const [launcher, setLauncher] = useState<DeskChatContext | null>(null);
   const desk = useDesk();
@@ -433,56 +432,56 @@ export function DeskPage(props: {
   };
   // A Desk link followed while already here (e.g. from a chat in the work window) only changes
   // the fragment; apply it the same way and clear it.
+  const onHashChange = useEffectEvent(() => {
+    const target = readDeskFragment(window.location.hash);
+    if (target === null) return;
+    if (target.kind === "test") {
+      setTestSheet(target.sheet);
+    } else if (target.kind === "do") {
+      setDoTodo({ threadId: target.planner, text: target.todo });
+      return;
+    } else if (target.kind === "decide") {
+      setDecidePage(target.id);
+      return;
+    } else if (target.kind === "merge") {
+      setMergePage(target.url);
+      return;
+    } else if (target.kind === "today") {
+      setMode("now");
+    } else if (target.kind === "item") {
+      setModal({
+        itemId: null,
+        chat: null,
+        sequence: [],
+        itemUrl: target.url,
+        ...(target.tab ? { tab: target.tab } : {}),
+      });
+    } else if (target.kind === "sprint") {
+      setMode("sprint");
+      setChosenSprint(target.sprint);
+      setStoredApp(target.app ?? ALL);
+    } else {
+      setStoredApp(target.app);
+      setFocus({ app: target.app, feature: target.feature, view: target.view });
+      setMode(
+        target.view === "board" || target.view === "sprint"
+          ? "sprint"
+          : target.view === "prs"
+            ? "now"
+            : "apps",
+      );
+    }
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname + window.location.search,
+    );
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for `#desk=…` fragment changes in the browser's address
   useEffect(() => {
-    const onHashChange = () => {
-      const target = readDeskFragment(window.location.hash);
-      if (target === null) return;
-      if (target.kind === "test") {
-        setTestSheet(target.sheet);
-      } else if (target.kind === "do") {
-        setDoTodo({ threadId: target.planner, text: target.todo });
-        return;
-      } else if (target.kind === "decide") {
-        setDecidePage(target.id);
-        return;
-      } else if (target.kind === "merge") {
-        setMergePage(target.url);
-        return;
-      } else if (target.kind === "today") {
-        setMode("now");
-      } else if (target.kind === "item") {
-        setModal({
-          itemId: null,
-          chat: null,
-          sequence: [],
-          itemUrl: target.url,
-          ...(target.tab ? { tab: target.tab } : {}),
-        });
-      } else if (target.kind === "sprint") {
-        setMode("sprint");
-        setChosenSprint(target.sprint);
-        setStoredApp(target.app ?? ALL);
-      } else {
-        setStoredApp(target.app);
-        setFocus({ app: target.app, feature: target.feature, view: target.view });
-        setMode(
-          target.view === "board" || target.view === "sprint"
-            ? "sprint"
-            : target.view === "prs"
-              ? "now"
-              : "apps",
-        );
-      }
-      window.history.replaceState(
-        window.history.state,
-        "",
-        window.location.pathname + window.location.search,
-      );
-    };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
-  }, [setMode, setFocus, setStoredApp]);
+  }, []);
   const linksByChat = new Map<string, string[]>();
   for (const card of board.document.cards) {
     for (const ref of card.chats) {

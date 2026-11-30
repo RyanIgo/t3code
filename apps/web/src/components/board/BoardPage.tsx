@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { isElectron } from "../../env";
@@ -27,6 +28,7 @@ import { addCards, useBoard } from "./boardStore";
 import { CardModal } from "./CardModal";
 import { DeskPage, type DeskTab } from "./DeskPage";
 import { readDeskFragment } from "./deskChat.logic";
+import { EMPTY_STAGE } from "./boardSearch.logic";
 import { appRepos } from "./desk.logic";
 import { useDesk } from "./deskStore";
 import { FleetBoardPage } from "./FleetBoardPage";
@@ -92,9 +94,20 @@ export function BoardPage() {
     writeLocalStorageValue("t3-fleet:tab", tab, "now" as BoardTab, BoardTab);
     return null;
   });
-  const [storedTab, setTab] = useLocalStorage("t3-fleet:tab", "now" as BoardTab, BoardTab);
-  // Today was retired into Now; a browser that last had it open lands on Now.
-  const tab = storedTab === "today" ? "now" : storedTab;
+  const [storedTab, setStoredTab] = useLocalStorage("t3-fleet:tab", "now" as BoardTab, BoardTab);
+  // The tab lives in the address (/board?tab=stories), so Back, Forward and refresh keep it; a
+  // bare /board opens the last one used. Today was retired into Now.
+  const search = useSearch({ from: "/_chat/board" });
+  const navigate = useNavigate();
+  const shown = isTab(search.tab) ? search.tab : storedTab;
+  const tab = shown === "today" ? "now" : shown;
+  const setTab = (next: BoardTab) => {
+    setStoredTab(next);
+    void navigate({
+      to: "/board",
+      search: (current) => ({ ...current, ...EMPTY_STAGE, tab: next }),
+    });
+  };
   const [layout, setLayout] = useLocalStorage(
     "t3-fleet:chats-layout",
     "list" as typeof ChatsLayout.Type,

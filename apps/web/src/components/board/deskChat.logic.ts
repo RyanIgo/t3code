@@ -14,6 +14,7 @@ import {
   waitingOnYou,
 } from "./desk.logic";
 import { ALL_APPS, type DeskChatLink, type DeskNotes, todayChatTitle } from "./deskNotes.logic";
+import { boardHref } from "./boardSearch.logic";
 
 export type DeskChatContext =
   | {
@@ -172,18 +173,17 @@ export function readDeskFragment(fragment: string): DeskTarget | null {
 
 /** The Do page's own address: open it in a tab, bookmark it, or send it. */
 export function doPageUrl(planner: string, todo: string): string {
-  const params = new URLSearchParams({ desk: "do", planner, todo });
-  return `${window.location.origin}/board#${params.toString()}`;
+  return boardHref({ stage: "do", planner, todo });
 }
 
 /** The Merge page's own address. */
 export function mergePageUrl(url: string): string {
-  return `${window.location.origin}/board#${new URLSearchParams({ desk: "merge", url }).toString()}`;
+  return boardHref({ stage: "merge", url });
 }
 
 /** The Decide page's own address. */
 export function decidePageUrl(id: string): string {
-  return `${window.location.origin}/board#${new URLSearchParams({ desk: "decide", id }).toString()}`;
+  return boardHref({ stage: "decide", id });
 }
 
 /** The chat's opening message: what Rigo is on, a snapshot, and how to build context. */
