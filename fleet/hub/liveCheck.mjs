@@ -54,8 +54,11 @@ export async function liveCheck({ repo, pr, token, health, fetchImpl = fetch }) 
     live: { url: health ?? null, commit: null, includes: null },
   };
   if (!merged || !pull.merge_commit_sha) return result;
-  const runs = await gh(`/repos/${repo}/commits/${pull.merge_commit_sha}/check-runs?per_page=100`);
-  Object.assign(result, checksOutcome(runs.check_runs ?? []));
+  // A token without the Checks permission can't read them; the rest of the answer still holds.
+  const runs = await gh(
+    `/repos/${repo}/commits/${pull.merge_commit_sha}/check-runs?per_page=100`,
+  ).catch(() => null);
+  if (runs) Object.assign(result, checksOutcome(runs.check_runs ?? []));
   if (!health) return result;
   try {
     const response = await fetchImpl(health, { signal: AbortSignal.timeout(8_000) });

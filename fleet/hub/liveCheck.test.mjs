@@ -63,6 +63,9 @@ it("says whether production runs the merged PR", async () => {
   });
   expect(behind.live.includes).toBe(false);
 
+  const noChecks = await check({ "/pulls/384": pull, "/healthz": { ok: true } });
+  expect(noChecks).toMatchObject({ state: "merged", checks: null });
+
   const silent = await check({ ...base, "/healthz": { ok: true } });
   expect(silent.live).toEqual({ url: "https://app/healthz", commit: null, includes: null });
 
