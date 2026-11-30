@@ -3,10 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type SheetSummary,
   sheetFinished,
+  sheetsForItem,
   sheetsTestingPr,
   sheetTurn,
   uncheckedRows,
 } from "./deskSheets";
+import type { DeskItem } from "./desk.logic";
+import { EMPTY_DESK_NOTES } from "./deskNotes.logic";
 
 const sheet = (
   title: string,
@@ -67,5 +70,31 @@ describe("sheetsTestingPr", () => {
     const named = [sheet("foundation#103 Weekly open PO report lists two POs", {})];
     expect(sheetsTestingPr(named, { ...fix, item }, () => "Materials")).toHaveLength(1);
     expect(sheetsTestingPr(named, fix, () => "Materials")).toHaveLength(0);
+  });
+});
+
+describe("sheetsForItem", () => {
+  it("skips a sheet that names the same number in another repo", () => {
+    const item = {
+      repo: "cfevans/cfe-drawings",
+      number: 156,
+      url: "https://github.com/cfevans/cfe-drawings/issues/156",
+      pullRequests: [{ number: 352, url: "https://github.com/cfevans/cfe-drawings/pull/352" }],
+    } as unknown as DeskItem;
+    const titles = sheetsForItem(
+      [
+        sheet("Test sheet — PR cfe-bizdev #156 Step 4", {}),
+        sheet("Review — PR cfe-drawings #352 Leveling", {}),
+        sheet("cfe-drawings#156 Export watermark", {}),
+        sheet("#156 no repo named", {}),
+      ],
+      item,
+      EMPTY_DESK_NOTES,
+    ).map((entry) => entry.title);
+    expect(titles).toEqual([
+      "Review — PR cfe-drawings #352 Leveling",
+      "cfe-drawings#156 Export watermark",
+      "#156 no repo named",
+    ]);
   });
 });

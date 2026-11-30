@@ -209,17 +209,27 @@ export function sheetsForItem(
   // make its sheets this item's.
   const threads = focusedThreads(notes, item.url);
   const storySheet = item.url ? notes.sheets[item.url]?.id : undefined;
-  const numbers = new Set(
-    [item.number, ...item.pullRequests.map((pr) => pr.number)].filter(
-      (value): value is number => value !== null,
-    ),
-  );
+  const short = (repo: string | null | undefined) => repo?.split("/").pop()?.toLowerCase() ?? null;
+  const mine = [
+    { repo: short(item.repo), number: item.number },
+    ...item.pullRequests.map((pr) => ({
+      repo: short(/github\.com\/[\w.-]+\/([\w.-]+)\/pull\//.exec(pr.url)?.[1] ?? item.repo),
+      number: pr.number,
+    })),
+  ];
+  // Numbers repeat across repos: a title naming another repo isn't this item's.
+  const isMine = (ref: { repo: string | null; number: number }) =>
+    mine.some(
+      (own) =>
+        own.number === ref.number &&
+        (ref.repo === null || own.repo === null || ref.repo === own.repo),
+    );
   // A chat often reviews several PRs, so its sheets count only when their title doesn't name
   // some other item.
   const reviews = (sheet: SheetSummary) => {
     if (sheet.id === storySheet) return true;
-    const named = [...sheet.title.matchAll(/#(\d+)/g)].map((match) => Number(match[1]));
-    if (named.some((number) => numbers.has(number))) return true;
+    const named = titleRefs(sheet.title);
+    if (named.some(isMine)) return true;
     return named.length === 0 && sheet.thread !== null && threads.has(sheet.thread.threadId);
   };
   return sheets
