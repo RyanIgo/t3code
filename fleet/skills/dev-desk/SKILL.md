@@ -293,9 +293,11 @@ node ~/.claude/skills/dev-desk/desk.mjs decisions "Data warehouse & company conn
   ```
   - `onlyYou` is why no agent can: `sign-in`, `phone`, `person` or `judgement`. Can't name one?
     Then it isn't his: an agent does it.
-  - `steps` are short actions, one per card he ticks. Each says where (`goTo`, an https page he
-    acts on) and how he knows it worked (`doneWhen`). No paragraphs; no GitHub issue links
-    (issues are for agents); no claude.ai pages (publish on the hub with t3-artifacts).
+  - `steps` are short actions, one per card he ticks. **Every** step says where (`goTo`: the https
+    page he acts on, or `mailto:` / `tel:` for a person) and how he knows it worked (`doneWhen`).
+    No paragraphs; no GitHub issue links (issues are for agents); no claude.ai pages (publish on
+    the hub with t3-artifacts); no one-time codes (they expire before an agent can use them) and
+    no "wait for …" steps (bring the to-do back when it's ready instead).
   - `item` is the repo#n it belongs to: when that ships, the line drops off his list, and the
     audit tells you to remove it. If the item changes after you wrote the line, re-check it.
   - **A test is not a to-do.** Testing a change is a hub test sheet handed over with

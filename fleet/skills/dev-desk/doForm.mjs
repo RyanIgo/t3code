@@ -32,6 +32,17 @@ export function doFormProblems(line) {
     if (texts.has(step.text)) problems.push(`step ${n} repeats an earlier step`);
     texts.add(step.text);
     if (!step.doneWhen) problems.push(`step ${n} needs "doneWhen" (what he sees when it worked)`);
+    // Links always (Board contract): every step says where it happens.
+    if (!step.goTo || !/^(https?:\/\/|mailto:|tel:|msteams:)/.test(step.goTo))
+      problems.push(`step ${n} needs "goTo": the link it happens at (https, mailto: or tel:)`);
+    if (/\b(one-?time code|verification code|2fa code|otp)\b/i.test(step.text ?? ""))
+      problems.push(
+        `step ${n} asks him to pass on a one-time code: agents can't use one in time; find another way`,
+      );
+    if (/^\s*wait (for|until)\b/i.test(step.text ?? ""))
+      problems.push(
+        `step ${n} is waiting, not doing: leave it off and bring the to-do back when it's ready`,
+      );
     if (step.goTo && /github\.com\/[^/]+\/[^/]+\/issues\//.test(step.goTo))
       problems.push(
         `step ${n} links a GitHub issue: issues are for agents; link the page he acts on`,
@@ -39,7 +50,6 @@ export function doFormProblems(line) {
     if (step.goTo && /claude\.ai\//.test(step.goTo))
       problems.push(`step ${n} links a claude.ai page: publish it on the hub (t3-artifacts)`);
   });
-  if (steps.length > 0 && !steps.some((step) => step.goTo))
-    problems.push('at least one step needs "goTo": the page he acts on');
+
   return problems;
 }

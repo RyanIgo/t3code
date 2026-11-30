@@ -15,7 +15,11 @@ const good = {
       goTo: "https://precon.cfevans.com/#/claude",
       doneWhen: "the add form is open",
     },
-    { text: "Paste and save", goTo: null, doneWhen: "it shows as version 1" },
+    {
+      text: "Paste and save",
+      goTo: "https://precon.cfevans.com/#/claude",
+      doneWhen: "it shows as version 1",
+    },
   ],
 };
 
@@ -46,6 +50,19 @@ describe("doFormProblems", () => {
     expect(problems).toMatch(/step 2 needs "doneWhen"/);
     expect(
       doFormProblems({ ...good, steps: [{ text: "a", goTo: null, doneWhen: "x" }] }).join(" "),
-    ).toMatch(/at least one step needs "goTo"/);
+    ).toMatch(/step 1 needs "goTo"/);
+  });
+  it("refuses one-time codes and waiting as steps", () => {
+    const steps = [
+      {
+        text: "Send me the one-time code from your phone",
+        goTo: "tel:+15555550100",
+        doneWhen: "x",
+      },
+      { text: "Wait for the deploy", goTo: "https://precon.cfevans.com", doneWhen: "y" },
+    ];
+    const problems = doFormProblems({ ...good, steps }).join(" ");
+    expect(problems).toMatch(/step 1 asks him to pass on a one-time code/);
+    expect(problems).toMatch(/step 2 is waiting, not doing/);
   });
 });
