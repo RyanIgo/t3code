@@ -21,6 +21,8 @@ import type { CardChatState } from "./boardCards.logic";
 import type { DeskItem } from "./desk.logic";
 import type { DeskPr } from "./deskPrs.logic";
 import type { DeskNotes, PlannerTodo } from "./deskNotes.logic";
+import { toastManager } from "../ui/toast";
+import { openSplitScreen } from "./DeskParts";
 import { TodoBody } from "./DeskSprintCockpit";
 import { isDevAddress, useThreadBrowser } from "./DeskTest";
 
@@ -58,11 +60,29 @@ export function DoPage(props: {
   const [page, setPage] = useState<string | null>(
     () => (props.todo.line.links ?? []).find(isHubPage) ?? null,
   );
-  // Too narrow for a page beside the to-do (the lg breakpoint hides it): a new tab instead.
-  const showPage = (url: string) => {
-    if (window.innerWidth < 1024) window.open(url, "_blank", "noopener,noreferrer");
-    else setPage(url);
-  };
+  // On a narrow window (his half of a split screen) the page stacks above the to-do, never hidden.
+  const showPage = (url: string) => setPage(url);
+  // The site the steps happen on (Precon, an admin page): his own browser on the right half, so
+  // the steps stay on the left. Not GitHub (issues are agent-only) and not hub pages.
+  const rightUrl =
+    (props.todo.line.links ?? []).find(
+      (url) => !isHubPage(url) && !/^https:\/\/github\.com\//.test(url),
+    ) ?? null;
+  const rightLink = rightUrl
+    ? {
+        url: rightUrl,
+        open: () => {
+          if (openSplitScreen(rightUrl) === "snap") {
+            toastManager.add({
+              type: "info",
+              title: "Opened in your browser",
+              description:
+                "Snap it right with Windows key + →, and this window left with Windows key + ←. The steps stack on the left.",
+            });
+          }
+        },
+      }
+    : null;
   const open = (url: string) => {
     if (isHubPage(url)) showPage(url);
     else void openInBrowser(url);
@@ -167,6 +187,21 @@ export function DoPage(props: {
           threadRef={threadRef ?? undefined}
           onOpenLink={open}
           pageBeside={page}
+          rightLink={page ? rightLink : null}
+          inlinePage={
+            page ? (
+              // Narrow window (his half of a split screen): the instructions stack here, under
+              // Your move, instead of disappearing with the page beside.
+              // oxlint-disable-next-line react/iframe-missing-sandbox -- the hub sandboxes /a/ pages itself
+              <iframe
+                key={page}
+                title="Instructions"
+                src={page}
+                allow="clipboard-write"
+                className="h-[75vh] w-full rounded-md border border-border bg-background lg:hidden"
+              />
+            ) : null
+          }
           opensLabel={(url) =>
             isHubPage(url)
               ? url === page
@@ -199,7 +234,7 @@ export function DoPage(props: {
           className="flex min-h-0 min-w-0 flex-1 flex-col border-s border-border max-lg:hidden"
         >
           <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1 text-xs">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">{page}</span>
+            <span className="min-w-0 flex-1 truncate font-semibold">Instructions</span>
             <a href={page} target="_blank" rel="noopener" className="hover:underline">
               New tab ↗
             </a>

@@ -136,6 +136,10 @@ function TodoDetails(props: {
   readonly opensLabel?: ((url: string) => string) | undefined;
   /** On the Do page: a page with its own steps shows beside, so it is the one set of steps. */
   readonly pageBeside?: string | null | undefined;
+  /** The site the steps happen on, opened in his own browser on the right half. */
+  readonly rightLink?: { readonly url: string; readonly open: () => void } | null | undefined;
+  /** The instructions page, stacked under Your move when the window is too narrow for beside. */
+  readonly inlinePage?: ReactNode;
 }) {
   const { line } = props;
   const [question, setQuestion] = useState("");
@@ -191,12 +195,28 @@ function TodoDetails(props: {
         />
       ) : null}
       {formSteps ? null : props.pageBeside ? (
-        <div className="flex flex-col gap-1 rounded-md border border-border bg-muted/40 px-3 py-2">
+        <div className="flex flex-col gap-1.5 rounded-md border border-border bg-muted/40 px-3 py-2">
           <span className="text-xs font-semibold">Your move</span>
-          <span>Follow the steps on the page beside →</span>
-          <span className="text-xs text-muted-foreground">
-            Then press Done here. Stuck or it looks wrong? Ask below.
-          </span>
+          <ol className="flex flex-col gap-1.5">
+            {props.rightLink ? (
+              <li className="flex flex-wrap items-center gap-2">
+                <span>1 ·</span>
+                <Button size="sm" onClick={props.rightLink.open}>
+                  Open {new URL(props.rightLink.url).hostname} on the right ↗
+                </Button>
+                <span className="text-xs text-muted-foreground">The steps stay here.</span>
+              </li>
+            ) : null}
+            <li>
+              {props.rightLink ? "2" : "1"} · Follow the steps on the instructions page
+              <span className="lg:hidden"> below ↓</span>
+              <span className="max-lg:hidden"> beside →</span>
+            </li>
+            <li>
+              {props.rightLink ? "3" : "2"} · Press <span className="font-semibold">Done</span> at
+              the bottom. Stuck or it looks wrong? Ask there.
+            </li>
+          </ol>
         </div>
       ) : start ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
@@ -212,6 +232,7 @@ function TodoDetails(props: {
           </span>
         </div>
       ) : null}
+      {formSteps ? null : props.inlinePage}
       {formSteps ? null : (
         <section className="flex flex-col gap-1">
           <DeskHeading>Why</DeskHeading>
@@ -1941,6 +1962,9 @@ export function TodoBody(
     readonly onOpenLink?: ((url: string) => void) | undefined;
     readonly opensLabel?: ((url: string) => string) | undefined;
     readonly pageBeside?: string | null | undefined;
+    readonly rightLink?: { readonly url: string; readonly open: () => void } | null | undefined;
+    /** The instructions page, stacked under Your move when the window is too narrow for beside. */
+    readonly inlinePage?: ReactNode;
   },
 ) {
   const sheets = useHubSheets();
@@ -2016,6 +2040,8 @@ export function TodoBody(
       onOpenLink={props.onOpenLink}
       opensLabel={props.opensLabel}
       pageBeside={props.pageBeside}
+      rightLink={props.rightLink}
+      inlinePage={props.inlinePage}
     />
   );
 }
