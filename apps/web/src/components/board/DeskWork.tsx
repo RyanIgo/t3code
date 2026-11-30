@@ -32,6 +32,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { toastManager } from "../ui/toast";
+import { useAppReach } from "./appProbe";
 import type { CardChatState } from "./boardCards.logic";
 import { chatStatus, chatTitle, type DeskItem, deskRef, deskTitle } from "./desk.logic";
 import { type DeskNotes, focusedChat } from "./deskNotes.logic";
@@ -808,6 +809,14 @@ export function ReviewAppCard(props: {
   const production = /^production\b/i.test(app.start?.trim() ?? "");
   // Folded by default: the start command and chat tools are for when the app is down.
   const [open, setOpen] = useLocalStorage("t3-fleet:app-card-open", false, Schema.Boolean);
+  // After "Ask the chat to start it": check every few seconds and say when it answers.
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  const reach = useAppReach(app.url, askedAt !== null ? 5_000 : 30_000, (next) => {
+    if (askedAt === null || next !== "up") return;
+    toastManager.add({ type: "success", title: "The app is running", description: app.url });
+    setAskedAt(null);
+  });
+  const starting = askedAt !== null && reach !== "up";
   const host = (() => {
     try {
       return new URL(app.url).host.split(".")[0];
@@ -849,8 +858,34 @@ export function ReviewAppCard(props: {
           </a>
         )}
         <ExternalLinkIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        {production ? null : (
+          <Badge
+            size="sm"
+            variant={
+              starting
+                ? "info"
+                : reach === "up"
+                  ? "success"
+                  : reach === "down"
+                    ? "error"
+                    : "outline"
+            }
+          >
+            {starting
+              ? "Starting…"
+              : reach === "up"
+                ? "✓ Running"
+                : reach === "down"
+                  ? "Not answering"
+                  : "Not checked"}
+          </Badge>
+        )}
         <span className="ml-auto shrink-0 text-2xs text-muted-foreground">
-          {open ? "" : "If it's down: start, chat, terminal"}
+          {open
+            ? ""
+            : reach === "down"
+              ? "Start it: open this"
+              : "If it's down: start, chat, terminal"}
         </span>
       </summary>
       <div className="flex flex-col gap-2 pt-2 pb-1.5">
@@ -899,14 +934,16 @@ export function ReviewAppCard(props: {
             </Button>
             <Button
               size="xs"
-              onClick={() =>
+              disabled={starting}
+              onClick={() => {
+                setAskedAt(Date.now());
                 props.onAsk(
-                  `The app for "${props.sheetTitle}" isn't answering at ${app.url}. Start it again${app.start ? ` (${app.start})` : ""}, check it answers, then tell me.`,
-                )
-              }
+                  `The app for "${props.sheetTitle}" isn't answering at ${app.url}. Start it again${app.start ? ` (${app.start})` : ""}, check that ${app.url} answers, then reply in one line: "Running: ${app.url}" (or what's stopping it).`,
+                );
+              }}
             >
               <PlayIcon />
-              Ask the chat to start it
+              {starting ? "Starting… the card says when it's up" : "Ask the chat to start it"}
             </Button>
           </div>
         ) : null}
