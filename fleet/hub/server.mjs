@@ -617,6 +617,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
                 submittedAt: artifact.submissions?.at(-1)?.at ?? null,
                 // For Now: a Live sheet on production waits until its change is deployed.
                 env: artifact.where?.env ?? null,
+                closedAt: artifact.closedAt ?? null,
                 appUrl: typeof artifact.app?.url === "string" ? artifact.app.url : null,
               }
             : {}),
@@ -674,7 +675,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     }
     return true;
   }
-  const match = pathname.match(/^\/fleet\/artifacts\/([a-z0-9]{12})(?:\/(state|submit))?$/);
+  const match = pathname.match(/^\/fleet\/artifacts\/([a-z0-9]{12})(?:\/(state|submit|close))?$/);
   if (!match || !ARTIFACT_ID.test(match[1])) return (reply(404, { error: "not-found" }), true);
   const [, id, action] = match;
   if (!action) {
@@ -692,11 +693,19 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     return publishArtifact(id, false, req, reply, login);
   }
   if (req.method !== "POST") return (reply(405, { error: "method-not-allowed" }), true);
+  if (action === "close" && !owner) return (reply(403, { error: "owners only" }), true);
   const body = await readJsonBody(req);
   const outcome = await serialized(async () => {
     const artifact = await readArtifact(id);
     if (!artifact) return { status: 404, body: { error: "not-found" } };
     const at = new Date().toISOString();
+    // Closed: off the Board for good (the link still opens it); { closed: false } reopens it.
+    if (action === "close") {
+      artifact.closedAt = body?.closed === false ? null : at;
+      pushHistory(artifact, { at, by: login, change: artifact.closedAt ? "closed" : "reopened" });
+      await writeArtifact(artifact);
+      return { status: 200, body: { closedAt: artifact.closedAt } };
+    }
     if (action === "submit") {
       const text = typeof body?.text === "string" ? body.text.slice(0, MAX_NOTE) : "";
       artifact.submissions = [...(artifact.submissions ?? []), { at, by: login, text }].slice(-50);

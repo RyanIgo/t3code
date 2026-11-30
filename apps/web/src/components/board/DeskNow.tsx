@@ -14,6 +14,7 @@ import { isDependencyUpdate, type DeskPr } from "./deskPrs.logic";
 import { decidePageUrl, doPageUrl, mergePageUrl } from "./deskChat.logic";
 import { DeskHeading } from "./DeskParts";
 import {
+  closeSheet,
   itemForSheet,
   type SheetSummary,
   sheetsTestingPr,
@@ -40,24 +41,28 @@ import {
   VerbChip,
 } from "./deskLevels";
 import { arrivals, backAgain, stamp } from "./deskFocus.logic";
+import { useSendToChat } from "./deskSend";
 import { awaitedPr } from "./deskStage.logic";
-import { BEHIND_GROUPS, type BehindGroup, behindGroup } from "./nowGroups.logic";
+import {
+  BEHIND_GROUPS,
+  type BehindGroup,
+  behindGroup,
+  chatWait,
+  KEEP_OR_CLOSE_MS,
+  parkedOn,
+} from "./nowGroups.logic";
 import { isStaleAsk, shippedFocus, WRAP_ASKED } from "./wrapUp.logic";
 
-const SHEET_DAYS = 14;
 /** A sheet nobody touched or asked about for this long waits in "Older sheets", not the queue. */
 const FRESH_SHEET_DAYS = 3;
 const DAY_MS = 86_400_000;
 const TIMES = Schema.Record(Schema.String, Schema.Number);
 const NO_TIMES: Record<string, number> = {};
 
-/** Test sheets not finished clean, changed in the last two weeks, newest first. */
-function sheetsToTest(all: ReadonlyArray<SheetSummary>, nowMs: number): SheetSummary[] {
+/** Test sheets not finished clean and not closed, newest first: none drops off by age. */
+function sheetsToTest(all: ReadonlyArray<SheetSummary>): SheetSummary[] {
   return all
-    .filter(
-      (sheet) =>
-        sheetTurn(sheet) !== "clean" && nowMs - Date.parse(sheet.updatedAt) < SHEET_DAYS * DAY_MS,
-    )
+    .filter((sheet) => !sheet.closedAt && sheetTurn(sheet) !== "clean")
     .toSorted((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 
@@ -104,7 +109,7 @@ export interface Entry {
   /** The planner to-do behind the row, for Done and "give it to an agent". */
   readonly todo?: PlannerTodo;
   /** Groups rows that aren't Rigo's: agents working, finished turns, older sheets. */
-  readonly fold?: "agents" | "sheets" | "release" | "deploy";
+  readonly fold?: "agents" | "release" | "deploy";
   /** The priority (P0–P3) of the item behind the row, when there is one. */
   readonly priority?: string | null;
   /** The area ("<App> · <feature>") of the item behind the row, for stars. */
@@ -113,6 +118,8 @@ export interface Entry {
   readonly level?: DeskLevel | null;
   /** The stage screen's own address, for Open ↗ in a new tab. */
   readonly href?: string;
+  /** One-click moves in the Quick view besides Open (Nudge, Close the sheet…). */
+  readonly actions?: ReadonlyArray<{ readonly label: string; readonly run: () => void }>;
   readonly onClick: () => void;
 }
 
@@ -120,6 +127,8 @@ const OTHER = "Other";
 /** Queue order: finishing what's half done first, then quick calls, then longer work. */
 const VERB_ORDER: Record<string, number> = {
   Retest: 0,
+  Stuck: 1,
+  Ready: 1,
   Answer: 1,
   Approve: 1,
   "Needs you": 1,
@@ -131,6 +140,7 @@ const VERB_ORDER: Record<string, number> = {
   Review: 4,
   Read: 5,
   Test: 6,
+  "Keep?": 6,
   Do: 7,
 };
 
@@ -249,7 +259,6 @@ export function NowView(
     if (fold instanceof HTMLDetailsElement) fold.open = true;
     fold?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-  const older = entries.filter((entry) => entry.fold === "sheets");
   const release = entries.filter((entry) => entry.fold === "release");
   const mineAll = all.filter((entry) => entry.mine);
 
@@ -373,11 +382,6 @@ export function NowView(
             entries={behind.get(group) ?? []}
           />
         ))}
-        <Fold
-          label={`Older sheets · ${older.length}`}
-          hint={`Test sheets nobody touched or asked about in ${FRESH_SHEET_DAYS} days.`}
-          entries={older}
-        />
         {props.done}
       </section>
       <NowQuickView
@@ -542,7 +546,65 @@ export function useNowEntries(props: NowInput): {
   readonly bumps: number;
 } {
   const allSheets = useHubSheets();
-  const sheets = sheetsToTest(allSheets, props.nowMs);
+  const sheets = sheetsToTest(allSheets);
+  const sendToChat = useSendToChat();
+  const say = (chat: CardChatState, text: string, done: string) =>
+    void sendToChat(chat, text).then((ok) =>
+      toastManager.add(
+        ok
+          ? { type: "success", title: done }
+          : { type: "error", title: "Couldn't send it", description: chatTitle(chat.title) },
+      ),
+    );
+  const plannerOf = (app: string) =>
+    props.chats.find(
+      (chat) => props.notes?.work[chat.threadId]?.role === "planner" && appOfChat(chat) === app,
+    ) ?? null;
+  // A stuck hand-off's moves: nudge the chat, give it to the app's planner, or close the sheet.
+  const stuckActions = (input: {
+    readonly chat: CardChatState | null;
+    readonly app: string;
+    readonly nudge: string;
+    readonly handOff: string;
+    readonly sheetId?: string;
+  }): NonNullable<Entry["actions"]> => {
+    const planner = plannerOf(input.app);
+    return [
+      ...(input.chat
+        ? [
+            {
+              label: "Nudge the chat",
+              run: () => input.chat && say(input.chat, input.nudge, "Nudged"),
+            },
+          ]
+        : []),
+      ...(planner && planner.threadId !== input.chat?.threadId
+        ? [
+            {
+              label: "Give it to the planner",
+              run: () => say(planner, input.handOff, "Given to the planner"),
+            },
+          ]
+        : []),
+      ...(input.sheetId
+        ? [
+            {
+              label: "Close the sheet",
+              run: () => {
+                const id = input.sheetId ?? "";
+                void closeSheet(id, true).then((ok) =>
+                  toastManager.add(
+                    ok
+                      ? { type: "success", title: "Sheet closed" }
+                      : { type: "error", title: "Couldn't close the sheet" },
+                  ),
+                );
+              },
+            },
+          ]
+        : []),
+    ];
+  };
   const work = props.notes?.work ?? {};
   const appOfChat = (chat: CardChatState) => props.appOf(chat) ?? OTHER;
   const levelOfChat = (chat: CardChatState): DeskLevel | null =>
@@ -692,11 +754,45 @@ export function useNowEntries(props: NowInput): {
                 fold: "agents",
                 ask: next.replace(RIGO_NEXT, ""),
               })
-          : chatEntry(chat, "review", "Finished", "secondary", {
-              mine: false,
-              fold: "agents",
-              ask: next ?? (planner ? "planner: its asks are on your queue" : "nothing asked"),
-            });
+          : (() => {
+              // Parked until another item ships: once it has, the chat can carry on.
+              const app = appOfChat(chat);
+              const done = parkedOn(next ?? "")
+                .map((number) =>
+                  (props.items ?? []).find(
+                    (item) => item.number === number && (item.app === app || app === OTHER),
+                  ),
+                )
+                .find((item) => item && item.state !== "open" && item.state !== "draft");
+              if (next && done)
+                return chatEntry(chat, "review", "Ready", "success", {
+                  mine: true,
+                  minutes: 1,
+                  ask: `It waited for ${deskRef(done) ?? "an item"}, which is done: tell it to carry on`,
+                  waiting: ago(props.nowMs, done.closedAt),
+                  since: done.closedAt,
+                  actions: [
+                    {
+                      label: "Tell it to carry on",
+                      run: () =>
+                        say(
+                          chat,
+                          `${deskRef(done) ?? "What you parked for"} is done (${done.title}). Carry on with: ${next}`,
+                          "Sent",
+                        ),
+                    },
+                  ],
+                });
+              return chatEntry(chat, "review", "Finished", "secondary", {
+                mine: false,
+                fold: "agents",
+                ask: next
+                  ? `${next} · quiet ${ago(props.nowMs, chat.since)}`
+                  : planner
+                    ? "planner: its asks are on your queue"
+                    : "nothing asked",
+              });
+            })();
       }),
     // A blocked item is Rigo's to unblock. One "In Review" with an open PR is really that PR:
     // shown once as its Merge row when it's ready, otherwise folded with what it waits on.
@@ -762,16 +858,42 @@ export function useNowEntries(props: NowInput): {
         href: testPageUrl(sheet.id),
         onClick: () => props.onOpenSheet(sheet),
       };
-      // Submitted: the chat has his results and notes; it comes back as re-tests when fixed.
-      if (turn === "agent")
+      // Submitted: the chat has his results and notes; it comes back as re-tests when fixed. A
+      // chat that stopped without re-publishing, or never picked them up, is stuck: his to move.
+      if (turn === "agent") {
+        const owner = props.chats.find((chat) => chat.threadId === sheet.thread?.threadId) ?? null;
+        const wait = chatWait(owner, sheet.submittedAt, props.nowMs);
+        const sent = ago(props.nowMs, sheet.submittedAt);
+        const what = fail + noted > 0 ? "notes" : "results";
+        if (wait.status === "stuck")
+          return {
+            ...common,
+            badge: "Stuck",
+            tone: "error",
+            ask: owner
+              ? `${chatTitle(owner.title)} has your ${what} from ${sent} ago and stopped without a fix`
+              : `No chat has your ${what} from ${sent} ago`,
+            mine: true,
+            minutes: 1,
+            waiting: sent,
+            since: sheet.submittedAt ?? sheet.updatedAt,
+            actions: stuckActions({
+              chat: owner,
+              app: common.app,
+              nudge: `You have my test results on "${sheet.title}" from ${sent} ago (${testPageUrl(sheet.id)}). Fix what failed and re-publish the sheet for a re-test, or tell me in one line what's blocking you.`,
+              handOff: `"${sheet.title}" (${testPageUrl(sheet.id)}) has my test results from ${sent} ago and ${owner ? `its chat (${chatTitle(owner.title)}) stopped` : "no chat has them"}. Give it to a chat to fix and re-publish, or close the sheet if it no longer matters.`,
+              sheetId: sheet.id,
+            }),
+          };
         return {
           ...common,
           badge: "Sent",
           tone: "secondary",
-          ask: `You submitted ${ago(props.nowMs, sheet.submittedAt)} ago; the chat is acting on your ${fail + noted > 0 ? "notes" : "results"}`,
+          ask: `Waiting on ${owner ? chatTitle(owner.title) : "its chat"} · ${wait.status === "working" ? `working on your ${what}` : "quiet, not stuck yet"} · you submitted ${sent} ago`,
           mine: false,
           fold: "agents",
         };
+      }
       // A Live sheet on production can't be tested before its change is merged and deployed.
       const awaited = awaitedPr(sheet, [
         ...(sheetItem?.pullRequests ?? []),
@@ -811,7 +933,29 @@ export function useNowEntries(props: NowInput): {
           fold: "agents",
         };
       const then = merging ? `, then Merge ${prRef(merging)}` : "";
-      const mine = retest > 0 || asks.length > 0 || fresh || turn === "issues" || !!merging;
+      // Untouched for days: still his turn, so it stays on the queue, asking to test or close.
+      const untouched = ago(props.nowMs, sheet.updatedAt);
+      const stale = retest === 0 && asks.length === 0 && !fresh && turn === "rigo" && !merging;
+      if (stale) {
+        const keep = props.nowMs - Date.parse(sheet.updatedAt) > KEEP_OR_CLOSE_MS;
+        return {
+          ...common,
+          badge: keep ? "Keep?" : "Test",
+          tone: "warning",
+          ask: `Untouched ${untouched}: ${left} ${left === 1 ? "check" : "checks"} left. Test it, or close it if it no longer matters`,
+          mine: true,
+          minutes: keep ? 1 : Math.max(2, left),
+          waiting: untouched,
+          since: sheet.updatedAt,
+          actions: stuckActions({
+            chat: null,
+            app: common.app,
+            nudge: "",
+            handOff: "",
+            sheetId: sheet.id,
+          }),
+        };
+      }
       return {
         ...common,
         badge: retest > 0 ? "Retest" : "Test",
@@ -824,8 +968,8 @@ export function useNowEntries(props: NowInput): {
               : asks[0]
                 ? `Planner asks: ${asks[0]}${asks.length > 1 ? ` (+${asks.length - 1} more)` : ""}${then}`
                 : `${left} ${left === 1 ? "check" : "checks"} left${then}`,
-        mine,
-        ...(mine ? { minutes: Math.max(2, retest > 0 ? retest : left) } : { fold: "sheets" }),
+        mine: true,
+        minutes: Math.max(2, retest > 0 ? retest : left),
         waiting: ago(props.nowMs, sheet.updatedAt),
         since: sheet.updatedAt,
       } as Entry;
@@ -871,6 +1015,11 @@ export function useNowEntries(props: NowInput): {
             onClick: () => props.onOpenPr(pr),
           };
         const title = pr.title && pr.title !== ref ? pr.title : (pr.item?.title ?? pr.title);
+        const lastChat =
+          pr.chats.toSorted(
+            (a, b) => (Date.parse(b.since ?? "") || 0) - (Date.parse(a.since ?? "") || 0),
+          )[0] ?? null;
+        const fixer = chatWait(lastChat, null, props.nowMs);
         return busy.length > 0
           ? {
               key: `pr:${pr.url}`,
@@ -914,17 +1063,31 @@ export function useNowEntries(props: NowInput): {
                 title,
                 meta: ref,
                 priority: pr.item?.priority ?? null,
-                // Only Merge is his; a failing PR goes back to its chat, a landed one wraps up.
+                // Only Merge is his; a failing PR goes back to its chat, a landed one wraps up. A
+                // fix no chat is making (none on it, or quiet for a day) is stuck: his to move.
                 ...(pr.stage === "ready"
                   ? { mine: true, minutes: 2 }
-                  : {
-                      mine: false,
-                      fold: "agents" as const,
-                      ask:
-                        pr.stage === "fix"
-                          ? `Its chat fixes: ${pr.reasons.join(", ")}`
-                          : "Already in main: wrap-up closes it",
-                    }),
+                  : pr.stage === "fix" && fixer.status === "stuck"
+                    ? {
+                        badge: "Stuck",
+                        mine: true,
+                        minutes: 1,
+                        ask: `${lastChat ? `${chatTitle(lastChat.title)} stopped` : "No chat is on it"} · needs: ${pr.reasons.join(", ")}`,
+                        actions: stuckActions({
+                          chat: lastChat,
+                          app: pr.app ?? OTHER,
+                          nudge: `${ref} (${pr.url}) needs: ${pr.reasons.join(", ")}. Fix it and push, or tell me in one line what's blocking you.`,
+                          handOff: `${ref} (${pr.url}) needs: ${pr.reasons.join(", ")}, and ${lastChat ? "its chat stopped" : "no chat is on it"}. Give it to a chat to fix, or close the PR if it's no longer wanted.`,
+                        }),
+                      }
+                    : {
+                        mine: false,
+                        fold: "agents" as const,
+                        ask:
+                          pr.stage === "fix"
+                            ? `Waiting on ${lastChat ? chatTitle(lastChat.title) : "its chat"} to fix: ${pr.reasons.join(", ")}`
+                            : "Already in main: wrap-up closes it",
+                      }),
                 ...(pr.stage === "ready" ? { href: mergePageUrl(pr.url) } : {}),
                 onClick: () =>
                   pr.stage === "ready" && props.onOpenMerge
@@ -1069,6 +1232,18 @@ function NowQuickView(props: {
                   Open
                 </Button>
               )}
+              {(entry.actions ?? []).map((action) => (
+                <Button
+                  key={action.label}
+                  variant="outline"
+                  onClick={() => {
+                    action.run();
+                    props.onClose();
+                  }}
+                >
+                  {action.label}
+                </Button>
+              ))}
               {props.onLater ? (
                 <Button variant="ghost" onClick={() => props.onLater?.(entry)}>
                   Later

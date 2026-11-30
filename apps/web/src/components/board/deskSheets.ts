@@ -37,6 +37,19 @@ export interface SheetSummary {
   /** Dev or Live, and the app it opens (from a newer hub). */
   readonly env?: "dev" | "live" | null;
   readonly appUrl?: string | null;
+  /** When Rigo closed it: off the Board until it's reopened or republished. */
+  readonly closedAt?: string | null;
+}
+
+/** Closes a sheet (off the Board; its link still opens it), or reopens it. */
+export async function closeSheet(id: string, closed: boolean): Promise<boolean> {
+  const response = await fetch(`/fleet/artifacts/${encodeURIComponent(id)}/close`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ closed }),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  return response?.ok === true;
 }
 
 /** The parts of a full sheet the Review tab shows above the checks. */

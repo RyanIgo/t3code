@@ -29,7 +29,13 @@ import { chatStatus, chatTitle, type DeskItem, deskRef, deskTitle } from "./desk
 import type { DeskNotes } from "./deskNotes.logic";
 import { useSendToChat } from "./deskSend";
 import { openSplitScreen } from "./DeskParts";
-import { type SheetSummary, testPageUrl, useSheetDetail, useSheetRelay } from "./deskSheets";
+import {
+  closeSheet,
+  type SheetSummary,
+  testPageUrl,
+  useSheetDetail,
+  useSheetRelay,
+} from "./deskSheets";
 import { LiveStatus, SentState, StageBar } from "./DeskStage";
 import { isDevAddress, sheetPrs } from "./deskStage.logic";
 import { openChatTerminal, ReviewAppCard } from "./DeskWork";
@@ -302,6 +308,26 @@ export function TestPage(props: {
 
   const sheet: ReactNode = (
     <>
+      {props.sheet?.closedAt ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/40 px-3 py-2 text-sm">
+          <span>Closed: this sheet is off the Board.</span>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              void closeSheet(props.sheetId, false).then((ok) =>
+                toastManager.add(
+                  ok
+                    ? { type: "success", title: "Sheet reopened" }
+                    : { type: "error", title: "Couldn't reopen the sheet" },
+                ),
+              )
+            }
+          >
+            Reopen
+          </Button>
+        </div>
+      ) : null}
       {detail?.where?.env === "live" ? (
         <div className="shrink-0 px-3 pt-3">
           <LiveStatus

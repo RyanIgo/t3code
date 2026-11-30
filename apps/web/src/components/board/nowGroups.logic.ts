@@ -41,3 +41,39 @@ export function behindGroup(entry: {
   }
   return "waiting";
 }
+
+const DAY_MS = 86_400_000;
+/** A wait with no movement for this long is stuck: it comes to Rigo's queue. */
+const STUCK_MS = DAY_MS;
+/** A sheet nobody touched for this long asks "keep or close?" instead of waiting quietly. */
+export const KEEP_OR_CLOSE_MS = 14 * DAY_MS;
+
+/**
+ * Where a chat is on what it was handed: working, quiet for less than a day, or stuck (quiet for
+ * longer, or no chat at all). Quiet counts from the hand-off or the chat's last turn, whichever
+ * came later.
+ */
+export function chatWait(
+  chat: {
+    readonly working: boolean;
+    readonly needsYou: boolean;
+    readonly since: string | null;
+  } | null,
+  handedAt: string | null | undefined,
+  nowMs: number,
+): { readonly status: "working" | "idle" | "stuck"; readonly quietMs: number | null } {
+  if (!chat) return { status: "stuck", quietMs: null };
+  if (chat.working) return { status: "working", quietMs: 0 };
+  const last = Math.max(Date.parse(handedAt ?? "") || 0, Date.parse(chat.since ?? "") || 0);
+  const quietMs = last > 0 ? nowMs - last : null;
+  // A chat asking Rigo something is on his queue as its own row, so it isn't stuck.
+  if (chat.needsYou) return { status: "idle", quietMs };
+  return { status: quietMs !== null && quietMs > STUCK_MS ? "stuck" : "idle", quietMs };
+}
+
+/** The item numbers a parked next waits for: the "#N" right after until, after, once or when. */
+export function parkedOn(next: string): number[] {
+  return [...next.matchAll(/\b(?:until|after|once|when)\s+(?:[\w.-]+\s?)?#(\d+)/gi)].map((match) =>
+    Number(match[1]),
+  );
+}
