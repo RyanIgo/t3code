@@ -103,6 +103,7 @@ import { MobileBottomBar, MobileNow, type MobileScreen, MobileSprint } from "./D
 import { SidebarWork } from "./SidebarWork";
 import { AgentsView, PlanPane } from "./DeskAgents";
 import { DecidePage } from "./DeskDecide";
+import { MergePage } from "./DeskMerge";
 import { MachinesCard } from "./DeskMachines";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -127,6 +128,7 @@ import {
   type DeskChatContext,
   decidePageUrl,
   doPageUrl,
+  mergePageUrl,
   readDeskFragment,
 } from "./deskChat.logic";
 import type { DraftId } from "../../composerDraftStore";
@@ -329,6 +331,9 @@ export function DeskPage(props: {
   const [decidePage, setDecidePage] = useState<string | null>(
     deepLink?.kind === "decide" ? deepLink.id : null,
   );
+  const [mergePage, setMergePage] = useState<string | null>(
+    deepLink?.kind === "merge" ? deepLink.url : null,
+  );
   // A stage page keeps its own address while it shows, so the tab can be bookmarked or sent.
   const stageUrl = testSheet
     ? testPageUrl(testSheet)
@@ -336,7 +341,9 @@ export function DeskPage(props: {
       ? doPageUrl(doTodo.threadId, doTodo.text)
       : decidePage
         ? decidePageUrl(decidePage)
-        : null;
+        : mergePage
+          ? mergePageUrl(mergePage)
+          : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the open stage page into the browser's address
   useEffect(() => {
     if (!stageUrl) return;
@@ -438,6 +445,9 @@ export function DeskPage(props: {
         return;
       } else if (target.kind === "decide") {
         setDecidePage(target.id);
+        return;
+      } else if (target.kind === "merge") {
+        setMergePage(target.url);
         return;
       } else if (target.kind === "today") {
         setMode("now");
@@ -1177,6 +1187,40 @@ export function DeskPage(props: {
         ? doSent.todo
         : null))
     : null;
+  if (mergePage && !testSheet && !doing && !decidePage) {
+    return (
+      <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+        <MergePage
+          url={mergePage}
+          pr={prs.find((entry) => entry.url === mergePage) ?? null}
+          prs={prs}
+          mergerOf={(pr) =>
+            pr.chats.find((chat) => !chat.working) ??
+            pr.chats[0] ??
+            (pr.app ? plannerOf(pr.app) : null)
+          }
+          appOfSheet={(sheet) => {
+            const chat = props.pinnable.find((entry) => entry.threadId === sheet.thread?.threadId);
+            return (chat ? appOf(chat) : null) ?? "Other";
+          }}
+          notes={notes.notes}
+          onOpenChat={(chat) => {
+            setMergePage(null);
+            setModal({ itemId: null, chat, sequence: [] });
+          }}
+          onOpenItem={(entry) => {
+            setMergePage(null);
+            openItemIn([])(entry);
+          }}
+          onDelay={(pr, until) => {
+            savePushBack(`pr:${pr.url}`, until, pr.title);
+            setMergePage(null);
+          }}
+          onBoard={() => setMergePage(null)}
+        />
+      </SidebarInset>
+    );
+  }
   if (decidePage && !testSheet && !doing) {
     const decision = notes.notes.decisions[decidePage] ?? null;
     return (
@@ -1413,6 +1457,7 @@ export function DeskPage(props: {
       {mode === "now" ? (
         <NowView
           onPushBack={pushBack}
+          onOpenMerge={(pr) => setMergePage(pr.url)}
           nowMs={nowMs}
           chats={props.chats}
           waiting={waitingOnYou(items)}

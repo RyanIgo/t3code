@@ -11,7 +11,7 @@ import { toastManager } from "../ui/toast";
 import type { CardChatState } from "./boardCards.logic";
 import { chatTitle, type DeskItem, deskRef, deskTitle } from "./desk.logic";
 import { isDependencyUpdate, type DeskPr } from "./deskPrs.logic";
-import { decidePageUrl, doPageUrl } from "./deskChat.logic";
+import { decidePageUrl, doPageUrl, mergePageUrl } from "./deskChat.logic";
 import { DeskHeading } from "./DeskParts";
 import {
   itemForSheet,
@@ -105,7 +105,7 @@ export interface Entry {
   /** The planner to-do behind the row, for Done and "give it to an agent". */
   readonly todo?: PlannerTodo;
   /** Groups rows that aren't Rigo's: agents working, finished turns, older sheets. */
-  readonly fold?: "agents" | "sheets";
+  readonly fold?: "agents" | "sheets" | "release";
   /** The priority (P0–P3) of the item behind the row, when there is one. */
   readonly priority?: string | null;
   /** The area ("<App> · <feature>") of the item behind the row, for stars. */
@@ -146,6 +146,8 @@ export interface NowInput {
   readonly onOpenChat: (chat: CardChatState) => void;
   readonly onOpenItem: (item: DeskItem) => void;
   readonly onOpenPr: (pr: DeskPr) => void;
+  /** A ready PR's Merge page, in place. */
+  readonly onOpenMerge?: (pr: DeskPr) => void;
   readonly onOpenSheet: (sheet: SheetSummary) => void;
   /** Chats' roles and `next` lines: what tells a finished turn that needs Rigo from one that doesn't. */
   readonly notes?: DeskNotes;
@@ -239,6 +241,7 @@ export function NowView(
   ];
   const agents = entries.filter((entry) => entry.fold === "agents");
   const older = entries.filter((entry) => entry.fold === "sheets");
+  const release = entries.filter((entry) => entry.fold === "release");
   const mineAll = all.filter((entry) => entry.mine);
 
   const appChoices = [...new Set(mineAll.map((entry) => entry.app))].toSorted((x, y) =>
@@ -331,6 +334,11 @@ export function NowView(
             })}
           </ul>
         ) : null}
+        <Fold
+          label={`Your release list · ${release.length}`}
+          hint="Ready PRs you said merge when you next release. Open one to Release now."
+          entries={release}
+        />
         <Fold
           label={`Agents on it · ${agents.length}`}
           hint="Working, waiting on a build, tests or a merge, or finished with nothing asked of you."
@@ -889,21 +897,40 @@ export function useNowEntries(props: NowInput): {
               fold: "agents",
               onClick: () => props.onOpenPr(pr),
             }
-          : {
-              key: `pr:${pr.url}`,
-              level: itemLevel(pr.item),
-              feature: pr.item?.feature ?? null,
-              lane: "merge",
-              app: pr.app ?? OTHER,
-              badge: stage.label,
-              tone: stage.tone,
-              title,
-              meta: ref,
-              priority: pr.item?.priority ?? null,
-              mine: true,
-              minutes: 2,
-              onClick: () => props.onOpenPr(pr),
-            };
+          : pr.stage === "ready" && props.notes?.releases[pr.url]?.onList
+            ? {
+                key: `pr:${pr.url}`,
+                level: itemLevel(pr.item),
+                lane: "merge",
+                app: pr.app ?? OTHER,
+                badge: "Release list",
+                tone: "success",
+                title,
+                meta: ref,
+                ask: "Merges when you press Release now",
+                mine: false,
+                fold: "release",
+                onClick: () => (props.onOpenMerge ?? props.onOpenPr)(pr),
+              }
+            : {
+                key: `pr:${pr.url}`,
+                level: itemLevel(pr.item),
+                feature: pr.item?.feature ?? null,
+                lane: "merge",
+                app: pr.app ?? OTHER,
+                badge: stage.label,
+                tone: stage.tone,
+                title,
+                meta: ref,
+                priority: pr.item?.priority ?? null,
+                mine: true,
+                minutes: 2,
+                ...(pr.stage === "ready" ? { href: mergePageUrl(pr.url) } : {}),
+                onClick: () =>
+                  pr.stage === "ready" && props.onOpenMerge
+                    ? props.onOpenMerge(pr)
+                    : props.onOpenPr(pr),
+              };
       }),
   ];
   const decisions = (props.decisions ?? []).map((decision): Entry => {

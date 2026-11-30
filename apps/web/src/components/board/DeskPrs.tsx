@@ -7,6 +7,7 @@ import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import type { CardChatState } from "./boardCards.logic";
+import { mergePageUrl } from "./deskChat.logic";
 import { DeskHeading, openExternal } from "./DeskParts";
 import { type DeskPr, PR_STAGES, type PrStage } from "./deskPrs.logic";
 
@@ -85,8 +86,11 @@ export function PrPanel(props: {
       ) : null}
       <div className="flex flex-wrap gap-1.5">
         {pr.stage === "ready" ? (
-          <Button size="xs" onClick={() => openExternal(pr.url)}>
-            Merge on GitHub
+          <Button
+            size="xs"
+            render={<a href={mergePageUrl(pr.url)} target="_blank" rel="noreferrer" />}
+          >
+            Merge ↗
           </Button>
         ) : pr.stage === "landed" ? (
           <Button size="xs" onClick={() => openExternal(pr.url)}>

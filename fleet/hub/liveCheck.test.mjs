@@ -66,6 +66,16 @@ it("says whether production runs the merged PR", async () => {
   const noChecks = await check({ "/pulls/384": pull, "/healthz": { ok: true } });
   expect(noChecks).toMatchObject({ state: "merged", checks: null });
 
+  const viaPulls = await check({
+    ...base,
+    "/healthz": { commit: "ddddddd" },
+    "/commits/ddddddd/pulls": [{ merged_at: "2026-11-30T16:30:00Z" }],
+  });
+  expect(viaPulls.live.includes).toBe(true);
+
+  const same = await check({ ...base, "/healthz": { commit: "aaaaaaa" } });
+  expect(same.live.includes).toBe(true);
+
   const silent = await check({ ...base, "/healthz": { ok: true } });
   expect(silent.live).toEqual({ url: "https://app/healthz", commit: null, includes: null });
 

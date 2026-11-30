@@ -77,7 +77,8 @@ export function BoardPage() {
       target.kind === "today" ||
       target.kind === "test" ||
       target.kind === "do" ||
-      target.kind === "decide"
+      target.kind === "decide" ||
+      target.kind === "merge"
         ? "now"
         : target.kind === "sprint"
           ? "sprint"

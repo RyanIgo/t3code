@@ -183,7 +183,11 @@ interface LiveCheck {
   readonly mergedAt: string | null;
   readonly checks: "success" | "failure" | "pending" | null;
   readonly checksAt: string | null;
-  readonly live: { readonly url: string | null; readonly includes: boolean | null };
+  readonly live: {
+    readonly url: string | null;
+    readonly commit: string | null;
+    readonly includes: boolean | null;
+  };
 }
 
 /** The hub's live check for each PR, refreshed every minute while the sheet is open. */
@@ -264,15 +268,20 @@ export function LiveStatus(props: {
                         "ok",
                         `Live: ${pr} is running on ${hostOf(check.live.url)}. Test away.`,
                       ] as const)
-                    : check.live.includes === false
+                    : check.live.includes === null && check.live.commit
                       ? ([
                           "wait",
-                          `${pr} ${merged}, but ${hostOf(check.live.url)} still runs an older version. Wait for the deploy.`,
+                          `${pr} ${merged}; ${hostOf(check.live.url)} runs ${check.live.commit.slice(0, 7)}, but GitHub wouldn't say whether that includes it.`,
                         ] as const)
-                      : ([
-                          "wait",
-                          `${pr} ${merged}${check.checksAt ? `, checks passed ${clock(check.checksAt)}` : ""}. ${hostOf(check.live.url)} doesn't report its version, so the deploy itself can't be confirmed.`,
-                        ] as const);
+                      : check.live.includes === false
+                        ? ([
+                            "wait",
+                            `${pr} ${merged}, but ${hostOf(check.live.url)} still runs an older version. Wait for the deploy.`,
+                          ] as const)
+                        : ([
+                            "wait",
+                            `${pr} ${merged}${check.checksAt ? `, checks passed ${clock(check.checksAt)}` : ""}. ${hostOf(check.live.url)} doesn't report its version, so the deploy itself can't be confirmed.`,
+                          ] as const);
         return (
           <li
             key={`${check.repo}#${check.pr}`}

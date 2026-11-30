@@ -146,6 +146,12 @@ describe("desk links back", () => {
       id: "4cmns031",
     });
     expect(readDeskFragment("#desk=decide&id=../x")).toBeNull();
+    const pr = "https://github.com/cfevans/cfe-drawings/pull/384";
+    expect(readDeskFragment(`#desk=merge&url=${encodeURIComponent(pr)}`)).toEqual({
+      kind: "merge",
+      url: pr,
+    });
+    expect(readDeskFragment("#desk=merge&url=https://evil.example/pull/1")).toBeNull();
     const app = {
       kind: "app",
       view: "board",

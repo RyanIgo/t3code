@@ -27,6 +27,8 @@ import {
   withPin,
   pushedUntil,
   withPushBack,
+  withReleaseMark,
+  releaseList,
   starOn,
   withStar,
 } from "./deskNotes.logic";
@@ -542,6 +544,19 @@ describe("push back", () => {
     expect(pushedUntil(read, "pr:x", Date.parse("2026-12-01T00:00:00Z"))).toBeNull();
     const back = withPushBack(read, "pr:x", null, "PR", "2026-11-25T09:00:00.000Z");
     expect(pushedUntil(back, "pr:x", Date.parse("2026-11-25T10:00:00Z"))).toBeNull();
+  });
+});
+
+describe("release list", () => {
+  it("keeps the newer call per PR across devices and a round trip", () => {
+    const url = "https://github.com/cfevans/cfe-drawings/pull/384";
+    const on = withReleaseMark(EMPTY_DESK_NOTES, url, "One card", true, "2026-11-30T10:00:00.000Z");
+    const off = withReleaseMark(on, url, "One card", false, "2026-11-30T11:00:00.000Z");
+    expect(releaseList(parseDeskNotes(JSON.stringify(on))).map((entry) => entry.url)).toEqual([
+      url,
+    ]);
+    expect(releaseList(mergeDeskNotes(on, off))).toEqual([]);
+    expect(releaseList(mergeDeskNotes(off, on))).toEqual([]);
   });
 });
 

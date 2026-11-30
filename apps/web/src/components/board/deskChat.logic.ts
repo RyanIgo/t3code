@@ -115,7 +115,9 @@ export type DeskTarget =
   /** The Test page for one hub test sheet. */
   | { readonly kind: "test"; readonly sheet: string }
   /** The Decide page for one planner decision card. */
-  | { readonly kind: "decide"; readonly id: string };
+  | { readonly kind: "decide"; readonly id: string }
+  /** The Merge page for one pull request. */
+  | { readonly kind: "merge"; readonly url: string };
 
 /** Reads a `#desk=…` fragment back into the place on the Desk it names. */
 export function readDeskFragment(fragment: string): DeskTarget | null {
@@ -126,6 +128,12 @@ export function readDeskFragment(fragment: string): DeskTarget | null {
   if (kind === "test") {
     const sheet = params.get("sheet");
     return sheet && /^[\w-]{6,40}$/.test(sheet) ? { kind, sheet } : null;
+  }
+  if (kind === "merge") {
+    const url = params.get("url");
+    return url && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url)
+      ? { kind, url }
+      : null;
   }
   if (kind === "decide") {
     const id = params.get("id");
@@ -166,6 +174,11 @@ export function readDeskFragment(fragment: string): DeskTarget | null {
 export function doPageUrl(planner: string, todo: string): string {
   const params = new URLSearchParams({ desk: "do", planner, todo });
   return `${window.location.origin}/board#${params.toString()}`;
+}
+
+/** The Merge page's own address. */
+export function mergePageUrl(url: string): string {
+  return `${window.location.origin}/board#${new URLSearchParams({ desk: "merge", url }).toString()}`;
 }
 
 /** The Decide page's own address. */

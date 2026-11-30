@@ -21,6 +21,7 @@ import {
   withWrapAsked,
   withDecisionAnswer,
   withPushBack,
+  withReleaseMark,
   withStar,
   type Star,
   withPlanLineDone,
@@ -208,6 +209,14 @@ export function recordMeasure(kind: "later" | "sentBack") {
     body: JSON.stringify({ kind }),
     signal: AbortSignal.timeout(10_000),
   }).catch(() => undefined);
+}
+
+/** Puts a PR on the "merge when I next release" list, or takes it off. */
+export function saveReleaseMark(url: string, title: string, onList: boolean) {
+  save(
+    withReleaseMark(snapshot.notes, url, title, onList, new Date().toISOString()),
+    "Couldn't save the release list",
+  );
 }
 
 /** Pushes a Now row back until a date, or brings it back (until null). */

@@ -54,6 +54,8 @@ export interface DeskNotes {
   readonly decisions: Readonly<Record<string, PlannerDecision>>;
   /** Now-queue row key → "not my priority right now": the row waits in Pushed back until then. */
   readonly pushed: Readonly<Record<string, PushBack>>;
+  /** PR URL → whether Rigo put it on the "merge when I next release" list. Nothing auto-merges. */
+  readonly releases: Readonly<Record<string, ReleaseMark>>;
   /** Starred areas ("<App> · <feature>") or whole apps: their stories go first until the date. */
   readonly stars: Readonly<Record<string, Star>>;
 }
@@ -66,6 +68,13 @@ export interface Star {
   readonly reason: string;
   /** When it ends; one in the past means it's off. */
   readonly until: string;
+  readonly updatedAt: string;
+}
+
+/** A PR on (or taken off) the release list; off stays recorded so a merge keeps the newer call. */
+export interface ReleaseMark {
+  readonly title: string;
+  readonly onList: boolean;
   readonly updatedAt: string;
 }
 
@@ -384,6 +393,7 @@ export const EMPTY_DESK_NOTES: DeskNotes = {
   framing: {},
   decisions: {},
   pushed: {},
+  releases: {},
   stars: {},
 };
 
@@ -467,6 +477,22 @@ function readSheets(value: unknown): Record<string, DeskSheet> {
   );
 }
 
+function readReleases(value: unknown): Record<string, ReleaseMark> {
+  if (typeof value !== "object" || value === null) return {};
+  const out: Record<string, ReleaseMark> = {};
+  for (const [url, entry] of Object.entries(value as Record<string, unknown>)) {
+    const record = entry as Partial<ReleaseMark> | null;
+    if (typeof record?.onList === "boolean" && typeof record.updatedAt === "string") {
+      out[url] = {
+        title: typeof record.title === "string" ? record.title.slice(0, 300) : "",
+        onList: record.onList,
+        updatedAt: record.updatedAt,
+      };
+    }
+  }
+  return out;
+}
+
 /** Reads a stored notes document, dropping anything malformed. */
 function readPushed(value: unknown): Record<string, PushBack> {
   if (typeof value !== "object" || value === null) return {};
@@ -544,6 +570,25 @@ export function starOn(
   return live(feature) ?? live(app);
 }
 
+/** Puts a PR on the release list, or takes it off. */
+export function withReleaseMark(
+  notes: DeskNotes,
+  url: string,
+  title: string,
+  onList: boolean,
+  at: string,
+): DeskNotes {
+  return { ...notes, releases: { ...notes.releases, [url]: { title, onList, updatedAt: at } } };
+}
+
+/** The PRs on the release list, oldest call first. */
+export function releaseList(notes: DeskNotes): Array<{ readonly url: string } & ReleaseMark> {
+  return Object.entries(notes.releases)
+    .filter(([, mark]) => mark.onList)
+    .map(([url, mark]) => ({ url, ...mark }))
+    .toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+}
+
 /** Pushes a Now row back until `until`, or brings it back now (until null). */
 export function withPushBack(
   notes: DeskNotes,
@@ -607,6 +652,7 @@ export function parseDeskNotes(raw: string | null): DeskNotes {
     ),
     decisions: readDecisions(record.decisions),
     pushed: readPushed(record.pushed),
+    releases: readReleases(record.releases),
     stars: readStars(record.stars),
   };
 }
@@ -1151,6 +1197,7 @@ export function mergeDeskNotes(local: DeskNotes, remote: DeskNotes): DeskNotes {
     ),
     decisions: mergeNotes(remote.decisions, local.decisions),
     pushed: mergeNotes(remote.pushed, local.pushed),
+    releases: mergeNotes(remote.releases, local.releases),
     stars: mergeNotes(remote.stars, local.stars),
   };
 }

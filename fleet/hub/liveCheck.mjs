@@ -29,6 +29,25 @@ export function checksOutcome(runs) {
   return { checks: bad ? "failure" : "success", checksAt: at };
 }
 
+/**
+ * Whether the deployed commit contains the PR's merge. The compare API needs Contents access; a
+ * token with only Pull requests access falls back to the PR the deployed commit came from: main
+ * moves by merges, so one merged at or after this PR carries it.
+ */
+async function includesMerge(gh, repo, pull, commit) {
+  if (commit.startsWith(pull.merge_commit_sha) || pull.merge_commit_sha.startsWith(commit)) {
+    return true;
+  }
+  const compare = await gh(`/repos/${repo}/compare/${pull.merge_commit_sha}...${commit}`).catch(
+    () => null,
+  );
+  if (compare) return compare.status === "identical" || compare.status === "ahead";
+  const pulls = await gh(`/repos/${repo}/commits/${commit}/pulls`).catch(() => null);
+  const mergedAt = (pulls ?? []).map((entry) => entry.merged_at).filter(Boolean);
+  if (mergedAt.length === 0) return null;
+  return mergedAt.some((at) => Date.parse(at) >= Date.parse(pull.merged_at));
+}
+
 export async function liveCheck({ repo, pr, token, health, fetchImpl = fetch }) {
   const gh = async (path) => {
     const response = await fetchImpl(`${GITHUB}${path}`, {
@@ -64,10 +83,7 @@ export async function liveCheck({ repo, pr, token, health, fetchImpl = fetch }) 
     const response = await fetchImpl(health, { signal: AbortSignal.timeout(8_000) });
     const commit = response.ok ? reportedCommit(await response.json()) : null;
     result.live.commit = commit;
-    if (commit) {
-      const compare = await gh(`/repos/${repo}/compare/${pull.merge_commit_sha}...${commit}`);
-      result.live.includes = compare.status === "identical" || compare.status === "ahead";
-    }
+    if (commit) result.live.includes = await includesMerge(gh, repo, pull, commit);
   } catch {
     // An unreachable or non-JSON health page leaves the live state unknown.
   }
