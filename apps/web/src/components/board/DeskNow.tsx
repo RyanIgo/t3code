@@ -906,6 +906,17 @@ export function useNowEntries(props: NowInput): {
       // chat that stopped without re-publishing, or never picked them up, is stuck: his to move.
       if (turn === "agent") {
         const { target, state } = sheetChat(sheet);
+        // The chat handed it back ("waiting on Rigo's merge"): nothing waits on the chat.
+        const handedBack = sheet.thread ? props.notes?.work[sheet.thread.threadId]?.next : null;
+        if (handedBack && (RIGO_NEXT.test(handedBack) || /\bwaiting on rigo\b/i.test(handedBack)))
+          return {
+            ...common,
+            badge: "Read",
+            tone: "secondary",
+            ask: `Its chat says: ${handedBack.replace(RIGO_NEXT, "")}`,
+            mine: false,
+            fold: "agents",
+          };
         // Its thread id but no chat on this device (another machine): only the time counts.
         const wait = chatWait(
           state ??

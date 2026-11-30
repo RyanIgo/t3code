@@ -835,13 +835,25 @@ export interface PlannerTodo {
 
 /** The open "you" lines of every planner (or one app's), the planner's order kept. */
 export function plannerTodos(notes: DeskNotes, app: string | null = null): PlannerTodo[] {
-  return Object.entries(notes.work).flatMap(([threadId, work]) =>
-    work.role === "planner" && (app === null || work.app === app)
+  // A chat pinned as an app's planner plans for it even when its own role says otherwise.
+  const pinnedApp = new Map<string, string>();
+  for (const [place, pins] of Object.entries(notes.pins)) {
+    if (!place.startsWith("app:")) continue;
+    for (const [key, pin] of Object.entries(pins)) {
+      if (pin.pinned && pin.role === "planner") {
+        pinnedApp.set(key.slice(key.indexOf(":") + 1), place.slice("app:".length));
+      }
+    }
+  }
+  return Object.entries(notes.work).flatMap(([threadId, work]) => {
+    const planning = work.role === "planner" || pinnedApp.has(threadId);
+    const ofApp = work.app ?? pinnedApp.get(threadId) ?? null;
+    return planning && (app === null || ofApp === app)
       ? (work.plan ?? [])
           .filter((line) => line.who === "you" && !line.done)
-          .map((line) => ({ threadId, app: work.app ?? null, line }))
-      : [],
-  );
+          .map((line) => ({ threadId, app: ofApp, line }))
+      : [];
+  });
 }
 
 /**

@@ -223,6 +223,18 @@ describe("desk notes", () => {
     };
     expect(plannerTodos(notes).map((todo) => todo.line.text)).toEqual(["Test the sheet"]);
     expect(plannerTodos(notes, "Materials")).toEqual([]);
+    // Pinned as an app's planner on the Board: its lines count, under that app.
+    const pinned = {
+      ...notes,
+      pins: {
+        "app:Warehouse": {
+          "env:work-chat-1": { pinned: true, role: "planner" as const, updatedAt: at },
+        },
+      },
+    };
+    expect(plannerTodos(pinned, "Warehouse").map((todo) => todo.line.text)).toEqual([
+      "Not a planner",
+    ]);
     // Gate 2: a to-do about a shipped item leaves his lists.
     const onItem = plannerTodos(notes).map((todo) => ({
       ...todo,

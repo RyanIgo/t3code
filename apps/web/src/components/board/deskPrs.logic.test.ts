@@ -109,6 +109,9 @@ describe("PR lens", () => {
         { url: pr(6), label: "app#6", state: "open", checks: "passing", mergeability: "mergeable" },
       ]),
       chat("e", [{ url: pr(7), label: "app#7", state: "open", checks: null, mergeability: null }]),
+      chat("f", [
+        { url: pr(12), label: "app#12", state: "open", checks: null, mergeability: "mergeable" },
+      ]),
     ];
     const prs = collectPrs(items, chats);
     const view = Object.fromEntries(
@@ -124,6 +127,7 @@ describe("PR lens", () => {
       8: ["ready", ""],
       10: ["landed", "its changes are already in main"],
       11: ["waiting", "merges into feature-a, not main"],
+      12: ["ready", "checks not readable here"],
     });
     const three = prs.find((entry) => entry.number === 3);
     expect(three).toMatchObject({
@@ -153,7 +157,7 @@ describe("PR lens", () => {
     ]);
     expect(
       groupPrs(prs, "app").map((group) => [group.label, group.prs.map((entry) => entry.number)]),
-    ).toEqual([["Precon", [2, 1, 3]]]);
+    ).toEqual([["Precon", [1, 2, 3]]]);
     expect(groupPrs(prs, "sprint").map((group) => group.label)).toEqual(["Sprint 1", "No sprint"]);
     expect(groupPrs(prs, "chat").map((group) => group.label)).toEqual(["a", "No chat"]);
   });

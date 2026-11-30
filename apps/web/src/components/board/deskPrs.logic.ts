@@ -84,6 +84,11 @@ function stageOf(pr: Omit<DeskPr, "stage" | "reasons">): { stage: PrStage; reaso
     pr.review === "REVIEW_REQUIRED" ? "needs review" : null,
   ].filter((reason): reason is string => reason !== null);
   if (waiting.length > 0) return { stage: "waiting", reasons: waiting };
+  // GitHub says it merges but the hub's token can't read its checks: still Rigo's to merge, so
+  // it reaches Now; the Merge page says to look at the checks on GitHub.
+  if (pr.checks === null && pr.mergeable === "mergeable") {
+    return { stage: "ready", reasons: ["checks not readable here"] };
+  }
   // Ready means seen ready: checks passed and GitHub says it merges. Otherwise nothing is
   // known to be wrong, but nobody has seen it pass yet.
   const unknown = [

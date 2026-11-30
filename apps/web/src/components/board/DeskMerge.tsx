@@ -93,7 +93,9 @@ export function MergePage(props: {
   const gates = [
     {
       name: "Automated checks",
-      ok: pr.checks === "passing" || pr.checks === "none",
+      // Unreadable (null) doesn't block: the hub's token can't see checks; he looks on GitHub.
+      ok: pr.checks === "passing" || pr.checks === "none" || pr.checks === null,
+      warn: pr.checks === null,
       text:
         pr.checks === "passing"
           ? "All pass"
@@ -101,7 +103,9 @@ export function MergePage(props: {
             ? "This repo runs none"
             : pr.checks === "failing"
               ? "Failing"
-              : "Still running or not seen",
+              : pr.checks === "pending"
+                ? "Still running"
+                : "The hub can't read them: look on GitHub before merging",
       link: { label: "See them ↗", url: `${pr.url}/checks` },
     },
     {
@@ -111,6 +115,7 @@ export function MergePage(props: {
         ? `${sheetGate.counts.pass} of ${sheetGate.counts.total} passed${sheetGate.counts.fail ? `, ${sheetGate.counts.fail} failed` : ""}`
         : "No test sheet for this PR",
       link: sheetGate ? { label: "Open the sheet ↗", url: testPageUrl(sheetGate.id) } : null,
+      warn: false,
     },
     {
       name: "Conflicts with main",
@@ -122,6 +127,7 @@ export function MergePage(props: {
             ? "None"
             : "Not known yet",
       link: null,
+      warn: false,
     },
   ];
   const green = gates.every((gate) => gate.ok);
@@ -197,8 +203,8 @@ export function MergePage(props: {
             >
               <span className="text-xs text-muted-foreground">{index + 1}</span>
               <span className="font-medium">{gate.name}</span>
-              <Badge variant={gate.ok ? "success" : "warning"} size="sm">
-                {gate.ok ? "✓" : "✕"} {gate.text}
+              <Badge variant={gate.ok && !gate.warn ? "success" : "warning"} size="sm">
+                {gate.warn ? "?" : gate.ok ? "✓" : "✕"} {gate.text}
               </Badge>
               <span className="flex-1" />
               {gate.link ? (
