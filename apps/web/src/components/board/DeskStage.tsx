@@ -9,6 +9,7 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import type { CardChatState } from "./boardCards.logic";
+import { mergePageUrl } from "./deskChat.logic";
 import { sentPhase } from "./deskStage.logic";
 
 export type Stage = "Decide" | "Review" | "Test" | "Do" | "Merge" | "Wrap-up";
@@ -249,6 +250,13 @@ const hostOf = (url: string | null) => {
 /** On a Live sheet: is the change it checks actually running in production? */
 export function LiveStatus(props: {
   readonly prs: ReadonlyArray<{ readonly repo: string; readonly pr: string }>;
+  /**
+   * The machine that runs the PR before it merges (the sheet's app on a dev address): then an
+   * open PR is what's being tested, not a reason to wait.
+   */
+  readonly preview: string | null;
+  /** Every check passed: an open PR is ready for its Merge page. */
+  readonly passed: boolean;
 }) {
   const checks = useLiveChecks(props.prs);
   if (props.prs.length === 0) {
@@ -265,7 +273,14 @@ export function LiveStatus(props: {
         const merged = check.mergedAt ? `merged ${clock(check.mergedAt)}` : "";
         const [tone, text] =
           check.state === "open"
-            ? (["bad", `Not live: ${pr} isn't merged yet. Don't test yet.`] as const)
+            ? props.preview
+              ? props.passed
+                ? (["ok", `All checks passed on the pre-merge build. Next: merge ${pr}.`] as const)
+                : ([
+                    "ok",
+                    `Testing ${pr} before it merges: it runs on ${props.preview} against production data. Test now; once every check passes, merge it.`,
+                  ] as const)
+              : (["bad", `Not live: ${pr} isn't merged yet. Don't test yet.`] as const)
             : check.state === "closed"
               ? (["bad", `Not live: ${pr} was closed without merging.`] as const)
               : check.checks === "failure"
@@ -310,6 +325,21 @@ export function LiveStatus(props: {
           >
             {tone === "ok" ? "✓ " : tone === "bad" ? "✕ " : "⏳ "}
             {text}
+            {check.state === "open" && props.passed ? (
+              <Button
+                size="xs"
+                className="ms-2"
+                render={
+                  <a
+                    href={mergePageUrl(`https://github.com/${check.repo}/pull/${check.pr}`)}
+                    target="_blank"
+                    rel="noreferrer"
+                  />
+                }
+              >
+                Merge {pr} ↗
+              </Button>
+            ) : null}
           </li>
         );
       })}

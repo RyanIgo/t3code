@@ -61,4 +61,11 @@ describe("sheetsTestingPr", () => {
   it("ignores a bare number from another app", () => {
     expect(sheetsTestingPr(sheets, pr, () => "Precon")).toHaveLength(1);
   });
+  it("counts a sheet named for the item the PR closes", () => {
+    const fix = { repo: "cfevans/foundation", number: 104, app: "Materials" };
+    const item = { repo: "cfevans/foundation", number: 103 };
+    const named = [sheet("foundation#103 Weekly open PO report lists two POs", {})];
+    expect(sheetsTestingPr(named, { ...fix, item }, () => "Materials")).toHaveLength(1);
+    expect(sheetsTestingPr(named, fix, () => "Materials")).toHaveLength(0);
+  });
 });

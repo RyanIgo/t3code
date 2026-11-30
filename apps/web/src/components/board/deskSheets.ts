@@ -162,15 +162,28 @@ function titleRefs(title: string): Array<{ repo: string | null; number: number }
  */
 export function sheetsTestingPr(
   sheets: ReadonlyArray<SheetSummary>,
-  pr: { readonly repo: string; readonly number: number; readonly app: string | null },
+  pr: {
+    readonly repo: string;
+    readonly number: number;
+    readonly app: string | null;
+    /** The item the PR closes: a sheet named for it ("foundation#103 …") tests the PR too. */
+    readonly item?: { readonly repo: string | null; readonly number: number | null } | null;
+  },
   appOf: (sheet: SheetSummary) => string,
 ): SheetSummary[] {
-  const repo = pr.repo.split("/").pop()?.toLowerCase() ?? "";
+  const short = (full: string | null | undefined) => full?.split("/").pop()?.toLowerCase() ?? "";
+  const names = (ref: { repo: string | null }, repo: string) =>
+    ref.repo === repo || (ref.repo === null && pr.app !== null);
   return sheets.filter((sheet) =>
     titleRefs(sheet.title).some(
       (ref) =>
-        ref.number === pr.number &&
-        (ref.repo === repo || (ref.repo === null && pr.app !== null && appOf(sheet) === pr.app)),
+        (ref.number === pr.number &&
+          names(ref, short(pr.repo)) &&
+          (ref.repo !== null || appOf(sheet) === pr.app)) ||
+        (pr.item?.number != null &&
+          ref.number === pr.item.number &&
+          names(ref, short(pr.item.repo ?? pr.repo)) &&
+          (ref.repo !== null || appOf(sheet) === pr.app)),
     ),
   );
 }

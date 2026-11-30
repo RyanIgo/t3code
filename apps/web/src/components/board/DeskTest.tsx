@@ -333,6 +333,17 @@ export function TestPage(props: {
               ],
               props.item?.repo?.split("/")[0] ?? null,
             )}
+            preview={
+              appUrl && isDevAddress(appUrl)
+                ? (new URL(appUrl).hostname.split(".")[0] ?? null)
+                : null
+            }
+            passed={
+              counts !== undefined &&
+              counts.total > 0 &&
+              counts.fail + counts.blocked === 0 &&
+              counts.pass + counts.skip >= counts.total
+            }
           />
         </div>
       ) : null}
