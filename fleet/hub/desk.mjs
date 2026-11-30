@@ -43,6 +43,27 @@ export function itemPullRequests(content) {
   return [...closing, ...mentioning];
 }
 
+/** A linked PR as items carry it. */
+function pullSummary(pr) {
+  return {
+    number: pr.number,
+    title: pr.title,
+    url: pr.url,
+    state: pr.isDraft && pr.state === "OPEN" ? "draft" : pr.state.toLowerCase(),
+    review: pr.reviewDecision ?? null,
+    mergeable: pr.mergeable?.toLowerCase() ?? null,
+    ...branchFacts(pr),
+  };
+}
+
+// Mentions are fetched apart from the project query, and only for open issues with no linked PR:
+// in the project query they made a page of 100 items too heavy for GitHub.
+const MENTION_QUERY = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id number
+  repository { nameWithOwner }
+  timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], last: 10) { nodes { ... on CrossReferencedEvent {
+    source { ... on PullRequest { number title url state isDraft reviewDecision mergeable
+      repository { nameWithOwner } } } } } } } } }`;
+
 const DETAIL_QUERY = `query($id: ID!) { node(id: $id) { ... on ProjectV2Item { content {
   __typename
   ... on Issue { number title url state body createdAt author { login }
@@ -103,12 +124,10 @@ const PROJECT_QUERY = `query($owner: String!, $number: Int!, $cursor: String) {
         } }
         content {
           __typename
-          ... on Issue { number title url state body updatedAt closedAt
+          ... on Issue { id number title url state body updatedAt closedAt
             repository { nameWithOwner }
             assignees(first: 5) { nodes { login } }
-            closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number title url state isDraft reviewDecision mergeable ${BRANCH_FIELDS} } }
-            timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], last: 10) { nodes { ... on CrossReferencedEvent { source {
-              ... on PullRequest { number title url state isDraft reviewDecision mergeable repository { nameWithOwner } ${BRANCH_FIELDS} } } } } } }
+            closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number title url state isDraft reviewDecision mergeable ${BRANCH_FIELDS} } } }
           ... on PullRequest { number title url state body updatedAt closedAt isDraft reviewDecision mergeable ${BRANCH_FIELDS}
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
             repository { nameWithOwner } assignees(first: 5) { nodes { login } } }
@@ -200,15 +219,7 @@ function normalizeItem(node) {
     sprint,
     lane: LANES.includes(fields.Lane) ? fields.Lane : null,
     assignees: (content.assignees?.nodes ?? []).map((user) => user.login),
-    pullRequests: itemPullRequests(content).map((pr) => ({
-      number: pr.number,
-      title: pr.title,
-      url: pr.url,
-      state: pr.isDraft && pr.state === "OPEN" ? "draft" : pr.state.toLowerCase(),
-      review: pr.reviewDecision ?? null,
-      mergeable: pr.mergeable?.toLowerCase() ?? null,
-      ...branchFacts(pr),
-    })),
+    pullRequests: itemPullRequests(content).map(pullSummary),
     // A PR item's own review decision and merge state.
     review: kind === "pr" ? (content.reviewDecision ?? null) : null,
     // Only when the token may read commit statuses; GitHub refuses it per field otherwise.
@@ -263,6 +274,8 @@ export function createDesk({ dataRoot, project, token, log, onSynced }) {
   async function sync() {
     const now = Date.now();
     const items = [];
+    // Open issues with no linked PR, and their GitHub ids, for the mentions pass below.
+    const unlinked = [];
     let cursor = null;
     let meta = null;
     for (let page = 0; page < 30; page += 1) {
@@ -288,9 +301,24 @@ export function createDesk({ dataRoot, project, token, log, onSynced }) {
           item.checks = "none";
         }
         if (item && recentlyClosed(item, now)) items.push(item);
+        if (item?.kind === "issue" && item.state === "open" && item.pullRequests.length === 0) {
+          if (node.content?.id) unlinked.push([item, node.content.id]);
+        }
       }
       if (!projectV2.items.pageInfo.hasNextPage) break;
       cursor = projectV2.items.pageInfo.endCursor;
+    }
+    for (let start = 0; start < unlinked.length; start += 50) {
+      const batch = unlinked.slice(start, start + 50);
+      try {
+        const { data } = await graphql(MENTION_QUERY, { ids: batch.map(([, id]) => id) }, true);
+        for (const [index, [item]] of batch.entries()) {
+          const issue = data?.nodes?.[index];
+          if (issue) item.pullRequests = itemPullRequests(issue).map(pullSummary);
+        }
+      } catch (error) {
+        log?.("desk mentions skipped", { error: String(error.message ?? error) });
+      }
     }
     const fields = {};
     let sprints = [];
