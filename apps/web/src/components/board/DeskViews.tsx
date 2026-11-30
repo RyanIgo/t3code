@@ -1,12 +1,6 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { DraftId } from "../../composerDraftStore";
-import {
-  ArrowLeftIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  ExternalLinkIcon,
-  PlusIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import ChatMarkdown from "../ChatMarkdown";
@@ -371,17 +365,6 @@ function ItemDetails(props: {
             </article>
           ))}
         </section>
-      ) : null}
-      {item.url ? (
-        <Button
-          variant="ghost"
-          size="xs"
-          className="self-start"
-          onClick={() => item.url && openExternal(item.url)}
-        >
-          <ExternalLinkIcon />
-          Open on GitHub
-        </Button>
       ) : null}
     </div>
   );

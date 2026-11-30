@@ -183,7 +183,10 @@ function TodoDetails(props: {
     setQuestion("");
   };
   // On the Do page the first link is where he starts: one button, before the reading.
-  const start = props.onOpenLink ? links[0] : undefined;
+  // Issues are for agents only (the Board contract): never his starting point.
+  const start = props.onOpenLink
+    ? links.find((url) => !/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\//.test(url))
+    : undefined;
   const linkedItem = props.context.item?.url ? links.includes(props.context.item.url) : false;
   // A to-do on the Do form: tick cards instead of the free-text how.
   const formSteps = (line.steps ?? []).length > 0;
@@ -280,8 +283,8 @@ function TodoDetails(props: {
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
           <span className="text-xs font-semibold">Start here</span>
           <Button size="sm" onClick={() => props.onOpenLink?.(start)}>
-            {/\/(pull|issues)\/\d+/.test(start)
-              ? "Open it on GitHub"
+            {/\/pull\/\d+/.test(start)
+              ? "Open the PR"
               : `Open the ${linkName(start).replace(/ page$/, "")} page`}{" "}
             →
           </Button>

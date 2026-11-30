@@ -111,16 +111,7 @@ export function WrapUpPanel(props: {
       <ul className="flex flex-col gap-1.5">
         {props.item.state === "open" ? (
           <li className="flex flex-wrap items-center gap-2">
-            <span>The issue is still open on GitHub.</span>
-            {props.item.url ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => props.item.url && openExternal(props.item.url)}
-              >
-                Close it on GitHub
-              </Button>
-            ) : null}
+            <span>The issue is still open: its planner closes it when it settles the item.</span>
           </li>
         ) : null}
         {openPrs.map((pr) => (
@@ -172,17 +163,8 @@ export function WrapUpPanel(props: {
           <li className="flex flex-wrap items-center gap-2">
             <span>
               {unticked} acceptance {unticked === 1 ? "criterion isn't" : "criteria aren't"} ticked.
-              Tick the ones that hold on the issue, or move the rest to a new item.
+              Its planner ticks the ones that hold, or moves the rest to a new item.
             </span>
-            {props.item.url ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => props.item.url && openExternal(props.item.url)}
-              >
-                Open on GitHub
-              </Button>
-            ) : null}
           </li>
         ) : null}
       </ul>
