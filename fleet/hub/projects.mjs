@@ -409,20 +409,22 @@ export function homeView(doc, nowMs = Date.now()) {
       closedThisWeek: view.tickets.filter((t) => t.state === "closed").length,
     };
   });
+  const hotfixFirst = (a, b) => (a.type === "hotfix" ? 0 : 1) - (b.type === "hotfix" ? 0 : 1);
   const waiting = [
-    ...repos.flatMap((repo) =>
-      repo.tickets
-        .filter((t) => t.state === "you")
-        .sort((a, b) => (a.type === "hotfix" ? 0 : 1) - (b.type === "hotfix" ? 0 : 1))
-        .map((t) => ({
-          app: repo.app,
-          kind: "ticket",
-          id: t.id,
-          type: t.type,
-          who: t.who,
-          what: t.waitingFor ?? t.title,
-        })),
-    ),
+    ...repos
+      .flatMap((repo) =>
+        repo.tickets
+          .filter((t) => t.state === "you")
+          .map((t) => ({
+            app: repo.app,
+            kind: "ticket",
+            id: t.id,
+            type: t.type,
+            who: t.who,
+            what: t.waitingFor ?? t.title,
+          })),
+      )
+      .sort(hotfixFirst),
     ...repos.flatMap((repo) =>
       repo.roster
         .filter((agent) => agent.state === "waiting")

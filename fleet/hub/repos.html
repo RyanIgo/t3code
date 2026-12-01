@@ -89,7 +89,7 @@
       }
       .repo {
         display: grid;
-        grid-template-columns: 190px repeat(3, minmax(0, 1fr)) 280px;
+        grid-template-columns: 190px 290px repeat(3, minmax(0, 1fr));
         background: var(--card);
         border: 1px solid var(--line);
         border-radius: 10px;
@@ -103,6 +103,8 @@
       }
       .repo > :last-child {
         border-right: 0;
+      }
+      .repo > .tickets {
         background: var(--side);
       }
       @media (max-width: 1000px) {
@@ -117,7 +119,7 @@
         .repo > :first-child {
           order: 0;
         }
-        .repo > :last-child {
+        .repo > .tickets {
           order: 1;
         }
       }
@@ -223,7 +225,7 @@
       <header>
         <h1>Your repos</h1>
         <span class="muted"
-          >Three agents and the open tickets per repo. Click a repo or ticket to open it.</span
+          >Open tickets and the three agents per repo. Click a repo or ticket to open it.</span
         >
         <span id="status" class="muted"></span>
       </header>
@@ -291,11 +293,11 @@
           <div><a class="name" href="${repoLink(r.app)}">${esc(r.app)}</a>
             ${r.now ? `<div class="muted">Now: ${esc(r.now)}</div>` : ""}
             <div class="muted" style="font-size: 12px; margin-top: 6px">${r.open} open · ${r.inNow} in Now</div></div>
-          ${r.roster.map(agentCell).join("")}
-          <div><div class="label">Active tickets</div>
+          <div class="tickets"><div class="label">Active tickets</div>
             ${r.tickets.map((t) => ticketCard(r.app, t)).join("") || `<div class="muted">No open tickets</div>`}
             ${r.closedThisWeek ? `<div class="muted" style="font-size: 12px">${r.closedThisWeek} closed this week</div>` : ""}
           </div>
+          ${r.roster.map(agentCell).join("")}
         </div>`,
             )
             .join("") || `<p class="muted">No repo pages yet.</p>`;

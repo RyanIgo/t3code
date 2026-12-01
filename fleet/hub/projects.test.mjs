@@ -226,17 +226,21 @@ it("builds the hub home with each repo's open tickets and what waits on Rigo", (
   addBacklogItem(doc, { app: "A", title: "One", lane: "now" }, at, "b1");
   addTicket(doc, { app: "A", type: "hotfix", title: "Export broken", who: "Maddy" }, at, "k1");
   addTicket(doc, { app: "B", type: "question", title: "Where?" }, at, "k2");
+  addTicket(doc, { app: "0", type: "question", title: "Earlier repo" }, at, "k0");
+  updateTicket(doc, "k0", { draft: "Answer" }, at);
   updateTicket(doc, "k1", { draft: "Fixed" }, at);
   updateTicket(doc, "k2", { close: "Answered" }, at, "b2");
   const home = homeView(doc, Date.parse(at));
   expect(
     home.repos.map((r) => [r.app, r.now, r.open, r.inNow, r.tickets.length, r.closedThisWeek]),
   ).toEqual([
+    ["0", null, 0, 0, 1, 0],
     ["A", "Filters", 1, 1, 1, 0],
     ["B", null, 0, 0, 0, 1],
   ]);
   expect(home.waiting).toEqual([
     { app: "A", kind: "ticket", id: "k1", type: "hotfix", who: "Maddy", what: "Send the reply" },
+    { app: "0", kind: "ticket", id: "k0", type: "question", who: null, what: "Send the reply" },
     {
       app: "A",
       kind: "agent",
