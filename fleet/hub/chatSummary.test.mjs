@@ -1,0 +1,161 @@
+import { expect, it } from "vite-plus/test";
+
+import { chatSummary } from "./chatSummary.mjs";
+
+const nowMs = Date.parse("2026-12-01T12:00:00.000Z");
+const minutesAgo = (minutes) => new Date(nowMs - minutes * 60_000).toISOString();
+
+const thread = (id, extra = {}) => ({
+  id,
+  projectId: "p1",
+  title: `Chat ${id}`,
+  branch: "main",
+  worktreePath: null,
+  status: "completed",
+  pendingRuntimeRequest: null,
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+  archivedAt: null,
+  deletedAt: null,
+  settledOverride: null,
+  updatedAt: minutesAgo(30),
+  latestRunCompletedAt: minutesAgo(31),
+  ...extra,
+});
+
+const report = (threads, extra = {}) => ({
+  environmentId: "env-a",
+  machine: "igo-dell",
+  at: minutesAgo(1),
+  projects: [{ id: "p1", title: "RyanIgo/drawings" }],
+  threads,
+  ...extra,
+});
+
+const items = [
+  { repo: "RyanIgo/drawings", app: "Precon" },
+  { repo: "RyanIgo/drawings", app: "Precon" },
+  { repo: "RyanIgo/drawings", app: "Ops" },
+];
+
+it("lists open chats with their app, state, branch and pull requests", () => {
+  const summary = chatSummary({
+    nowMs,
+    items,
+    reports: [
+      report([
+        thread("ask", { pendingRuntimeRequest: { kind: "user_input" } }),
+        thread("run", {
+          status: "running",
+          activityRunStartedAt: minutesAgo(2),
+          branch: "fix/login",
+          worktreePath: "/w/fix-login",
+          pullRequests: [
+            { url: "https://github.com/RyanIgo/drawings/pull/7", source: "created" },
+            { url: "https://github.com/RyanIgo/drawings/pull/8", source: "stack-dismissed" },
+          ],
+        }),
+        thread("idle"),
+      ]),
+    ],
+  });
+  expect(summary.at).toBe("2026-12-01T12:00:00.000Z");
+  expect(summary.chats).toEqual([
+    {
+      environmentId: "env-a",
+      machine: "igo-dell",
+      threadId: "ask",
+      title: "Chat ask",
+      app: "Precon",
+      needsYou: true,
+      working: false,
+      branch: "main",
+      worktree: null,
+      pullRequests: [],
+      since: minutesAgo(30),
+    },
+    {
+      environmentId: "env-a",
+      machine: "igo-dell",
+      threadId: "run",
+      title: "Chat run",
+      app: "Precon",
+      needsYou: false,
+      working: true,
+      branch: "fix/login",
+      worktree: "/w/fix-login",
+      pullRequests: ["https://github.com/RyanIgo/drawings/pull/7"],
+      since: minutesAgo(2),
+    },
+    expect.objectContaining({ threadId: "idle", needsYou: false, working: false }),
+  ]);
+});
+
+it("counts an approval as needing Rigo and a thread wait as not working", () => {
+  const { chats } = chatSummary({
+    nowMs,
+    items: [],
+    reports: [
+      report([
+        thread("approve", { status: "running", pendingRuntimeRequest: { kind: "command" } }),
+        thread("blocked", { status: "running", blockedOnThreadWait: true }),
+      ]),
+    ],
+  });
+  expect(chats.map((c) => [c.threadId, c.needsYou, c.working, c.app])).toEqual([
+    ["approve", true, false, "drawings"],
+    ["blocked", false, false, "drawings"],
+  ]);
+});
+
+it("leaves out archived, settled, snoozed and child chats unless they are asking", () => {
+  const child = { parentThreadId: "idle", relationshipToParent: "subagent", rootThreadId: "idle" };
+  const { chats, machines } = chatSummary({
+    nowMs,
+    items,
+    reports: [
+      report([
+        thread("archived", { archivedAt: minutesAgo(5) }),
+        thread("settled", { settledOverride: "settled" }),
+        thread("snoozed", { snoozedUntil: minutesAgo(-60) }),
+        thread("woke", { snoozedUntil: minutesAgo(5) }),
+        thread("child", { lineage: child }),
+        thread("asking-child", { lineage: child, pendingRuntimeRequest: { kind: "user_input" } }),
+      ]),
+    ],
+  });
+  expect(chats.map((chat) => chat.threadId)).toEqual(["woke", "asking-child"]);
+  expect(machines[0].chats).toEqual({ sent: 6, read: 6, listed: 2 });
+});
+
+it("reports each machine, and drops an offline machine's chats", () => {
+  const { chats, machines } = chatSummary({
+    nowMs,
+    items,
+    reports: [
+      report([thread("a")]),
+      report([thread("b")], {
+        environmentId: "env-b",
+        machine: "laptop",
+        at: minutesAgo(10),
+        error: "database locked",
+      }),
+    ],
+  });
+  expect(chats.map((chat) => chat.threadId)).toEqual(["a"]);
+  expect(machines).toEqual([
+    {
+      machine: "igo-dell",
+      at: minutesAgo(1),
+      online: true,
+      error: null,
+      chats: { sent: 1, read: 1, listed: 1 },
+    },
+    {
+      machine: "laptop",
+      at: minutesAgo(10),
+      online: false,
+      error: "database locked",
+      chats: { sent: 1, read: 0, listed: 0 },
+    },
+  ]);
+});

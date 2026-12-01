@@ -11,6 +11,7 @@ import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
 import { auditDesk, tidyChanges } from "./audit.mjs";
+import { chatSummary } from "./chatSummary.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
@@ -1042,34 +1043,23 @@ async function tidyDesk() {
   }
 }
 
-// The Board's rulebook (bundled from apps/web at deploy), run on what the hub knows, so phones and
-// agents see the rows the Board shows. Kept a minute; any change to its inputs clears it.
-let statusRules;
+// Each machine's chats, as its T3 last reported them (background/FleetHubReporter.ts), summed up
+// for phones and agents. Kept a minute; any change to its inputs clears it.
 let statusCache = null;
-// Each machine's chats, as its T3 last reported them (background/FleetHubReporter.ts).
 const chatReports = new Map();
 function statusChanged() {
   statusCache = null;
   broadcast("status");
 }
-async function workStatus(origin) {
+function workStatus() {
   if (statusCache && Date.now() - statusCache.at < 60_000) return statusCache.value;
-  statusRules ??= await import("./workStatus.mjs").catch((error) => {
-    log("status rules missing", { error: String(error) });
-    return null;
+  const summary = chatSummary({
+    reports: [...chatReports.values()],
+    items: desk.view().items,
+    nowMs: Date.now(),
   });
-  if (!statusRules) return null;
-  const sheets = (await artifactSummaries()).filter((artifact) => artifact.kind === "sheet");
-  const value = {
-    ...statusRules.hubStatus({
-      desk: desk.view(),
-      notesDocument: notes.read().document,
-      sheets,
-      nowMs: Date.now(),
-      origin,
-      reports: [...chatReports.values()],
-    }),
-  };
+  // `rows` were the Board's; kept empty so older readers of /fleet/status still parse it.
+  const value = { at: summary.at, rows: [], chats: summary.chats, machines: summary.machines };
   statusCache = { at: Date.now(), value };
   return value;
 }
@@ -1102,8 +1092,7 @@ async function handleDesk(pathname, req, res) {
     return true;
   }
   if (pathname === "/fleet/status" && req.method === "GET") {
-    const value = await workStatus(`https://${req.headers.host ?? "localhost"}`);
-    send(res, value ? 200 : 503, value ?? { error: "status rules not deployed" });
+    send(res, 200, workStatus());
     return true;
   }
   if (pathname === "/fleet/desk" && req.method === "GET") {
@@ -1411,8 +1400,7 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/home" && req.method === "GET") {
-    const status = await workStatus(`https://${req.headers.host ?? "localhost"}`);
-    send(res, 200, homeView(notesDocument(), Date.now(), status?.chats ?? []));
+    send(res, 200, homeView(notesDocument(), Date.now(), workStatus().chats));
     return true;
   }
   const boardMatch = pathname.match(/^\/fleet\/projects\/([^/]+)\/board$/);
@@ -1450,9 +1438,7 @@ async function handleProjects(pathname, req, res, login) {
   if (chatsMatch) {
     const app = decodeURIComponent(chatsMatch[1]);
     if (req.method === "GET" && !chatsMatch[2]) {
-      const status = await workStatus(`https://${req.headers.host ?? "localhost"}`);
-      if (!status) return (send(res, 503, { error: "status rules not deployed" }), true);
-      send(res, 200, { chats: olderChats(notesDocument(), app, status.chats ?? [], status.rows) });
+      send(res, 200, { chats: olderChats(notesDocument(), app, workStatus().chats) });
       return true;
     }
     if (req.method !== "POST" || !chatsMatch[2]) {

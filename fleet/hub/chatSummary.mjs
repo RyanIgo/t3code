@@ -1,0 +1,115 @@
+// The hub's view of every machine's chats: what each machine's T3 last reported
+// (apps/server/src/background/FleetHubReporter.ts), read as plain JSON. Served at /fleet/status
+// for the repo pages, the machines page and desk.mjs.
+
+const OFFLINE_MS = 5 * 60_000;
+const WORKING = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+
+const time = (value) => {
+  const ms = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(ms) ? null : ms;
+};
+
+/** Waiting on Rigo: an approval or a question the agent asked. */
+export function needsYou(thread) {
+  const request = thread.pendingRuntimeRequest;
+  return request != null && request.kind !== "auth_refresh";
+}
+
+/** A run is active, and not parked waiting on another thread. */
+export function working(thread) {
+  if (needsYou(thread)) return false;
+  const status = thread.activityRunStatus ?? thread.status;
+  if (!WORKING.has(status)) return false;
+  return !(status === "running" && thread.blockedOnThreadWait === true);
+}
+
+function since(thread) {
+  if (needsYou(thread)) return thread.updatedAt ?? null;
+  if (working(thread)) return thread.activityRunStartedAt ?? thread.latestRunStartedAt ?? null;
+  return thread.latestRunCompletedAt ?? thread.updatedAt ?? null;
+}
+
+function pullRequestUrls(thread) {
+  const urls = (thread.pullRequests ?? [])
+    .filter((link) => link?.url && link.source !== "stack-dismissed")
+    .map((link) => link.url);
+  const linked = thread.linkedPullRequest?.url;
+  return linked && !urls.includes(linked) ? [...urls, linked] : urls;
+}
+
+/**
+ * Whether the chat shows: not archived or deleted, and, unless it is asking, a top-level chat (no
+ * fork, subagent or side chat) that isn't settled by hand or snoozed.
+ */
+function listed(thread, nowMs) {
+  if (thread.archivedAt || thread.deletedAt) return false;
+  if (needsYou(thread)) return true;
+  if (thread.lineage?.parentThreadId) return false;
+  if (thread.settledOverride === "settled") return false;
+  const wake = time(thread.snoozedUntil);
+  return wake === null || wake <= nowMs;
+}
+
+/** A repo belongs to the app that owns most of its Desk items. */
+export function repoApps(items) {
+  const counts = new Map();
+  for (const item of items ?? []) {
+    if (!item?.repo || !item.app) continue;
+    const repo = item.repo.split("/").pop();
+    const byApp = counts.get(repo) ?? new Map();
+    byApp.set(item.app, (byApp.get(item.app) ?? 0) + 1);
+    counts.set(repo, byApp);
+  }
+  const apps = new Map();
+  for (const [repo, byApp] of counts) {
+    apps.set(repo, [...byApp].toSorted((a, b) => b[1] - a[1])[0][0]);
+  }
+  return apps;
+}
+
+/**
+ * `reports`: each machine's last chat report ({ environmentId, machine, at, projects, threads,
+ * error }). `items`: the Desk's items, for which app a repo belongs to. A machine not heard from
+ * for five minutes is offline and its chats are left out.
+ */
+export function chatSummary({ reports, items, nowMs }) {
+  const apps = repoApps(items);
+  const chats = [];
+  const machines = [];
+  for (const report of reports) {
+    const online = nowMs - (time(report.at) ?? 0) <= OFFLINE_MS;
+    const threads = Array.isArray(report.threads) ? report.threads : [];
+    const projects = new Map((report.projects ?? []).map((p) => [p.id, p.title]));
+    let read = 0;
+    let shown = 0;
+    for (const thread of online ? threads : []) {
+      if (!thread || typeof thread.id !== "string") continue;
+      read += 1;
+      if (!listed(thread, nowMs)) continue;
+      shown += 1;
+      const repo = projects.get(thread.projectId)?.split("/").pop() ?? null;
+      chats.push({
+        environmentId: report.environmentId,
+        machine: report.machine,
+        threadId: thread.id,
+        title: thread.title ?? "",
+        app: repo ? (apps.get(repo) ?? repo) : null,
+        needsYou: needsYou(thread),
+        working: working(thread),
+        branch: thread.branch ?? null,
+        worktree: thread.worktreePath ?? null,
+        pullRequests: pullRequestUrls(thread),
+        since: since(thread),
+      });
+    }
+    machines.push({
+      machine: report.machine,
+      at: report.at,
+      online,
+      error: report.error ?? null,
+      chats: { sent: threads.length, read, listed: shown },
+    });
+  }
+  return { at: new Date(nowMs).toISOString(), chats, machines };
+}

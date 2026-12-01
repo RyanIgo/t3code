@@ -821,25 +821,28 @@ async function inbox() {
 }
 
 /**
- * `status [app]`: what the Board shows Rigo, from the hub's copy of its rules: his queue (his
- * move), then what waits behind the scenes. The same rows as his Now, so say it the same way.
+ * `status [app]`: the open chats on every machine, from the hub: those waiting on Rigo, then those
+ * working, then the rest.
  */
 async function status(app) {
   const { status: code, body } = await call("/fleet/status");
-  if (code !== 200 || !body?.rows) fail(`The hub has no status (${body?.error ?? code}).`);
+  if (code !== 200 || !body?.chats) fail(`The hub has no status (${body?.error ?? code}).`);
   const wanted = app?.toLowerCase();
-  const rows = body.rows.filter((row) => !wanted || row.app.toLowerCase().includes(wanted));
-  const line = (row) =>
-    `- ${row.verb} · ${row.title}${row.ask ? ` — ${row.ask}` : ""}${row.lastMove ? ` (last move: ${row.lastMove.text})` : ""}`;
-  const mine = rows.filter((row) => row.holder === "rigo");
-  console.log(`Rigo's queue (${mine.length}):`);
-  for (const row of mine) console.log(line(row));
-  for (const group of ["working", "waiting", "deploy", "release", "wrapup", "finished"]) {
-    const list = rows.filter((row) => row.holder === group);
+  const chats = body.chats.filter((chat) => !wanted || chat.app?.toLowerCase().includes(wanted));
+  const line = (chat) =>
+    `- ${chat.title}${chat.app ? ` · ${chat.app}` : ""} · ${chat.machine}${chat.pullRequests.length ? ` · ${chat.pullRequests.join(" ")}` : ""}`;
+  const groups = [
+    ["Waiting on Rigo", chats.filter((chat) => chat.needsYou)],
+    ["Working", chats.filter((chat) => chat.working)],
+    ["Idle", chats.filter((chat) => !chat.needsYou && !chat.working)],
+  ];
+  for (const [label, list] of groups) {
     if (list.length === 0) continue;
-    console.log(`\nBehind the scenes, ${group} (${list.length}):`);
-    for (const row of list) console.log(line(row));
+    console.log(`${label} (${list.length}):`);
+    for (const chat of list) console.log(line(chat));
+    console.log("");
   }
+  if (chats.length === 0) console.log("No open chats.");
   const machines = body.machines ?? [];
   if (machines.length > 0)
     console.log(
