@@ -779,6 +779,15 @@ async function publishArtifact(id, create, req, reply, login) {
     });
     return true;
   }
+  // The Board ties a test sheet to its work by the numbers in its title; without one it never
+  // reaches the Merge gate and the PR waits on a sheet nobody can find.
+  if (kind === "sheet" && body.checklist !== true && !/#\d+/.test(title)) {
+    reply(400, {
+      error:
+        'a test sheet\'s title names the work it tests: the item and the PR, e.g. "#187 Every live source has an owner (PR #198)".',
+    });
+    return true;
+  }
   const thread =
     typeof body.thread?.environmentId === "string" && typeof body.thread?.threadId === "string"
       ? { environmentId: body.thread.environmentId, threadId: body.thread.threadId }

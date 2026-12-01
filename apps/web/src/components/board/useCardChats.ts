@@ -43,7 +43,13 @@ export function useCardChats(includeSettled: boolean): CardChatState[] {
                 ? "subagent approval"
                 : thread.hasPendingUserInput
                   ? "question"
-                  : null,
+                  : resolved.nextStep === "Usage limit reached"
+                    ? "limit"
+                    : resolved.nextStep.startsWith("Failed")
+                      ? "failed"
+                      : resolved.nextStep === "Plan ready to review"
+                        ? "plan"
+                        : "guest",
         working: resolved.tone === "working",
         hasPullRequest: Boolean(thread.linkedPullRequest),
         pullRequestNumber: thread.linkedPullRequest?.number ?? null,

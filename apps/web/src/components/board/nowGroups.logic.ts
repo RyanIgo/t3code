@@ -102,3 +102,28 @@ export function lastMove(
   if (work.next?.trim()) return { at: work.updatedAt, text: firstLine(work.next) };
   return report ? { at: report.at, text: firstLine(report.text) } : null;
 }
+
+/** A wait behind the scenes with no move for this long comes to Rigo's queue as Stuck. */
+const QUIET_STUCK_MS = 4 * 3_600_000;
+
+/**
+ * Whether a row waiting behind the scenes has gone quiet: no move for four hours while its chat
+ * isn't working. Past two weeks it's left to the keep-or-close rules instead.
+ */
+export function quietTooLong(
+  entry: {
+    readonly badge: string;
+    readonly ask?: string | undefined;
+    readonly fold?: string | undefined;
+    readonly mine: boolean;
+    readonly moved?: { readonly at: string | null } | null | undefined;
+  },
+  working: boolean,
+  nowMs: number,
+): boolean {
+  if (entry.mine || working || behindGroup(entry) !== "waiting") return false;
+  const at = Date.parse(entry.moved?.at ?? "");
+  if (!at) return false;
+  const quiet = nowMs - at;
+  return quiet > QUIET_STUCK_MS && quiet < KEEP_OR_CLOSE_MS;
+}

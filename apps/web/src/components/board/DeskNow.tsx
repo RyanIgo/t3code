@@ -9,7 +9,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { toastManager } from "../ui/toast";
-import type { CardChatState } from "./boardCards.logic";
+import { askVerb, type CardChatState } from "./boardCards.logic";
 import { chatTitle, type DeskItem, deskRef, deskTitle } from "./desk.logic";
 import { isDependencyUpdate, type DeskPr } from "./deskPrs.logic";
 import { decidePageUrl, doPageUrl, mergePageUrl } from "./deskChat.logic";
@@ -55,6 +55,7 @@ import {
   behindGroup,
   chatWait,
   lastMove,
+  quietTooLong,
   HOT_STUCK_MS,
   KEEP_OR_CLOSE_MS,
   parkedOn,
@@ -130,6 +131,8 @@ export interface Entry {
   readonly actions?: ReadonlyArray<{ readonly label: string; readonly run: () => void }>;
   /** The latest sign of life behind a row that isn't his: the chat's last word, a merge. */
   readonly moved?: { readonly at: string | null; readonly text: string } | null;
+  /** The chat holding a row that isn't his, to nudge when it goes quiet. */
+  readonly chatId?: string | null;
   readonly onClick: () => void;
 }
 
@@ -150,6 +153,9 @@ const VERB_ORDER: Record<string, number> = {
   Answer: 1,
   Approve: 1,
   "Needs you": 1,
+  "Review plan": 1,
+  Paused: 1,
+  Failed: 1,
   Decide: 2,
   Merge: 3,
   "Send back": 3,
@@ -723,14 +729,17 @@ export function useNowEntries(props: NowInput): {
     priority: chatPriority(chat),
     level: levelOfChat(chat),
     moved: lastMove(work[chat.threadId]),
+    chatId: chat.threadId,
     onClick: () => props.onOpenChat(chat),
     ...extra,
   });
   // An item's latest move: what the chat working on it last said, and its merged pull requests.
-  const itemMoved = (item: DeskItem): NonNullable<Entry["moved"]> | null => {
-    const thread = Object.entries(work).find(([, entry]) =>
+  const itemThread = (item: DeskItem) =>
+    Object.entries(work).find(([, entry]) =>
       entry.items.some((span) => span.url === item.url && span.until === null),
-    )?.[0];
+    )?.[0] ?? null;
+  const itemMoved = (item: DeskItem): NonNullable<Entry["moved"]> | null => {
+    const thread = itemThread(item);
     const said = thread ? lastMove(work[thread]) : null;
     const merged = item.pullRequests
       .filter((pr) => pr.state.toUpperCase() === "MERGED")
@@ -876,19 +885,41 @@ export function useNowEntries(props: NowInput): {
           chat.needsYou &&
           !(props.notes && props.items && isStaleAsk(chat, props.notes, props.items)),
       )
-      .map((chat) =>
-        chatEntry(
-          chat,
-          "review",
-          chat.asking === "subagent approval" || chat.asking === "approval"
-            ? "Approve"
-            : chat.asking === "question"
-              ? "Answer"
-              : "Needs you",
-          "warning",
-          { mine: true, minutes: 2, waiting: ago(props.nowMs, chat.since), since: chat.since },
-        ),
-      ),
+      .map((chat) => {
+        const waited = { waiting: ago(props.nowMs, chat.since), since: chat.since };
+        // Stopped, not asking: one click tells it to carry on.
+        if (chat.asking === "limit" || chat.asking === "failed")
+          return chatEntry(chat, "review", askVerb(chat.asking), "warning", {
+            mine: true,
+            minutes: 1,
+            ...waited,
+            ask:
+              chat.asking === "limit"
+                ? "It stopped at the usage limit. Nothing to answer: Continue once the limit resets."
+                : "Its last turn failed. Nothing to answer: Retry it.",
+            actions: [
+              chat.asking === "limit"
+                ? {
+                    label: "Continue",
+                    run: () => say(chat, "Continue where you left off.", "Sent"),
+                  }
+                : {
+                    label: "Retry",
+                    run: () =>
+                      say(
+                        chat,
+                        "Your last turn failed. Retry it, or tell me in one line what's blocking you.",
+                        "Sent",
+                      ),
+                  },
+            ],
+          });
+        return chatEntry(chat, "review", askVerb(chat.asking), "warning", {
+          mine: true,
+          minutes: 2,
+          ...waited,
+        });
+      }),
     // A finished turn is Rigo's only when the chat handed it to him ("next: Rigo: …"); otherwise
     // it's news, folded with the agents' work, its next step in view so there's no need to open it.
     ...props.chats
@@ -976,6 +1007,7 @@ export function useNowEntries(props: NowInput): {
         feature: item.feature,
         level: itemLevel(item),
         moved: itemMoved(item),
+        chatId: itemThread(item),
         onClick: () => props.onOpenItem(item),
       };
       if (item.lane === "Blocked")
@@ -1026,6 +1058,7 @@ export function useNowEntries(props: NowInput): {
         meta: `${pass + fail + skip + blocked + noted} of ${total} answered`,
         priority: sheetItem?.priority ?? null,
         moved: sheet.thread ? lastMove(work[sheet.thread.threadId]) : null,
+        chatId: sheet.thread?.threadId ?? null,
         href: testPageUrl(sheet.id),
         onClick: () => props.onOpenSheet(sheet),
       };
@@ -1426,8 +1459,33 @@ export function useNowEntries(props: NowInput): {
     });
   const bumps = props.prs.filter((pr) => pr.stage === "ready" && isDependencyUpdate(pr)).length;
   const order = (entry: Entry) => VERB_ORDER[entry.badge] ?? 8;
+  // Nothing waits quietly for long: a wait with no move for hours comes to him with a nudge.
+  const watched = entries.map((entry): Entry => {
+    const { target, state } = chatById(entry.chatId ?? null);
+    if (!entry.moved?.at || !quietTooLong(entry, state?.working ?? false, props.nowMs))
+      return entry;
+    const { fold: _fold, ...rest } = entry;
+    const quiet = ago(props.nowMs, entry.moved.at);
+    const last = entry.moved.text;
+    return {
+      ...rest,
+      badge: "Stuck",
+      tone: "error",
+      mine: true,
+      minutes: 1,
+      ask: `No move for ${quiet}. Last: ${last}`,
+      waiting: quiet,
+      since: entry.moved.at,
+      actions: stuckActions({
+        chat: target,
+        app: entry.app,
+        nudge: `"${entry.title}" has had no move for ${quiet}. Your last word was: "${last}". Carry on, or tell me in one line what's blocking you.`,
+        handOff: `"${entry.title}" has had no move for ${quiet} (last: "${last}"). Give it to a chat to carry on, or tell me it's blocked and on what.`,
+      }),
+    };
+  });
   return {
-    entries: [...decisions, ...todos, ...entries].toSorted((a, b) => order(a) - order(b)),
+    entries: [...decisions, ...todos, ...watched].toSorted((a, b) => order(a) - order(b)),
     bumps,
   };
 }

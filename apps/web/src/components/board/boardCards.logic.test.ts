@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  askVerb,
   type BoardCard,
   type CardChatState,
   buildBoardLists,
@@ -229,4 +230,12 @@ describe("parseBoardDocument", () => {
     ).toMatchObject({ initiatives: ["Legacy"], links: [] });
     expect(parseBoardDocument("not json").cards).toEqual([]);
   });
+});
+
+it("says what a stopped chat needs instead of a bare needs-you", () => {
+  expect(askVerb("limit")).toBe("Paused");
+  expect(askVerb("failed")).toBe("Failed");
+  expect(askVerb("plan")).toBe("Review plan");
+  expect(askVerb("question")).toBe("Answer");
+  expect(askVerb("subagent approval")).toBe("Approve");
 });

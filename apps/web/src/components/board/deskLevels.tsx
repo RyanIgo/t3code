@@ -166,6 +166,9 @@ const VERB_STYLE: Record<string, string> = {
   Hot: "bg-red-600 text-white",
   Ready: "bg-green-500/14 text-green-700 dark:text-green-300",
   "Keep?": "bg-amber-500/16 text-amber-800 dark:text-amber-300",
+  "Review plan": "bg-blue-500/14 text-blue-700 dark:text-blue-300",
+  Paused: "bg-slate-500/14 text-slate-700 dark:text-slate-300",
+  Failed: "bg-red-500/14 text-red-700 dark:text-red-300",
 };
 
 export function VerbChip(props: { readonly verb: string; readonly className?: string }) {

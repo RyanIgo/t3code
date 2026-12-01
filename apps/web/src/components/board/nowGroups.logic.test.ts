@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { behindGroup, chatWait, lastMove, parkedOn } from "./nowGroups.logic";
+import { behindGroup, chatWait, lastMove, parkedOn, quietTooLong } from "./nowGroups.logic";
 
 it("sorts what agents are doing into working, waiting, wrap-up and finished", () => {
   expect(behindGroup({ badge: "Working" })).toBe("working");
@@ -61,4 +61,24 @@ it("shows a chat's newest report, or its next step when that came later", () => 
     text: "PR coming",
   });
   expect(lastMove({ next: null, updatedAt: "2026-11-30T21:00:00Z" })).toBeNull();
+});
+
+it("brings a wait with no move for four hours to the queue, unless its chat is working", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const row = (at: string | null, extra = {}) => ({
+    badge: "Sent",
+    fold: "agents",
+    mine: false,
+    moved: { at },
+    ...extra,
+  });
+  expect(quietTooLong(row("2026-12-01T07:00:00Z"), false, now)).toBe(true);
+  expect(quietTooLong(row("2026-12-01T07:00:00Z"), true, now)).toBe(false);
+  expect(quietTooLong(row("2026-12-01T10:00:00Z"), false, now)).toBe(false);
+  expect(quietTooLong(row(null), false, now)).toBe(false);
+  // Finished with nothing it waits on, and anything already his, stay as they are.
+  expect(quietTooLong(row("2026-12-01T07:00:00Z", { badge: "Finished" }), false, now)).toBe(false);
+  expect(quietTooLong(row("2026-12-01T07:00:00Z", { mine: true }), false, now)).toBe(false);
+  // Weeks quiet: the keep-or-close rules handle it.
+  expect(quietTooLong(row("2026-11-01T07:00:00Z"), false, now)).toBe(false);
 });

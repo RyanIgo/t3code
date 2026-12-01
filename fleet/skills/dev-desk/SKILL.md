@@ -553,6 +553,10 @@ gh project item-list 1 --owner cfevans --format json --limit 1000 \
 ```
 
 - Not in the current sprint: say so in one line and ask whether to go ahead before a large change.
+- **A PR isn't ready for Rigo until its test sheet is published** (`t3-app-review`, title with
+  the item and `PR #<n>`). Open the PR and publish the sheet in the same turn; a PR with no sheet
+  stalls at the Merge gate. Only a change with nothing to try (docs, dependency bumps, a pure
+  refactor) skips it, and the PR description says why.
 - Keep **Status** current: In Progress when you start, In Review when the PR or test sheet is
   ready for Rigo. The board also moves a card forward when it sees an open PR, a sheet or a
   working agent, but the field is the record. Done is set by merging or closing, or by Rigo.

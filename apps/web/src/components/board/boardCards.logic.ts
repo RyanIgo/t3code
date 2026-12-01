@@ -84,6 +84,29 @@ export interface BoardDocument {
 export const EMPTY_BOARD: BoardDocument = { schemaVersion: 1, cards: [], removed: [] };
 
 /** What the board needs to know about a chat to place its card. */
+/**
+ * Why a chat sits in "needs you": a real ask (approval, question, plan, guest message), or it
+ * stopped (usage limit, failed) and only needs telling to carry on.
+ */
+export type ChatAsk =
+  | "approval"
+  | "question"
+  | "subagent approval"
+  | "plan"
+  | "guest"
+  | "limit"
+  | "failed";
+
+/** The verb a "needs you" chat shows: what Rigo actually does about it. */
+export function askVerb(asking: ChatAsk | null | undefined): string {
+  if (asking === "approval" || asking === "subagent approval") return "Approve";
+  if (asking === "question") return "Answer";
+  if (asking === "plan") return "Review plan";
+  if (asking === "limit") return "Paused";
+  if (asking === "failed") return "Failed";
+  return "Needs you";
+}
+
 export interface CardChatState {
   readonly environmentId: string;
   readonly threadId: string;
@@ -93,7 +116,7 @@ export interface CardChatState {
   readonly column: FleetBoardColumn;
   readonly needsYou: boolean;
   /** What the chat (or one of its subagents) asks for, when it waits on the user. */
-  readonly asking?: "approval" | "question" | "subagent approval" | null;
+  readonly asking?: ChatAsk | null;
   readonly working: boolean;
   readonly hasPullRequest: boolean;
   readonly pullRequestNumber: number | null;

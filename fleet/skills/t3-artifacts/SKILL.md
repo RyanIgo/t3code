@@ -117,6 +117,8 @@ as one message. Publish later rounds in place (same `id`, round + 1).
 - One artifact per job. Update it in place rather than publishing a new one, but a new story or
   quick fix is a new job: publish a fresh sheet (no `"id"`) with the item's `#number` in its
   title, never append its checks to another story's sheet. The hub refuses a sheet whose title
-  moves to a different `#number`.
+  moves to a different `#number`, and a test sheet whose title has no `#number` at all.
+- A sheet that tests a pull request names it in the title: `#187 Every live source has an owner
+  (PR #198)`. That is how the Merge page finds it; without it the PR can't pass its gate.
 - For a few quick decisions, a question sheet (`t3-questions`) is faster. Use an artifact when
   results should persist, be filled in over time, or be filled in by someone else.

@@ -14,7 +14,7 @@ import { environmentSummaries } from "../../state/presentation";
 import { Badge } from "../ui/badge";
 import { AppDot, deskLevel, LEVELS, LevelIcon, VerbChip } from "./deskLevels";
 import { Button } from "../ui/button";
-import type { CardChatState } from "./boardCards.logic";
+import { askVerb, type CardChatState } from "./boardCards.logic";
 import { chatStatus, chatTitle, deskTitle } from "./desk.logic";
 import { deskFragment } from "./deskChat.logic";
 import { useOpenDesk } from "./DeskChat";
@@ -134,7 +134,7 @@ export function SidebarWork() {
             </span>
             <span className="shrink-0">
               {entry.needsYou ? (
-                <VerbChip verb="Needs you" className="w-auto" />
+                <VerbChip verb={askVerb(entry.chat.asking)} className="w-auto" />
               ) : (
                 <Badge variant={status.tone} size="sm">
                   {status.label}
