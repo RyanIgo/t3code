@@ -5,6 +5,7 @@ import {
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
 import { useGT } from "gt-react";
+import type { PageFeedback } from "./pageFeedback.logic";
 import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -18,6 +19,7 @@ export function HtmlRenderDialog(props: {
   readonly src: string;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef?: ScopedThreadRef | undefined;
+  readonly onPageFeedback?: ((feedback: PageFeedback) => Promise<boolean>) | undefined;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -66,6 +68,7 @@ export function HtmlRenderDialog(props: {
                   src={props.src}
                   title={title}
                   threadRef={props.threadRef}
+                  onPageFeedback={props.onPageFeedback}
                   className="block size-full"
                   onContentHeight={setContentHeight}
                 />
