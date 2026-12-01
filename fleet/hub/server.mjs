@@ -1,0 +1,1657 @@
+#!/usr/bin/env node
+// Fleet hub: serves the hosted fleet UI, the shared documents (connection catalog, board) and
+// artifacts (test sheets and pages agents publish, at /a/<id>). Listens on loopback behind
+// `tailscale serve`, which adds the caller's `Tailscale-User-Login`. HUB_OWNERS may use all of it;
+// HUB_GUESTS may only open and fill in artifacts. Node 20+, no dependencies. See fleet/README.md.
+
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodePath from "node:path";
+
+import { auditDesk, tidyChanges } from "./audit.mjs";
+import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
+import { createConnector } from "./connector.mjs";
+import { createDesk } from "./desk.mjs";
+import { openNotesDb } from "./notesDb.mjs";
+import {
+  addBacklogItem,
+  addTicket,
+  homeView,
+  olderChats,
+  projectList,
+  projectView,
+  reconcileChat,
+  ticketList,
+  updateBacklogItem,
+  updateProject,
+  updateTicket,
+} from "./projects.mjs";
+
+const PORT = Number(process.env.HUB_PORT ?? 3790);
+// The Dev Desk connector's own port, published by `tailscale funnel`; only connector paths answer.
+const CONNECTOR_PORT = Number(process.env.HUB_CONNECTOR_PORT ?? 3791);
+const WEB_ROOT = NodePath.resolve(process.env.HUB_WEB ?? "./web");
+const DATA_ROOT = NodePath.resolve(process.env.HUB_DATA ?? "./data");
+const OWNERS = new Set(
+  (process.env.HUB_OWNERS ?? "")
+    .split(",")
+    .map((login) => login.trim().toLowerCase())
+    .filter(Boolean),
+);
+const GUESTS = new Set(
+  (process.env.HUB_GUESTS ?? "")
+    .split(",")
+    .map((login) => login.trim().toLowerCase())
+    .filter(Boolean),
+);
+const HISTORY_DIR = NodePath.join(DATA_ROOT, "history");
+const ARTIFACT_DIR = NodePath.join(DATA_ROOT, "artifacts");
+const ARTIFACT_HISTORY_KEEP = 200;
+// Each shared document: its file, and the check a saved document must pass.
+const DOCUMENTS = {
+  catalog: (parsed) => Array.isArray(parsed?.targets),
+  board: (parsed) => Array.isArray(parsed?.cards),
+  // Dev Desk notes: per-app agent notes, sprint goals and notes (see apps/web …/deskNotes.logic.ts).
+  desknotes: (parsed) => typeof parsed?.apps === "object" && parsed.apps !== null,
+};
+const HISTORY_KEEP = 20;
+const MAX_CATALOG_BYTES = 2 * 1024 * 1024;
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".wasm": "application/wasm",
+  ".txt": "text/plain; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+};
+
+function log(message, extra = {}) {
+  console.log(JSON.stringify({ at: new Date().toISOString(), message, ...extra }));
+}
+
+function send(res, status, body, headers = {}) {
+  const payload = typeof body === "string" ? body : JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": typeof body === "string" ? "text/plain; charset=utf-8" : "application/json",
+    "cache-control": "no-store",
+    ...headers,
+  });
+  res.end(payload);
+}
+
+// Open Boards listen here (Server-Sent Events) and refetch what changed instead of polling.
+const listeners = new Set();
+/** Every artifact as the Board lists it: what each sheet tests, its counts and whose turn. */
+async function artifactSummaries() {
+  await NodeFSP.mkdir(ARTIFACT_DIR, { recursive: true, mode: 0o700 });
+  const files = (await NodeFSP.readdir(ARTIFACT_DIR)).filter((f) => f.endsWith(".json"));
+  const list = [];
+  for (const file of files) {
+    const artifact = await readArtifact(file.slice(0, -5));
+    if (!artifact) continue;
+    list.push({
+      id: artifact.id,
+      title: artifact.title,
+      kind: artifact.kind,
+      thread: artifact.thread,
+      version: artifact.version,
+      updatedAt: artifact.updatedAt,
+      ...(artifact.kind === "sheet"
+        ? {
+            counts: sheetCounts(artifact),
+            submittedAt: artifact.submissions?.at(-1)?.at ?? null,
+            // For Now: a Live sheet on production waits until its change is deployed.
+            env: artifact.where?.env ?? null,
+            closedAt: artifact.closedAt ?? null,
+            // Older sheets came before the start command was required.
+            runnable: Boolean(artifact.app?.start) || artifact.checklist === true,
+            appUrl: typeof artifact.app?.url === "string" ? artifact.app.url : null,
+          }
+        : {}),
+    });
+  }
+  return list;
+}
+
+function broadcast(topic, data = {}) {
+  const line = `event: ${topic}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of listeners) res.write(line);
+}
+function handleEvents(req, res) {
+  res.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-store",
+    // Proxies must pass each event on as it's written.
+    "x-accel-buffering": "no",
+  });
+  res.write(`retry: 5000\nevent: hello\ndata: {}\n\n`);
+  listeners.add(res);
+  const beat = setInterval(() => res.write(": beat\n\n"), 25_000);
+  req.on("close", () => {
+    clearInterval(beat);
+    listeners.delete(res);
+  });
+}
+
+// The Dev Desk notes live in SQLite (notesDb.mjs); opened at start-up, after the data folder.
+let notes = null;
+
+/** The caller's Tailscale login, or null. Only `tailscale serve` on this machine sets it. */
+function callerLogin(req) {
+  const login = req.headers["tailscale-user-login"];
+  return typeof login === "string" && login.trim() !== "" ? login.trim().toLowerCase() : null;
+}
+
+const documentFile = (name) => NodePath.join(DATA_ROOT, `${name}.json`);
+
+async function readDocument(name) {
+  try {
+    return JSON.parse(await NodeFSP.readFile(documentFile(name), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT")
+      return { version: 0, updatedAt: null, updatedBy: null, document: null };
+    throw error;
+  }
+}
+
+async function writeDocument(name, record) {
+  await NodeFSP.mkdir(HISTORY_DIR, { recursive: true, mode: 0o700 });
+  const file = documentFile(name);
+  const tmp = `${file}.${process.pid}.tmp`;
+  await NodeFSP.writeFile(tmp, JSON.stringify(record), { mode: 0o600 });
+  await NodeFSP.rename(tmp, file);
+  await NodeFSP.writeFile(
+    NodePath.join(HISTORY_DIR, `${name}-${String(record.version).padStart(6, "0")}.json`),
+    JSON.stringify(record),
+    { mode: 0o600 },
+  );
+  const kept = (await NodeFSP.readdir(HISTORY_DIR))
+    .filter((entry) => entry.startsWith(`${name}-`))
+    .sort();
+  for (const entry of kept.slice(0, Math.max(0, kept.length - HISTORY_KEEP))) {
+    await NodeFSP.rm(NodePath.join(HISTORY_DIR, entry), { force: true });
+  }
+}
+
+function readBody(req, max = MAX_CATALOG_BYTES) {
+  return new Promise((resolveBody, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > max) {
+        reject(Object.assign(new Error("too large"), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+// Writes are serialized so two devices saving at once cannot both pass the version check.
+let writeQueue = Promise.resolve();
+
+async function handleDocument(name, req, res, login) {
+  if (req.method === "GET") {
+    const record = name === "desknotes" ? notes.read() : await readDocument(name);
+    send(res, 200, record);
+    return;
+  }
+  if (req.method !== "PUT") {
+    send(res, 405, { error: "method-not-allowed" }, { allow: "GET, PUT" });
+    return;
+  }
+  const body = JSON.parse(await readBody(req));
+  if (typeof body?.document !== "string" || !Number.isInteger(body?.baseVersion)) {
+    send(res, 400, { error: "expected { baseVersion: number, document: string }" });
+    return;
+  }
+  const parsed = JSON.parse(body.document);
+  if (!DOCUMENTS[name](parsed)) {
+    send(res, 400, { error: `not a ${name} document` });
+    return;
+  }
+  if (name === "desknotes") {
+    const outcome = notes.save({ baseVersion: body.baseVersion, document: parsed, by: login });
+    if (outcome.conflict) {
+      send(res, 409, { error: "version-conflict", ...outcome.conflict });
+      return;
+    }
+    send(res, 200, outcome.saved);
+    return;
+  }
+  const result = (writeQueue = writeQueue.then(async () => {
+    const current = await readDocument(name);
+    if (current.version !== body.baseVersion) return { conflict: current };
+    const next = {
+      version: current.version + 1,
+      updatedAt: new Date().toISOString(),
+      updatedBy: login,
+      document: body.document,
+    };
+    await writeDocument(name, next);
+    return { saved: next };
+  }));
+  const outcome = await result;
+  if (outcome.conflict) {
+    send(res, 409, { error: "version-conflict", ...outcome.conflict });
+    return;
+  }
+  log(`${name} saved`, { version: outcome.saved.version, by: login });
+  send(res, 200, { version: outcome.saved.version, updatedAt: outcome.saved.updatedAt });
+}
+
+// Pictures attached to inbox notes: images only, kept in the data folder, served to owners.
+const FILES_DIR = NodePath.join(DATA_ROOT, "files");
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const IMAGE_TYPES = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/heic": "heic",
+};
+
+async function handleFiles(pathname, req, res) {
+  if (pathname === "/fleet/files" && req.method === "POST") {
+    const type = String(req.headers["content-type"] ?? "")
+      .split(";")[0]
+      .trim();
+    const ext = IMAGE_TYPES[type];
+    if (!ext) {
+      send(res, 415, { error: "Only images (PNG, JPEG, GIF, WebP, HEIC) can be attached." });
+      return true;
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_FILE_BYTES) {
+        send(res, 413, { error: "Pictures can be up to 8 MB." });
+        return true;
+      }
+      chunks.push(chunk);
+    }
+    const name = `${NodeCrypto.randomBytes(9).toString("hex")}.${ext}`;
+    await NodeFSP.mkdir(FILES_DIR, { recursive: true, mode: 0o700 });
+    await NodeFSP.writeFile(NodePath.join(FILES_DIR, name), Buffer.concat(chunks), { mode: 0o600 });
+    send(res, 200, { path: `/fleet/files/${name}` });
+    return true;
+  }
+  const file = pathname.match(/^\/fleet\/files\/([a-f0-9]{18}\.(png|jpg|gif|webp|heic))$/);
+  if (file && req.method === "GET") {
+    try {
+      const data = await NodeFSP.readFile(NodePath.join(FILES_DIR, file[1]));
+      const type = Object.entries(IMAGE_TYPES).find(([, ext]) => ext === file[2])?.[0];
+      res.writeHead(200, {
+        "content-type": type ?? "application/octet-stream",
+        "cache-control": "private, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+      });
+      res.end(data);
+    } catch {
+      send(res, 404, { error: "not-found" });
+    }
+    return true;
+  }
+  return false;
+}
+
+async function serveStatic(req, res) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    send(res, 405, "Method not allowed");
+    return;
+  }
+  const path = decodeURIComponent(new URL(req.url, "http://hub").pathname);
+  const candidate = NodePath.normalize(NodePath.join(WEB_ROOT, path));
+  const inside = candidate === WEB_ROOT || candidate.startsWith(WEB_ROOT + NodePath.sep);
+  let file = inside ? candidate : null;
+  if (file) {
+    const info = await NodeFSP.stat(file).catch(() => null);
+    if (info?.isDirectory()) file = NodePath.join(file, "index.html");
+    else if (!info) file = null;
+  }
+  // Client-side routes (/pair, /<environment>/<thread>, …) all load the app shell.
+  const isAsset = file !== null && !file.endsWith("index.html");
+  if (!file) file = NodePath.join(WEB_ROOT, "index.html");
+  const info = await NodeFSP.stat(file).catch(() => null);
+  if (!info) {
+    send(res, 503, "The hub has no UI deployed yet.");
+    return;
+  }
+  res.writeHead(200, {
+    "content-type": MIME[NodePath.extname(file)] ?? "application/octet-stream",
+    "content-length": info.size,
+    "cache-control":
+      isAsset && file.includes(`${NodePath.sep}assets${NodePath.sep}`)
+        ? "public, max-age=31536000, immutable"
+        : "no-cache",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+  });
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  NodeFS.createReadStream(file).pipe(res);
+}
+
+// An artifact is a page an agent publishes (a test sheet or its own HTML) plus what people did on
+// it: row results or saved page state, submissions, and who changed what. Agents publish through
+// their T3 server; people open /a/<id> inline in a chat, in the Review window, or on their own.
+
+const ARTIFACT_ID = /^[a-z0-9]{12}$/;
+// The sheet page and T3's page theme, built from packages/shared by fleet/deploy-hub.sh.
+const ARTIFACT_ASSETS = (() => {
+  try {
+    return JSON.parse(
+      NodeFS.readFileSync(new URL("./artifact-assets.json", import.meta.url), "utf8"),
+    );
+  } catch {
+    return { sheetHtml: null, themeHead: "" };
+  }
+})();
+const MAX_ARTIFACT_BYTES = 1024 * 1024;
+const MAX_NOTE = 4000;
+
+const isGuestPath = (pathname) =>
+  /^\/a\/[a-z0-9]{12}$/.test(pathname) ||
+  /^\/fleet\/artifacts\/[a-z0-9]{12}(?:\/(?:state|submit|files))?$/.test(pathname) ||
+  /^\/fleet\/artifacts\/[a-z0-9]{12}\/files\/[a-f0-9]{18}\.(?:png|jpg|gif|webp|heic)$/.test(
+    pathname,
+  ) ||
+  pathname === "/fleet/whoami";
+
+const artifactFile = (id) => NodePath.join(ARTIFACT_DIR, `${id}.json`);
+
+async function readArtifact(id) {
+  try {
+    return JSON.parse(await NodeFSP.readFile(artifactFile(id), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function writeArtifact(artifact) {
+  await NodeFSP.mkdir(ARTIFACT_DIR, { recursive: true, mode: 0o700 });
+  const file = artifactFile(artifact.id);
+  const tmp = `${file}.${process.pid}.tmp`;
+  await NodeFSP.writeFile(tmp, JSON.stringify(artifact), { mode: 0o600 });
+  await NodeFSP.rename(tmp, file);
+  broadcast("sheets", { id: artifact.id });
+  statusChanged();
+}
+
+// Pages may be opened from a chat on another origin, so the artifact API answers any origin.
+// It carries no credentials: tailscale serve identifies the caller by machine.
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+  "access-control-allow-headers": "content-type",
+  "access-control-max-age": "600",
+};
+
+const isWebUrl = (value) => {
+  if (typeof value !== "string" || value.length > 2000) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+};
+
+/** Links for review: `url` and/or `links: [{ url, label? }]`, web URLs only, at most 10. */
+function cleanLinks(source) {
+  const links = [];
+  if (isWebUrl(source?.url)) links.push({ url: source.url });
+  for (const link of Array.isArray(source?.links) ? source.links : []) {
+    if (!isWebUrl(link?.url)) continue;
+    links.push({
+      url: link.url,
+      ...(typeof link.label === "string" && link.label.trim()
+        ? { label: link.label.trim().slice(0, 120) }
+        : {}),
+    });
+  }
+  return links.slice(0, 10);
+}
+
+/** The app under review: its URL and the one-line command that starts it again. */
+function cleanApp(app) {
+  if (!isWebUrl(app?.url)) return null;
+  return {
+    url: app.url,
+    ...(typeof app.start === "string" && app.start.trim()
+      ? { start: app.start.trim().slice(0, 1000) }
+      : {}),
+    ...(typeof app.machine === "string" && app.machine.trim()
+      ? { machine: app.machine.trim().slice(0, 120) }
+      : {}),
+  };
+}
+
+const CHECK_TYPES = new Set(["verify", "workflow", "data", "reconcile"]);
+
+/** Where a test runs: Dev (a machine or staging) or Live (production data), and why. */
+function cleanWhere(where) {
+  if (where?.env !== "dev" && where?.env !== "live") return null;
+  return {
+    env: where.env,
+    ...(typeof where.why === "string" && where.why.trim()
+      ? { why: where.why.trim().slice(0, 300) }
+      : {}),
+  };
+}
+
+function cleanRows(rows) {
+  if (!Array.isArray(rows)) return null;
+  const seen = new Set();
+  const out = [];
+  for (const row of rows) {
+    if (typeof row?.id !== "string" || typeof row?.title !== "string" || seen.has(row.id)) {
+      return null;
+    }
+    seen.add(row.id);
+    const links = cleanLinks(row);
+    out.push({
+      id: row.id.slice(0, 80),
+      title: row.title.slice(0, 500),
+      ...(links.length > 0 ? { links } : {}),
+      ...(typeof row.detail === "string" ? { detail: row.detail.slice(0, 4000) } : {}),
+      ...(typeof row.group === "string" ? { group: row.group.slice(0, 120) } : {}),
+      // Check cards (Board contract, 2026-11-28): what kind of check, where to go, the steps, and
+      // what passing looks like. Older sheets without them render as before.
+      ...(CHECK_TYPES.has(row.type) ? { type: row.type } : {}),
+      ...(typeof row.goTo === "string" && /^https?:\/\/\S+$/.test(row.goTo)
+        ? { goTo: row.goTo.slice(0, 2000) }
+        : {}),
+      ...(Array.isArray(row.steps)
+        ? {
+            steps: row.steps
+              .filter((step) => typeof step === "string" && step.trim())
+              .slice(0, 10)
+              .map((step) => step.trim().slice(0, 300)),
+          }
+        : {}),
+      ...(typeof row.pass === "string" && row.pass.trim()
+        ? { pass: row.pass.trim().slice(0, 500) }
+        : {}),
+      // Set by the chat when it fixed this check: what changed, so Rigo knows what to re-test.
+      ...(typeof row.retest === "string" && row.retest.trim()
+        ? { retest: row.retest.trim().slice(0, 1000) }
+        : {}),
+    });
+  }
+  return out;
+}
+
+const SHEET_STATUSES = new Set(["pass", "fail", "skip", "blocked"]);
+
+/** What an artifact looks like to a reader: no page HTML, state and history included. */
+function artifactSummary(artifact) {
+  const { html: _html, ...rest } = artifact;
+  return rest;
+}
+
+function sheetCounts(artifact) {
+  const counts = {
+    total: artifact.rows?.length ?? 0,
+    pass: 0,
+    fail: 0,
+    skip: 0,
+    blocked: 0,
+    retest: 0,
+    // Rows Rigo answered with a note instead of pass/fail: feedback, not a check still to do.
+    noted: 0,
+  };
+  for (const row of artifact.rows ?? []) {
+    const result = artifact.state?.rows?.[row.id];
+    const status = result?.status;
+    if (status && counts[status] !== undefined) counts[status] += 1;
+    else if (!status && result?.note?.trim()) counts.noted += 1;
+    // A fixed check Rigo hasn't looked at again yet.
+    if (row.retest && !status) counts.retest += 1;
+  }
+  return counts;
+}
+
+function pushHistory(artifact, entry) {
+  artifact.history = [...(artifact.history ?? []), entry].slice(-ARTIFACT_HISTORY_KEEP);
+}
+
+/** The artifact's page with what it needs to talk back to the hub. Served sandboxed (see below). */
+function artifactPage(artifact) {
+  const boot = JSON.stringify({
+    id: artifact.id,
+    kind: artifact.kind,
+    title: artifact.title,
+    version: artifact.version,
+    intro: artifact.intro ?? null,
+    app: artifact.app ?? null,
+    where: artifact.where ?? null,
+    rows: artifact.rows ?? null,
+    state: artifact.state ?? null,
+    submittedAt: artifact.submissions?.at(-1)?.at ?? null,
+  }).replace(/</g, "\\u003c");
+  const script = `<script>window.__T3_ARTIFACT__=${boot};</script><script>${ARTIFACT_BRIDGE}</script>`;
+  let html =
+    artifact.kind === "sheet"
+      ? (ARTIFACT_ASSETS.sheetHtml ?? "<!doctype html><p>Redeploy the hub to show test sheets.</p>")
+      : artifact.kind === "board"
+        ? (readHubPage("board.html") ?? "<!doctype html><p>Redeploy the hub to show boards.</p>")
+        : artifact.html;
+  if (artifact.kind === "html" && !html.includes('id="t3-theme"')) {
+    const at = /<head(?:\s[^>]*)?>/i.exec(html);
+    html = at
+      ? html.slice(0, at.index + at[0].length) +
+        ARTIFACT_ASSETS.themeHead +
+        html.slice(at.index + at[0].length)
+      : `<!doctype html><head>${ARTIFACT_ASSETS.themeHead}</head>${html}`;
+  }
+  const head = /<head(?:\s[^>]*)?>/i.exec(html);
+  if (head) {
+    const at = head.index + head[0].length;
+    return html.slice(0, at) + script + html.slice(at);
+  }
+  return script + html;
+}
+
+function readHubPage(name) {
+  try {
+    return NodeFS.readFileSync(
+      NodePath.join(NodePath.dirname(new URL(import.meta.url).pathname), name),
+      "utf8",
+    );
+  } catch {
+    return null;
+  }
+}
+
+// `t3.state`, `t3.save(state)`, `t3.submit(text, data)` and `t3.onChange(fn)` for artifact pages.
+// Saves go to the hub; a submit also reaches the chat the page is shown in, as a page message.
+const ARTIFACT_BRIDGE = `(function(){var A=window.__T3_ARTIFACT__,base=new URL(location.href).origin+"/fleet/artifacts/"+A.id,fns=[],n=0;
+function call(path,method,body){return fetch(base+path,{method:method,headers:{"content-type":"text/plain"},body:body===undefined?undefined:JSON.stringify(body)}).then(function(r){if(!r.ok)throw new Error("hub "+r.status);return r.json();});}
+function toChat(text,data){if(window.parent===window)return Promise.resolve(false);return new Promise(function(done){var id="t3a-"+(++n);function on(e){var m=e.data;if(m&&m.type==="t3-page:result"&&m.id===id){removeEventListener("message",on);done(m.ok===true);}}addEventListener("message",on);parent.postMessage({type:"t3-page:send",id:id,text:text,data:data},"*");setTimeout(function(){removeEventListener("message",on);done(false);},8000);});}
+function refresh(){return call("","GET").then(function(a){if(a.version!==A.version){location.reload();return;}if(JSON.stringify(a.state)!==JSON.stringify(A.state)){A.state=a.state;fns.forEach(function(f){f(A.state);});}}).catch(function(){});}
+setInterval(function(){if(document.visibilityState==="visible")refresh();},15000);document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")refresh();});
+window.t3artifact={get state(){return A.state;},id:A.id,rows:A.rows,title:A.title,intro:A.intro,app:A.app,where:A.where,submittedAt:A.submittedAt,
+save:function(value){return call("/state","POST",A.kind==="sheet"?value:{data:value}).then(function(a){A.state=a.state;return a.state;});},
+submit:function(text,data){return call("/submit","POST",{text:text}).then(function(){return toChat(text,data);}).then(function(chat){return{saved:true,chat:chat};});},
+onChange:function(f){fns.push(f);},
+upload:function(file){return fetch(base+"/files?type="+encodeURIComponent(file.type),{method:"POST",headers:{"content-type":"text/plain"},body:file}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j&&j.error||("hub "+r.status));return new URL(location.href).origin+j.path;});});}};})();`;
+
+async function readJsonBody(req) {
+  const raw = await readBody(req);
+  if (Buffer.byteLength(raw) > MAX_ARTIFACT_BYTES) {
+    throw Object.assign(new Error("too large"), { status: 413 });
+  }
+  return JSON.parse(raw);
+}
+
+let artifactQueue = Promise.resolve();
+const serialized = (task) => (artifactQueue = artifactQueue.then(task, task));
+
+async function handleArtifacts(pathname, req, res, login, owner) {
+  const page = pathname.match(/^\/a\/([a-z0-9]{12})$/);
+  if (page) {
+    const artifact = await readArtifact(page[1]);
+    if (!artifact) {
+      send(res, 404, "No artifact here. It may have been removed.");
+      return true;
+    }
+    // An owner opening a sheet in its own tab lands on the Board's Test page (the sheet with its
+    // chat, terminal and the app beside it). Embedded copies and ?plain still get the bare sheet.
+    if (
+      owner &&
+      artifact.kind === "sheet" &&
+      req.headers["sec-fetch-dest"] === "document" &&
+      !new URL(req.url, "http://hub").searchParams.has("plain")
+    ) {
+      res.writeHead(302, {
+        location: `/board#desk=test&sheet=${artifact.id}`,
+        "cache-control": "no-store",
+      });
+      res.end();
+      return true;
+    }
+    const body = artifactPage(artifact);
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      // Agent-written HTML on the hub's origin: the sandbox gives it an opaque origin, so it can
+      // never read the catalog (machine sign-ins) or anything else owners can reach.
+      // allow-popups-to-escape-sandbox: a tab the page opens (the Board's Test page, the app,
+      // a PR) is a normal page, not one stuck with this page's opaque origin.
+      "content-security-policy":
+        "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    });
+    res.end(body);
+    return true;
+  }
+  if (!pathname.startsWith("/fleet/artifacts")) return false;
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, CORS);
+    res.end();
+    return true;
+  }
+  const reply = (status, body) => send(res, status, body, CORS);
+  if (pathname === "/fleet/artifacts") {
+    if (!owner) return (reply(403, { error: "owners only" }), true);
+    if (req.method === "GET") {
+      const list = await artifactSummaries();
+      reply(200, {
+        artifacts: list.sort((a, b) => String(b.updatedAt).localeCompare(a.updatedAt)),
+      });
+      return true;
+    }
+    if (req.method !== "POST") return (reply(405, { error: "method-not-allowed" }), true);
+    const id = NodeCrypto.randomBytes(6).toString("hex");
+    return publishArtifact(id, true, req, reply, login);
+  }
+  // Pictures pasted into a sheet's notes: kept beside the artifact, readable by anyone who can
+  // open the sheet. Sent as text/plain so the sandboxed page needs no preflight.
+  const fileUpload = pathname.match(/^\/fleet\/artifacts\/([a-z0-9]{12})\/files$/);
+  if (fileUpload && req.method === "POST") {
+    const ext = IMAGE_TYPES[new URL(req.url, "http://hub").searchParams.get("type") ?? ""];
+    if (!ext) return (reply(415, { error: "Only images can be attached." }), true);
+    if (!(await readArtifact(fileUpload[1]))) return (reply(404, { error: "not-found" }), true);
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_FILE_BYTES)
+        return (reply(413, { error: "Pictures can be up to 8 MB." }), true);
+      chunks.push(chunk);
+    }
+    const name = `${NodeCrypto.randomBytes(9).toString("hex")}.${ext}`;
+    const dir = NodePath.join(ARTIFACT_DIR, `${fileUpload[1]}-files`);
+    await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+    await NodeFSP.writeFile(NodePath.join(dir, name), Buffer.concat(chunks), { mode: 0o600 });
+    reply(200, { path: `/fleet/artifacts/${fileUpload[1]}/files/${name}` });
+    return true;
+  }
+  const fileRead = pathname.match(
+    /^\/fleet\/artifacts\/([a-z0-9]{12})\/files\/([a-f0-9]{18}\.(png|jpg|gif|webp|heic))$/,
+  );
+  if (fileRead && req.method === "GET") {
+    try {
+      const data = await NodeFSP.readFile(
+        NodePath.join(ARTIFACT_DIR, `${fileRead[1]}-files`, fileRead[2]),
+      );
+      const type = Object.entries(IMAGE_TYPES).find(([, value]) => value === fileRead[3])?.[0];
+      res.writeHead(200, {
+        ...CORS,
+        "content-type": type ?? "application/octet-stream",
+        "cache-control": "private, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+      });
+      res.end(data);
+    } catch {
+      reply(404, { error: "not-found" });
+    }
+    return true;
+  }
+  const match = pathname.match(
+    /^\/fleet\/artifacts\/([a-z0-9]{12})(?:\/(state|submit|close|board))?$/,
+  );
+  if (!match || !ARTIFACT_ID.test(match[1])) return (reply(404, { error: "not-found" }), true);
+  const [, id, action] = match;
+  // A repo's board, shown in a chat's Review window: reads and changes only that repo's page.
+  if (action === "board") {
+    if (!owner) return (reply(403, { error: "owners only" }), true);
+    const artifact = await readArtifact(id);
+    if (artifact?.kind !== "board") return (reply(404, { error: "not-found" }), true);
+    const app = artifact.repoApp;
+    if (req.method === "POST") {
+      const body = await readJsonBody(req);
+      const newId = NodeCrypto.randomUUID().slice(0, 8);
+      const change = (doc, at) =>
+        body?.add
+          ? addBacklogItem(doc, { ...body.add, app, source: "Board" }, at, newId)
+          : body?.move
+            ? updateBacklogItem(doc, String(body.move.id), { lane: body.move.lane }, at)
+            : body?.nextStep !== undefined
+              ? updateProject(doc, app, { nextStep: body.nextStep }, at)
+              : { error: "expected { add } | { move: { id, lane } } | { nextStep }" };
+      const result = changeProjects(login, change);
+      if (result?.error) return (reply(400, result), true);
+    } else if (req.method !== "GET") return (reply(405, { error: "method-not-allowed" }), true);
+    const page = pageOf(app);
+    reply(200, {
+      app,
+      nextStep: page.nextStep,
+      now: page.backlog.now,
+      next: page.backlog.next.slice(0, 8),
+      parked: page.backlog.parked,
+      tickets: page.tickets.filter((t) => t.state === "you").length,
+      frontend: page.roster.find((r) => r.role === "frontend") ?? null,
+    });
+    return true;
+  }
+  if (!action) {
+    if (req.method === "GET") {
+      const artifact = await readArtifact(id);
+      if (!artifact) return (reply(404, { error: "not-found" }), true);
+      reply(200, {
+        ...artifactSummary(artifact),
+        ...(artifact.kind === "sheet" ? { counts: sheetCounts(artifact) } : {}),
+      });
+      return true;
+    }
+    if (req.method !== "PUT") return (reply(405, { error: "method-not-allowed" }), true);
+    if (!owner) return (reply(403, { error: "owners only" }), true);
+    return publishArtifact(id, false, req, reply, login);
+  }
+  if (req.method !== "POST") return (reply(405, { error: "method-not-allowed" }), true);
+  if (action === "close" && !owner) return (reply(403, { error: "owners only" }), true);
+  const body = await readJsonBody(req);
+  const outcome = await serialized(async () => {
+    const artifact = await readArtifact(id);
+    if (!artifact) return { status: 404, body: { error: "not-found" } };
+    const at = new Date().toISOString();
+    // Closed: off the Board for good (the link still opens it); { closed: false } reopens it.
+    if (action === "close") {
+      artifact.closedAt = body?.closed === false ? null : at;
+      pushHistory(artifact, { at, by: login, change: artifact.closedAt ? "closed" : "reopened" });
+      await writeArtifact(artifact);
+      return { status: 200, body: { closedAt: artifact.closedAt } };
+    }
+    if (action === "submit") {
+      const text = typeof body?.text === "string" ? body.text.slice(0, MAX_NOTE) : "";
+      artifact.submissions = [...(artifact.submissions ?? []), { at, by: login, text }].slice(-50);
+      pushHistory(artifact, { at, by: login, change: "submitted" });
+    } else if (artifact.kind === "sheet") {
+      const rows = body?.rows;
+      if (typeof rows !== "object" || rows === null) {
+        return {
+          status: 400,
+          body: { error: "expected { rows: { <rowId>: { status?, note? } } }" },
+        };
+      }
+      const known = new Set((artifact.rows ?? []).map((row) => row.id));
+      const current = { ...artifact.state?.rows };
+      for (const [rowId, change] of Object.entries(rows)) {
+        if (!known.has(rowId) || typeof change !== "object" || change === null) continue;
+        const next = { ...current[rowId] };
+        if ("status" in change) {
+          if (change.status === null) delete next.status;
+          else if (SHEET_STATUSES.has(change.status)) next.status = change.status;
+        }
+        if (typeof change.note === "string") next.note = change.note.slice(0, MAX_NOTE);
+        current[rowId] = { ...next, by: login, at };
+        pushHistory(artifact, {
+          at,
+          by: login,
+          change: `${rowId}: ${[next.status, change.note !== undefined ? "note" : null].filter(Boolean).join(", ") || "cleared"}`,
+        });
+      }
+      artifact.state = { rows: current };
+    } else {
+      if (!("data" in (body ?? {}))) return { status: 400, body: { error: "expected { data }" } };
+      const data = JSON.stringify(body.data);
+      if (data.length > 256 * 1024) return { status: 413, body: { error: "state too large" } };
+      artifact.state = { data: body.data, by: login, at };
+      pushHistory(artifact, { at, by: login, change: "saved" });
+    }
+    artifact.stateUpdatedAt = at;
+    await writeArtifact(artifact);
+    return { status: 200, body: { state: artifact.state, version: artifact.version } };
+  });
+  reply(outcome.status, outcome.body);
+  return true;
+}
+
+async function publishArtifact(id, create, req, reply, login) {
+  const body = await readJsonBody(req);
+  const kind = body?.kind;
+  const title = typeof body?.title === "string" ? body.title.trim().slice(0, 200) : "";
+  if ((kind !== "sheet" && kind !== "html") || !title) {
+    reply(400, { error: "expected { kind: 'sheet'|'html', title, rows? | html? }" });
+    return true;
+  }
+  if (kind === "html" && (typeof body.html !== "string" || body.html.trim() === "")) {
+    reply(400, { error: "an html artifact needs html" });
+    return true;
+  }
+  const rows = kind === "sheet" ? cleanRows(body.rows) : null;
+  if (kind === "sheet" && rows === null) {
+    reply(400, { error: "a sheet needs rows: [{ id, title, detail?, group? }] with unique ids" });
+    return true;
+  }
+  // A sheet that reviews something running must say where it runs and how to start it again;
+  // a plain checklist (decisions, acceptance criteria) says so with `checklist: true`.
+  if (kind === "sheet" && body.checklist !== true && !cleanApp(body.app)?.start) {
+    reply(400, {
+      error:
+        'a test sheet needs "app": { "url": "<the Tailscale URL to open>", "start": "<one-line start command>", "machine": "<machine>" } and a url or links on each check. For a checklist with nothing running, send "checklist": true.',
+    });
+    return true;
+  }
+  // The Board ties a test sheet to its work by the numbers in its title; without one it never
+  // reaches the Merge gate and the PR waits on a sheet nobody can find.
+  if (kind === "sheet" && body.checklist !== true && !/#\d+/.test(title)) {
+    reply(400, {
+      error:
+        'a test sheet\'s title names the work it tests: the item and the PR, e.g. "#187 Every live source has an owner (PR #198)".',
+    });
+    return true;
+  }
+  const thread =
+    typeof body.thread?.environmentId === "string" && typeof body.thread?.threadId === "string"
+      ? { environmentId: body.thread.environmentId, threadId: body.thread.threadId }
+      : null;
+  const outcome = await serialized(async () => {
+    const existing = create ? null : await readArtifact(id);
+    if (!create && !existing) return { status: 404, body: { error: "not-found" } };
+    if (existing && existing.kind !== kind) {
+      return { status: 400, body: { error: `this artifact is a ${existing.kind}` } };
+    }
+    // One sheet per story: a sheet named for one item can't be reused for another.
+    const refsOf = (text) => new Set(String(text ?? "").match(/#\d+/g) ?? []);
+    const before = refsOf(existing?.title);
+    const after = refsOf(title);
+    if (
+      kind === "sheet" &&
+      before.size > 0 &&
+      after.size > 0 &&
+      ![...after].some((ref) => before.has(ref))
+    ) {
+      return {
+        status: 409,
+        body: {
+          error: `this sheet is for ${[...before].join(", ")}; publish a new sheet (no "id") for ${[...after].join(", ")}`,
+        },
+      };
+    }
+    const at = new Date().toISOString();
+    const keep = new Set((rows ?? []).map((row) => row.id));
+    const artifact = {
+      id,
+      kind,
+      title,
+      thread: thread ?? existing?.thread ?? null,
+      ...(kind === "html" ? { html: body.html } : {}),
+      ...(cleanApp(body.app) ? { app: cleanApp(body.app) } : {}),
+      ...(cleanWhere(body.where) ? { where: cleanWhere(body.where) } : {}),
+      // A plain checklist runs nothing, so it needs no start command.
+      ...(kind === "sheet" && body.checklist === true ? { checklist: true } : {}),
+      ...(typeof body.intro === "string" && body.intro.trim()
+        ? { intro: body.intro.trim().slice(0, 2000) }
+        : {}),
+      ...(rows ? { rows } : {}),
+      // Results for rows that are still there survive an update, except a check the chat marks
+      // fixed (a new `retest`): its result moves to `previous` and it opens again for a re-test.
+      state:
+        kind === "sheet"
+          ? {
+              rows: Object.fromEntries(
+                Object.entries(existing?.state?.rows ?? {})
+                  .filter(([rowId]) => keep.has(rowId))
+                  .map(([rowId, result]) => {
+                    const row = rows?.find((entry) => entry.id === rowId);
+                    const before = existing?.rows?.find((entry) => entry.id === rowId);
+                    if (!row?.retest || row.retest === before?.retest || !result?.status) {
+                      return [rowId, result];
+                    }
+                    return [
+                      rowId,
+                      {
+                        previous: {
+                          status: result.status,
+                          note: result.note ?? "",
+                          by: result.by ?? null,
+                          at: result.at ?? null,
+                        },
+                      },
+                    ];
+                  }),
+              ),
+            }
+          : (existing?.state ?? null),
+      submissions: existing?.submissions ?? [],
+      history: existing?.history ?? [],
+      version: (existing?.version ?? 0) + 1,
+      createdAt: existing?.createdAt ?? at,
+      createdBy: existing?.createdBy ?? login,
+      updatedAt: at,
+    };
+    pushHistory(artifact, { at, by: login, change: create ? "published" : "updated" });
+    await writeArtifact(artifact);
+    return { status: create ? 201 : 200, body: { id, version: artifact.version } };
+  });
+  reply(outcome.status, outcome.body);
+  return true;
+}
+
+// The Dev Desk reads the GitHub project named in data/desk-project ("owner/number") with the
+// token in data/github-token (or HUB_DESK_PROJECT / HUB_GITHUB_TOKEN). Never logged or served.
+const readSetting = (name, env) => {
+  if (process.env[env]?.trim()) return process.env[env].trim();
+  try {
+    return NodeFS.readFileSync(NodePath.join(DATA_ROOT, name), "utf8").trim();
+  } catch {
+    return "";
+  }
+};
+const desk = createDesk({
+  dataRoot: DATA_ROOT,
+  project: readSetting("desk-project", "HUB_DESK_PROJECT"),
+  token: readSetting("github-token", "HUB_GITHUB_TOKEN"),
+  log,
+  onSynced: () => {
+    broadcast("desk");
+    statusChanged();
+    void tidyDesk();
+  },
+});
+
+// Whether a PR a Live test sheet checks is running in production (liveCheck.mjs), a minute's cache.
+const liveChecks = new Map();
+const liveApps = () => {
+  try {
+    return {
+      ...DEFAULT_LIVE_APPS,
+      ...JSON.parse(NodeFS.readFileSync(NodePath.join(DATA_ROOT, "live-apps.json"), "utf8")),
+    };
+  } catch {
+    return DEFAULT_LIVE_APPS;
+  }
+};
+
+async function readNotesDocument() {
+  const record = notes.read();
+  try {
+    return record.document ? JSON.parse(record.document) : {};
+  } catch {
+    return {};
+  }
+}
+
+// The Board contract's measures (2026-11-28): Laters pressed, to-dos sent back, handoffs the desk
+// tool bounced. Counted per day, 30 days kept; shown on the Health tab.
+const MEASURE_KINDS = new Set(["later", "sentBack", "bounced"]);
+const measuresFile = NodePath.join(DATA_ROOT, "measures.json");
+let measuresWrite = Promise.resolve();
+async function readMeasures() {
+  try {
+    return JSON.parse(await NodeFSP.readFile(measuresFile, "utf8"));
+  } catch {
+    return { days: {} };
+  }
+}
+function countMeasure(kind) {
+  measuresWrite = measuresWrite
+    .then(async () => {
+      const measures = await readMeasures();
+      const day = new Date().toISOString().slice(0, 10);
+      const counts = measures.days[day] ?? {};
+      counts[kind] = (counts[kind] ?? 0) + 1;
+      measures.days[day] = counts;
+      const keep = Object.keys(measures.days).toSorted().slice(-30);
+      measures.days = Object.fromEntries(keep.map((key) => [key, measures.days[key]]));
+      await NodeFSP.writeFile(measuresFile, JSON.stringify(measures), { mode: 0o600 });
+    })
+    .catch((error) => log("measure failed", { error: String(error) }));
+  return measuresWrite;
+}
+
+// The fields no agent should have to remember: an item's app from its repo, and In Progress
+// once a chat leads it. Runs after every sync; each change is a GitHub field write.
+let lastTidy = { at: null, changes: [], errors: [] };
+let tidying = false;
+async function tidyDesk() {
+  if (tidying || !desk.configured) return;
+  tidying = true;
+  try {
+    const changes = tidyChanges(desk.view(), await readNotesDocument());
+    const done = [];
+    const errors = [];
+    for (const change of changes.slice(0, 100)) {
+      try {
+        await desk.setField(change.itemId, change.field, change.value);
+        done.push(change);
+      } catch (error) {
+        errors.push({ ...change, error: String(error.message ?? error) });
+      }
+    }
+    if (changes.length > 0) {
+      lastTidy = { at: new Date().toISOString(), changes: done, errors };
+      log("desk tidied", { changed: done.length, failed: errors.length });
+    }
+  } finally {
+    tidying = false;
+  }
+}
+
+// The Board's rulebook (bundled from apps/web at deploy), run on what the hub knows, so phones and
+// agents see the rows the Board shows. Kept a minute; any change to its inputs clears it.
+let statusRules;
+let statusCache = null;
+// Each machine's chats, as its T3 last reported them (background/FleetHubReporter.ts).
+const chatReports = new Map();
+function statusChanged() {
+  statusCache = null;
+  broadcast("status");
+}
+async function workStatus(origin) {
+  if (statusCache && Date.now() - statusCache.at < 60_000) return statusCache.value;
+  statusRules ??= await import("./workStatus.mjs").catch((error) => {
+    log("status rules missing", { error: String(error) });
+    return null;
+  });
+  if (!statusRules) return null;
+  const sheets = (await artifactSummaries()).filter((artifact) => artifact.kind === "sheet");
+  const value = {
+    ...statusRules.hubStatus({
+      desk: desk.view(),
+      notesDocument: notes.read().document,
+      sheets,
+      nowMs: Date.now(),
+      origin,
+      reports: [...chatReports.values()],
+    }),
+  };
+  statusCache = { at: Date.now(), value };
+  return value;
+}
+
+async function handleDesk(pathname, req, res) {
+  if (pathname === "/fleet/chats" && req.method === "POST") {
+    // A busy machine's two weeks of chats can pass the artifact cap; titles and states only.
+    const body = JSON.parse(await readBody(req, 8 * 1024 * 1024));
+    const environmentId = text(body?.environmentId, 120);
+    if (!environmentId || !Array.isArray(body.threads) || !Array.isArray(body.projects)) {
+      send(res, 400, { error: "expected { environmentId, machine, projects, threads }" });
+      return true;
+    }
+    const previous = chatReports.get(environmentId);
+    const threads = JSON.stringify(body.threads);
+    chatReports.set(environmentId, {
+      environmentId,
+      machine: text(body.machine, 80) ?? environmentId,
+      at: new Date().toISOString(),
+      projects: body.projects,
+      threads: body.threads,
+      signature: threads,
+      error: text(body.error, 2000),
+    });
+    if (body.error)
+      log("chats report failed", { machine: body.machine, error: text(body.error, 500) });
+    // A heartbeat with nothing new keeps the machine online without redoing the status.
+    if (previous?.signature !== threads) statusChanged();
+    send(res, 200, { ok: true });
+    return true;
+  }
+  if (pathname === "/fleet/status" && req.method === "GET") {
+    const value = await workStatus(`https://${req.headers.host ?? "localhost"}`);
+    send(res, value ? 200 : 503, value ?? { error: "status rules not deployed" });
+    return true;
+  }
+  if (pathname === "/fleet/desk" && req.method === "GET") {
+    send(res, 200, desk.view());
+    return true;
+  }
+  if (pathname === "/fleet/desk/live-check" && req.method === "GET") {
+    const params = new URL(req.url, "http://hub").searchParams;
+    const repo = params.get("repo") ?? "";
+    const pr = params.get("pr") ?? "";
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d{1,7}$/.test(pr)) {
+      send(res, 400, { error: "repo (owner/name) and pr (number) required" });
+      return true;
+    }
+    const key = `${repo}#${pr}`;
+    const cached = liveChecks.get(key);
+    // Short: after a merge the Board polls this to show merged, then live, within seconds.
+    if (cached && Date.now() - cached.at < 10_000) {
+      send(res, 200, cached.body);
+      return true;
+    }
+    try {
+      const body = await liveCheck({
+        repo,
+        pr,
+        token: readSetting("github-token", "HUB_GITHUB_TOKEN"),
+        health: liveApps()[repo] ?? null,
+      });
+      liveChecks.set(key, { at: Date.now(), body });
+      send(res, 200, body);
+    } catch (error) {
+      send(res, 502, { error: error instanceof Error ? error.message : String(error) });
+    }
+    return true;
+  }
+  if (pathname === "/fleet/desk/audit" && req.method === "GET") {
+    const view = desk.view();
+    send(res, 200, {
+      syncedAt: view.syncedAt,
+      findings: auditDesk(view, await readNotesDocument()),
+      tidy: lastTidy,
+      measures: (await readMeasures()).days,
+    });
+    return true;
+  }
+  if (pathname === "/fleet/desk/measure" && req.method === "POST") {
+    const body = JSON.parse((await readBody(req)) || "{}");
+    if (!MEASURE_KINDS.has(body?.kind)) {
+      send(res, 400, { error: `Unknown measure "${body?.kind}".` });
+      return true;
+    }
+    await countMeasure(body.kind);
+    send(res, 200, { ok: true });
+    return true;
+  }
+  if (pathname === "/fleet/desk/refresh" && req.method === "POST") {
+    await desk.refresh();
+    send(res, 200, desk.view());
+    return true;
+  }
+  const detail = pathname.match(/^\/fleet\/desk\/items\/([\w-]+)\/detail$/);
+  if (detail && req.method === "GET") {
+    try {
+      send(res, 200, await desk.detail(detail[1]));
+    } catch (error) {
+      send(res, 400, { error: String(error.message ?? error) });
+    }
+    return true;
+  }
+  // Filing from the inbox: a new issue on the project, or a comment on an existing one.
+  if (pathname === "/fleet/desk/items" && req.method === "POST") {
+    const body = JSON.parse(await readBody(req));
+    try {
+      const repos = new Set(
+        desk
+          .view()
+          .items.map((entry) => entry.repo)
+          .filter(Boolean),
+      );
+      if (!repos.has(body?.repo)) throw new Error(`Not a project repo: ${body?.repo}`);
+      if (typeof body?.title !== "string" || !body.title.trim())
+        throw new Error("A title is needed.");
+      const fields = Object.fromEntries(
+        Object.entries(body?.fields ?? {}).filter(
+          ([name, value]) =>
+            ["App", "Work type", "Priority", "Status", "Sprint", "Feature"].includes(name) &&
+            typeof value === "string",
+        ),
+      );
+      send(res, 200, {
+        item: await desk.createItem({
+          repo: body.repo,
+          title: body.title.trim().slice(0, 200),
+          body: typeof body.body === "string" ? body.body.slice(0, 60_000) : "",
+          fields,
+        }),
+      });
+    } catch (error) {
+      send(res, 400, { error: String(error.message ?? error) });
+    }
+    return true;
+  }
+  if (pathname === "/fleet/desk/comment" && req.method === "POST") {
+    const body = JSON.parse(await readBody(req));
+    try {
+      send(res, 200, await desk.addComment(body?.url, body?.body));
+    } catch (error) {
+      send(res, 400, { error: String(error.message ?? error) });
+    }
+    return true;
+  }
+  // A new option on a single-select field (a Feature), keeping every item's current value.
+  const optionAdd = pathname.match(/^\/fleet\/desk\/fields\/([^/]+)\/options$/);
+  if (optionAdd && req.method === "POST") {
+    const body = JSON.parse(await readBody(req));
+    try {
+      const name = decodeURIComponent(optionAdd[1]);
+      if (!["Feature"].includes(name)) throw new Error(`Options can be added to Feature only.`);
+      send(res, 200, await desk.addOption(name, body?.name, body?.description ?? ""));
+    } catch (error) {
+      send(res, 400, { error: String(error.message ?? error) });
+    }
+    return true;
+  }
+  const fieldEdit = pathname.match(/^\/fleet\/desk\/items\/([\w-]+)\/fields$/);
+  if (fieldEdit && req.method === "POST") {
+    const body = JSON.parse(await readBody(req));
+    try {
+      send(res, 200, {
+        item: await desk.setField(fieldEdit[1], String(body?.field), body?.value ?? null),
+      });
+    } catch (error) {
+      send(res, 400, { error: String(error.message ?? error) });
+    }
+    return true;
+  }
+  const item = pathname.match(/^\/fleet\/desk\/items\/([\w-]+)$/);
+  if (item && req.method === "POST") {
+    const body = JSON.parse(await readBody(req));
+    try {
+      send(res, 200, { item: await desk.setLane(item[1], body?.lane ?? null) });
+    } catch (error) {
+      send(res, 400, { error: String(error.message ?? error) });
+    }
+    return true;
+  }
+  return false;
+}
+
+// Machine updates: Rigo (or an agent) asks every machine to pull the fleet's latest; each
+// machine's updater (fleet/updater.mjs, on a timer) sees the request, pulls, refreshes its
+// skills without restarting T3, and reports what it runs. Nothing here restarts anything.
+const UPDATES_FILE = NodePath.join(DATA_ROOT, "fleet-updates.json");
+let updatesQueue = Promise.resolve();
+
+async function readUpdates() {
+  try {
+    return JSON.parse(await NodeFSP.readFile(UPDATES_FILE, "utf8"));
+  } catch {
+    return { request: null, machines: {} };
+  }
+}
+
+function changeUpdates(change) {
+  const run = async () => {
+    const state = await readUpdates();
+    change(state, new Date().toISOString());
+    await NodeFSP.writeFile(UPDATES_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
+    return state;
+  };
+  return (updatesQueue = updatesQueue.then(run, run));
+}
+
+const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : null);
+
+async function handleUpdates(pathname, req, res, login) {
+  if (pathname === "/fleet/updates" && req.method === "GET") {
+    send(res, 200, await readUpdates());
+    return true;
+  }
+  if (pathname === "/fleet/updates/request" && req.method === "POST") {
+    const state = await changeUpdates((next, at) => {
+      next.request = { id: NodeCrypto.randomBytes(4).toString("hex"), at, by: login };
+    });
+    send(res, 200, state);
+    return true;
+  }
+  // Rigo asks named machines (ones the Board saw idle) to install the new T3 app: it restarts T3.
+  if (pathname === "/fleet/updates/install" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const machines = (Array.isArray(body?.machines) ? body.machines : [])
+      .map((machine) => text(machine, 80))
+      .filter(Boolean)
+      .slice(0, 20);
+    if (machines.length === 0) return (send(res, 400, { error: "machines required" }), true);
+    const state = await changeUpdates((next, at) => {
+      // Machines read one shared install id, so a new ask joins the machines still waiting
+      // instead of replacing them. A machine that already finished this id needs a fresh one.
+      const old = next.install ?? null;
+      const doneWith = (machine) => old && next.machines[machine]?.installDone === old.id;
+      const waiting = old ? old.machines.filter((machine) => !doneWith(machine)) : [];
+      const fresh = !old || machines.some(doneWith);
+      next.install = {
+        id: fresh ? NodeCrypto.randomBytes(4).toString("hex") : old.id,
+        at: fresh ? at : old.at,
+        by: login,
+        machines: [...new Set([...waiting, ...machines])],
+        askedAt: {
+          ...Object.fromEntries(
+            waiting.map((machine) => [machine, old?.askedAt?.[machine] ?? old?.at ?? at]),
+          ),
+          ...Object.fromEntries(machines.map((machine) => [machine, at])),
+        },
+      };
+    });
+    send(res, 200, state);
+    return true;
+  }
+  if (pathname === "/fleet/updates/report" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const machine = text(body?.machine, 80);
+    if (!machine) return (send(res, 400, { error: "machine required" }), true);
+    const state = await changeUpdates((next, at) => {
+      next.machines[machine] = {
+        machine,
+        environmentId: text(body.environmentId, 120),
+        os: text(body.os, 40),
+        commit: text(body.commit, 40),
+        subject: text(body.subject, 200),
+        branch: text(body.branch, 120),
+        requestDone: text(body.requestDone, 40),
+        installDone: text(body.installDone, 40),
+        result: text(body.result, 600),
+        ok: body.ok === true,
+        clientBehind: body.clientBehind === true,
+        behind: Number.isInteger(body.behind) && body.behind >= 0 ? body.behind : null,
+        seenAt: at,
+        updatedAt: text(body.updatedAt, 40),
+        // "installing" or "updating" while the machine works on a request, else null.
+        phase: body.phase === "installing" || body.phase === "updating" ? body.phase : null,
+        phaseAt: text(body.phaseAt, 40),
+      };
+    });
+    send(res, 200, { request: state.request, install: state.install ?? null });
+    return true;
+  }
+  return false;
+}
+
+const PROJECT_PAGE = NodePath.join(
+  NodePath.dirname(new URL(import.meta.url).pathname),
+  "project.html",
+);
+const HUB_DIR = NodePath.dirname(new URL(import.meta.url).pathname);
+const REPOS_PAGE = NodePath.join(HUB_DIR, "repos.html");
+const PAGES = {
+  "/fleet/project": PROJECT_PAGE,
+  "/fleet/repos": REPOS_PAGE,
+  "/fleet/machines": NodePath.join(HUB_DIR, "machines.html"),
+};
+
+function notesDocument() {
+  const record = notes.read();
+  try {
+    return record.document ? JSON.parse(record.document) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Runs a pure change from projects.mjs on the notes; saves only when it succeeded. */
+function changeProjects(login, change) {
+  const preview = change(notesDocument(), new Date().toISOString());
+  if (preview?.error) return preview;
+  let result = preview;
+  notes.change((current, at) => {
+    current.schemaVersion ??= 1;
+    result = change(current, at);
+  }, login);
+  return result;
+}
+
+/** The app's GitHub repo (the one most of its items live in), for T3's new-chat links. */
+function appRepo(app) {
+  const counts = new Map();
+  for (const item of desk.view().items ?? []) {
+    if (item.app === app && item.repo) counts.set(item.repo, (counts.get(item.repo) ?? 0) + 1);
+  }
+  return [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+const pageOf = (app) => ({ ...projectView(notesDocument(), app), repo: appRepo(app) });
+
+// Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
+// /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
+async function handleProjects(pathname, req, res, login) {
+  if (PAGES[pathname] && req.method === "GET") {
+    const file = PAGES[pathname];
+    const html = await NodeFSP.readFile(file, "utf8").catch(() => null);
+    if (!html) send(res, 503, "This page isn't deployed.");
+    else send(res, 200, html, { "content-type": "text/html; charset=utf-8" });
+    return true;
+  }
+  if (pathname === "/fleet/projects" && req.method === "GET") {
+    send(res, 200, { projects: projectList(notesDocument()) });
+    return true;
+  }
+  if (pathname === "/fleet/home" && req.method === "GET") {
+    const status = await workStatus(`https://${req.headers.host ?? "localhost"}`);
+    send(res, 200, homeView(notesDocument(), Date.now(), status?.chats ?? []));
+    return true;
+  }
+  const boardMatch = pathname.match(/^\/fleet\/projects\/([^/]+)\/board$/);
+  if (boardMatch && req.method === "POST") {
+    const app = decodeURIComponent(boardMatch[1]);
+    const known = notesDocument().projects?.[app]?.boardId;
+    let artifact = known ? await readArtifact(known) : null;
+    if (artifact?.kind !== "board") {
+      const at = new Date().toISOString();
+      artifact = {
+        id: NodeCrypto.randomBytes(6).toString("hex"),
+        kind: "board",
+        title: `${app} · board`,
+        repoApp: app,
+        version: 1,
+        createdAt: at,
+        updatedAt: at,
+      };
+      await writeArtifact(artifact);
+      notes.change((doc, changedAt) => {
+        doc.projects ??= {};
+        doc.projects[app] = {
+          ...doc.projects[app],
+          app,
+          boardId: artifact.id,
+          updatedAt: changedAt,
+        };
+      }, login);
+    }
+    const url = `https://${req.headers.host ?? "localhost"}/a/${artifact.id}`;
+    send(res, 200, { id: artifact.id, url, markdown: `[${artifact.title}](${url})` });
+    return true;
+  }
+  const chatsMatch = pathname.match(/^\/fleet\/projects\/([^/]+)\/chats(?:\/([^/]{1,300}))?$/);
+  if (chatsMatch) {
+    const app = decodeURIComponent(chatsMatch[1]);
+    if (req.method === "GET" && !chatsMatch[2]) {
+      const status = await workStatus(`https://${req.headers.host ?? "localhost"}`);
+      if (!status) return (send(res, 503, { error: "status rules not deployed" }), true);
+      send(res, 200, { chats: olderChats(notesDocument(), app, status.chats ?? [], status.rows) });
+      return true;
+    }
+    if (req.method !== "POST" || !chatsMatch[2]) {
+      send(res, 405, { error: "method-not-allowed" }, { allow: "GET, POST" });
+      return true;
+    }
+    const threadId = decodeURIComponent(chatsMatch[2]);
+    const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
+    const result = changeProjects(login, (doc, at) => reconcileChat(doc, threadId, body?.note, at));
+    if (result?.error) return (send(res, 400, result), true);
+    statusChanged();
+    send(res, 200, result);
+    return true;
+  }
+  if (pathname === "/fleet/tickets" && req.method === "GET") {
+    send(res, 200, { tickets: ticketList(notesDocument()) });
+    return true;
+  }
+  const match = pathname.match(
+    /^\/fleet\/projects\/([^/]+)(?:\/(backlog|tickets)(?:\/([\w-]{1,40}))?)?$/,
+  );
+  if (!match) return false;
+  const app = decodeURIComponent(match[1]);
+  const [, , list, itemId] = match;
+  if (req.method === "GET" && !list) {
+    send(res, 200, pageOf(app));
+    return true;
+  }
+  if (req.method !== "POST") {
+    send(res, 405, { error: "method-not-allowed" }, { allow: "GET, POST" });
+    return true;
+  }
+  const body = JSON.parse((await readBody(req, 64 * 1024)) || "{}");
+  // Ids are made once, outside the change, so its preview and its save agree.
+  const newId = NodeCrypto.randomUUID().slice(0, 8);
+  const changes = {
+    page: (doc, at) => updateProject(doc, app, body, at),
+    backlog: itemId
+      ? (doc, at) => updateBacklogItem(doc, itemId, body, at)
+      : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
+    tickets: itemId
+      ? (doc, at) => updateTicket(doc, itemId, body, at, newId)
+      : (doc, at) => addTicket(doc, { ...body, app }, at, newId),
+  };
+  const result = changeProjects(login, changes[list ?? "page"]);
+  if (result?.error) {
+    send(res, /^no such/.test(result.error) ? 404 : 400, result);
+    return true;
+  }
+  send(res, 200, { ...result, page: pageOf(app) });
+  return true;
+}
+
+const server = NodeHttp.createServer(async (req, res) => {
+  try {
+    const login = callerLogin(req);
+    const { pathname } = new URL(req.url, "http://hub");
+    const owner = login !== null && OWNERS.has(login);
+    const guest = login !== null && GUESTS.has(login);
+    if (!owner && !(guest && isGuestPath(pathname))) {
+      log("refused", { login, path: req.url });
+      send(res, 403, "This hub only answers its owner's Tailscale login.");
+      return;
+    }
+    if (await handleArtifacts(pathname, req, res, login, owner)) return;
+    if (
+      (pathname.startsWith("/fleet/desk") ||
+        pathname === "/fleet/status" ||
+        pathname === "/fleet/chats") &&
+      (await handleDesk(pathname, req, res))
+    )
+      return;
+    if (
+      (pathname === "/fleet/project" ||
+        pathname === "/fleet/repos" ||
+        pathname === "/fleet/machines" ||
+        pathname === "/fleet/home" ||
+        pathname === "/fleet/tickets" ||
+        pathname.startsWith("/fleet/projects")) &&
+      (await handleProjects(pathname, req, res, login))
+    )
+      return;
+    if (pathname.startsWith("/fleet/files") && (await handleFiles(pathname, req, res))) return;
+    if (pathname.startsWith("/fleet/updates") && (await handleUpdates(pathname, req, res, login)))
+      return;
+    if (pathname === "/fleet/events" && owner) {
+      handleEvents(req, res);
+      return;
+    }
+    // The fleet's T3 server program (fleet/build-server.sh puts it here); each Install fetches it.
+    const serverFile = pathname.match(
+      /^\/fleet\/server\/(meta\.json|t3-(?:linux|darwin)-(?:x64|arm64))$/,
+    );
+    if (serverFile && req.method === "GET") {
+      const file = NodePath.join(DATA_ROOT, "server", serverFile[1]);
+      const stat = await NodeFSP.stat(file).catch(() => null);
+      if (!stat) return send(res, 404, { error: "no fleet server build" });
+      res.writeHead(200, {
+        "content-type":
+          serverFile[1] === "meta.json" ? "application/json" : "application/octet-stream",
+        "content-length": stat.size,
+        "cache-control": "no-store",
+      });
+      NodeFS.createReadStream(file).pipe(res);
+      return;
+    }
+    if (pathname === "/fleet/whoami") {
+      send(res, 200, { login });
+      return;
+    }
+    const documentName = pathname.match(/^\/fleet\/(\w+)$/)?.[1];
+    if (documentName && Object.hasOwn(DOCUMENTS, documentName)) {
+      await handleDocument(documentName, req, res, login);
+      return;
+    }
+    await serveStatic(req, res);
+  } catch (error) {
+    const status = error?.status ?? (error instanceof SyntaxError ? 400 : 500);
+    log("error", { status, error: String(error?.message ?? error) });
+    if (!res.headersSent)
+      send(res, status, { error: status === 500 ? "internal" : String(error.message) });
+    else res.destroy();
+  }
+});
+
+if (OWNERS.size === 0) {
+  console.error("Set HUB_OWNERS to your Tailscale login (for example you@example.com).");
+  process.exit(1);
+}
+await NodeFSP.mkdir(DATA_ROOT, { recursive: true, mode: 0o700 });
+notes = openNotesDb(NodePath.join(DATA_ROOT, "hub.sqlite"));
+if (notes.importOnce(await readDocument("desknotes"))) log("desknotes imported into hub.sqlite");
+// desknotes.json stays a copy of the latest notes (a few seconds behind), so an older hub release
+// still starts with today's notes if this one is rolled back.
+let mirror = null;
+notes.onChange((saved) => {
+  log("desknotes saved", saved);
+  broadcast("desknotes", { version: saved.version });
+  statusChanged();
+  clearTimeout(mirror);
+  mirror = setTimeout(() => {
+    const file = documentFile("desknotes");
+    const tmp = `${file}.${process.pid}.tmp`;
+    NodeFSP.writeFile(tmp, JSON.stringify(notes.read()), { mode: 0o600 })
+      .then(() => NodeFSP.rename(tmp, file))
+      .catch((error) => log("desknotes mirror failed", { error: String(error) }));
+  }, 5_000);
+});
+// Nightly: drop old superseded changes and keep 14 days of database copies in data/backups.
+const BACKUP_DIR = NodePath.join(DATA_ROOT, "backups");
+async function nightly() {
+  try {
+    notes.prune();
+    await NodeFSP.mkdir(BACKUP_DIR, { recursive: true, mode: 0o700 });
+    await notes.backup(
+      NodePath.join(BACKUP_DIR, `hub-${new Date().toISOString().slice(0, 10)}.sqlite`),
+    );
+    const kept = (await NodeFSP.readdir(BACKUP_DIR))
+      .filter((name) => name.startsWith("hub-"))
+      .sort();
+    for (const name of kept.slice(0, Math.max(0, kept.length - 14))) {
+      await NodeFSP.rm(NodePath.join(BACKUP_DIR, name), { force: true });
+    }
+  } catch (error) {
+    log("nightly backup failed", { error: String(error) });
+  }
+}
+setTimeout(() => void nightly(), 60_000);
+setInterval(() => void nightly(), 24 * 60 * 60 * 1000);
+await desk.start();
+const connector = createConnector({
+  dataRoot: DATA_ROOT,
+  owners: OWNERS,
+  readSetting,
+  desk,
+  // The connector's writes (inbox notes) go through the same queue and version as the Board's.
+  changeNotes: async (change) => {
+    notes.change((doc, at) => {
+      doc.schemaVersion ??= 1;
+      change(doc, at);
+    }, "connector");
+  },
+  readNotes: async () => {
+    const record = notes.read();
+    try {
+      return record.document ? JSON.parse(record.document) : null;
+    } catch {
+      return null;
+    }
+  },
+  log,
+});
+NodeHttp.createServer((req, res) => void connector(req, res)).listen(
+  CONNECTOR_PORT,
+  "127.0.0.1",
+  () => {
+    log("connector listening", { port: CONNECTOR_PORT });
+  },
+);
+server.listen(PORT, "127.0.0.1", () => {
+  log("hub listening", { port: PORT, web: WEB_ROOT, data: DATA_ROOT, owners: [...OWNERS] });
+});
