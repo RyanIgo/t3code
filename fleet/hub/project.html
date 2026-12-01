@@ -309,6 +309,26 @@
         flex: 1;
         min-width: 180px;
       }
+      .walk {
+        display: grid;
+        gap: 8px;
+      }
+      .walk small {
+        color: var(--quiet);
+        font-size: 12px;
+      }
+      .walk ul {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 13px;
+      }
+      .walk .suggest {
+        background: var(--bg);
+        border-radius: 8px;
+        padding: 10px;
+        display: grid;
+        gap: 8px;
+      }
       #status {
         font-size: 12px;
         color: var(--quiet);
@@ -323,6 +343,11 @@
         <select id="app" aria-label="Repo"></select>
         <span id="status"></span>
       </header>
+
+      <section id="older-section" hidden>
+        <h2>Older chats</h2>
+        <div id="older"></div>
+      </section>
 
       <section>
         <h2>Tickets</h2>
@@ -351,7 +376,6 @@
             <div><button class="primary">Open ticket</button></div>
           </form>
         </details>
-        <div id="older"></div>
         <div id="tickets"></div>
       </section>
 
@@ -568,24 +592,161 @@
         }
       }
 
+      // Reconcile: walk the repo's older chats one at a time. Finished ones clear in one move.
       let older = [];
-      function renderOlder() {
-        const reconciling = view?.tickets.some(
-          (t) => t.type === "reconcile" && t.state !== "closed",
-        );
-        $("older").innerHTML = older.length
-          ? `<div class="msg" style="margin-bottom: 10px"><small>${older.length} older ${older.length === 1 ? "chat" : "chats"} still open in this repo (from before the repo page)</small>
-              <div class="muted" style="font-size: 12.5px">${older.map((c) => `${c.needsYou ? "● " : ""}${esc(c.title)}`).join(" · ")}</div>
-              ${reconciling ? `<div class="muted" style="margin-top: 6px">A reconcile is open below.</div>` : `<div style="margin-top: 8px"><button class="primary" id="reconcile">Reconcile them into this page</button></div>`}</div>`
-          : "";
+      let walk = null; // { chats, finished, queue, at, done: [{chat, where}] }
+      const ACTIVE_VERBS = ["Test", "Retest", "Decide", "Merge", "Approve", "Do", "Send back"];
+      const nothingLeft = (c) =>
+        !c.needsYou &&
+        !c.working &&
+        !c.items.length &&
+        !c.pullRequests.length &&
+        !c.next &&
+        (!c.board || c.board.verb === "Finished");
+      function suggest(c) {
+        const verb = c.board?.verb;
+        const now = c.needsYou || ACTIVE_VERBS.includes(verb);
+        return {
+          title:
+            now && verb && verb !== "Stuck"
+              ? `${verb}: ${c.title}`
+              : c.role === "planner" && c.next
+                ? c.next.slice(0, 160)
+                : c.title,
+          lane: now ? "now" : "next",
+          kind: /fix|bug|error|broken|fail/i.test(c.title) ? "error" : "idea",
+          link: c.pullRequests[0] ?? c.items[0] ?? "",
+          useNext: Boolean(c.next) && c.role === "planner",
+          why: now
+            ? "It's waiting on you, so it goes in Now."
+            : verb === "Stuck"
+              ? "It stalled, so its work goes to Next for you to pick up."
+              : "It has open work, so it goes to Next.",
+        };
       }
+      const chatLink = (c) =>
+        `/${encodeURIComponent(c.environmentId)}/${encodeURIComponent(c.threadId)}`;
+      const stateText = (c) => (c.needsYou ? "Waiting on you" : c.working ? "Working" : "Idle");
+
+      function renderOlder() {
+        const box = $("older");
+        $("older-section").hidden = !walk && !older.length;
+        if (!walk) {
+          box.innerHTML = older.length
+            ? `<div class="walk"><small>From before the repo page</small>
+                <b>${older.length} older ${older.length === 1 ? "chat" : "chats"} still open</b>
+                <div class="muted" style="font-size: 12.5px; margin-top: 2px">${older.filter(nothingLeft).length} finished with nothing left · ${older.filter((c) => !nothingLeft(c)).length} to go through</div>
+                <div style="margin-top: 8px"><button class="primary" data-walk="start">Go through them</button></div></div>`
+            : "";
+          return;
+        }
+        const finishedLeft = walk.finished.filter((c) => !walk.done.some((d) => d.chat === c));
+        if (walk.stage === "finished" && finishedLeft.length) {
+          box.innerHTML = `<div class="walk"><small>Step 1 of 2 · finished chats</small>
+            <b>${finishedLeft.length} ${finishedLeft.length === 1 ? "chat has" : "chats have"} nothing left to carry</b>
+            <div class="muted" style="font-size: 12.5px; margin: 4px 0 8px">They finished and have no open issue, PR or next step.</div>
+            <ul style="margin: 0 0 8px; padding-left: 18px; font-size: 13px">${finishedLeft.map((c) => `<li>${esc(c.title)} <span class="muted">· ${esc(c.machine)}</span></li>`).join("")}</ul>
+            <div class="row"><button class="primary" data-walk="all-done">Mark all ${finishedLeft.length} done</button><button data-walk="review-finished">Go through them one by one</button></div></div>`;
+          return;
+        }
+        const c = walk.queue[walk.at];
+        if (c) {
+          const g = suggest(c);
+          box.innerHTML = `<div class="walk"><small>${walk.finished.length ? "Step 2 of 2 · " : ""}Chat ${walk.at + 1} of ${walk.queue.length}</small>
+            <div class="row" style="justify-content: space-between"><b>${esc(c.title)}</b><a href="${chatLink(c)}" target="_blank" rel="noopener">Open in T3 ↗</a></div>
+            <div class="muted" style="font-size: 12.5px">${stateText(c)} · ${esc(c.machine)}${c.role ? ` · was the ${esc(c.role)}` : ""}${c.branch && c.branch !== "main" ? ` · branch ${esc(c.branch)}` : ""}</div>
+            <div class="grid" style="gap: 4px; margin: 10px 0; font-size: 13.5px">
+              ${c.board ? `<div><b>Board:</b> ${esc(c.board.verb)}${c.board.ask ? ` — ${esc(c.board.ask)}` : ""}</div>` : ""}
+              ${c.next ? `<div><b>Its next step:</b> ${esc(c.next)}</div>` : ""}
+              ${[...c.pullRequests, ...c.items].map((u) => `<div><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace("https://github.com/", ""))}</a></div>`).join("")}
+            </div>
+            <div class="suggest">
+              <label>Suggested: add to the backlog. ${esc(g.why)}</label>
+              <div class="row"><input id="w-title" value="${esc(g.title)}" aria-label="Backlog title" />
+                <select id="w-lane" aria-label="Lane">${["now", "next", "later"].map((l) => `<option value="${l}" ${l === g.lane ? "selected" : ""}>${l[0].toUpperCase() + l.slice(1)}</option>`).join("")}</select>
+                <select id="w-kind" aria-label="Kind">${["idea", "error", "update", "feedback"].map((k) => `<option ${k === g.kind ? "selected" : ""}>${k}</option>`).join("")}</select></div>
+              ${c.next ? `<label style="display: flex; gap: 6px; margin-top: 8px; color: var(--ink)"><input type="checkbox" id="w-next" ${g.useNext ? "checked" : ""} /> Make its next step the page's next step</label>` : ""}
+            </div>
+            <div class="row" style="margin-top: 10px"><button class="primary" data-walk="carry">Add to backlog</button><button data-walk="nothing">Nothing to carry</button><button data-walk="skip">Skip for now</button></div></div>`;
+          return;
+        }
+        const carried = walk.done.filter((d) => d.where.startsWith("Backlog"));
+        const list = walk.done.map((d) => `${d.chat.title} (${d.chat.machine})`).join("\n");
+        box.innerHTML = `<div class="walk"><small>Done</small>
+          <b>${walk.done.length} ${walk.done.length === 1 ? "chat" : "chats"} folded into this page</b>
+          <div class="muted" style="font-size: 12.5px; margin: 2px 0 8px">${carried.length} added to the backlog · ${walk.done.length - carried.length} had nothing to carry${walk.skipped ? ` · ${walk.skipped} skipped (still listed)` : ""}. They no longer count as open here; archive them in T3 when you like.</div>
+          <ul style="margin: 0 0 8px; padding-left: 18px; font-size: 13px">${walk.done.map((d) => `<li>${esc(d.chat.title)} → ${esc(d.where)} · <a href="${chatLink(d.chat)}" target="_blank" rel="noopener">open to archive</a></li>`).join("")}</ul>
+          <div class="row"><button data-copy="${esc(list)}">Copy the list</button><button data-walk="close">Close</button></div></div>`;
+      }
+
       const loadOlder = () =>
         api("/chats")
           .then((r) => {
             older = r.chats;
-            renderOlder();
+            if (!walk) renderOlder();
           })
           .catch(() => {});
+
+      const markDone = (c, where) =>
+        api(`/chats/${encodeURIComponent(c.threadId)}`, { note: where }).then(() =>
+          walk.done.push({ chat: c, where }),
+        );
+
+      document.addEventListener("click", async (e) => {
+        const act = e.target.dataset?.walk;
+        if (!act) return;
+        try {
+          if (act === "start") {
+            const finished = older.filter(nothingLeft);
+            walk = {
+              finished,
+              queue: older.filter((c) => !nothingLeft(c)),
+              at: 0,
+              done: [],
+              skipped: 0,
+              stage: finished.length ? "finished" : "walk",
+            };
+            editing = true;
+          } else if (act === "all-done") {
+            for (const c of walk.finished) await markDone(c, "Finished; nothing to carry");
+            walk.stage = "walk";
+            flash("Marked done");
+          } else if (act === "review-finished") {
+            walk.queue = [...walk.finished, ...walk.queue];
+            walk.finished = [];
+            walk.stage = "walk";
+          } else if (act === "carry") {
+            const c = walk.queue[walk.at];
+            const r = await api("/backlog", {
+              title: $("w-title").value,
+              lane: $("w-lane").value,
+              kind: $("w-kind").value,
+              link: c.pullRequests[0] ?? c.items[0] ?? null,
+              source: `Chat: ${c.title}`,
+            });
+            if ($("w-next")?.checked) await api("", { nextStep: c.next });
+            await markDone(c, `Backlog ${r.item.id} (${r.item.lane})`);
+            view = r.page;
+            walk.at += 1;
+            flash(r.repeated ? "Already on the backlog: count raised" : "Added to the backlog");
+          } else if (act === "nothing") {
+            await markDone(walk.queue[walk.at], "Nothing to carry");
+            walk.at += 1;
+          } else if (act === "skip") {
+            walk.skipped += 1;
+            walk.at += 1;
+          } else if (act === "close") {
+            walk = null;
+            editing = false;
+            await load();
+            return;
+          }
+          render();
+          renderOlder();
+        } catch (err) {
+          flash(err.message);
+        }
+      });
 
       async function load() {
         if (!app) {
@@ -673,21 +834,6 @@
                 close: "Closed and filed on the backlog",
               }[act],
             );
-          })
-          .catch((err) => flash(err.message));
-      });
-      document.addEventListener("click", (e) => {
-        if (e.target.id !== "reconcile") return;
-        api("/tickets", {
-          type: "reconcile",
-          title: `Reconcile ${older.length} older ${older.length === 1 ? "chat" : "chats"}`,
-        })
-          .then((r) => {
-            openTickets.add(r.ticket.id);
-            view = r.page;
-            render();
-            renderOlder();
-            flash("Copy its start line into a new chat in this repo");
           })
           .catch((err) => flash(err.message));
       });
