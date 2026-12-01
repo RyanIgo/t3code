@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Your repos</title>
+    <style>
+      :root {
+        --bg: #fafaf9;
+        --card: #fff;
+        --ink: #1c1b19;
+        --quiet: #6b6862;
+        --line: #e4e2dd;
+        --accent: #2f6fd1;
+        --wait: #c2611b;
+        --wait-bg: #fff4ea;
+        --wait-line: #f0d3b8;
+        --bad: #c2372f;
+        --chip: #f0efec;
+        --side: #fbfaf8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --card: #1f1e1d;
+          --ink: #eceae6;
+          --quiet: #a19d96;
+          --line: #34322f;
+          --accent: #7aa7ef;
+          --wait: #e8955a;
+          --wait-bg: #2e2219;
+          --wait-line: #5a3e28;
+          --bad: #ef7b72;
+          --chip: #2a2927;
+          --side: #1b1a19;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      a {
+        color: inherit;
+      }
+      main {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: baseline;
+        margin-bottom: 14px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0;
+      }
+      .muted {
+        color: var(--quiet);
+      }
+      .waiting {
+        background: var(--wait-bg);
+        border: 1px solid var(--wait-line);
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 14px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        align-items: center;
+      }
+      .waiting b {
+        color: var(--wait);
+      }
+      .waiting a {
+        color: var(--accent);
+      }
+      .repo {
+        display: grid;
+        grid-template-columns: 190px repeat(3, minmax(0, 1fr)) 280px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        margin-bottom: 10px;
+        overflow: hidden;
+      }
+      .repo > * {
+        padding: 12px 14px;
+        border-right: 1px solid var(--line);
+        min-width: 0;
+      }
+      .repo > :last-child {
+        border-right: 0;
+        background: var(--side);
+      }
+      @media (max-width: 1000px) {
+        .repo {
+          grid-template-columns: 1fr;
+        }
+        .repo > * {
+          border-right: 0;
+          border-bottom: 1px solid var(--line);
+          order: 2;
+        }
+        .repo > :first-child {
+          order: 0;
+        }
+        .repo > :last-child {
+          order: 1;
+        }
+      }
+      .name {
+        font-weight: 600;
+        font-size: 15px;
+        text-decoration: none;
+      }
+      .label {
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--quiet);
+        margin-bottom: 4px;
+      }
+      .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 6px;
+        background: var(--quiet);
+      }
+      .dot.working {
+        background: var(--accent);
+      }
+      .dot.waiting,
+      .dot.you {
+        background: var(--wait);
+      }
+      .dot.none {
+        background: transparent;
+        border: 1px solid var(--quiet);
+      }
+      .ask {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        margin-top: 6px;
+      }
+      .ask code {
+        flex: 1;
+        background: var(--chip);
+        border-radius: 4px;
+        padding: 3px 6px;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+      button {
+        font: inherit;
+        font-size: 12px;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 4px 8px;
+        cursor: pointer;
+      }
+      .ticket {
+        display: block;
+        text-decoration: none;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 7px 9px;
+        margin-bottom: 6px;
+      }
+      .ticket.you {
+        border-color: var(--wait);
+      }
+      .ticket.hotfix {
+        box-shadow: inset 3px 0 0 var(--bad);
+      }
+      .ticket .t {
+        font-weight: 600;
+        font-size: 13px;
+        margin-top: 2px;
+      }
+      .ticket .s {
+        font-size: 12px;
+        color: var(--quiet);
+      }
+      .tag {
+        font-size: 11px;
+        font-weight: 600;
+        border-radius: 4px;
+        padding: 0 5px;
+        background: var(--chip);
+      }
+      .tag.hotfix {
+        color: var(--bad);
+      }
+      .tag.question {
+        color: var(--accent);
+      }
+      #status {
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Your repos</h1>
+        <span class="muted"
+          >Three agents and the open tickets per repo. Click a repo or ticket to open it.</span
+        >
+        <span id="status" class="muted"></span>
+      </header>
+      <div id="waiting"></div>
+      <div id="repos"><p class="muted">Loading…</p></div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+      const TYPES = { hotfix: "Hot fix", question: "Question", issue: "Issue", request: "Request" };
+      const STATES = {
+        open: "No agent yet",
+        working: "Agent working",
+        you: "Waiting on you",
+        them: "Waiting on them",
+      };
+      const AGENT_STATES = {
+        working: "Working",
+        waiting: "Waiting on you",
+        idle: "Idle",
+        none: "No chat yet",
+      };
+      const repoLink = (app, hash = "") => `/fleet/project?app=${encodeURIComponent(app)}${hash}`;
+      const ago = (at) => {
+        const m = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60000));
+        return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+      };
+
+      const agentCell = (a) => `<div>
+        <div class="label">${esc(a.name)}</div>
+        <div><span class="dot ${esc(a.state)}"></span><b>${AGENT_STATES[a.state]}</b></div>
+        ${a.state === "waiting" && a.waitingFor ? `<div>${esc(a.waitingFor)}</div>` : ""}
+        ${a.on ? `<div class="muted">On: ${esc(a.on)}</div>` : ""}
+        ${a.ask ? `<div class="ask"><code>${esc(a.ask)}</code><button data-copy="${esc(a.ask)}">Copy</button></div>` : ""}
+      </div>`;
+
+      const ticketCard = (
+        app,
+        t,
+      ) => `<a class="ticket ${esc(t.state)} ${esc(t.type)}" href="${repoLink(app, `#ticket-${t.id}`)}">
+        <span class="tag ${esc(t.type)}">${TYPES[t.type]}</span> <span class="s">${t.who ? `${esc(t.who)} · ` : ""}${ago(t.createdAt)}</span>
+        <div class="t">${esc(t.title)}</div>
+        <div class="s"><span class="dot ${esc(t.state)}"></span>${STATES[t.state]}${t.waitingFor ? `: ${esc(t.waitingFor)}` : ""}</div>
+      </a>`;
+
+      function render(home) {
+        const n = home.waiting.length;
+        $("waiting").innerHTML = n
+          ? `<div class="waiting"><b>${n} ${n === 1 ? "thing is" : "things are"} waiting on you</b>${home.waiting
+              .map((w) =>
+                w.kind === "ticket"
+                  ? `<a href="${repoLink(w.app, `#ticket-${w.id}`)}">${esc(TYPES[w.type])}${w.who ? ` for ${esc(w.who)}` : ""} (${esc(w.app)}): ${esc(w.what)}</a>`
+                  : `<a href="${repoLink(w.app)}">${esc(w.app)} ${esc(w.name.toLowerCase())}: ${esc(w.what ?? "needs you")}</a>`,
+              )
+              .join("")}</div>`
+          : "";
+        $("repos").innerHTML =
+          home.repos
+            .map(
+              (r) => `<div class="repo">
+          <div><a class="name" href="${repoLink(r.app)}">${esc(r.app)}</a>
+            ${r.now ? `<div class="muted">Now: ${esc(r.now)}</div>` : ""}
+            <div class="muted" style="font-size: 12px; margin-top: 6px">${r.open} open · ${r.inNow} in Now</div></div>
+          ${r.roster.map(agentCell).join("")}
+          <div><div class="label">Active tickets</div>
+            ${r.tickets.map((t) => ticketCard(r.app, t)).join("") || `<div class="muted">No open tickets</div>`}
+            ${r.closedThisWeek ? `<div class="muted" style="font-size: 12px">${r.closedThisWeek} closed this week</div>` : ""}
+          </div>
+        </div>`,
+            )
+            .join("") || `<p class="muted">No repo pages yet.</p>`;
+      }
+
+      const load = () =>
+        fetch("/fleet/home")
+          .then((r) => r.json())
+          .then(render)
+          .catch((e) => ($("status").textContent = e.message));
+      document.addEventListener("click", (e) => {
+        const text = e.target.dataset?.copy;
+        if (!text) return;
+        e.preventDefault();
+        navigator.clipboard?.writeText(text).then(() => ($("status").textContent = "Copied"));
+      });
+      try {
+        new EventSource("/fleet/events").addEventListener("desknotes", load);
+      } catch {}
+      setInterval(load, 60000);
+      load();
+    </script>
+  </body>
+</html>

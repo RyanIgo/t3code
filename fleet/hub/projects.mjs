@@ -215,6 +215,7 @@ export function projectView(doc, appName, nowMs = Date.now()) {
       name: ROLE_NAMES[role],
       threadId: threadId ?? null,
       state: work ? agentState(work, nowMs) : "none",
+      waitingFor: work?.waitingOnRigo ?? null,
       on: work?.on ?? null,
       next: work?.next ?? null,
       ask: work?.ask ?? null,
@@ -385,4 +386,55 @@ export function ticketList(doc, appName = null, { closedDays = 7, nowMs = Date.n
         (a.type === "hotfix" ? 0 : 1) - (b.type === "hotfix" ? 0 : 1) ||
         String(b.updatedAt).localeCompare(String(a.updatedAt)),
     );
+}
+
+/**
+ * The hub home ("Your repos"): every repo's Now objective, backlog counts, three agents and open
+ * tickets, plus what is waiting on Rigo across all of them (tickets first).
+ */
+export function homeView(doc, nowMs = Date.now()) {
+  const repos = projectList(doc).map(({ app }) => {
+    const view = projectView(doc, app, nowMs);
+    const open = LANES.filter((lane) => lane !== "done").reduce(
+      (sum, lane) => sum + view.backlog[lane].length,
+      0,
+    );
+    return {
+      app,
+      now: view.objectives.now[0] ?? null,
+      open,
+      inNow: view.backlog.now.length,
+      roster: view.roster,
+      tickets: view.tickets.filter((t) => t.state !== "closed"),
+      closedThisWeek: view.tickets.filter((t) => t.state === "closed").length,
+    };
+  });
+  const waiting = [
+    ...repos.flatMap((repo) =>
+      repo.tickets
+        .filter((t) => t.state === "you")
+        .sort((a, b) => (a.type === "hotfix" ? 0 : 1) - (b.type === "hotfix" ? 0 : 1))
+        .map((t) => ({
+          app: repo.app,
+          kind: "ticket",
+          id: t.id,
+          type: t.type,
+          who: t.who,
+          what: t.waitingFor ?? t.title,
+        })),
+    ),
+    ...repos.flatMap((repo) =>
+      repo.roster
+        .filter((agent) => agent.state === "waiting")
+        .map((agent) => ({
+          app: repo.app,
+          kind: "agent",
+          role: agent.role,
+          name: agent.name,
+          threadId: agent.threadId,
+          what: agent.waitingFor ?? agent.on,
+        })),
+    ),
+  ];
+  return { repos, waiting };
 }

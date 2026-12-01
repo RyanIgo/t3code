@@ -318,6 +318,7 @@
   <body>
     <main>
       <header>
+        <a href="/fleet/repos" class="muted">← Your repos</a>
         <h1 id="title">Repo page</h1>
         <select id="app" aria-label="Repo"></select>
         <span id="status"></span>
@@ -498,6 +499,8 @@
         closed: "Closed",
       };
       const openTickets = new Set();
+      const linked = location.hash.match(/^#ticket-([\w-]+)$/)?.[1];
+      if (linked) openTickets.add(linked);
       const startPrompt = (t) =>
         `Ticket ${t.id} on ${t.app} (${TYPE_NAMES[t.type]}): ${t.title}. Take it with \`node ~/.claude/skills/dev-desk/desk.mjs ticket take ${t.id}\`, then follow "Tickets" in the dev-desk skill.`;
 
@@ -511,7 +514,7 @@
               : `<div class="msg ${m.from}"><small>${m.from === "them" ? who : "Sent"} · ${esc(new Date(m.at).toLocaleString())}</small>${esc(m.text)}</div>`,
           )
           .join("");
-        return `<details class="ticket ${esc(t.state)}" data-tid="${esc(t.id)}" ${openTickets.has(t.id) ? "open" : ""}>
+        return `<details class="ticket ${esc(t.state)}" id="ticket-${esc(t.id)}" data-tid="${esc(t.id)}" ${openTickets.has(t.id) ? "open" : ""}>
     <summary><div class="row"><span class="tag ${esc(t.type)}">${TYPE_NAMES[t.type]}</span><b>${esc(t.title)}</b></div>
       <div class="meta muted" style="font-size: 12.5px; margin-top: 3px">${STATE_NAMES[t.state]}${t.waitingFor ? `: ${esc(t.waitingFor)}` : ""}${t.who ? ` · ${who}` : ""}</div></summary>
     <div class="body">
@@ -570,6 +573,10 @@
         }
         view = await api("");
         render();
+        if (linked && !load.scrolled) {
+          load.scrolled = true;
+          document.getElementById(`ticket-${linked}`)?.scrollIntoView({ block: "center" });
+        }
       }
 
       const move = (id, lane) =>

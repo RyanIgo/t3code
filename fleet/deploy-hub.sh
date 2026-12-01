@@ -76,6 +76,7 @@ cp "$repo_root/fleet/hub/liveCheck.mjs" "$out_dir/liveCheck.mjs"
 cp "$repo_root/fleet/hub/notesDb.mjs" "$out_dir/notesDb.mjs"
 cp "$repo_root/fleet/hub/projects.mjs" "$out_dir/projects.mjs"
 cp "$repo_root/fleet/hub/project.html" "$out_dir/project.html"
+cp "$repo_root/fleet/hub/repos.html" "$out_dir/repos.html"
 # The Board's rulebook, bundled so the hub's /fleet/status runs the same rules as Now.
 node "$repo_root/fleet/hub/build-status.mjs" "$out_dir/workStatus.mjs"
 # Artifact pages (test sheet, page theme) come from packages/shared so they match T3's look.

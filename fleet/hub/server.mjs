@@ -18,6 +18,7 @@ import { openNotesDb } from "./notesDb.mjs";
 import {
   addBacklogItem,
   addTicket,
+  homeView,
   projectList,
   projectView,
   ticketList,
@@ -1307,6 +1308,7 @@ const PROJECT_PAGE = NodePath.join(
   NodePath.dirname(new URL(import.meta.url).pathname),
   "project.html",
 );
+const REPOS_PAGE = NodePath.join(NodePath.dirname(new URL(import.meta.url).pathname), "repos.html");
 
 function notesDocument() {
   const record = notes.read();
@@ -1329,19 +1331,22 @@ function changeProjects(login, change) {
   return result;
 }
 
-// Repo pages: GET /fleet/projects (the list), GET|POST /fleet/projects/<app>, POST
-// /fleet/projects/<app>/backlog (add), POST /fleet/projects/<app>/backlog/<id> (move, take, edit),
-// POST /fleet/projects/<app>/tickets (open), POST /fleet/projects/<app>/tickets/<id> (step, draft,
-// sent, heard, close…), GET /fleet/tickets (every repo's), and the page at /fleet/project?app=<app>.
+// Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
+// /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets[/<id>]].
 async function handleProjects(pathname, req, res, login) {
-  if (pathname === "/fleet/project" && req.method === "GET") {
-    const html = await NodeFSP.readFile(PROJECT_PAGE, "utf8").catch(() => null);
-    if (!html) send(res, 503, "The repo page isn't deployed.");
+  if ((pathname === "/fleet/project" || pathname === "/fleet/repos") && req.method === "GET") {
+    const file = pathname === "/fleet/repos" ? REPOS_PAGE : PROJECT_PAGE;
+    const html = await NodeFSP.readFile(file, "utf8").catch(() => null);
+    if (!html) send(res, 503, "This page isn't deployed.");
     else send(res, 200, html, { "content-type": "text/html; charset=utf-8" });
     return true;
   }
   if (pathname === "/fleet/projects" && req.method === "GET") {
     send(res, 200, { projects: projectList(notesDocument()) });
+    return true;
+  }
+  if (pathname === "/fleet/home" && req.method === "GET") {
+    send(res, 200, homeView(notesDocument()));
     return true;
   }
   if (pathname === "/fleet/tickets" && req.method === "GET") {
@@ -1404,6 +1409,8 @@ const server = NodeHttp.createServer(async (req, res) => {
       return;
     if (
       (pathname === "/fleet/project" ||
+        pathname === "/fleet/repos" ||
+        pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||
         pathname.startsWith("/fleet/projects")) &&
       (await handleProjects(pathname, req, res, login))

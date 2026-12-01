@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 import {
   addBacklogItem,
   addTicket,
+  homeView,
   projectList,
   projectView,
   ticketList,
@@ -215,4 +216,34 @@ it("lists tickets waiting on Rigo first and hot fixes ahead of the rest", () => 
   expect(ticketList(doc).map((t) => t.id)).toEqual(["k3", "k2", "k1"]);
   expect(ticketList(doc, "A").map((t) => t.id)).toEqual(["k2", "k1"]);
   expect(projectView(doc, "A").tickets).toHaveLength(2);
+});
+
+it("builds the hub home with each repo's open tickets and what waits on Rigo", () => {
+  const doc = {
+    work: { t1: { app: "A", role: "frontend", waitingOnRigo: "Pick a layout", updatedAt: at } },
+  };
+  updateProject(doc, "A", { objectives: { now: ["Filters"] } }, at);
+  addBacklogItem(doc, { app: "A", title: "One", lane: "now" }, at, "b1");
+  addTicket(doc, { app: "A", type: "hotfix", title: "Export broken", who: "Maddy" }, at, "k1");
+  addTicket(doc, { app: "B", type: "question", title: "Where?" }, at, "k2");
+  updateTicket(doc, "k1", { draft: "Fixed" }, at);
+  updateTicket(doc, "k2", { close: "Answered" }, at, "b2");
+  const home = homeView(doc, Date.parse(at));
+  expect(
+    home.repos.map((r) => [r.app, r.now, r.open, r.inNow, r.tickets.length, r.closedThisWeek]),
+  ).toEqual([
+    ["A", "Filters", 1, 1, 1, 0],
+    ["B", null, 0, 0, 0, 1],
+  ]);
+  expect(home.waiting).toEqual([
+    { app: "A", kind: "ticket", id: "k1", type: "hotfix", who: "Maddy", what: "Send the reply" },
+    {
+      app: "A",
+      kind: "agent",
+      role: "frontend",
+      name: "Front-end developer",
+      threadId: "t1",
+      what: "Pick a layout",
+    },
+  ]);
 });
