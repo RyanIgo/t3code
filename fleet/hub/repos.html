@@ -239,7 +239,13 @@
           /[&<>"']/g,
           (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
         );
-      const TYPES = { hotfix: "Hot fix", question: "Question", issue: "Issue", request: "Request" };
+      const TYPES = {
+        hotfix: "Hot fix",
+        question: "Question",
+        issue: "Issue",
+        request: "Request",
+        reconcile: "Reconcile chats",
+      };
       const STATES = {
         open: "No agent yet",
         working: "Agent working",
@@ -292,7 +298,8 @@
               (r) => `<div class="repo">
           <div><a class="name" href="${repoLink(r.app)}">${esc(r.app)}</a>
             ${r.now ? `<div class="muted">Now: ${esc(r.now)}</div>` : ""}
-            <div class="muted" style="font-size: 12px; margin-top: 6px">${r.open} open · ${r.inNow} in Now</div></div>
+            <div class="muted" style="font-size: 12px; margin-top: 6px">${r.open} open · ${r.inNow} in Now</div>
+            ${r.olderChats ? `<a href="${repoLink(r.app)}" class="muted" style="display: block; font-size: 12px; margin-top: 4px">${r.olderChats} older ${r.olderChats === 1 ? "chat" : "chats"} to reconcile</a>` : ""}</div>
           <div class="tickets"><div class="label">Active tickets</div>
             ${r.tickets.map((t) => ticketCard(r.app, t)).join("") || `<div class="muted">No open tickets</div>`}
             ${r.closedThisWeek ? `<div class="muted" style="font-size: 12px">${r.closedThisWeek} closed this week</div>` : ""}

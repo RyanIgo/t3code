@@ -93,6 +93,21 @@ function reportedChats(reports: ReadonlyArray<ChatsReport>, nowMs: number) {
   return { chats, threadOf, projectTitles, counts, listedBy };
 }
 
+/** One open chat as plain data. */
+export interface HubStatusChat {
+  readonly environmentId: string;
+  readonly machine: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly app: string | null;
+  readonly needsYou: boolean;
+  readonly working: boolean;
+  readonly branch: string | null;
+  readonly worktree: string | null;
+  readonly pullRequests: ReadonlyArray<string>;
+  readonly since: string | null;
+}
+
 /** One row as plain data: who moves it, the verb, why, and where it opens. */
 export interface HubStatusRow {
   readonly key: string;
@@ -122,6 +137,8 @@ export function hubStatus(input: {
 }): {
   readonly at: string;
   readonly rows: ReadonlyArray<HubStatusRow>;
+  /** The chats the Board lists, with the app each belongs to: what a repo's reconcile reads. */
+  readonly chats: ReadonlyArray<HubStatusChat>;
   readonly machines: ReadonlyArray<{
     readonly machine: string;
     readonly at: string;
@@ -201,6 +218,21 @@ export function hubStatus(input: {
       since: entry.since ?? null,
       lastMove: entry.moved ?? null,
       href: entry.href ?? null,
+    })),
+    chats: chats.map((chat) => ({
+      environmentId: chat.environmentId,
+      machine:
+        input.reports.find((report) => report.environmentId === chat.environmentId)?.machine ??
+        chat.environmentId,
+      threadId: chat.threadId,
+      title: chat.title,
+      app: appOf(chat),
+      needsYou: chat.needsYou,
+      working: chat.working,
+      branch: chat.branch,
+      worktree: chat.worktree,
+      pullRequests: chat.pullRequests.map((pr) => pr.url),
+      since: chat.since,
     })),
     machines: input.reports.map((report) => ({
       machine: report.machine,

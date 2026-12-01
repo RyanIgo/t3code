@@ -114,6 +114,10 @@ it("turns a machine's report into the Board's chat rows, and drops a machine gon
   expect(run("2026-12-01T09:59:30Z").rows).toEqual([
     expect.objectContaining({ verb: "Approve", holder: "rigo", title: "BizDev #160 story" }),
   ]);
+  expect(run("2026-12-01T09:59:30Z").chats).toEqual([
+    expect.objectContaining({ machine: "igo-dell", title: "BizDev #160 story", needsYou: true }),
+  ]);
+  expect(run("2026-12-01T09:40:00Z").chats).toEqual([]);
   expect(run("2026-12-01T09:40:00Z").rows).toEqual([]);
   expect(run("2026-12-01T09:40:00Z").machines).toEqual([
     {

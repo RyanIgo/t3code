@@ -120,6 +120,20 @@ Rigo opens a ticket on a repo page (Hot fix, Question, Issue, Request) when some
 
 Every deploy and every message to a user goes through Rigo. Tickets are opened only by Rigo.
 
+## Reconcile: fold a repo's older chats into its page
+
+A **Reconcile chats** ticket is the move from the old way (planner, story leads, work and helper chats) to the repo page. Rigo opens it from the repo page; its agent turns every older chat of that repo into lines on the page, so the repo ends with one place to look. Take it like any ticket (`ticket take <id>`), then:
+
+1. `node <skill>/desk.mjs chats` lists the older chats: title, machine, whether it waits on Rigo, its old role, branch or worktree, Board row (verb, ask, last move), issues, PRs and its next step.
+2. For each chat, decide where its work goes and do it:
+   - **Unfinished work** → `backlog add "<plain title>" --kind <error|update|idea|feedback> --link <issue or PR> --source "Chat <title>"`, in Now if it was in progress, otherwise Next. Same title as an existing item just raises its count.
+   - **Waiting on Rigo** (test, decide, merge) → keep it as one line he can act on: a backlog item in Now with the ask in its title ("Test: …", "Merge PR …"). Don't drop an unmerged PR or an unpushed worktree: name the branch.
+   - **A person is waiting on it** → tell Rigo; he opens a ticket for it.
+   - **Done or overtaken** → nothing to carry.
+   - A planner's next step goes to the page: `page set next "<step>"`.
+3. Then `chats done <thread id> "<where it went: backlog ids, PR, or done>"` and `ticket step <id> "<chat title> → <where>"`.
+4. Never stop, archive or message another chat yourself. When all are done: `ticket waiting <id> you "Archive these chats in T3: <titles>"`, then once Rigo confirms, `ticket close <id> "<n> chats folded into the page"`.
+
 ## Levels: who does what
 
 Every chat works at one level, recorded on the Desk and shown on the Board. Rigo steers each app

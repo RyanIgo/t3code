@@ -7,7 +7,7 @@ const LANES = ["now", "next", "later", "parked", "done"];
 const KINDS = ["error", "update", "feedback", "idea"];
 const OBJECTIVE_LANES = ["now", "next", "later"];
 const AGENT_ROLES = ["frontend", "developer", "maintenance"];
-const TICKET_TYPES = ["hotfix", "question", "issue", "request"];
+const TICKET_TYPES = ["hotfix", "question", "issue", "request", "reconcile"];
 const CHANNELS = ["teams", "email", "app", "phone", "in person"];
 // open: no agent yet · working · you: waiting on Rigo · them: waiting on the person · closed
 const TICKET_STATES = ["open", "working", "you", "them", "closed"];
@@ -344,19 +344,23 @@ export function updateTicket(doc, id, change, at, newId) {
   if (change?.close !== undefined) {
     const outcome = line(change.close, 600);
     if (!outcome) return { error: "say how it ended" };
-    const filed = addBacklogItem(
-      doc,
-      {
-        app: ticket.app,
-        title: ticket.title,
-        kind: TICKET_KIND[ticket.type],
-        source: ticket.who ? `Ticket from ${ticket.who}` : "Ticket",
-        link: ticket.link,
-        lane: "done",
-      },
-      at,
-      newId ?? `t-${ticket.id}`,
-    );
+    // A reconcile carries its chats' work onto the backlog itself; it isn't a backlog item.
+    const filed =
+      ticket.type === "reconcile"
+        ? { item: null }
+        : addBacklogItem(
+            doc,
+            {
+              app: ticket.app,
+              title: ticket.title,
+              kind: TICKET_KIND[ticket.type],
+              source: ticket.who ? `Ticket from ${ticket.who}` : "Ticket",
+              link: ticket.link,
+              lane: "done",
+            },
+            at,
+            newId ?? `t-${ticket.id}`,
+          );
     ticket.state = "closed";
     ticket.waitingFor = null;
     ticket.outcome = outcome;
@@ -392,7 +396,7 @@ export function ticketList(doc, appName = null, { closedDays = 7, nowMs = Date.n
  * The hub home ("Your repos"): every repo's Now objective, backlog counts, three agents and open
  * tickets, plus what is waiting on Rigo across all of them (tickets first).
  */
-export function homeView(doc, nowMs = Date.now()) {
+export function homeView(doc, nowMs = Date.now(), openChats = []) {
   const repos = projectList(doc).map(({ app }) => {
     const view = projectView(doc, app, nowMs);
     const open = LANES.filter((lane) => lane !== "done").reduce(
@@ -407,6 +411,7 @@ export function homeView(doc, nowMs = Date.now()) {
       roster: view.roster,
       tickets: view.tickets.filter((t) => t.state !== "closed"),
       closedThisWeek: view.tickets.filter((t) => t.state === "closed").length,
+      olderChats: olderChats(doc, app, openChats).length,
     };
   });
   const hotfixFirst = (a, b) => (a.type === "hotfix" ? 0 : 1) - (b.type === "hotfix" ? 0 : 1);
@@ -439,4 +444,47 @@ export function homeView(doc, nowMs = Date.now()) {
     ),
   ];
   return { repos, waiting };
+}
+
+/**
+ * The repo's open chats from before the repo page: not one of its three agents, not a ticket's
+ * agent, not already reconciled. `openChats` is the hub status's `chats`; `rows` its Board rows.
+ */
+export function olderChats(doc, appName, openChats, rows = []) {
+  ensure(doc);
+  const app = appKey(appName);
+  const ticketAgents = new Set(
+    Object.values(doc.tickets)
+      .map((t) => t.agent)
+      .filter(Boolean),
+  );
+  return openChats
+    .filter((chat) => chat.app === app)
+    .filter((chat) => {
+      const work = doc.work?.[chat.threadId];
+      return (
+        !AGENT_ROLES.includes(work?.role) && !ticketAgents.has(chat.threadId) && !work?.reconciled
+      );
+    })
+    .map((chat) => {
+      const work = doc.work?.[chat.threadId] ?? {};
+      const row = rows.find((r) => r.key === `chat:${chat.environmentId}:${chat.threadId}`);
+      return {
+        ...chat,
+        role: work.role ?? null,
+        items: [...new Set((work.items ?? []).filter((i) => !i.until).map((i) => i.url))],
+        next: work.next ?? null,
+        board: row ? { verb: row.verb, ask: row.ask, lastMove: row.lastMove?.text ?? null } : null,
+      };
+    });
+}
+
+/** Marks an older chat reconciled: where its work went. Rigo archives the chat in T3. */
+export function reconcileChat(doc, threadId, note, at) {
+  const text = line(note, 300);
+  if (!text) return { error: "say where its work went" };
+  doc.work ??= {};
+  const work = doc.work[threadId] ?? { items: [], next: null };
+  doc.work[threadId] = { ...work, reconciled: { at, note: text }, updatedAt: at };
+  return { reconciled: doc.work[threadId] };
 }

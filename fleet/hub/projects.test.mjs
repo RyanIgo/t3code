@@ -4,6 +4,8 @@ import {
   addBacklogItem,
   addTicket,
   homeView,
+  olderChats,
+  reconcileChat,
   projectList,
   projectView,
   ticketList,
@@ -250,4 +252,38 @@ it("builds the hub home with each repo's open tickets and what waits on Rigo", (
       what: "Pick a layout",
     },
   ]);
+});
+
+it("lists a repo's older chats and drops them once reconciled", () => {
+  const doc = {
+    work: {
+      a: { app: "A", role: "frontend" },
+      b: {
+        app: "A",
+        role: "work",
+        next: "Retest",
+        items: [
+          { url: "u1", until: null },
+          { url: "u0", until: "x" },
+        ],
+      },
+    },
+  };
+  addTicket(doc, { app: "A", type: "reconcile", title: "Reconcile chats" }, at, "k1");
+  updateTicket(doc, "k1", { agent: "c" }, at);
+  const chat = (threadId, app = "A") => ({ environmentId: "e", threadId, title: threadId, app });
+  const open = [chat("a"), chat("b"), chat("c"), chat("d"), chat("x", "B")];
+  const rows = [{ key: "chat:e:b", verb: "Test", ask: "5 checks", lastMove: { text: "fixed" } }];
+  expect(
+    olderChats(doc, "A", open, rows).map((c) => [c.threadId, c.role, c.items, c.board?.verb]),
+  ).toEqual([
+    ["b", "work", ["u1"], "Test"],
+    ["d", null, [], undefined],
+  ]);
+  expect(reconcileChat(doc, "b", "", at).error).toMatch(/where/);
+  reconcileChat(doc, "b", "Backlog b7", at);
+  expect(olderChats(doc, "A", open).map((c) => c.threadId)).toEqual(["d"]);
+  expect(homeView(doc, Date.parse(at), open).repos.find((r) => r.app === "A").olderChats).toBe(1);
+  updateTicket(doc, "k1", { close: "All carried over" }, at, "b9");
+  expect(doc.backlog.b9).toBeUndefined();
 });

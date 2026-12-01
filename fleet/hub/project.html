@@ -351,6 +351,7 @@
             <div><button class="primary">Open ticket</button></div>
           </form>
         </details>
+        <div id="older"></div>
         <div id="tickets"></div>
       </section>
 
@@ -490,6 +491,7 @@
         question: "Question",
         issue: "Issue",
         request: "Request",
+        reconcile: "Reconcile chats",
       };
       const STATE_NAMES = {
         open: "No agent yet",
@@ -566,6 +568,25 @@
         }
       }
 
+      let older = [];
+      function renderOlder() {
+        const reconciling = view?.tickets.some(
+          (t) => t.type === "reconcile" && t.state !== "closed",
+        );
+        $("older").innerHTML = older.length
+          ? `<div class="msg" style="margin-bottom: 10px"><small>${older.length} older ${older.length === 1 ? "chat" : "chats"} still open in this repo (from before the repo page)</small>
+              <div class="muted" style="font-size: 12.5px">${older.map((c) => `${c.needsYou ? "● " : ""}${esc(c.title)}`).join(" · ")}</div>
+              ${reconciling ? `<div class="muted" style="margin-top: 6px">A reconcile is open below.</div>` : `<div style="margin-top: 8px"><button class="primary" id="reconcile">Reconcile them into this page</button></div>`}</div>`
+          : "";
+      }
+      const loadOlder = () =>
+        api("/chats")
+          .then((r) => {
+            older = r.chats;
+            renderOlder();
+          })
+          .catch(() => {});
+
       async function load() {
         if (!app) {
           $("title").textContent = "No repo pages yet";
@@ -573,6 +594,7 @@
         }
         view = await api("");
         render();
+        loadOlder();
         if (linked && !load.scrolled) {
           load.scrolled = true;
           document.getElementById(`ticket-${linked}`)?.scrollIntoView({ block: "center" });
@@ -651,6 +673,21 @@
                 close: "Closed and filed on the backlog",
               }[act],
             );
+          })
+          .catch((err) => flash(err.message));
+      });
+      document.addEventListener("click", (e) => {
+        if (e.target.id !== "reconcile") return;
+        api("/tickets", {
+          type: "reconcile",
+          title: `Reconcile ${older.length} older ${older.length === 1 ? "chat" : "chats"}`,
+        })
+          .then((r) => {
+            openTickets.add(r.ticket.id);
+            view = r.page;
+            render();
+            renderOlder();
+            flash("Copy its start line into a new chat in this repo");
           })
           .catch((err) => flash(err.message));
       });

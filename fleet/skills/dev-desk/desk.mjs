@@ -1464,9 +1464,9 @@ async function backlog(sub, rest) {
   fail("Usage: node desk.mjs backlog list|add|move|take|drop …");
 }
 
-const TICKET_TYPES = ["hotfix", "question", "issue", "request"];
+const TICKET_TYPES = ["hotfix", "question", "issue", "request", "reconcile"];
 const TICKET_USAGE =
-  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | draft <id> "<reply for Rigo to send>" | heard <id> "<their reply>" | sent <id> | waiting <id> you|them "<what for>" | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
+  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request|reconcile> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | draft <id> "<reply for Rigo to send>" | heard <id> "<their reply>" | sent <id> | waiting <id> you|them "<what for>" | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
 
 const ticketLine = (t) =>
   `- [${t.id}] ${t.type} · ${t.app} · ${t.title} — ${t.state}${t.waitingFor ? ` (${t.waitingFor})` : ""}${t.who ? ` · from ${t.who}` : ""}`;
@@ -1544,6 +1544,42 @@ async function ticket(sub, rest) {
   console.log(ticketLine(after));
 }
 
+/** `chats [--app X]`: the repo's older chats. `chats done <thread id> "<where its work went>"`. */
+async function olderChats(sub, rest) {
+  const positional = rest.filter(
+    (_, i) => !rest[i]?.startsWith("--") && !rest[i - 1]?.startsWith("--"),
+  );
+  const given = flags(rest);
+  const app = await pageApp(given);
+  if (!sub || sub === "list") {
+    const { chats } = await projectCall(app, "/chats");
+    if (!chats.length) return console.log(`${app}: no older chats left.`);
+    console.log(`${app}: ${chats.length} older chat(s)\n`);
+    for (const chat of chats) {
+      const out = [`- ${chat.title}  [${chat.threadId}] on ${chat.machine}`];
+      out.push(
+        `  ${chat.needsYou ? "waiting on Rigo" : chat.working ? "working" : "idle"}${chat.role ? ` · was ${chat.role}` : ""}${chat.branch ? ` · branch ${chat.branch}` : ""}${chat.worktree ? " (worktree)" : ""}`,
+      );
+      if (chat.board)
+        out.push(
+          `  Board: ${chat.board.verb}${chat.board.ask ? ` — ${chat.board.ask}` : ""}${chat.board.lastMove ? ` (last: ${chat.board.lastMove})` : ""}`,
+        );
+      if (chat.items.length) out.push(`  Issues: ${chat.items.join(" ")}`);
+      if (chat.pullRequests.length) out.push(`  PRs: ${chat.pullRequests.join(" ")}`);
+      if (chat.next) out.push(`  Its next step: ${chat.next}`);
+      console.log(out.join("\n"));
+    }
+    return;
+  }
+  const [threadId, ...words] = positional;
+  if (sub !== "done" || !threadId || !words.length)
+    fail(
+      'Usage: node desk.mjs chats [--app "<app>"] | chats done <thread id> "<where its work went>"',
+    );
+  await projectCall(app, `/chats/${encodeURIComponent(threadId)}`, { note: words.join(" ") });
+  console.log(`${threadId} reconciled. Rigo archives it in T3.`);
+}
+
 /** `on "<what this chat is working on>"`, `ask "<a prompt Rigo can send it>"`, `waiting "<what>"|off`: the roster's cell. */
 async function rosterField(field, text) {
   const threadId = thisThread();
@@ -1563,6 +1599,7 @@ if (command === "context") await context(first);
 else if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
 else if (command === "ticket") await ticket(first, rest);
+else if (command === "chats") await olderChats(first, rest);
 else if (command === "on" || command === "ask" || command === "waiting")
   await rosterField(command, [first, ...rest].join(" "));
 else if (command === "note") await note(first, rest.join(" "));
@@ -1587,5 +1624,5 @@ else if (command === "report" && first === "--hook") await reportHook().catch(()
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | page [show|set …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

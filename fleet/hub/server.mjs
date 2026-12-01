@@ -19,8 +19,10 @@ import {
   addBacklogItem,
   addTicket,
   homeView,
+  olderChats,
   projectList,
   projectView,
+  reconcileChat,
   ticketList,
   updateBacklogItem,
   updateProject,
@@ -1332,7 +1334,7 @@ function changeProjects(login, change) {
 }
 
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
-// /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets[/<id>]].
+// /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
 async function handleProjects(pathname, req, res, login) {
   if ((pathname === "/fleet/project" || pathname === "/fleet/repos") && req.method === "GET") {
     const file = pathname === "/fleet/repos" ? REPOS_PAGE : PROJECT_PAGE;
@@ -1346,7 +1348,29 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/home" && req.method === "GET") {
-    send(res, 200, homeView(notesDocument()));
+    const status = await workStatus(`https://${req.headers.host ?? "localhost"}`);
+    send(res, 200, homeView(notesDocument(), Date.now(), status?.chats ?? []));
+    return true;
+  }
+  const chatsMatch = pathname.match(/^\/fleet\/projects\/([^/]+)\/chats(?:\/([^/]{1,300}))?$/);
+  if (chatsMatch) {
+    const app = decodeURIComponent(chatsMatch[1]);
+    if (req.method === "GET" && !chatsMatch[2]) {
+      const status = await workStatus(`https://${req.headers.host ?? "localhost"}`);
+      if (!status) return (send(res, 503, { error: "status rules not deployed" }), true);
+      send(res, 200, { chats: olderChats(notesDocument(), app, status.chats ?? [], status.rows) });
+      return true;
+    }
+    if (req.method !== "POST" || !chatsMatch[2]) {
+      send(res, 405, { error: "method-not-allowed" }, { allow: "GET, POST" });
+      return true;
+    }
+    const threadId = decodeURIComponent(chatsMatch[2]);
+    const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
+    const result = changeProjects(login, (doc, at) => reconcileChat(doc, threadId, body?.note, at));
+    if (result?.error) return (send(res, 400, result), true);
+    statusChanged();
+    send(res, 200, result);
     return true;
   }
   if (pathname === "/fleet/tickets" && req.method === "GET") {
