@@ -122,7 +122,7 @@ Every deploy and every message to a user goes through Rigo. Tickets are opened o
 
 ## Reconcile: fold a repo's older chats into its page
 
-A **Reconcile chats** ticket is the move from the old way (planner, story leads, work and helper chats) to the repo page. Rigo opens it from the repo page; its agent turns every older chat of that repo into lines on the page, so the repo ends with one place to look. Take it like any ticket (`ticket take <id>`), then:
+Rigo usually reconciles a repo's older chats himself, on the repo page's **Older chats** walk-through (no agent needed). If he asks a chat to do it instead, or opens a **Reconcile chats** ticket, the agent does the same thing: turns every older chat of that repo into lines on the page, so the repo ends with one place to look. Take it like any ticket (`ticket take <id>`), then:
 
 1. `node <skill>/desk.mjs chats` lists the older chats: title, machine, whether it waits on Rigo, its old role, branch or worktree, Board row (verb, ask, last move), issues, PRs and its next step.
 2. For each chat, decide where its work goes and do it:
