@@ -621,6 +621,17 @@ export default defineConfig({
         rules: { "t3code/no-untranslated-copy": "error" },
       },
       {
+        // Fleet fork: its own screens are English-only, for one team; upstream's copy stays checked.
+        files: [
+          "apps/web/src/components/review/**",
+          "apps/web/src/components/chat/ArtifactFrame.tsx",
+          "apps/web/src/components/chat/{pageFeedback.logic,pageFeedbackHandler}.ts",
+          "apps/web/src/components/settings/HubSyncSection.tsx",
+          "apps/web/src/connection/fleetHubSync.ts",
+        ],
+        rules: { "t3code/no-untranslated-copy": "off" },
+      },
+      {
         // React Compiler owns memoization; upstream rules do not ban redundant useMemo/useCallback.
         files: ["apps/web/src/**/*.{ts,tsx}"],
         rules: {
