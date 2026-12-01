@@ -1464,6 +1464,86 @@ async function backlog(sub, rest) {
   fail("Usage: node desk.mjs backlog list|add|move|take|drop …");
 }
 
+const TICKET_TYPES = ["hotfix", "question", "issue", "request"];
+const TICKET_USAGE =
+  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | draft <id> "<reply for Rigo to send>" | heard <id> "<their reply>" | sent <id> | waiting <id> you|them "<what for>" | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
+
+const ticketLine = (t) =>
+  `- [${t.id}] ${t.type} · ${t.app} · ${t.title} — ${t.state}${t.waitingFor ? ` (${t.waitingFor})` : ""}${t.who ? ` · from ${t.who}` : ""}`;
+
+/** Tickets: one expedited agent each. The hub never contacts the person; Rigo sends every reply. */
+async function ticket(sub, rest) {
+  const positional = rest.filter(
+    (_, i) => !rest[i]?.startsWith("--") && !rest[i - 1]?.startsWith("--"),
+  );
+  const given = flags(rest);
+  const all = async () => {
+    const answer = await call("/fleet/tickets");
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    return answer.body.tickets;
+  };
+  if (!sub || sub === "list") {
+    const app = rest.includes("--all") ? null : await pageApp(given);
+    const tickets = (await all()).filter((t) => !app || t.app === app);
+    console.log(tickets.map(ticketLine).join("\n") || "No tickets.");
+    return;
+  }
+  if (sub === "new") {
+    const [type, ...words] = positional;
+    if (!TICKET_TYPES.includes(type) || !words.length) fail(TICKET_USAGE);
+    const app = await pageApp(given);
+    const { ticket: made } = await projectCall(app, "/tickets", {
+      type,
+      title: words.join(" "),
+      who: given.who ?? null,
+      channel: given.channel ?? null,
+      said: given.said ?? null,
+    });
+    console.log(`Opened ticket ${made.id} on ${app}.`);
+    return;
+  }
+  const [id, ...words] = positional;
+  if (!id) fail(TICKET_USAGE);
+  const found = (await all()).find((t) => t.id === id);
+  if (!found) fail(`No open or recent ticket ${id}.`);
+  const text = words.join(" ");
+  const change = (body) => projectCall(found.app, `/tickets/${id}`, body);
+  if (sub === "show") {
+    const out = [ticketLine(found)];
+    if (found.branch) out.push(`Branch: ${found.branch}`);
+    if (found.link) out.push(`Link: ${found.link}`);
+    out.push("\nSteps:", ...found.steps.map((st) => `- ${st.text}`));
+    out.push(
+      "\nConversation:",
+      ...found.messages.map(
+        (m) =>
+          `- ${m.from === "them" ? (found.who ?? "Them") : m.from === "draft" ? "DRAFT (unsent)" : "Sent"}: ${m.text}`,
+      ),
+    );
+    if (found.outcome) out.push(`\nOutcome: ${found.outcome}`);
+    console.log(out.join("\n"));
+    return;
+  }
+  const bodies = {
+    take: () => ({ agent: thisThread() }),
+    step: () => text && { step: text },
+    draft: () => text && { draft: text },
+    heard: () => text && { heard: text },
+    sent: () => ({ sent: true }),
+    branch: () => text && { branch: text },
+    link: () => text && { link: text },
+    close: () => text && { close: text },
+    waiting: () =>
+      ["you", "them"].includes(words[0]) && words[1]
+        ? { state: words[0], waitingFor: words.slice(1).join(" ") }
+        : null,
+  };
+  const body = bodies[sub]?.();
+  if (!body) fail(TICKET_USAGE);
+  const { ticket: after } = await change(body);
+  console.log(ticketLine(after));
+}
+
 /** `on "<what this chat is working on>"`, `ask "<a prompt Rigo can send it>"`, `waiting "<what>"|off`: the roster's cell. */
 async function rosterField(field, text) {
   const threadId = thisThread();
@@ -1482,6 +1562,7 @@ const [command, first, ...rest] = process.argv.slice(2);
 if (command === "context") await context(first);
 else if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
+else if (command === "ticket") await ticket(first, rest);
 else if (command === "on" || command === "ask" || command === "waiting")
   await rosterField(command, [first, ...rest].join(" "));
 else if (command === "note") await note(first, rest.join(" "));
@@ -1506,5 +1587,5 @@ else if (command === "report" && first === "--hook") await reportHook().catch(()
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | page [show|set …] | backlog [list|add|move|take|drop …] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

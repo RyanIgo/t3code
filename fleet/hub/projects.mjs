@@ -7,6 +7,12 @@ const LANES = ["now", "next", "later", "parked", "done"];
 const KINDS = ["error", "update", "feedback", "idea"];
 const OBJECTIVE_LANES = ["now", "next", "later"];
 const AGENT_ROLES = ["frontend", "developer", "maintenance"];
+const TICKET_TYPES = ["hotfix", "question", "issue", "request"];
+const CHANNELS = ["teams", "email", "app", "phone", "in person"];
+// open: no agent yet · working · you: waiting on Rigo · them: waiting on the person · closed
+const TICKET_STATES = ["open", "working", "you", "them", "closed"];
+/** What a closed ticket leaves on the backlog, so repeats show up as a count. */
+const TICKET_KIND = { hotfix: "error", issue: "error", question: "feedback", request: "update" };
 
 const ROLE_NAMES = {
   frontend: "Front-end developer",
@@ -48,6 +54,7 @@ function sameTitle(a, b) {
 function ensure(doc) {
   doc.projects ??= {};
   doc.backlog ??= {};
+  doc.tickets ??= {};
   return doc;
 }
 
@@ -160,7 +167,7 @@ export function projectList(doc) {
   const apps = new Map();
   const touch = (app) => {
     if (!app) return null;
-    if (!apps.has(app)) apps.set(app, { app, open: 0, now: 0, agents: 0 });
+    if (!apps.has(app)) apps.set(app, { app, open: 0, now: 0, agents: 0, tickets: 0 });
     return apps.get(app);
   };
   for (const app of Object.keys(doc.projects)) touch(app);
@@ -168,6 +175,9 @@ export function projectList(doc) {
     const row = touch(item.app);
     if (item.lane !== "done") row.open += 1;
     if (item.lane === "now") row.now += 1;
+  }
+  for (const ticket of Object.values(doc.tickets)) {
+    if (ticket.state !== "closed") touch(ticket.app).tickets += 1;
   }
   for (const work of Object.values(doc.work ?? {})) {
     if (AGENT_ROLES.includes(work?.role)) touch(work.app).agents += 1;
@@ -220,6 +230,159 @@ export function projectView(doc, appName, nowMs = Date.now()) {
     backlog,
     board: { now: backlog.now, parked: backlog.parked, nextStep: page.nextStep ?? null },
     roster,
+    tickets: ticketList(doc, app, { nowMs }),
     updatedAt: page.updatedAt ?? null,
   };
+}
+
+/**
+ * Opens a ticket: `type` (hotfix, question, issue, request), `title`, and who asked (`who`,
+ * `channel`, and what they said, `said`, kept as their first message). Rigo opens every ticket.
+ */
+export function addTicket(doc, input, at, newId) {
+  ensure(doc);
+  const app = appKey(input?.app);
+  const title = line(input?.title, 200);
+  if (!app) return { error: "app required" };
+  if (!title) return { error: "title required" };
+  if (!TICKET_TYPES.includes(input?.type))
+    return { error: `type must be one of ${TICKET_TYPES.join(", ")}` };
+  const said = line(input?.said, 2000);
+  const ticket = {
+    id: newId,
+    app,
+    type: input.type,
+    title,
+    who: line(input?.who, 80),
+    channel: CHANNELS.includes(input?.channel) ? input.channel : null,
+    state: "open",
+    waitingFor: null,
+    agent: null,
+    branch: null,
+    link: null,
+    steps: [],
+    messages: said ? [{ from: "them", text: said, at }] : [],
+    outcome: null,
+    backlogId: null,
+    createdAt: at,
+    updatedAt: at,
+    closedAt: null,
+  };
+  doc.tickets[ticket.id] = ticket;
+  return { ticket };
+}
+
+/**
+ * Changes a ticket: agent, branch, link, title, step, heard, draft, sent, state + waitingFor,
+ * close (files it on the backlog), reopen. The hub never contacts the person: the agent drafts,
+ * Rigo sends it himself and marks it sent.
+ */
+export function updateTicket(doc, id, change, at, newId) {
+  ensure(doc);
+  const existing = doc.tickets[id];
+  if (!existing) return { error: "no such ticket" };
+  if (existing.state === "closed" && change?.reopen !== true)
+    return { error: "ticket is closed; send reopen: true first" };
+  const ticket = {
+    ...existing,
+    steps: [...existing.steps],
+    messages: [...existing.messages],
+    updatedAt: at,
+  };
+  if (change?.reopen === true) {
+    ticket.state = ticket.agent ? "working" : "open";
+    ticket.closedAt = null;
+  }
+  if (change?.title !== undefined) {
+    const title = line(change.title, 200);
+    if (!title) return { error: "title can't be empty" };
+    ticket.title = title;
+  }
+  for (const field of ["branch", "link"]) {
+    if (change?.[field] !== undefined) ticket[field] = line(change[field], 500);
+  }
+  if (change?.agent !== undefined) {
+    ticket.agent = line(change.agent, 200);
+    if (ticket.agent && ticket.state === "open") ticket.state = "working";
+  }
+  if (change?.step !== undefined) {
+    const text = line(change.step, 300);
+    if (!text) return { error: "step can't be empty" };
+    ticket.steps.push({ text, at });
+  }
+  if (change?.heard !== undefined) {
+    const text = line(change.heard, 2000);
+    if (!text) return { error: "heard can't be empty" };
+    ticket.messages.push({ from: "them", text, at });
+    if (ticket.state === "them") ticket.state = ticket.agent ? "working" : "open";
+  }
+  if (change?.draft !== undefined) {
+    const text = line(change.draft, 2000);
+    ticket.messages = ticket.messages.filter((m) => m.from !== "draft");
+    if (text) {
+      ticket.messages.push({ from: "draft", text, at });
+      ticket.state = "you";
+      ticket.waitingFor = ticket.waitingFor ?? "Send the reply";
+    }
+  }
+  if (change?.sent === true) {
+    const draft = ticket.messages.find((m) => m.from === "draft");
+    if (!draft) return { error: "no draft to mark sent" };
+    ticket.messages = ticket.messages.map((m) => (m === draft ? { ...m, from: "sent", at } : m));
+    if (ticket.waitingFor === "Send the reply") ticket.waitingFor = null;
+    if (ticket.state === "you" && !ticket.waitingFor)
+      ticket.state = ticket.agent ? "working" : "open";
+  }
+  if (change?.state !== undefined) {
+    if (!TICKET_STATES.includes(change.state) || change.state === "closed")
+      return { error: `state must be one of open, working, you, them (close with close)` };
+    ticket.state = change.state;
+    ticket.waitingFor = null;
+  }
+  if (change?.waitingFor !== undefined) ticket.waitingFor = line(change.waitingFor, 200);
+  if (change?.close !== undefined) {
+    const outcome = line(change.close, 600);
+    if (!outcome) return { error: "say how it ended" };
+    const filed = addBacklogItem(
+      doc,
+      {
+        app: ticket.app,
+        title: ticket.title,
+        kind: TICKET_KIND[ticket.type],
+        source: ticket.who ? `Ticket from ${ticket.who}` : "Ticket",
+        link: ticket.link,
+        lane: "done",
+      },
+      at,
+      newId ?? `t-${ticket.id}`,
+    );
+    ticket.state = "closed";
+    ticket.waitingFor = null;
+    ticket.outcome = outcome;
+    ticket.closedAt = at;
+    ticket.backlogId = filed.item?.id ?? null;
+  }
+  doc.tickets[id] = ticket;
+  return { ticket };
+}
+
+const TICKET_ORDER = { you: 0, working: 1, open: 2, them: 3, closed: 4 };
+
+/** Tickets, optionally of one app: open ones first (waiting on Rigo at the top), hot fixes first. */
+export function ticketList(doc, appName = null, { closedDays = 7, nowMs = Date.now() } = {}) {
+  ensure(doc);
+  const app = appName ? appKey(appName) : null;
+  return Object.values(doc.tickets)
+    .filter((t) => !app || t.app === app)
+    .filter(
+      (t) =>
+        t.state !== "closed" ||
+        nowMs - (Date.parse(t.closedAt ?? "") || 0) < closedDays * 24 * 3600 * 1000,
+    )
+    .sort(
+      (a, b) =>
+        TICKET_ORDER[a.state] - TICKET_ORDER[b.state] ||
+        (a.type === "hotfix" ? 0 : 1) - (b.type === "hotfix" ? 0 : 1) ||
+        String(b.updatedAt).localeCompare(String(a.updatedAt)),
+    );
 }

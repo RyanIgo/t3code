@@ -2,10 +2,13 @@ import { expect, it } from "vite-plus/test";
 
 import {
   addBacklogItem,
+  addTicket,
   projectList,
   projectView,
+  ticketList,
   updateBacklogItem,
   updateProject,
+  updateTicket,
 } from "./projects.mjs";
 
 const at = "2026-12-01T12:00:00.000Z";
@@ -139,7 +142,77 @@ it("lists apps with their open and Now counts and agents", () => {
   addBacklogItem(doc, { app: "A", title: "Two" }, at, "b2");
   updateBacklogItem(doc, "b2", { lane: "done" }, at);
   expect(projectList(doc)).toEqual([
-    { app: "A", open: 1, now: 1, agents: 1 },
-    { app: "B", open: 0, now: 0, agents: 0 },
+    { app: "A", open: 1, now: 1, agents: 1, tickets: 0 },
+    { app: "B", open: 0, now: 0, agents: 0, tickets: 0 },
   ]);
+});
+
+it("runs a ticket from open to closed with Rigo sending every reply", () => {
+  const doc = {};
+  expect(addTicket(doc, { app: "A", title: "x", type: "urgent" }, at, "k1").error).toMatch(/type/);
+  const { ticket } = addTicket(
+    doc,
+    {
+      app: "A",
+      type: "hotfix",
+      title: "Export drops alternates",
+      who: "Maddy",
+      channel: "teams",
+      said: "Missing alternates",
+    },
+    at,
+    "k1",
+  );
+  expect(ticket).toMatchObject({
+    state: "open",
+    messages: [{ from: "them", text: "Missing alternates" }],
+  });
+  expect(
+    updateTicket(doc, "k1", { agent: "thread-1", step: "Reproduced" }, at).ticket,
+  ).toMatchObject({
+    state: "working",
+    steps: [{ text: "Reproduced" }],
+  });
+  const drafted = updateTicket(doc, "k1", { draft: "Fixed, re-export it" }, at).ticket;
+  expect(drafted).toMatchObject({ state: "you", waitingFor: "Send the reply" });
+  expect(
+    updateTicket(
+      doc,
+      "k1",
+      { draft: "Fixed. Re-export from Leveling." },
+      at,
+    ).ticket.messages.filter((m) => m.from === "draft"),
+  ).toHaveLength(1);
+  const sent = updateTicket(doc, "k1", { sent: true }, at).ticket;
+  expect(sent).toMatchObject({ state: "working", waitingFor: null });
+  expect(sent.messages.map((m) => m.from)).toEqual(["them", "sent"]);
+  expect(updateTicket(doc, "k1", { sent: true }, at).error).toMatch(/no draft/);
+  const closed = updateTicket(doc, "k1", { close: "Shipped the fix" }, at, "b9").ticket;
+  expect(closed).toMatchObject({ state: "closed", outcome: "Shipped the fix", backlogId: "b9" });
+  expect(doc.backlog.b9).toMatchObject({
+    kind: "error",
+    lane: "done",
+    source: "Ticket from Maddy",
+  });
+  expect(updateTicket(doc, "k1", { step: "more" }, at).error).toMatch(/closed/);
+});
+
+it("files a repeated ticket as a higher count on the backlog", () => {
+  const doc = {};
+  addBacklogItem(doc, { app: "A", title: "Where are round 2 bids?", kind: "feedback" }, at, "b1");
+  addTicket(doc, { app: "A", type: "question", title: "Where are round 2 bids" }, at, "k1");
+  updateTicket(doc, "k1", { close: "Answered" }, at, "b2");
+  expect(doc.backlog.b1.count).toBe(2);
+  expect(doc.tickets.k1.backlogId).toBe("b1");
+});
+
+it("lists tickets waiting on Rigo first and hot fixes ahead of the rest", () => {
+  const doc = {};
+  addTicket(doc, { app: "A", type: "question", title: "q" }, at, "k1");
+  addTicket(doc, { app: "A", type: "hotfix", title: "h" }, at, "k2");
+  addTicket(doc, { app: "B", type: "issue", title: "i" }, at, "k3");
+  updateTicket(doc, "k3", { draft: "reply" }, at);
+  expect(ticketList(doc).map((t) => t.id)).toEqual(["k3", "k2", "k1"]);
+  expect(ticketList(doc, "A").map((t) => t.id)).toEqual(["k2", "k1"]);
+  expect(projectView(doc, "A").tickets).toHaveLength(2);
 });

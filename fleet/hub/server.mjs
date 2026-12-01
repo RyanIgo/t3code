@@ -17,10 +17,13 @@ import { createDesk } from "./desk.mjs";
 import { openNotesDb } from "./notesDb.mjs";
 import {
   addBacklogItem,
+  addTicket,
   projectList,
   projectView,
+  ticketList,
   updateBacklogItem,
   updateProject,
+  updateTicket,
 } from "./projects.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
@@ -1328,7 +1331,8 @@ function changeProjects(login, change) {
 
 // Repo pages: GET /fleet/projects (the list), GET|POST /fleet/projects/<app>, POST
 // /fleet/projects/<app>/backlog (add), POST /fleet/projects/<app>/backlog/<id> (move, take, edit),
-// and the page itself at /fleet/project?app=<app>.
+// POST /fleet/projects/<app>/tickets (open), POST /fleet/projects/<app>/tickets/<id> (step, draft,
+// sent, heard, close…), GET /fleet/tickets (every repo's), and the page at /fleet/project?app=<app>.
 async function handleProjects(pathname, req, res, login) {
   if (pathname === "/fleet/project" && req.method === "GET") {
     const html = await NodeFSP.readFile(PROJECT_PAGE, "utf8").catch(() => null);
@@ -1340,11 +1344,17 @@ async function handleProjects(pathname, req, res, login) {
     send(res, 200, { projects: projectList(notesDocument()) });
     return true;
   }
-  const match = pathname.match(/^\/fleet\/projects\/([^/]+)(\/backlog(?:\/([\w-]{1,40}))?)?$/);
+  if (pathname === "/fleet/tickets" && req.method === "GET") {
+    send(res, 200, { tickets: ticketList(notesDocument()) });
+    return true;
+  }
+  const match = pathname.match(
+    /^\/fleet\/projects\/([^/]+)(?:\/(backlog|tickets)(?:\/([\w-]{1,40}))?)?$/,
+  );
   if (!match) return false;
   const app = decodeURIComponent(match[1]);
-  const [, , backlog, itemId] = match;
-  if (req.method === "GET" && !backlog) {
+  const [, , list, itemId] = match;
+  if (req.method === "GET" && !list) {
     send(res, 200, projectView(notesDocument(), app));
     return true;
   }
@@ -1353,15 +1363,20 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   const body = JSON.parse((await readBody(req, 64 * 1024)) || "{}");
-  const result = !backlog
-    ? changeProjects(login, (doc, at) => updateProject(doc, app, body, at))
-    : itemId
-      ? changeProjects(login, (doc, at) => updateBacklogItem(doc, itemId, body, at))
-      : changeProjects(login, (doc, at) =>
-          addBacklogItem(doc, { ...body, app }, at, NodeCrypto.randomUUID().slice(0, 8)),
-        );
+  // Ids are made once, outside the change, so its preview and its save agree.
+  const newId = NodeCrypto.randomUUID().slice(0, 8);
+  const changes = {
+    page: (doc, at) => updateProject(doc, app, body, at),
+    backlog: itemId
+      ? (doc, at) => updateBacklogItem(doc, itemId, body, at)
+      : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
+    tickets: itemId
+      ? (doc, at) => updateTicket(doc, itemId, body, at, newId)
+      : (doc, at) => addTicket(doc, { ...body, app }, at, newId),
+  };
+  const result = changeProjects(login, changes[list ?? "page"]);
   if (result?.error) {
-    send(res, result.error === "no such item" ? 404 : 400, result);
+    send(res, /^no such/.test(result.error) ? 404 : 400, result);
     return true;
   }
   send(res, 200, { ...result, page: projectView(notesDocument(), app) });
@@ -1388,7 +1403,9 @@ const server = NodeHttp.createServer(async (req, res) => {
     )
       return;
     if (
-      (pathname === "/fleet/project" || pathname.startsWith("/fleet/projects")) &&
+      (pathname === "/fleet/project" ||
+        pathname === "/fleet/tickets" ||
+        pathname.startsWith("/fleet/projects")) &&
       (await handleProjects(pathname, req, res, login))
     )
       return;

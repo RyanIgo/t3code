@@ -254,6 +254,61 @@
         color: var(--quiet);
         margin: 4px;
       }
+      .ticket {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        margin-bottom: 8px;
+      }
+      .ticket.you {
+        border-color: var(--warn);
+      }
+      .ticket > summary {
+        list-style: none;
+        padding: 10px 12px;
+        margin: 0;
+        color: var(--ink);
+      }
+      .ticket .body {
+        padding: 0 12px 12px;
+        display: grid;
+        gap: 10px;
+      }
+      .tag.hotfix {
+        color: var(--bad);
+        font-weight: 600;
+      }
+      .tag.question {
+        color: var(--accent);
+      }
+      .msg {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 10px;
+        white-space: pre-wrap;
+      }
+      .msg.sent {
+        background: var(--accent-bg);
+        margin-left: 20px;
+      }
+      .msg.draft {
+        border: 2px dashed var(--warn);
+        margin-left: 20px;
+      }
+      .msg small {
+        display: block;
+        color: var(--quiet);
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .row input {
+        flex: 1;
+        min-width: 180px;
+      }
       #status {
         font-size: 12px;
         color: var(--quiet);
@@ -267,6 +322,36 @@
         <select id="app" aria-label="Repo"></select>
         <span id="status"></span>
       </header>
+
+      <section>
+        <h2>Tickets</h2>
+        <details id="new-ticket-box">
+          <summary>New ticket</summary>
+          <form class="grid" id="new-ticket" style="margin: 8px 0 12px">
+            <div class="row">
+              <select id="t-type" aria-label="Type">
+                <option value="hotfix">Hot fix: broken in production</option>
+                <option value="question">Question: answer them</option>
+                <option value="issue">Issue: reproduce, fix or file</option>
+                <option value="request">Request: small ask</option>
+              </select>
+              <input id="t-title" placeholder="Short title" required />
+            </div>
+            <div class="row">
+              <input id="t-who" placeholder="Who asked" />
+              <select id="t-channel" aria-label="Where they asked">
+                <option value="teams">Teams</option>
+                <option value="email">Email</option>
+                <option value="app">The app's feedback</option>
+                <option value="phone">Phone</option>
+              </select>
+            </div>
+            <textarea id="t-said" placeholder="What they said (paste it)"></textarea>
+            <div><button class="primary">Open ticket</button></div>
+          </form>
+        </details>
+        <div id="tickets"></div>
+      </section>
 
       <section>
         <h2>Agents</h2>
@@ -399,9 +484,55 @@
     </div></div>`;
       }
 
+      const TYPE_NAMES = {
+        hotfix: "Hot fix",
+        question: "Question",
+        issue: "Issue",
+        request: "Request",
+      };
+      const STATE_NAMES = {
+        open: "No agent yet",
+        working: "Agent working",
+        you: "Waiting on you",
+        them: "Waiting on them",
+        closed: "Closed",
+      };
+      const openTickets = new Set();
+      const startPrompt = (t) =>
+        `Ticket ${t.id} on ${t.app} (${TYPE_NAMES[t.type]}): ${t.title}. Take it with \`node ~/.claude/skills/dev-desk/desk.mjs ticket take ${t.id}\`, then follow "Tickets" in the dev-desk skill.`;
+
+      function ticketHtml(t) {
+        const who = esc(t.who || "Them");
+        const messages = t.messages
+          .map((m) =>
+            m.from === "draft"
+              ? `<div class="msg draft"><small>Draft reply · you send it${t.channel ? ` on ${esc(t.channel)}` : ""}</small>${esc(m.text)}
+                  <div class="row" style="margin-top: 8px"><button data-copy="${esc(m.text)}">Copy</button><button class="primary" data-ticket="${esc(t.id)}" data-act="sent">I sent it</button></div></div>`
+              : `<div class="msg ${m.from}"><small>${m.from === "them" ? who : "Sent"} · ${esc(new Date(m.at).toLocaleString())}</small>${esc(m.text)}</div>`,
+          )
+          .join("");
+        return `<details class="ticket ${esc(t.state)}" data-tid="${esc(t.id)}" ${openTickets.has(t.id) ? "open" : ""}>
+    <summary><div class="row"><span class="tag ${esc(t.type)}">${TYPE_NAMES[t.type]}</span><b>${esc(t.title)}</b></div>
+      <div class="meta muted" style="font-size: 12.5px; margin-top: 3px">${STATE_NAMES[t.state]}${t.waitingFor ? `: ${esc(t.waitingFor)}` : ""}${t.who ? ` · ${who}` : ""}</div></summary>
+    <div class="body">
+      ${t.state !== "closed" && !t.agent ? `<div><label>Start its agent: paste into a new T3 chat in this repo</label><div class="ask"><code>${esc(startPrompt(t))}</code><button data-copy="${esc(startPrompt(t))}">Copy</button></div></div>` : ""}
+      ${t.branch || t.link ? `<div class="muted">${t.branch ? `Branch ${esc(t.branch)}` : ""} ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">link</a>` : ""}</div>` : ""}
+      ${t.steps.length ? `<div><label>What the agent did</label><ol style="margin: 0; padding-left: 18px">${t.steps.map((st) => `<li>${esc(st.text)}</li>`).join("")}</ol></div>` : ""}
+      <div class="grid" style="gap: 6px"><label>Conversation${t.channel ? ` · ${esc(t.channel)}` : ""}</label>${messages || `<div class="muted">Nothing yet.</div>`}</div>
+      ${
+        t.state === "closed"
+          ? `<div><b>Outcome:</b> ${esc(t.outcome)} <button data-ticket="${esc(t.id)}" data-act="reopen">Reopen</button></div>`
+          : `<div class="row"><input placeholder="Their reply (paste it)" data-heard="${esc(t.id)}" /><button data-ticket="${esc(t.id)}" data-act="heard">Add</button></div>
+             <div class="row"><input placeholder="How it ended" data-close="${esc(t.id)}" /><button data-ticket="${esc(t.id)}" data-act="close">Close ticket</button></div>`
+      }
+    </div></details>`;
+      }
+
       function render() {
         document.title = `${view.app} · repo page`;
         $("title").textContent = view.app;
+        $("tickets").innerHTML =
+          view.tickets.map(ticketHtml).join("") || `<div class="muted">No open tickets.</div>`;
         $("roster").innerHTML = view.roster
           .map(
             (a) => `<div class="agent">
@@ -479,6 +610,62 @@
         move(e.dataTransfer.getData("text/plain"), lane.dataset.lane);
       });
 
+      document.addEventListener(
+        "toggle",
+        (e) => {
+          const id = e.target.dataset?.tid;
+          if (id) e.target.open ? openTickets.add(id) : openTickets.delete(id);
+        },
+        true,
+      );
+      document.addEventListener("click", (e) => {
+        const id = e.target.dataset?.ticket;
+        if (!id) return;
+        const act = e.target.dataset.act;
+        const value = (attr) => document.querySelector(`[data-${attr}="${id}"]`)?.value?.trim();
+        const body =
+          act === "sent"
+            ? { sent: true }
+            : act === "reopen"
+              ? { reopen: true }
+              : act === "heard"
+                ? value("heard") && { heard: value("heard") }
+                : value("close") && { close: value("close") };
+        if (!body) return flash(act === "close" ? "Say how it ended" : "Paste their reply first");
+        api(`/tickets/${id}`, body)
+          .then((r) => {
+            view = r.page;
+            render();
+            flash(
+              {
+                sent: "Marked sent",
+                reopen: "Reopened",
+                heard: "Added",
+                close: "Closed and filed on the backlog",
+              }[act],
+            );
+          })
+          .catch((err) => flash(err.message));
+      });
+      $("new-ticket").addEventListener("submit", (e) => {
+        e.preventDefault();
+        api("/tickets", {
+          type: $("t-type").value,
+          title: $("t-title").value,
+          who: $("t-who").value,
+          channel: $("t-channel").value,
+          said: $("t-said").value,
+        })
+          .then((r) => {
+            for (const id of ["t-title", "t-who", "t-said"]) $(id).value = "";
+            $("new-ticket-box").open = false;
+            openTickets.add(r.ticket.id);
+            view = r.page;
+            render();
+            flash("Ticket opened: copy its start line into a new chat");
+          })
+          .catch((err) => flash(err.message));
+      });
       $("add").addEventListener("submit", (e) => {
         e.preventDefault();
         api("/backlog", {
@@ -501,7 +688,13 @@
           flash("Saved");
         }),
       );
-      for (const box of document.querySelectorAll("textarea, #next-step")) {
+      document.addEventListener("focusin", (e) => {
+        if (e.target.closest?.("#tickets, #new-ticket")) editing = true;
+      });
+      document.addEventListener("focusout", (e) => {
+        if (e.target.closest?.("#tickets, #new-ticket")) editing = false;
+      });
+      for (const box of document.querySelectorAll("#vision, #goals, [id^=obj-], #next-step")) {
         box.addEventListener("focus", () => (editing = true));
         box.addEventListener("blur", () => {
           editing = false;

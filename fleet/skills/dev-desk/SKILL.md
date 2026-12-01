@@ -103,6 +103,23 @@ node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # 
 - Planners, story leads, helpers and test sheets (below) are the **delegate lane**: use them only
   when Rigo asks for it.
 
+## Tickets: one expedited agent per ticket
+
+Rigo opens a ticket on a repo page (Hot fix, Question, Issue, Request) when someone needs an answer or a fix ahead of the backlog. Each ticket gets its own chat, started by the line its card gives him to paste. If your first message is that line, you are the ticket agent:
+
+1. `node <skill>/desk.mjs ticket take <id>`, then `ticket show <id>` to read what the person said.
+2. Work it by type:
+   - **Hot fix**: broken in production. Work in your own worktree off the default branch (`git worktree add`), never in the main checkout, where Rigo may be live with the front-end developer. Reproduce, fix, run the tests and db-change-reviewer, open a PR. Never merge or deploy: `ticket waiting <id> you "Ship it: <PR link>"`.
+   - **Question**: answer from the code, the app and its data. Change nothing.
+   - **Issue**: reproduce it. A small fix goes the hot-fix way; anything bigger goes on the backlog (`backlog add … --kind error --source "Ticket <id>"`) and the reply says so.
+   - **Request**: do it if it is small and safe; otherwise put it on the backlog and say when it is likely.
+3. After each real step: `ticket step <id> "<what I did, in plain words>"`. Put the branch and PR on it: `ticket branch <id> <branch>`, `ticket link <id> <url>`.
+4. **You never contact the person.** Write the reply for Rigo to send: `ticket draft <id> "<reply>"`. Write it to the person, not to Rigo: short, plain, no code words, what changed and what they do next. When Rigo pastes their answer in, it shows in `ticket show`.
+5. When you need Rigo for anything else: `ticket waiting <id> you "<what, in one line>"`. Waiting on the person: `ticket waiting <id> them "<what>"`.
+6. When it is done and Rigo has sent the last reply: `ticket close <id> "<how it ended>"`. Closing files it on the repo's backlog as done; the same problem again raises that item's count.
+
+Every deploy and every message to a user goes through Rigo. Tickets are opened only by Rigo.
+
 ## Levels: who does what
 
 Every chat works at one level, recorded on the Desk and shown on the Board. Rigo steers each app
