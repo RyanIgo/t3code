@@ -309,6 +309,20 @@
         flex: 1;
         min-width: 180px;
       }
+      a.start {
+        display: inline-block;
+        text-decoration: none;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 10px;
+        background: var(--card);
+        color: var(--ink);
+      }
+      a.start.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
       .walk {
         display: grid;
         gap: 8px;
@@ -341,6 +355,9 @@
         <a href="/fleet/repos" class="muted">← Your repos</a>
         <h1 id="title">Repo page</h1>
         <select id="app" aria-label="Repo"></select>
+        <a id="new-chat" class="start" target="_blank" rel="noopener" hidden
+          >New chat in this repo ↗</a
+        >
         <span id="status"></span>
       </header>
 
@@ -527,6 +544,19 @@
       const openTickets = new Set();
       const linked = location.hash.match(/^#ticket-([\w-]+)$/)?.[1];
       if (linked) openTickets.add(linked);
+      // T3's own new-chat link: opens a chat in this repo with its first message filled in.
+      const newChat = (prompt) =>
+        view?.repo
+          ? `/new?repo=${encodeURIComponent(view.repo)}&prompt=${encodeURIComponent(prompt)}`
+          : null;
+      const DESK = "node ~/.claude/skills/dev-desk/desk.mjs";
+      const ROLE_ASK = {
+        frontend: "I'll lead you live on the UI",
+        developer: "take ready items from Now and Next and test them",
+        maintenance: "keep the repo healthy: errors, dependencies, checks",
+      };
+      const agentPrompt = (a) =>
+        `You're the ${a.name.toLowerCase().replace(" agent", "")} agent for ${view.app}: ${ROLE_ASK[a.role]}. First run \`${DESK} role ${a.role} --app "${view.app}"\` and \`${DESK} page show\`, then tell me in two lines where things stand.`;
       const startPrompt = (t) =>
         `Ticket ${t.id} on ${t.app} (${TYPE_NAMES[t.type]}): ${t.title}. Take it with \`node ~/.claude/skills/dev-desk/desk.mjs ticket take ${t.id}\`, then follow "Tickets" in the dev-desk skill.`;
 
@@ -544,7 +574,7 @@
     <summary><div class="row"><span class="tag ${esc(t.type)}">${TYPE_NAMES[t.type]}</span><b>${esc(t.title)}</b></div>
       <div class="meta muted" style="font-size: 12.5px; margin-top: 3px">${STATE_NAMES[t.state]}${t.waitingFor ? `: ${esc(t.waitingFor)}` : ""}${t.who ? ` · ${who}` : ""}</div></summary>
     <div class="body">
-      ${t.state !== "closed" && !t.agent ? `<div><label>Start its agent: paste into a new T3 chat in this repo</label><div class="ask"><code>${esc(startPrompt(t))}</code><button data-copy="${esc(startPrompt(t))}">Copy</button></div></div>` : ""}
+      ${t.state !== "closed" && !t.agent ? `<div class="row">${newChat(startPrompt(t)) ? `<a class="start primary" href="${esc(newChat(startPrompt(t)))}" target="_blank" rel="noopener">Start its agent in T3 ↗</a>` : ""}<button data-copy="${esc(startPrompt(t))}">Copy start line</button></div>` : ""}
       ${t.branch || t.link ? `<div class="muted">${t.branch ? `Branch ${esc(t.branch)}` : ""} ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">link</a>` : ""}</div>` : ""}
       ${t.steps.length ? `<div><label>What the agent did</label><ol style="margin: 0; padding-left: 18px">${t.steps.map((st) => `<li>${esc(st.text)}</li>`).join("")}</ol></div>` : ""}
       <div class="grid" style="gap: 6px"><label>Conversation${t.channel ? ` · ${esc(t.channel)}` : ""}</label>${messages || `<div class="muted">Nothing yet.</div>`}</div>
@@ -560,6 +590,11 @@
       function render() {
         document.title = `${view.app} · repo page`;
         $("title").textContent = view.app;
+        const generic = newChat(
+          `Work in ${view.app}. First run \`${DESK} page show --app "${view.app}"\` to read the repo page, then wait for what I need.`,
+        );
+        $("new-chat").hidden = !generic;
+        if (generic) $("new-chat").href = generic;
         $("tickets").innerHTML =
           view.tickets.map(ticketHtml).join("") || `<div class="muted">No open tickets.</div>`;
         $("roster").innerHTML = view.roster
@@ -570,6 +605,7 @@
     ${a.on ? `<div>On: ${esc(a.on)}</div>` : ""}
     ${a.next ? `<div class="muted">Next: ${esc(a.next)}</div>` : ""}
     ${a.ask ? `<div class="ask"><code>${esc(a.ask)}</code><button data-copy="${esc(a.ask)}">Copy</button></div>` : ""}
+    ${a.state === "none" && newChat(agentPrompt(a)) ? `<div style="margin-top: 8px"><a class="start" href="${esc(newChat(agentPrompt(a)))}" target="_blank" rel="noopener">Start chat ↗</a></div>` : ""}
   </div>`,
           )
           .join("");

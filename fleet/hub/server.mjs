@@ -1333,6 +1333,16 @@ function changeProjects(login, change) {
   return result;
 }
 
+/** The app's GitHub repo (the one most of its items live in), for T3's new-chat links. */
+function appRepo(app) {
+  const counts = new Map();
+  for (const item of desk.view().items ?? []) {
+    if (item.app === app && item.repo) counts.set(item.repo, (counts.get(item.repo) ?? 0) + 1);
+  }
+  return [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+const pageOf = (app) => ({ ...projectView(notesDocument(), app), repo: appRepo(app) });
+
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
 // /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
 async function handleProjects(pathname, req, res, login) {
@@ -1384,7 +1394,7 @@ async function handleProjects(pathname, req, res, login) {
   const app = decodeURIComponent(match[1]);
   const [, , list, itemId] = match;
   if (req.method === "GET" && !list) {
-    send(res, 200, projectView(notesDocument(), app));
+    send(res, 200, pageOf(app));
     return true;
   }
   if (req.method !== "POST") {
@@ -1408,7 +1418,7 @@ async function handleProjects(pathname, req, res, login) {
     send(res, /^no such/.test(result.error) ? 404 : 400, result);
     return true;
   }
-  send(res, 200, { ...result, page: projectView(notesDocument(), app) });
+  send(res, 200, { ...result, page: pageOf(app) });
   return true;
 }
 
