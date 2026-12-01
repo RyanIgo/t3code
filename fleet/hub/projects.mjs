@@ -397,23 +397,28 @@ export function ticketList(doc, appName = null, { closedDays = 7, nowMs = Date.n
  * tickets, plus what is waiting on Rigo across all of them (tickets first).
  */
 export function homeView(doc, nowMs = Date.now(), openChats = []) {
-  const repos = projectList(doc).map(({ app }) => {
-    const view = projectView(doc, app, nowMs);
-    const open = LANES.filter((lane) => lane !== "done").reduce(
-      (sum, lane) => sum + view.backlog[lane].length,
-      0,
-    );
-    return {
-      app,
-      now: view.objectives.now[0] ?? null,
-      open,
-      inNow: view.backlog.now.length,
-      roster: view.roster,
-      tickets: view.tickets.filter((t) => t.state !== "closed"),
-      closedThisWeek: view.tickets.filter((t) => t.state === "closed").length,
-      olderChats: olderChats(doc, app, openChats).length,
-    };
-  });
+  // Known apps with older chats show too, so a repo not yet moved to its page isn't hidden.
+  const apps = new Set(projectList(doc).map(({ app }) => app));
+  for (const chat of openChats) if (chat.app && doc.apps?.[chat.app]) apps.add(chat.app);
+  const repos = [...apps]
+    .sort((a, b) => a.localeCompare(b))
+    .map((app) => {
+      const view = projectView(doc, app, nowMs);
+      const open = LANES.filter((lane) => lane !== "done").reduce(
+        (sum, lane) => sum + view.backlog[lane].length,
+        0,
+      );
+      return {
+        app,
+        now: view.objectives.now[0] ?? null,
+        open,
+        inNow: view.backlog.now.length,
+        roster: view.roster,
+        tickets: view.tickets.filter((t) => t.state !== "closed"),
+        closedThisWeek: view.tickets.filter((t) => t.state === "closed").length,
+        olderChats: olderChats(doc, app, openChats).length,
+      };
+    });
   const hotfixFirst = (a, b) => (a.type === "hotfix" ? 0 : 1) - (b.type === "hotfix" ? 0 : 1);
   const waiting = [
     ...repos

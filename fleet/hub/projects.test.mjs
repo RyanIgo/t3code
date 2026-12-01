@@ -284,6 +284,12 @@ it("lists a repo's older chats and drops them once reconciled", () => {
   reconcileChat(doc, "b", "Backlog b7", at);
   expect(olderChats(doc, "A", open).map((c) => c.threadId)).toEqual(["d"]);
   expect(homeView(doc, Date.parse(at), open).repos.find((r) => r.app === "A").olderChats).toBe(1);
+  doc.apps = { C: {} };
+  const withC = homeView(doc, Date.parse(at), [...open, chat("y", "C"), chat("z", "admin")]);
+  expect(withC.repos.map((r) => [r.app, r.olderChats])).toEqual([
+    ["A", 1],
+    ["C", 1],
+  ]);
   updateTicket(doc, "k1", { close: "All carried over" }, at, "b9");
   expect(doc.backlog.b9).toBeUndefined();
 });
