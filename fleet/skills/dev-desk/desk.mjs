@@ -840,7 +840,12 @@ async function status(app) {
     console.log(`\nBehind the scenes, ${group} (${list.length}):`);
     for (const row of list) console.log(line(row));
   }
-  const offline = (body.machines ?? []).filter((machine) => !machine.online);
+  const machines = body.machines ?? [];
+  if (machines.length > 0)
+    console.log(
+      `\nMachines: ${machines.map((machine) => `${machine.machine} ${machine.online ? "online" : "offline"}, ${machine.chats?.listed ?? 0} of ${machine.chats?.sent ?? 0} chats active${machine.error ? " (report failing)" : ""}`).join(" · ")}`,
+    );
+  const offline = machines.filter((machine) => !machine.online);
   if (offline.length > 0)
     console.log(
       `\n(Not heard from lately, so their chats are left out: ${offline.map((machine) => machine.machine).join(", ")}.)`,
