@@ -821,6 +821,30 @@ async function inbox() {
 }
 
 /**
+ * `status [app]`: what the Board shows Rigo, from the hub's copy of its rules: his queue (his
+ * move), then what waits behind the scenes. The same rows as his Now, so say it the same way.
+ */
+async function status(app) {
+  const { status: code, body } = await call("/fleet/status");
+  if (code !== 200 || !body?.rows) fail(`The hub has no status (${body?.error ?? code}).`);
+  const wanted = app?.toLowerCase();
+  const rows = body.rows.filter((row) => !wanted || row.app.toLowerCase().includes(wanted));
+  const line = (row) =>
+    `- ${row.verb} · ${row.title}${row.ask ? ` — ${row.ask}` : ""}${row.lastMove ? ` (last move: ${row.lastMove.text})` : ""}`;
+  const mine = rows.filter((row) => row.holder === "rigo");
+  console.log(`Rigo's queue (${mine.length}):`);
+  for (const row of mine) console.log(line(row));
+  for (const group of ["working", "waiting", "deploy", "release", "wrapup", "finished"]) {
+    const list = rows.filter((row) => row.holder === group);
+    if (list.length === 0) continue;
+    console.log(`\nBehind the scenes, ${group} (${list.length}):`);
+    for (const row of list) console.log(line(row));
+  }
+  if (body.chats === "not reported")
+    console.log("\n(Chats' own state isn't reported to the hub yet: rows about a chat may lag.)");
+}
+
+/**
  * `hot`: Rigo's Hot notes not handled yet. `hot <id> done "<what happened>"`: mark one handled,
  * so it leaves the top of his Now.
  */
@@ -1301,6 +1325,7 @@ else if (command === "note") await note(first, rest.join(" "));
 else if (command === "focus") await focus(first, rest);
 else if (command === "next") await nextStep([first, ...rest].join(" "));
 else if (command === "inbox") await inbox();
+else if (command === "status") await status(first);
 else if (command === "feedback") await feedback(first, rest);
 else if (command === "hot") await hot(first, rest);
 else if (command === "role") await role(first, rest);
@@ -1318,5 +1343,5 @@ else if (command === "report" && first === "--hook") await reportHook().catch(()
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

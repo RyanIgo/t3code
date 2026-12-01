@@ -80,6 +80,38 @@ function send(res, status, body, headers = {}) {
 
 // Open Boards listen here (Server-Sent Events) and refetch what changed instead of polling.
 const listeners = new Set();
+/** Every artifact as the Board lists it: what each sheet tests, its counts and whose turn. */
+async function artifactSummaries() {
+  await NodeFSP.mkdir(ARTIFACT_DIR, { recursive: true, mode: 0o700 });
+  const files = (await NodeFSP.readdir(ARTIFACT_DIR)).filter((f) => f.endsWith(".json"));
+  const list = [];
+  for (const file of files) {
+    const artifact = await readArtifact(file.slice(0, -5));
+    if (!artifact) continue;
+    list.push({
+      id: artifact.id,
+      title: artifact.title,
+      kind: artifact.kind,
+      thread: artifact.thread,
+      version: artifact.version,
+      updatedAt: artifact.updatedAt,
+      ...(artifact.kind === "sheet"
+        ? {
+            counts: sheetCounts(artifact),
+            submittedAt: artifact.submissions?.at(-1)?.at ?? null,
+            // For Now: a Live sheet on production waits until its change is deployed.
+            env: artifact.where?.env ?? null,
+            closedAt: artifact.closedAt ?? null,
+            // Older sheets came before the start command was required.
+            runnable: Boolean(artifact.app?.start) || artifact.checklist === true,
+            appUrl: typeof artifact.app?.url === "string" ? artifact.app.url : null,
+          }
+        : {}),
+    });
+  }
+  return list;
+}
+
 function broadcast(topic, data = {}) {
   const line = `event: ${topic}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of listeners) res.write(line);
@@ -350,6 +382,7 @@ async function writeArtifact(artifact) {
   await NodeFSP.writeFile(tmp, JSON.stringify(artifact), { mode: 0o600 });
   await NodeFSP.rename(tmp, file);
   broadcast("sheets", { id: artifact.id });
+  statusChanged();
 }
 
 // Pages may be opened from a chat on another origin, so the artifact API answers any origin.
@@ -598,33 +631,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
   if (pathname === "/fleet/artifacts") {
     if (!owner) return (reply(403, { error: "owners only" }), true);
     if (req.method === "GET") {
-      await NodeFSP.mkdir(ARTIFACT_DIR, { recursive: true, mode: 0o700 });
-      const files = (await NodeFSP.readdir(ARTIFACT_DIR)).filter((f) => f.endsWith(".json"));
-      const list = [];
-      for (const file of files) {
-        const artifact = await readArtifact(file.slice(0, -5));
-        if (!artifact) continue;
-        list.push({
-          id: artifact.id,
-          title: artifact.title,
-          kind: artifact.kind,
-          thread: artifact.thread,
-          version: artifact.version,
-          updatedAt: artifact.updatedAt,
-          ...(artifact.kind === "sheet"
-            ? {
-                counts: sheetCounts(artifact),
-                submittedAt: artifact.submissions?.at(-1)?.at ?? null,
-                // For Now: a Live sheet on production waits until its change is deployed.
-                env: artifact.where?.env ?? null,
-                closedAt: artifact.closedAt ?? null,
-                // Older sheets came before the start command was required.
-                runnable: Boolean(artifact.app?.start) || artifact.checklist === true,
-                appUrl: typeof artifact.app?.url === "string" ? artifact.app.url : null,
-              }
-            : {}),
-        });
-      }
+      const list = await artifactSummaries();
       reply(200, {
         artifacts: list.sort((a, b) => String(b.updatedAt).localeCompare(a.updatedAt)),
       });
@@ -892,6 +899,7 @@ const desk = createDesk({
   log,
   onSynced: () => {
     broadcast("desk");
+    statusChanged();
     void tidyDesk();
   },
 });
@@ -974,7 +982,43 @@ async function tidyDesk() {
   }
 }
 
+// The Board's rulebook (bundled from apps/web at deploy), run on what the hub knows, so phones and
+// agents see the rows the Board shows. Kept a minute; any change to its inputs clears it.
+let statusRules;
+let statusCache = null;
+function statusChanged() {
+  statusCache = null;
+  broadcast("status");
+}
+async function workStatus(origin) {
+  if (statusCache && Date.now() - statusCache.at < 60_000) return statusCache.value;
+  statusRules ??= await import("./workStatus.mjs").catch((error) => {
+    log("status rules missing", { error: String(error) });
+    return null;
+  });
+  if (!statusRules) return null;
+  const sheets = (await artifactSummaries()).filter((artifact) => artifact.kind === "sheet");
+  const value = {
+    ...statusRules.hubStatus({
+      desk: desk.view(),
+      notesDocument: notes.read().document,
+      sheets,
+      nowMs: Date.now(),
+      origin,
+    }),
+    // Until machines report their chats, rows that hang on a chat's state can be out of date.
+    chats: "not reported",
+  };
+  statusCache = { at: Date.now(), value };
+  return value;
+}
+
 async function handleDesk(pathname, req, res) {
+  if (pathname === "/fleet/status" && req.method === "GET") {
+    const value = await workStatus(`https://${req.headers.host ?? "localhost"}`);
+    send(res, value ? 200 : 503, value ?? { error: "status rules not deployed" });
+    return true;
+  }
   if (pathname === "/fleet/desk" && req.method === "GET") {
     send(res, 200, desk.view());
     return true;
@@ -1234,7 +1278,11 @@ const server = NodeHttp.createServer(async (req, res) => {
       return;
     }
     if (await handleArtifacts(pathname, req, res, login, owner)) return;
-    if (pathname.startsWith("/fleet/desk") && (await handleDesk(pathname, req, res))) return;
+    if (
+      (pathname.startsWith("/fleet/desk") || pathname === "/fleet/status") &&
+      (await handleDesk(pathname, req, res))
+    )
+      return;
     if (pathname.startsWith("/fleet/files") && (await handleFiles(pathname, req, res))) return;
     if (pathname.startsWith("/fleet/updates") && (await handleUpdates(pathname, req, res, login)))
       return;
@@ -1274,6 +1322,7 @@ let mirror = null;
 notes.onChange((saved) => {
   log("desknotes saved", saved);
   broadcast("desknotes", { version: saved.version });
+  statusChanged();
   clearTimeout(mirror);
   mirror = setTimeout(() => {
     const file = documentFile("desknotes");

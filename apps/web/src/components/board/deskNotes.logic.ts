@@ -1514,3 +1514,7 @@ export function untitledTodayChats(notes: DeskNotes): Array<{ key: string; title
 export function todoPerson(text: string): string | null {
   return /^With ([A-Z][\w'-]*(?: [A-Z][\w'-]*)?):/.exec(text)?.[1] ?? null;
 }
+
+/** What a planner is told about a Hot note: act this turn, and how to say it's handled. */
+export const hotAsk = (note: InboxNote) =>
+  `HOT from Rigo (${[note.source, note.who].filter(Boolean).join(", ")}): needs moving now.\n\n${note.text}\n\nThis turn: start a chat on it (file the GitHub item as P0 in the current sprint if it needs one), or ask me one question. When it's handled, run: node ~/.claude/skills/dev-desk/desk.mjs hot ${note.id} done "<what happened, in one line>". It stays at the top of my Now until then.`;

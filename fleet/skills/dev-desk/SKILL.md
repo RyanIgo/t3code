@@ -443,6 +443,12 @@ When a story's PRs merge, its lead wraps up straight away without asking (see "W
 below) and settles its helpers. A planner that sees a merged story whose lead is idle (a
 "[Desk update]", `agents`, or reconciling) sends that lead one queued line: "#<n> merged: wrap up."
 
+## What Rigo sees
+
+`node ~/.claude/skills/dev-desk/desk.mjs status [app]` prints his Now queue and what waits behind
+the scenes, from the same rules the Board runs. Planners: check it before telling him what's next,
+and name rows the way it does. A Stuck row on your app is yours to move this turn.
+
 ## Rigo's inbox
 
 Rigo jots quick notes from email, meetings and hallway asks into an inbox on the Desk. A triage

@@ -21,6 +21,7 @@ import { chatTitle, type DeskItem, deskRef, deskTitle } from "./desk.logic";
 import { draftToChat } from "./DeskWork";
 import {
   type DeskNotes,
+  hotAsk,
   INBOX_SOURCES,
   type InboxAction,
   type InboxNote,
@@ -50,10 +51,6 @@ const chatKeyOf = (chat: CardChatState) => `${chat.environmentId}:${chat.threadI
 const newId = () => Math.random().toString(36).slice(2, 12);
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
-
-/** What a planner is told about a Hot note: act this turn, and how to say it's handled. */
-export const hotAsk = (note: InboxNote) =>
-  `HOT from Rigo (${[note.source, note.who].filter(Boolean).join(", ")}): needs moving now.\n\n${note.text}\n\nThis turn: start a chat on it (file the GitHub item as P0 in the current sprint if it needs one), or ask me one question. When it's handled, run: node ~/.claude/skills/dev-desk/desk.mjs hot ${note.id} done "<what happened, in one line>". It stays at the top of my Now until then.`;
 
 /** Fleet fork: a quick note from an email, a meeting or a hallway ask, kept until it's sorted. */
 export function QuickNoteButton(props: {

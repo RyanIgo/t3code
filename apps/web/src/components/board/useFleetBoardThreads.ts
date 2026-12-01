@@ -65,7 +65,9 @@ export function useFleetBoardNeedsCount(): number {
   const { threads } = useFleetBoardThreads(false);
   let count = 0;
   for (const thread of threads) {
-    if (resolveFleetBoardCard(thread).column === "needs") count += 1;
+    // Paused at the usage limit or failed: a Continue on Now, not something asking him.
+    const card = resolveFleetBoardCard(thread);
+    if (card.column === "needs" && card.tone !== "failed") count += 1;
   }
   return count;
 }

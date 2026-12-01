@@ -7,10 +7,9 @@ import { CircleDashedIcon, CompassIcon, FlagIcon, type LucideIcon, WrenchIcon } 
 
 import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
-import type { DeskItem } from "./desk.logic";
-import type { ChatRole } from "./deskNotes.logic";
+import type { DeskLevel } from "./deskLevels.logic";
 
-export type DeskLevel = "planner" | "lead" | "helper" | "fix";
+export * from "./deskLevels.logic";
 
 interface LevelStyle {
   readonly label: string;
@@ -59,24 +58,6 @@ export const LEVELS: Record<DeskLevel, LevelStyle> = {
     purpose: "A bug or upgrade with no story. You test it, then merge.",
   },
 };
-
-const QUICK_FIX_TYPES = new Set(["Bug", "Maintenance"]);
-
-/** A chat's level from its recorded role and the item it's on. Null for the day's chat or unknown. */
-export function deskLevel(
-  role: ChatRole | null | undefined,
-  item: DeskItem | null,
-): DeskLevel | null {
-  if (role === "planner") return "planner";
-  if (role === "helper") return "helper";
-  if (role === "work" || (role == null && item)) return itemLevel(item);
-  return null;
-}
-
-/** An item's level when a chat leads it: a quick fix for bugs and maintenance, else a story. */
-export function itemLevel(item: DeskItem | null | undefined): DeskLevel {
-  return item && QUICK_FIX_TYPES.has(item.workType ?? "") ? "fix" : "lead";
-}
 
 export function LevelMark(props: {
   readonly level: DeskLevel;

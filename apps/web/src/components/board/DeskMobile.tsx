@@ -30,7 +30,8 @@ import { fileOnGitHub, InboxCard, QuickNoteForm, suggestTitle } from "./DeskInbo
 import { saveInboxNote } from "./deskNotesStore";
 import { findDeskItem } from "./deskStore";
 import { toastManager } from "../ui/toast";
-import { type Entry, type NowInput, useNowEntries } from "./DeskNow";
+import { useNowEntries } from "./DeskNow";
+import type { Entry, NowInput } from "./workStatus.logic";
 import { TypeTag } from "./DeskParts";
 
 /**
@@ -133,7 +134,7 @@ const LANE_ORDER: Record<string, number> = { review: 0, merge: 1, test: 2, worki
 
 /** Now on a phone: app chips, four tiles, then one list of what needs Rigo. */
 export function MobileNow(
-  props: NowInput & {
+  props: Omit<NowInput, "sheets" | "threadOf"> & {
     readonly notes: DeskNotes;
     readonly items: ReadonlyArray<DeskItem>;
     readonly sprints: ReadonlyArray<string>;
