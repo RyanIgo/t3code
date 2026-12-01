@@ -103,6 +103,17 @@ node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # 
 - Planners, story leads, helpers and test sheets (below) are the **delegate lane**: use them only
   when Rigo asks for it.
 
+## The front-end developer's workspace: chat, board, app
+
+Rigo leads the front-end developer in one T3 window: the **Review window** (two-panel icon in the chat header). Top left: the repo's **board**. Bottom left: this chat. Right: the running app. Set it up at the start of every session and keep it true:
+
+1. `node <skill>/desk.mjs page board` prints the board link (`[<app> · board](https://<hub>/a/<id>)`). Post it in your reply: the Review window shows it top left. It is the same link every time.
+2. Start the app on Tailscale the `t3-app-review` way and post its `http://<machine>.<tailnet>.ts.net:<port>/<path>` link: the window shows it on the right. Re-post the deepest link when you change screens.
+3. Keep the board true as you go: the item you're on in Now (`backlog take <id>`), `page set next "<step>"` whenever the next step changes.
+4. The board's buttons talk to you: **Park this** → move what you're on to Parked (`backlog move <id> parked`), write the next step, say where it's saved. **Pick up where we left off** → read the board (`page show`) and say in two lines what you'll do first.
+
+Then say one line: "Open the Review window: board top left, app on the right."
+
 ## Tickets: one expedited agent per ticket
 
 Rigo opens a ticket on a repo page (Hot fix, Question, Issue, Request) when someone needs an answer or a fix ahead of the backlog. Each ticket gets its own chat, started by the line its card gives him to paste. If your first message is that line, you are the ticket agent:

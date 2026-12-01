@@ -556,7 +556,7 @@
         maintenance: "keep the repo healthy: errors, dependencies, checks",
       };
       const agentPrompt = (a) =>
-        `You're the ${a.name.toLowerCase().replace(" agent", "")} agent for ${view.app}: ${ROLE_ASK[a.role]}. First run \`${DESK} role ${a.role} --app "${view.app}"\` and \`${DESK} page show\`, then tell me in two lines where things stand.`;
+        `You're the ${a.name.toLowerCase().replace(" agent", "")} agent for ${view.app}: ${ROLE_ASK[a.role]}. First run \`${DESK} role ${a.role} --app "${view.app}"\` and \`${DESK} page show\`${a.role === "frontend" ? ", then set up your workspace (dev-desk: chat, board, app) and" : ", then"} tell me in two lines where things stand.`;
       const startPrompt = (t) =>
         `Ticket ${t.id} on ${t.app} (${TYPE_NAMES[t.type]}): ${t.title}. Take it with \`node ~/.claude/skills/dev-desk/desk.mjs ticket take ${t.id}\`, then follow "Tickets" in the dev-desk skill.`;
 

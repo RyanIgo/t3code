@@ -554,7 +554,9 @@ function artifactPage(artifact) {
   let html =
     artifact.kind === "sheet"
       ? (ARTIFACT_ASSETS.sheetHtml ?? "<!doctype html><p>Redeploy the hub to show test sheets.</p>")
-      : artifact.html;
+      : artifact.kind === "board"
+        ? (readHubPage("board.html") ?? "<!doctype html><p>Redeploy the hub to show boards.</p>")
+        : artifact.html;
   if (artifact.kind === "html" && !html.includes('id="t3-theme"')) {
     const at = /<head(?:\s[^>]*)?>/i.exec(html);
     html = at
@@ -569,6 +571,17 @@ function artifactPage(artifact) {
     return html.slice(0, at) + script + html.slice(at);
   }
   return script + html;
+}
+
+function readHubPage(name) {
+  try {
+    return NodeFS.readFileSync(
+      NodePath.join(NodePath.dirname(new URL(import.meta.url).pathname), name),
+      "utf8",
+    );
+  } catch {
+    return null;
+  }
 }
 
 // `t3.state`, `t3.save(state)`, `t3.submit(text, data)` and `t3.onChange(fn)` for artifact pages.
@@ -697,9 +710,43 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     }
     return true;
   }
-  const match = pathname.match(/^\/fleet\/artifacts\/([a-z0-9]{12})(?:\/(state|submit|close))?$/);
+  const match = pathname.match(
+    /^\/fleet\/artifacts\/([a-z0-9]{12})(?:\/(state|submit|close|board))?$/,
+  );
   if (!match || !ARTIFACT_ID.test(match[1])) return (reply(404, { error: "not-found" }), true);
   const [, id, action] = match;
+  // A repo's board, shown in a chat's Review window: reads and changes only that repo's page.
+  if (action === "board") {
+    if (!owner) return (reply(403, { error: "owners only" }), true);
+    const artifact = await readArtifact(id);
+    if (artifact?.kind !== "board") return (reply(404, { error: "not-found" }), true);
+    const app = artifact.repoApp;
+    if (req.method === "POST") {
+      const body = await readJsonBody(req);
+      const newId = NodeCrypto.randomUUID().slice(0, 8);
+      const change = (doc, at) =>
+        body?.add
+          ? addBacklogItem(doc, { ...body.add, app, source: "Board" }, at, newId)
+          : body?.move
+            ? updateBacklogItem(doc, String(body.move.id), { lane: body.move.lane }, at)
+            : body?.nextStep !== undefined
+              ? updateProject(doc, app, { nextStep: body.nextStep }, at)
+              : { error: "expected { add } | { move: { id, lane } } | { nextStep }" };
+      const result = changeProjects(login, change);
+      if (result?.error) return (reply(400, result), true);
+    } else if (req.method !== "GET") return (reply(405, { error: "method-not-allowed" }), true);
+    const page = pageOf(app);
+    reply(200, {
+      app,
+      nextStep: page.nextStep,
+      now: page.backlog.now,
+      next: page.backlog.next.slice(0, 8),
+      parked: page.backlog.parked,
+      tickets: page.tickets.filter((t) => t.state === "you").length,
+      frontend: page.roster.find((r) => r.role === "frontend") ?? null,
+    });
+    return true;
+  }
   if (!action) {
     if (req.method === "GET") {
       const artifact = await readArtifact(id);
@@ -1366,6 +1413,37 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname === "/fleet/home" && req.method === "GET") {
     const status = await workStatus(`https://${req.headers.host ?? "localhost"}`);
     send(res, 200, homeView(notesDocument(), Date.now(), status?.chats ?? []));
+    return true;
+  }
+  const boardMatch = pathname.match(/^\/fleet\/projects\/([^/]+)\/board$/);
+  if (boardMatch && req.method === "POST") {
+    const app = decodeURIComponent(boardMatch[1]);
+    const known = notesDocument().projects?.[app]?.boardId;
+    let artifact = known ? await readArtifact(known) : null;
+    if (artifact?.kind !== "board") {
+      const at = new Date().toISOString();
+      artifact = {
+        id: NodeCrypto.randomBytes(6).toString("hex"),
+        kind: "board",
+        title: `${app} · board`,
+        repoApp: app,
+        version: 1,
+        createdAt: at,
+        updatedAt: at,
+      };
+      await writeArtifact(artifact);
+      notes.change((doc, changedAt) => {
+        doc.projects ??= {};
+        doc.projects[app] = {
+          ...doc.projects[app],
+          app,
+          boardId: artifact.id,
+          updatedAt: changedAt,
+        };
+      }, login);
+    }
+    const url = `https://${req.headers.host ?? "localhost"}/a/${artifact.id}`;
+    send(res, 200, { id: artifact.id, url, markdown: `[${artifact.title}](${url})` });
     return true;
   }
   const chatsMatch = pathname.match(/^\/fleet\/projects\/([^/]+)\/chats(?:\/([^/]{1,300}))?$/);
