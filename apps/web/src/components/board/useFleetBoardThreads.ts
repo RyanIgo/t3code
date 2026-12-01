@@ -33,11 +33,16 @@ export function useFleetBoardThreads(showSettled: boolean): {
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById);
   // Render must stay pure, so snooze expiry is checked to the minute (the sidebar: to the ms).
   const nowIso = new Date(nowMs).toISOString();
-  const boardThreads: BoardThread[] = filterSidebarV2VisibleThreads(
-    threads,
-    null,
-    delegatedUnderParent,
-  )
+  const visible = new Set(
+    filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent).map((thread) => thread.id),
+  );
+  // A delegated chat lives under its parent, but its approvals and questions are still his.
+  const boardThreads: BoardThread[] = threads
+    .filter(
+      (thread) =>
+        visible.has(thread.id) ||
+        (thread.archivedAt === null && ASKING.has(resolveSidebarThreadStatus(thread))),
+    )
     .filter(
       (thread) =>
         showSettled ||
