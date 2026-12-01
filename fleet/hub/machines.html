@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Machines</title>
+    <style>
+      :root {
+        --bg: #fafaf9;
+        --card: #fff;
+        --ink: #1c1b19;
+        --quiet: #6b6862;
+        --line: #e4e2dd;
+        --accent: #2f6fd1;
+        --ok: #2e7d4f;
+        --warn: #b26b00;
+        --bad: #c2372f;
+        --info-bg: #eef4fd;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --card: #1f1e1d;
+          --ink: #eceae6;
+          --quiet: #a19d96;
+          --line: #34322f;
+          --accent: #7aa7ef;
+          --ok: #6cc08e;
+          --warn: #e0a54a;
+          --bad: #ef7b72;
+          --info-bg: #1d2a3d;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0;
+      }
+      a {
+        color: var(--accent);
+      }
+      .muted {
+        color: var(--quiet);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 7px 12px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      button:disabled {
+        opacity: 0.6;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 10px;
+      }
+      .note {
+        background: var(--info-bg);
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 10px;
+      }
+      .line {
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+        flex-wrap: wrap;
+        margin-top: 4px;
+      }
+      .line > span:first-child {
+        width: 110px;
+        flex: none;
+        color: var(--quiet);
+      }
+      .ok {
+        color: var(--ok);
+      }
+      .warn {
+        color: var(--warn);
+      }
+      .bad {
+        color: var(--bad);
+      }
+      .info {
+        color: var(--accent);
+      }
+      .badge {
+        font-size: 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 1px 8px;
+        color: var(--quiet);
+      }
+      .badge.working {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <a href="/fleet/repos">← Your repos</a>
+        <h1>Machines</h1>
+        <span id="count" class="muted"></span>
+        <span style="flex: 1"></span>
+        <span id="install-all"></span>
+        <button class="primary" id="update">Update all machines</button>
+      </header>
+      <div class="note">
+        <b>Update all machines</b>: agents get the newest rules and code within 2 minutes. Nothing
+        restarts.<br />
+        <b>Install</b>: puts the newest T3 app on one machine. T3 restarts there, so it's only
+        offered on idle machines.
+        <div id="progress" style="margin-top: 4px"></div>
+      </div>
+      <div id="machines"><p class="muted">Loading…</p></div>
+      <p class="muted" id="status" style="font-size: 12px"></p>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+      const OFFLINE_MS = 10 * 60_000;
+      const INSTALL_LIMIT_MS = 40 * 60_000;
+      const DONE_SHOWN_MS = 30 * 60_000;
+      const time = (iso) =>
+        new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+      const clock = (iso) =>
+        new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      let updates = null;
+      let chats = null; // from the hub status; null when it couldn't be read
+      let busy = false;
+
+      const askedAt = (install, name) => install.askedAt?.[name] ?? install.at;
+      const installing = (m) =>
+        !!updates.install &&
+        updates.install.machines.includes(m.machine) &&
+        m.installDone !== updates.install.id;
+      const justInstalled = (m) =>
+        !!updates.install &&
+        updates.install.machines.includes(m.machine) &&
+        m.installDone === updates.install.id &&
+        Date.now() - Date.parse(askedAt(updates.install, m.machine)) < DONE_SHOWN_MS;
+      const awake = (m) => Date.now() - Date.parse(m.seenAt) <= OFFLINE_MS;
+      const working = (m) =>
+        chats === null
+          ? null
+          : chats.filter(
+              (c) => c.working && (c.environmentId === m.environmentId || c.machine === m.machine),
+            );
+
+      function rulesLine(m) {
+        const request = updates.request;
+        if (m.phase === "updating" || (request && m.requestDone !== request.id))
+          return ["Updating now…", "info"];
+        if (!m.ok) return [`Couldn't update: ${m.result ?? "no reason given"}`, "bad"];
+        if (m.behind > 0)
+          return [
+            `${m.behind} new ${m.behind === 1 ? "change" : "changes"} waiting. Press Update all machines.`,
+            "warn",
+          ];
+        return ["Current", "ok"];
+      }
+
+      function appLine(m, busyChats) {
+        if (installing(m)) {
+          const asked = askedAt(updates.install, m.machine);
+          if (m.phase === "installing" && m.phaseAt)
+            return [
+              `Installing: building since ${clock(m.phaseAt)}. T3 restarts there when it's done.`,
+              "info",
+            ];
+          if (Date.now() - Date.parse(asked) > INSTALL_LIMIT_MS)
+            return [`Asked ${time(asked)}, no word since. ${m.result ? esc(m.result) : ""}`, "bad"];
+          return [`Asked to install at ${clock(asked)}; it picks it up within 2 minutes.`, "info"];
+        }
+        if (justInstalled(m))
+          return [m.ok ? "Installed" : `Install failed: ${m.result ?? ""}`, m.ok ? "ok" : "bad"];
+        if (!m.clientBehind) return ["Current", "ok"];
+        if (busyChats === null)
+          return [
+            "New version ready. Install it from a terminal on that machine when nothing is running.",
+            "warn",
+          ];
+        if (busyChats.length)
+          return [
+            `New version ready. Install once its ${busyChats.length} working ${busyChats.length === 1 ? "chat finishes" : "chats finish"}.`,
+            "warn",
+          ];
+        return ["New version ready.", "warn", true];
+      }
+
+      function render() {
+        const machines = Object.values(updates.machines).sort((a, b) =>
+          a.machine.localeCompare(b.machine),
+        );
+        $("count").textContent =
+          `${machines.length} ${machines.length === 1 ? "machine" : "machines"}`;
+        const request = updates.request;
+        const up = machines.filter(awake);
+        const done = request ? up.filter((m) => m.requestDone === request.id).length : 0;
+        $("progress").textContent = !request
+          ? ""
+          : done < up.length
+            ? `Update asked ${clock(request.at)}: ${done} of ${up.length} machines done so far.`
+            : `Last update asked ${time(request.at)}; all awake machines did it.`;
+        const ready = machines.filter(
+          (m) => m.clientBehind && !installing(m) && awake(m) && working(m)?.length === 0,
+        );
+        $("install-all").innerHTML =
+          ready.length > 1
+            ? `<button data-install="${esc(ready.map((m) => m.machine).join(","))}">Install on all ${ready.length} idle machines</button>`
+            : "";
+        $("machines").innerHTML = machines.length
+          ? machines
+              .map((m) => {
+                const asleep = !awake(m) && !(installing(m) && m.phase === "installing");
+                const busyChats = working(m);
+                const badge = asleep
+                  ? `<span class="badge">Asleep or off since ${esc(time(m.seenAt))}</span>`
+                  : busyChats === null
+                    ? `<span class="badge">Can't see its chats</span>`
+                    : busyChats.length
+                      ? `<span class="badge working">${busyChats.length} ${busyChats.length === 1 ? "chat" : "chats"} working</span>`
+                      : `<span class="badge">Idle</span>`;
+                if (asleep) return `<div class="card"><b>${esc(m.machine)}</b> ${badge}</div>`;
+                const [rules, rulesTone] = rulesLine(m);
+                const [app, appTone, offer] = appLine(m, busyChats);
+                return `<div class="card"><b>${esc(m.machine)}</b> ${badge}
+                  <div class="line"><span>Agents' rules</span><span class="${rulesTone}">${esc(rules)}</span></div>
+                  <div class="line"><span>T3 app</span><span class="${appTone}">${esc(app)}</span>${offer ? `<button data-install="${esc(m.machine)}">Install now (restarts T3 there)</button>` : ""}</div>
+                  ${busyChats?.length ? `<div class="line"><span>Working</span><span class="muted">${busyChats.map((c) => esc(c.title)).join(" · ")}</span></div>` : ""}
+                </div>`;
+              })
+              .join("")
+          : `<p class="muted">No machine reports yet. Run <code>git pull && fleet/install-client.sh</code> once on each machine to turn its updater on.</p>`;
+      }
+
+      async function load() {
+        try {
+          const [u, s] = await Promise.all([
+            fetch("/fleet/updates").then((r) => r.json()),
+            fetch("/fleet/status")
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null),
+          ]);
+          updates = u;
+          chats = s?.chats ?? null;
+          render();
+          $("status").textContent = `Checked ${clock(new Date().toISOString())}`;
+        } catch (e) {
+          $("status").textContent = `Couldn't reach the hub: ${e.message}`;
+        }
+        const inFlight = Object.values(updates?.machines ?? {}).some(
+          (m) =>
+            awake(m) &&
+            (m.phase || installing(m) || (updates.request && m.requestDone !== updates.request.id)),
+        );
+        clearTimeout(load.t);
+        load.t = setTimeout(load, inFlight ? 5000 : 20000);
+      }
+
+      async function post(path, body) {
+        if (busy) return;
+        busy = true;
+        $("update").disabled = true;
+        try {
+          const r = await fetch(path, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: body ? JSON.stringify(body) : undefined,
+          });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+          updates = await r.json();
+          render();
+        } catch (e) {
+          $("status").textContent = `Didn't go through: ${e.message}`;
+        } finally {
+          busy = false;
+          $("update").disabled = false;
+          load();
+        }
+      }
+      $("update").addEventListener("click", () => {
+        $("update").textContent = "Asking…";
+        post("/fleet/updates/request").then(
+          () => ($("update").textContent = "Update all machines"),
+        );
+      });
+      document.addEventListener("click", (e) => {
+        const names = e.target.dataset?.install;
+        if (
+          names &&
+          confirm(`Install the new T3 app on ${names.replace(/,/g, ", ")}? T3 restarts there.`)
+        )
+          post("/fleet/updates/install", { machines: names.split(",") });
+      });
+      load();
+    </script>
+  </body>
+</html>

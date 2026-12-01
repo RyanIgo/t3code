@@ -1310,7 +1310,13 @@ const PROJECT_PAGE = NodePath.join(
   NodePath.dirname(new URL(import.meta.url).pathname),
   "project.html",
 );
-const REPOS_PAGE = NodePath.join(NodePath.dirname(new URL(import.meta.url).pathname), "repos.html");
+const HUB_DIR = NodePath.dirname(new URL(import.meta.url).pathname);
+const REPOS_PAGE = NodePath.join(HUB_DIR, "repos.html");
+const PAGES = {
+  "/fleet/project": PROJECT_PAGE,
+  "/fleet/repos": REPOS_PAGE,
+  "/fleet/machines": NodePath.join(HUB_DIR, "machines.html"),
+};
 
 function notesDocument() {
   const record = notes.read();
@@ -1346,8 +1352,8 @@ const pageOf = (app) => ({ ...projectView(notesDocument(), app), repo: appRepo(a
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
 // /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
 async function handleProjects(pathname, req, res, login) {
-  if ((pathname === "/fleet/project" || pathname === "/fleet/repos") && req.method === "GET") {
-    const file = pathname === "/fleet/repos" ? REPOS_PAGE : PROJECT_PAGE;
+  if (PAGES[pathname] && req.method === "GET") {
+    const file = PAGES[pathname];
     const html = await NodeFSP.readFile(file, "utf8").catch(() => null);
     if (!html) send(res, 503, "This page isn't deployed.");
     else send(res, 200, html, { "content-type": "text/html; charset=utf-8" });
@@ -1444,6 +1450,7 @@ const server = NodeHttp.createServer(async (req, res) => {
     if (
       (pathname === "/fleet/project" ||
         pathname === "/fleet/repos" ||
+        pathname === "/fleet/machines" ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||
         pathname.startsWith("/fleet/projects")) &&
