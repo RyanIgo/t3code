@@ -37,7 +37,8 @@ export interface ChatsReport {
 
 const OFFLINE_MS = 5 * 60_000;
 const ASKING = new Set(["approval", "input"]);
-const decodeShell = Schema.decodeUnknownSync(OrchestrationV2ThreadShell);
+// Machines send JSON (dates as text), the same form the server's own JSON encoding produces.
+const decodeShell = Schema.decodeUnknownSync(Schema.toCodecJson(OrchestrationV2ThreadShell));
 
 /**
  * The chats the Board would list (not archived; settled or snoozed only while asking; a delegated

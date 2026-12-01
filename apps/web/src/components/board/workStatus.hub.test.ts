@@ -12,7 +12,10 @@ import { expect, it } from "vite-plus/test";
 
 import { hubStatus } from "./workStatus.hub";
 
-const encodeShell = Schema.encodeSync(ShellSchema);
+// As a machine sends it: the server's JSON encoding, through the wire.
+const encodeShellJson = Schema.encodeSync(Schema.fromJsonString(ShellSchema));
+const encodeShell = (shell: OrchestrationV2ThreadShell): unknown =>
+  JSON.parse(encodeShellJson(shell));
 
 it("gives the hub the Board's rows: an untested sheet is his, a sent one waits behind the scenes", () => {
   const counts = { total: 3, pass: 0, fail: 0, skip: 0, blocked: 0, retest: 0, noted: 0 };
