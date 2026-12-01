@@ -51,7 +51,15 @@ export function revealServerTabs(
     if (surface && force) {
       useRightPanelStore.getState().revealSurface(threadRef, surface.id);
     } else if (!surface) {
-      usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(session.tabId));
+      // Fleet fork: with the right panel open, a new page joins it as a tab instead of
+      // floating over the chat on top of the browser already showing there.
+      const panelOpen =
+        useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)]?.isOpen === true;
+      if (panelOpen) useRightPanelStore.getState().addBrowserSurface(threadRef, session.tabId);
+      else
+        usePreviewMiniPlayerStore
+          .getState()
+          .open(threadRef, browserMiniPlayerSource(session.tabId));
     }
   }
 }

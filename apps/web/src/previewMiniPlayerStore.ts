@@ -27,6 +27,8 @@ export interface PreviewMiniPlayerState {
   readonly position: PreviewMiniPlayerPosition | null;
   readonly width: number | null;
   readonly lastInteraction: "drag" | "resize";
+  /** Fleet fork: shrunk to a chip in the chat's corner; the session keeps running. */
+  readonly minimized?: boolean;
 }
 
 interface PreviewMiniPlayerStoreState {
@@ -46,6 +48,7 @@ interface PreviewMiniPlayerStoreState {
     position?: PreviewMiniPlayerPosition,
   ) => void;
   readonly removeThread: (ref: ScopedThreadRef) => void;
+  readonly setMinimized: (ref: ScopedThreadRef, minimized: boolean) => void;
 }
 
 export function previewMiniPlayerSourceKey(source: PreviewMiniPlayerSource): string {
@@ -79,6 +82,8 @@ export const usePreviewMiniPlayerStore = create<PreviewMiniPlayerStoreState>()((
             position: current?.position ?? null,
             width: current?.width ?? null,
             lastInteraction: current?.lastInteraction ?? "drag",
+            // A new page stays minimized if the player was: it never pops back over the chat.
+            ...(current?.minimized ? { minimized: true } : {}),
           },
         },
       };
@@ -132,6 +137,13 @@ export const usePreviewMiniPlayerStore = create<PreviewMiniPlayerStoreState>()((
           },
         },
       };
+    }),
+  setMinimized: (ref, minimized) =>
+    set((state) => {
+      const threadKey = scopedThreadKey(ref);
+      const current = state.byThreadKey[threadKey];
+      if (!current || (current.minimized ?? false) === minimized) return state;
+      return { byThreadKey: { ...state.byThreadKey, [threadKey]: { ...current, minimized } } };
     }),
   removeThread: (ref) =>
     set((state) => {

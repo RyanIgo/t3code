@@ -239,6 +239,23 @@ describe("revealServerTabs", () => {
     // A user action moves keyboard focus into the panel; an agent reveal must not.
     expect(useRightPanelStore.getState().getUserActionRevision(ref)).toBe(userActionRevision);
   });
+
+  it("adds a new tab to the open panel instead of floating it over the chat", () => {
+    setup();
+    useRightPanelStore.getState().openBrowser(ref, "tab_a");
+    const userActionRevision = useRightPanelStore.getState().getUserActionRevision(ref);
+
+    revealServerTabs(ref, [tab("tab_b")], { autoShowFloatingPreview: true });
+
+    const panel = useRightPanelStore.getState().byThreadKey[threadKey];
+    expect(panel?.surfaces.map((surface) => surface.id)).toEqual([
+      "browser:tab_a",
+      "browser:tab_b",
+    ]);
+    expect(panel?.activeSurfaceId).toBe("browser:tab_b");
+    expect(floatingTabId()).toBeNull();
+    expect(useRightPanelStore.getState().getUserActionRevision(ref)).toBe(userActionRevision);
+  });
 });
 
 describe("followPreviewSessions", () => {

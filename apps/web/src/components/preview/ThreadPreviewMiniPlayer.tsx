@@ -3,7 +3,7 @@ import { m } from "~/i18n/messages";
 import { FILL_PREVIEW_VIEWPORT, type ScopedThreadRef } from "@t3tools/contracts";
 import { previewPdfAssetUrl } from "@t3tools/shared/preview";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
-import { PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";
+import { MinusIcon, PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";
 import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -437,6 +437,34 @@ function DeviceMiniPlayer({
   );
 }
 
+/** Fleet fork: a minimized floating preview, as a chip in the chat's top-right corner. */
+export function MinimizedPreviewChip({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      <div className="pointer-events-auto absolute right-3 top-3 z-[49] flex items-center gap-0.5 rounded-lg border border-border/80 bg-popover/92 p-0.5 shadow-lg/20 backdrop-blur-xl">
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-label={gt("Restore floating preview")}
+          onClick={() => usePreviewMiniPlayerStore.getState().setMinimized(threadRef, false)}
+        >
+          <PictureInPicture2 />
+          <T>Preview</T>
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={gt("Close floating preview")}
+          onClick={() => usePreviewMiniPlayerStore.getState().close(threadRef)}
+        >
+          <XIcon />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** Match native clipping and DOM radii to align their separately composited edges. */
 function MiniPlayerShell({
   threadRef,
@@ -640,7 +668,7 @@ function MiniPlayerShell({
                 )}
               />
             </div>
-            <div className="pointer-events-none absolute right-0 top-0 flex h-8 cursor-grab items-center gap-0.5 rounded-lg border border-border/80 bg-popover/92 p-0.5 opacity-0 shadow-lg/20 backdrop-blur-xl transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-data-pill-open:pointer-events-auto group-data-pill-open:opacity-100 active:cursor-grabbing pointer-coarse:right-2.5 pointer-coarse:top-2.5">
+            <div className="pointer-events-auto absolute right-0 top-0 flex h-8 cursor-grab items-center gap-0.5 rounded-lg border border-border/80 bg-popover/92 p-0.5 shadow-lg/20 backdrop-blur-xl active:cursor-grabbing pointer-coarse:right-2.5 pointer-coarse:top-2.5">
               {recording ? (
                 <span aria-hidden className="flex size-6 shrink-0 items-center justify-center">
                   <span className="size-2 rounded-full bg-destructive motion-safe:animate-status-pulse" />
@@ -665,6 +693,26 @@ function MiniPlayerShell({
                 </TooltipPopup>
               </Tooltip>
               {pillActions}
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={gt("Minimize floating preview")}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={() =>
+                        usePreviewMiniPlayerStore.getState().setMinimized(threadRef, true)
+                      }
+                    />
+                  }
+                >
+                  <MinusIcon />
+                </TooltipTrigger>
+                <TooltipPopup side="top">
+                  <T>Minimize</T>
+                </TooltipPopup>
+              </Tooltip>
               <Tooltip>
                 <TooltipTrigger
                   render={

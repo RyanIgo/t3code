@@ -12205,5 +12205,9 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "a1963e9d7e04a8f1": "Restore floating preview",
+  "2bc10f7fef1c7bc0": "Minimize floating preview",
+  "fa7abddc6635a0c7": "Preview",
+  "a0ba56015b1cc514": "Minimize"
 }
