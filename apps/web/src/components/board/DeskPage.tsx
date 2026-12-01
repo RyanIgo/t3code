@@ -90,6 +90,7 @@ import { TestPage } from "./DeskTest";
 import { useDeliverReports } from "./deskReports";
 import {
   itemForSheet,
+  type SheetSummary,
   sheetsForItem,
   testPageUrl,
   uncheckedRows,
@@ -173,6 +174,26 @@ const deskUrl = () => `${window.location.origin}/board`;
  */
 
 // Read in event handlers only; a module function keeps the render-purity lint from flagging it.
+/**
+ * A sheet's app: its chat's, else the app its chat's notes record (a story chat nested under its
+ * planner isn't on the Board's list), else the app of the item it tests.
+ */
+function sheetAppOf<C extends { readonly threadId: string }>(
+  sheet: SheetSummary,
+  chats: ReadonlyArray<C>,
+  appOf: (chat: C) => string | null,
+  notes: DeskNotes,
+  items: ReadonlyArray<DeskItem>,
+): string {
+  const chat = chats.find((entry) => entry.threadId === sheet.thread?.threadId);
+  return (
+    (chat ? appOf(chat) : null) ??
+    (sheet.thread ? notes.work[sheet.thread.threadId]?.app : null) ??
+    itemForSheet(sheet, items, notes)?.app ??
+    "Other"
+  );
+}
+
 const clockMs = () => Date.now();
 
 /** An app's planner: its newest recorded planner (this sprint's first), else the one pinned as it. */
@@ -1216,10 +1237,9 @@ export function DeskPage(props: {
             pr.chats[0] ??
             (pr.app ? plannerOf(pr.app) : null)
           }
-          appOfSheet={(sheet) => {
-            const chat = props.pinnable.find((entry) => entry.threadId === sheet.thread?.threadId);
-            return (chat ? appOf(chat) : null) ?? "Other";
-          }}
+          appOfSheet={(sheet) =>
+            sheetAppOf(sheet, [...props.pinnable, ...props.chats], appOf, notes.notes, items)
+          }
           notes={notes.notes}
           onOpenChat={(chat) => {
             setMergePage(null);
@@ -1554,10 +1574,7 @@ export function DeskPage(props: {
             answered: Object.values(notes.notes.decisions).filter((entry) => entry.answer !== null),
             sprint: sprint?.title ?? null,
             nowMs,
-            appOfSheet: (sheet) => {
-              const chat = props.chats.find((entry) => entry.threadId === sheet.thread?.threadId);
-              return (chat ? appOf(chat) : null) ?? "Other";
-            },
+            appOfSheet: (sheet) => sheetAppOf(sheet, props.chats, appOf, notes.notes, items),
           }).map((card) =>
             // An item with no App field belongs to the app that owns most of its repo.
             card.app || !card.item?.repo

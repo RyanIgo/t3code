@@ -43,6 +43,7 @@ export function MergePage(props: {
   const sheets = useHubSheets();
   const [note, setNote] = useState("");
   const [delay, setDelay] = useState("");
+  const [sheetAsked, setSheetAsked] = useState(false);
   // Kept with the PR as it was, since the open-PR list drops it once it merges.
   const [sent, setSent] = useState<{
     at: string;
@@ -162,6 +163,17 @@ export function MergePage(props: {
     },
   ];
   const green = gates.every((gate) => gate.ok);
+  // No sheet at all isn't something the chat fixes on its own: he asks for one or merges without.
+  const sheetMissing =
+    sheetGate === null && gates.every((gate) => gate.ok || gate.name === "Your test sheet");
+  const askForSheet = async () => {
+    if (!merger) return;
+    const ok = await sendToChat(
+      merger,
+      `Publish a test sheet for ${ref} (${pr.url}) so I can test it before merging: put "PR #${pr.number}" in its title, with the app's URL and the command that starts it.`,
+    );
+    if (ok) setSheetAsked(true);
+  };
   const mergeNow = async () => {
     if (!merger) return;
     const ok = await sendToChat(merger, mergeAsk(pr, note.trim()));
@@ -197,7 +209,9 @@ export function MergePage(props: {
         <span>
           {green
             ? "All gates are green. Merge now, put it on your release list, or delay it."
-            : "A gate below isn't green. The chat fixes it; this comes back to Now when it is."}
+            : sheetMissing
+              ? "No test sheet for it yet. Ask its chat for one, or merge without one."
+              : "A gate below isn't green. The chat fixes it; this comes back to Now when it is."}
         </span>
       </section>
       <section className="flex flex-col gap-1">
@@ -228,6 +242,16 @@ export function MergePage(props: {
                 {gate.warn ? "?" : gate.ok ? "✓" : "✕"} {gate.text}
               </Badge>
               <span className="flex-1" />
+              {gate.name === "Your test sheet" && sheetMissing && merger ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={sheetAsked}
+                  onClick={() => void askForSheet()}
+                >
+                  {sheetAsked ? "Asked ✓" : "Ask its chat for a sheet"}
+                </Button>
+              ) : null}
               {gate.link ? (
                 <Button
                   size="xs"
@@ -255,8 +279,12 @@ export function MergePage(props: {
       <section aria-label="Your answer" className="flex flex-col gap-2 border-t border-border pt-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="w-5 text-xs text-muted-foreground">1</span>
-          <Button size="sm" disabled={!green || !merger} onClick={() => void mergeNow()}>
-            Merge now
+          <Button
+            size="sm"
+            disabled={!(green || sheetMissing) || !merger}
+            onClick={() => void mergeNow()}
+          >
+            {green ? "Merge now" : sheetMissing ? "Merge without a sheet" : "Merge now"}
           </Button>
           <span className="text-xs text-muted-foreground">
             {merger
