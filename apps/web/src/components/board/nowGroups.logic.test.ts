@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { behindGroup, chatWait, parkedOn } from "./nowGroups.logic";
+import { behindGroup, chatWait, lastMove, parkedOn } from "./nowGroups.logic";
 
 it("sorts what agents are doing into working, waiting, wrap-up and finished", () => {
   expect(behindGroup({ badge: "Working" })).toBe("working");
@@ -48,4 +48,17 @@ it("reads what a parked chat waits for", () => {
   expect(parkedOn("Waiting until about Nov 30: remove the old decisions table (#108)")).toEqual([]);
   expect(parkedOn("Merge after cfe-drawings#388 deploys")).toEqual([388]);
   expect(parkedOn("Helper to the #160 story lead; waiting on its fixes")).toEqual([]);
+});
+
+it("shows a chat's newest report, or its next step when that came later", () => {
+  const report = { at: "2026-11-30T19:42:00Z", text: "Permit reloads running\nmore", sentAt: null };
+  expect(lastMove({ next: "PR coming", report, updatedAt: "2026-11-30T19:42:30Z" })).toEqual({
+    at: "2026-11-30T19:42:00Z",
+    text: "Permit reloads running",
+  });
+  expect(lastMove({ next: "PR coming", report, updatedAt: "2026-11-30T21:00:00Z" })).toEqual({
+    at: "2026-11-30T21:00:00Z",
+    text: "PR coming",
+  });
+  expect(lastMove({ next: null, updatedAt: "2026-11-30T21:00:00Z" })).toBeNull();
 });

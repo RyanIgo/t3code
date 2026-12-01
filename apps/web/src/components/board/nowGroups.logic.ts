@@ -80,3 +80,25 @@ export function parkedOn(next: string): number[] {
     Number(match[1]),
   );
 }
+
+/**
+ * A chat's latest move for its row: its last report when that's the newest thing it wrote,
+ * otherwise its current next step, with when.
+ */
+export function lastMove(
+  work:
+    | {
+        readonly next: string | null;
+        readonly report?: { readonly at: string; readonly text: string } | undefined;
+        readonly updatedAt: string;
+      }
+    | undefined,
+): { readonly at: string; readonly text: string } | null {
+  if (!work) return null;
+  const firstLine = (text: string) => text.trim().split("\n")[0]?.slice(0, 160) ?? "";
+  const report = work.report?.text.trim() ? work.report : null;
+  if (report && (Date.parse(report.at) || 0) >= (Date.parse(work.updatedAt) || 0) - 60_000)
+    return { at: report.at, text: firstLine(report.text) };
+  if (work.next?.trim()) return { at: work.updatedAt, text: firstLine(work.next) };
+  return report ? { at: report.at, text: firstLine(report.text) } : null;
+}

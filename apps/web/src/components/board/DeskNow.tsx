@@ -54,6 +54,7 @@ import {
   type BehindGroup,
   behindGroup,
   chatWait,
+  lastMove,
   HOT_STUCK_MS,
   KEEP_OR_CLOSE_MS,
   parkedOn,
@@ -127,6 +128,8 @@ export interface Entry {
   readonly href?: string;
   /** One-click moves in the Quick view besides Open (Nudge, Close the sheet…). */
   readonly actions?: ReadonlyArray<{ readonly label: string; readonly run: () => void }>;
+  /** The latest sign of life behind a row that isn't his: the chat's last word, a merge. */
+  readonly moved?: { readonly at: string | null; readonly text: string } | null;
   readonly onClick: () => void;
 }
 
@@ -399,7 +402,10 @@ export function NowView(
             id={`now-behind-${group}`}
             label={`${label} · ${behind.get(group)?.length ?? 0}`}
             hint={hint}
-            entries={behind.get(group) ?? []}
+            nowMs={props.nowMs}
+            entries={(behind.get(group) ?? []).toSorted(
+              (a, b) => (Date.parse(b.moved?.at ?? "") || 0) - (Date.parse(a.moved?.at ?? "") || 0),
+            )}
           />
         ))}
         {props.done}
@@ -521,6 +527,8 @@ function Fold(props: {
   readonly label: string;
   readonly hint: string;
   readonly entries: ReadonlyArray<Entry>;
+  /** Set to show each row's latest move under it. */
+  readonly nowMs?: number;
 }) {
   if (props.entries.length === 0) return null;
   return (
@@ -553,6 +561,16 @@ function Fold(props: {
                   .join(" · ")}
               </span>
             </button>
+            {props.nowMs !== undefined && entry.moved && !entry.ask?.includes(entry.moved.text) ? (
+              <p className="truncate ps-2 text-2xs text-muted-foreground">
+                <span className="font-medium text-foreground">
+                  {entry.moved.at
+                    ? `Last move ${ago(props.nowMs, entry.moved.at)} ago`
+                    : "Last move"}
+                </span>
+                : {entry.moved.text}
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -704,9 +722,26 @@ export function useNowEntries(props: NowInput): {
     meta: ago(props.nowMs, chat.since),
     priority: chatPriority(chat),
     level: levelOfChat(chat),
+    moved: lastMove(work[chat.threadId]),
     onClick: () => props.onOpenChat(chat),
     ...extra,
   });
+  // An item's latest move: what the chat working on it last said, and its merged pull requests.
+  const itemMoved = (item: DeskItem): NonNullable<Entry["moved"]> | null => {
+    const thread = Object.entries(work).find(([, entry]) =>
+      entry.items.some((span) => span.url === item.url && span.until === null),
+    )?.[0];
+    const said = thread ? lastMove(work[thread]) : null;
+    const merged = item.pullRequests
+      .filter((pr) => pr.state.toUpperCase() === "MERGED")
+      .map((pr) => `#${pr.number}`);
+    const mergedText = merged.length > 0 ? `Merged ${merged.join(", ")}` : null;
+    if (!said && !mergedText) return null;
+    return {
+      at: said?.at ?? null,
+      text: [said?.text, mergedText].filter(Boolean).join(" · "),
+    };
+  };
   // A planner's to-do that points at a test sheet is the same work as the sheet's card: it shows
   // once, as the sheet with the ask on it, and opens where it's done.
   const sheetOf = (todo: PlannerTodo) =>
@@ -940,6 +975,7 @@ export function useNowEntries(props: NowInput): {
         priority: item.priority,
         feature: item.feature,
         level: itemLevel(item),
+        moved: itemMoved(item),
         onClick: () => props.onOpenItem(item),
       };
       if (item.lane === "Blocked")
@@ -989,6 +1025,7 @@ export function useNowEntries(props: NowInput): {
         title: sheet.title,
         meta: `${pass + fail + skip + blocked + noted} of ${total} answered`,
         priority: sheetItem?.priority ?? null,
+        moved: sheet.thread ? lastMove(work[sheet.thread.threadId]) : null,
         href: testPageUrl(sheet.id),
         onClick: () => props.onOpenSheet(sheet),
       };
