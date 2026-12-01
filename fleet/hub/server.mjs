@@ -1032,7 +1032,10 @@ async function handleDesk(pathname, req, res) {
       projects: body.projects,
       threads: body.threads,
       signature: threads,
+      error: text(body.error, 2000),
     });
+    if (body.error)
+      log("chats report failed", { machine: body.machine, error: text(body.error, 500) });
     // A heartbeat with nothing new keeps the machine online without redoing the status.
     if (previous?.signature !== threads) statusChanged();
     send(res, 200, { ok: true });

@@ -31,6 +31,8 @@ export interface ChatsReport {
   readonly at: string;
   readonly projects: ReadonlyArray<{ readonly id: string; readonly title: string }>;
   readonly threads: ReadonlyArray<unknown>;
+  /** Set when the machine couldn't build its report: why. */
+  readonly error?: string | null;
 }
 
 const OFFLINE_MS = 5 * 60_000;
@@ -114,6 +116,7 @@ export function hubStatus(input: {
     readonly machine: string;
     readonly at: string;
     readonly online: boolean;
+    readonly error: string | null;
   }>;
 } {
   // The rules build Board links from the page's address; outside a browser, lend them the hub's.
@@ -182,6 +185,7 @@ export function hubStatus(input: {
       machine: report.machine,
       at: report.at,
       online: input.nowMs - Date.parse(report.at) <= OFFLINE_MS,
+      error: report.error ?? null,
     })),
   };
 }

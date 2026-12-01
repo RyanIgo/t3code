@@ -7,6 +7,7 @@ import * as NodeOS from "node:os";
 
 import { OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
@@ -36,6 +37,8 @@ const ChatsReport = Schema.Struct({
   /** Each project's name: the Board's apps are matched by repo name. */
   projects: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
   threads: Schema.Array(OrchestrationV2ThreadShell),
+  /** Why the last report failed, sent instead of the chats so the hub can say so. */
+  error: Schema.optional(Schema.String),
 });
 const encodeReport = Schema.encodeSync(Schema.fromJsonString(ChatsReport));
 
@@ -63,6 +66,7 @@ export const layer = Layer.effectDiscard(
     const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
     const machine = NodeOS.hostname();
     const last = yield* Ref.make({ body: "", at: 0 });
+    yield* Effect.logInfo("fleet hub reporter on", { hub, machine });
 
     const reportOnce = Effect.fn("FleetHubReporter.reportOnce")(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -77,21 +81,36 @@ export const layer = Layer.effectDiscard(
       const body = encodeReport({ environmentId, machine, projects, threads });
       const previous = yield* Ref.get(last);
       if (body === previous.body && now - previous.at < HEARTBEAT_MS) return;
-      yield* http
+      yield* send(body);
+      yield* Ref.set(last, { body, at: now });
+    });
+    const send = (body: string) =>
+      http
         .execute(
           HttpClientRequest.post(`${hub}/fleet/chats`).pipe(
             HttpClientRequest.bodyText(body, "application/json"),
           ),
         )
         .pipe(Effect.timeout(Duration.seconds(10)));
-      yield* Ref.set(last, { body, at: now });
-    });
+    // A report that can't be built still tells the hub why, so a broken machine isn't silent.
+    const reportFailure = (cause: Cause.Cause<unknown>) =>
+      Effect.logWarning("fleet hub report failed", { cause }).pipe(
+        Effect.andThen(
+          send(
+            encodeReport({
+              environmentId,
+              machine,
+              projects: [],
+              threads: [],
+              error: Cause.pretty(cause).slice(0, 2000),
+            }),
+          ),
+        ),
+        Effect.catchCause(() => Effect.void),
+      );
 
     yield* forkParked(
-      reportOnce().pipe(
-        Effect.catchCause((cause) => Effect.logDebug("fleet hub report failed", { cause })),
-        Effect.repeat(Schedule.spaced(POLL)),
-      ),
+      reportOnce().pipe(Effect.catchCause(reportFailure), Effect.repeat(Schedule.spaced(POLL))),
     );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));

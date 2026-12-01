@@ -107,6 +107,6 @@ it("turns a machine's report into the Board's chat rows, and drops a machine gon
   ]);
   expect(run("2026-12-01T09:40:00Z").rows).toEqual([]);
   expect(run("2026-12-01T09:40:00Z").machines).toEqual([
-    { machine: "igo-dell", at: "2026-12-01T09:40:00Z", online: false },
+    { machine: "igo-dell", at: "2026-12-01T09:40:00Z", online: false, error: null },
   ]);
 });
