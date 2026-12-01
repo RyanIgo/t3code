@@ -102,7 +102,12 @@ it("turns a machine's report into the Board's chat rows, and drops a machine gon
       origin: "https://hub.test",
       reports: [report(receivedAt)],
     });
-  expect(run("2026-12-01T09:59:30Z").machines[0]?.chats).toEqual({ sent: 1, read: 1, listed: 1 });
+  expect(run("2026-12-01T09:59:30Z").machines[0]?.chats).toEqual({
+    sent: 1,
+    read: 1,
+    listed: 1,
+    problem: null,
+  });
   expect(run("2026-12-01T09:59:30Z").rows).toEqual([
     expect.objectContaining({ verb: "Approve", holder: "rigo", title: "BizDev #160 story" }),
   ]);
@@ -113,7 +118,7 @@ it("turns a machine's report into the Board's chat rows, and drops a machine gon
       at: "2026-12-01T09:40:00Z",
       online: false,
       error: null,
-      chats: { sent: 1, read: 0, listed: 0 },
+      chats: { sent: 1, read: 0, listed: 0, problem: null },
     },
   ]);
 });

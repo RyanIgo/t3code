@@ -48,21 +48,22 @@ function reportedChats(reports: ReadonlyArray<ChatsReport>, nowMs: number) {
   const all: BoardThread[] = [];
   const projectTitles = new Map<string, string>();
   // Per machine: chats it sent, and how many these rules could read (a newer T3 may differ).
-  const counts = new Map<string, { sent: number; read: number }>();
+  const counts = new Map<string, { sent: number; read: number; problem: string | null }>();
   for (const report of reports) {
     if (nowMs - Date.parse(report.at) > OFFLINE_MS) continue;
     for (const project of report.projects) {
       projectTitles.set(`${report.environmentId}:${project.id}`, project.title);
     }
-    const count = { sent: report.threads.length, read: 0 };
+    const count = { sent: report.threads.length, read: 0, problem: null as string | null };
     counts.set(report.environmentId, count);
     for (const raw of report.threads) {
       try {
         const shell = presentThreadShell(report.environmentId as EnvironmentId, decodeShell(raw));
         all.push({ ...shell, lastVisitedAt: shell.lastVisitedAt ?? null });
         count.read += 1;
-      } catch {
+      } catch (error) {
         // A shell this hub's rules can't read (a newer T3): left out rather than guessed.
+        count.problem ??= String(error).slice(0, 600);
       }
     }
   }
@@ -126,7 +127,13 @@ export function hubStatus(input: {
     readonly online: boolean;
     readonly error: string | null;
     /** Chats it sent, those the rules could read, and those the Board would list now. */
-    readonly chats: { readonly sent: number; readonly read: number; readonly listed: number };
+    readonly chats: {
+      readonly sent: number;
+      readonly read: number;
+      readonly listed: number;
+      /** The first reason a chat couldn't be read, if any. */
+      readonly problem: string | null;
+    };
   }>;
 } {
   // The rules build Board links from the page's address; outside a browser, lend them the hub's.
@@ -200,7 +207,11 @@ export function hubStatus(input: {
       online: input.nowMs - Date.parse(report.at) <= OFFLINE_MS,
       error: report.error ?? null,
       chats: {
-        ...(counts.get(report.environmentId) ?? { sent: report.threads.length, read: 0 }),
+        ...(counts.get(report.environmentId) ?? {
+          sent: report.threads.length,
+          read: 0,
+          problem: null,
+        }),
         listed: listedBy.get(report.environmentId) ?? 0,
       },
     })),
