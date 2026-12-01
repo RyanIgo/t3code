@@ -22,6 +22,7 @@ import {
   withWrapAsked,
   withDecisionAnswer,
   withPushBack,
+  withMergeAsked,
   withReleaseMark,
   withStar,
   type Star,
@@ -221,6 +222,14 @@ export function saveReleaseMark(url: string, title: string, onList: boolean) {
   save(
     withReleaseMark(snapshot.notes, url, title, onList, new Date().toISOString()),
     "Couldn't save the release list",
+  );
+}
+
+/** Records that he asked for a PR to be merged now, so the Board shows it merging. */
+export function saveMergeAsked(url: string, title: string) {
+  save(
+    withMergeAsked(snapshot.notes, url, title, new Date().toISOString()),
+    "Couldn't save the merge",
   );
 }
 

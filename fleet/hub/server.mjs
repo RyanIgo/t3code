@@ -980,7 +980,8 @@ async function handleDesk(pathname, req, res) {
     }
     const key = `${repo}#${pr}`;
     const cached = liveChecks.get(key);
-    if (cached && Date.now() - cached.at < 60_000) {
+    // Short: after a merge the Board polls this to show merged, then live, within seconds.
+    if (cached && Date.now() - cached.at < 10_000) {
       send(res, 200, cached.body);
       return true;
     }

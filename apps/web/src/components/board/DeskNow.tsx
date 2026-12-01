@@ -1211,6 +1211,47 @@ export function useNowEntries(props: NowInput): {
             (a, b) => (Date.parse(b.since ?? "") || 0) - (Date.parse(a.since ?? "") || 0),
           )[0] ?? null;
         const fixer = chatWait(lastChat, null, props.nowMs);
+        // He pressed Merge now: merging until GitHub says merged; quiet for an hour, it's stuck.
+        const askedAt = props.notes?.releases[pr.url]?.mergeAskedAt ?? null;
+        if (askedAt && pr.stage !== "fix") {
+          const merging = chatWait(lastChat, askedAt, props.nowMs, 3_600_000);
+          const base = {
+            key: `pr:${pr.url}`,
+            level: itemLevel(pr.item),
+            lane: "merge" as const,
+            app: pr.app ?? OTHER,
+            title,
+            meta: ref,
+            priority: pr.item?.priority ?? null,
+            href: mergePageUrl(pr.url),
+            onClick: () => (props.onOpenMerge ?? props.onOpenPr)(pr),
+          };
+          return merging.status === "stuck"
+            ? {
+                ...base,
+                badge: "Stuck",
+                tone: "error" as const,
+                ask: `You asked to merge it ${ago(props.nowMs, askedAt)} ago and it's still open`,
+                mine: true,
+                minutes: 1,
+                since: askedAt,
+                waiting: ago(props.nowMs, askedAt),
+                actions: stuckActions({
+                  chat: lastChat,
+                  app: pr.app ?? OTHER,
+                  nudge: `I asked you to merge ${ref} (${pr.url}) ${ago(props.nowMs, askedAt)} ago and it's still open. Merge it (gh pr merge --merge), or tell me in one line what's stopping you.`,
+                  handOff: `I asked for ${ref} (${pr.url}) to be merged ${ago(props.nowMs, askedAt)} ago and it's still open. Have a chat merge it, or tell me what's stopping it.`,
+                }),
+              }
+            : {
+                ...base,
+                badge: "Merging",
+                tone: "info" as const,
+                ask: `You asked ${ago(props.nowMs, askedAt)} ago · ${merging.status === "working" ? "its chat is merging it" : "waiting for its chat"}`,
+                mine: false,
+                fold: "agents" as const,
+              };
+        }
         return busy.length > 0
           ? {
               key: `pr:${pr.url}`,

@@ -9,12 +9,12 @@ import type { CardChatState } from "./boardCards.logic";
 import { mergePageUrl } from "./deskChat.logic";
 import type { DeskItem } from "./desk.logic";
 import { releaseList, type DeskNotes } from "./deskNotes.logic";
-import { saveReleaseMark } from "./deskNotesStore";
+import { saveMergeAsked, saveReleaseMark } from "./deskNotesStore";
 import { DeskHeading, openExternal } from "./DeskParts";
 import type { DeskPr } from "./deskPrs.logic";
 import { useSendToChat } from "./deskSend";
 import { type SheetSummary, sheetsTestingPr, testPageUrl, useHubSheets } from "./deskSheets";
-import { SentState, StageBar } from "./DeskStage";
+import { MergeProgress, SentState, StageBar } from "./DeskStage";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -43,7 +43,13 @@ export function MergePage(props: {
   const sheets = useHubSheets();
   const [note, setNote] = useState("");
   const [delay, setDelay] = useState("");
-  const [sent, setSent] = useState<{ at: string; what: string } | null>(null);
+  // Kept with the PR as it was, since the open-PR list drops it once it merges.
+  const [sent, setSent] = useState<{
+    at: string;
+    what: string;
+    one: boolean;
+    pr: DeskPr | null;
+  } | null>(null);
   const { pr } = props;
   const merger = pr ? props.mergerOf(pr) : null;
   const onList = props.notes.releases[props.url]?.onList === true;
@@ -77,6 +83,31 @@ export function MergePage(props: {
       </div>
     </div>
   );
+  if (sent) {
+    return frame(
+      <>
+        <DeskHeading>Nothing needed from you</DeskHeading>
+        <SentState
+          at={sent.at}
+          what={sent.what}
+          who={merger ? "The chat that merges it" : "The chat"}
+          chat={merger}
+          onNext={props.onBoard}
+          {...(merger ? { onOpenResult: () => props.onOpenChat(merger) } : {})}
+        />
+        {sent.one && sent.pr ? (
+          <MergeProgress
+            repo={sent.pr.repo}
+            number={sent.pr.number}
+            askedAt={sent.at}
+            who={merger ? "the chat" : "its chat"}
+            chat={merger}
+            {...(merger ? { onOpenChat: () => props.onOpenChat(merger) } : {})}
+          />
+        ) : null}
+      </>,
+    );
+  }
   if (!pr) {
     return frame(
       <p className="text-muted-foreground">
@@ -135,8 +166,8 @@ export function MergePage(props: {
     if (!merger) return;
     const ok = await sendToChat(merger, mergeAsk(pr, note.trim()));
     if (ok) {
-      if (onList) saveReleaseMark(pr.url, pr.title, false);
-      setSent({ at: nowIso(), what: `merge ${ref} now` });
+      saveMergeAsked(pr.url, pr.title);
+      setSent({ at: nowIso(), what: `merge ${ref} now`, one: true, pr });
     }
   };
   const releaseAll = async () => {
@@ -146,27 +177,17 @@ export function MergePage(props: {
       const chat = listedPr ? props.mergerOf(listedPr) : null;
       if (!listedPr || !chat) continue;
       if (await sendToChat(chat, mergeAsk(listedPr, ""))) {
-        saveReleaseMark(listedPr.url, listedPr.title, false);
+        saveMergeAsked(listedPr.url, listedPr.title);
         count += 1;
       }
     }
-    setSent({ at: nowIso(), what: `release: merge the ${count} PRs on your list` });
+    setSent({
+      at: nowIso(),
+      what: `release: merge the ${count} PRs on your list`,
+      one: false,
+      pr: null,
+    });
   };
-  if (sent) {
-    return frame(
-      <>
-        <DeskHeading>Nothing needed from you</DeskHeading>
-        <SentState
-          at={sent.at}
-          what={sent.what}
-          who={merger ? "The chat that merges it" : "The chat"}
-          chat={merger}
-          onNext={props.onBoard}
-          {...(merger ? { onOpenResult: () => props.onOpenChat(merger) } : {})}
-        />
-      </>,
-    );
-  }
   return frame(
     <>
       <section className="flex flex-col gap-0.5">

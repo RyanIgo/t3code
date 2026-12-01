@@ -76,6 +76,8 @@ export interface ReleaseMark {
   readonly title: string;
   readonly onList: boolean;
   readonly updatedAt: string;
+  /** When he pressed Merge now (or Release now): the PR shows as merging until GitHub says merged. */
+  readonly mergeAskedAt?: string | null;
 }
 
 /** A row Rigo pushed back. An `until` in the past means it's back on his queue. */
@@ -498,6 +500,7 @@ function readReleases(value: unknown): Record<string, ReleaseMark> {
         title: typeof record.title === "string" ? record.title.slice(0, 300) : "",
         onList: record.onList,
         updatedAt: record.updatedAt,
+        mergeAskedAt: typeof record.mergeAskedAt === "string" ? record.mergeAskedAt : null,
       };
     }
   }
@@ -590,6 +593,22 @@ export function withReleaseMark(
   at: string,
 ): DeskNotes {
   return { ...notes, releases: { ...notes.releases, [url]: { title, onList, updatedAt: at } } };
+}
+
+/** He asked for it to be merged now: off the release list, merging until GitHub says so. */
+export function withMergeAsked(
+  notes: DeskNotes,
+  url: string,
+  title: string,
+  at: string,
+): DeskNotes {
+  return {
+    ...notes,
+    releases: {
+      ...notes.releases,
+      [url]: { title, onList: false, updatedAt: at, mergeAskedAt: at },
+    },
+  };
 }
 
 /** The PRs on the release list, oldest call first. */

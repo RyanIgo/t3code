@@ -4,6 +4,7 @@ import { behindGroup, chatWait, parkedOn } from "./nowGroups.logic";
 
 it("sorts what agents are doing into working, waiting, wrap-up and finished", () => {
   expect(behindGroup({ badge: "Working" })).toBe("working");
+  expect(behindGroup({ badge: "Merging" })).toBe("working");
   expect(behindGroup({ badge: "Test", fold: "deploy" })).toBe("deploy");
   expect(behindGroup({ badge: "Merged", ask: "cfe-drawings#381 shipped: wrap-up next" })).toBe(
     "wrapup",

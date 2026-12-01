@@ -2,7 +2,7 @@
  * Fleet fork: the frame every stage screen shares (the Board contract, Nov 28). No Back button:
  * each stage screen is its own tab with its own address, and the rest sits under ⋯ More.
  */
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -207,7 +207,10 @@ interface LiveCheck {
 }
 
 /** The hub's live check for each PR, refreshed every minute while the sheet is open. */
-function useLiveChecks(prs: ReadonlyArray<{ readonly repo: string; readonly pr: string }>) {
+function useLiveChecks(
+  prs: ReadonlyArray<{ readonly repo: string; readonly pr: string }>,
+  everyMs = 60_000,
+) {
   const key = prs.map((entry) => `${entry.repo}#${entry.pr}`).join(",");
   const [checks, setChecks] = useState<ReadonlyArray<LiveCheck>>([]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the hub for whether the sheet's PRs are live
@@ -230,13 +233,91 @@ function useLiveChecks(prs: ReadonlyArray<{ readonly repo: string; readonly pr: 
         () => undefined,
       );
     void load();
-    const timer = window.setInterval(() => void load(), 60_000);
+    const timer = window.setInterval(() => void load(), everyMs);
     return () => {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [key]);
+  }, [key, everyMs]);
   return checks;
+}
+
+/**
+ * After Merge now: asked → merged → live, checked with GitHub and the app every 10 seconds, so
+ * the page moves as soon as GitHub does. Once merged it refreshes the Board's copy of GitHub.
+ */
+export function MergeProgress(props: {
+  readonly repo: string;
+  readonly number: number;
+  readonly askedAt: string;
+  readonly who: string;
+  readonly chat: CardChatState | null;
+  readonly onOpenChat?: () => void;
+}) {
+  const [check] = useLiveChecks([{ repo: props.repo, pr: String(props.number) }], 10_000);
+  const merged = check?.state === "merged";
+  const refreshed = useRef(false);
+  const refreshBoard = useEffectEvent(() => {
+    if (refreshed.current) return;
+    refreshed.current = true;
+    void fetch("/fleet/desk/refresh", { method: "POST" }).catch(() => undefined);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the hub's GitHub copy once GitHub says merged
+  useEffect(() => {
+    if (merged) refreshBoard();
+  }, [merged]);
+  const step = (done: boolean, active: boolean, text: ReactNode) => (
+    <li className="flex items-center gap-2">
+      <span
+        aria-hidden
+        className={cn(
+          "size-2 shrink-0 rounded-full",
+          done ? "bg-success" : active ? "bg-primary" : "bg-muted-foreground/30",
+        )}
+      />
+      <span className={done || active ? "" : "text-muted-foreground"}>{text}</span>
+    </li>
+  );
+  const live = check?.live;
+  return (
+    <ol
+      aria-label="Merge progress"
+      className="flex flex-col gap-1.5 rounded-lg border border-border px-3 py-2.5 text-sm"
+    >
+      {step(true, false, `Asked ${props.who} to merge · ${clock(props.askedAt)}`)}
+      {step(
+        merged,
+        !merged,
+        merged ? (
+          `Merged on GitHub · ${check?.mergedAt ? clock(check.mergedAt) : ""}`
+        ) : props.chat?.working ? (
+          `${props.who} is merging it…`
+        ) : (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {`Waiting for ${props.who} to start…`}
+            {props.onOpenChat ? (
+              <Button size="xs" variant="outline" onClick={props.onOpenChat}>
+                Open the chat
+              </Button>
+            ) : null}
+          </span>
+        ),
+      )}
+      {step(
+        live?.includes === true,
+        merged && live?.includes !== true,
+        !live?.url
+          ? merged
+            ? "Live: this app has no health page to check, so watch for the chat's reply"
+            : "Live: after the merge"
+          : live.includes === true
+            ? `Live on ${hostOf(live.url)}`
+            : merged
+              ? `Deploying to ${hostOf(live.url)}…`
+              : `Live on ${hostOf(live.url)}: after the merge`,
+      )}
+    </ol>
+  );
 }
 
 const hostOf = (url: string | null) => {

@@ -34,7 +34,7 @@ export function behindGroup(entry: {
   readonly fold?: string | undefined;
 }): BehindGroup {
   if (entry.fold === "deploy") return "deploy";
-  if (entry.badge === "Working") return "working";
+  if (entry.badge === "Working" || entry.badge === "Merging") return "working";
   if (entry.badge === "Merged" || /^Already in main/.test(entry.ask ?? "")) return "wrapup";
   if (entry.badge === "Finished" || entry.badge === "Read") {
     return WAITING_NEXT.test(entry.ask ?? "") ? "waiting" : "finished";
