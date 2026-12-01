@@ -114,6 +114,7 @@ install_fleet_server() {
   fi
   bin_dir="$t3_home/runtime/versions/$(installed_version)"
   if [[ -f "$bin_dir/t3.upstream" && "$(file_sha256 "$bin_dir/t3")" == "$sha" ]]; then
+    printf '%s\n' "$sha" >"$HOME/.config/t3-fleet/server-sha"
     echo "Fleet server: already this build."
     return 0
   fi
@@ -138,6 +139,8 @@ install_fleet_server() {
   fi
   [[ -f "$bin_dir/t3.upstream" ]] || cp -a "$bin_dir/t3" "$bin_dir/t3.upstream"
   mv "$staging" "$bin_dir/t3"
+  mkdir -p "$HOME/.config/t3-fleet"
+  printf '%s\n' "$sha" >"$HOME/.config/t3-fleet/server-sha"
   echo "Fleet server: installed ($target). Chats untouched; a copy is in $t3_home/userdata/backups."
   echo "The standard server is kept at $bin_dir/t3.upstream; undo with: fleet/install-client.sh --restore"
 }
@@ -337,6 +340,7 @@ if [[ "$restore" == 1 ]]; then
   server_dir="$t3_home/runtime/versions/$(installed_version)"
   if [[ -f "$server_dir/t3.upstream" ]]; then
     mv "$server_dir/t3.upstream" "$server_dir/t3"
+    rm -f "$HOME/.config/t3-fleet/server-sha"
     echo "Restored the standard t3 server."
   fi
   restart_service

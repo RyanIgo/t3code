@@ -106,6 +106,37 @@ function update(full = false) {
   };
 }
 
+/**
+ * Whether the hub has a fleet T3 server for this machine's release that it doesn't run yet.
+ * Install records the build it put in (server-sha), so nothing big is hashed every 2 minutes.
+ */
+async function serverBehind(hub) {
+  const os = { Linux: "linux", Darwin: "darwin" }[NodeOS.type()];
+  // The same names install-client.sh's fleet_target uses.
+  const arch = { x86_64: "x64", amd64: "x64", arm64: "arm64", aarch64: "arm64" }[
+    run("uname", ["-m"])
+  ];
+  if (!os || !arch) return false;
+  try {
+    const response = await fetch(`${hub}/fleet/server/meta.json`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) return false;
+    const meta = await response.json();
+    const home = process.env.T3CODE_HOME || NodePath.join(NodeOS.homedir(), ".t3");
+    const service = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(home, "runtime", "service-state.json"), "utf8"),
+    );
+    const sha = meta.files?.[`${os}-${arch}`]?.sha256;
+    if (!sha || meta.version !== service.activeVersion) return false;
+    const installed = NodeFS.readFileSync(NodePath.join(configDir, "server-sha"), "utf8").trim();
+    return installed !== sha;
+  } catch (error) {
+    // No server-sha yet: the standard server runs, so the hub's build is new to this machine.
+    return error?.code === "ENOENT";
+  }
+}
+
 async function report(hub, state, extra) {
   await fetch(`${hub}/fleet/updates/report`, {
     method: "POST",
@@ -120,7 +151,7 @@ async function report(hub, state, extra) {
       branch: git("rev-parse", "--abbrev-ref", "HEAD"),
       requestDone: state.requestDone ?? null,
       installDone: state.installDone ?? null,
-      clientBehind: clientBehind(),
+      clientBehind: clientBehind() || (await serverBehind(hub)),
       behind: commitsBehind(),
       updatedAt: state.updatedAt ?? null,
       ...extra,
