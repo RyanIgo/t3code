@@ -1017,7 +1017,9 @@ async function capture(text, options) {
   console.log(`Saved to Rigo's inbox as ${id}.`);
 }
 
-const ROLES = ["today", "planner", "work", "helper"];
+const ROLES = ["today", "planner", "work", "helper", "frontend", "developer", "maintenance"];
+/** The three agents of a repo page; each needs --app. */
+const REPO_ROLES = ["frontend", "developer", "maintenance"];
 /** Done lines a checklist keeps; older ones go (the sprint notes hold what matters). */
 const DONE_KEPT = 10;
 
@@ -1032,7 +1034,7 @@ const threadOfKey = (key) => key.slice(key.indexOf(":") + 1);
 async function role(value, options) {
   if (!ROLES.includes(value)) {
     fail(
-      'Usage: node desk.mjs role <planner|work|helper|today> [--app "<app>"] [--parent <thread id>] [--thread <thread id>]',
+      'Usage: node desk.mjs role <frontend|developer|maintenance|planner|work|helper|today> [--app "<app>"] [--parent <thread id>] [--thread <thread id>]',
     );
   }
   const given = flags(options);
@@ -1040,6 +1042,8 @@ async function role(value, options) {
   if (!THREAD_ID.test(threadId)) fail("--thread needs a chat's thread id.");
   if (given.parent && !THREAD_ID.test(given.parent)) fail("--parent needs a chat's thread id.");
   if (value === "planner" && !given.app) fail("A planner needs --app: the application it plans.");
+  if (REPO_ROLES.includes(value) && !given.app)
+    fail(`A ${value} agent needs --app: its repo page.`);
   if (value === "helper" && !given.parent && !given.thread) {
     fail("A helper names its parent chat: --parent <thread id>.");
   }
@@ -1327,8 +1331,159 @@ async function report(options) {
   });
 }
 
+// Repo pages (hub /fleet/projects): About, Objectives, backlog and the three repo agents.
+
+const LANE_NAMES = ["now", "next", "later", "parked", "done"];
+
+/** The app a repo-page command is about: --app, else this chat's app, else the repo it runs in. */
+async function pageApp(given) {
+  if (given.app) return resolveApp((await call("/fleet/desk")).body, given.app);
+  const threadId = process.env.T3CODE_THREAD_ID;
+  if (threadId) {
+    const notes = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
+    const mine = notes.work?.[threadId]?.app;
+    if (mine) return mine;
+  }
+  return resolveApp((await call("/fleet/desk")).body, null);
+}
+
+const projectPath = (app, rest = "") => `/fleet/projects/${encodeURIComponent(app)}${rest}`;
+
+async function projectCall(app, rest, body) {
+  const answer = await call(
+    projectPath(app, rest),
+    body === undefined ? {} : { method: "POST", body: JSON.stringify(body) },
+  );
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  return answer.body;
+}
+
+const itemLine = (item) =>
+  `- [${item.id}] ${item.title} (${item.kind}${item.count > 1 ? `, seen ${item.count}x` : ""}${item.agent ? `, ${item.agent} has it` : ""}${item.source ? `, from ${item.source}` : ""})${item.link ? ` ${item.link}` : ""}`;
+
+/** `page [show] [--app X]` | `page set <vision|goals|next> "<text>"` | `page set <now|next-objectives|later> "<line>" …` */
+async function page(sub, rest) {
+  const positional = rest.filter(
+    (_, i) => !rest[i]?.startsWith("--") && !rest[i - 1]?.startsWith("--"),
+  );
+  const given = flags(rest);
+  const app = await pageApp(given);
+  if (!sub || sub === "show") {
+    const view = await projectCall(app, "");
+    const out = [`# ${view.app}`];
+    if (view.vision) out.push(`\nVision: ${view.vision}`);
+    if (view.goals) out.push(`Goals: ${view.goals}`);
+    for (const lane of ["now", "next", "later"]) {
+      if (view.objectives[lane].length)
+        out.push(
+          `\nObjectives, ${lane}:\n${view.objectives[lane].map((l) => `- ${l}`).join("\n")}`,
+        );
+    }
+    out.push(`\nNext long-lead step: ${view.nextStep ?? "(none)"}`);
+    for (const lane of ["now", "next", "parked"]) {
+      out.push(`\nBacklog, ${lane} (${view.backlog[lane].length}):`);
+      out.push(...view.backlog[lane].slice(0, 15).map(itemLine));
+    }
+    out.push(`\nAgents:`);
+    for (const agent of view.roster)
+      out.push(`- ${agent.name}: ${agent.state}${agent.on ? `, on ${agent.on}` : ""}`);
+    console.log(out.join("\n"));
+    return;
+  }
+  if (sub !== "set")
+    fail(
+      'Usage: node desk.mjs page [show] | page set <vision|goals|next> "<text>" | page set <now|later|next-objectives> "<line>" …',
+    );
+  const [field, ...values] = positional;
+  const fields = { vision: "vision", goals: "goals", next: "nextStep" };
+  const lanes = { now: "now", "next-objectives": "next", later: "later" };
+  if (fields[field]) await projectCall(app, "", { [fields[field]]: values.join(" ") });
+  else if (lanes[field]) await projectCall(app, "", { objectives: { [lanes[field]]: values } });
+  else
+    fail("page set takes vision, goals, next (the long-lead step), now, next-objectives or later.");
+  console.log(`${app}: ${field} saved.`);
+}
+
+/** `backlog [list [lane]]` | `backlog add "<title>" [--kind …] [--source …] [--link …]` | `backlog move <id> <lane>` | `backlog take <id>` | `backlog drop <id>` */
+async function backlog(sub, rest) {
+  const positional = rest.filter(
+    (_, i) => !rest[i]?.startsWith("--") && !rest[i - 1]?.startsWith("--"),
+  );
+  const given = flags(rest);
+  const app = await pageApp(given);
+  if (!sub || sub === "list") {
+    const view = await projectCall(app, "");
+    const lanes = positional[0] ? [positional[0]] : ["now", "next", "later", "parked"];
+    for (const lane of lanes) {
+      if (!view.backlog[lane]) fail(`Lanes: ${LANE_NAMES.join(", ")}`);
+      console.log(`${lane} (${view.backlog[lane].length}):`);
+      console.log(view.backlog[lane].map(itemLine).join("\n") || "  (empty)");
+    }
+    return;
+  }
+  if (sub === "add") {
+    const title = positional.join(" ");
+    if (!title)
+      fail(
+        'Usage: node desk.mjs backlog add "<title>" [--kind error|update|feedback|idea] [--source "<where>"] [--link <url>]',
+      );
+    const result = await projectCall(app, "/backlog", {
+      title,
+      kind: given.kind ?? "idea",
+      source: given.source ?? null,
+      link: given.link ?? null,
+      lane: given.lane,
+    });
+    console.log(
+      result.repeated
+        ? `Already on ${app}'s backlog as ${result.item.id}; now seen ${result.item.count}x.`
+        : `Added to ${app}'s backlog as ${result.item.id} (${result.item.lane}).`,
+    );
+    return;
+  }
+  const [id, lane] = positional;
+  if (!id) fail("Say which item: its id from `backlog list`.");
+  if (sub === "move") {
+    if (!LANE_NAMES.includes(lane)) fail(`Lanes: ${LANE_NAMES.join(", ")}`);
+    await projectCall(app, `/backlog/${id}`, { lane });
+    console.log(`${id} moved to ${lane}.`);
+    return;
+  }
+  if (sub === "take" || sub === "drop") {
+    let agent = null;
+    if (sub === "take") {
+      const notes = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
+      agent = notes.work?.[thisThread()]?.role;
+      if (!REPO_ROLES.includes(agent))
+        fail(`Only a repo agent takes items: role ${REPO_ROLES.join("|")} --app "<app>" first.`);
+    }
+    await projectCall(app, `/backlog/${id}`, { agent });
+    console.log(sub === "take" ? `${id} is yours (${agent}) and in Now.` : `${id} is free again.`);
+    return;
+  }
+  fail("Usage: node desk.mjs backlog list|add|move|take|drop …");
+}
+
+/** `on "<what this chat is working on>"`, `ask "<a prompt Rigo can send it>"`, `waiting "<what>"|off`: the roster's cell. */
+async function rosterField(field, text) {
+  const threadId = thisThread();
+  const value = text?.trim() && text.trim() !== "off" ? text.trim().slice(0, 200) : null;
+  await changeNotes((doc, at) => {
+    const mine = doc.work[threadId] ?? { items: [] };
+    const next = { ...mine, updatedAt: at };
+    if (field === "waiting") next.waitingOnRigo = value;
+    else next[field] = value;
+    doc.work[threadId] = next;
+  });
+  console.log(value ? `${field}: ${value}` : `${field} cleared.`);
+}
+
 const [command, first, ...rest] = process.argv.slice(2);
 if (command === "context") await context(first);
+else if (command === "page") await page(first, rest);
+else if (command === "backlog") await backlog(first, rest);
+else if (command === "on" || command === "ask" || command === "waiting")
+  await rosterField(command, [first, ...rest].join(" "));
 else if (command === "note") await note(first, rest.join(" "));
 else if (command === "focus") await focus(first, rest);
 else if (command === "next") await nextStep([first, ...rest].join(" "));
@@ -1351,5 +1506,5 @@ else if (command === "report" && first === "--hook") await reportHook().catch(()
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | backlog [list|add|move|take|drop …] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

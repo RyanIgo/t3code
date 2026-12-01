@@ -15,6 +15,13 @@ import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
 import { openNotesDb } from "./notesDb.mjs";
+import {
+  addBacklogItem,
+  projectList,
+  projectView,
+  updateBacklogItem,
+  updateProject,
+} from "./projects.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
 // The Dev Desk connector's own port, published by `tailscale funnel`; only connector paths answer.
@@ -1293,6 +1300,74 @@ async function handleUpdates(pathname, req, res, login) {
   return false;
 }
 
+const PROJECT_PAGE = NodePath.join(
+  NodePath.dirname(new URL(import.meta.url).pathname),
+  "project.html",
+);
+
+function notesDocument() {
+  const record = notes.read();
+  try {
+    return record.document ? JSON.parse(record.document) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Runs a pure change from projects.mjs on the notes; saves only when it succeeded. */
+function changeProjects(login, change) {
+  const preview = change(notesDocument(), new Date().toISOString());
+  if (preview?.error) return preview;
+  let result = preview;
+  notes.change((current, at) => {
+    current.schemaVersion ??= 1;
+    result = change(current, at);
+  }, login);
+  return result;
+}
+
+// Repo pages: GET /fleet/projects (the list), GET|POST /fleet/projects/<app>, POST
+// /fleet/projects/<app>/backlog (add), POST /fleet/projects/<app>/backlog/<id> (move, take, edit),
+// and the page itself at /fleet/project?app=<app>.
+async function handleProjects(pathname, req, res, login) {
+  if (pathname === "/fleet/project" && req.method === "GET") {
+    const html = await NodeFSP.readFile(PROJECT_PAGE, "utf8").catch(() => null);
+    if (!html) send(res, 503, "The repo page isn't deployed.");
+    else send(res, 200, html, { "content-type": "text/html; charset=utf-8" });
+    return true;
+  }
+  if (pathname === "/fleet/projects" && req.method === "GET") {
+    send(res, 200, { projects: projectList(notesDocument()) });
+    return true;
+  }
+  const match = pathname.match(/^\/fleet\/projects\/([^/]+)(\/backlog(?:\/([\w-]{1,40}))?)?$/);
+  if (!match) return false;
+  const app = decodeURIComponent(match[1]);
+  const [, , backlog, itemId] = match;
+  if (req.method === "GET" && !backlog) {
+    send(res, 200, projectView(notesDocument(), app));
+    return true;
+  }
+  if (req.method !== "POST") {
+    send(res, 405, { error: "method-not-allowed" }, { allow: "GET, POST" });
+    return true;
+  }
+  const body = JSON.parse((await readBody(req, 64 * 1024)) || "{}");
+  const result = !backlog
+    ? changeProjects(login, (doc, at) => updateProject(doc, app, body, at))
+    : itemId
+      ? changeProjects(login, (doc, at) => updateBacklogItem(doc, itemId, body, at))
+      : changeProjects(login, (doc, at) =>
+          addBacklogItem(doc, { ...body, app }, at, NodeCrypto.randomUUID().slice(0, 8)),
+        );
+  if (result?.error) {
+    send(res, result.error === "no such item" ? 404 : 400, result);
+    return true;
+  }
+  send(res, 200, { ...result, page: projectView(notesDocument(), app) });
+  return true;
+}
+
 const server = NodeHttp.createServer(async (req, res) => {
   try {
     const login = callerLogin(req);
@@ -1310,6 +1385,11 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/status" ||
         pathname === "/fleet/chats") &&
       (await handleDesk(pathname, req, res))
+    )
+      return;
+    if (
+      (pathname === "/fleet/project" || pathname.startsWith("/fleet/projects")) &&
+      (await handleProjects(pathname, req, res, login))
     )
       return;
     if (pathname.startsWith("/fleet/files") && (await handleFiles(pathname, req, res))) return;

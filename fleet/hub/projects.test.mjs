@@ -1,0 +1,145 @@
+import { expect, it } from "vite-plus/test";
+
+import {
+  addBacklogItem,
+  projectList,
+  projectView,
+  updateBacklogItem,
+  updateProject,
+} from "./projects.mjs";
+
+const at = "2026-12-01T12:00:00.000Z";
+
+it("adds a backlog item in Next with its kind, source and link", () => {
+  const doc = {};
+  const { item, repeated } = addBacklogItem(
+    doc,
+    {
+      app: "BizDev Leads",
+      title: "  Union County  portal times out ",
+      kind: "error",
+      source: "Sentry",
+      link: "https://x",
+    },
+    at,
+    "b1",
+  );
+  expect(repeated).toBe(false);
+  expect(item).toMatchObject({
+    id: "b1",
+    app: "BizDev Leads",
+    title: "Union County portal times out",
+    kind: "error",
+    lane: "next",
+    source: "Sentry",
+    count: 1,
+  });
+  expect(doc.backlog.b1).toEqual(item);
+});
+
+it("counts a repeated error instead of adding it again, and reopens a done one", () => {
+  const doc = {};
+  addBacklogItem(doc, { app: "BizDev Leads", title: "Portal times out", kind: "error" }, at, "b1");
+  updateBacklogItem(doc, "b1", { lane: "done" }, at);
+  const again = addBacklogItem(
+    doc,
+    { app: "BizDev Leads", title: "portal TIMES out!", kind: "error" },
+    "2026-12-02T00:00:00.000Z",
+    "b2",
+  );
+  expect(again.repeated).toBe(true);
+  expect(again.item).toMatchObject({ id: "b1", count: 2, lane: "next" });
+  expect(Object.keys(doc.backlog)).toEqual(["b1"]);
+});
+
+it("keeps the same title of another kind or app as its own item", () => {
+  const doc = {};
+  addBacklogItem(doc, { app: "BizDev Leads", title: "Map", kind: "error" }, at, "b1");
+  addBacklogItem(doc, { app: "BizDev Leads", title: "Map", kind: "idea" }, at, "b2");
+  addBacklogItem(doc, { app: "Precon", title: "Map", kind: "error" }, at, "b3");
+  expect(Object.keys(doc.backlog)).toHaveLength(3);
+});
+
+it("refuses an item without an app or a title", () => {
+  expect(addBacklogItem({}, { title: "x" }, at, "b1").error).toBe("app required");
+  expect(addBacklogItem({}, { app: "A", title: " " }, at, "b1").error).toBe("title required");
+});
+
+it("moves items between lanes; taking one puts it in Now, Done lets it go", () => {
+  const doc = {};
+  addBacklogItem(doc, { app: "A", title: "Filters" }, at, "b1");
+  expect(updateBacklogItem(doc, "b1", { agent: "developer" }, at).item).toMatchObject({
+    agent: "developer",
+    lane: "now",
+  });
+  expect(updateBacklogItem(doc, "b1", { lane: "done" }, at).item).toMatchObject({
+    agent: null,
+    lane: "done",
+  });
+  expect(updateBacklogItem(doc, "b1", { lane: "someday" }, at).error).toMatch(/lane must be/);
+  expect(updateBacklogItem(doc, "b1", { agent: "planner" }, at).error).toMatch(/agent must be/);
+  expect(updateBacklogItem(doc, "nope", { lane: "now" }, at).error).toBe("no such item");
+});
+
+it("edits only the page fields given, objectives as lists of lines", () => {
+  const doc = {};
+  updateProject(
+    doc,
+    "A",
+    { vision: "Find projects early", objectives: { now: "One\n\n Two " } },
+    at,
+  );
+  updateProject(doc, "A", { goals: "20 leads a week", objectives: { later: ["Three"] } }, at);
+  expect(doc.projects.A).toMatchObject({
+    vision: "Find projects early",
+    goals: "20 leads a week",
+    objectives: { now: ["One", "Two"], next: [], later: ["Three"] },
+  });
+});
+
+it("shows one app's page: backlog by lane, the board and a roster of the three roles", () => {
+  const doc = {
+    work: {
+      t1: {
+        app: "A",
+        role: "frontend",
+        on: "County filters",
+        ask: "show me the filters",
+        updatedAt: "2026-12-01T11:55:00.000Z",
+      },
+      t2: { app: "A", role: "maintenance", updatedAt: "2026-11-30T00:00:00.000Z" },
+      t3: { app: "B", role: "developer", updatedAt: at },
+      t4: { app: "A", role: "work", updatedAt: at },
+    },
+  };
+  updateProject(doc, "A", { nextStep: "Wire the map filter" }, at);
+  addBacklogItem(doc, { app: "A", title: "Filters", lane: "now" }, at, "b1");
+  addBacklogItem(doc, { app: "A", title: "Old thing", lane: "parked" }, at, "b2");
+  updateBacklogItem(doc, "b1", { agent: "frontend" }, at);
+  const view = projectView(doc, "A", Date.parse(at));
+  expect(view.backlog.now.map((i) => i.id)).toEqual(["b1"]);
+  expect(view.board.parked.map((i) => i.id)).toEqual(["b2"]);
+  expect(view.board.nextStep).toBe("Wire the map filter");
+  expect(view.roster.map((r) => [r.role, r.state, r.threadId])).toEqual([
+    ["frontend", "working", "t1"],
+    ["developer", "none", null],
+    ["maintenance", "idle", "t2"],
+  ]);
+  expect(view.roster[0]).toMatchObject({
+    on: "County filters",
+    ask: "show me the filters",
+    items: ["b1"],
+  });
+});
+
+it("lists apps with their open and Now counts and agents", () => {
+  const doc = { work: { t1: { app: "A", role: "developer" } } };
+  updateProject(doc, "B", { vision: "x" }, at);
+  addBacklogItem(doc, { app: "A", title: "One", lane: "now" }, at, "b1");
+  addBacklogItem(doc, { app: "A", title: "Two" }, at, "b2");
+  updateBacklogItem(doc, "b2", { lane: "done" }, at);
+  expect(projectList(doc)).toEqual([
+    { app: "A", open: 1, now: 1, agents: 1 },
+    { app: "B", open: 0, now: 0, agents: 0 },
+  ]);
+});

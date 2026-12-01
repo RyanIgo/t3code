@@ -69,6 +69,40 @@ node ~/.claude/skills/dev-desk/desk.mjs next "Stage BuildingConnected bids once 
   delegate_task), and names the chat after its story ("#276 AP and Administration each see their
   data"). When it moves a chat to other work, it tells the chat, and the chat runs `focus` itself.
 
+## Repo pages and the three repo agents (default way of working)
+
+Each app has a **repo page** on the hub (`<hub>/fleet/project?app=<app>`): About (vision, goals),
+Objectives (Now / Next / Later), one **backlog** (errors, updates, feedback, ideas) and the
+**iteration board** (Now, Parked, and the next long-lead step). Project info lives there, not in the
+repo and not in GitHub issues. `docs/PROJECT.md` keeps only architecture and build knowledge.
+
+Three agents per app; each records itself once with `role <frontend|developer|maintenance> --app "<app>"`:
+
+| Role                              | Does                                                                                                                                                          | Doesn't                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **frontend** (Rigo leads it live) | works directly in Rigo's chat: designs, iterates, takes his feedback; keeps the iteration board; when he switches away, parks the work and sets the next step | route him to a planner, ask him to file things, make a test sheet unless he asks |
+| **developer** (background)        | takes items Rigo or the frontend agent put in Now for it: refines, tests, opens PRs; hands back to the frontend agent                                         | start an item nobody put in Now                                                  |
+| **maintenance** (background)      | triages errors, dependency and platform updates; files them on the backlog; fixes small items as PRs                                                          | product changes without Rigo's OK                                                |
+
+```sh
+node ~/.claude/skills/dev-desk/desk.mjs page                       # this app's page: about, objectives, board, backlog, agents
+node ~/.claude/skills/dev-desk/desk.mjs page set next "<the next long-lead step>"
+node ~/.claude/skills/dev-desk/desk.mjs page set now "<objective>" "<objective>"   # also next-objectives, later, vision, goals
+node ~/.claude/skills/dev-desk/desk.mjs backlog add "<title>" --kind error|update|feedback|idea --source "<where>" [--link <url>]
+node ~/.claude/skills/dev-desk/desk.mjs backlog list [now|next|later|parked]
+node ~/.claude/skills/dev-desk/desk.mjs backlog take <id>          # yours, into Now
+node ~/.claude/skills/dev-desk/desk.mjs backlog move <id> done
+node ~/.claude/skills/dev-desk/desk.mjs on "<what you're on, plain words>"
+node ~/.claude/skills/dev-desk/desk.mjs ask "<a prompt Rigo can send you>"
+node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # or: waiting off
+```
+
+- Keep `on` and `ask` true at the end of every turn: they are the one line Rigo sees for you in T3.
+- Capture anything worth doing later with `backlog add`, in one line. A repeated error raises its
+  count instead of adding a duplicate.
+- Planners, story leads, helpers and test sheets (below) are the **delegate lane**: use them only
+  when Rigo asks for it.
+
 ## Levels: who does what
 
 Every chat works at one level, recorded on the Desk and shown on the Board. Rigo steers each app

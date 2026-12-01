@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Repo page</title>
+    <style>
+      :root {
+        --bg: #fafaf9;
+        --card: #fff;
+        --ink: #1c1b19;
+        --quiet: #6b6862;
+        --line: #e4e2dd;
+        --accent: #2f6fd1;
+        --accent-bg: #e7f0fc;
+        --warn: #b26b00;
+        --bad: #c2372f;
+        --good: #2e7d4f;
+        --chip: #f0efec;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --card: #1f1e1d;
+          --ink: #eceae6;
+          --quiet: #a19d96;
+          --line: #34322f;
+          --accent: #7aa7ef;
+          --accent-bg: #1d2a3d;
+          --warn: #e0a54a;
+          --bad: #ef7b72;
+          --good: #6cc08e;
+          --chip: #2a2927;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--quiet);
+        margin: 0 0 8px;
+      }
+      select,
+      input,
+      textarea,
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      select,
+      input,
+      textarea {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 8px;
+      }
+      textarea {
+        width: 100%;
+        resize: vertical;
+        min-height: 64px;
+      }
+      button {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 10px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      section {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px;
+        margin-bottom: 16px;
+      }
+      .muted {
+        color: var(--quiet);
+      }
+      .grid {
+        display: grid;
+        gap: 12px;
+      }
+      .roster {
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      }
+      .agent {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px;
+      }
+      .agent b {
+        display: block;
+      }
+      .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 6px;
+        background: var(--quiet);
+      }
+      .dot.working {
+        background: var(--good);
+      }
+      .dot.waiting {
+        background: var(--warn);
+      }
+      .dot.none {
+        background: transparent;
+        border: 1px solid var(--quiet);
+      }
+      .ask {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        margin-top: 6px;
+      }
+      .ask code {
+        flex: 1;
+        background: var(--chip);
+        border-radius: 4px;
+        padding: 3px 6px;
+        font-size: 12.5px;
+        overflow-wrap: anywhere;
+      }
+      .lanes {
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      }
+      .lane {
+        min-height: 80px;
+        border-radius: 8px;
+        padding: 6px;
+        background: var(--bg);
+      }
+      .lane.over {
+        outline: 2px dashed var(--accent);
+      }
+      .lane h3 {
+        font-size: 13px;
+        margin: 2px 4px 6px;
+        display: flex;
+        justify-content: space-between;
+      }
+      .item {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 8px;
+        margin-bottom: 6px;
+        cursor: grab;
+      }
+      .item .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--quiet);
+      }
+      .tag {
+        border-radius: 4px;
+        padding: 0 5px;
+        font-size: 11.5px;
+        background: var(--chip);
+      }
+      .tag.error {
+        color: var(--bad);
+      }
+      .tag.update {
+        color: var(--warn);
+      }
+      .tag.feedback {
+        color: var(--accent);
+      }
+      .count {
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .item select {
+        font-size: 12px;
+        padding: 2px 4px;
+        margin-left: auto;
+      }
+      .add {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .add input {
+        flex: 1;
+        min-width: 200px;
+      }
+      .two {
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      }
+      .objectives {
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      }
+      label {
+        display: block;
+        font-size: 12px;
+        color: var(--quiet);
+        margin-bottom: 4px;
+      }
+      .board {
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      }
+      .next {
+        display: flex;
+        gap: 8px;
+      }
+      .next input {
+        flex: 1;
+      }
+      details summary {
+        cursor: pointer;
+        color: var(--quiet);
+        margin: 4px;
+      }
+      #status {
+        font-size: 12px;
+        color: var(--quiet);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1 id="title">Repo page</h1>
+        <select id="app" aria-label="Repo"></select>
+        <span id="status"></span>
+      </header>
+
+      <section>
+        <h2>Agents</h2>
+        <div class="grid roster" id="roster"></div>
+      </section>
+
+      <section>
+        <h2>Iteration board</h2>
+        <div class="grid board">
+          <div>
+            <label>Now</label>
+            <div id="board-now"></div>
+          </div>
+          <div>
+            <label>Parked</label>
+            <div id="board-parked"></div>
+          </div>
+        </div>
+        <label for="next-step" style="margin-top: 10px">Next long-lead step</label>
+        <div class="next">
+          <input id="next-step" placeholder="What to pick up next time" /><button id="save-next">
+            Save
+          </button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Backlog</h2>
+        <form class="add" id="add">
+          <input id="add-title" placeholder="Add an error, update, feedback or idea" required />
+          <select id="add-kind">
+            <option value="idea">Idea</option>
+            <option value="feedback">Feedback</option>
+            <option value="error">Error</option>
+            <option value="update">Update</option>
+          </select>
+          <button class="primary">Add</button>
+        </form>
+        <div class="grid lanes" id="lanes"></div>
+        <details>
+          <summary id="done-summary">Done</summary>
+          <div id="done"></div>
+        </details>
+      </section>
+
+      <section>
+        <h2>About</h2>
+        <div class="grid two">
+          <div>
+            <label for="vision">Vision</label><textarea id="vision" data-field="vision"></textarea>
+          </div>
+          <div>
+            <label for="goals">Goals</label><textarea id="goals" data-field="goals"></textarea>
+          </div>
+        </div>
+        <h2 style="margin-top: 14px">Objectives</h2>
+        <div class="grid objectives">
+          <div>
+            <label for="obj-now">Now (one per line)</label
+            ><textarea id="obj-now" data-lane="now"></textarea>
+          </div>
+          <div>
+            <label for="obj-next">Next</label><textarea id="obj-next" data-lane="next"></textarea>
+          </div>
+          <div>
+            <label for="obj-later">Later</label
+            ><textarea id="obj-later" data-lane="later"></textarea>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script>
+      const LANES = [
+        ["now", "Now"],
+        ["next", "Next"],
+        ["later", "Later"],
+        ["parked", "Parked"],
+      ];
+      const $ = (id) => document.getElementById(id);
+      const params = new URLSearchParams(location.search);
+      let app = params.get("app");
+      let view = null;
+      let editing = false;
+
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+      const api = (path, body) =>
+        fetch(
+          `/fleet/projects/${encodeURIComponent(app)}${path}`,
+          body === undefined
+            ? {}
+            : {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(body),
+              },
+        ).then(async (r) => {
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || r.status);
+          return j;
+        });
+      const flash = (text) => {
+        $("status").textContent = text;
+        clearTimeout(flash.t);
+        flash.t = setTimeout(() => ($("status").textContent = ""), 2500);
+      };
+
+      async function loadApps() {
+        const { projects } = await fetch("/fleet/projects").then((r) => r.json());
+        if (!app) app = projects[0]?.app ?? "";
+        const names = projects.map((p) => p.app);
+        if (app && !names.includes(app)) names.unshift(app);
+        $("app").innerHTML = names
+          .map((n) => `<option ${n === app ? "selected" : ""}>${esc(n)}</option>`)
+          .join("");
+      }
+
+      function itemHtml(item) {
+        return `<div class="item" draggable="true" data-id="${esc(item.id)}">
+    <div>${esc(item.title)}</div>
+    <div class="meta"><span class="tag ${esc(item.kind)}">${esc(item.kind)}</span>
+      ${item.count > 1 ? `<span class="count">×${item.count}</span>` : ""}
+      ${item.source ? `<span>${esc(item.source)}</span>` : ""}
+      ${item.agent ? `<span>· ${esc(item.agent)}</span>` : ""}
+      ${item.link ? `<a href="${esc(item.link)}" target="_blank" rel="noopener">link</a>` : ""}
+      <select aria-label="Move" data-move="${esc(item.id)}">${[...LANES, ["done", "Done"]].map(([k, l]) => `<option value="${k}" ${k === item.lane ? "selected" : ""}>${l}</option>`).join("")}</select>
+    </div></div>`;
+      }
+
+      function render() {
+        document.title = `${view.app} · repo page`;
+        $("title").textContent = view.app;
+        $("roster").innerHTML = view.roster
+          .map(
+            (a) => `<div class="agent">
+    <b><span class="dot ${a.state}"></span>${esc(a.name)}</b>
+    <div class="muted">${a.state === "none" ? "No chat yet" : esc(a.state === "waiting" ? "Waiting on you" : a.state[0].toUpperCase() + a.state.slice(1))}</div>
+    ${a.on ? `<div>On: ${esc(a.on)}</div>` : ""}
+    ${a.next ? `<div class="muted">Next: ${esc(a.next)}</div>` : ""}
+    ${a.ask ? `<div class="ask"><code>${esc(a.ask)}</code><button data-copy="${esc(a.ask)}">Copy</button></div>` : ""}
+  </div>`,
+          )
+          .join("");
+        $("board-now").innerHTML =
+          view.board.now.map(itemHtml).join("") || `<div class="muted">Nothing in Now.</div>`;
+        $("board-parked").innerHTML =
+          view.board.parked.map(itemHtml).join("") || `<div class="muted">Nothing parked.</div>`;
+        $("lanes").innerHTML = LANES.map(
+          ([k, l]) =>
+            `<div class="lane" data-lane="${k}"><h3>${l}<span class="muted">${view.backlog[k].length}</span></h3>${view.backlog[k].map(itemHtml).join("")}</div>`,
+        ).join("");
+        $("done-summary").textContent = `Done (${view.backlog.done.length})`;
+        $("done").innerHTML = view.backlog.done.map(itemHtml).join("");
+        if (!editing) {
+          $("next-step").value = view.nextStep ?? "";
+          $("vision").value = view.vision ?? "";
+          $("goals").value = view.goals ?? "";
+          for (const lane of ["now", "next", "later"])
+            $(`obj-${lane}`).value = view.objectives[lane].join("\n");
+        }
+      }
+
+      async function load() {
+        if (!app) {
+          $("title").textContent = "No repo pages yet";
+          return;
+        }
+        view = await api("");
+        render();
+      }
+
+      const move = (id, lane) =>
+        api(`/backlog/${id}`, { lane })
+          .then((r) => {
+            view = r.page;
+            render();
+            flash("Moved");
+          })
+          .catch((e) => flash(e.message));
+
+      document.addEventListener("change", (e) => {
+        if (e.target.dataset.move) move(e.target.dataset.move, e.target.value);
+      });
+      document.addEventListener("click", (e) => {
+        const text = e.target.dataset?.copy;
+        if (text) navigator.clipboard?.writeText(text).then(() => flash("Copied"));
+      });
+      document.addEventListener("dragstart", (e) => {
+        const id = e.target.dataset?.id;
+        if (id) e.dataTransfer.setData("text/plain", id);
+      });
+      document.addEventListener("dragover", (e) => {
+        const lane = e.target.closest?.(".lane");
+        if (lane) {
+          e.preventDefault();
+          lane.classList.add("over");
+        }
+      });
+      document.addEventListener("dragleave", (e) =>
+        e.target.closest?.(".lane")?.classList.remove("over"),
+      );
+      document.addEventListener("drop", (e) => {
+        const lane = e.target.closest?.(".lane");
+        if (!lane) return;
+        e.preventDefault();
+        lane.classList.remove("over");
+        move(e.dataTransfer.getData("text/plain"), lane.dataset.lane);
+      });
+
+      $("add").addEventListener("submit", (e) => {
+        e.preventDefault();
+        api("/backlog", {
+          title: $("add-title").value,
+          kind: $("add-kind").value,
+          source: "Repo page",
+        })
+          .then((r) => {
+            $("add-title").value = "";
+            view = r.page;
+            render();
+            flash(r.repeated ? "Already there: count raised" : "Added");
+          })
+          .catch((err) => flash(err.message));
+      });
+      $("save-next").addEventListener("click", () =>
+        api("", { nextStep: $("next-step").value }).then((r) => {
+          view = r.page;
+          render();
+          flash("Saved");
+        }),
+      );
+      for (const box of document.querySelectorAll("textarea, #next-step")) {
+        box.addEventListener("focus", () => (editing = true));
+        box.addEventListener("blur", () => {
+          editing = false;
+          if (box.id === "next-step") return;
+          const body = box.dataset.field
+            ? { [box.dataset.field]: box.value }
+            : { objectives: { [box.dataset.lane]: box.value } };
+          api("", body)
+            .then((r) => {
+              view = r.page;
+              render();
+              flash("Saved");
+            })
+            .catch((err) => flash(err.message));
+        });
+      }
+      $("app").addEventListener("change", (e) => {
+        app = e.target.value;
+        history.replaceState(null, "", `?app=${encodeURIComponent(app)}`);
+        load();
+      });
+
+      try {
+        new EventSource("/fleet/events").addEventListener("desknotes", () => {
+          if (!editing) load();
+        });
+      } catch {}
+      loadApps()
+        .then(load)
+        .catch((e) => flash(e.message));
+    </script>
+  </body>
+</html>
