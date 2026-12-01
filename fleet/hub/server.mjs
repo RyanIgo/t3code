@@ -1319,6 +1319,23 @@ const server = NodeHttp.createServer(async (req, res) => {
       handleEvents(req, res);
       return;
     }
+    // The fleet's T3 server program (fleet/build-server.sh puts it here); each Install fetches it.
+    const serverFile = pathname.match(
+      /^\/fleet\/server\/(meta\.json|t3-(?:linux|darwin)-(?:x64|arm64))$/,
+    );
+    if (serverFile && req.method === "GET") {
+      const file = NodePath.join(DATA_ROOT, "server", serverFile[1]);
+      const stat = await NodeFSP.stat(file).catch(() => null);
+      if (!stat) return send(res, 404, { error: "no fleet server build" });
+      res.writeHead(200, {
+        "content-type":
+          serverFile[1] === "meta.json" ? "application/json" : "application/octet-stream",
+        "content-length": stat.size,
+        "cache-control": "no-store",
+      });
+      NodeFS.createReadStream(file).pipe(res);
+      return;
+    }
     if (pathname === "/fleet/whoami") {
       send(res, 200, { login });
       return;

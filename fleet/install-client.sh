@@ -71,6 +71,77 @@ client_paths() {
   backup_dir="$client_dir.upstream"
 }
 
+# The fleet's T3 server (fleet/build-server.sh, on the hub): the same release plus the fleet's
+# server changes, such as reporting chats to the hub. Only the program is swapped; chats,
+# projects and settings stay in $t3_home/userdata, and a copy of the chat database is kept first.
+fleet_target() {
+  local os arch
+  case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) return 1 ;; esac
+  case "$(uname -m)" in x86_64 | amd64) arch=x64 ;; arm64 | aarch64) arch=arm64 ;; *) return 1 ;; esac
+  echo "$os-$arch"
+}
+
+file_sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+# A consistent copy of the chat database while T3 runs (SQLite's online backup); keeps the last 3.
+backup_chats() {
+  local dir="$t3_home/userdata/backups"
+  mkdir -p "$dir"
+  node - "$t3_home/userdata/statev2.sqlite" "$dir/statev2-$(date -u +%Y%m%d-%H%M%S).sqlite" <<'NODE'
+const NodeSqlite = require("node:sqlite");
+const [from, to] = process.argv.slice(2);
+const db = new NodeSqlite.DatabaseSync(from, { readOnly: true });
+NodeSqlite.backup(db, to).then(() => db.close()).catch((error) => { console.error(String(error)); process.exit(1); });
+NODE
+  # shellcheck disable=SC2012
+  ls -1t "$dir"/statev2-*.sqlite 2>/dev/null | tail -n +4 | xargs -r rm -f
+}
+
+install_fleet_server() {
+  local hub_url target meta want_version sha bin_dir staging
+  hub_url="$(cat "$HOME/.config/t3-fleet/hub-url" 2>/dev/null || true)"
+  target="$(fleet_target)" || { echo "Fleet server: no build for this kind of machine; kept the standard server."; return 0; }
+  if [[ -z "$hub_url" ]] || ! meta="$(curl -fsS --max-time 20 "$hub_url/fleet/server/meta.json")"; then
+    echo "Fleet server: none on the hub; kept the standard server."
+    return 0
+  fi
+  read -r want_version sha < <(node -e 'const m = JSON.parse(process.argv[1]); console.log(m.version, m.files?.[process.argv[2]]?.sha256 ?? "-")' "$meta" "$target")
+  if [[ "$want_version" != "$(installed_version)" || "$sha" == "-" ]]; then
+    echo "Fleet server: the hub's build is for t3 $want_version, not this machine's $(installed_version) on $target; kept the standard server."
+    return 0
+  fi
+  bin_dir="$t3_home/runtime/versions/$(installed_version)"
+  if [[ -f "$bin_dir/t3.upstream" && "$(file_sha256 "$bin_dir/t3")" == "$sha" ]]; then
+    echo "Fleet server: already this build."
+    return 0
+  fi
+  staging="$bin_dir/t3.fleet-staging"
+  curl -fsS --max-time 900 -o "$staging" "$hub_url/fleet/server/t3-$target"
+  if [[ "$(file_sha256 "$staging")" != "$sha" ]]; then
+    rm -f "$staging"
+    echo "Fleet server: the download didn't match the hub's checksum; kept the standard server." >&2
+    return 0
+  fi
+  chmod +x "$staging"
+  # A Mac only runs a program that's signed; a local (ad-hoc) signature is enough here.
+  if [[ "$(uname -s)" == Darwin ]] && ! codesign --sign - --force "$staging"; then
+    rm -f "$staging"
+    echo "Fleet server: couldn't sign it on this Mac; kept the standard server." >&2
+    return 0
+  fi
+  if ! backup_chats; then
+    rm -f "$staging"
+    echo "Fleet server: couldn't copy the chat database first; kept the standard server." >&2
+    return 0
+  fi
+  [[ -f "$bin_dir/t3.upstream" ]] || cp -a "$bin_dir/t3" "$bin_dir/t3.upstream"
+  mv "$staging" "$bin_dir/t3"
+  echo "Fleet server: installed ($target). Chats untouched; a copy is in $t3_home/userdata/backups."
+  echo "The standard server is kept at $bin_dir/t3.upstream; undo with: fleet/install-client.sh --restore"
+}
+
 # Agent skills that teach agents the fork's features, for Claude Code and Codex.
 install_agent_skills() {
   local skill name target
@@ -228,7 +299,8 @@ check_machine() {
     "fleet client" "$head" "$commit" \
     "updater" "on" "$timer" \
     "hub" "reachable" "${hub_url:-none} $hub_ok" \
-    "skills" "current" "$skills"
+    "skills" "current" "$skills" \
+    "server" "fleet" "$([[ -f "$t3_home/runtime/versions/$(installed_version)/t3.upstream" ]] && echo fleet || echo standard)"
   [[ -f "$HOME/.config/t3-fleet/last-install.json" ]] &&
     echo "Last install: $(cat "$HOME/.config/t3-fleet/last-install.json")"
   return 0
@@ -262,6 +334,11 @@ if [[ "$restore" == 1 ]]; then
   rm -rf "$client_dir"
   mv "$backup_dir" "$client_dir"
   echo "Restored the upstream client for t3 $(installed_version)."
+  server_dir="$t3_home/runtime/versions/$(installed_version)"
+  if [[ -f "$server_dir/t3.upstream" ]]; then
+    mv "$server_dir/t3.upstream" "$server_dir/t3"
+    echo "Restored the standard t3 server."
+  fi
   restart_service
   exit 0
 fi
@@ -306,7 +383,9 @@ if [[ "$detached" != 1 ]]; then
   echo "  - make sure ~/.claude/settings.json has the turn-report Stop hook"
   echo "  - turn on the fleet updater (every 2 minutes; pulls and refreshes skills, never restarts)"
   [[ "$needs_update" == 1 ]] && echo "  - move t3 $machine_version up to $fork_version"
-  echo "  - swap in the fleet client and restart T3, which stops every chat running on this machine"
+  echo "  - swap in the fleet client and, when the hub has one for this machine, the fleet's T3 server"
+  echo "    (a copy of the chat database is kept first; chats and settings stay as they are)"
+  echo "  - restart T3, which stops every chat running on this machine"
 fi
 
 if [[ "$build" == 1 ]]; then
@@ -371,5 +450,6 @@ mkdir -p "$HOME/.config/t3-fleet"
 git -C "$repo_root" rev-parse HEAD >"$HOME/.config/t3-fleet/client-commit"
 echo "Installed the fleet board client into t3 $(installed_version) ($client_dir)."
 echo "Upstream copy kept at $backup_dir; undo with: fleet/install-client.sh --restore"
+install_fleet_server
 restart_service
 echo "t3 $(installed_version) · fleet $(git -C "$repo_root" rev-parse --short HEAD) · $([[ $restarted == 1 ]] && echo restarted || echo "not restarted") · check: fleet/install-client.sh --check"
