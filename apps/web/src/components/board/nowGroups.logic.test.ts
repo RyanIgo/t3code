@@ -35,6 +35,10 @@ it("calls a hand-off stuck after a quiet day, or when no chat has it", () => {
     quietMs: 2 * 3_600_000,
   });
   expect(chatWait(chat("2026-11-20T10:00:00Z", false, true), null, now).status).toBe("idle");
+  // A Hot note's planner gets two hours, not a day.
+  expect(
+    chatWait(chat("2026-11-30T17:00:00Z"), "2026-11-30T17:00:00Z", now, 2 * 3_600_000).status,
+  ).toBe("stuck");
 });
 
 it("reads what a parked chat waits for", () => {

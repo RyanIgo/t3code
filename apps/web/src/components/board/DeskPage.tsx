@@ -171,6 +171,34 @@ const deskUrl = () => `${window.location.origin}/board`;
  * Titles each Today chat with the day it was started ("Today · Thu, Nov 19") once its first
  * message has made it a real chat, then remembers that, so renaming it by hand afterwards sticks.
  */
+
+// Read in event handlers only; a module function keeps the render-purity lint from flagging it.
+const clockMs = () => Date.now();
+
+/** An app's planner: its newest recorded planner (this sprint's first), else the one pinned as it. */
+function findPlanner(
+  notes: DeskNotes,
+  chats: ReadonlyArray<CardChatState>,
+  name: string,
+  sprintTitle: string | null,
+): CardChatState | null {
+  const recorded = Object.entries(notes.work)
+    .filter(([, work]) => work.role === "planner" && work.app === name)
+    .toSorted(
+      ([, a], [, b]) =>
+        Number(b.sprint === sprintTitle) - Number(a.sprint === sprintTitle) ||
+        b.updatedAt.localeCompare(a.updatedAt),
+    );
+  for (const [threadId] of recorded) {
+    const chat = chats.find((entry) => entry.threadId === threadId);
+    if (chat) return chat;
+  }
+  const pinned = Object.entries(notes.pins[`app:${name}`] ?? {}).find(
+    ([, pin]) => pin.pinned && pin.role === "planner",
+  )?.[0];
+  return chats.find((entry) => `${entry.environmentId}:${entry.threadId}` === pinned) ?? null;
+}
+
 function useDatedTodayChats(notes: DeskNotes, chats: ReadonlyArray<CardChatState>) {
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -569,7 +597,12 @@ export function DeskPage(props: {
           }
         />
       ) : null}
-      {view?.configured ? <QuickNoteButton apps={view.apps ?? []} /> : null}
+      {view?.configured ? (
+        <QuickNoteButton
+          apps={view.apps ?? []}
+          plannerFor={(name) => findPlanner(notes.notes, props.pinnable, name, null)}
+        />
+      ) : null}
       {view?.configured ? (
         <Button
           variant="ghost"
@@ -784,30 +817,13 @@ export function DeskPage(props: {
   const planned = new Set(upcoming.map((entry) => entry.title));
 
   // The app's planner for the shown sprint: one recorded for this sprint first, else the newest.
-  const plannerOf = (name: string): CardChatState | null => {
-    const recorded = Object.entries(notes.notes.work)
-      .filter(([, work]) => work.role === "planner" && work.app === name)
-      .toSorted(
-        ([, a], [, b]) =>
-          Number(b.sprint === sprintShown?.title) - Number(a.sprint === sprintShown?.title) ||
-          b.updatedAt.localeCompare(a.updatedAt),
-      );
-    for (const [threadId] of recorded) {
-      const chat = props.pinnable.find((entry) => entry.threadId === threadId);
-      if (chat) return chat;
-    }
-    const pinned = Object.entries(notes.notes.pins[`app:${name}`] ?? {}).find(
-      ([, pin]) => pin.pinned && pin.role === "planner",
-    )?.[0];
-    return (
-      props.pinnable.find((entry) => `${entry.environmentId}:${entry.threadId}` === pinned) ?? null
-    );
-  };
+  const plannerOf = (name: string) =>
+    findPlanner(notes.notes, props.pinnable, name, sprintShown?.title ?? null);
   // A star: "a user is about to be in this area", so its stories go first for a few days. Its
   // planner is told so the work is ready in time.
   const starArea = (star: Omit<Star, "until" | "updatedAt">, days: number | null) => {
     const wasOn = notes.notes.stars[starKey(star.app, star.feature)];
-    const until = days === null ? null : new Date(Date.now() + days * 86_400_000).toISOString();
+    const until = days === null ? null : new Date(clockMs() + days * 86_400_000).toISOString();
     saveStar(star, until);
     const area = star.feature ? `the ${star.feature} area` : `all of ${star.app}`;
     const when = until
@@ -819,7 +835,7 @@ export function DeskPage(props: {
       void sendToChat(
         planner,
         until
-          ? wasOn && Date.parse(wasOn.until) > Date.now()
+          ? wasOn && Date.parse(wasOn.until) > clockMs()
             ? `★ Focus on ${area} (until ${when}): ${star.reason || "no reason given"}.`
             : `★ Focus: I starred ${area} until ${when}${star.reason ? `: ${star.reason}` : ""}. Do this area's stories first: get their sheets ready and tell me in a line if anything there can't be ready in time.`
           : `★ Focus off: ${area} is no longer starred. Back to your usual order.`,
@@ -1363,6 +1379,12 @@ export function DeskPage(props: {
           decisions={openDecisions(notes.notes)}
           onOpenDecision={openDecision}
           todos={liveTodos(plannerTodos(notes.notes), isShippedUrl)}
+          onSortInbox={() =>
+            setLauncher({
+              kind: "inbox",
+              count: Object.values(notes.notes.inbox).filter((note) => note.state === "new").length,
+            })
+          }
           onOpenTodo={openTodo}
           // Always the sheet that was pressed: an item's Review tab shows its newest sheet, so
           // several sheets on one story all opened the same screen.
@@ -1509,6 +1531,12 @@ export function DeskPage(props: {
           decisions={openDecisions(notes.notes)}
           onOpenDecision={openDecision}
           todos={liveTodos(plannerTodos(notes.notes), isShippedUrl)}
+          onSortInbox={() =>
+            setLauncher({
+              kind: "inbox",
+              count: Object.values(notes.notes.inbox).filter((note) => note.state === "new").length,
+            })
+          }
           onOpenTodo={openTodo}
           onOpenSheet={(sheet) => openExternal(testPageUrl(sheet.id))}
         />

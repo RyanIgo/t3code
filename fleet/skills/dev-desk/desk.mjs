@@ -809,13 +809,48 @@ async function inbox() {
   }
   for (const note of notes) {
     console.log(
-      `## ${note.id} (${note.state}) · ${[note.who, note.source, note.createdAt.slice(0, 10), note.app].filter(Boolean).join(" · ")}`,
+      `## ${note.id} (${note.state})${note.hot && !note.hot.doneAt ? " HOT" : ""} · ${[note.who, note.source, note.createdAt.slice(0, 10), note.app].filter(Boolean).join(" · ")}`,
     );
     console.log(note.text);
     if (note.proposal)
       console.log(
         `Proposed: ${note.proposal.action} ${note.proposal.itemUrl ?? note.proposal.title ?? ""} (${note.proposal.reason})`,
       );
+    console.log("");
+  }
+}
+
+/**
+ * `hot`: Rigo's Hot notes not handled yet. `hot <id> done "<what happened>"`: mark one handled,
+ * so it leaves the top of his Now.
+ */
+async function hot(sub, rest) {
+  if (sub && sub !== "list") {
+    const [action, ...words] = rest;
+    const what = words.join(" ").trim();
+    if (action !== "done" || !what) fail('Usage: node desk.mjs hot <id> done "<what happened>"');
+    await changeNotes((doc, at) => {
+      const note = doc.inbox?.[sub];
+      if (!note?.hot) fail(`No Hot note ${sub}.`);
+      doc.inbox[sub] = {
+        ...note,
+        state: note.state === "new" || note.state === "proposed" ? "filed" : note.state,
+        hot: { ...note.hot, doneAt: at, what: what.slice(0, 300) },
+        updatedAt: at,
+      };
+    });
+    console.log(`Handled: ${sub} → ${what}`);
+    return;
+  }
+  const doc = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
+  const notes = Object.values(doc.inbox ?? {}).filter((note) => note.hot && !note.hot.doneAt);
+  if (notes.length === 0) {
+    console.log("No Hot notes open.");
+    return;
+  }
+  for (const note of notes) {
+    console.log(`## ${note.id} · HOT since ${note.hot.at.slice(0, 16)} · ${note.app ?? "no app"}`);
+    console.log(note.text);
     console.log("");
   }
 }
@@ -1267,6 +1302,7 @@ else if (command === "focus") await focus(first, rest);
 else if (command === "next") await nextStep([first, ...rest].join(" "));
 else if (command === "inbox") await inbox();
 else if (command === "feedback") await feedback(first, rest);
+else if (command === "hot") await hot(first, rest);
 else if (command === "role") await role(first, rest);
 else if (command === "decide") await decide(first, rest);
 else if (command === "decisions") await decisions(first);
@@ -1282,5 +1318,5 @@ else if (command === "report" && first === "--hook") await reportHook().catch(()
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

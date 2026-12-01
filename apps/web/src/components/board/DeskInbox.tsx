@@ -1,4 +1,10 @@
-import { ImagePlusIcon, InboxIcon, MessageSquareWarningIcon, NotebookPenIcon } from "lucide-react";
+import {
+  FlameIcon,
+  ImagePlusIcon,
+  InboxIcon,
+  MessageSquareWarningIcon,
+  NotebookPenIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../ui/badge";
@@ -45,8 +51,16 @@ const newId = () => Math.random().toString(36).slice(2, 12);
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
 
+/** What a planner is told about a Hot note: act this turn, and how to say it's handled. */
+export const hotAsk = (note: InboxNote) =>
+  `HOT from Rigo (${[note.source, note.who].filter(Boolean).join(", ")}): needs moving now.\n\n${note.text}\n\nThis turn: start a chat on it (file the GitHub item as P0 in the current sprint if it needs one), or ask me one question. When it's handled, run: node ~/.claude/skills/dev-desk/desk.mjs hot ${note.id} done "<what happened, in one line>". It stays at the top of my Now until then.`;
+
 /** Fleet fork: a quick note from an email, a meeting or a hallway ask, kept until it's sorted. */
-export function QuickNoteButton(props: { readonly apps: ReadonlyArray<string> }) {
+export function QuickNoteButton(props: {
+  readonly apps: ReadonlyArray<string>;
+  /** The app's planner, who gets a Hot note at once. */
+  readonly plannerFor?: (app: string) => CardChatState | null;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -54,7 +68,13 @@ export function QuickNoteButton(props: { readonly apps: ReadonlyArray<string> })
         <NotebookPenIcon />
         Note
       </Button>
-      {open ? <QuickNoteDialog apps={props.apps} onClose={() => setOpen(false)} /> : null}
+      {open ? (
+        <QuickNoteDialog
+          apps={props.apps}
+          onClose={() => setOpen(false)}
+          {...(props.plannerFor ? { plannerFor: props.plannerFor } : {})}
+        />
+      ) : null}
     </>
   );
 }
@@ -88,6 +108,7 @@ export function FeedbackButton(props: {
 export function QuickNoteDialog(props: {
   readonly apps: ReadonlyArray<string>;
   readonly onClose: () => void;
+  readonly plannerFor?: (app: string) => CardChatState | null;
   readonly feedback?: { readonly context: string; readonly app: string | null };
 }) {
   return (
@@ -96,6 +117,7 @@ export function QuickNoteDialog(props: {
         <QuickNoteForm
           apps={props.apps}
           onClose={props.onClose}
+          {...(props.plannerFor ? { plannerFor: props.plannerFor } : {})}
           {...(props.feedback ? { feedback: props.feedback } : {})}
         />
       </DialogPopup>
@@ -116,7 +138,11 @@ export function QuickNoteForm(props: {
   readonly onSaved?: (note: InboxNote) => void;
   /** Feedback on the Board itself: where Rigo was, kept for the next fix batch, not triaged. */
   readonly feedback?: { readonly context: string; readonly app: string | null };
+  /** The app's planner, who gets a Hot note at once. */
+  readonly plannerFor?: (app: string) => CardChatState | null;
 }) {
+  const sendToChat = useSendToChat();
+  const [hot, setHot] = useState(false);
   const setOpen = (next: boolean) => {
     if (!next) props.onClose?.();
   };
@@ -177,19 +203,52 @@ export function QuickNoteForm(props: {
           proposal: null,
           result: null,
         };
-    saveInboxNote(note);
+    // Hot: straight to the app's planner, skipping triage; without one it waits on Now for triage.
+    const planner = hot && !feedback && app ? (props.plannerFor?.(app) ?? null) : null;
+    const saved: InboxNote =
+      hot && !feedback
+        ? {
+            ...note,
+            ...(planner
+              ? {
+                  state: "planner" as const,
+                  result: { url: null, label: `Hot: sent to ${chatTitle(planner.title)}` },
+                }
+              : {}),
+            hot: { at, to: planner?.threadId ?? null, doneAt: null, what: null },
+          }
+        : note;
+    saveInboxNote(saved);
+    if (planner) {
+      void sendToChat(planner, hotAsk(saved)).then((ok) =>
+        ok
+          ? undefined
+          : toastManager.add({
+              type: "error",
+              title: "Couldn't reach the planner",
+              description: "The note is on Now as Hot; Nudge it from there.",
+            }),
+      );
+    }
     if (props.onSaved) {
       props.onSaved(note);
       return;
     }
     toastManager.add({
       type: "success",
-      title: feedback ? "Feedback saved" : "Saved to the inbox",
+      title: feedback
+        ? "Feedback saved"
+        : hot
+          ? planner
+            ? `Hot: sent to ${chatTitle(planner.title)}`
+            : "Hot: on Now, waiting for triage"
+          : "Saved to the inbox",
       ...(feedback ? { description: "Claude reads it with the rest at the next fix batch." } : {}),
     });
     setText("");
     setWho("");
     setApp(null);
+    setHot(false);
     setOpen(false);
   };
   return (
@@ -297,7 +356,28 @@ export function QuickNoteForm(props: {
             </SelectPopup>
           </Select>
         </div>
-        {props.inline ? null : (
+        {props.feedback ? null : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant={hot ? "destructive" : "outline"}
+              aria-pressed={hot}
+              onClick={() => setHot((current) => !current)}
+            >
+              <FlameIcon />
+              Hot: needs moving now
+            </Button>
+            {hot ? (
+              <span className="text-xs text-muted-foreground">
+                {app
+                  ? `Goes straight to ${app}'s planner and stays at the top of Now until it's handled.`
+                  : "Pick the app to send it straight to its planner; without one it waits on Now for triage."}
+              </span>
+            ) : null}
+          </div>
+        )}
+        {props.inline || hot ? null : (
           <p className="text-xs text-muted-foreground">
             {props.feedback
               ? "Nothing for you to sort: Claude reads Board feedback together at the next fix batch and tells you what changed."
@@ -311,7 +391,7 @@ export function QuickNoteForm(props: {
             </Button>
           )}
           <Button type="submit" size="sm" disabled={!text.trim() || uploading > 0}>
-            {props.feedback ? "Send feedback" : "Save to inbox"}
+            {props.feedback ? "Send feedback" : hot ? "Send it now" : "Save to inbox"}
           </Button>
         </div>
       </form>

@@ -15,6 +15,7 @@ import {
   untitledTodayChats,
   liveTodos,
   todoPerson,
+  openHotNotes,
   plannerTodos,
   goalOf,
   waitingReports,
@@ -598,5 +599,36 @@ describe("stars", () => {
     expect(starOn(whole, "Precon", "Precon · Bids", now)?.feature).toBeNull();
     const off = withStar(whole, { app: "Precon", feature: null, reason: "" }, null, at);
     expect(starOn(parseDeskNotes(JSON.stringify(off)), "Precon", "Precon · Bids", now)).toBeNull();
+  });
+});
+
+describe("hot notes", () => {
+  it("keeps a Hot note at the top until it's handled, and survives a save", () => {
+    const at = "2026-11-30T20:00:00Z";
+    const note = (id: string, hot: unknown) => ({
+      id,
+      text: `Note ${id}`,
+      source: "Email",
+      who: null,
+      app: "Precon",
+      createdAt: at,
+      updatedAt: at,
+      state: "planner",
+      proposal: null,
+      result: null,
+      hot,
+    });
+    const parsed = parseDeskNotes(
+      JSON.stringify({
+        apps: {},
+        inbox: {
+          aaaa1: note("aaaa1", { at, to: "planner-thread-1", doneAt: null, what: null }),
+          aaaa2: note("aaaa2", { at, to: "planner-thread-1", doneAt: at, what: "Filed #401" }),
+          aaaa3: note("aaaa3", null),
+        },
+      }),
+    );
+    expect(openHotNotes(parsed).map((entry) => entry.id)).toEqual(["aaaa1"]);
+    expect(parsed.inbox.aaaa2?.hot?.what).toBe("Filed #401");
   });
 });

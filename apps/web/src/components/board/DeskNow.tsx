@@ -30,6 +30,7 @@ import {
   chatRoleOf,
   type DeskNotes,
   type PlannerDecision,
+  openHotNotes,
   type PlannerTodo,
   pushedUntil,
 } from "./deskNotes.logic";
@@ -44,6 +45,8 @@ import {
 } from "./deskLevels";
 import { arrivals, backAgain, stamp } from "./deskFocus.logic";
 import { resolveFleetBoardCard } from "./fleetBoard.logic";
+import { hotAsk } from "./DeskInbox";
+import { saveInboxNote } from "./deskNotesStore";
 import { useSendToChat } from "./deskSend";
 import { awaitedPr } from "./deskStage.logic";
 import {
@@ -51,6 +54,7 @@ import {
   type BehindGroup,
   behindGroup,
   chatWait,
+  HOT_STUCK_MS,
   KEEP_OR_CLOSE_MS,
   parkedOn,
 } from "./nowGroups.logic";
@@ -136,6 +140,7 @@ interface ChatTarget {
 }
 /** Queue order: finishing what's half done first, then quick calls, then longer work. */
 const VERB_ORDER: Record<string, number> = {
+  Hot: -1,
   Retest: 0,
   Stuck: 1,
   Ready: 1,
@@ -168,6 +173,8 @@ export interface NowInput {
   /** A ready PR's Merge page, in place. */
   readonly onOpenMerge?: (pr: DeskPr) => void;
   readonly onOpenSheet: (sheet: SheetSummary) => void;
+  /** Starts the triage chat, for a Hot note with no app. */
+  readonly onSortInbox?: () => void;
   /** Chats' roles and `next` lines: what tells a finished turn that needs Rigo from one that doesn't. */
   readonly notes?: DeskNotes;
   /** Planners' open questions, each opening its planning session. */
@@ -253,7 +260,10 @@ export function NowView(
     entry.onClick();
   };
   // Always oldest first (Rigo, 2026-11-28); Later moves a row to the bottom.
-  const ordered = oldestFirst(entries.filter((entry) => entry.mine));
+  // Hot notes always lead; the rest oldest first.
+  const ordered = oldestFirst(entries.filter((entry) => entry.mine)).toSorted(
+    (a, b) => Number(b.badge === "Hot") - Number(a.badge === "Hot"),
+  );
   const queue = [
     ...ordered.filter((entry) => !pushedOf(entry)),
     ...ordered.filter((entry) => pushedOf(entry)),
@@ -570,14 +580,14 @@ export function useNowEntries(props: NowInput): {
     );
   // The chat that published a sheet. It may not be on the Board's list (a delegated story chat
   // shown under its planner, or a settled one): then it's still there, just not watched here.
-  const sheetChat = (
-    sheet: SheetSummary,
+  const sheetChat = (sheet: SheetSummary) => chatById(sheet.thread?.threadId ?? null);
+  const chatById = (
+    threadId: string | null,
   ): {
     readonly chat: CardChatState | null;
     readonly target: ChatTarget | null;
     readonly state: { working: boolean; needsYou: boolean; since: string | null } | null;
   } => {
-    const threadId = sheet.thread?.threadId;
     if (!threadId) return { chat: null, target: null, state: null };
     const chat = props.chats.find((entry) => entry.threadId === threadId) ?? null;
     if (chat) return { chat, target: chat, state: chat };
@@ -735,7 +745,87 @@ export function useNowEntries(props: NowInput): {
     sheetsByPr.set(pr.url, tested);
     for (const sheet of tested) prsBySheet.set(sheet.id, [...(prsBySheet.get(sheet.id) ?? []), pr]);
   }
+  // Hot notes: at the top until handled, saying who has each and whether it's moving.
+  const hot = (props.notes ? openHotNotes(props.notes) : []).map((note): Entry => {
+    const mark = note.hot ?? { at: note.createdAt, to: null, doneAt: null, what: null };
+    const { chat, target, state } = chatById(mark.to);
+    const wait = chatWait(
+      state ?? (mark.to ? { working: false, needsYou: false, since: null } : null),
+      mark.at,
+      props.nowMs,
+      HOT_STUCK_MS,
+    );
+    const who = target ? chatTitle(target.title) : "its planner";
+    const quiet =
+      wait.quietMs !== null
+        ? ago(props.nowMs, new Date(props.nowMs - wait.quietMs).toISOString())
+        : "";
+    const app = note.app ?? OTHER;
+    const planner = !mark.to && note.app ? plannerOf(note.app) : null;
+    const done = () =>
+      saveInboxNote({
+        ...note,
+        state: note.state === "new" || note.state === "proposed" ? "filed" : note.state,
+        result: note.result ?? { url: null, label: "Hot: done" },
+        updatedAt: new Date().toISOString(),
+        hot: { ...mark, doneAt: new Date().toISOString(), what: "Marked done by Rigo" },
+      });
+    return {
+      key: `hot:${note.id}`,
+      lane: "review",
+      app,
+      badge: "Hot",
+      tone: "error",
+      title:
+        note.text
+          .replace(/!\[[^\]]*\]\([^)]*\)/g, "[picture]")
+          .split("\n")[0]
+          ?.slice(0, 140) ?? "",
+      meta: [note.who, note.source].filter(Boolean).join(" · "),
+      ask: !mark.to
+        ? planner
+          ? `Not sent yet: send it to ${chatTitle(planner.title)}`
+          : "No planner has it yet: sort it with triage now"
+        : wait.status === "working"
+          ? `${who} is on it`
+          : wait.status === "stuck"
+            ? `${who} has been quiet ${quiet}: nudge it, or mark it done`
+            : `${who} has it · quiet ${quiet}`,
+      mine: true,
+      minutes: 1,
+      waiting: ago(props.nowMs, mark.at),
+      since: mark.at,
+      onClick: () => (chat ? props.onOpenChat(chat) : undefined),
+      actions: [
+        ...(target && mark.to
+          ? [{ label: "Nudge the planner", run: () => say(target, hotAsk(note), "Nudged") }]
+          : []),
+        ...(planner
+          ? [
+              {
+                label: `Send to ${chatTitle(planner.title)}`,
+                run: () => {
+                  saveInboxNote({
+                    ...note,
+                    state: "planner",
+                    result: { url: null, label: `Hot: sent to ${chatTitle(planner.title)}` },
+                    updatedAt: new Date().toISOString(),
+                    hot: { ...mark, to: planner.threadId },
+                  });
+                  say(planner, hotAsk(note), "Sent to the planner");
+                },
+              },
+            ]
+          : []),
+        ...(!mark.to && !planner && props.onSortInbox
+          ? [{ label: "Sort it with triage now", run: props.onSortInbox }]
+          : []),
+        { label: "Mark done", run: done },
+      ],
+    };
+  });
   const entries: Entry[] = [
+    ...hot,
     ...props.chats
       .filter((chat) => chat.working)
       .map((chat) =>

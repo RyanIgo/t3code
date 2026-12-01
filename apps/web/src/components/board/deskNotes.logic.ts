@@ -217,6 +217,17 @@ export interface InboxNote {
   readonly proposal: InboxProposal | null;
   /** What it became: the issue or comment, or the planner it went to. */
   readonly result: { readonly url: string | null; readonly label: string } | null;
+  /** Hot: needs moving ASAP. Sent straight to the app's planner and kept at the top of Now. */
+  readonly hot?: HotMark | null;
+}
+
+export interface HotMark {
+  readonly at: string;
+  /** The planner it was sent to (thread id), or null while it waits for an app or triage. */
+  readonly to: string | null;
+  /** When it was handled, and what came of it (the chat's line or Rigo's "Done"). */
+  readonly doneAt: string | null;
+  readonly what: string | null;
 }
 
 /** One stretch of a chat working on an item; `until` is null while it's still on it. */
@@ -1086,11 +1097,31 @@ function readInbox(value: unknown): Record<string, InboxNote> {
             result: result
               ? { url: githubUrl(result.url), label: short(result.label, 200) ?? "" }
               : null,
+            hot: readHot(note.hot),
           },
         ],
       ];
     }),
   );
+}
+
+function readHot(value: unknown): HotMark | null {
+  if (typeof value !== "object" || value === null) return null;
+  const hot = value as Record<string, unknown>;
+  if (typeof hot.at !== "string") return null;
+  return {
+    at: hot.at,
+    to: typeof hot.to === "string" && THREAD_ID.test(hot.to) ? hot.to : null,
+    doneAt: typeof hot.doneAt === "string" ? hot.doneAt : null,
+    what: short(hot.what, 300),
+  };
+}
+
+/** Hot notes not handled yet, oldest first. */
+export function openHotNotes(notes: DeskNotes): InboxNote[] {
+  return Object.values(notes.inbox)
+    .filter((note) => note.hot && !note.hot.doneAt && note.state !== "dismissed")
+    .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 /** Adds or replaces an inbox note. */

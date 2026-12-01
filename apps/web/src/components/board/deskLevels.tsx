@@ -163,6 +163,7 @@ const VERB_STYLE: Record<string, string> = {
   Blocked: "bg-red-500/14 text-red-700 dark:text-red-300",
   "Sheet done": "bg-green-500/14 text-green-700 dark:text-green-300",
   Stuck: "bg-red-500/14 text-red-700 dark:text-red-300",
+  Hot: "bg-red-600 text-white",
   Ready: "bg-green-500/14 text-green-700 dark:text-green-300",
   "Keep?": "bg-amber-500/16 text-amber-800 dark:text-amber-300",
 };

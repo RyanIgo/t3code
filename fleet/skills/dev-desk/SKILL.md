@@ -468,6 +468,11 @@ node ~/.claude/skills/dev-desk/desk.mjs capture "<what Rigo was told>" --who Mad
 - **Planners** see notes sent to them under "From Rigo's inbox" in `context`; turn each into
   goals or items as fits the app's direction, and tell Rigo what you did.
 - Use `capture` when Rigo mentions a request in a chat that isn't about the current work.
+- **Hot notes** ("HOT from Rigo: …") skip triage and come straight to the app's planner, or to
+  triage when he didn't pick an app (`desk.mjs inbox` marks them HOT: sort those first). Act this
+  turn: start a chat on it (file the item as P0 in the current sprint if it needs one), or ask him
+  one question. When it's handled, `desk.mjs hot <id> done "<what happened>"`; until then it sits
+  at the top of his Now, and after two quiet hours it shows as stuck.
 
 ## How the work is organized
 

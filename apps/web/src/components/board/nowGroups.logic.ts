@@ -45,6 +45,8 @@ export function behindGroup(entry: {
 const DAY_MS = 86_400_000;
 /** A wait with no movement for this long is stuck: it comes to Rigo's queue. */
 const STUCK_MS = DAY_MS;
+/** A hot note's planner gets two hours. */
+export const HOT_STUCK_MS = 2 * 3_600_000;
 /** A sheet nobody touched for this long asks "keep or close?" instead of waiting quietly. */
 export const KEEP_OR_CLOSE_MS = 14 * DAY_MS;
 
@@ -61,6 +63,7 @@ export function chatWait(
   } | null,
   handedAt: string | null | undefined,
   nowMs: number,
+  stuckMs: number = STUCK_MS,
 ): { readonly status: "working" | "idle" | "stuck"; readonly quietMs: number | null } {
   if (!chat) return { status: "stuck", quietMs: null };
   if (chat.working) return { status: "working", quietMs: 0 };
@@ -68,7 +71,7 @@ export function chatWait(
   const quietMs = last > 0 ? nowMs - last : null;
   // A chat asking Rigo something is on his queue as its own row, so it isn't stuck.
   if (chat.needsYou) return { status: "idle", quietMs };
-  return { status: quietMs !== null && quietMs > STUCK_MS ? "stuck" : "idle", quietMs };
+  return { status: quietMs !== null && quietMs > stuckMs ? "stuck" : "idle", quietMs };
 }
 
 /** The item numbers a parked next waits for: the "#N" right after until, after, once or when. */
