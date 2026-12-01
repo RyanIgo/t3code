@@ -840,8 +840,11 @@ async function status(app) {
     console.log(`\nBehind the scenes, ${group} (${list.length}):`);
     for (const row of list) console.log(line(row));
   }
-  if (body.chats === "not reported")
-    console.log("\n(Chats' own state isn't reported to the hub yet: rows about a chat may lag.)");
+  const offline = (body.machines ?? []).filter((machine) => !machine.online);
+  if (offline.length > 0)
+    console.log(
+      `\n(Not heard from lately, so their chats are left out: ${offline.map((machine) => machine.machine).join(", ")}.)`,
+    );
 }
 
 /**

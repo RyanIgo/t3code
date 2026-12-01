@@ -1,8 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 
-import { isLatestRunSettled } from "../../session-logic";
+import {
+  hasUnseenCompletion,
+  isLatestRunSettled,
+  resolveSidebarThreadStatus,
+} from "../../threadStatus.logic";
 import type { SidebarThreadSummary } from "../../types";
-import { hasUnseenCompletion, resolveSidebarThreadStatus } from "../Sidebar.logic";
 
 /**
  * Fleet board: every thread from every paired environment, one row per project

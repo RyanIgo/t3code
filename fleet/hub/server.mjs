@@ -172,13 +172,13 @@ async function writeDocument(name, record) {
   }
 }
 
-function readBody(req) {
+function readBody(req, max = MAX_CATALOG_BYTES) {
   return new Promise((resolveBody, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_CATALOG_BYTES) {
+      if (size > max) {
         reject(Object.assign(new Error("too large"), { status: 413 }));
         req.destroy();
         return;
@@ -986,6 +986,8 @@ async function tidyDesk() {
 // agents see the rows the Board shows. Kept a minute; any change to its inputs clears it.
 let statusRules;
 let statusCache = null;
+// Each machine's chats, as its T3 last reported them (background/FleetHubReporter.ts).
+const chatReports = new Map();
 function statusChanged() {
   statusCache = null;
   broadcast("status");
@@ -1005,15 +1007,37 @@ async function workStatus(origin) {
       sheets,
       nowMs: Date.now(),
       origin,
+      reports: [...chatReports.values()],
     }),
-    // Until machines report their chats, rows that hang on a chat's state can be out of date.
-    chats: "not reported",
   };
   statusCache = { at: Date.now(), value };
   return value;
 }
 
 async function handleDesk(pathname, req, res) {
+  if (pathname === "/fleet/chats" && req.method === "POST") {
+    // A busy machine's two weeks of chats can pass the artifact cap; titles and states only.
+    const body = JSON.parse(await readBody(req, 8 * 1024 * 1024));
+    const environmentId = text(body?.environmentId, 120);
+    if (!environmentId || !Array.isArray(body.threads) || !Array.isArray(body.projects)) {
+      send(res, 400, { error: "expected { environmentId, machine, projects, threads }" });
+      return true;
+    }
+    const previous = chatReports.get(environmentId);
+    const threads = JSON.stringify(body.threads);
+    chatReports.set(environmentId, {
+      environmentId,
+      machine: text(body.machine, 80) ?? environmentId,
+      at: new Date().toISOString(),
+      projects: body.projects,
+      threads: body.threads,
+      signature: threads,
+    });
+    // A heartbeat with nothing new keeps the machine online without redoing the status.
+    if (previous?.signature !== threads) statusChanged();
+    send(res, 200, { ok: true });
+    return true;
+  }
   if (pathname === "/fleet/status" && req.method === "GET") {
     const value = await workStatus(`https://${req.headers.host ?? "localhost"}`);
     send(res, value ? 200 : 503, value ?? { error: "status rules not deployed" });
@@ -1279,7 +1303,9 @@ const server = NodeHttp.createServer(async (req, res) => {
     }
     if (await handleArtifacts(pathname, req, res, login, owner)) return;
     if (
-      (pathname.startsWith("/fleet/desk") || pathname === "/fleet/status") &&
+      (pathname.startsWith("/fleet/desk") ||
+        pathname === "/fleet/status" ||
+        pathname === "/fleet/chats") &&
       (await handleDesk(pathname, req, res))
     )
       return;
