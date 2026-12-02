@@ -10,6 +10,7 @@ import {
   type PullRequestListState,
 } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
+import { groupByReadiness } from "../../fleet/pullRequests/readinessGroups";
 
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
@@ -309,7 +310,7 @@ export function usePullRequestDisplayGroups({
             : overridden,
       };
     });
-    return sortPullRequestGroups(
+    const sorted = sortPullRequestGroups(
       enriched,
       sort,
       text,
@@ -318,6 +319,12 @@ export function usePullRequestDisplayGroups({
         readPullRequestDiffStat(statsByRow, entry) !== undefined,
       involvement,
     );
+    // Fleet fork: Merge readiness groups by what stands between each pull request and a merge.
+    // Its keys only name groups on screen (React keys, header icons), so they stand in for the
+    // involvement keys here.
+    return sort === "ready" && text.trim().length === 0
+      ? (groupByReadiness(sorted) as unknown as typeof sorted)
+      : sorted;
   })();
   const shownCount = displayGroups.reduce((count, group) => count + group.entries.length, 0);
   const hostActionsOf = pullRequestHostActions(hosts);
