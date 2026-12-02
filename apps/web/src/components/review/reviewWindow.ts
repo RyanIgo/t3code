@@ -76,8 +76,8 @@ export function useAppMessageSender(threadKey: string | null): AppMessageSender 
   );
 }
 
-/** The Page replaces the chat ("page"), sits beside it ("side"), or stays away ("chat"). */
-export type ReviewView = "chat" | "page" | "side";
+/** The left panel shows the chat ("chat") or the chat's Page ("page"); the Page also opens as a right-panel surface. */
+export type ReviewView = "chat" | "page";
 
 const REVIEW_VIEW_KEY = "t3-fleet:review-view";
 const viewListeners = new Set<() => void>();
@@ -85,7 +85,8 @@ let reviewView: ReviewView = "chat";
 try {
   const stored =
     typeof window !== "undefined" ? window.localStorage.getItem(REVIEW_VIEW_KEY) : null;
-  if (stored === "page" || stored === "side") reviewView = stored;
+  // "side" (Page beside the chat) is retired; it falls back to the chat.
+  if (stored === "page") reviewView = stored;
 } catch {
   // Storage is blocked; the chat shows.
 }
@@ -101,14 +102,9 @@ export function setReviewView(next: ReviewView): void {
   for (const listener of viewListeners) listener();
 }
 
-/** Ctrl/Alt+T: flip between the chat and the Page (from the side view, back to the chat). */
+/** Ctrl/Alt+T: flip the left panel between the chat and the Page. */
 export function toggleReviewPage(): void {
   setReviewView(reviewView === "page" ? "chat" : "page");
-}
-
-/** Alt+Shift+T: show or hide the Page beside the chat. */
-export function toggleReviewSide(): void {
-  setReviewView(reviewView === "side" ? "chat" : "side");
 }
 
 /** Whether the Review tab shows the chat or the chat's Page. */

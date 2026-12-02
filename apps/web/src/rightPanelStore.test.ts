@@ -58,6 +58,18 @@ describe("rightPanelStore", () => {
     );
   });
 
+  it("opens the fleet Page as one reusable surface beside the browser", () => {
+    const store = useRightPanelStore.getState();
+    store.openBrowser(refA, "tab-a");
+    store.open(refA, "page");
+    store.open(refA, "page");
+    const state = useRightPanelStore.getState().byThreadKey;
+    expect(selectActiveRightPanelSurface(state, refA)?.id).toBe("page");
+    expect(
+      Object.values(state).flatMap((thread) => thread.surfaces.map((surface) => surface.id)),
+    ).toEqual(["browser:tab-a", "page"]);
+  });
+
   it("records single and bulk tab closes, newest first", () => {
     const store = useRightPanelStore.getState();
     const pr = pullRequestSurface({
