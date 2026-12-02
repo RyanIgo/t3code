@@ -1347,9 +1347,14 @@ async function handleUpdates(pathname, req, res, login) {
 const HUB_DIR = NodePath.dirname(new URL(import.meta.url).pathname);
 // The hub's own pages. A page with `nav` is listed in T3's sidebar (GET /fleet/nav), so a new
 // admin page needs only its entry here; T3 itself doesn't change. Icons are the names T3 knows
-// (apps/web/src/fleet/FleetNav.tsx), with a generic one for any other.
+// (apps/web/src/fleet/FleetNav.tsx), with a generic one for any other. `pinned` also puts it in
+// the sidebar's top bar.
 const HUB_PAGES = [
-  { path: "/fleet/repos", file: "repos.html", nav: { label: "Your repos", icon: "repos" } },
+  {
+    path: "/fleet/repos",
+    file: "repos.html",
+    nav: { label: "Your repos", icon: "repos", pinned: true },
+  },
   { path: "/fleet/machines", file: "machines.html", nav: { label: "Machines", icon: "machines" } },
   { path: "/fleet/project", file: "project.html" },
 ];

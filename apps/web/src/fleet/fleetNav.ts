@@ -10,6 +10,7 @@ const FleetNavItem = Schema.Struct({
   path: Schema.String,
   label: Schema.String,
   icon: Schema.optional(Schema.String),
+  pinned: Schema.optional(Schema.Boolean),
 });
 export type FleetNavItem = typeof FleetNavItem.Type;
 

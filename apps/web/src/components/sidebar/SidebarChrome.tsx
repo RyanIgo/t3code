@@ -44,7 +44,7 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarOrderButton } from "./SidebarOrderButton";
-import { FleetNavItems } from "~/fleet/FleetNav";
+import { FleetHeaderLinks, FleetNavItems } from "~/fleet/FleetNav";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -96,6 +96,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
+      <FleetHeaderLinks />
       <SidebarOrderButton />
     </div>
   );

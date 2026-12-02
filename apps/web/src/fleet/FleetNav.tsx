@@ -1,8 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
+
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { FolderGit2Icon, LayoutDashboardIcon, ServerIcon } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
-import { useFleetNav } from "./fleetNav";
+import { type FleetNavItem, useFleetNav } from "./fleetNav";
 
 const ICONS: Record<string, ReactNode> = {
   repos: <FolderGit2Icon />,
@@ -13,6 +15,31 @@ const ICONS: Record<string, ReactNode> = {
  * Fleet fork: the hub's admin pages as sidebar items. The sidebar passes its own item so these
  * look like upstream's; each opens /hub/<id> (routes/_chat.hub.$page.tsx).
  */
+const iconOf = (item: FleetNavItem) => ICONS[item.icon ?? ""] ?? <LayoutDashboardIcon />;
+
+/** Fleet fork: pinned hub pages as buttons in the sidebar's top bar, beside the order button. */
+export function FleetHeaderLinks() {
+  const items = useFleetNav().filter((item) => item.pinned);
+  const navigate = useNavigate();
+  return items.map((item) => (
+    <SharedTooltipTrigger
+      key={item.id}
+      side="bottom"
+      label={item.label}
+      render={
+        <button
+          type="button"
+          aria-label={item.label}
+          onClick={() => void navigate({ to: "/hub/$page", params: { page: item.id } })}
+          className="relative z-10 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/70 outline-hidden hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-3.5"
+        />
+      }
+    >
+      {iconOf(item)}
+    </SharedTooltipTrigger>
+  ));
+}
+
 export function FleetNavItems({
   Item,
   onNavigate,
@@ -20,12 +47,12 @@ export function FleetNavItems({
   Item: ComponentType<{ icon: ReactNode; label: string; onClick: () => void }>;
   onNavigate?: () => void;
 }) {
-  const items = useFleetNav();
+  const items = useFleetNav().filter((item) => !item.pinned);
   const navigate = useNavigate();
   return items.map((item) => (
     <Item
       key={item.id}
-      icon={ICONS[item.icon ?? ""] ?? <LayoutDashboardIcon />}
+      icon={iconOf(item)}
       label={item.label}
       onClick={() => {
         onNavigate?.();
