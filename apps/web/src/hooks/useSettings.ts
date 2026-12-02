@@ -157,10 +157,12 @@ async function hydrateClientSettings(): Promise<void> {
       if (persistedSettings) {
         replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
       }
+      const fleetLinkFix = fleetLinkTargetFix(persistedSettings);
       unsubscribeOtherTabClientSettings ??= subscribeBrowserClientSettingsWrites(
         refreshClientSettingsFromOtherTab,
       );
       setClientSettingsHydrationStatus("ready");
+      if (fleetLinkFix) void persistClientSettingsPatch(fleetLinkFix);
     } catch (error) {
       if (hydrationGeneration === clientSettingsHydrationGeneration) {
         setClientSettingsHydrationStatus("failed");
@@ -181,6 +183,28 @@ async function hydrateClientSettings(): Promise<void> {
   clientSettingsHydrationPromise = hydrationPromise;
 
   return clientSettingsHydrationPromise;
+}
+
+const FLEET_LINK_TARGET_KEY = "t3-fleet:link-target-app-v1";
+
+/**
+ * Fleet fork: chat links open in the embedded browser by default. Settings saved before that
+ * default changed still say "system" (every save writes all settings), so flip them once per
+ * browser; a later choice of "system" in Settings sticks.
+ */
+export function fleetLinkTargetFix(
+  saved: Partial<ClientSettings> | null | undefined,
+  storage: Pick<Storage, "getItem" | "setItem"> | null = typeof localStorage === "undefined"
+    ? null
+    : localStorage,
+): ClientSettingsPatch | null {
+  try {
+    if (!storage || storage.getItem(FLEET_LINK_TARGET_KEY) !== null) return null;
+    storage.setItem(FLEET_LINK_TARGET_KEY, "done");
+  } catch {
+    return null;
+  }
+  return saved?.browserLinkTarget === "system" ? { browserLinkTarget: "app" } : null;
 }
 
 function refreshClientSettingsFromOtherTab(): void {
