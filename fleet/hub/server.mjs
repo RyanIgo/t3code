@@ -1627,7 +1627,6 @@ const connector = createConnector({
   dataRoot: DATA_ROOT,
   owners: OWNERS,
   readSetting,
-  desk,
   // The connector's writes (inbox notes) go through the same queue and version as the Board's.
   changeNotes: async (change) => {
     notes.change((doc, at) => {
