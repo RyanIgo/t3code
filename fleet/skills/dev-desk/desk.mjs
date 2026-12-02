@@ -1615,7 +1615,7 @@ async function chatpage(sub, allArgs) {
   const chat = options.chat || process.env.T3CODE_THREAD_ID;
   const pagePath = (id, tail = "") => `/fleet/workpages/${encodeURIComponent(id)}${tail}`;
   const usage =
-    'Usage: node desk.mjs chatpage show [--chat <id>] | list [--app "<app>"] | add <section> "<text>" [--top] [--chat <id>] | move "<line text or number>" <section> [--to <chat id>] [--top] [--chat <id>] | mark "<line>" open|done|failed|doing [--chat <id>] | remove "<line>" [--chat <id>]';
+    'Usage: node desk.mjs chatpage show [--chat <id>] | list [--app "<app>"] | add <section> "<text>" [--top] [--chat <id>] | move "<line text or number>" <section> [--to <chat id>] [--top] [--chat <id>] | mark "<line>" open|done|failed|doing [--chat <id>] | remove "<line>" [--chat <id>] | upload <image file> <section> ["caption"] | image <id> <file to save to>';
   if (sub === "list") {
     const query = options.app ? `?app=${encodeURIComponent(options.app)}` : "";
     const { pages } = (await call(`/fleet/workpages${query}`)).body;
@@ -1629,6 +1629,40 @@ async function chatpage(sub, allArgs) {
     return;
   }
   if (!chat) fail("Run this inside a T3 chat, or pass --chat <thread id>.");
+  if (sub === "image") {
+    const [id, outFile] = positional;
+    if (!id || !outFile)
+      fail("Usage: node desk.mjs chatpage image <image id, e.g. 0a1b…c3.png> <file to save to>");
+    const response = await fetch(
+      `${hubUrl()}/fleet/workpages/images/${encodeURIComponent(id.replace(/^img:/, ""))}`,
+    ).catch(() => null);
+    if (!response?.ok) fail("That image isn't on the hub.");
+    NodeFS.writeFileSync(outFile, Buffer.from(await response.arrayBuffer()));
+    return console.log(`Saved ${outFile}. Look at it with the Read tool.`);
+  }
+  if (sub === "upload") {
+    const [file, section, ...caption] = positional;
+    if (!file || !section)
+      fail('Usage: node desk.mjs chatpage upload <image file> <section> ["caption"] [--chat <id>]');
+    const bytes = NodeFS.readFileSync(file);
+    const stored = await call("/fleet/workpages/images", {
+      method: "POST",
+      body: JSON.stringify({ name: NodePath.basename(file), data: bytes.toString("base64") }),
+    });
+    if (stored.status !== 200) fail(stored.body?.error ?? `The hub answered ${stored.status}.`);
+    const name =
+      NodePath.basename(file)
+        .replace(/\.[^.]+$/, "")
+        .replace(/[[\]()]/g, "")
+        .slice(0, 24) || "image";
+    const text = `${caption.join(" ")} ![${name}](img:${stored.body.id})`.trim();
+    const answer = await call(pagePath(chat, "/ops"), {
+      method: "POST",
+      body: JSON.stringify({ op: "add", section, text, by: "agent" }),
+    });
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    return console.log(`Added to ${section}: ${text}`);
+  }
   if (sub === "show" || sub === undefined) {
     const answer = await call(pagePath(chat));
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);

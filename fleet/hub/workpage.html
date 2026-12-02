@@ -89,7 +89,17 @@
         border-radius: 4px;
         cursor: text;
       }
-      .row:hover:not(.on) {
+      .row:not(.on) {
+        user-select: none;
+      }
+      .row.sel {
+        background: color-mix(in srgb, var(--accent) 22%, transparent);
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+      #doc:focus {
+        outline: none;
+      }
+      .row:hover:not(.on):not(.sel) {
         background: color-mix(in srgb, var(--chip) 60%, transparent);
       }
       .row.on {
@@ -209,6 +219,59 @@
         background: color-mix(in srgb, var(--bad) 18%, transparent);
         color: var(--bad);
       }
+      a.img {
+        display: inline-block;
+        max-width: 14em;
+        padding: 0 5px;
+        overflow: hidden;
+        vertical-align: bottom;
+        border-radius: 8px;
+        background: var(--chip);
+        color: var(--quiet);
+        font-size: 11px;
+        text-decoration: none;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      a.img:hover {
+        color: var(--accent);
+      }
+      #lightbox {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.92);
+        cursor: zoom-out;
+      }
+      #lightbox[hidden] {
+        display: none;
+      }
+      #lightbox img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+      }
+      #lightbox span {
+        position: absolute;
+        top: 8px;
+        left: 12px;
+        color: #ddd;
+        font-size: 12px;
+      }
+      #addimg {
+        flex: none;
+        margin-left: auto;
+        padding: 1px 8px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--chip);
+        color: var(--ink);
+        font: inherit;
+        cursor: pointer;
+      }
       #msg {
         padding: 24px 12px;
         color: var(--quiet);
@@ -223,11 +286,23 @@
         <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd> copy · <kbd>Ctrl</kbd>+<kbd
           >Enter</kbd
         >
-        check · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> delete · <kbd>Tab</kbd> indent ·
-        <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo
+        check · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> delete · <kbd>Shift</kbd>+click or
+        drag selects lines · paste or drop an image · <kbd>Tab</kbd> indent · <kbd>Ctrl</kbd>+<kbd
+          >Z</kbd
+        >
+        undo
       </span>
+      <button id="addimg" type="button">+ Image</button>
     </div>
     <div id="doc"></div>
+    <div id="lightbox" hidden><span></span><img alt="" /></div>
+    <input
+      id="file"
+      type="file"
+      accept="image/png,image/jpeg,image/gif,image/webp"
+      multiple
+      hidden
+    />
     <div id="msg" hidden></div>
     <script>
       const thread = new URLSearchParams(location.search).get("thread");
@@ -240,6 +315,11 @@
       let version = -1;
       let active = -1;
       let caret = null;
+      let selAnchor = -1;
+      let selHead = -1;
+      let lastActive = 0;
+      let dragFrom = null;
+      let suppressClick = false;
       let dirty = false;
       let saving = false;
       let saveAgain = false;
@@ -255,12 +335,20 @@
       const BULLET = /^(\s*)([-*+])\s(.*)$/;
       const NUMBERED = /^(\s*)(\d+)\.\s(.*)$/;
 
+      const multi = () => selAnchor >= 0 && selHead >= 0 && selAnchor !== selHead;
+      const range = () => [Math.min(selAnchor, selHead), Math.max(selAnchor, selHead)];
+
       const esc = (s) =>
         s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
       function inline(raw) {
         const codes = [];
         let s = esc(raw).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
+        s = s.replace(
+          /!\[([^\]]*)\]\(img:([a-f0-9]{24}\.(?:png|jpg|gif|webp))\)/g,
+          (_, alt, id) =>
+            `<a class="img" href="/fleet/workpages/images/${id}" data-img="${id}">▣ ${alt || "image"}</a>`,
+        );
         s = s.replace(
           /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
           '<a href="$2" target="_blank" rel="noopener">$1</a>',
@@ -330,8 +418,13 @@
 
       function render() {
         $doc.replaceChildren();
+        const [lo, hi] = multi() ? range() : [-1, -2];
         lines.forEach((text, i) => {
-          if (i !== active) return $doc.append(rowFor(text, i));
+          if (i !== active) {
+            const plain = rowFor(text, i);
+            if (i >= lo && i <= hi) plain.classList.add("sel");
+            return $doc.append(plain);
+          }
           const row = document.createElement("div");
           row.className = "row on";
           row.dataset.i = String(i);
@@ -342,6 +435,7 @@
           ta.setAttribute("aria-label", `Line ${i + 1}`);
           ta.addEventListener("input", onInput);
           ta.addEventListener("keydown", onKey);
+          ta.addEventListener("paste", onPaste);
           row.append(ta);
           $doc.append(row);
         });
@@ -352,6 +446,10 @@
           const at = caret ?? ta.value.length;
           ta.setSelectionRange(at, at);
           ta.scrollIntoView({ block: "nearest" });
+        }
+        if (multi()) {
+          $doc.focus({ preventScroll: true });
+          $doc.querySelector(`.row[data-i="${selHead}"]`)?.scrollIntoView({ block: "nearest" });
         }
         caret = null;
       }
@@ -379,12 +477,15 @@
         saveTimer = setTimeout(save, 700);
       }
 
-      function structural(next, nextActive, nextCaret = null) {
+      function structural(next, nextActive, nextCaret = null, sel = null) {
         clearTimeout(burstTimer);
         burst = false;
         snap();
         lines = next.length > 0 ? next : [""];
-        active = Math.max(0, Math.min(nextActive, lines.length - 1));
+        active = nextActive < 0 ? -1 : Math.min(nextActive, lines.length - 1);
+        if (active >= 0) lastActive = active;
+        selAnchor = sel ? sel.anchor : -1;
+        selHead = sel ? sel.head : -1;
         caret = nextCaret;
         render();
         changed();
@@ -571,6 +672,26 @@
           return structural(next, i, Math.max(0, start + shift));
         }
         const tall = ta.scrollHeight > 30;
+        if (
+          mod &&
+          key.toLowerCase() === "a" &&
+          start === 0 &&
+          end === text.length &&
+          lines.length > 1
+        ) {
+          event.preventDefault();
+          return selectRange(0, lines.length - 1);
+        }
+        if (event.shiftKey && !event.altKey && !mod) {
+          if (key === "ArrowUp" && i > 0 && (!tall || start === 0)) {
+            event.preventDefault();
+            return selectRange(i, i - 1);
+          }
+          if (key === "ArrowDown" && i < lines.length - 1 && (!tall || end === text.length)) {
+            event.preventDefault();
+            return selectRange(i, i + 1);
+          }
+        }
         if (key === "ArrowUp" && !event.altKey && !event.shiftKey && i > 0) {
           if (!tall || start === 0) {
             event.preventDefault();
@@ -591,8 +712,88 @@
 
       function go(i, at) {
         active = i;
+        if (i >= 0) lastActive = i;
+        selAnchor = -1;
+        selHead = -1;
         caret = at;
         render();
+      }
+
+      function selectRange(anchor, head) {
+        if (anchor === head) return go(anchor, null);
+        active = -1;
+        selAnchor = anchor;
+        selHead = head;
+        caret = null;
+        render();
+      }
+
+      const sel = (anchor, head) => ({ anchor, head });
+
+      function moveBlock(lo, hi, d) {
+        if ((d < 0 && lo === 0) || (d > 0 && hi === lines.length - 1)) return;
+        const next = lines.slice();
+        if (d < 0) next.splice(hi, 0, next.splice(lo - 1, 1)[0]);
+        else next.splice(lo, 0, next.splice(hi + 1, 1)[0]);
+        structural(next, -1, null, sel(selAnchor + d, selHead + d));
+      }
+
+      function copyBlock(lo, hi, d) {
+        const next = lines.slice();
+        next.splice(d < 0 ? lo : hi + 1, 0, ...lines.slice(lo, hi + 1));
+        const at = d < 0 ? lo : hi + 1;
+        structural(next, -1, null, sel(at, at + (hi - lo)));
+      }
+
+      function deleteBlock(lo, hi) {
+        const next = lines.slice();
+        next.splice(lo, hi - lo + 1);
+        structural(next, Math.min(lo, Math.max(0, next.length - 1)));
+      }
+
+      function cycleBlock(lo, hi) {
+        const tasks = lines.slice(lo, hi + 1).map((l) => TASK.exec(l));
+        const allDone = tasks.every((t) => t === null || t[3].toLowerCase() === "x");
+        const mark = tasks.some((t) => t !== null) && allDone ? " " : "x";
+        const next = lines.slice();
+        for (let i = lo; i <= hi; i++) {
+          const text = lines[i];
+          if (text.trim() === "" || HEADING.test(text)) continue;
+          const task = TASK.exec(text);
+          const bullet = BULLET.exec(text);
+          next[i] = task
+            ? `${task[1]}${task[2]} [${mark}] ${task[4]}`
+            : bullet
+              ? `${bullet[1]}${bullet[2]} [${mark}] ${bullet[3]}`
+              : `- [${mark}] ${text.trim()}`;
+        }
+        structural(next, -1, null, sel(selAnchor, selHead));
+      }
+
+      function indentBlock(lo, hi, dir) {
+        const next = lines.slice();
+        for (let i = lo; i <= hi; i++) {
+          if (next[i].trim() === "") continue;
+          next[i] = dir > 0 ? `  ${next[i]}` : next[i].replace(/^ {1,2}/, "");
+        }
+        structural(next, -1, null, sel(selAnchor, selHead));
+      }
+
+      function onPaste(event) {
+        const text = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
+        if (!text.includes("\n")) return;
+        event.preventDefault();
+        const ta = event.target;
+        const parts = text.replace(/\n$/, "").split("\n");
+        const i = active;
+        const before = lines[i].slice(0, ta.selectionStart);
+        const after = lines[i].slice(ta.selectionEnd);
+        parts[0] = before + parts[0];
+        const at = parts.at(-1).length;
+        parts[parts.length - 1] += after;
+        const next = lines.slice();
+        next.splice(i, 1, ...parts);
+        structural(next, i + parts.length - 1, at);
       }
 
       function undo(from, to) {
@@ -606,13 +807,285 @@
         changed();
       }
 
+      $doc.tabIndex = -1;
+
+      function rowIndexAt(target) {
+        const row = target instanceof Element ? target.closest(".row") : null;
+        return row ? Number(row.dataset.i) : -1;
+      }
+
+      $doc.addEventListener("mousedown", (event) => {
+        suppressClick = false;
+        if (event.button !== 0 || event.target.closest("textarea, .cb, a")) return;
+        const i = rowIndexAt(event.target);
+        if (i < 0) return;
+        if (event.shiftKey) {
+          event.preventDefault();
+          suppressClick = true;
+          const anchor = active >= 0 ? active : multi() ? selAnchor : lastActive;
+          return selectRange(anchor, i);
+        }
+        dragFrom = i;
+      });
+
+      $doc.addEventListener("mousemove", (event) => {
+        if (dragFrom === null || event.buttons !== 1) return;
+        const i = rowIndexAt(event.target);
+        if (i < 0 || (i === dragFrom && !multi())) return;
+        if (multi() && selHead === i && selAnchor === dragFrom) return;
+        suppressClick = true;
+        selectRange(dragFrom, i);
+      });
+
+      document.addEventListener("mouseup", () => {
+        dragFrom = null;
+        // The click that follows a drag or shift-click is ignored; a later one never is.
+        setTimeout(() => (suppressClick = false), 0);
+      });
+
       $doc.addEventListener("click", (event) => {
-        const row = event.target.closest(".row");
+        if (suppressClick) {
+          suppressClick = false;
+          return;
+        }
+        const row = event.target.closest?.(".row");
         if (!row || row.classList.contains("on")) return;
         const i = Number(row.dataset.i);
         if (event.target.closest(".cb")) return cycle(i);
+        const picture = event.target.closest("a[data-img]");
+        if (picture && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+          return openLightbox(picture.dataset.img, picture.textContent.replace(/^▣\s*/, ""));
+        }
         if (event.target.closest("a")) return;
         go(i, null);
+      });
+
+      const $lightbox = document.getElementById("lightbox");
+      function openLightbox(id, name) {
+        $lightbox.querySelector("img").src = `/fleet/workpages/images/${id}`;
+        $lightbox.querySelector("span").textContent = `${name} · click or Esc to close`;
+        $lightbox.hidden = false;
+        $lightbox.requestFullscreen?.().catch(() => {});
+      }
+      function closeLightbox() {
+        if ($lightbox.hidden) return;
+        $lightbox.hidden = true;
+        $lightbox.querySelector("img").removeAttribute("src");
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      }
+      $lightbox.addEventListener("click", closeLightbox);
+      document.addEventListener("fullscreenchange", () => {
+        if (!document.fullscreenElement) closeLightbox();
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !$lightbox.hidden) {
+          event.preventDefault();
+          closeLightbox();
+        }
+      });
+
+      const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+      const MAX_SEND = 6 * 1024 * 1024;
+
+      function toBlobUrl(file) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => resolve({ img, url });
+          img.onerror = () => reject(new Error("That file isn't a picture"));
+          img.src = url;
+        });
+      }
+
+      async function shrink(file) {
+        if (file.size <= 3 * 1024 * 1024 && IMAGE_TYPES.includes(file.type)) return file;
+        const { img, url } = await toBlobUrl(file);
+        const scale = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        return new Promise((resolve, reject) =>
+          canvas.toBlob(
+            (blob) =>
+              blob && blob.size <= MAX_SEND
+                ? resolve(blob)
+                : reject(new Error("That picture is too big")),
+            "image/jpeg",
+            0.85,
+          ),
+        );
+      }
+
+      const toBase64 = (blob) =>
+        new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+          reader.onerror = () => reject(new Error("Couldn't read the picture"));
+          reader.readAsDataURL(blob);
+        });
+
+      function altOf(name) {
+        const base = name
+          .replace(/\.[^.]+$/, "")
+          .replace(/[\[\]()]/g, "")
+          .trim();
+        return !base || base === "image" ? "screenshot" : base.slice(0, 24);
+      }
+
+      function insertImage(markdown) {
+        const i = Math.min(
+          Math.max(active >= 0 ? active : multi() ? selHead : lastActive, 0),
+          lines.length - 1,
+        );
+        const text = lines[i];
+        const next = lines.slice();
+        if (text.trim() !== "" && !HEADING.test(text)) {
+          next[i] = `${text.trimEnd()} ${markdown}`;
+          return structural(next, active >= 0 ? i : -1);
+        }
+        if (text.trim() === "") next[i] = `- ${markdown}`;
+        else next.splice(i + 1, 0, `- ${markdown}`);
+        structural(next, -1);
+      }
+
+      async function addImages(files) {
+        for (const file of files) {
+          setStatus("Adding image…");
+          try {
+            const data = await toBase64(await shrink(file));
+            const response = await fetch("/fleet/workpages/images", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ name: file.name, data }),
+            });
+            if (!response.ok)
+              throw new Error(
+                (await response.json().catch(() => null))?.error ?? "Couldn't add the image",
+              );
+            const { id } = await response.json();
+            insertImage(`![${altOf(file.name)}](img:${id})`);
+          } catch (error) {
+            setStatus(error.message || "Couldn't add the image", true);
+          }
+        }
+      }
+
+      const imagesIn = (list) => [...(list ?? [])].filter((f) => f.type.startsWith("image/"));
+
+      document.addEventListener(
+        "paste",
+        (event) => {
+          const files = imagesIn(event.clipboardData?.files);
+          if (files.length === 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          addImages(files);
+        },
+        true,
+      );
+      document.addEventListener("dragover", (event) => {
+        if ([...(event.dataTransfer?.types ?? [])].includes("Files")) event.preventDefault();
+      });
+      document.addEventListener("drop", (event) => {
+        const files = imagesIn(event.dataTransfer?.files);
+        if (files.length === 0) return;
+        event.preventDefault();
+        addImages(files);
+      });
+      const $file = document.getElementById("file");
+      document.getElementById("addimg").addEventListener("click", () => $file.click());
+      $file.addEventListener("change", () => {
+        addImages(imagesIn($file.files));
+        $file.value = "";
+      });
+
+      $doc.addEventListener("keydown", (event) => {
+        if (event.target !== $doc || !multi()) return;
+        const [lo, hi] = range();
+        const mod = event.ctrlKey || event.metaKey;
+        const key = event.key;
+        const arrow = key === "ArrowUp" || key === "ArrowDown";
+        const d = key === "ArrowUp" ? -1 : 1;
+        if (event.altKey && !mod && arrow) {
+          event.preventDefault();
+          return event.shiftKey ? copyBlock(lo, hi, d) : moveBlock(lo, hi, d);
+        }
+        if (mod && key === "Enter") {
+          event.preventDefault();
+          return cycleBlock(lo, hi);
+        }
+        if (
+          key === "Delete" ||
+          key === "Backspace" ||
+          (mod && event.shiftKey && key.toLowerCase() === "k")
+        ) {
+          event.preventDefault();
+          return deleteBlock(lo, hi);
+        }
+        if (mod && key.toLowerCase() === "z" && !event.shiftKey) {
+          event.preventDefault();
+          return undo(undoStack, redoStack);
+        }
+        if (mod && (key.toLowerCase() === "y" || (key.toLowerCase() === "z" && event.shiftKey))) {
+          event.preventDefault();
+          return undo(redoStack, undoStack);
+        }
+        if (mod && key.toLowerCase() === "a") {
+          event.preventDefault();
+          return selectRange(0, lines.length - 1);
+        }
+        if (key === "Tab") {
+          event.preventDefault();
+          return indentBlock(lo, hi, event.shiftKey ? -1 : 1);
+        }
+        if (arrow && event.shiftKey) {
+          event.preventDefault();
+          return selectRange(selAnchor, Math.max(0, Math.min(lines.length - 1, selHead + d)));
+        }
+        if (arrow) {
+          event.preventDefault();
+          return go(Math.max(0, Math.min(lines.length - 1, selHead + d)), null);
+        }
+        if (key === "Enter") {
+          event.preventDefault();
+          return go(selHead, null);
+        }
+        if (key === "Escape") {
+          event.preventDefault();
+          selAnchor = -1;
+          selHead = -1;
+          render();
+        }
+      });
+
+      $doc.addEventListener("copy", (event) => {
+        if (event.target !== $doc || !multi()) return;
+        event.preventDefault();
+        const [lo, hi] = range();
+        event.clipboardData.setData("text/plain", lines.slice(lo, hi + 1).join("\n"));
+      });
+
+      $doc.addEventListener("cut", (event) => {
+        if (event.target !== $doc || !multi()) return;
+        event.preventDefault();
+        const [lo, hi] = range();
+        event.clipboardData.setData("text/plain", lines.slice(lo, hi + 1).join("\n"));
+        deleteBlock(lo, hi);
+      });
+
+      $doc.addEventListener("paste", (event) => {
+        if (event.target !== $doc || !multi()) return;
+        event.preventDefault();
+        const text = (event.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
+        if (text === "") return;
+        const [lo, hi] = range();
+        const next = lines.slice();
+        const parts = text.replace(/\n$/, "").split("\n");
+        next.splice(lo, hi - lo + 1, ...parts);
+        structural(next, lo + parts.length - 1, parts.at(-1).length);
       });
 
       async function save() {

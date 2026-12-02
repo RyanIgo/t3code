@@ -7,7 +7,7 @@ export function WorkPageFrame(props: { readonly threadId: string }) {
       key={src}
       src={src}
       title="Page"
-      allow="clipboard-write"
+      allow="clipboard-write; fullscreen"
       className="block size-full border-0 bg-background"
     />
   );

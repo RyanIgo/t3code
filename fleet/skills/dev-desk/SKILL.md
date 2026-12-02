@@ -55,11 +55,14 @@ node <skill>/desk.mjs chatpage move "faster CI" Priority     # by a piece of its
 node <skill>/desk.mjs chatpage mark "login on the phone" done|failed|doing|open
 node <skill>/desk.mjs chatpage remove "<line>"
 node <skill>/desk.mjs chatpage list [--app "<app>"]          # every chat's Page for a repo
+node <skill>/desk.mjs chatpage upload shot.png "To test" "Header on the phone"   # a picture on a line
+node <skill>/desk.mjs chatpage image <id> /tmp/shot.png      # save a picture Rigo pasted, then Read it
 ```
 
 - **Working on / Priority:** what you are on and what comes next. Keep **Working on** true as you go, and mark lines done when they are.
 - **To test:** put every thing Rigo must try here, with the link, as soon as it is ready. He marks it passed or failed and leaves notes under it: read those and act on them.
 - **Squirrels:** tangents. Add them here instead of chasing them. Rigo decides which to do, drop or hand off.
+- **Pictures:** a line can carry `![name](img:<id>)`, shown to him as a tiny link that opens full screen. When he pastes a screenshot on a line, `chatpage image` saves it so you can look at it.
 - **Feedback:** his notes to you. Answer by acting, then move the line to Done.
 - His lines are his: add, move and mark lines, but never rewrite or delete his wording unless he asked.
 - To rescope across chats (a squirrel belongs to another chat, work moves between agents), use `chatpage list` to find the chat, then `move "<line>" <section> --to <thread id>`. Do this only when Rigo asked for it or the line plainly belongs there, and tell him in one line where it went.

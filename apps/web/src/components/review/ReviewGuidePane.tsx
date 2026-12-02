@@ -22,7 +22,6 @@ import { useRightPanelStore } from "~/rightPanelStore";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { type AppOnline, useAppOnline } from "~/fleet/review/useAppOnline";
-import { WorkPageFrame } from "~/fleet/review/WorkPageFrame";
 import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "~/fleet/sidebar/fleetSidebarData";
 
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -49,14 +48,18 @@ import {
   type ReviewPage,
   type ReviewPullRequest,
 } from "./reviewItems.logic";
-import { leaveReviewWindow, useAppMessageSender } from "./reviewWindow";
+import {
+  leaveReviewWindow,
+  setReviewView,
+  useAppMessageSender,
+  useReviewView,
+} from "./reviewWindow";
 
 const GUIDE_HEIGHT_KEY = "t3-fleet:review-guide-height";
 const GUIDE_COLLAPSED_KEY = "t3-fleet:review-guide-collapsed";
 const MIN_GUIDE = 160;
 const MIN_CHAT = 260;
 const LINKS_SHOWN = 8;
-const WORK_PAGE = "work-page";
 
 const PR_TONE: Record<ReviewPullRequest["state"], string> = {
   open: "border-success/40 text-success-foreground",
@@ -147,11 +150,12 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
     openAppInBrowser(appUrl);
   }, [appUrl, threadKey]);
 
-  // The chat's own Page is what opens; published pages (test sheets and the like) sit beside it.
+  // Published pages (test sheets and the like) stay closed until picked; the chat's own Page has
+  // its own Chat | Page switch in the header.
+  const reviewView = useReviewView();
   const [chosen, setChosen] = useState<string | null>(null);
-  const showWorkPage = onHub && (chosen === null || chosen === WORK_PAGE);
   const [showAllLinks, setShowAllLinks] = useState(false);
-  const page = showWorkPage ? undefined : (pages.find((p) => p.id === chosen) ?? pages[0]);
+  const page = reviewView === "chat" ? pages.find((p) => p.id === chosen) : undefined;
 
   const [storedHeight, setStoredHeight] = useLocalStorage(GUIDE_HEIGHT_KEY, 0, Schema.Number);
   const [collapsed, setCollapsed] = useLocalStorage(GUIDE_COLLAPSED_KEY, false, Schema.Boolean);
@@ -167,7 +171,8 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
   return (
     <section
       aria-label="Review"
-      style={collapsed ? undefined : { height }}
+      data-review-keep=""
+      style={collapsed || !page ? undefined : { height }}
       className={cn(
         "relative flex min-h-0 shrink-0 flex-col border-b border-border bg-background",
         dragTop !== null && "pointer-events-none select-none",
@@ -203,6 +208,31 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
         >
           {collapsed ? <ChevronDownIcon aria-hidden /> : <ChevronUpIcon aria-hidden />}
         </Button>
+        {onHub ? (
+          <div
+            role="tablist"
+            aria-label="Chat or Page"
+            className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5"
+          >
+            {(["chat", "page"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={reviewView === value}
+                onClick={() => setReviewView(value)}
+                className={cn(
+                  "cursor-pointer rounded px-2 py-0.5 text-xs font-medium capitalize",
+                  reviewView === value
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <Button size="xs" variant="ghost" onClick={leaveReviewWindow}>
           <LogOutIcon aria-hidden />
           Normal window
@@ -251,16 +281,15 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
               </ItemRow>
             ) : null}
             <ItemRow icon={<FileCode2Icon aria-hidden className="size-3.5" />} label="Pages">
-              {onHub ? (
-                <Chip active={showWorkPage} onClick={() => setChosen(WORK_PAGE)}>
-                  Page
-                </Chip>
-              ) : null}
-              {pages.length === 0 && !history.hasMoreHistory && !onHub ? (
+              {pages.length === 0 && !history.hasMoreHistory ? (
                 <span className="text-xs text-muted-foreground">None yet</span>
               ) : (
                 pages.map((p, index) => (
-                  <Chip key={p.id} active={page?.id === p.id} onClick={() => setChosen(p.id)}>
+                  <Chip
+                    key={p.id}
+                    active={page?.id === p.id}
+                    onClick={() => setChosen(page?.id === p.id ? null : p.id)}
+                  >
                     {p.title}
                     {index === 0 ? (
                       <span className="text-2xs text-muted-foreground">latest</span>
@@ -306,49 +335,41 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
               </ItemRow>
             ) : null}
           </nav>
-          <div className="relative min-h-0 flex-1">
-            {showWorkPage ? (
-              <WorkPageFrame threadId={props.threadRef.threadId} />
-            ) : page ? (
+          {page ? (
+            <div className="relative min-h-0 flex-1">
               <ReviewPageView
                 key={page.id}
                 environmentId={props.threadRef.environmentId}
                 threadRef={props.threadRef}
                 page={page}
               />
-            ) : (
-              <div className="flex size-full flex-col items-center justify-center gap-2 p-6 text-center">
-                <p className="text-sm font-medium text-foreground">Nothing to review here yet</p>
-                <p className="max-w-sm text-xs text-muted-foreground">
-                  When the agent builds a review page or publishes a hub test sheet, it opens here.
-                  The app itself opens in the browser on the right when the agent posts its
-                  Tailscale address.
-                </p>
-              </div>
-            )}
-          </div>
-          <div
-            role="separator"
-            aria-orientation="horizontal"
-            aria-label="Resize the review guide"
-            tabIndex={0}
-            className="absolute inset-x-0 -bottom-1 z-10 h-2 cursor-row-resize outline-hidden hover:bg-primary/30 focus-visible:bg-primary/50"
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture(event.pointerId);
-              setDragTop({ top: event.clientY - height, height });
-            }}
-            onPointerMove={(event) => {
-              if (dragTop !== null) setDragTop({ ...dragTop, height: event.clientY - dragTop.top });
-            }}
-            onPointerUp={() => {
-              if (dragTop !== null) setStoredHeight(Math.round(height));
-              setDragTop(null);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowUp") setStoredHeight(Math.max(MIN_GUIDE, height - 40));
-              if (event.key === "ArrowDown") setStoredHeight(Math.min(maxHeight, height + 40));
-            }}
-          />
+            </div>
+          ) : null}
+          {page ? (
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize the review guide"
+              tabIndex={0}
+              className="absolute inset-x-0 -bottom-1 z-10 h-2 cursor-row-resize outline-hidden hover:bg-primary/30 focus-visible:bg-primary/50"
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setDragTop({ top: event.clientY - height, height });
+              }}
+              onPointerMove={(event) => {
+                if (dragTop !== null)
+                  setDragTop({ ...dragTop, height: event.clientY - dragTop.top });
+              }}
+              onPointerUp={() => {
+                if (dragTop !== null) setStoredHeight(Math.round(height));
+                setDragTop(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp") setStoredHeight(Math.max(MIN_GUIDE, height - 40));
+                if (event.key === "ArrowDown") setStoredHeight(Math.min(maxHeight, height + 40));
+              }}
+            />
+          ) : null}
         </>
       )}
     </section>

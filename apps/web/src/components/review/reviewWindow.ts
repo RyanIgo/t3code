@@ -75,3 +75,39 @@ export function useAppMessageSender(threadKey: string | null): AppMessageSender 
     threadKey === null ? undefined : senders.get(threadKey),
   );
 }
+
+export type ReviewView = "chat" | "page";
+
+const REVIEW_VIEW_KEY = "t3-fleet:review-view";
+const viewListeners = new Set<() => void>();
+let reviewView: ReviewView = "chat";
+try {
+  if (typeof window !== "undefined" && window.localStorage.getItem(REVIEW_VIEW_KEY) === "page") {
+    reviewView = "page";
+  }
+} catch {
+  // Storage is blocked; the chat shows.
+}
+
+export function setReviewView(next: ReviewView): void {
+  if (next === reviewView) return;
+  reviewView = next;
+  try {
+    window.localStorage.setItem(REVIEW_VIEW_KEY, next);
+  } catch {
+    // Not remembered; it still applies now.
+  }
+  for (const listener of viewListeners) listener();
+}
+
+/** Whether the Review tab shows the chat or the chat's Page. */
+export function useReviewView(): ReviewView {
+  return useSyncExternalStore(
+    (listener) => {
+      viewListeners.add(listener);
+      return () => viewListeners.delete(listener);
+    },
+    () => reviewView,
+    () => "chat",
+  );
+}

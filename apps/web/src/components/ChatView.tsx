@@ -149,7 +149,8 @@ import {
 } from "react";
 import { ReviewGuidePane } from "./review/ReviewGuidePane";
 import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
-import { isReviewWindow, lendAppMessageSender } from "./review/reviewWindow";
+import { WorkPageSurface } from "../fleet/review/WorkPageSurface";
+import { isReviewWindow, lendAppMessageSender, useReviewView } from "./review/reviewWindow";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -2087,6 +2088,7 @@ export default function ChatView(props: ChatViewProps) {
   };
   const sendAppMessageStable = useStableCallback(sendAppMessage);
   // Fleet fork: Review pane pages send their feedback into this chat through it.
+  const reviewView = useReviewView();
   const reviewSenderKey =
     isServerThread && activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds a registry entry (this chat's sender) for review pages until unmount
@@ -3617,8 +3619,11 @@ export default function ChatView(props: ChatViewProps) {
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
+          // Fleet fork: the Page replaces the chat in the Review tab (the chat stays mounted).
+          "data-[review-view=page]:[&>:not([data-review-keep])]:hidden",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
+        data-review-view={isReviewWindow() ? reviewView : undefined}
         data-chat-column
         style={
           {
@@ -3629,7 +3634,10 @@ export default function ChatView(props: ChatViewProps) {
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
         {isReviewWindow() && isServerThread && activeThreadRef ? (
-          <ReviewGuidePane key={activeThreadKey} threadRef={activeThreadRef} />
+          <>
+            <ReviewGuidePane key={activeThreadKey} threadRef={activeThreadRef} />
+            <WorkPageSurface threadId={activeThreadRef.threadId} />
+          </>
         ) : null}
         {embedded ? null : (
           <header

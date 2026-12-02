@@ -18,11 +18,15 @@ import {
   addLine,
   defaultPage,
   MAX_PAGE_CHARS,
+  IMAGE_ID,
+  IMAGE_MIME,
+  MAX_IMAGE_BYTES,
   markLine,
   mergeText,
   moveLine,
   removeLine,
   sectionCounts,
+  sniffImage,
 } from "./workPage.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
@@ -1398,7 +1402,46 @@ function savePageText(doc, threadId, text, at, by) {
 const pageTextOf = (doc, threadId) => doc.pages?.[threadId]?.text ?? defaultPage();
 const cleanBy = (by, login) => String(by ?? login ?? "hub").slice(0, 40);
 
+const PAGE_IMAGE_DIR = NodePath.join(DATA_ROOT, "pageimages");
+
+// Pictures pasted into a Page: POST { name, data: <base64> } stores one by content hash and
+// answers { id, url }; GET <id> serves it. Pictures only (sniffed), never run as a page.
+async function handlePageImages(pathname, req, res) {
+  const match = /^\/fleet\/workpages\/images(?:\/([\w.]+))?$/.exec(pathname);
+  if (!match) return false;
+  const [, id] = match;
+  if (req.method === "POST" && !id) {
+    const body = JSON.parse(await readBody(req, Math.ceil(MAX_IMAGE_BYTES * 1.4)));
+    const bytes = Buffer.from(String(body?.data ?? ""), "base64");
+    if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES)
+      return (send(res, 413, { error: "Images up to 8 MB." }), true);
+    const kind = sniffImage(bytes);
+    if (!kind) return (send(res, 415, { error: "PNG, JPEG, GIF or WebP only." }), true);
+    const name = `${NodeCrypto.createHash("sha256").update(bytes).digest("hex").slice(0, 24)}.${kind.ext}`;
+    await NodeFSP.mkdir(PAGE_IMAGE_DIR, { recursive: true, mode: 0o700 });
+    await NodeFSP.writeFile(NodePath.join(PAGE_IMAGE_DIR, name), bytes, { mode: 0o600 });
+    send(res, 200, { id: name, url: `/fleet/workpages/images/${name}` });
+    return true;
+  }
+  if (req.method === "GET" && id) {
+    if (!IMAGE_ID.test(id)) return (send(res, 404, { error: "not-found" }), true);
+    const bytes = await NodeFSP.readFile(NodePath.join(PAGE_IMAGE_DIR, id)).catch(() => null);
+    if (!bytes) return (send(res, 404, { error: "not-found" }), true);
+    res.writeHead(200, {
+      "content-type": IMAGE_MIME[id.split(".").pop()],
+      "content-length": bytes.length,
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    });
+    res.end(bytes);
+    return true;
+  }
+  return (send(res, 405, { error: "method-not-allowed" }), true);
+}
+
 async function handleWorkPages(pathname, req, res, login) {
+  if (await handlePageImages(pathname, req, res)) return true;
   const match = WORK_PAGES.exec(pathname);
   if (!match) return false;
   const [, rawId, action] = match;
