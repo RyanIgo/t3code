@@ -4,6 +4,8 @@ import { useEffect, useEffectEvent } from "react";
 import { openUrlInPreview } from "../../browser/openFileInPreview";
 import { recordVisitForThread } from "../../browserHistoryStore";
 import { openSplitWindow } from "../../components/chat/externalLinkContextMenu";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+
 import { useOpenChangeRequestLink } from "../../lib/openPullRequestLink";
 import { previewEnvironment } from "../../state/preview";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -31,6 +33,12 @@ export function usePageLinks(enabled: boolean, threadRef: ScopedThreadRef): void
     // A pull request link opens T3's own pull request panel, as it does from the chat.
     const asClick = { preventDefault() {}, stopPropagation() {}, metaKey: false, ctrlKey: false };
     if (openChangeRequest(asClick, url)) return;
+    // A PR T3 can't place in a project here: the embedded browser isn't signed in to GitHub and
+    // shows a 404 for a private repo, so use a normal tab, where he is.
+    if (sourceControlClients.parseChangeRequestUrl(url)) {
+      window.open(url, "_blank", "noopener");
+      return;
+    }
     const result = await openUrlInPreview({ threadRef, url, openPreview }).catch(() => null);
     if (result?._tag === "Success") recordVisitForThread(threadRef, url);
     // No browser for this chat (or it failed): a normal tab still gets him there.
