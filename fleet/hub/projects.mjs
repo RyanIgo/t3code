@@ -136,6 +136,8 @@ export function updateBacklogItem(doc, id, change, at) {
  * Edits an app's page: `vision`, `goals`, `nextStep` (one line each) and `objectives`
  * (`{ now?, next?, later? }`, each a list of lines). Only the fields given change.
  */
+const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
+
 export function updateProject(doc, appName, change, at) {
   ensure(doc);
   const app = appKey(appName);
@@ -150,6 +152,11 @@ export function updateProject(doc, appName, change, at) {
   page.objectives = { now: [], next: [], later: [], ...page.objectives };
   for (const field of ["vision", "goals", "nextStep"]) {
     if (change?.[field] !== undefined) page[field] = line(change[field], 600);
+  }
+  if (change?.repo !== undefined) {
+    const repo = line(change.repo, 200);
+    if (repo && !GITHUB_REPO.test(repo)) return { error: "repo must look like owner/name" };
+    page.repo = repo || null;
   }
   if (change?.objectives && typeof change.objectives === "object") {
     for (const lane of OBJECTIVE_LANES) {
@@ -227,6 +234,7 @@ export function projectView(doc, appName, nowMs = Date.now()) {
     vision: page.vision ?? null,
     goals: page.goals ?? null,
     nextStep: page.nextStep ?? null,
+    repo: page.repo ?? null,
     objectives: { now: [], next: [], later: [], ...page.objectives },
     backlog,
     board: { now: backlog.now, parked: backlog.parked, nextStep: page.nextStep ?? null },

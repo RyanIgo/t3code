@@ -1383,7 +1383,14 @@ function appRepo(app) {
   }
   return [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
-const pageOf = (app) => ({ ...projectView(notesDocument(), app), repo: appRepo(app) });
+/** The repo page, with its GitHub repo; a page without one takes the Desk's once and keeps it. */
+function pageOf(app) {
+  const view = projectView(notesDocument(), app);
+  if (view.repo) return view;
+  const repo = appRepo(app);
+  if (repo) changeProjects("hub", (doc, at) => updateProject(doc, app, { repo }, at));
+  return { ...view, repo };
+}
 
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
 // /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].

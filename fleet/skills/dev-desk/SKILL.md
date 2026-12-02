@@ -27,7 +27,7 @@ Three agents per app; each records itself once with `role <frontend|developer|ma
 ```sh
 node ~/.claude/skills/dev-desk/desk.mjs page                       # this app's page: about, objectives, board, backlog, agents
 node ~/.claude/skills/dev-desk/desk.mjs page set next "<the next long-lead step>"
-node ~/.claude/skills/dev-desk/desk.mjs page set now "<objective>" "<objective>"   # also next-objectives, later, vision, goals
+node ~/.claude/skills/dev-desk/desk.mjs page set now "<objective>" "<objective>"   # also next-objectives, later, vision, goals, repo <owner/name>
 node ~/.claude/skills/dev-desk/desk.mjs backlog add "<title>" --kind error|update|feedback|idea --source "<where>" [--link <url>]
 node ~/.claude/skills/dev-desk/desk.mjs backlog list [now|next|later|parked]
 node ~/.claude/skills/dev-desk/desk.mjs backlog take <id>          # yours, into Now

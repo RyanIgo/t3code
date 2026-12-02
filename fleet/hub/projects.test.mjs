@@ -103,6 +103,16 @@ it("edits only the page fields given, objectives as lists of lines", () => {
   });
 });
 
+it("keeps the page's GitHub repo and refuses one that isn't owner/name", () => {
+  const doc = {};
+  updateProject(doc, "A", { repo: "cfevans/bizdev" }, at);
+  expect(projectView(doc, "A").repo).toBe("cfevans/bizdev");
+  expect(updateProject(doc, "A", { repo: "https://github.com/x" }).error).toMatch(/owner\/name/);
+  expect(projectView(doc, "A").repo).toBe("cfevans/bizdev");
+  updateProject(doc, "A", { repo: "" }, at);
+  expect(projectView(doc, "A").repo).toBeNull();
+});
+
 it("shows one app's page: backlog by lane, the board and a roster of the three roles", () => {
   const doc = {
     work: {
