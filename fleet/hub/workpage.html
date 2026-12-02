@@ -885,6 +885,25 @@
         $lightbox.querySelector("img").removeAttribute("src");
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       }
+      // View shortcuts keep working while the editor has focus: the chat page above acts on them.
+      window.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.metaKey || event.key.toLowerCase() !== "t") return;
+          const which =
+            event.altKey && !event.ctrlKey
+              ? event.shiftKey
+                ? "side"
+                : "page"
+              : event.ctrlKey && !event.altKey && !event.shiftKey
+                ? "page"
+                : null;
+          if (!which || window.parent === window) return;
+          event.preventDefault();
+          window.parent.postMessage({ type: "t3-fleet:view-key", which }, window.location.origin);
+        },
+        true,
+      );
       $lightbox.addEventListener("click", closeLightbox);
       document.addEventListener("fullscreenchange", () => {
         if (!document.fullscreenElement) closeLightbox();

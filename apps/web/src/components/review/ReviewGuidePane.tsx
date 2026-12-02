@@ -48,12 +48,7 @@ import {
   type ReviewPage,
   type ReviewPullRequest,
 } from "./reviewItems.logic";
-import {
-  leaveReviewWindow,
-  setReviewView,
-  useAppMessageSender,
-  useReviewView,
-} from "./reviewWindow";
+import { leaveReviewWindow, useAppMessageSender, useReviewView } from "./reviewWindow";
 
 const GUIDE_HEIGHT_KEY = "t3-fleet:review-guide-height";
 const MIN_GUIDE = 160;
@@ -155,7 +150,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
   const [chosen, setChosen] = useState<string | null>(null);
   const [showAllLinks, setShowAllLinks] = useState(false);
   const [showLinks, setShowLinks] = useState(false);
-  const page = reviewView === "chat" ? pages.find((p) => p.id === chosen) : undefined;
+  const page = reviewView !== "page" ? pages.find((p) => p.id === chosen) : undefined;
 
   const [storedHeight, setStoredHeight] = useLocalStorage(GUIDE_HEIGHT_KEY, 0, Schema.Number);
   const [dragTop, setDragTop] = useState<{ readonly top: number; readonly height: number } | null>(
@@ -198,31 +193,6 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
                     .join(" · ")}
           </span>
         </span>
-        {onHub ? (
-          <div
-            role="tablist"
-            aria-label="Chat or Page"
-            className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5"
-          >
-            {(["chat", "page"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={reviewView === value}
-                onClick={() => setReviewView(value)}
-                className={cn(
-                  "cursor-pointer rounded px-2 py-0.5 text-xs font-medium capitalize",
-                  reviewView === value
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {value}
-              </button>
-            ))}
-          </div>
-        ) : null}
         <Button size="xs" variant="ghost" onClick={leaveReviewWindow}>
           <LogOutIcon aria-hidden />
           Normal window

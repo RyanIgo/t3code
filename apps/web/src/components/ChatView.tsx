@@ -149,7 +149,9 @@ import {
 } from "react";
 import { ReviewGuidePane } from "./review/ReviewGuidePane";
 import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
-import { WorkPageSurface } from "../fleet/review/WorkPageSurface";
+import { WorkPageSidePanel, WorkPageSurface } from "../fleet/review/WorkPageSurface";
+import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
+import { useTabAttention } from "../fleet/review/useTabAttention";
 import { isReviewWindow, lendAppMessageSender, useReviewView } from "./review/reviewWindow";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
@@ -1626,6 +1628,12 @@ export default function ChatView(props: ChatViewProps) {
     isSendBusy,
     isCompacting,
     runlessWorkStartedAt,
+  });
+  useTabAttention({
+    enabled: !embedded && !isElectron && isServerThread,
+    working: isWorking,
+    needsInput: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
+    title: activeThread?.title ?? "",
   });
   const activeContextWindow = deriveLatestContextWindowSnapshot(
     serverVisibleTurnItems ?? [],
@@ -3679,6 +3687,7 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              {...(isReviewWindow() ? { trailing: <ReviewViewSwitch /> } : {})}
             />
           </header>
         )}
@@ -4327,6 +4336,10 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
       </div>
+
+      {isReviewWindow() && isServerThread && activeThreadRef && !embedded ? (
+        <WorkPageSidePanel threadRef={activeThreadRef} />
+      ) : null}
 
       {rightPanelPresent && activeThreadRef && !embedded ? (
         <ChatRightPanel
