@@ -88,12 +88,17 @@ export function ScheduledTasksTable(props: {
             <th className="px-3 py-1.5 font-normal">Last run</th>
           </tr>
         </thead>
-        {groups.map((group) => (
+        {groups.map((group, index) => (
           <tbody key={group.name || "all"}>
             {group.name ? (
-              <tr className="border-t bg-muted/30">
-                <td colSpan={7} className="px-3 py-1 font-medium">
-                  {group.name} <span className="text-muted-foreground">({group.rows.length})</span>
+              <tr className={index === 0 ? "border-t" : "border-t-4 border-t-border"}>
+                <td colSpan={7} className="bg-muted/70 px-3 py-2">
+                  <span className="border-l-2 border-primary pl-2 font-semibold text-sm">
+                    {group.name}
+                  </span>
+                  <span className="ml-2 rounded-full bg-background px-1.5 py-0.5 text-muted-foreground tabular-nums">
+                    {group.rows.length}
+                  </span>
                 </td>
               </tr>
             ) : null}
@@ -103,7 +108,7 @@ export function ScheduledTasksTable(props: {
                 onClick={() => props.onEdit(row.environmentId, row.task)}
                 className={`cursor-pointer border-t hover:bg-accent/50 ${row.task.enabled ? "" : "text-muted-foreground"}`}
               >
-                <td className="max-w-80 px-3 py-1.5">
+                <td className="max-w-md px-3 py-1.5">
                   <div className="truncate font-medium">{row.task.title}</div>
                   <div className="truncate text-muted-foreground">{row.task.prompt}</div>
                 </td>
@@ -116,7 +121,7 @@ export function ScheduledTasksTable(props: {
                 {hide("kind") ? null : (
                   <td className="whitespace-nowrap px-3 py-1.5">{row.kind}</td>
                 )}
-                <td className="px-3 py-1.5">
+                <td className="min-w-44 px-3 py-1.5">
                   {scheduleLabel(
                     row.task.schedule,
                     timestampFormat,

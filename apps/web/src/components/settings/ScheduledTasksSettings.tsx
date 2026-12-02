@@ -471,7 +471,10 @@ export function ScheduledTasksSettings(target: {
       (entry) => entry.environmentId === defaultEnvironment?.environmentId,
     ) ?? permittedEnvironments[0];
   return (
-    <SettingsPageContainer width={target.wide ? "wide" : "readable"}>
+    <SettingsPageContainer
+      width={target.wide ? "expanded" : "readable"}
+      {...(target.wide ? { className: "max-w-[96rem]" } : {})}
+    >
       <SettingsSection
         {...setting("scheduled-tasks")}
         variant="plain"
