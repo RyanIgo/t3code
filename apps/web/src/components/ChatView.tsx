@@ -1636,6 +1636,7 @@ export default function ChatView(props: ChatViewProps) {
     enabled: !embedded && !isElectron && isServerThread,
     working: isWorking,
     needsInput: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
+    failed: activeLatestRun?.status === "failed",
     title: activeThread?.title ?? "",
   });
   const activeContextWindow = deriveLatestContextWindowSnapshot(
