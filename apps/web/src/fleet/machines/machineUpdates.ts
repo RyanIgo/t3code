@@ -1,3 +1,5 @@
+import { createHubResource } from "../hubResource";
+
 /**
  * Fleet fork: what the hub's updater says about each machine (GET /fleet/updates), turned into the
  * two lines the Machines page shows: Agents' rules and T3 app. Ported from fleet/hub/machines.html.
@@ -15,6 +17,8 @@ export interface UpdateMachine {
   readonly result?: string | null | undefined;
   readonly behind?: number | undefined;
   readonly clientBehind?: boolean | undefined;
+  /** When the machine's Claude login runs out; null when its updater can't tell. */
+  readonly claudeLoginEndsAt?: string | null | undefined;
 }
 
 export interface Updates {
@@ -181,6 +185,23 @@ export function inFlight(updates: Updates | null, now: number): boolean {
         installing(updates, m) ||
         (!!updates.request && m.requestDone !== updates.request.id)),
   );
+}
+
+const updatesResource = createHubResource("/fleet/updates", parseUpdates, null, 5 * 60_000);
+/** The hub's updater state, shared and refreshed every few minutes (the sidebar's dots). */
+export const useHubUpdates = updatesResource.useValue;
+
+/** The Claude login end of the hub machine that is this environment, in ms; null if unknown. */
+export function loginEndsFor(
+  updates: Updates | null,
+  environmentId: string,
+  label: string,
+): number | null {
+  const machine = Object.values(updates?.machines ?? {}).find((m) =>
+    matchesEnvironment(m, environmentId, label),
+  );
+  const ends = machine?.claudeLoginEndsAt ? Date.parse(machine.claudeLoginEndsAt) : Number.NaN;
+  return Number.isNaN(ends) ? null : ends;
 }
 
 /** Match a hub machine to a T3 environment: by id, else by name (case and spacing ignored). */

@@ -26,6 +26,7 @@ export interface MachineHealth {
 const WARN_PERCENT = 80;
 const FULL_PERCENT = 100;
 const WARN_EXPIRY_MS = 3 * 24 * 60 * 60 * 1000;
+const WARN_LOGIN_MS = 7 * 24 * 60 * 60 * 1000;
 
 const nameOf = (provider: ServerProvider) =>
   provider.displayName?.trim() ||
@@ -64,12 +65,14 @@ function accountHealth(provider: ServerProvider): AccountHealth {
 /**
  * Enabled, installed accounts only. Bad: an account is signed out, a limit is used up, or this
  * browser's sign-in to the machine has lapsed. Warn: a limit is at 80% or more, or the sign-in
- * ends within three days.
+ * ends within three days. The machine's Claude login (when its updater can read the date) warns
+ * seven days out and is bad once it has passed.
  */
 export function machineHealth(
   providers: ReadonlyArray<ServerProvider>,
   sessionExpiresAt: number | null,
   now: number,
+  claudeLoginEndsAt: number | null = null,
 ): MachineHealth {
   const accounts = providers
     .filter((provider) => provider.enabled && provider.installed)
@@ -96,6 +99,12 @@ export function machineHealth(
     if (left <= 0) raise("bad", "Your sign-in to this machine has ended");
     else if (left <= WARN_EXPIRY_MS)
       raise("warn", `Your sign-in to this machine ends in ${Math.ceil(left / 86_400_000)} day(s)`);
+  }
+  if (claudeLoginEndsAt !== null) {
+    const left = claudeLoginEndsAt - now;
+    if (left <= 0) raise("bad", "Claude login has run out: sign in again there");
+    else if (left <= WARN_LOGIN_MS)
+      raise("warn", `Claude login runs out in ${Math.ceil(left / 86_400_000)} day(s)`);
   }
   const sessions = accounts.flatMap((account) =>
     account.session === null ? [] : [account.session],

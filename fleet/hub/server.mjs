@@ -1308,6 +1308,8 @@ async function handleUpdates(pathname, req, res, login) {
         // "installing" or "updating" while the machine works on a request, else null.
         phase: body.phase === "installing" || body.phase === "updating" ? body.phase : null,
         phaseAt: text(body.phaseAt, 40),
+        // When the machine's Claude login runs out (a date only), or null when it can't tell.
+        claudeLoginEndsAt: text(body.claudeLoginEndsAt, 40),
       };
     });
     send(res, 200, { request: state.request, install: state.install ?? null });

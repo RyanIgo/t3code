@@ -44,6 +44,15 @@ describe("machineHealth", () => {
     expect(health.accounts[0]).toMatchObject({ email: "a@example.com", plan: "Claude Max" });
   });
 
+  it("warns a week before the Claude login runs out, and is bad after", () => {
+    const day = 86_400_000;
+    expect(machineHealth([provider({})], null, NOW, NOW + 30 * day).level).toBe("ok");
+    expect(machineHealth([provider({})], null, NOW, NOW + 5 * day).problems).toEqual([
+      "Claude login runs out in 5 day(s)",
+    ]);
+    expect(machineHealth([provider({})], null, NOW, NOW - day).level).toBe("bad");
+  });
+
   it("is bad when an account is signed out", () => {
     const health = machineHealth([provider({ auth: { status: "unauthenticated" } })], null, NOW);
     expect(health.level).toBe("bad");

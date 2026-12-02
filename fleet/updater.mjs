@@ -53,6 +53,26 @@ function environmentId() {
   }
 }
 
+/**
+ * When this machine's Claude login runs out: only `refreshTokenExpiresAt` from Claude Code's login
+ * file, never a token. Undocumented, so null (shown as unknown) when the file or field is missing,
+ * e.g. on macOS where the login sits in the Keychain.
+ */
+function claudeLoginEndsAt() {
+  const dir = process.env.CLAUDE_CONFIG_DIR || NodePath.join(NodeOS.homedir(), ".claude");
+  try {
+    const login = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(dir, ".credentials.json"), "utf8"),
+    )?.claudeAiOauth;
+    const ends = login?.refreshTokenExpiresAt;
+    const when =
+      typeof ends === "number" ? new Date(ends) : typeof ends === "string" ? new Date(ends) : null;
+    return when && !Number.isNaN(when.getTime()) ? when.toISOString() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** How many commits the shared branch has that this checkout hasn't pulled, or null if unknown. */
 function commitsBehind() {
   try {
@@ -154,6 +174,7 @@ async function report(hub, state, extra) {
       clientBehind: clientBehind() || (await serverBehind(hub)),
       behind: commitsBehind(),
       updatedAt: state.updatedAt ?? null,
+      claudeLoginEndsAt: claudeLoginEndsAt(),
       ...extra,
     }),
   });

@@ -19,6 +19,7 @@ import {
   type HubChat,
   inFlight,
   installing,
+  loginEndsFor,
   matchesEnvironment,
   parseUpdates,
   readyToInstall,
@@ -27,6 +28,7 @@ import {
   type UpdateMachine,
   type Updates,
   updateProgress,
+  useHubUpdates,
   workingChats,
 } from "./machineUpdates";
 
@@ -54,11 +56,16 @@ function useMachines() {
     .toSorted((a, b) => a.label.localeCompare(b.label));
 }
 
-function useHealth(environmentId: EnvironmentId, providers: ReadonlyArray<ServerProvider>) {
+function useHealth(
+  environmentId: EnvironmentId,
+  label: string,
+  providers: ReadonlyArray<ServerProvider>,
+) {
   const session = useEnvironmentSessionState(environmentId).data;
   const expiresAt = session?.expiresAt ? DateTime.toEpochMillis(session.expiresAt) : null;
+  const loginEndsAt = loginEndsFor(useHubUpdates(), environmentId, label);
   const now = useNowAfter(expiresAt);
-  return { health: machineHealth(providers, expiresAt, now), expiresAt };
+  return { health: machineHealth(providers, expiresAt, now, loginEndsAt), expiresAt, loginEndsAt };
 }
 
 const when = (iso: string | number | null) =>
@@ -76,7 +83,7 @@ function SidebarMachine(props: {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly onOpen: () => void;
 }) {
-  const { health } = useHealth(props.environmentId, props.providers);
+  const { health } = useHealth(props.environmentId, props.label, props.providers);
   const title = [
     props.label,
     ...health.accounts.map(
@@ -282,9 +289,14 @@ interface CardMachine {
 
 function UsageBlock(props: {
   readonly environmentId: EnvironmentId;
+  readonly label: string;
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
-  const { health, expiresAt } = useHealth(props.environmentId, props.providers);
+  const { health, expiresAt, loginEndsAt } = useHealth(
+    props.environmentId,
+    props.label,
+    props.providers,
+  );
   return (
     <>
       {health.problems.length > 0 ? (
@@ -293,6 +305,20 @@ function UsageBlock(props: {
       {health.accounts.map((account) => (
         <Account key={account.name} account={account} />
       ))}
+      <div className="text-muted-foreground">
+        Claude login runs out{" "}
+        {loginEndsAt === null ? (
+          "(unknown here)"
+        ) : (
+          <span className="text-foreground">
+            {new Date(loginEndsAt).toLocaleDateString([], {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+            })}
+          </span>
+        )}
+      </div>
       {expiresAt === null ? null : (
         <div className="text-muted-foreground">Your sign-in here ends {when(expiresAt)}</div>
       )}
@@ -302,9 +328,10 @@ function UsageBlock(props: {
 
 function LevelDot(props: {
   readonly environmentId: EnvironmentId;
+  readonly label: string;
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
-  const { health } = useHealth(props.environmentId, props.providers);
+  const { health } = useHealth(props.environmentId, props.label, props.providers);
   return <span className={`size-2 shrink-0 rounded-full ${DOT[health.level]}`} />;
 }
 
@@ -338,7 +365,11 @@ function MachineCard(props: {
     <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border p-3 text-xs">
       <div className="flex items-center gap-2">
         {machine.environmentId ? (
-          <LevelDot environmentId={machine.environmentId} providers={machine.providers} />
+          <LevelDot
+            environmentId={machine.environmentId}
+            label={machine.label}
+            providers={machine.providers}
+          />
         ) : (
           <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />
         )}
@@ -350,7 +381,11 @@ function MachineCard(props: {
         </span>
       </div>
       {machine.environmentId ? (
-        <UsageBlock environmentId={machine.environmentId} providers={machine.providers} />
+        <UsageBlock
+          environmentId={machine.environmentId}
+          label={machine.label}
+          providers={machine.providers}
+        />
       ) : (
         <div className="text-muted-foreground">Usage shows once this machine is linked here.</div>
       )}
