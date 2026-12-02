@@ -1,0 +1,219 @@
+// A chat's Page: markdown-ish text with sections (# headings) and task lines (- [ ] / - [x] /
+// - [!]). Pure functions only; the hub stores the text in the notes under `pages[threadId]`.
+
+export const DEFAULT_SECTIONS = [
+  "Working on",
+  "Priority",
+  "Squirrels",
+  "To test",
+  "Feedback",
+  "Done",
+];
+
+export function defaultPage() {
+  return DEFAULT_SECTIONS.map((name) => `# ${name}\n`).join("\n");
+}
+
+export const MAX_PAGE_CHARS = 200_000;
+
+const HEADING = /^(#{1,6})\s+(.*?)\s*$/;
+const TASK = /^(\s*(?:[-*+]|\d+\.)\s)\[([ xX!~])\]\s?(.*)$/;
+
+const norm = (name) => name.trim().toLowerCase();
+const split = (text) => text.split("\n");
+
+/** Longest-common-subsequence alignment: for each line of `a`, its index in `b` or -1. */
+function align(a, b) {
+  const n = a.length;
+  const m = b.length;
+  if (n * m > 4_000_000) return null;
+  const width = m + 1;
+  const table = new Int32Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      table[i * width + j] =
+        a[i] === b[j]
+          ? table[(i + 1) * width + j + 1] + 1
+          : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+    }
+  }
+  const map = new Array(n).fill(-1);
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      map[i] = j;
+      i++;
+      j++;
+    } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) i++;
+    else j++;
+  }
+  return map;
+}
+
+const same = (x, y) => x.length === y.length && x.every((line, index) => line === y[index]);
+
+/**
+ * Three-way merge by lines. `base` is what an editor started from, `mine` its edit and `theirs`
+ * what is stored now. Changes on different lines both land; when both changed the same lines,
+ * both versions are kept (mine first) so nothing is lost.
+ */
+export function mergeText(base, mine, theirs) {
+  if (mine === theirs) return mine;
+  if (base === theirs) return mine;
+  if (base === mine) return theirs;
+  const b = split(base);
+  const a = split(mine);
+  const t = split(theirs);
+  const toA = align(b, a);
+  const toT = align(b, t);
+  if (!toA || !toT) return mine;
+  const anchors = [];
+  for (let i = 0; i < b.length; i++) if (toA[i] !== -1 && toT[i] !== -1) anchors.push(i);
+  anchors.push(b.length);
+  const out = [];
+  let prevB = -1;
+  let prevA = -1;
+  let prevT = -1;
+  for (const anchor of anchors) {
+    const endA = anchor === b.length ? a.length : toA[anchor];
+    const endT = anchor === b.length ? t.length : toT[anchor];
+    const baseChunk = b.slice(prevB + 1, anchor);
+    const aChunk = a.slice(prevA + 1, endA);
+    const tChunk = t.slice(prevT + 1, endT);
+    if (same(aChunk, baseChunk)) out.push(...tChunk);
+    else if (same(tChunk, baseChunk) || same(aChunk, tChunk)) out.push(...aChunk);
+    else out.push(...aChunk, ...tChunk);
+    if (anchor < b.length) out.push(b[anchor]);
+    prevB = anchor;
+    prevA = endA;
+    prevT = endT;
+  }
+  return out.join("\n");
+}
+
+/** The range of lines under a heading: [headingIndex, endExclusive], or null. */
+function sectionRange(lines, name) {
+  const want = norm(name);
+  for (let i = 0; i < lines.length; i++) {
+    const heading = HEADING.exec(lines[i]);
+    if (!heading || norm(heading[2]) !== want) continue;
+    let end = lines.length;
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = HEADING.exec(lines[j]);
+      if (next && next[1].length <= heading[1].length) {
+        end = j;
+        break;
+      }
+    }
+    return [i, end];
+  }
+  return null;
+}
+
+/** A task line from free text: keeps "- ..." and numbered lines, otherwise makes a task. */
+export function asLine(text) {
+  const line = text.replace(/\r?\n/g, " ").trimEnd();
+  return /^\s*(?:[-*+]|\d+\.)\s/.test(line) ? line : `- [ ] ${line.trim()}`;
+}
+
+/** Adds a line at the end of a section (or its top), creating the section when it is missing. */
+export function addLine(text, section, line, { top = false } = {}) {
+  const lines = split(text);
+  const entry = asLine(line);
+  const range = sectionRange(lines, section);
+  if (!range) {
+    while (lines.length > 0 && lines.at(-1).trim() === "") lines.pop();
+    lines.push("", `# ${section.trim()}`, entry);
+    return `${lines.join("\n")}\n`;
+  }
+  const [start, end] = range;
+  let at = start + 1;
+  if (!top) {
+    at = end;
+    while (at > start + 1 && lines[at - 1].trim() === "") at--;
+  }
+  lines.splice(at, 0, entry);
+  return lines.join("\n");
+}
+
+/** One line by 1-based number or by a unique, case-insensitive piece of its text. */
+export function findLine(text, needle) {
+  const lines = split(text);
+  const wanted = String(needle).trim();
+  if (/^\d+$/.test(wanted)) {
+    const index = Number(wanted) - 1;
+    return index >= 0 && index < lines.length && lines[index].trim() !== ""
+      ? { index }
+      : { error: `There is no line ${wanted}.` };
+  }
+  const lower = wanted.toLowerCase();
+  const hits = lines.flatMap((line, index) =>
+    lower !== "" && !HEADING.test(line) && line.toLowerCase().includes(lower) ? [index] : [],
+  );
+  if (hits.length === 1) return { index: hits[0] };
+  return {
+    error:
+      hits.length === 0
+        ? `No line matches "${wanted}".`
+        : `${hits.length} lines match "${wanted}"; use a longer piece of it or its line number.`,
+  };
+}
+
+export function removeLine(text, needle) {
+  const found = findLine(text, needle);
+  if (found.error) return found;
+  const lines = split(text);
+  const [line] = lines.splice(found.index, 1);
+  return { text: lines.join("\n"), line };
+}
+
+export function moveLine(text, needle, section, options) {
+  const removed = removeLine(text, needle);
+  if (removed.error) return removed;
+  return { text: addLine(removed.text, section, removed.line, options), line: removed.line };
+}
+
+const MARKS = { open: " ", done: "x", failed: "!", doing: "~" };
+
+/** Sets a line's checkbox (open, done, failed, doing); a plain line becomes a task. */
+export function markLine(text, needle, state) {
+  const mark = MARKS[state];
+  if (!mark) return { error: `State must be one of ${Object.keys(MARKS).join(", ")}.` };
+  const found = findLine(text, needle);
+  if (found.error) return found;
+  const lines = split(text);
+  const line = lines[found.index];
+  const task = TASK.exec(line);
+  lines[found.index] = task
+    ? `${task[1]}[${mark}] ${task[3]}`
+    : `- [${mark}] ${line.replace(/^\s*(?:[-*+]|\d+\.)\s/, "").trim()}`;
+  return { text: lines.join("\n"), line: lines[found.index] };
+}
+
+/** Per section: how many task lines are open, and how many lines in all. For lists and badges. */
+export function sectionCounts(text) {
+  const lines = split(text);
+  const out = [];
+  let current = null;
+  for (const line of lines) {
+    const heading = HEADING.exec(line);
+    if (heading) {
+      current = { name: heading[2], open: 0, lines: 0 };
+      out.push(current);
+      continue;
+    }
+    if (!current || line.trim() === "") continue;
+    current.lines++;
+    const task = TASK.exec(line);
+    if (task && (task[2] === " " || task[2] === "!" || task[2] === "~")) current.open++;
+  }
+  return out;
+}
+
+/** The text with line numbers, as agents read it. */
+export function numbered(text) {
+  return split(text)
+    .map((line, index) => `${String(index + 1).padStart(3)}  ${line}`)
+    .join("\n");
+}

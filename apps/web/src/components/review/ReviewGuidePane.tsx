@@ -22,6 +22,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { type AppOnline, useAppOnline } from "~/fleet/review/useAppOnline";
+import { WorkPageFrame } from "~/fleet/review/WorkPageFrame";
 import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "~/fleet/sidebar/fleetSidebarData";
 
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -55,6 +56,7 @@ const GUIDE_COLLAPSED_KEY = "t3-fleet:review-guide-collapsed";
 const MIN_GUIDE = 160;
 const MIN_CHAT = 260;
 const LINKS_SHOWN = 8;
+const WORK_PAGE = "work-page";
 
 const PR_TONE: Record<ReviewPullRequest["state"], string> = {
   open: "border-success/40 text-success-foreground",
@@ -145,10 +147,11 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
     openAppInBrowser(appUrl);
   }, [appUrl, threadKey]);
 
-  // Null follows the newest page, so one the agent just made opens by itself.
+  // The chat's own Page is what opens; published pages (test sheets and the like) sit beside it.
   const [chosen, setChosen] = useState<string | null>(null);
+  const showWorkPage = onHub && (chosen === null || chosen === WORK_PAGE);
   const [showAllLinks, setShowAllLinks] = useState(false);
-  const page = pages.find((p) => p.id === chosen) ?? pages[0];
+  const page = showWorkPage ? undefined : (pages.find((p) => p.id === chosen) ?? pages[0]);
 
   const [storedHeight, setStoredHeight] = useLocalStorage(GUIDE_HEIGHT_KEY, 0, Schema.Number);
   const [collapsed, setCollapsed] = useLocalStorage(GUIDE_COLLAPSED_KEY, false, Schema.Boolean);
@@ -248,7 +251,12 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
               </ItemRow>
             ) : null}
             <ItemRow icon={<FileCode2Icon aria-hidden className="size-3.5" />} label="Pages">
-              {pages.length === 0 && !history.hasMoreHistory ? (
+              {onHub ? (
+                <Chip active={showWorkPage} onClick={() => setChosen(WORK_PAGE)}>
+                  Page
+                </Chip>
+              ) : null}
+              {pages.length === 0 && !history.hasMoreHistory && !onHub ? (
                 <span className="text-xs text-muted-foreground">None yet</span>
               ) : (
                 pages.map((p, index) => (
@@ -299,7 +307,9 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
             ) : null}
           </nav>
           <div className="relative min-h-0 flex-1">
-            {page ? (
+            {showWorkPage ? (
+              <WorkPageFrame threadId={props.threadRef.threadId} />
+            ) : page ? (
               <ReviewPageView
                 key={page.id}
                 environmentId={props.threadRef.environmentId}

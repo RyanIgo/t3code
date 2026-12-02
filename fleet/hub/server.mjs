@@ -14,6 +14,16 @@ import { auditDesk, tidyChanges } from "./audit.mjs";
 import { chatSummary } from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
+import {
+  addLine,
+  defaultPage,
+  MAX_PAGE_CHARS,
+  markLine,
+  mergeText,
+  moveLine,
+  removeLine,
+  sectionCounts,
+} from "./workPage.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
@@ -1311,6 +1321,7 @@ const HUB_PAGES = [
   },
   { path: "/fleet/machines", file: "machines.html", nav: { label: "Machines", icon: "machines" } },
   { path: "/fleet/project", file: "project.html" },
+  { path: "/fleet/workpage", file: "workpage.html" },
 ];
 const PAGES = Object.fromEntries(
   HUB_PAGES.map((page) => [page.path, NodePath.join(HUB_DIR, page.file)]),
@@ -1359,9 +1370,160 @@ function pageOf(app) {
   return { ...view, repo };
 }
 
+// A chat's Page (workPage.mjs): GET|PUT /fleet/workpages/<thread id> (the editor), POST
+// /fleet/workpages/<thread id>/ops (agents: add, move, mark, remove, also across chats) and
+// GET /fleet/workpages[?app=] (every chat's Page for a repo, so agents can rescope).
+const WORK_PAGES = /^\/fleet\/workpages(?:\/([\w:.%-]{1,300})(?:\/(ops))?)?$/;
+
+function chatAppFor(doc, threadId) {
+  return (
+    doc.work?.[threadId]?.app ??
+    workStatus().chats.find((c) => c.threadId === threadId)?.app ??
+    null
+  );
+}
+
+function savePageText(doc, threadId, text, at, by) {
+  doc.pages ??= {};
+  const previous = doc.pages[threadId];
+  doc.pages[threadId] = {
+    text,
+    app: previous?.app ?? chatAppFor(doc, threadId),
+    version: (previous?.version ?? 0) + 1,
+    updatedAt: at,
+    updatedBy: by,
+  };
+}
+
+const pageTextOf = (doc, threadId) => doc.pages?.[threadId]?.text ?? defaultPage();
+const cleanBy = (by, login) => String(by ?? login ?? "hub").slice(0, 40);
+
+async function handleWorkPages(pathname, req, res, login) {
+  const match = WORK_PAGES.exec(pathname);
+  if (!match) return false;
+  const [, rawId, action] = match;
+  const url = new URL(req.url, "http://hub");
+  if (!rawId) {
+    if (req.method !== "GET") return (send(res, 405, { error: "method-not-allowed" }), true);
+    const doc = notesDocument();
+    const app = url.searchParams.get("app");
+    const chats = workStatus().chats;
+    const pages = Object.entries(doc.pages ?? {}).map(([threadId, page]) => {
+      const chat = chats.find((c) => c.threadId === threadId);
+      return {
+        threadId,
+        title: chat?.title ?? null,
+        app: page.app ?? chat?.app ?? null,
+        open: chat !== undefined,
+        updatedAt: page.updatedAt ?? null,
+        updatedBy: page.updatedBy ?? null,
+        sections: sectionCounts(page.text),
+      };
+    });
+    const without = chats
+      .filter((chat) => !(chat.threadId in (doc.pages ?? {})))
+      .map((chat) => ({
+        threadId: chat.threadId,
+        title: chat.title,
+        app: chat.app ?? null,
+        open: true,
+        updatedAt: null,
+        updatedBy: null,
+        sections: [],
+      }));
+    send(res, 200, {
+      pages: [...pages, ...without].filter((page) => app === null || page.app === app),
+    });
+    return true;
+  }
+  const threadId = decodeURIComponent(rawId);
+  if (!action && req.method === "GET") {
+    const doc = notesDocument();
+    const stored = doc.pages?.[threadId];
+    send(res, 200, {
+      threadId,
+      app: stored?.app ?? chatAppFor(doc, threadId),
+      text: pageTextOf(doc, threadId),
+      version: stored?.version ?? 0,
+      updatedAt: stored?.updatedAt ?? null,
+      updatedBy: stored?.updatedBy ?? null,
+    });
+    return true;
+  }
+  if (req.method !== (action ? "POST" : "PUT"))
+    return (send(res, 405, { error: "method-not-allowed" }), true);
+  const body = await readJsonBody(req);
+  const by = cleanBy(body?.by, login);
+  if (!action) {
+    if (typeof body?.text !== "string" || body.text.length > MAX_PAGE_CHARS)
+      return (send(res, 400, { error: "expected { text, base? } under 200,000 characters" }), true);
+    let merged = body.text;
+    let version = 0;
+    notes.change((doc, at) => {
+      const current = pageTextOf(doc, threadId);
+      merged = mergeText(typeof body.base === "string" ? body.base : current, body.text, current);
+      version = doc.pages?.[threadId]?.version ?? 0;
+      if (merged === current && doc.pages?.[threadId]) return;
+      savePageText(doc, threadId, merged, at, by);
+      version = doc.pages[threadId].version;
+    }, login);
+    send(res, 200, { text: merged, version, merged: merged !== body.text });
+    return true;
+  }
+  const edit = (doc, at) => {
+    const section = String(body?.section ?? "").trim();
+    const current = pageTextOf(doc, threadId);
+    let result;
+    if (body?.op === "add") {
+      if (!section || typeof body.text !== "string" || body.text.trim() === "")
+        return { error: "add needs { section, text }" };
+      const text = addLine(current, section, body.text, { top: body.top === true });
+      savePageText(doc, threadId, text, at, by);
+      return { ok: true, chat: threadId };
+    }
+    if (body?.op === "mark") {
+      result = markLine(current, String(body.match ?? ""), String(body.state ?? ""));
+    } else if (body?.op === "remove") {
+      result = removeLine(current, String(body.match ?? ""));
+    } else if (body?.op === "move") {
+      if (!section) return { error: "move needs { match, section }, and to for another chat" };
+      const to = typeof body.to === "string" && body.to !== threadId ? body.to : null;
+      if (to === null) {
+        result = moveLine(current, String(body.match ?? ""), section, { top: body.top === true });
+      } else {
+        const removed = removeLine(current, String(body.match ?? ""));
+        if (removed.error) return removed;
+        savePageText(doc, threadId, removed.text, at, by);
+        savePageText(
+          doc,
+          to,
+          addLine(pageTextOf(doc, to), section, removed.line, { top: body.top === true }),
+          at,
+          by,
+        );
+        return { ok: true, line: removed.line, chat: to };
+      }
+    } else {
+      return { error: "op must be add, move, mark or remove" };
+    }
+    if (result.error) return result;
+    savePageText(doc, threadId, result.text, at, by);
+    return { ok: true, line: result.line, chat: threadId };
+  };
+  const preview = edit(notesDocument(), new Date().toISOString());
+  if (preview.error) return (send(res, 400, preview), true);
+  let outcome = preview;
+  notes.change((doc, at) => {
+    outcome = edit(doc, at);
+  }, login);
+  send(res, outcome.error ? 400 : 200, outcome);
+  return true;
+}
+
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
 // /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
 async function handleProjects(pathname, req, res, login) {
+  if (pathname.startsWith("/fleet/workpages")) return handleWorkPages(pathname, req, res, login);
   if (pathname === "/fleet/sidebar" && req.method === "GET") {
     send(res, 200, sidebarView(notesDocument(), workStatus().chats));
     return true;
@@ -1473,6 +1635,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/nav" ||
         pathname === "/fleet/sidebar" ||
         pathname === "/fleet/ping" ||
+        pathname.startsWith("/fleet/workpages") ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||
         pathname.startsWith("/fleet/projects")) &&

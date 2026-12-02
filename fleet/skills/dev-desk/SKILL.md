@@ -43,6 +43,27 @@ node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # 
 - Planners, story leads, helpers and test sheets (`OLD-FLOW.md`) are the **delegate lane**: use them only
   when Rigo asks for it.
 
+## The Page: how Rigo steers each chat
+
+Every chat has a **Page**: markdown Rigo edits in the Review tab, in sections (Working on, Priority, Squirrels, To test, Feedback, Done) of task lines (`- [ ]` open, `- [x]` done, `- [!]` failed, `- [~]` in progress). It is how he prioritizes this chat, hands you squirrels, and tracks what he must test. Read it at the start of a session and whenever he says he changed it:
+
+```
+node <skill>/desk.mjs chatpage show                          # your Page, with line numbers
+node <skill>/desk.mjs chatpage add "To test" "Login on the phone: <link>"   # a line for Rigo
+node <skill>/desk.mjs chatpage add Squirrels "faster CI" [--top]
+node <skill>/desk.mjs chatpage move "faster CI" Priority     # by a piece of its text or its line number
+node <skill>/desk.mjs chatpage mark "login on the phone" done|failed|doing|open
+node <skill>/desk.mjs chatpage remove "<line>"
+node <skill>/desk.mjs chatpage list [--app "<app>"]          # every chat's Page for a repo
+```
+
+- **Working on / Priority:** what you are on and what comes next. Keep **Working on** true as you go, and mark lines done when they are.
+- **To test:** put every thing Rigo must try here, with the link, as soon as it is ready. He marks it passed or failed and leaves notes under it: read those and act on them.
+- **Squirrels:** tangents. Add them here instead of chasing them. Rigo decides which to do, drop or hand off.
+- **Feedback:** his notes to you. Answer by acting, then move the line to Done.
+- His lines are his: add, move and mark lines, but never rewrite or delete his wording unless he asked.
+- To rescope across chats (a squirrel belongs to another chat, work moves between agents), use `chatpage list` to find the chat, then `move "<line>" <section> --to <thread id>`. Do this only when Rigo asked for it or the line plainly belongs there, and tell him in one line where it went.
+
 ## The front-end developer's workspace: chat, repo page, app
 
 Rigo leads the front-end developer in one T3 window: the **Review window** (two-panel icon in the chat header). Top: what to review (pages, PRs, links) and the app's status. Middle: this chat. Right: the running app. Set it up at the start of every session and keep it true:

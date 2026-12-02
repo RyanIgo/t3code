@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Page</title>
+    <style>
+      :root {
+        --bg: #fafaf9;
+        --ink: #1c1b19;
+        --quiet: #6b6862;
+        --line: #e4e2dd;
+        --accent: #2f6fd1;
+        --ok: #2e7d4f;
+        --bad: #c2372f;
+        --warn: #b26b00;
+        --edit: #eef4fd;
+        --chip: #efede8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --ink: #eceae6;
+          --quiet: #a19d96;
+          --line: #34322f;
+          --accent: #7aa7ef;
+          --ok: #6cc08e;
+          --bad: #ef7b72;
+          --warn: #e0a54a;
+          --edit: #1d2a3d;
+          --chip: #2a2927;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.5 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      #bar {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 4px 12px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--quiet);
+      }
+      #status {
+        flex: none;
+        font-weight: 600;
+      }
+      #status.err {
+        color: var(--bad);
+      }
+      #hint {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      kbd {
+        font: inherit;
+        padding: 0 4px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--chip);
+      }
+      #doc {
+        padding: 6px 12px 40px;
+        max-width: 860px;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+        align-items: flex-start;
+        min-height: 24px;
+        padding: 1px 4px;
+        border-radius: 4px;
+        cursor: text;
+      }
+      .row:hover:not(.on) {
+        background: color-mix(in srgb, var(--chip) 60%, transparent);
+      }
+      .row.on {
+        background: var(--edit);
+      }
+      .body {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      .h1 .body,
+      .h2 .body,
+      .h3 .body {
+        font-weight: 700;
+      }
+      .h1 {
+        margin-top: 14px;
+        padding-bottom: 2px;
+        border-bottom: 1px solid var(--line);
+      }
+      .h1:first-child {
+        margin-top: 0;
+      }
+      .h1 .body {
+        font-size: 15px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .count {
+        margin-left: 8px;
+        font-size: 12px;
+        font-weight: 400;
+        text-transform: none;
+        letter-spacing: 0;
+        color: var(--quiet);
+      }
+      .cb {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        margin-top: 4px;
+        padding: 0;
+        border: 1.5px solid var(--quiet);
+        border-radius: 4px;
+        background: transparent;
+        color: #fff;
+        font-size: 11px;
+        line-height: 12px;
+        cursor: pointer;
+      }
+      .cb.x {
+        background: var(--ok);
+        border-color: var(--ok);
+      }
+      .cb.bang {
+        background: var(--bad);
+        border-color: var(--bad);
+      }
+      .cb.doing {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      .done .body {
+        color: var(--quiet);
+        text-decoration: line-through;
+      }
+      .failed .body {
+        color: var(--bad);
+      }
+      .bullet::before {
+        content: "•";
+        flex: none;
+        width: 16px;
+        text-align: center;
+        color: var(--quiet);
+      }
+      .blank {
+        min-height: 12px;
+      }
+      textarea {
+        flex: 1;
+        display: block;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        outline: 0;
+        resize: none;
+        overflow: hidden;
+        background: transparent;
+        color: var(--ink);
+        font:
+          13px/1.5 ui-monospace,
+          "SF Mono",
+          Menlo,
+          Consolas,
+          monospace;
+      }
+      code {
+        padding: 0 4px;
+        border-radius: 4px;
+        background: var(--chip);
+        font-size: 12.5px;
+      }
+      a {
+        color: var(--accent);
+      }
+      .tag {
+        padding: 0 5px;
+        border-radius: 8px;
+        background: var(--chip);
+        font-size: 12px;
+        color: var(--quiet);
+      }
+      .tag.hot {
+        background: color-mix(in srgb, var(--bad) 18%, transparent);
+        color: var(--bad);
+      }
+      #msg {
+        padding: 24px 12px;
+        color: var(--quiet);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="bar">
+      <span id="status">Loading…</span>
+      <span id="hint">
+        <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> move line (a heading moves its section) ·
+        <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd> copy · <kbd>Ctrl</kbd>+<kbd
+          >Enter</kbd
+        >
+        check · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> delete · <kbd>Tab</kbd> indent ·
+        <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo
+      </span>
+    </div>
+    <div id="doc"></div>
+    <div id="msg" hidden></div>
+    <script>
+      const thread = new URLSearchParams(location.search).get("thread");
+      const API = `/fleet/workpages/${encodeURIComponent(thread ?? "")}`;
+      const $doc = document.getElementById("doc");
+      const $status = document.getElementById("status");
+
+      let lines = [""];
+      let base = "";
+      let version = -1;
+      let active = -1;
+      let caret = null;
+      let dirty = false;
+      let saving = false;
+      let saveAgain = false;
+      let saveTimer = 0;
+      let burst = false;
+      let burstTimer = 0;
+      let flash = 0;
+      const undoStack = [];
+      const redoStack = [];
+
+      const HEADING = /^(#{1,6})\s+(.*)$/;
+      const TASK = /^(\s*)([-*+]|\d+\.)\s\[([ xX!~])\]\s?(.*)$/;
+      const BULLET = /^(\s*)([-*+])\s(.*)$/;
+      const NUMBERED = /^(\s*)(\d+)\.\s(.*)$/;
+
+      const esc = (s) =>
+        s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+      function inline(raw) {
+        const codes = [];
+        let s = esc(raw).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
+        s = s.replace(
+          /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+          '<a href="$2" target="_blank" rel="noopener">$1</a>',
+        );
+        s = s.replace(
+          /(^|[\s(])(https?:\/\/[^\s<)]+)/g,
+          (_, p, u) => `${p}<a href="${u}" target="_blank" rel="noopener">${u}</a>`,
+        );
+        s = s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+        s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>");
+        s = s.replace(
+          /(^|\s)(@[\w-]+|#\d+|![\w-]+)/g,
+          (_, p, t) => `${p}<span class="tag${t[0] === "!" ? " hot" : ""}">${t}</span>`,
+        );
+        return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+      }
+
+      const indentOf = (s) => Math.min(8, Math.floor(s.length / 2));
+
+      function openUnder(index) {
+        let open = 0;
+        for (let i = index + 1; i < lines.length && !HEADING.test(lines[i]); i++) {
+          const task = TASK.exec(lines[i]);
+          if (task && task[3] !== "x" && task[3] !== "X") open++;
+        }
+        return open;
+      }
+
+      function rowFor(text, i) {
+        const row = document.createElement("div");
+        row.className = "row";
+        row.dataset.i = String(i);
+        const heading = HEADING.exec(text);
+        const task = TASK.exec(text);
+        const bullet = BULLET.exec(text);
+        const body = document.createElement("div");
+        body.className = "body";
+        if (heading) {
+          row.classList.add(`h${Math.min(heading[1].length, 3)}`);
+          const open = openUnder(i);
+          body.innerHTML =
+            inline(heading[2]) + (open > 0 ? `<span class="count">${open} open</span>` : "");
+        } else if (task) {
+          const mark = task[3].toLowerCase();
+          row.style.paddingLeft = `${4 + indentOf(task[1]) * 18}px`;
+          if (mark === "x") row.classList.add("done");
+          if (mark === "!") row.classList.add("failed");
+          const box = document.createElement("button");
+          box.type = "button";
+          box.className = `cb ${mark === "x" ? "x" : mark === "!" ? "bang" : mark === "~" ? "doing" : ""}`;
+          box.setAttribute("aria-label", "Change this item's state");
+          box.textContent = mark === "x" ? "✓" : mark === "!" ? "!" : mark === "~" ? "…" : "";
+          row.append(box);
+          body.innerHTML = inline(task[4]);
+        } else if (bullet) {
+          row.classList.add("bullet");
+          row.style.paddingLeft = `${4 + indentOf(bullet[1]) * 18}px`;
+          body.innerHTML = inline(bullet[3]);
+        } else if (text.trim() === "") {
+          row.classList.add("blank");
+        } else {
+          body.innerHTML = inline(text);
+        }
+        row.append(body);
+        return row;
+      }
+
+      function render() {
+        $doc.replaceChildren();
+        lines.forEach((text, i) => {
+          if (i !== active) return $doc.append(rowFor(text, i));
+          const row = document.createElement("div");
+          row.className = "row on";
+          row.dataset.i = String(i);
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.rows = 1;
+          ta.spellcheck = true;
+          ta.setAttribute("aria-label", `Line ${i + 1}`);
+          ta.addEventListener("input", onInput);
+          ta.addEventListener("keydown", onKey);
+          row.append(ta);
+          $doc.append(row);
+        });
+        const ta = $doc.querySelector("textarea");
+        if (ta) {
+          fit(ta);
+          ta.focus();
+          const at = caret ?? ta.value.length;
+          ta.setSelectionRange(at, at);
+          ta.scrollIntoView({ block: "nearest" });
+        }
+        caret = null;
+      }
+
+      function fit(ta) {
+        ta.style.height = "auto";
+        ta.style.height = `${ta.scrollHeight}px`;
+      }
+
+      function setStatus(text, error = false) {
+        $status.textContent = text;
+        $status.classList.toggle("err", error);
+      }
+
+      function snap() {
+        undoStack.push(JSON.stringify(lines));
+        if (undoStack.length > 100) undoStack.shift();
+        redoStack.length = 0;
+      }
+
+      function changed() {
+        dirty = true;
+        setStatus("Unsaved…");
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(save, 700);
+      }
+
+      function structural(next, nextActive, nextCaret = null) {
+        clearTimeout(burstTimer);
+        burst = false;
+        snap();
+        lines = next.length > 0 ? next : [""];
+        active = Math.max(0, Math.min(nextActive, lines.length - 1));
+        caret = nextCaret;
+        render();
+        changed();
+      }
+
+      function onInput(event) {
+        if (!burst) {
+          snap();
+          burst = true;
+        }
+        clearTimeout(burstTimer);
+        burstTimer = setTimeout(() => (burst = false), 1000);
+        lines[active] = event.target.value;
+        fit(event.target);
+        changed();
+      }
+
+      function level(text) {
+        const heading = HEADING.exec(text);
+        return heading ? heading[1].length : 0;
+      }
+
+      function sectionEnd(start) {
+        const l = level(lines[start]);
+        for (let i = start + 1; i < lines.length; i++) {
+          const next = level(lines[i]);
+          if (next > 0 && next <= l) return i;
+        }
+        return lines.length;
+      }
+
+      function moveLine(i, d) {
+        const next = lines.slice();
+        if (level(lines[i]) > 0) {
+          const end = sectionEnd(i);
+          const block = next.slice(i, end);
+          if (d < 0) {
+            let p = -1;
+            for (let j = i - 1; j >= 0; j--) {
+              const l = level(lines[j]);
+              if (l > 0 && l <= level(lines[i])) {
+                p = j;
+                break;
+              }
+            }
+            if (p < 0) return;
+            next.splice(i, block.length);
+            next.splice(p, 0, ...block);
+            return structural(next, p);
+          }
+          if (end >= lines.length) return;
+          const nend = sectionEnd(end);
+          next.splice(i, block.length);
+          const at = i + (nend - end);
+          next.splice(at, 0, ...block);
+          return structural(next, at);
+        }
+        const j = i + d;
+        if (j < 0 || j >= lines.length) return;
+        [next[i], next[j]] = [next[j], next[i]];
+        structural(next, j, document.querySelector("textarea")?.selectionStart ?? null);
+      }
+
+      function copyLine(i, d) {
+        const next = lines.slice();
+        next.splice(i + (d > 0 ? 1 : 0), 0, lines[i]);
+        structural(next, d > 0 ? i + 1 : i);
+      }
+
+      function deleteLine(i) {
+        const next = lines.slice();
+        next.splice(i, 1);
+        structural(next, Math.min(i, next.length - 1));
+      }
+
+      function cycle(i) {
+        const text = lines[i];
+        if (HEADING.test(text)) return;
+        const task = TASK.exec(text);
+        if (task) {
+          const mark = task[3].toLowerCase();
+          const nextMark = mark === " " || mark === "~" ? "x" : mark === "x" ? "!" : " ";
+          const next = lines.slice();
+          next[i] = `${task[1]}${task[2]} [${nextMark}] ${task[4]}`;
+          return structural(next, active === i ? i : -1, null);
+        }
+        const bullet = BULLET.exec(text);
+        const next = lines.slice();
+        next[i] = bullet ? `${bullet[1]}${bullet[2]} [ ] ${bullet[3]}` : `- [ ] ${text.trim()}`;
+        structural(next, active === i ? i : -1);
+      }
+
+      function prefixOf(text) {
+        const task = TASK.exec(text);
+        if (task) return text.length - task[4].length;
+        const bullet = BULLET.exec(text);
+        if (bullet) return text.length - bullet[3].length;
+        const numbered = NUMBERED.exec(text);
+        return numbered ? text.length - numbered[3].length : 0;
+      }
+
+      function continuation(text) {
+        const task = TASK.exec(text);
+        if (task) return `${task[1]}${task[2]} [ ] `;
+        const bullet = BULLET.exec(text);
+        if (bullet) return `${bullet[1]}${bullet[2]} `;
+        const numbered = NUMBERED.exec(text);
+        return numbered ? `${numbered[1]}${Number(numbered[2]) + 1}. ` : "";
+      }
+
+      function onKey(event) {
+        const ta = event.target;
+        const i = active;
+        const mod = event.ctrlKey || event.metaKey;
+        const key = event.key;
+        if (event.altKey && !mod && (key === "ArrowUp" || key === "ArrowDown")) {
+          event.preventDefault();
+          const d = key === "ArrowUp" ? -1 : 1;
+          return event.shiftKey ? copyLine(i, d) : moveLine(i, d);
+        }
+        if (mod && key === "Enter") {
+          event.preventDefault();
+          return cycle(i);
+        }
+        if (mod && event.shiftKey && key.toLowerCase() === "k") {
+          event.preventDefault();
+          return deleteLine(i);
+        }
+        if (mod && key.toLowerCase() === "z" && !event.shiftKey) {
+          event.preventDefault();
+          return undo(undoStack, redoStack);
+        }
+        if (mod && (key.toLowerCase() === "y" || (key.toLowerCase() === "z" && event.shiftKey))) {
+          event.preventDefault();
+          return undo(redoStack, undoStack);
+        }
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const text = lines[i];
+        if (key === "Enter" && !event.shiftKey && !mod && !event.isComposing) {
+          event.preventDefault();
+          const prefix = prefixOf(text);
+          const next = lines.slice();
+          if (prefix > 0 && text.slice(prefix).trim() === "" && start >= prefix) {
+            next[i] = "";
+            return structural(next, i, 0);
+          }
+          if (start < prefix || (start === 0 && text !== "")) {
+            next.splice(i, 0, "");
+            return structural(next, i + 1, start);
+          }
+          const cont = HEADING.test(text) ? "" : continuation(text);
+          next.splice(i, 1, text.slice(0, start), cont + text.slice(end));
+          return structural(next, i + 1, cont.length);
+        }
+        if (key === "Backspace" && start === end) {
+          const prefix = prefixOf(text);
+          if (prefix > 0 && start === prefix) {
+            event.preventDefault();
+            const next = lines.slice();
+            next[i] = text.slice(prefix);
+            return structural(next, i, 0);
+          }
+          if (start === 0 && i > 0) {
+            event.preventDefault();
+            const next = lines.slice();
+            const join = next[i - 1].length;
+            next.splice(i - 1, 2, next[i - 1] + text);
+            return structural(next, i - 1, join);
+          }
+        }
+        if (key === "Delete" && start === end && start === text.length && i < lines.length - 1) {
+          event.preventDefault();
+          const next = lines.slice();
+          next.splice(i, 2, text + next[i + 1]);
+          return structural(next, i, text.length);
+        }
+        if (key === "Tab" && !mod) {
+          event.preventDefault();
+          const next = lines.slice();
+          if (event.shiftKey) next[i] = text.replace(/^ {1,2}/, "");
+          else next[i] = `  ${text}`;
+          const shift = next[i].length - text.length;
+          return structural(next, i, Math.max(0, start + shift));
+        }
+        const tall = ta.scrollHeight > 30;
+        if (key === "ArrowUp" && !event.altKey && !event.shiftKey && i > 0) {
+          if (!tall || start === 0) {
+            event.preventDefault();
+            return go(i - 1, null);
+          }
+        }
+        if (key === "ArrowDown" && !event.altKey && !event.shiftKey && i < lines.length - 1) {
+          if (!tall || start === text.length) {
+            event.preventDefault();
+            return go(i + 1, 0);
+          }
+        }
+        if (key === "Escape") {
+          event.preventDefault();
+          go(-1, null);
+        }
+      }
+
+      function go(i, at) {
+        active = i;
+        caret = at;
+        render();
+      }
+
+      function undo(from, to) {
+        const previous = from.pop();
+        if (previous === undefined) return;
+        to.push(JSON.stringify(lines));
+        lines = JSON.parse(previous);
+        active = Math.min(Math.max(active, 0), lines.length - 1);
+        caret = null;
+        render();
+        changed();
+      }
+
+      $doc.addEventListener("click", (event) => {
+        const row = event.target.closest(".row");
+        if (!row || row.classList.contains("on")) return;
+        const i = Number(row.dataset.i);
+        if (event.target.closest(".cb")) return cycle(i);
+        if (event.target.closest("a")) return;
+        go(i, null);
+      });
+
+      async function save() {
+        if (!thread) return;
+        if (saving) {
+          saveAgain = true;
+          return;
+        }
+        saving = true;
+        const sent = lines.join("\n");
+        try {
+          const response = await fetch(API, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text: sent, base, by: "Rigo" }),
+          });
+          if (!response.ok) throw new Error(String(response.status));
+          const result = await response.json();
+          base = sent;
+          version = result.version;
+          if (result.text !== sent && lines.join("\n") === sent) adopt(result.text);
+          dirty = lines.join("\n") !== base;
+          setStatus(
+            dirty ? "Unsaved…" : result.merged ? "Saved, with changes from an agent" : "Saved",
+          );
+        } catch {
+          setStatus("Couldn't save; will retry", true);
+          dirty = true;
+          clearTimeout(saveTimer);
+          saveTimer = setTimeout(save, 4000);
+        } finally {
+          saving = false;
+          if (saveAgain) {
+            saveAgain = false;
+            save();
+          }
+        }
+      }
+
+      function adopt(text) {
+        const ta = $doc.querySelector("textarea");
+        const at = ta ? ta.selectionStart : null;
+        lines = text.split("\n");
+        base = text;
+        if (active >= lines.length) active = lines.length - 1;
+        caret = at;
+        render();
+      }
+
+      async function poll() {
+        if (!thread || dirty || saving || document.visibilityState !== "visible") return;
+        try {
+          const response = await fetch(API, { cache: "no-store" });
+          if (!response.ok) return;
+          const result = await response.json();
+          if (dirty || saving || result.version === version) return;
+          version = result.version;
+          if (result.text !== lines.join("\n")) {
+            adopt(result.text);
+            setStatus(
+              `Updated${result.updatedBy && result.updatedBy !== "Rigo" ? ` by ${result.updatedBy}` : ""}`,
+            );
+            clearTimeout(flash);
+            flash = setTimeout(() => !dirty && setStatus("Saved"), 6000);
+          }
+        } catch {
+          // Offline or the hub restarted; the next poll tries again.
+        }
+      }
+
+      async function load() {
+        if (!thread) {
+          document.getElementById("msg").hidden = false;
+          document.getElementById("msg").textContent = "Open this from a chat's Review tab.";
+          $doc.hidden = true;
+          setStatus("No chat");
+          return;
+        }
+        try {
+          const response = await fetch(API, { cache: "no-store" });
+          if (!response.ok) throw new Error(String(response.status));
+          const result = await response.json();
+          lines = result.text.split("\n");
+          base = result.text;
+          version = result.version;
+          render();
+          setStatus("Saved");
+        } catch {
+          setStatus("Couldn't load the Page", true);
+        }
+      }
+
+      window.addEventListener("pagehide", () => {
+        if (!dirty || !thread) return;
+        fetch(API, {
+          method: "PUT",
+          keepalive: true,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: lines.join("\n"), base, by: "Rigo" }),
+        });
+      });
+      document.addEventListener("visibilitychange", poll);
+      setInterval(poll, 4000);
+      load();
+    </script>
+  </body>
+</html>

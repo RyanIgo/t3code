@@ -1599,10 +1599,79 @@ async function rosterField(field, text) {
   console.log(value ? `${field}: ${value}` : `${field} cleared.`);
 }
 
+/**
+ * `chatpage show|list|add|move|mark|remove …`: a chat's Page, the markdown Rigo edits in the
+ * Review tab (sections of task lines). Defaults to this chat; `--chat <thread id>` reaches another
+ * chat's Page, and `move … --to <thread id>` hands a line to another chat.
+ */
+async function chatpage(sub, allArgs) {
+  const top = allArgs.includes("--top");
+  const rest = allArgs.filter((value) => value !== "--top");
+  const options = flags(rest);
+  const positional = rest.filter((value, index) => {
+    if (value.startsWith("--")) return false;
+    return !rest[index - 1]?.startsWith("--");
+  });
+  const chat = options.chat || process.env.T3CODE_THREAD_ID;
+  const pagePath = (id, tail = "") => `/fleet/workpages/${encodeURIComponent(id)}${tail}`;
+  const usage =
+    'Usage: node desk.mjs chatpage show [--chat <id>] | list [--app "<app>"] | add <section> "<text>" [--top] [--chat <id>] | move "<line text or number>" <section> [--to <chat id>] [--top] [--chat <id>] | mark "<line>" open|done|failed|doing [--chat <id>] | remove "<line>" [--chat <id>]';
+  if (sub === "list") {
+    const query = options.app ? `?app=${encodeURIComponent(options.app)}` : "";
+    const { pages } = (await call(`/fleet/workpages${query}`)).body;
+    if (pages.length === 0) return console.log("No chats with a Page yet.");
+    for (const page of pages) {
+      const open = page.sections.reduce((sum, section) => sum + section.open, 0);
+      console.log(
+        `- ${page.threadId}  ${page.title ?? "(chat not open)"}${page.app ? ` · ${page.app}` : ""} · ${open} open${page.updatedAt ? ` · edited ${page.updatedAt.slice(0, 16).replace("T", " ")} by ${page.updatedBy}` : " · no Page yet"}`,
+      );
+    }
+    return;
+  }
+  if (!chat) fail("Run this inside a T3 chat, or pass --chat <thread id>.");
+  if (sub === "show" || sub === undefined) {
+    const answer = await call(pagePath(chat));
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    const lines = answer.body.text.split("\n");
+    console.log(
+      `Page for chat ${chat}${answer.body.app ? ` (${answer.body.app})` : ""}, version ${answer.body.version}:\n${lines.map((line, index) => `${String(index + 1).padStart(3)}  ${line}`).join("\n")}`,
+    );
+    return;
+  }
+  const bodies = {
+    add: () => ({
+      op: "add",
+      section: positional[0],
+      text: positional.slice(1).join(" "),
+      top,
+    }),
+    move: () => ({
+      op: "move",
+      match: positional[0],
+      section: positional[1],
+      to: options.to,
+      top,
+    }),
+    mark: () => ({ op: "mark", match: positional[0], state: positional[1] }),
+    remove: () => ({ op: "remove", match: positional[0] }),
+  };
+  if (!bodies[sub]) fail(usage);
+  const answer = await call(pagePath(chat, "/ops"), {
+    method: "POST",
+    body: JSON.stringify({ ...bodies[sub](), by: "agent" }),
+  });
+  if (answer.status !== 200)
+    fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
+  console.log(
+    `${sub} done${answer.body.line ? `: ${answer.body.line.trim()}` : ""}${answer.body.chat !== chat ? ` (now on chat ${answer.body.chat})` : ""}.`,
+  );
+}
+
 const [command, first, ...rest] = process.argv.slice(2);
 if (command === "context") await context(first);
 else if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
+else if (command === "chatpage") await chatpage(first, rest);
 else if (command === "ticket") await ticket(first, rest);
 else if (command === "chats") await olderChats(first, rest);
 else if (command === "on" || command === "ask" || command === "waiting")
@@ -1629,5 +1698,5 @@ else if (command === "report" && first === "--hook") await reportHook().catch(()
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | page [show|set …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | chatpage [show|list|add|move|mark|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

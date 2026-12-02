@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  addLine,
+  defaultPage,
+  findLine,
+  markLine,
+  mergeText,
+  moveLine,
+  removeLine,
+  sectionCounts,
+} from "./workPage.mjs";
+
+describe("mergeText", () => {
+  const base = "# A\n- [ ] one\n- [ ] two\n# B\n- [ ] three";
+
+  it("lands edits on different lines from both sides", () => {
+    const mine = base.replace("one", "one edited");
+    const theirs = base.replace("three", "three + agent note");
+    expect(mergeText(base, mine, theirs)).toBe(
+      "# A\n- [ ] one edited\n- [ ] two\n# B\n- [ ] three + agent note",
+    );
+  });
+
+  it("keeps a line an agent added while the editor moved another", () => {
+    const mine = "# A\n- [ ] two\n- [ ] one\n# B\n- [ ] three";
+    const theirs = `${base}\n- [ ] from agent`;
+    const merged = mergeText(base, mine, theirs);
+    expect(merged.split("\n")).toContain("- [ ] from agent");
+    expect(merged.indexOf("two")).toBeLessThan(merged.indexOf("one"));
+  });
+
+  it("keeps both when the same line changed on both sides", () => {
+    const merged = mergeText(base, base.replace("two", "me"), base.replace("two", "them"));
+    expect(merged).toContain("- [ ] me");
+    expect(merged).toContain("- [ ] them");
+    expect(merged).not.toContain("- [ ] two");
+  });
+
+  it("takes the other side when one side did not change", () => {
+    expect(mergeText(base, base, "x")).toBe("x");
+    expect(mergeText(base, "y", base)).toBe("y");
+  });
+});
+
+describe("line operations", () => {
+  const text = "# Working on\n- [ ] ship Review tab\n\n# Squirrels\n- idea\n\n# Done\n";
+
+  it("adds at the end of a section, or creates it", () => {
+    expect(addLine(text, "Squirrels", "faster tests").split("\n")).toEqual([
+      "# Working on",
+      "- [ ] ship Review tab",
+      "",
+      "# Squirrels",
+      "- idea",
+      "- [ ] faster tests",
+      "",
+      "# Done",
+      "",
+    ]);
+    expect(addLine(text, "To test", "login").endsWith("# To test\n- [ ] login\n")).toBe(true);
+    expect(addLine(text, "Done", "x", { top: true })).toContain("# Done\n- [ ] x");
+  });
+
+  it("finds a line by text or number and refuses ambiguity", () => {
+    expect(findLine(text, "review tab").index).toBe(1);
+    expect(findLine(text, "5").index).toBe(4);
+    expect(findLine(text, "nothing").error).toMatch(/No line/);
+    expect(findLine("- a x\n- b x", "x").error).toMatch(/2 lines/);
+  });
+
+  it("moves a line between sections", () => {
+    const moved = moveLine(text, "idea", "Working on");
+    expect(moved.text.split("\n").slice(0, 3)).toEqual([
+      "# Working on",
+      "- [ ] ship Review tab",
+      "- idea",
+    ]);
+  });
+
+  it("marks and removes lines", () => {
+    expect(markLine(text, "review tab", "done").line).toBe("- [x] ship Review tab");
+    expect(markLine(text, "idea", "failed").line).toBe("- [!] idea");
+    expect(removeLine(text, "idea").text).not.toContain("idea");
+  });
+
+  it("counts open tasks per section", () => {
+    expect(sectionCounts(defaultPage()).map((s) => s.name)).toEqual([
+      "Working on",
+      "Priority",
+      "Squirrels",
+      "To test",
+      "Feedback",
+      "Done",
+    ]);
+    expect(sectionCounts(text)[0]).toEqual({ name: "Working on", open: 1, lines: 1 });
+  });
+});
