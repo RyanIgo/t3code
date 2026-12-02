@@ -1529,16 +1529,18 @@ const server = NodeHttp.createServer(async (req, res) => {
       return;
     }
     // The fleet's T3 server program (fleet/build-server.sh puts it here); each Install fetches it.
+    // A branch's own build sits under /fleet/server/<channel>/, so a pilot never moves the others.
     const serverFile = pathname.match(
-      /^\/fleet\/server\/(meta\.json|t3-(?:linux|darwin)-(?:x64|arm64))$/,
+      /^\/fleet\/server\/(?:([a-z0-9-]{1,32})\/)?(meta\.json|t3-(?:linux|darwin)-(?:x64|arm64))$/,
     );
     if (serverFile && req.method === "GET") {
-      const file = NodePath.join(DATA_ROOT, "server", serverFile[1]);
+      const dir = serverFile[1] ? `server-${serverFile[1]}` : "server";
+      const file = NodePath.join(DATA_ROOT, dir, serverFile[2]);
       const stat = await NodeFSP.stat(file).catch(() => null);
       if (!stat) return send(res, 404, { error: "no fleet server build" });
       res.writeHead(200, {
         "content-type":
-          serverFile[1] === "meta.json" ? "application/json" : "application/octet-stream",
+          serverFile[2] === "meta.json" ? "application/json" : "application/octet-stream",
         "content-length": stat.size,
         "cache-control": "no-store",
       });

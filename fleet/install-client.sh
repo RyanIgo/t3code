@@ -103,7 +103,7 @@ install_fleet_server() {
   local hub_url target meta want_version sha bin_dir staging
   hub_url="$(cat "$HOME/.config/t3-fleet/hub-url" 2>/dev/null || true)"
   target="$(fleet_target)" || { echo "Fleet server: no build for this kind of machine; kept the standard server."; return 0; }
-  if [[ -z "$hub_url" ]] || ! meta="$(curl -fsS --max-time 20 "$hub_url/fleet/server/meta.json")"; then
+  if [[ -z "$hub_url" ]] || ! meta="$(curl -fsS --max-time 20 "$hub_url/fleet/server/main/meta.json")"; then
     echo "Fleet server: none on the hub; kept the standard server."
     return 0
   fi
@@ -119,7 +119,7 @@ install_fleet_server() {
     return 0
   fi
   staging="$bin_dir/t3.fleet-staging"
-  curl -fsS --max-time 900 -o "$staging" "$hub_url/fleet/server/t3-$target"
+  curl -fsS --max-time 900 -o "$staging" "$hub_url/fleet/server/main/t3-$target"
   if [[ "$(file_sha256 "$staging")" != "$sha" ]]; then
     rm -f "$staging"
     echo "Fleet server: the download didn't match the hub's checksum; kept the standard server." >&2

@@ -8,6 +8,9 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 host="${1:-t3hub}"
+# This branch's builds live in their own folder on the hub (/fleet/server/main/), apart from the
+# older fleet branch's, so machines on either branch only ever take a server built from their own.
+channel=main
 targets=(linux-x64 darwin-arm64)
 
 # The executable embeds the Node the repo pins (engines.node); nvm's copy is used when it's there.
@@ -63,8 +66,9 @@ fs.writeFileSync(`${out}/meta.json`, JSON.stringify({ version, commit, builtAt: 
 NODE
 
 echo "Uploading to $host…"
-ssh "$host" 'mkdir -p ~/t3-fleet-hub/data/server.next'
-scp -q "$out"/t3-* "$out/meta.json" "$host:t3-fleet-hub/data/server.next/"
+dir="server-$channel"
+ssh "$host" "mkdir -p ~/t3-fleet-hub/data/$dir.next"
+scp -q "$out"/t3-* "$out/meta.json" "$host:t3-fleet-hub/data/$dir.next/"
 # Swap the whole folder at once, so a machine never reads a new meta.json beside an old program.
-ssh "$host" 'cd ~/t3-fleet-hub/data && rm -rf server.old && { [ -d server ] && mv server server.old || true; } && mv server.next server'
+ssh "$host" "cd ~/t3-fleet-hub/data && rm -rf $dir.old && { [ -d $dir ] && mv $dir $dir.old || true; } && mv $dir.next $dir"
 echo "The fleet server t3 $version ($commit) is on the hub. Machines take it on their next Install."

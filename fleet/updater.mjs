@@ -118,7 +118,7 @@ async function serverBehind(hub) {
   ];
   if (!os || !arch) return false;
   try {
-    const response = await fetch(`${hub}/fleet/server/meta.json`, {
+    const response = await fetch(`${hub}/fleet/server/main/meta.json`, {
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) return false;
