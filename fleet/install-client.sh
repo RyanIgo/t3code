@@ -160,28 +160,32 @@ install_agent_skills() {
   done
 }
 
-# Claude chats here report each finished turn to their planner (dev-desk's `report --hook`), so
-# the planner hears without the chat remembering to tell it. Adds a Stop hook to the user's
-# Claude settings once; leaves everything else in them as it is.
-install_report_hook() {
+# The old Desk flow added a Stop hook (dev-desk's `report --hook`) that reported every turn to a
+# planner, and a question-sheet skill. Both are retired: remove them where an earlier install put
+# them, and leave every other setting as it is.
+remove_retired() {
+  local target
+  for target in "$HOME/.claude/skills" "$HOME/.codex/skills"; do
+    [[ -d "$target/t3-questions" ]] && rm -rf "$target/t3-questions" && echo "Removed retired skill t3-questions."
+  done
   local settings="$HOME/.claude/settings.json"
-  [[ -d "$HOME/.claude" ]] || return 0
+  [[ -f "$settings" ]] || return 0
   node - "$settings" <<'NODE'
 const fs = require("node:fs");
 const file = process.argv[2];
-const command = 'node "$HOME/.claude/skills/dev-desk/desk.mjs" report --hook';
-let settings = {};
-try { settings = JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) {
-  if (error.code !== "ENOENT") { console.error(`Left ${file} alone: it isn't valid JSON.`); process.exit(0); }
-}
-settings.hooks ??= {};
-settings.hooks.Stop ??= [];
-const present = settings.hooks.Stop.some((group) =>
-  (group.hooks ?? []).some((hook) => /dev-desk\/desk\.mjs"? report --hook/.test(String(hook.command ?? ""))));
-if (present) { console.log("Turn reports to planners: already on."); process.exit(0); }
-settings.hooks.Stop.push({ hooks: [{ type: "command", command, timeout: 10 }] });
+let settings;
+try { settings = JSON.parse(fs.readFileSync(file, "utf8")); } catch { process.exit(0); }
+const isReport = (hook) => /dev-desk\/desk\.mjs"? report --hook/.test(String(hook.command ?? ""));
+const groups = settings.hooks?.Stop;
+if (!Array.isArray(groups) || !groups.some((group) => (group.hooks ?? []).some(isReport))) process.exit(0);
+const kept = groups
+  .map((group) => ({ ...group, hooks: (group.hooks ?? []).filter((hook) => !isReport(hook)) }))
+  .filter((group) => group.hooks.length > 0);
+if (kept.length) settings.hooks.Stop = kept;
+else delete settings.hooks.Stop;
+if (Object.keys(settings.hooks).length === 0) delete settings.hooks;
 fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
-console.log("Turn reports to planners: on (a Stop hook in ~/.claude/settings.json).");
+console.log("Removed the retired turn-report Stop hook from ~/.claude/settings.json.");
 NODE
 }
 
@@ -323,7 +327,7 @@ fi
 
 if [[ "$skills_only" == 1 ]]; then
   install_agent_skills
-  install_report_hook
+  remove_retired
   exit 0
 fi
 
@@ -402,7 +406,7 @@ if [[ ! -f "$dist_dir/index.html" ]]; then
 fi
 
 install_agent_skills
-install_report_hook
+remove_retired
 # Run by the updater itself (the Board's Install): re-registering it would stop this very run.
 if [[ -n "${T3_FLEET_FROM_UPDATER:-}" ]]; then
   echo "Fleet updater: left as it is (this install was started by it)."

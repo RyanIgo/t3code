@@ -120,5 +120,5 @@ as one message. Publish later rounds in place (same `id`, round + 1).
   moves to a different `#number`, and a test sheet whose title has no `#number` at all.
 - A sheet that tests a pull request names it in the title: `#187 Every live source has an owner
   (PR #198)`. That is how the Merge page finds it; without it the PR can't pass its gate.
-- For a few quick decisions, a question sheet (`t3-questions`) is faster. Use an artifact when
-  results should persist, be filled in over time, or be filled in by someone else.
+- For a few quick decisions, plain numbered questions in the reply are faster. Use an artifact
+  when results should persist, be filled in over time, or be filled in by someone else.
