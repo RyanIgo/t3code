@@ -966,6 +966,17 @@
       loadApps()
         .then(load)
         .catch((e) => flash(e.message));
+      // Shown inside T3 (its sidebar's Your repos): T3's own links open in T3, not a new tab.
+      if (window.top !== window) {
+        document.addEventListener("click", (event) => {
+          const link = event.target.closest?.("a[target=_blank]");
+          if (!link) return;
+          const url = new URL(link.href, location.href);
+          if (url.origin !== location.origin || /^\/(fleet|a)\//.test(url.pathname)) return;
+          event.preventDefault();
+          window.top.location.assign(url.href);
+        });
+      }
     </script>
   </body>
 </html>

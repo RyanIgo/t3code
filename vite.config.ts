@@ -623,6 +623,8 @@ export default defineConfig({
       {
         // Fleet fork: its own screens are English-only, for one team; upstream's copy stays checked.
         files: [
+          "apps/web/src/fleet/**",
+          "apps/web/src/routes/_chat.hub.$page.tsx",
           "apps/web/src/components/review/**",
           "apps/web/src/components/chat/ArtifactFrame.tsx",
           "apps/web/src/components/chat/{pageFeedback.logic,pageFeedbackHandler}.ts",

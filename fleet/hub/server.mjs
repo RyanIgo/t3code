@@ -1342,17 +1342,23 @@ async function handleUpdates(pathname, req, res, login) {
   return false;
 }
 
-const PROJECT_PAGE = NodePath.join(
-  NodePath.dirname(new URL(import.meta.url).pathname),
-  "project.html",
-);
 const HUB_DIR = NodePath.dirname(new URL(import.meta.url).pathname);
-const REPOS_PAGE = NodePath.join(HUB_DIR, "repos.html");
-const PAGES = {
-  "/fleet/project": PROJECT_PAGE,
-  "/fleet/repos": REPOS_PAGE,
-  "/fleet/machines": NodePath.join(HUB_DIR, "machines.html"),
-};
+// The hub's own pages. A page with `nav` is listed in T3's sidebar (GET /fleet/nav), so a new
+// admin page needs only its entry here; T3 itself doesn't change. Icons are the names T3 knows
+// (apps/web/src/fleet/FleetNav.tsx), with a generic one for any other.
+const HUB_PAGES = [
+  { path: "/fleet/repos", file: "repos.html", nav: { label: "Your repos", icon: "repos" } },
+  { path: "/fleet/machines", file: "machines.html", nav: { label: "Machines", icon: "machines" } },
+  { path: "/fleet/project", file: "project.html" },
+];
+const PAGES = Object.fromEntries(
+  HUB_PAGES.map((page) => [page.path, NodePath.join(HUB_DIR, page.file)]),
+);
+const NAV = HUB_PAGES.filter((page) => page.nav).map((page) => ({
+  id: page.path.split("/").at(-1),
+  path: page.path,
+  ...page.nav,
+}));
 
 function notesDocument() {
   const record = notes.read();
@@ -1395,6 +1401,10 @@ function pageOf(app) {
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
 // /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
 async function handleProjects(pathname, req, res, login) {
+  if (pathname === "/fleet/nav" && req.method === "GET") {
+    send(res, 200, { items: NAV });
+    return true;
+  }
   if (PAGES[pathname] && req.method === "GET") {
     const file = PAGES[pathname];
     const html = await NodeFSP.readFile(file, "utf8").catch(() => null);
@@ -1519,9 +1529,8 @@ const server = NodeHttp.createServer(async (req, res) => {
     )
       return;
     if (
-      (pathname === "/fleet/project" ||
-        pathname === "/fleet/repos" ||
-        pathname === "/fleet/machines" ||
+      (PAGES[pathname] ||
+        pathname === "/fleet/nav" ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||
         pathname.startsWith("/fleet/projects")) &&

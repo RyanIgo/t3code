@@ -6,7 +6,7 @@
 #   fleet/dev-review.sh stop
 #   fleet/dev-review.sh status
 #
-# Open http://localhost:<port>/board (Windows forwards localhost to WSL). Notes and artifacts
+# Open http://localhost:<port>/hub/repos (Windows forwards localhost to WSL). Notes and artifacts
 # saved there stay in the copy; Desk lane and field edits go to GitHub for real.
 set -euo pipefail
 
@@ -51,7 +51,7 @@ case "$command" in
     for name in hub vite; do
       if alive "$name"; then echo "$name: running (log $state/$name.log)"; else echo "$name: stopped"; fi
     done
-    [[ -f "$state/url" ]] && echo "Review at $(cat "$state/url")/board"
+    [[ -f "$state/url" ]] && echo "Review at $(cat "$state/url")/hub/repos"
     exit 0
     ;;
   start) ;;
@@ -59,7 +59,7 @@ case "$command" in
 esac
 
 if alive hub || alive vite; then
-  echo "Already running. Review at $(cat "$state/url")/board (fleet/dev-review.sh stop to end)."
+  echo "Already running. Review at $(cat "$state/url")/hub/repos (fleet/dev-review.sh stop to end)."
   exit 0
 fi
 
@@ -77,7 +77,8 @@ token="$(gh auth token 2>/dev/null || true)"
 
 # The hub runs from the working tree's files, like a deploy would ship them.
 mkdir -p "$state/hub"
-cp "$repo_root/fleet/hub/server.mjs" "$repo_root/fleet/hub/desk.mjs" "$repo_root/fleet/hub/connector.mjs" "$state/hub/"
+find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! -name '*.test.mjs' \
+  -exec cp {} "$state/hub/" \;
 node --input-type=module -e '
   const shared = await import(process.argv[1]);
   const { writeFileSync } = await import("node:fs");
@@ -104,7 +105,7 @@ echo $! > "$state/hub.pid"
 echo "Waiting for the dev server…"
 for _ in $(seq 1 90); do
   if curl -sf "$url/fleet/whoami" > /dev/null 2>&1; then
-    echo "Review at $url/board"
+    echo "Review at $url/hub/repos"
     echo "Logs: $state/hub.log, $state/vite.log. Stop: fleet/dev-review.sh stop"
     exit 0
   fi
