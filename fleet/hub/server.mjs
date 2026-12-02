@@ -12,6 +12,7 @@ import * as NodePath from "node:path";
 
 import { auditDesk, tidyChanges } from "./audit.mjs";
 import { chatSummary } from "./chatSummary.mjs";
+import { sidebarView } from "./sidebarView.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
@@ -1056,6 +1057,7 @@ function workStatus() {
   const summary = chatSummary({
     reports: [...chatReports.values()],
     items: desk.view().items,
+    pages: sidebarView(notesDocument(), []).repos,
     nowMs: Date.now(),
   });
   // `rows` were the Board's; kept empty so older readers of /fleet/status still parse it.
@@ -1401,6 +1403,10 @@ function pageOf(app) {
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
 // /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
 async function handleProjects(pathname, req, res, login) {
+  if (pathname === "/fleet/sidebar" && req.method === "GET") {
+    send(res, 200, sidebarView(notesDocument(), workStatus().chats));
+    return true;
+  }
   if (pathname === "/fleet/nav" && req.method === "GET") {
     send(res, 200, { items: NAV });
     return true;
@@ -1531,6 +1537,7 @@ const server = NodeHttp.createServer(async (req, res) => {
     if (
       (PAGES[pathname] ||
         pathname === "/fleet/nav" ||
+        pathname === "/fleet/sidebar" ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||
         pathname.startsWith("/fleet/projects")) &&

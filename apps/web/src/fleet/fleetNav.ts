@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import { useSyncExternalStore } from "react";
+import { createHubResource } from "./hubResource";
 
 /**
  * Fleet fork: the hub lists its admin pages at /fleet/nav (fleet/hub/server.mjs, HUB_PAGES).
@@ -22,41 +22,9 @@ export function parseFleetNav(body: unknown): readonly FleetNavItem[] {
   });
 }
 
-let items: readonly FleetNavItem[] = [];
-let requested = false;
-const listeners = new Set<() => void>();
+const nav = createHubResource("/fleet/nav", parseFleetNav, [] as readonly FleetNavItem[]);
 
-async function load() {
-  try {
-    const response = await fetch("/fleet/nav", {
-      cache: "no-store",
-      credentials: "same-origin",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return;
-    items = parseFleetNav(await response.json());
-    for (const listener of listeners) listener();
-  } catch {
-    // Not on a hub, or it can't be reached: no fleet pages.
-  }
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  if (!requested) {
-    requested = true;
-    void load();
-  }
-  return () => listeners.delete(listener);
-}
-
-export function useFleetNav(): readonly FleetNavItem[] {
-  return useSyncExternalStore(
-    subscribe,
-    () => items,
-    () => items,
-  );
-}
+export const useFleetNav = nav.useValue;
 
 export function useFleetNavItem(id: string): FleetNavItem | undefined {
   return useFleetNav().find((item) => item.id === id);

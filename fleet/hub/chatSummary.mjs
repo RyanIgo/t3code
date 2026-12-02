@@ -70,11 +70,14 @@ export function repoApps(items) {
 
 /**
  * `reports`: each machine's last chat report ({ environmentId, machine, at, projects, threads,
- * error }). `items`: the Desk's items, for which app a repo belongs to. A machine not heard from
+ * error }). `items`: the Desk's items, and `pages` the repo pages ({ app, repo }), for which app
+ * a repo belongs to. A machine not heard from
  * for five minutes is offline and its chats are left out.
  */
-export function chatSummary({ reports, items, nowMs }) {
+export function chatSummary({ reports, items, pages = [], nowMs }) {
   const apps = repoApps(items);
+  // A repo page's own GitHub repo wins over the Desk's guess.
+  for (const page of pages) if (page.repo) apps.set(page.repo.split("/").pop(), page.app);
   const chats = [];
   const machines = [];
   for (const report of reports) {

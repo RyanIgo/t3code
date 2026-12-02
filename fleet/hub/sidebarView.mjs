@@ -1,0 +1,58 @@
+// What T3's fleet sidebar (apps/web/src/fleet/sidebar) needs from the hub: which repo and group
+// each open chat belongs to, and what waits on Rigo that T3 can't see (tickets on him, agents
+// that said they're waiting). T3 adds each chat's live state itself.
+import { projectList, projectView } from "./projects.mjs";
+
+const ROLES = ["frontend", "developer", "maintenance"];
+const TYPE_NAMES = {
+  hotfix: "Hot fix",
+  question: "Question",
+  issue: "Issue",
+  request: "Request",
+  reconcile: "Reconcile",
+};
+
+/** `chats`: the hub status's open chats ({ environmentId, threadId, app }). */
+export function sidebarView(doc, chats) {
+  const tickets = Object.values(doc.tickets ?? {}).filter((t) => t.state !== "closed");
+  const ticketByThread = new Map(tickets.filter((t) => t.agent).map((t) => [t.agent, t]));
+  const threads = chats.map((chat) => {
+    const ticket = ticketByThread.get(chat.threadId);
+    const work = doc.work?.[chat.threadId];
+    const base = { environmentId: chat.environmentId, threadId: chat.threadId };
+    if (ticket)
+      return {
+        ...base,
+        app: ticket.app,
+        group: "tickets",
+        label: `${TYPE_NAMES[ticket.type] ?? ticket.type}: ${ticket.title}`,
+        waitingFor: ticket.state === "you" ? (ticket.waitingFor ?? "your move") : null,
+      };
+    if (ROLES.includes(work?.role))
+      return {
+        ...base,
+        app: work.app ?? chat.app,
+        group: work.role,
+        label: null,
+        waitingFor: work.waitingOnRigo ?? null,
+      };
+    return {
+      ...base,
+      app: chat.app ?? null,
+      group: "other",
+      label: null,
+      waitingFor: work?.waitingOnRigo ?? null,
+    };
+  });
+  const waiting = tickets
+    .filter((t) => t.state === "you" && !chats.some((c) => c.threadId === t.agent))
+    .map((t) => ({
+      id: t.id,
+      app: t.app,
+      title: `${TYPE_NAMES[t.type] ?? t.type}: ${t.title}`,
+      waitingFor: t.waitingFor ?? "your move",
+      at: t.updatedAt ?? null,
+    }));
+  const repos = projectList(doc).map(({ app }) => ({ app, repo: projectView(doc, app).repo }));
+  return { repos, threads, waiting };
+}

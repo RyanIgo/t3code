@@ -10,9 +10,16 @@ import {
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useFleetNavItem } from "./fleetNav";
 
+/** `?path=` opens a deeper hub page (a repo page) under that sidebar item; only /fleet/ paths. */
+export function fleetHubSearch(search: Record<string, unknown>): { path?: string } {
+  const path = search.path;
+  return typeof path === "string" && path.startsWith("/fleet/") ? { path } : {};
+}
+
 /** Fleet fork: one of the hub's admin pages, full width beside the sidebar. */
-export function FleetHubPage({ page }: { page: string }) {
+export function FleetHubPage({ page, path }: { page: string; path?: string | undefined }) {
   const item = useFleetNavItem(page);
+  const src = path ?? item?.path;
   return (
     <SidebarInset
       {...workspaceAreaProps("fleet-hub", 1)}
@@ -26,10 +33,12 @@ export function FleetHubPage({ page }: { page: string }) {
         </WorkspaceBreadcrumb>
       </WorkspacePageHeader>
       {item ? (
+        // oxlint-disable-next-line react/iframe-missing-sandbox -- the hub's own same-origin pages; a sandbox allowing their scripts would protect nothing
         <iframe
-          key={item.path}
-          src={item.path}
+          key={src}
+          src={src}
           title={item.label}
+          allow="clipboard-write"
           className="min-h-0 w-full flex-1 border-0 bg-background"
         />
       ) : (

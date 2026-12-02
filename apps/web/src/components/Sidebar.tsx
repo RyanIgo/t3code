@@ -266,6 +266,11 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import {
+  FleetSidebarList,
+  FleetSidebarTabs,
+  useFleetSidebarView,
+} from "~/fleet/sidebar/FleetSidebar";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -3147,6 +3152,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  // Fleet fork: Now and By repo (apps/web/src/fleet/sidebar) draw each chat with this row.
+  const fleetSidebar = useFleetSidebarView();
+  const fleetListView =
+    !isSearchingThreads && fleetSidebar.view !== "all" ? fleetSidebar.view : null;
+  const fleetQuietKeys = new Set([...settledThreadKeys, ...snoozedThreadKeys]);
+  const renderFleetThread = (thread: EnvironmentThreadShell) => {
+    const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    const projectKey = `${thread.environmentId}:${thread.projectId}` as const;
+    return (
+      <SidebarSearchResultRow
+        isSettled={settledThreadKeys.has(threadKey)}
+        thread={thread}
+        project={projectByKey.get(projectKey) ?? null}
+        projectDisplayName={projectDisplayNameByKey.get(projectKey) ?? null}
+        environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
+        environmentMachine={environmentMachineById.get(thread.environmentId) ?? "server"}
+        providerEntryByInstanceId={
+          providerEntriesByEnvironment.get(thread.environmentId) ?? EMPTY_PROVIDER_ENTRIES
+        }
+        isHighlighted={false}
+        isRouteActive={routeRowThreadKey === threadKey}
+        resultId={`fleet-${threadKey}`}
+        searchMatch={null}
+        searchQuery=""
+        onHighlight={() => undefined}
+        onSelect={() => navigateToThread(scopeThreadRef(thread.environmentId, thread.id))}
+        onContextMenu={handleSearchResultContextMenu}
+        onFileDropThreads={handleThreadFileDrop}
+      />
+    );
+  };
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -3155,6 +3191,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
+            {fleetSidebar.onHub ? (
+              <FleetSidebarTabs
+                view={fleetSidebar.view}
+                onChange={fleetSidebar.setView}
+                quietKeys={fleetQuietKeys}
+              />
+            ) : null}
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               projectScope={
@@ -3424,7 +3467,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        <SidebarGroup className="flex-1" role="presentation">
+        {fleetListView ? (
+          <FleetSidebarList
+            view={fleetListView}
+            renderThread={renderFleetThread}
+            quietKeys={fleetQuietKeys}
+          />
+        ) : null}
+        <SidebarGroup className="flex-1" role="presentation" hidden={fleetListView !== null}>
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext

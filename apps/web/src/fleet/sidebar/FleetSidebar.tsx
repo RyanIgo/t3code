@@ -1,0 +1,342 @@
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
+import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import {
+  hasUnseenCompletion,
+  resolveSidebarRowStatus,
+  resolveThreadLastVisitedAt,
+} from "~/components/Sidebar.logic";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { cn } from "~/lib/utils";
+import { useQuietThreadShells } from "~/state/entities";
+import { useUiStateStore } from "~/uiStateStore";
+
+import {
+  buildByRepo,
+  buildNow,
+  type FleetChat,
+  type NowEntry,
+  type NowReason,
+} from "./fleetSidebar.logic";
+import { type FleetGroup, useHubSidebar } from "./fleetSidebarData";
+
+/**
+ * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
+ * which chats show and where, and the sidebar draws each one with its own row (`renderThread`).
+ */
+const FleetSidebarView = Schema.Literals(["now", "repos", "all"]);
+type FleetSidebarView = typeof FleetSidebarView.Type;
+
+const VIEW_KEY = "t3-fleet:sidebar-view";
+const COLLAPSED_KEY = "t3-fleet:sidebar-collapsed-repos";
+const Collapsed = Schema.Array(Schema.String);
+
+const GROUP_NAMES: Record<FleetGroup, string> = {
+  tickets: "Tickets",
+  frontend: "Front-end developer",
+  developer: "Developer",
+  maintenance: "Maintenance",
+  other: "Other chats",
+};
+
+const REASONS: Record<NowReason, string> = {
+  approval: "Needs your approval",
+  question: "Asks you",
+  ticket: "Ticket on you",
+  waiting: "Waiting on you",
+  failed: "Failed",
+  finished: "Finished, not opened",
+};
+
+/** Which view the sidebar shows, and whether the fleet views apply (T3 opened from the hub). */
+export function useFleetSidebarView() {
+  const [view, setView] = useLocalStorage<FleetSidebarView, FleetSidebarView>(
+    VIEW_KEY,
+    "now",
+    FleetSidebarView,
+  );
+  const onHub = useHubSidebar() !== null;
+  return { view: onHub ? view : "all", setView, onHub } as const;
+}
+
+function useFleetChats(quietKeys: ReadonlySet<string>): {
+  chats: FleetChat[];
+  byKey: Map<string, EnvironmentThreadShell>;
+} {
+  const threads = useQuietThreadShells();
+  const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const chats: FleetChat[] = [];
+  const byKey = new Map<string, EnvironmentThreadShell>();
+  for (const thread of threads) {
+    if (thread.archivedAt) continue;
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisits[key]);
+    const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt });
+    const asking = status === "approval" || status === "input" || status === "request";
+    if (thread.lineage?.parentThreadId && !asking) continue;
+    byKey.set(key, thread);
+    chats.push({
+      key,
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+      status,
+      unread: hasUnseenCompletion({ ...thread, lastVisitedAt }),
+      quiet: quietKeys.has(key),
+      at: thread.updatedAt,
+    });
+  }
+  return { chats, byKey };
+}
+
+export function FleetSidebarTabs({
+  view,
+  onChange,
+  quietKeys,
+}: {
+  view: FleetSidebarView;
+  onChange: (view: FleetSidebarView) => void;
+  quietKeys: ReadonlySet<string>;
+}) {
+  const { chats } = useFleetChats(quietKeys);
+  const hub = useHubSidebar();
+  const nowCount = buildNow(chats, hub).length;
+  const tab = (value: FleetSidebarView, label: ReactNode) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={view === value}
+      onClick={() => onChange(value)}
+      className={cn(
+        "flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+        view === value
+          ? "bg-background text-sidebar-foreground shadow-xs"
+          : "text-sidebar-muted-foreground hover:text-sidebar-foreground",
+      )}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div
+      role="tablist"
+      aria-label="Chat list view"
+      className="mx-2 mb-1 flex gap-0.5 rounded-lg bg-sidebar-row-hover/60 p-0.5"
+    >
+      {tab(
+        "now",
+        <>
+          Now
+          {nowCount > 0 ? (
+            <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
+              {nowCount}
+            </span>
+          ) : null}
+        </>,
+      )}
+      {tab("repos", "By repo")}
+      {tab("all", "All")}
+    </div>
+  );
+}
+
+function Caption({ children }: { children: ReactNode }) {
+  return (
+    <div className="truncate px-2 pt-2 pb-0.5 text-2xs text-sidebar-muted-foreground">
+      {children}
+    </div>
+  );
+}
+
+export function FleetSidebarList({
+  view,
+  renderThread,
+  quietKeys,
+}: {
+  view: "now" | "repos";
+  renderThread: (thread: EnvironmentThreadShell) => ReactNode;
+  /** Chats T3 has settled or snoozed. */
+  quietKeys: ReadonlySet<string>;
+}) {
+  const { chats, byKey } = useFleetChats(quietKeys);
+  const hub = useHubSidebar();
+  const navigate = useNavigate();
+  const [collapsed, setCollapsed] = useLocalStorage<readonly string[], readonly string[]>(
+    COLLAPSED_KEY,
+    [],
+    Collapsed,
+  );
+  const [openDone, setOpenDone] = useLocalStorage<readonly string[], readonly string[]>(
+    `${COLLAPSED_KEY}:done`,
+    [],
+    Collapsed,
+  );
+  const openRepoPage = (app: string, hash = "") =>
+    void navigate({
+      to: "/hub/$page",
+      params: { page: "repos" },
+      search: { path: `/fleet/project?app=${encodeURIComponent(app)}${hash}` },
+    });
+  const row = (chat: FleetChat) => {
+    const thread = byKey.get(chat.key);
+    return thread ? <li key={chat.key}>{renderThread(thread)}</li> : null;
+  };
+
+  if (view === "now") {
+    const entries = buildNow(chats, hub);
+    if (entries.length === 0)
+      return (
+        <p className="px-2 py-8 text-center text-xs text-sidebar-muted-foreground">
+          Nothing needs you right now.
+        </p>
+      );
+    const sections: { title: string; entries: NowEntry[] }[] = [];
+    for (const entry of entries) {
+      const title = entry.kind === "ticket" ? REASONS.ticket : REASONS[entry.reason];
+      const last = sections.at(-1);
+      if (last?.title === title) last.entries.push(entry);
+      else sections.push({ title, entries: [entry] });
+    }
+    return (
+      <div className="flex flex-col px-2" aria-label="Waiting on you">
+        {sections.map((section) => (
+          <section key={section.title}>
+            <Caption>
+              {section.title} ({section.entries.length})
+            </Caption>
+            <ul className="flex flex-col gap-px">
+              {section.entries.map((entry) =>
+                entry.kind === "ticket" ? (
+                  <li key={`ticket:${entry.ticket.id}`}>
+                    <button
+                      type="button"
+                      onClick={() => openRepoPage(entry.ticket.app, `#ticket-${entry.ticket.id}`)}
+                      className="flex w-full cursor-pointer flex-col rounded-md px-2 py-1.5 text-left hover:bg-sidebar-row-hover"
+                    >
+                      <span className="w-full truncate text-sm">{entry.ticket.title}</span>
+                      <span className="w-full truncate text-2xs text-sidebar-muted-foreground">
+                        {entry.ticket.app} · {entry.ticket.waitingFor}
+                      </span>
+                    </button>
+                  </li>
+                ) : (
+                  <li key={entry.chat.key}>
+                    {byKey.get(entry.chat.key) ? renderThread(byKey.get(entry.chat.key)!) : null}
+                    {entry.app || entry.label || entry.detail ? (
+                      <div className="-mt-0.5 truncate px-2 pb-1 text-2xs text-sidebar-muted-foreground">
+                        {[entry.app, entry.label, entry.detail].filter(Boolean).join(" · ")}
+                      </div>
+                    ) : null}
+                  </li>
+                ),
+              )}
+            </ul>
+          </section>
+        ))}
+      </div>
+    );
+  }
+
+  const sections = buildByRepo(chats, hub);
+  return (
+    <div className="flex flex-col gap-1 px-2" aria-label="Chats by repo">
+      {sections.map((section) => {
+        const isCollapsed = collapsed.includes(section.app);
+        const doneOpen = openDone.includes(section.app);
+        const empty = section.groups.length === 0 && section.done.length === 0;
+        return (
+          <section key={section.app}>
+            <div className="group/repo flex items-center gap-1 rounded-md hover:bg-sidebar-row-hover">
+              <button
+                type="button"
+                aria-expanded={!isCollapsed}
+                onClick={() =>
+                  setCollapsed((list) =>
+                    list.includes(section.app)
+                      ? list.filter((a) => a !== section.app)
+                      : [...list, section.app],
+                  )
+                }
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-1.5 py-1.5 text-left text-sm font-medium"
+              >
+                {empty ? (
+                  <span className="size-3.5 shrink-0" />
+                ) : isCollapsed ? (
+                  <ChevronRightIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+                ) : (
+                  <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+                )}
+                <span className={cn("truncate", empty && "text-sidebar-muted-foreground")}>
+                  {section.app}
+                </span>
+                {section.needsYou > 0 ? (
+                  <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
+                    {section.needsYou}
+                  </span>
+                ) : null}
+              </button>
+              <button
+                type="button"
+                aria-label={`Open ${section.app}'s repo page`}
+                onClick={() => openRepoPage(section.app)}
+                className="mr-1 hidden cursor-pointer rounded p-1 text-sidebar-muted-foreground hover:text-sidebar-foreground group-hover/repo:block"
+              >
+                <ExternalLinkIcon className="size-3.5" />
+              </button>
+            </div>
+            {isCollapsed || empty ? null : (
+              <div className="ml-3 border-l border-sidebar-border pl-1">
+                {section.groups.map((group) => (
+                  <div key={group.group}>
+                    <Caption>{GROUP_NAMES[group.group]}</Caption>
+                    <ul className="flex flex-col gap-px">
+                      {group.chats.map(({ chat, label }) => (
+                        <li key={chat.key}>
+                          {byKey.get(chat.key) ? renderThread(byKey.get(chat.key)!) : null}
+                          {label ? (
+                            <div className="-mt-0.5 truncate px-2 pb-1 text-2xs text-sidebar-muted-foreground">
+                              {label}
+                            </div>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+                {section.done.length > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      aria-expanded={doneOpen}
+                      onClick={() =>
+                        setOpenDone((list) =>
+                          list.includes(section.app)
+                            ? list.filter((a) => a !== section.app)
+                            : [...list, section.app],
+                        )
+                      }
+                      className="flex cursor-pointer items-center gap-1 px-2 pt-2 pb-0.5 text-2xs text-sidebar-muted-foreground hover:text-sidebar-foreground"
+                    >
+                      {doneOpen ? (
+                        <ChevronDownIcon className="size-3" />
+                      ) : (
+                        <ChevronRightIcon className="size-3" />
+                      )}
+                      Done ({section.done.length})
+                    </button>
+                    {doneOpen ? (
+                      <ul className="flex flex-col gap-px">{section.done.map(row)}</ul>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
