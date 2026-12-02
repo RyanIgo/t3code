@@ -5,13 +5,21 @@ import { collectReviewLinks, collectReviewPages, reviewAppTarget } from "./revie
 describe("collectReviewLinks", () => {
   it("lists each link once, newest message first, with markdown labels", () => {
     const links = collectReviewLinks([
-      "Preview at http://box.tail1.ts.net:5173/board.",
-      "Done: [the dashboard](https://example.com/dash) and http://box.tail1.ts.net:5173/board",
+      "Preview at http://box.tail1.ts.net:5173/preview.",
+      "Done: [the dashboard](https://example.com/dash) and http://box.tail1.ts.net:5173/preview",
     ]);
     expect(links.map((link) => [link.url, link.label, link.embeddable])).toEqual([
       ["https://example.com/dash", "the dashboard", false],
-      ["http://box.tail1.ts.net:5173/board", "box.tail1.ts.net:5173/board", true],
+      ["http://box.tail1.ts.net:5173/preview", "box.tail1.ts.net:5173/preview", true],
     ]);
+  });
+
+  it("hides the retired hub Board address", () => {
+    expect(
+      collectReviewLinks([
+        "https://t3-hub.tail1.ts.net/board and https://t3-hub.tail1.ts.net/a/abc",
+      ]).map((link) => link.url),
+    ).toEqual(["https://t3-hub.tail1.ts.net/a/abc"]);
   });
 
   it("leaves out loopback addresses a reviewer on another machine can't open", () => {
