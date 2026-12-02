@@ -147,6 +147,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { ReviewGuidePane } from "./review/ReviewGuidePane";
+import { isReviewWindow, lendAppMessageSender } from "./review/reviewWindow";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -2082,6 +2084,14 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const sendAppMessageStable = useStableCallback(sendAppMessage);
+  // Fleet fork: Review pane pages send their feedback into this chat through it.
+  const reviewSenderKey =
+    isServerThread && activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds a registry entry (this chat's sender) for review pages until unmount
+  useEffect(() => {
+    if (reviewSenderKey === null) return;
+    return lendAppMessageSender(reviewSenderKey, sendAppMessageStable);
+  }, [reviewSenderKey, sendAppMessageStable]);
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
   const steerNextQueuedMessage = (repeat = false) =>
     routeKind !== "draft" && queuedRunsControlRef.current?.steerNext(repeat) === true;
@@ -3615,6 +3625,9 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
+        {isReviewWindow() && isServerThread && activeThreadRef ? (
+          <ReviewGuidePane key={activeThreadKey} threadRef={activeThreadRef} />
+        ) : null}
         {embedded ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}

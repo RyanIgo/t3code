@@ -42,6 +42,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
+import { isReviewWindow } from "./review/reviewWindow";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -389,6 +390,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
+        // Fleet fork: the Review window has no sidebar to toggle.
+        isReviewWindow() && "hidden",
       )}
       data-sidebar-control=""
     >
@@ -418,11 +421,13 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 
 export function AppSidebarLayout({
   children,
-  showSidebar = true,
+  showSidebar: showSidebarProp = true,
 }: {
   children: ReactNode;
   showSidebar?: boolean;
 }) {
+  // Fleet fork: the Review window shows one chat, with no chat list.
+  const showSidebar = showSidebarProp && !isReviewWindow();
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
