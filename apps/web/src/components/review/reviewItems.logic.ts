@@ -33,6 +33,9 @@ export interface ReviewPullRequest {
 
 type TurnItem = Pick<OrchestrationV2ProjectedTurnItem, "position" | "item">;
 
+/** The old Board page; the repo page replaced it, but old chats still link to it. */
+const RETIRED_BOARD = / · board$/;
+
 /** The chat's interactive pages and artifacts, newest first; an artifact once, at its latest. */
 export function collectReviewPages(turnItems: ReadonlyArray<TurnItem>): ReviewPage[] {
   const pages: ReviewPage[] = [];
@@ -40,7 +43,7 @@ export function collectReviewPages(turnItems: ReadonlyArray<TurnItem>): ReviewPa
   for (const { item, position } of turnItems.toSorted((a, b) => b.position - a.position)) {
     if (item.type === "assistant_message" && !item.streaming) {
       for (const artifact of extractArtifactLinks(item.text)) {
-        if (artifacts.has(artifact.id)) continue;
+        if (artifacts.has(artifact.id) || RETIRED_BOARD.test(artifact.title)) continue;
         artifacts.add(artifact.id);
         pages.push({ id: `artifact:${artifact.id}`, position, title: artifact.title, artifact });
       }

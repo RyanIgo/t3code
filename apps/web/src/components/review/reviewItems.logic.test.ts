@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { collectReviewLinks, reviewAppTarget } from "./reviewItems.logic";
+import { collectReviewLinks, collectReviewPages, reviewAppTarget } from "./reviewItems.logic";
 
 describe("collectReviewLinks", () => {
   it("lists each link once, newest message first, with markdown labels", () => {
@@ -64,5 +64,18 @@ describe("collectReviewLinks", () => {
     ]);
     expect(reviewAppTarget(links)?.url).toBe("http://box.tail1.ts.net:5173/");
     expect(reviewAppTarget(links, "box.tail1.ts.net:5173")).toBeNull();
+  });
+});
+
+describe("collectReviewPages", () => {
+  const message = (position: number, text: string) =>
+    ({ position, item: { type: "assistant_message", streaming: false, text } }) as never;
+
+  it("skips the retired Board page but keeps other hub pages", () => {
+    const pages = collectReviewPages([
+      message(1, "[BizDev Leads · board](https://t3-hub.tail1.ts.net/a/dc25e6910b21)"),
+      message(2, "[Sprint sheet](https://t3-hub.tail1.ts.net/a/0123456789ab)"),
+    ]);
+    expect(pages.map((page) => page.title)).toEqual(["Sprint sheet"]);
   });
 });

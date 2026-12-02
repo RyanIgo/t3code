@@ -1393,16 +1393,9 @@ async function page(sub, rest) {
     console.log(out.join("\n"));
     return;
   }
-  if (sub === "board") {
-    const board = await projectCall(app, "/board", {});
-    console.log(
-      `${board.markdown}\nPost that link in this chat: the Review window shows the board beside the chat.`,
-    );
-    return;
-  }
   if (sub !== "set")
     fail(
-      'Usage: node desk.mjs page [show] | page board | page set <vision|goals|next> "<text>" | page set repo <owner/name> | page set <now|later|next-objectives> "<line>" …',
+      'Usage: node desk.mjs page [show] | page set <vision|goals|next> "<text>" | page set repo <owner/name> | page set <now|later|next-objectives> "<line>" …',
     );
   const [field, ...values] = positional;
   const fields = { vision: "vision", goals: "goals", next: "nextStep", repo: "repo" };

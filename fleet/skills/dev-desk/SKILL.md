@@ -1,6 +1,6 @@
 ---
 name: dev-desk
-description: Repo pages on the T3 fleet hub - each repo's About, Objectives, backlog, the three repo agents (front-end developer, developer, maintenance), tickets, the front-end workspace (chat, board, app) and reconciling older chats. Use when you are a repo agent or ticket agent, when asked about a repo's page, backlog, board or tickets, or when filing a bug, idea or feedback for a repo. Chats from the old Desk flow (planner, story lead, work, helper) read OLD-FLOW.md in this folder.
+description: Repo pages on the T3 fleet hub - each repo's About, Objectives, backlog, the three repo agents (front-end developer, developer, maintenance), tickets, the front-end workspace (chat, repo page, app) and reconciling older chats. Use when you are a repo agent or ticket agent, when asked about a repo's page, backlog or tickets, or when filing a bug, idea or feedback for a repo. Chats from the old Desk flow (planner, story lead, work, helper) read OLD-FLOW.md in this folder.
 ---
 
 # Repo pages (T3 Code fleet fork)
@@ -43,16 +43,16 @@ node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # 
 - Planners, story leads, helpers and test sheets (`OLD-FLOW.md`) are the **delegate lane**: use them only
   when Rigo asks for it.
 
-## The front-end developer's workspace: chat, board, app
+## The front-end developer's workspace: chat, repo page, app
 
-Rigo leads the front-end developer in one T3 window: the **Review window** (two-panel icon in the chat header). Top left: the repo's **board**. Bottom left: this chat. Right: the running app. Set it up at the start of every session and keep it true:
+Rigo leads the front-end developer in one T3 window: the **Review window** (two-panel icon in the chat header). Top: what to review (pages, PRs, links) and the app's status. Middle: this chat. Right: the running app. Set it up at the start of every session and keep it true:
 
-1. `node <skill>/desk.mjs page board` prints the board link (`[<app> · board](https://<hub>/a/<id>)`). Post it in your reply: the Review window shows it top left. It is the same link every time.
-2. Start the app on Tailscale the `t3-app-review` way and post its `http://<machine>.<tailnet>.ts.net:<port>/<path>` link: the window shows it on the right. Re-post the deepest link when you change screens.
-3. Keep the board true as you go: the item you're on in Now (`backlog take <id>`), `page set next "<step>"` whenever the next step changes.
-4. The board's buttons talk to you: **Park this** → move what you're on to Parked (`backlog move <id> parked`), write the next step, say where it's saved. **Pick up where we left off** → read the board (`page show`) and say in two lines what you'll do first.
+1. Start the app on Tailscale the `t3-app-review` way and post its `http://<machine>.<tailnet>.ts.net:<port>/<path>` link: the window shows it as the app and checks that it is online. Re-post the deepest link when you change screens. Never post a localhost link; Rigo reviews from another machine.
+2. Keep the repo page true as you go: the item you're on in Now (`backlog take <id>`), `page set next "<step>"` whenever the next step changes.
+3. When Rigo asks you to park the work, move what you're on to Parked (`backlog move <id> parked`), write the next step and say where it's saved. When he asks you to pick up, read the page (`page show`) and say in two lines what you'll do first.
+4. If he asks you to start or stop the app, do it and say whether it is up.
 
-Then say one line: "Open the Review window: board top left, app on the right."
+Then say one line: "Open the Review window: pages and app status on top, the app on the right."
 
 ## Tickets: one expedited agent per ticket
 
