@@ -56,6 +56,7 @@ import {
   Globe2,
   MessagesSquare,
   NotebookPen,
+  PenTool,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -656,6 +657,8 @@ function surfaceTitle(
       return resolve(msg("Linked items"));
     case "page":
       return resolve(msg("Page"));
+    case "markup":
+      return resolve(msg("Mark up"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -761,6 +764,8 @@ function SurfaceIcon({
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
     case "page":
       return <NotebookPen className="size-3 shrink-0" />;
+    case "markup":
+      return <PenTool className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":

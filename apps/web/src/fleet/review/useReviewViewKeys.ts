@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 
 import { toggleReviewPage } from "../../components/review/reviewWindow";
+import { openMarkup } from "../markup/markupImage";
 import { showPageOnRight } from "./pageSurface";
 
 /** Alt+T flips the left panel between chat and Page, Alt+Shift+T opens the Page as a right-panel surface. Ctrl+T works where the browser lets a page have it (an installed app window); a normal tab keeps it for "new tab". */
@@ -39,7 +40,16 @@ export function useReviewViewKeys(enabled: boolean, threadRef: ScopedThreadRef):
       if (event.origin !== window.location.origin) return;
       const data: unknown = event.data;
       if (typeof data !== "object" || data === null) return;
-      if ((data as { type?: unknown }).type !== "t3-fleet:view-key") return;
+      const type = (data as { type?: unknown }).type;
+      if (type === "t3-fleet:markup") {
+        // A Page picture's "Mark up": only the hub's own image URLs.
+        const { src, name } = data as { src?: unknown; name?: unknown };
+        if (typeof src === "string" && src.startsWith("/fleet/workpages/images/")) {
+          openMarkup(threadRef, { src, name: typeof name === "string" ? name : "page-image" });
+        }
+        return;
+      }
+      if (type !== "t3-fleet:view-key") return;
       const which = (data as { which?: unknown }).which;
       if (which === "page" || which === "side") apply(which, threadRef);
     };

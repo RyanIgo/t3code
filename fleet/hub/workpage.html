@@ -254,6 +254,22 @@
         max-height: 100%;
         object-fit: contain;
       }
+      #lightbox #markup {
+        position: absolute;
+        top: 6px;
+        right: 12px;
+        padding: 3px 10px;
+        border: 1px solid #666;
+        border-radius: 6px;
+        background: #222;
+        color: #eee;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #lightbox #markup[hidden] {
+        display: none;
+      }
       #lightbox span {
         position: absolute;
         top: 8px;
@@ -306,7 +322,9 @@
       <button id="addimg" type="button">+ Image</button>
     </div>
     <div id="doc"></div>
-    <div id="lightbox" hidden><span></span><img alt="" /></div>
+    <div id="lightbox" hidden>
+      <span></span><button id="markup" type="button" hidden>Mark up</button><img alt="" />
+    </div>
     <input
       id="file"
       type="file"
@@ -873,8 +891,19 @@
       });
 
       const $lightbox = document.getElementById("lightbox");
+      const $markup = document.getElementById("markup");
       function openLightbox(id, name) {
         $lightbox.querySelector("img").src = `/fleet/workpages/images/${id}`;
+        // In the Review tab, the chat around this Page opens the picture in its Markup surface.
+        $markup.hidden = window.parent === window;
+        $markup.onclick = (event) => {
+          event.stopPropagation();
+          window.parent.postMessage(
+            { type: "t3-fleet:markup", src: `/fleet/workpages/images/${id}`, name },
+            location.origin,
+          );
+          closeLightbox();
+        };
         $lightbox.querySelector("span").textContent = `${name} · click or Esc to close`;
         $lightbox.hidden = false;
         $lightbox.requestFullscreen?.().catch(() => {});

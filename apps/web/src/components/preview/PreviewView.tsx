@@ -116,6 +116,7 @@ import { useComposerHandleContext } from "~/composerHandleContext";
 import { fileAttachmentTooLargeMessage } from "@t3tools/client-runtime/state/attachments";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { BrowserMarkupButton } from "../../fleet/markup/MarkupButtons";
 
 type SavedCaptureArtifact = Pick<
   DesktopPreviewScreenshotArtifact | DesktopPreviewRecordingArtifact,
@@ -1003,14 +1004,23 @@ export function PreviewView({
             : undefined
         }
         leadingActions={
-          activeProfileId !== browserDefaults.profileId ? (
-            <SharedTooltipTrigger
-              render={<Badge variant="outline" className="max-w-28 shrink-0" />}
-              label={activeProfileName}
-            >
-              <span className="truncate">{activeProfileName}</span>
-            </SharedTooltipTrigger>
-          ) : null
+          <>
+            {isServerTab ? (
+              <BrowserMarkupButton
+                threadRef={threadRef}
+                canvas={() => serverSurfaceRef.current?.canvas() ?? null}
+                title={navStatus._tag === "Idle" ? "browser" : navStatus.title || "browser"}
+              />
+            ) : null}
+            {activeProfileId !== browserDefaults.profileId ? (
+              <SharedTooltipTrigger
+                render={<Badge variant="outline" className="max-w-28 shrink-0" />}
+                label={activeProfileName}
+              >
+                <span className="truncate">{activeProfileName}</span>
+              </SharedTooltipTrigger>
+            ) : null}
+          </>
         }
         trailingActions={
           moreMenuActions ? (

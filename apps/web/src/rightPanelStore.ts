@@ -34,6 +34,7 @@ const RIGHT_PANEL_KINDS = [
   "linked-thread",
   "workflow-run",
   "page",
+  "markup",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -92,6 +93,8 @@ export type RightPanelSurface =
   | { id: "pull-requests"; kind: "pull-requests" }
   /** Fleet fork: the chat's Page (hub notes for this chat), one per thread. */
   | { id: "page"; kind: "page" }
+  /** Fleet fork: draw on a picture (a browser screenshot, a chat or Page image), one per thread. */
+  | { id: "markup"; kind: "markup" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -340,6 +343,8 @@ const singletonSurface = (
       return { id: "device", kind };
     case "page":
       return { id: "page", kind };
+    case "markup":
+      return { id: "markup", kind };
   }
 };
 

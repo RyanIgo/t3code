@@ -16,6 +16,7 @@ import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
 import { OpenMediaLink } from "../media/OpenMediaLink";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
+import { ViewerMarkupButton } from "../../fleet/markup/MarkupButtons";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import { isContextMenuOpen } from "../../contextMenuFallback";
 import {
@@ -383,6 +384,9 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 >
                   <PencilIcon className="size-3" aria-hidden="true" />
                 </SharedTooltipTrigger>
+              ) : null}
+              {!isVideo ? (
+                <ViewerMarkupButton src={item.src} name={item.name} onOpened={close} />
               ) : null}
               {item.onCopySnapshot && (
                 <div className="-my-1.5">

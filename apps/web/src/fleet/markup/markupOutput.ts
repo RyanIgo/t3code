@@ -1,0 +1,62 @@
+import { ChatAttachmentId, type ScopedThreadRef } from "@t3tools/contracts";
+
+import { useComposerDraftStore } from "../../composerDraftStore";
+import { randomUUID } from "../../lib/utils";
+import { markupPageLine } from "./markupShapes";
+
+/** Flattens the canvas into a file; PNG unless that is too big for the hub's 8 MB image limit. */
+export async function canvasFile(canvas: HTMLCanvasElement, name: string): Promise<File> {
+  const encode = (type: string, quality?: number) =>
+    new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("encode"))), type, quality),
+    );
+  let blob = await encode("image/png");
+  if (blob.size > 7_000_000) blob = await encode("image/jpeg", 0.85);
+  const ext = blob.type === "image/png" ? "png" : "jpg";
+  return new File([blob], `${name}.${ext}`, { type: blob.type });
+}
+
+/** Attaches the marked-up picture to the chat's next message. */
+export function sendMarkupToChat(threadRef: ScopedThreadRef, file: File): boolean {
+  return useComposerDraftStore.getState().addImage(threadRef, {
+    type: "image",
+    id: ChatAttachmentId.make(
+      `markup-${randomUUID()
+        .replace(/[^a-z0-9]/gi, "")
+        .slice(0, 16)}`,
+    ),
+    name: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+    previewUrl: URL.createObjectURL(file),
+    file,
+  });
+}
+
+function base64Of(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
+    reader.onerror = () => reject(reader.error ?? new Error("read"));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Adds the picture with its note under Feedback on the chat's Page; the agent is told as for any Page edit. */
+export async function addMarkupToPage(threadId: string, file: File, note: string): Promise<void> {
+  const upload = await fetch("/fleet/workpages/images", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: file.name, data: await base64Of(file) }),
+  });
+  if (!upload.ok) throw new Error(`Image upload failed (${upload.status})`);
+  const { id } = (await upload.json()) as { id?: unknown };
+  if (typeof id !== "string") throw new Error("Image upload gave no id");
+  const added = await fetch(`/fleet/workpages/${encodeURIComponent(threadId)}/ops`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ op: "add", section: "Feedback", text: markupPageLine(note, id) }),
+  });
+  if (!added.ok) throw new Error(`Adding to the Page failed (${added.status})`);
+  window.postMessage({ type: "t3-fleet:page-edited", threadId }, window.location.origin);
+}

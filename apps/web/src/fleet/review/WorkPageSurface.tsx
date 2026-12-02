@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import { isReviewWindow, useReviewView } from "../../components/review/reviewWindow";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { setMarkupReviewThread } from "../markup/markupImage";
 import { closePageOnRight, showPageOnRight } from "./pageSurface";
 import { usePageNotifier } from "./usePageNotifier";
 import { useReviewViewKeys } from "./useReviewViewKeys";
@@ -26,6 +27,12 @@ export function WorkPageSurface(props: { readonly threadRef: ScopedThreadRef }) 
   const onHub = useHubSidebar() !== null;
   usePageNotifier(props.threadRef, onHub);
   useReviewViewKeys(onHub, props.threadRef);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- image viewers without a thread open markups in this Review tab's chat
+  useEffect(() => {
+    if (!onHub) return;
+    setMarkupReviewThread(props.threadRef);
+    return () => setMarkupReviewThread(null);
+  }, [onHub, props.threadRef]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the header switch and Alt+T set the view without a thread; this keeps one Page on screen
   useEffect(() => {
     if (onHub && view === "page") closePageOnRight(props.threadRef);

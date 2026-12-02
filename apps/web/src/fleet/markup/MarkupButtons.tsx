@@ -1,0 +1,66 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { PenToolIcon } from "lucide-react";
+
+import { isReviewWindow } from "../../components/review/reviewWindow";
+import { Button } from "~/components/ui/button";
+import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { markupReviewThread, openMarkup } from "./markupImage";
+
+/** Fleet fork: the browser toolbar's "Mark up" — the current frame opens in the Markup surface. */
+export function BrowserMarkupButton(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly canvas: () => HTMLCanvasElement | null;
+  readonly title: string;
+}) {
+  const onHub = useHubSidebar() !== null;
+  if (!onHub || !isReviewWindow()) return null;
+  const capture = () => {
+    const frame = props.canvas();
+    if (!frame) return;
+    frame.toBlob((blob) => {
+      if (!blob) return;
+      const name = props.title
+        .replace(/[^\w.-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40);
+      openMarkup(props.threadRef, { src: URL.createObjectURL(blob), name: name || "browser" });
+    }, "image/png");
+  };
+  return (
+    <Button
+      size="icon-xs"
+      variant="ghost"
+      aria-label="Mark up a screenshot"
+      title="Mark up a screenshot"
+      onClick={capture}
+    >
+      <PenToolIcon />
+    </Button>
+  );
+}
+
+/** Fleet fork: "Mark up" on a picture in the chat's image viewer, in the Review tab. */
+export function ViewerMarkupButton(props: {
+  readonly src: string | null;
+  readonly name: string;
+  readonly onOpened: () => void;
+}) {
+  const onHub = useHubSidebar() !== null;
+  const threadRef = markupReviewThread();
+  if (!onHub || !threadRef || !props.src || !isReviewWindow()) return null;
+  const src = props.src;
+  return (
+    <Button
+      size="icon-micro"
+      variant="overlay"
+      aria-label="Mark up in the side panel"
+      title="Mark up in the side panel"
+      onClick={() => {
+        openMarkup(threadRef, { src, name: props.name });
+        props.onOpened();
+      }}
+    >
+      <PenToolIcon className="size-3" aria-hidden="true" />
+    </Button>
+  );
+}
