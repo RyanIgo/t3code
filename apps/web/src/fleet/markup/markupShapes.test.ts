@@ -4,7 +4,12 @@ import {
   arrowHead,
   isMeaningful,
   markupPageLine,
+  onGrip,
+  resizedText,
   strokeWidthFor,
+  textAt,
+  textBox,
+  type TextShape,
   toImagePoint,
 } from "./markupShapes";
 
@@ -44,5 +49,33 @@ describe("markup Page line", () => {
       "Button too far left ![markup](img:abc.png)",
     );
     expect(markupPageLine("", "abc.png")).toBe("Markup ![markup](img:abc.png)");
+  });
+
+  const measure = {
+    font: "",
+    save() {},
+    restore() {},
+    measureText: (text: string) => ({ width: text.length * 10 }) as TextMetrics,
+  };
+  const label: TextShape = {
+    kind: "text",
+    color: "#ef4444",
+    at: { x: 100, y: 50 },
+    text: "hi",
+    size: 20,
+  };
+
+  it("boxes a label as its words plus padding, and finds the topmost one under a point", () => {
+    expect(textBox(measure, label, 1600)).toEqual({ x: 100, y: 50, w: 36, h: 36 });
+    const other: TextShape = { ...label, at: { x: 110, y: 60 } };
+    expect(textAt(measure, [label, other], { x: 120, y: 70 }, 1600)).toBe(1);
+    expect(textAt(measure, [label, other], { x: 500, y: 500 }, 1600)).toBeNull();
+  });
+
+  it("resizes a label from its corner grip, within limits", () => {
+    const box = textBox(measure, label, 1600);
+    expect(onGrip({ x: 136, y: 86 }, box, 1600)).toBe(true);
+    expect(resizedText(label, box, 36, 1600).size).toBe(40);
+    expect(resizedText(label, box, -500, 1600).size).toBe(8);
   });
 });

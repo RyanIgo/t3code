@@ -1,5 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import {
+  AArrowDownIcon,
+  AArrowUpIcon,
   CircleIcon,
   ImageUpIcon,
   MoveUpRightIcon,
@@ -32,13 +34,36 @@ import {
 } from "./markupOutput";
 import {
   isMeaningful,
+  labelInk,
   MARKUP_COLORS,
+  markupFont,
+  onGrip,
+  paintSelection,
   paintShape,
+  resizedText,
+  textAt,
+  textBox,
+  textSizeOf,
   toImagePoint,
+  type MarkupBox,
   type MarkupPoint,
   type MarkupShape,
   type MarkupTool,
+  type TextShape,
 } from "./markupShapes";
+
+/** A label being dragged by its body (move) or its corner grip (resize). */
+interface TextDrag {
+  readonly mode: "move" | "resize";
+  readonly index: number;
+  readonly start: MarkupPoint;
+  readonly origin: TextShape;
+  readonly box: MarkupBox;
+  readonly before: readonly MarkupShape[];
+  moved: boolean;
+}
+
+const SIZE_STEP = 1.25;
 
 const TOOLS: ReadonlyArray<{ tool: MarkupTool; label: string; Icon: typeof PencilIcon }> = [
   { tool: "pen", label: "Pen (P)", Icon: PencilIcon },
@@ -126,7 +151,23 @@ function MarkupEditor(props: {
   const [color, setColor] = useState(MARKUP_COLORS[0] ?? "#ef4444");
   const [shapes, setShapes] = useState<readonly MarkupShape[]>([]);
   const [draft, setDraft] = useState<MarkupShape | null>(null);
-  const [typing, setTyping] = useState<{ at: MarkupPoint; left: number; top: number } | null>(null);
+  const [typing, setTyping] = useState<{
+    at: MarkupPoint;
+    size: number | undefined;
+    color: string;
+    /** The label being edited, put back if the edit is cancelled. */
+    restore?: TextShape | undefined;
+    /** Where the text box sits on screen, and screen pixels per image pixel. */
+    left: number;
+    top: number;
+    scale: number;
+    /** The font size in image pixels when `size` is unset. */
+    base: number;
+  } | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [past, setPast] = useState<ReadonlyArray<readonly MarkupShape[]>>([]);
+  const [newTextSize, setNewTextSize] = useState<number | undefined>(undefined);
+  const dragRef = useRef<TextDrag | null>(null);
   const [typed, setTyped] = useState("");
   const [note, setNote] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -158,7 +199,78 @@ function MarkupEditor(props: {
     if (!ctx) return;
     ctx.drawImage(picture, 0, 0);
     for (const shape of draft ? [...shapes, draft] : shapes) paintShape(ctx, shape, canvas.width);
-  }, [picture, shapes, draft]);
+    const chosen = selected === null ? undefined : shapes[selected];
+    if (chosen?.kind === "text")
+      paintSelection(ctx, textBox(ctx, chosen, canvas.width), canvas.width);
+  }, [picture, shapes, draft, selected]);
+
+  /** Every change to the marks goes through here so Undo steps back through them. */
+  const commit = (next: readonly MarkupShape[]) => {
+    setPast((all) => [...all, shapes]);
+    setShapes(next);
+  };
+  const undo = () => {
+    const previous = past.at(-1);
+    if (!previous) return;
+    setPast((all) => all.slice(0, -1));
+    setShapes(previous);
+    setSelected(null);
+  };
+  const context = () => canvasRef.current?.getContext("2d") ?? null;
+  /** Where an image point sits on screen, relative to the stage the text box is placed in. */
+  const screenOf = (at: MarkupPoint) => {
+    const canvas = canvasRef.current;
+    const stage = stageRef.current?.getBoundingClientRect();
+    if (!canvas || !stage) return null;
+    const rect = canvas.getBoundingClientRect();
+    const scale = rect.width / canvas.width;
+    return {
+      left: rect.left - stage.left + at.x * scale,
+      top: rect.top - stage.top + at.y * scale,
+      scale,
+    };
+  };
+  const startTyping = (
+    at: MarkupPoint,
+    size: number | undefined,
+    textColor: string,
+    restore?: TextShape,
+  ) => {
+    const canvas = canvasRef.current;
+    const spot = screenOf(at);
+    if (!canvas || !spot) return;
+    const base = textSizeOf({ kind: "text", color: textColor, at, text: "" }, canvas.width);
+    setTyping({ at, size, color: textColor, restore, ...spot, base });
+  };
+  const editText = (index: number) => {
+    const shape = shapes[index];
+    if (shape?.kind !== "text") return;
+    commit(shapes.filter((_, i) => i !== index));
+    setSelected(null);
+    startTyping(shape.at, shape.size, shape.color, shape);
+    setTyped(shape.text);
+  };
+  const changeSize = (factor: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const chosen = selected === null ? undefined : shapes[selected];
+    if (chosen?.kind === "text") {
+      const size = Math.round(Math.max(8, textSizeOf(chosen, canvas.width) * factor));
+      commit(shapes.map((shape, i) => (i === selected ? { ...chosen, size } : shape)));
+      return;
+    }
+    const base = textSizeOf({ kind: "text", color, at: { x: 0, y: 0 }, text: "" }, canvas.width);
+    setNewTextSize(Math.round(Math.max(8, (newTextSize ?? base) * factor)));
+    if (typing)
+      setTyping({ ...typing, size: Math.round(Math.max(8, (typing.size ?? base) * factor)) });
+  };
+  const pickColor = (value: string) => {
+    setColor(value);
+    const chosen = selected === null ? undefined : shapes[selected];
+    if (chosen && chosen.color !== value)
+      commit(shapes.map((shape, i) => (i === selected ? { ...shape, color: value } : shape)));
+    if (typing) setTyping({ ...typing, color: value });
+  };
 
   const pointAt = (event: { clientX: number; clientY: number }): MarkupPoint | null => {
     const canvas = canvasRef.current;
@@ -172,22 +284,61 @@ function MarkupEditor(props: {
 
   const commitText = () => {
     if (typing && typed.trim()) {
-      setShapes((all) => [...all, { kind: "text", color, at: typing.at, text: typed }]);
+      const shape: TextShape = {
+        kind: "text",
+        color: typing.color,
+        at: typing.at,
+        text: typed,
+        ...(typing.size === undefined ? {} : { size: typing.size }),
+      };
+      // An edited label keeps its place in the stack; Undo before the edit already holds it.
+      if (typing.restore) setShapes((all) => [...all, shape]);
+      else commit([...shapes, shape]);
     }
+    setTyping(null);
+    setTyped("");
+  };
+  const cancelText = () => {
+    const restore = typing?.restore;
+    if (restore) setShapes((all) => [...all, restore]);
     setTyping(null);
     setTyped("");
   };
 
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     const at = pointAt(event);
-    if (!at || event.button !== 0) return;
+    const canvas = canvasRef.current;
+    const ctx = context();
+    if (!at || !canvas || !ctx || event.button !== 0) return;
+    // A label under the pointer moves (or, by its corner grip, resizes) whatever the tool.
+    const chosen = selected === null ? undefined : shapes[selected];
+    const chosenBox = chosen?.kind === "text" ? textBox(ctx, chosen, canvas.width) : null;
+    const grip = chosen?.kind === "text" && chosenBox && onGrip(at, chosenBox, canvas.width);
+    const hit = grip ? selected : textAt(ctx, shapes, at, canvas.width);
+    const target = hit === null ? undefined : shapes[hit];
+    if (hit !== null && target?.kind === "text") {
+      event.preventDefault();
+      commitText();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      pointerRef.current = event.pointerId;
+      setSelected(hit);
+      dragRef.current = {
+        mode: grip ? "resize" : "move",
+        index: hit,
+        start: at,
+        origin: target,
+        box: textBox(ctx, target, canvas.width),
+        before: shapes,
+        moved: false,
+      };
+      return;
+    }
+    setSelected(null);
     if (tool === "text") {
       // Keep focus off the canvas (and the chat composer) so the text box below gets the keys.
       event.preventDefault();
       commitText();
-      const stage = stageRef.current?.getBoundingClientRect();
-      if (!stage) return;
-      setTyping({ at, left: event.clientX - stage.left, top: event.clientY - stage.top });
+      startTyping(at, newTextSize, color);
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -200,9 +351,34 @@ function MarkupEditor(props: {
   };
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (pointerRef.current !== event.pointerId) return;
     const at = pointAt(event);
-    if (!at) return;
+    const canvas = canvasRef.current;
+    if (!at || !canvas) return;
+    const drag = dragRef.current;
+    if (pointerRef.current === null) {
+      // Hover: show what a press would do.
+      const ctx = context();
+      const chosen = selected === null ? undefined : shapes[selected];
+      const overGrip =
+        ctx &&
+        chosen?.kind === "text" &&
+        onGrip(at, textBox(ctx, chosen, canvas.width), canvas.width);
+      const overText = ctx && textAt(ctx, shapes, at, canvas.width) !== null;
+      canvas.style.cursor = overGrip ? "nwse-resize" : overText ? "move" : "";
+      return;
+    }
+    if (pointerRef.current !== event.pointerId) return;
+    if (drag) {
+      const dx = at.x - drag.start.x;
+      const dy = at.y - drag.start.y;
+      drag.moved = drag.moved || Math.hypot(dx, dy) > 1;
+      const next =
+        drag.mode === "move"
+          ? { ...drag.origin, at: { x: drag.origin.at.x + dx, y: drag.origin.at.y + dy } }
+          : resizedText(drag.origin, drag.box, dy, canvas.width);
+      setShapes(drag.before.map((shape, i) => (i === drag.index ? next : shape)));
+      return;
+    }
     setDraft((current) => {
       if (!current) return current;
       if (current.kind === "pen") return { ...current, points: [...current.points, at] };
@@ -214,9 +390,15 @@ function MarkupEditor(props: {
   const onPointerUp = (event: PointerEvent<HTMLCanvasElement>) => {
     if (pointerRef.current !== event.pointerId) return;
     pointerRef.current = null;
+    const drag = dragRef.current;
+    if (drag) {
+      dragRef.current = null;
+      if (drag.moved) setPast((all) => [...all, drag.before]);
+      return;
+    }
     const canvas = canvasRef.current;
     if (draft && canvas && isMeaningful(draft, canvas.width / 200)) {
-      setShapes((all) => [...all, draft]);
+      commit([...shapes, draft]);
     }
     setDraft(null);
   };
@@ -225,9 +407,21 @@ function MarkupEditor(props: {
     if (event.target instanceof HTMLInputElement) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
-      setShapes((all) => all.slice(0, -1));
+      undo();
       return;
     }
+    if (selected !== null && (event.key === "Delete" || event.key === "Backspace")) {
+      event.preventDefault();
+      commit(shapes.filter((_, i) => i !== selected));
+      setSelected(null);
+      return;
+    }
+    if (selected !== null && event.key === "Enter") {
+      event.preventDefault();
+      editText(selected);
+      return;
+    }
+    if (event.key === "Escape") setSelected(null);
     const next =
       !event.ctrlKey && !event.metaKey && !event.altKey && TOOL_KEYS[event.key.toLowerCase()];
     if (next) setTool(next);
@@ -235,17 +429,19 @@ function MarkupEditor(props: {
 
   const deliver = async (to: "chat" | "page" | "copy" | "comment") => {
     commitText();
+    setSelected(null);
     const canvas = canvasRef.current;
     if (!canvas) return;
     setStatus({ kind: "busy" });
     try {
+      // Let a just-committed label paint, and the selection outline clear, before flattening.
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
       if (to === "copy") {
         await copyMarkup(canvas);
         setStatus({ kind: "done", text: "Copied. Paste it anywhere." });
         return;
       }
-      // Let a just-committed text shape paint before flattening.
-      await new Promise((resolve) => requestAnimationFrame(resolve));
       const base = props.name.replace(/\.[a-z0-9]+$/i, "") || "markup";
       const file = await canvasFile(canvas, `${base}-markup`);
       if (to === "comment" && props.commentLine !== undefined) {
@@ -290,7 +486,7 @@ function MarkupEditor(props: {
             type="button"
             aria-label={`Colour ${value}`}
             aria-pressed={color === value}
-            onClick={() => setColor(value)}
+            onClick={() => pickColor(value)}
             className={cn(
               "size-5 cursor-pointer rounded-full border border-border",
               color === value && "ring-2 ring-ring ring-offset-1 ring-offset-background",
@@ -302,10 +498,29 @@ function MarkupEditor(props: {
         <Button
           size="icon-xs"
           variant="ghost"
+          aria-label="Smaller text"
+          title="Smaller text"
+          onClick={() => changeSize(1 / SIZE_STEP)}
+        >
+          <AArrowDownIcon />
+        </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label="Bigger text"
+          title="Bigger text"
+          onClick={() => changeSize(SIZE_STEP)}
+        >
+          <AArrowUpIcon />
+        </Button>
+        <span className="mx-1 h-4 w-px bg-border" />
+        <Button
+          size="icon-xs"
+          variant="ghost"
           aria-label="Undo (Ctrl+Z)"
           title="Undo (Ctrl+Z)"
-          disabled={shapes.length === 0}
-          onClick={() => setShapes((all) => all.slice(0, -1))}
+          disabled={past.length === 0}
+          onClick={undo}
         >
           <Undo2Icon />
         </Button>
@@ -315,7 +530,10 @@ function MarkupEditor(props: {
           aria-label="Clear all marks"
           title="Clear all marks"
           disabled={shapes.length === 0}
-          onClick={() => setShapes([])}
+          onClick={() => {
+            commit([]);
+            setSelected(null);
+          }}
         >
           <Trash2Icon />
         </Button>
@@ -339,6 +557,13 @@ function MarkupEditor(props: {
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
+            onDoubleClick={(event) => {
+              const at = pointAt(event);
+              const ctx = context();
+              const canvas = canvasRef.current;
+              const hit = at && ctx && canvas ? textAt(ctx, shapes, at, canvas.width) : null;
+              if (hit !== null) editText(hit);
+            }}
           />
         )}
         {typing ? (
@@ -350,13 +575,19 @@ function MarkupEditor(props: {
             onBlur={commitText}
             onKeyDown={(event) => {
               if (event.key === "Enter") commitText();
-              if (event.key === "Escape") {
-                setTyping(null);
-                setTyped("");
-              }
+              if (event.key === "Escape") cancelText();
             }}
-            className="absolute min-w-40 rounded border bg-background/95 px-1.5 py-0.5 text-sm shadow"
-            style={{ left: typing.left, top: typing.top, color }}
+            className="absolute rounded-md border-0 shadow-md ring-2 ring-primary ring-inset placeholder:opacity-70"
+            style={{
+              left: typing.left,
+              top: typing.top,
+              font: markupFont((typing.size ?? typing.base) * typing.scale),
+              padding: `${(typing.size ?? typing.base) * typing.scale * 0.4}px`,
+              lineHeight: 1,
+              minWidth: `${(typing.size ?? typing.base) * typing.scale * 8}px`,
+              background: typing.color,
+              color: labelInk(typing.color),
+            }}
           />
         ) : null}
       </div>
