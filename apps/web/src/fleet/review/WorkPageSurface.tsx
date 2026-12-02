@@ -1,22 +1,18 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useEffect } from "react";
 
 import { isReviewWindow, useReviewView } from "../../components/review/reviewWindow";
-import { useRightPanelStore } from "../../rightPanelStore";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { closePageOnRight, showPageOnRight } from "./pageSurface";
 import { usePageNotifier } from "./usePageNotifier";
 import { useReviewViewKeys } from "./useReviewViewKeys";
 import { WorkPageFrame } from "./WorkPageFrame";
-
-/** Fleet fork: shows the chat's Page as a right-panel surface (one per thread, reused). */
-function openPageSurface(threadRef: ScopedThreadRef): void {
-  useRightPanelStore.getState().open(threadRef, "page");
-}
 
 /** Fleet fork: the surface menu's "Page" action, only in the hub's Review tab. */
 export function usePageSurfaceOpener(threadRef: ScopedThreadRef | null): (() => void) | undefined {
   const onHub = useHubSidebar() !== null;
   if (!onHub || threadRef === null || !isReviewWindow()) return undefined;
-  return () => openPageSurface(threadRef);
+  return () => showPageOnRight(threadRef);
 }
 
 /**
@@ -30,6 +26,10 @@ export function WorkPageSurface(props: { readonly threadRef: ScopedThreadRef }) 
   const onHub = useHubSidebar() !== null;
   usePageNotifier(props.threadRef, onHub);
   useReviewViewKeys(onHub, props.threadRef);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the header switch and Alt+T set the view without a thread; this keeps one Page on screen
+  useEffect(() => {
+    if (onHub && view === "page") closePageOnRight(props.threadRef);
+  }, [onHub, view, props.threadRef]);
   if (view !== "page" || !onHub) return null;
   return (
     <div data-review-keep="" className="min-h-0 flex-1">

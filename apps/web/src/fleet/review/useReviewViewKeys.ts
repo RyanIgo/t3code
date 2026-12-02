@@ -2,7 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 
 import { toggleReviewPage } from "../../components/review/reviewWindow";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { showPageOnRight } from "./pageSurface";
 
 /** Alt+T flips the left panel between chat and Page, Alt+Shift+T opens the Page as a right-panel surface. Ctrl+T works where the browser lets a page have it (an installed app window); a normal tab keeps it for "new tab". */
 function matchView(event: {
@@ -19,7 +19,7 @@ function matchView(event: {
 }
 
 function apply(which: "page" | "side", threadRef: ScopedThreadRef) {
-  if (which === "side") useRightPanelStore.getState().open(threadRef, "page");
+  if (which === "side") showPageOnRight(threadRef);
   else toggleReviewPage();
 }
 
