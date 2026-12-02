@@ -247,3 +247,105 @@ export const IMAGE_MIME = {
   gif: "image/gif",
   webp: "image/webp",
 };
+
+// Comments on Page lines, like comments on a shared document: kept beside the text (never in
+// it), each thread pinned to a line by its anchor, the line's words without indent, bullet or
+// checkbox, so ticking a line or moving it keeps its comments. A thread whose line is gone shows
+// as "line removed" until it is resolved.
+
+export const MAX_COMMENT_CHARS = 4000;
+const MAX_THREADS = 500;
+
+/** The anchor of a Page line: its words, lower-case, without indent, bullet, checkbox or #. */
+export function lineAnchor(line) {
+  return String(line ?? "")
+    .replace(/^\s*#{1,6}\s+/, "")
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+/, "")
+    .replace(/^\[[ xX!~]\]\s*/, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    .slice(0, 300);
+}
+
+const commentText = (text) =>
+  String(text ?? "")
+    .replace(/\r\n/g, "\n")
+    .trim();
+
+/**
+ * Applies one comment change to a Page's threads and answers { threads, thread } or { error }.
+ * `new` { anchor, text } starts a thread on a line; `reply` { thread, text } adds to one;
+ * `resolve` { thread, resolved } closes or reopens it; `resolveLine` { anchor } closes every
+ * thread on a line (used when a line is dismissed).
+ */
+export function changeComments(threads, body, { at, by, id }) {
+  const list = Array.isArray(threads) ? threads.map((t) => ({ ...t, items: [...t.items] })) : [];
+  const text = commentText(body?.text);
+  const tooLong = text.length > MAX_COMMENT_CHARS;
+  if (body?.op === "new") {
+    const anchor = lineAnchor(body.anchor);
+    if (!anchor) return { error: "new needs { anchor: <the line's text>, text }" };
+    if (!text || tooLong) return { error: `A comment is 1 to ${MAX_COMMENT_CHARS} characters.` };
+    if (list.length >= MAX_THREADS) return { error: "This Page has too many comment threads." };
+    const thread = {
+      id,
+      anchor,
+      line: String(body.anchor).trim().slice(0, 300),
+      resolved: false,
+      createdAt: at,
+      updatedAt: at,
+      items: [{ id: `${id}-1`, by, text, at }],
+    };
+    list.push(thread);
+    return { threads: list, thread };
+  }
+  if (body?.op === "resolveLine") {
+    const anchor = lineAnchor(body.anchor);
+    const hit = list.filter((t) => t.anchor === anchor && !t.resolved);
+    for (const t of hit) Object.assign(t, { resolved: true, updatedAt: at });
+    return { threads: list, thread: null, count: hit.length };
+  }
+  const thread = list.find((t) => t.id === body?.thread);
+  if (!thread) return { error: "No comment thread with that id." };
+  if (body.op === "reply") {
+    if (!text || tooLong) return { error: `A comment is 1 to ${MAX_COMMENT_CHARS} characters.` };
+    thread.items.push({ id: `${thread.id}-${thread.items.length + 1}`, by, text, at });
+    // Answering a resolved thread opens it again.
+    Object.assign(thread, { resolved: false, updatedAt: at });
+    return { threads: list, thread };
+  }
+  if (body.op === "resolve") {
+    Object.assign(thread, { resolved: body.resolved !== false, updatedAt: at });
+    return { threads: list, thread };
+  }
+  return { error: "op must be new, reply, resolve or resolveLine" };
+}
+
+/** Threads with the line number they sit on now (1-based), or null when the line is gone. */
+export function placeComments(text, threads) {
+  const anchors = split(text).map(lineAnchor);
+  return (threads ?? []).map((thread) => {
+    const index = anchors.indexOf(thread.anchor);
+    return { ...thread, lineNumber: index === -1 ? null : index + 1 };
+  });
+}
+
+/** Removes a line and the lines indented under it (its sub-items): "dismiss". */
+export function dismissLine(text, needle) {
+  const found = findLine(text, needle);
+  if (found.error) return found;
+  const lines = split(text);
+  const indent = (line) => /^\s*/.exec(line)[0].replace(/\t/g, "  ").length;
+  const own = indent(lines[found.index]);
+  let end = found.index + 1;
+  while (
+    end < lines.length &&
+    lines[end].trim() !== "" &&
+    !HEADING.test(lines[end]) &&
+    indent(lines[end]) > own
+  )
+    end++;
+  const removed = lines.splice(found.index, end - found.index);
+  return { text: lines.join("\n"), line: removed[0], removed };
+}

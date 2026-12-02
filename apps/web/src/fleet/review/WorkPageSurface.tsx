@@ -5,6 +5,7 @@ import { isReviewWindow, useReviewView } from "../../components/review/reviewWin
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
 import { setMarkupReviewThread } from "../markup/markupImage";
 import { closePageOnRight, showPageOnRight } from "./pageSurface";
+import { usePageLinks } from "./usePageLinks";
 import { usePageNotifier } from "./usePageNotifier";
 import { useReviewViewKeys } from "./useReviewViewKeys";
 import { WorkPageFrame } from "./WorkPageFrame";
@@ -27,6 +28,7 @@ export function WorkPageSurface(props: { readonly threadRef: ScopedThreadRef }) 
   const onHub = useHubSidebar() !== null;
   usePageNotifier(props.threadRef, onHub);
   useReviewViewKeys(onHub, props.threadRef);
+  usePageLinks(onHub, props.threadRef);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- image viewers without a thread open markups in this Review tab's chat
   useEffect(() => {
     if (!onHub) return;

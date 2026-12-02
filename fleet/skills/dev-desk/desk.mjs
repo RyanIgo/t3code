@@ -1615,7 +1615,7 @@ async function chatpage(sub, allArgs) {
   const chat = options.chat || process.env.T3CODE_THREAD_ID;
   const pagePath = (id, tail = "") => `/fleet/workpages/${encodeURIComponent(id)}${tail}`;
   const usage =
-    'Usage: node desk.mjs chatpage show [--chat <id>] | list [--app "<app>"] | add <section> "<text>" [--top] [--chat <id>] | move "<line text or number>" <section> [--to <chat id>] [--top] [--chat <id>] | mark "<line>" open|done|failed|doing [--chat <id>] | remove "<line>" [--chat <id>] | upload <image file> <section> ["caption"] | image <id> <file to save to>';
+    'Usage: node desk.mjs chatpage show [--chat <id>] | list [--app "<app>"] | add <section> "<text>" [--top] [--chat <id>] | move "<line text or number>" <section> [--to <chat id>] [--top] [--chat <id>] | mark "<line>" open|done|failed|doing [--chat <id>] | remove "<line>" [--chat <id>] | dismiss "<line>" (with its sub-items) | comment "<line>" "<text>" | reply <comment id> "<text>" | resolve|reopen <comment id> | upload <image file> <section> ["caption"] | image <id> <file to save to>';
   if (sub === "list") {
     const query = options.app ? `?app=${encodeURIComponent(options.app)}` : "";
     const { pages } = (await call(`/fleet/workpages${query}`)).body;
@@ -1672,7 +1672,59 @@ async function chatpage(sub, allArgs) {
     console.log(
       `Page for chat ${chat}${answer.body.app ? ` (${answer.body.app})` : ""}, version ${answer.body.version}:\n${lines.map((line, index) => `${String(index + 1).padStart(3)}  ${line}`).join("\n")}`,
     );
+    const open = (answer.body.comments ?? []).filter((thread) => !thread.resolved);
+    if (open.length > 0) {
+      console.log(
+        `\nOpen comments (answer with chatpage reply <id> "<text>", close with chatpage resolve <id>):`,
+      );
+      for (const thread of open) {
+        const where = thread.lineNumber ? `line ${thread.lineNumber}` : "line removed";
+        console.log(`- [${thread.id}] on ${where}: "${thread.line ?? thread.anchor}"`);
+        for (const item of thread.items)
+          console.log(
+            `    ${item.by === "agent" ? "you" : item.by}: ${item.text.replace(/\n/g, "\n      ")}`,
+          );
+      }
+    }
     return;
+  }
+  if (sub === "comment" || sub === "reply" || sub === "resolve" || sub === "reopen") {
+    const [target, ...words] = positional;
+    const text = words.join(" ");
+    if (!target || ((sub === "comment" || sub === "reply") && !text))
+      fail(
+        'Usage: node desk.mjs chatpage comment "<line text or number>" "<text>" | reply <comment id> "<text>" | resolve <comment id> | reopen <comment id> [--chat <id>]',
+      );
+    let body;
+    if (sub === "comment") {
+      const page = await call(pagePath(chat));
+      if (page.status !== 200) fail(page.body?.error ?? `The hub answered ${page.status}.`);
+      const pageLines = page.body.text.split("\n");
+      const wanted = target.trim().toLowerCase();
+      const hits = /^\d+$/.test(wanted)
+        ? [pageLines[Number(wanted) - 1]].filter((line) => line?.trim())
+        : pageLines.filter((line) => line.toLowerCase().includes(wanted));
+      if (hits.length !== 1)
+        fail(
+          hits.length === 0
+            ? `No line matches "${target}".`
+            : `${hits.length} lines match; be more specific.`,
+        );
+      body = { op: "new", anchor: hits[0], text };
+    } else if (sub === "reply") body = { op: "reply", thread: target, text };
+    else body = { op: "resolve", thread: target, resolved: sub === "resolve" };
+    const answer = await call(pagePath(chat, "/comments"), {
+      method: "POST",
+      body: JSON.stringify({ ...body, by: "agent" }),
+    });
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    return console.log(
+      sub === "resolve"
+        ? `Resolved ${target}.`
+        : sub === "reopen"
+          ? `Reopened ${target}.`
+          : `Comment saved (${answer.body.thread?.id ?? target}).`,
+    );
   }
   const bodies = {
     add: () => ({
@@ -1690,6 +1742,7 @@ async function chatpage(sub, allArgs) {
     }),
     mark: () => ({ op: "mark", match: positional[0], state: positional[1] }),
     remove: () => ({ op: "remove", match: positional[0] }),
+    dismiss: () => ({ op: "dismiss", match: positional[0] }),
   };
   if (!bodies[sub]) fail(usage);
   const answer = await call(pagePath(chat, "/ops"), {

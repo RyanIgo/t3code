@@ -8,7 +8,7 @@ import { useAppMessageSender } from "../../components/review/reviewWindow";
 const NOTIFY_KEY = "t3-fleet:page-notify";
 const QUIET_MS = 15_000;
 const TELL =
-  "Rigo updated this chat's Page. Read it with `node ~/.claude/skills/dev-desk/desk.mjs chatpage show`, then act on its Working on, Priority and To test lines.";
+  "Rigo updated this chat's Page or commented on it. Read it with `node ~/.claude/skills/dev-desk/desk.mjs chatpage show`, then act on its Working on, Priority and To test lines and answer open comments (`chatpage reply`, `chatpage resolve`).";
 
 const PageState = Schema.Struct({ humanVersion: Schema.Number, agentSeen: Schema.Number });
 const decodePage = Schema.decodeUnknownOption(PageState);

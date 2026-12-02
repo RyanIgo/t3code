@@ -57,6 +57,10 @@ node <skill>/desk.mjs chatpage remove "<line>"
 node <skill>/desk.mjs chatpage list [--app "<app>"]          # every chat's Page for a repo
 node <skill>/desk.mjs chatpage upload shot.png "To test" "Header on the phone"   # a picture on a line
 node <skill>/desk.mjs chatpage image <id> /tmp/shot.png      # save a picture Rigo pasted, then Read it
+node <skill>/desk.mjs chatpage reply <comment id> "Fixed, try again: <link>"   # answer a comment
+node <skill>/desk.mjs chatpage resolve <comment id>          # close a comment you dealt with
+node <skill>/desk.mjs chatpage comment "<line>" "<text>"     # start a comment on a line
+node <skill>/desk.mjs chatpage dismiss "<line>"              # remove a line and its sub-items
 ```
 
 - **You are told automatically.** When Rigo edits the Page and pauses, a message "Rigo updated this chat's Page" lands in the chat. Run `chatpage show` (it marks his edits read, so he isn't nudged again) and act on it. Never ask him to tell you he changed it.
@@ -64,6 +68,7 @@ node <skill>/desk.mjs chatpage image <id> /tmp/shot.png      # save a picture Ri
 - **To test:** put every thing Rigo must try here, with the link, as soon as it is ready. He marks it passed or failed and leaves notes under it: read those and act on them.
 - **Squirrels:** tangents. Add them here instead of chasing them. Rigo decides which to do, drop or hand off.
 - **Pictures:** a line can carry `![name](img:<id>)`, shown to him as a tiny link that opens full screen. When he pastes a screenshot on a line, `chatpage image` saves it so you can look at it.
+- **Comments:** Rigo comments on any line (💬 beside it), like comments on a shared document. They live beside the Page, not in its text, and `chatpage show` lists the open ones with their ids at the end. Answer each one: do the work, `reply` with what you did (and the link to look at), and `resolve` it when it needs nothing more from him. A comment can carry a screenshot (`img:<id>`; save it with `chatpage image`).
 - **Feedback:** his notes to you. Answer by acting, then move the line to Done.
 - His lines are his: add, move and mark lines, but never rewrite or delete his wording unless he asked.
 - To rescope across chats (a squirrel belongs to another chat, work moves between agents), use `chatpage list` to find the chat, then `move "<line>" <section> --to <thread id>`. Do this only when Rigo asked for it or the line plainly belongs there, and tell him in one line where it went.

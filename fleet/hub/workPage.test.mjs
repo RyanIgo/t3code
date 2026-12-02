@@ -2,6 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   addLine,
+  changeComments,
+  dismissLine,
+  lineAnchor,
+  placeComments,
   defaultPage,
   findLine,
   markLine,
@@ -108,5 +112,60 @@ describe("sniffImage", () => {
     expect(sniffImage(Buffer.from("RIFF\0\0\0\0WEBPVP8 "))?.ext).toBe("webp");
     expect(sniffImage(Buffer.from("<svg onload=alert(1)>"))).toBeNull();
     expect(sniffImage(Buffer.from("<html>"))).toBeNull();
+  });
+});
+
+describe("page comments", () => {
+  const stamp = (id) => ({ at: "2026-12-02T10:00:00Z", by: "rigo", id });
+
+  it("anchors a line by its words, so ticking or indenting it keeps the comments", () => {
+    expect(lineAnchor("  - [ ] Fix the   Login")).toBe("fix the login");
+    expect(lineAnchor("- [x] Fix the Login")).toBe("fix the login");
+    expect(lineAnchor("# To test")).toBe("to test");
+  });
+
+  it("starts a thread, replies, resolves and reopens on reply", () => {
+    const started = changeComments(
+      [],
+      { op: "new", anchor: "- [ ] Fix login", text: "Still broken" },
+      stamp("a1"),
+    );
+    expect(started.thread).toMatchObject({ id: "a1", anchor: "fix login", resolved: false });
+    const resolved = changeComments(started.threads, { op: "resolve", thread: "a1" }, stamp("x"));
+    expect(resolved.thread.resolved).toBe(true);
+    const replied = changeComments(
+      resolved.threads,
+      { op: "reply", thread: "a1", text: "Fixed now" },
+      { ...stamp("y"), by: "agent" },
+    );
+    expect(replied.thread.resolved).toBe(false);
+    expect(replied.thread.items.map((item) => item.by)).toEqual(["rigo", "agent"]);
+    expect(started.threads[0].items).toHaveLength(1);
+  });
+
+  it("refuses empty comments and unknown threads", () => {
+    expect(
+      changeComments([], { op: "new", anchor: "x", text: "  " }, stamp("a")).error,
+    ).toBeTruthy();
+    expect(
+      changeComments([], { op: "reply", thread: "nope", text: "hi" }, stamp("a")).error,
+    ).toBeTruthy();
+  });
+
+  it("places threads on the line they belong to, or none when it is gone", () => {
+    const { threads } = changeComments(
+      [],
+      { op: "new", anchor: "- [ ] B", text: "hi" },
+      stamp("t"),
+    );
+    expect(placeComments("# Now\n- [x] B\n", threads)[0].lineNumber).toBe(2);
+    expect(placeComments("# Now\n", threads)[0].lineNumber).toBeNull();
+  });
+
+  it("dismisses a line with its sub-items only", () => {
+    const text = "# Now\n- [ ] A\n  - a1\n  - a2\n- [ ] B\n";
+    const result = dismissLine(text, "- [ ] A");
+    expect(result.text).toBe("# Now\n- [ ] B\n");
+    expect(result.removed).toHaveLength(3);
   });
 });

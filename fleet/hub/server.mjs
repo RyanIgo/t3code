@@ -27,6 +27,9 @@ import {
   removeLine,
   sectionCounts,
   sniffImage,
+  changeComments,
+  dismissLine,
+  placeComments,
 } from "./workPage.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
@@ -1377,7 +1380,7 @@ function pageOf(app) {
 // A chat's Page (workPage.mjs): GET|PUT /fleet/workpages/<thread id> (the editor), POST
 // /fleet/workpages/<thread id>/ops (agents: add, move, mark, remove, also across chats) and
 // GET /fleet/workpages[?app=] (every chat's Page for a repo, so agents can rescope).
-const WORK_PAGES = /^\/fleet\/workpages(?:\/([\w:.%-]{1,300})(?:\/(ops))?)?$/;
+const WORK_PAGES = /^\/fleet\/workpages(?:\/([\w:.%-]{1,300})(?:\/(ops|comments))?)?$/;
 
 function chatAppFor(doc, threadId) {
   return (
@@ -1402,6 +1405,17 @@ function savePageText(doc, threadId, text, at, by) {
     humanVersion: by === "agent" ? (previous?.humanVersion ?? 0) : version,
     agentSeen: previous?.agentSeen ?? 0,
   };
+}
+
+// A comment from Rigo counts as an edit the chat's agent has not read yet, so the Review tab
+// tells the agent; the text is unchanged.
+function touchPageForAgent(doc, threadId, at, by) {
+  const page = doc.pages?.[threadId];
+  if (!page) return savePageText(doc, threadId, pageTextOf(doc, threadId), at, by);
+  page.version = (page.version ?? 0) + 1;
+  page.humanVersion = page.version;
+  page.updatedAt = at;
+  page.updatedBy = by;
 }
 
 const pageTextOf = (doc, threadId) => doc.pages?.[threadId]?.text ?? defaultPage();
@@ -1499,6 +1513,7 @@ async function handleWorkPages(pathname, req, res, login) {
       updatedBy: stored?.updatedBy ?? null,
       humanVersion: stored?.humanVersion ?? 0,
       agentSeen: stored?.agentSeen ?? 0,
+      comments: placeComments(pageTextOf(doc, threadId), doc.pageComments?.[threadId]),
     });
     // The chat's own agent reading its Page (desk.mjs chatpage show) marks it read.
     if (url.searchParams.get("reader") === "agent" && stored) {
@@ -1513,6 +1528,25 @@ async function handleWorkPages(pathname, req, res, login) {
     return (send(res, 405, { error: "method-not-allowed" }), true);
   const body = await readJsonBody(req);
   const by = cleanBy(body?.by, login);
+  if (action === "comments") {
+    const id = NodeCrypto.randomBytes(6).toString("hex");
+    const apply = (doc, at) => {
+      const result = changeComments(doc.pageComments?.[threadId], body, { at, by, id });
+      if (result.error) return result;
+      doc.pageComments ??= {};
+      doc.pageComments[threadId] = result.threads;
+      if (by !== "agent") touchPageForAgent(doc, threadId, at, by);
+      return { ok: true, thread: result.thread };
+    };
+    const preview = apply(notesDocument(), new Date().toISOString());
+    if (preview.error) return (send(res, 400, preview), true);
+    let outcome = preview;
+    notes.change((doc, at) => {
+      outcome = apply(doc, at);
+    }, login);
+    send(res, outcome.error ? 400 : 200, outcome);
+    return true;
+  }
   if (!action) {
     if (typeof body?.text !== "string" || body.text.length > MAX_PAGE_CHARS)
       return (send(res, 400, { error: "expected { text, base? } under 200,000 characters" }), true);
@@ -1544,6 +1578,19 @@ async function handleWorkPages(pathname, req, res, login) {
       result = markLine(current, String(body.match ?? ""), String(body.state ?? ""));
     } else if (body?.op === "remove") {
       result = removeLine(current, String(body.match ?? ""));
+    } else if (body?.op === "dismiss") {
+      // A line and its sub-items go, and their comment threads are resolved.
+      result = dismissLine(current, String(body.match ?? ""));
+      if (!result.error) {
+        let threads = doc.pageComments?.[threadId];
+        for (const line of result.removed)
+          threads = changeComments(
+            threads,
+            { op: "resolveLine", anchor: line },
+            { at, by },
+          ).threads;
+        if (threads) (doc.pageComments ??= {})[threadId] = threads;
+      }
     } else if (body?.op === "move") {
       if (!section) return { error: "move needs { match, section }, and to for another chat" };
       const to = typeof body.to === "string" && body.to !== threadId ? body.to : null;
@@ -1563,7 +1610,7 @@ async function handleWorkPages(pathname, req, res, login) {
         return { ok: true, line: removed.line, chat: to };
       }
     } else {
-      return { error: "op must be add, move, mark or remove" };
+      return { error: "op must be add, move, mark, remove or dismiss" };
     }
     if (result.error) return result;
     savePageText(doc, threadId, result.text, at, by);

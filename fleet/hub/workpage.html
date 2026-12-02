@@ -297,6 +297,160 @@
         padding: 24px 12px;
         color: var(--quiet);
       }
+      .acts {
+        flex: none;
+        display: flex;
+        gap: 2px;
+        opacity: 0;
+      }
+      .row:hover .acts,
+      .acts.has {
+        opacity: 1;
+      }
+      .acts svg {
+        width: 13px;
+        height: 13px;
+        vertical-align: -2px;
+      }
+      .acts button {
+        border: 0;
+        padding: 0 5px;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--quiet);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .acts button:hover {
+        background: var(--chip);
+        color: var(--ink);
+      }
+      .acts .ca.n {
+        background: color-mix(in srgb, var(--warn) 22%, transparent);
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .row:not(:hover) .acts.has button:not(.n) {
+        display: none;
+      }
+      .row.talk {
+        box-shadow: inset 2px 0 0 var(--warn);
+      }
+      body.drawer #doc {
+        margin-right: min(360px, 100vw);
+      }
+      #thread {
+        position: fixed;
+        top: 29px;
+        right: 0;
+        bottom: 0;
+        z-index: 3;
+        width: min(360px, 100vw);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 12px;
+        overflow-y: auto;
+        background: var(--bg);
+        border-left: 1px solid var(--line);
+      }
+      #thread[hidden] {
+        display: none;
+      }
+      #thread .quote {
+        padding: 4px 8px;
+        border-left: 3px solid var(--warn);
+        color: var(--quiet);
+        overflow-wrap: anywhere;
+      }
+      #thread .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+      }
+      #thread .head span {
+        flex: 1;
+      }
+      .th {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 6px 8px;
+      }
+      .th.resolved {
+        opacity: 0.6;
+      }
+      .item {
+        padding: 4px 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .item + .item {
+        border-top: 1px solid var(--line);
+      }
+      .who {
+        font-size: 12px;
+        color: var(--quiet);
+      }
+      .who b {
+        color: var(--ink);
+      }
+      .who b.agent {
+        color: var(--accent);
+      }
+      #thread textarea,
+      .th textarea {
+        flex: none;
+        width: 100%;
+        height: 54px;
+        min-height: 40px;
+        resize: vertical;
+        padding: 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--ink);
+        font: inherit;
+      }
+      .btns {
+        display: flex;
+        gap: 6px;
+        justify-content: flex-end;
+        margin-top: 4px;
+      }
+      .btns button,
+      #thread .head button {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 2px 10px;
+        background: var(--chip);
+        color: var(--ink);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .btns button.go {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      #orphans {
+        margin: 18px 12px 40px;
+        max-width: 860px;
+        color: var(--quiet);
+        font-size: 13px;
+      }
+      #orphans button {
+        display: block;
+        margin: 4px 0;
+        border: 0;
+        background: none;
+        color: var(--ink);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
     </style>
   </head>
   <body>
@@ -322,6 +476,8 @@
       <button id="addimg" type="button">+ Image</button>
     </div>
     <div id="doc"></div>
+    <div id="orphans" hidden></div>
+    <aside id="thread" hidden aria-label="Comments"></aside>
     <div id="lightbox" hidden>
       <span></span><button id="markup" type="button" hidden>Mark up</button><img alt="" />
     </div>
@@ -358,6 +514,11 @@
       let flash = 0;
       const undoStack = [];
       const redoStack = [];
+      // Comment threads beside the text, each pinned to a line by its anchor (its words).
+      let threads = [];
+      let threadsJson = "[]";
+      let drawerAnchor = null;
+      let drawerLine = "";
 
       const HEADING = /^(#{1,6})\s+(.*)$/;
       const TASK = /^(\s*)([-*+]|\d+\.)\s\[([ xX!~])\]\s?(.*)$/;
@@ -442,7 +603,70 @@
           body.innerHTML = inline(text);
         }
         row.append(body);
+        if (text.trim() !== "") row.append(actsFor(text));
+        if (drawerAnchor !== null && anchorOf(text) === drawerAnchor) row.classList.add("talk");
         return row;
+      }
+
+      // The same anchor the hub keeps (workPage.mjs lineAnchor).
+      function anchorOf(line) {
+        return String(line ?? "")
+          .replace(/^\s*#{1,6}\s+/, "")
+          .replace(/^\s*(?:[-*+]|\d+\.)\s+/, "")
+          .replace(/^\[[ xX!~]\]\s*/, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase()
+          .slice(0, 300);
+      }
+
+      const openThreadsOn = (anchor) => threads.filter((t) => t.anchor === anchor && !t.resolved);
+
+      function firstUrl(text) {
+        const found = /\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<)]+)/.exec(text);
+        return found ? (found[1] ?? found[2]) : null;
+      }
+
+      // Per line: Comment (with how many open threads), Open (its first link) and Dismiss.
+      const BUBBLE =
+        '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" stroke-linejoin="round"/></svg>';
+
+      function actsFor(text) {
+        const acts = document.createElement("span");
+        acts.className = "acts";
+        const anchor = anchorOf(text);
+        const open = openThreadsOn(anchor).reduce((sum, t) => sum + t.items.length, 0);
+        const all = threads.some((t) => t.anchor === anchor);
+        const button = (act, label, title, extra = "") => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.dataset.act = act;
+          b.title = title;
+          b.setAttribute("aria-label", title);
+          b.className = extra;
+          b.innerHTML = label;
+          acts.append(b);
+        };
+        button(
+          "comment",
+          open > 0 ? `${BUBBLE} ${open}` : BUBBLE,
+          open > 0 ? "Open the comments on this line" : all ? "See resolved comments" : "Comment",
+          `ca${open > 0 ? " n" : ""}`,
+        );
+        if (open > 0) acts.classList.add("has");
+        if (firstUrl(text)) button("open", "↗", "Open the link beside this Page");
+        if (!HEADING.test(text)) button("dismiss", "✕", "Dismiss this line and its sub-items");
+        return acts;
+      }
+
+      function paintActs() {
+        for (const row of $doc.querySelectorAll(".row:not(.on)")) {
+          const text = lines[Number(row.dataset.i)] ?? "";
+          row.querySelector(".acts")?.remove();
+          row.classList.toggle("talk", drawerAnchor !== null && anchorOf(text) === drawerAnchor);
+          if (text.trim() !== "") row.append(actsFor(text));
+        }
+        paintOrphans();
       }
 
       function render() {
@@ -481,6 +705,7 @@
           $doc.querySelector(`.row[data-i="${selHead}"]`)?.scrollIntoView({ block: "nearest" });
         }
         caret = null;
+        paintOrphans();
       }
 
       function fit(ta) {
@@ -845,7 +1070,7 @@
 
       $doc.addEventListener("mousedown", (event) => {
         suppressClick = false;
-        if (event.button !== 0 || event.target.closest("textarea, .cb, a")) return;
+        if (event.button !== 0 || event.target.closest("textarea, .cb, a, .acts")) return;
         const i = rowIndexAt(event.target);
         if (i < 0) return;
         if (event.shiftKey) {
@@ -880,14 +1105,261 @@
         const row = event.target.closest?.(".row");
         if (!row || row.classList.contains("on")) return;
         const i = Number(row.dataset.i);
+        const act = event.target.closest(".acts button");
+        if (act) return onAct(act.dataset.act, i);
         if (event.target.closest(".cb")) return cycle(i);
         const picture = event.target.closest("a[data-img]");
         if (picture && !event.ctrlKey && !event.metaKey) {
           event.preventDefault();
           return openLightbox(picture.dataset.img, picture.textContent.replace(/^▣\s*/, ""));
         }
+        const link = event.target.closest("a[href^='http']");
+        if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && openBeside(link.href))
+          return event.preventDefault();
         if (event.target.closest("a")) return;
         go(i, null);
+      });
+
+      // In the Review tab a link opens in the browser beside the Page; Ctrl+click is a new tab.
+      function openBeside(url) {
+        if (window.parent === window) return false;
+        window.parent.postMessage({ type: "t3-fleet:open-link", url }, location.origin);
+        return true;
+      }
+
+      function onAct(act, i) {
+        const text = lines[i] ?? "";
+        if (act === "comment") return openDrawer(text);
+        if (act === "open") {
+          const url = firstUrl(text);
+          if (url && !openBeside(url)) window.open(url, "_blank", "noopener");
+          return;
+        }
+        if (act === "dismiss") return dismiss(i);
+      }
+
+      // Dismiss: the line and the lines indented under it go; their open comments are resolved.
+      function dismiss(i) {
+        const indent = (line) => /^\s*/.exec(line)[0].replace(/\t/g, "  ").length;
+        const own = indent(lines[i]);
+        let end = i + 1;
+        while (
+          end < lines.length &&
+          lines[end].trim() !== "" &&
+          !HEADING.test(lines[end]) &&
+          indent(lines[end]) > own
+        )
+          end++;
+        const removed = lines.slice(i, end);
+        const next = lines.slice();
+        next.splice(i, end - i);
+        if (next.length === 0) next.push("");
+        structural(next, -1);
+        setStatus(
+          `Dismissed${end - i > 1 ? ` with ${end - i - 1} sub-items` : ""} · Ctrl+Z brings it back`,
+        );
+        for (const line of removed)
+          if (openThreadsOn(anchorOf(line)).length > 0)
+            postComment({ op: "resolveLine", anchor: line }, false);
+        if (drawerAnchor !== null && removed.some((line) => anchorOf(line) === drawerAnchor))
+          closeDrawer();
+      }
+
+      // ---- Comments drawer ----
+      const $thread = document.getElementById("thread");
+      const $orphans = document.getElementById("orphans");
+      const when = (at) =>
+        new Date(at).toLocaleString([], {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        });
+      const shown = (line) =>
+        String(line)
+          .replace(/^\s*#{1,6}\s+/, "")
+          .replace(/^\s*(?:[-*+]|\d+\.)\s+/, "")
+          .replace(/^\[[ xX!~]\]\s*/, "")
+          .trim();
+
+      function openDrawer(line) {
+        drawerAnchor = anchorOf(line);
+        drawerLine = shown(line);
+        if (active >= 0) {
+          active = -1;
+          render();
+        }
+        document.body.classList.add("drawer");
+        $thread.hidden = false;
+        paintDrawer();
+        paintActs();
+        $thread.querySelector("textarea.new")?.focus();
+      }
+
+      function closeDrawer() {
+        drawerAnchor = null;
+        $thread.hidden = true;
+        document.body.classList.remove("drawer");
+        paintActs();
+      }
+
+      function paintDrawer() {
+        if (drawerAnchor === null) return;
+        // Keep what is being typed across a repaint (a poll brings a reply).
+        const typed = new Map(
+          [...$thread.querySelectorAll("textarea")].map((ta) => [ta.dataset.key, ta.value]),
+        );
+        const focused = document.activeElement?.closest?.("#thread")
+          ? document.activeElement.dataset.key
+          : null;
+        const mine = threads
+          .filter((t) => t.anchor === drawerAnchor)
+          .sort(
+            (a, b) =>
+              Number(a.resolved) - Number(b.resolved) || a.createdAt.localeCompare(b.createdAt),
+          );
+        const items = (t) =>
+          t.items
+            .map(
+              (item) =>
+                `<div class="item"><div class="who"><b class="${item.by === "agent" ? "agent" : ""}">${esc(item.by === "agent" ? "Agent" : item.by)}</b> · ${esc(when(item.at))}</div>${inline(item.text)}</div>`,
+            )
+            .join("");
+        $thread.innerHTML =
+          `<div class="head"><span>Comments</span><button type="button" data-do="close" title="Close (Esc)">✕</button></div>` +
+          `<div class="quote">${inline(drawerLine) || "(line)"}</div>` +
+          mine
+            .map(
+              (t) =>
+                `<div class="th${t.resolved ? " resolved" : ""}" data-id="${esc(t.id)}">${items(t)}` +
+                (t.resolved
+                  ? `<div class="btns"><button type="button" data-do="reopen">Reopen</button></div>`
+                  : `<textarea data-key="r:${esc(t.id)}" placeholder="Reply… (Ctrl+Enter)"></textarea><div class="btns"><button type="button" data-do="resolve">Resolve</button><button type="button" class="go" data-do="reply">Reply</button></div>`) +
+                `</div>`,
+            )
+            .join("") +
+          `<textarea class="new" data-key="new" placeholder="${mine.some((t) => !t.resolved) ? "Start another thread…" : "Comment on this line… paste a screenshot if it helps"} (Ctrl+Enter)"></textarea>` +
+          `<div class="btns"><button type="button" class="go" data-do="new">Comment</button></div>`;
+        for (const ta of $thread.querySelectorAll("textarea")) {
+          ta.value = typed.get(ta.dataset.key) ?? "";
+          if (ta.dataset.key === focused) ta.focus();
+        }
+      }
+
+      function submitFrom(target) {
+        const box = target.closest(".th");
+        const ta = box ? box.querySelector("textarea") : $thread.querySelector("textarea.new");
+        const text = ta?.value.trim() ?? "";
+        if (!text) return ta?.focus();
+        const body = box
+          ? { op: "reply", thread: box.dataset.id, text }
+          : { op: "new", anchor: drawerLine || drawerAnchor, text };
+        const key = ta.dataset.key;
+        ta.value = "";
+        postComment(body, true).then((ok) => {
+          const now = $thread.querySelector(`textarea[data-key="${key}"]`);
+          if (!ok && now) now.value = text;
+        });
+      }
+
+      $thread.addEventListener("click", (event) => {
+        const picture = event.target.closest("a[data-img]");
+        if (picture && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+          return openLightbox(picture.dataset.img, picture.textContent.replace(/^▣\s*/, ""));
+        }
+        const link = event.target.closest("a[href^='http']");
+        if (link && !event.ctrlKey && !event.metaKey && openBeside(link.href))
+          return event.preventDefault();
+        const action = event.target.closest("button[data-do]")?.dataset.do;
+        if (!action) return;
+        if (action === "close") return closeDrawer();
+        if (action === "new" || action === "reply") return submitFrom(event.target);
+        const box = event.target.closest(".th");
+        const id = box?.dataset.id;
+        if (!id) return;
+        // Words typed in the reply box go in before the thread is resolved.
+        const typed = box.querySelector("textarea")?.value.trim();
+        const reply =
+          action === "resolve" && typed
+            ? postComment({ op: "reply", thread: id, text: typed }, false)
+            : Promise.resolve(true);
+        reply.then(
+          (ok) =>
+            ok && postComment({ op: "resolve", thread: id, resolved: action === "resolve" }, true),
+        );
+      });
+      $thread.addEventListener("keydown", (event) => {
+        if (
+          event.key === "Enter" &&
+          (event.ctrlKey || event.metaKey) &&
+          event.target.matches("textarea")
+        ) {
+          event.preventDefault();
+          submitFrom(event.target);
+        }
+        if (event.key === "Escape" && $lightbox.hidden) {
+          event.preventDefault();
+          closeDrawer();
+        }
+      });
+
+      function takeThreads(list) {
+        const json = JSON.stringify(list ?? []);
+        if (json === threadsJson) return;
+        threadsJson = json;
+        threads = list ?? [];
+        paintActs();
+        paintDrawer();
+      }
+
+      async function refreshThreads() {
+        const response = await fetch(API, { cache: "no-store" }).catch(() => null);
+        if (response?.ok) takeThreads((await response.json()).comments);
+      }
+
+      async function postComment(body, tell) {
+        try {
+          const response = await fetch(`${API}/comments`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ ...body, by: "Rigo" }),
+          });
+          if (!response.ok)
+            throw new Error((await response.json().catch(() => null))?.error ?? "Couldn't save");
+          await refreshThreads();
+          // A comment counts as an edit: the chat's agent is told once you pause.
+          if (tell && window.parent !== window)
+            window.parent.postMessage(
+              { type: "t3-fleet:page-edited", threadId: thread },
+              location.origin,
+            );
+          return true;
+        } catch (error) {
+          setStatus(error.message || "Couldn't save the comment", true);
+          return false;
+        }
+      }
+
+      // Threads whose line was edited away or deleted, until they are resolved.
+      function paintOrphans() {
+        const here = new Set(lines.map(anchorOf));
+        const lost = threads.filter((t) => !t.resolved && !here.has(t.anchor));
+        $orphans.hidden = lost.length === 0;
+        $orphans.innerHTML =
+          lost.length === 0
+            ? ""
+            : `<div>Comments on lines that were changed or removed:</div>` +
+              lost
+                .map(
+                  (t) =>
+                    `<button type="button" data-anchor="${esc(t.anchor)}" data-line="${esc(t.line ?? t.anchor)}">${t.items.length} comment${t.items.length === 1 ? "" : "s"} · “${esc(t.line ?? t.anchor)}”</button>`,
+                )
+                .join("");
+      }
+      $orphans.addEventListener("click", (event) => {
+        const b = event.target.closest("button[data-anchor]");
+        if (b) openDrawer(b.dataset.line);
       });
 
       const $lightbox = document.getElementById("lightbox");
@@ -1010,22 +1482,46 @@
         structural(next, -1);
       }
 
-      async function addImages(files) {
+      async function uploadImage(file) {
+        const data = await toBase64(await shrink(file));
+        const response = await fetch("/fleet/workpages/images", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: file.name, data }),
+        });
+        if (!response.ok)
+          throw new Error(
+            (await response.json().catch(() => null))?.error ?? "Couldn't add the image",
+          );
+        const { id } = await response.json();
+        return `![${altOf(file.name)}](img:${id})`;
+      }
+
+      // A picture pasted or dropped into a comment box goes into that comment.
+      async function addImagesToComment(ta, files) {
         for (const file of files) {
           setStatus("Adding image…");
           try {
-            const data = await toBase64(await shrink(file));
-            const response = await fetch("/fleet/workpages/images", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ name: file.name, data }),
-            });
-            if (!response.ok)
-              throw new Error(
-                (await response.json().catch(() => null))?.error ?? "Couldn't add the image",
-              );
-            const { id } = await response.json();
-            insertImage(`![${altOf(file.name)}](img:${id})`);
+            const markdown = await uploadImage(file);
+            const at = ta.selectionStart ?? ta.value.length;
+            ta.value = `${ta.value.slice(0, at)}${at > 0 && !/\s$/.test(ta.value.slice(0, at)) ? " " : ""}${markdown} ${ta.value.slice(at)}`;
+            ta.focus();
+            setStatus("Image added to the comment");
+          } catch (error) {
+            setStatus(error.message || "Couldn't add the image", true);
+          }
+        }
+      }
+
+      async function addImages(files) {
+        const commentBox = document.activeElement?.closest?.("#thread")
+          ? document.activeElement
+          : null;
+        if (commentBox?.matches("textarea")) return addImagesToComment(commentBox, files);
+        for (const file of files) {
+          setStatus("Adding image…");
+          try {
+            insertImage(await uploadImage(file));
           } catch (error) {
             setStatus(error.message || "Couldn't add the image", true);
           }
@@ -1052,6 +1548,8 @@
         const files = imagesIn(event.dataTransfer?.files);
         if (files.length === 0) return;
         event.preventDefault();
+        const box = event.target.closest?.("#thread textarea");
+        if (box) return addImagesToComment(box, files);
         addImages(files);
       });
       const $notify = document.getElementById("notify");
@@ -1218,6 +1716,7 @@
           const response = await fetch(API, { cache: "no-store" });
           if (!response.ok) return;
           const result = await response.json();
+          takeThreads(result.comments);
           if (dirty || saving || result.version === version) return;
           version = result.version;
           if (result.text !== lines.join("\n")) {
@@ -1248,6 +1747,8 @@
           lines = result.text.split("\n");
           base = result.text;
           version = result.version;
+          threads = result.comments ?? [];
+          threadsJson = JSON.stringify(threads);
           render();
           setStatus("Saved");
         } catch {
