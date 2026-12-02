@@ -254,6 +254,41 @@ export const IMAGE_MIME = {
 // as "line removed" until it is resolved.
 
 export const MAX_COMMENT_CHARS = 4000;
+
+/**
+ * The comment types, the one list everything reads: the Page shows them as one-click chips, a
+ * capture starts as the first one, desk.mjs prints them, and agents fix by `order`. Add, rename
+ * or recolour a type here only. `ticks` also ticks the line and closes the thread; `capture` is
+ * the type a Mark up capture starts as (sent as type "capture").
+ */
+export const COMMENT_TYPES = [
+  {
+    id: "bug",
+    label: "Bug",
+    color: "#dc2626",
+    order: 1,
+    hint: "Broken. Fixed first.",
+    capture: true,
+  },
+  {
+    id: "change",
+    label: "Change",
+    color: "#d97706",
+    order: 2,
+    hint: "Works, but make it different.",
+  },
+  { id: "question", label: "Question", color: "#2563eb", order: 3, hint: "Needs an answer." },
+  {
+    id: "good",
+    label: "Looks good",
+    color: "#16a34a",
+    order: 4,
+    hint: "Ticks the line and closes the comment.",
+    ticks: true,
+  },
+];
+const commentType = (id) =>
+  COMMENT_TYPES.find((type) => (id === "capture" ? type.capture : type.id === id)) ?? null;
 const MAX_THREADS = 500;
 
 /** The anchor of a Page line: its words, lower-case, without indent, bullet, checkbox or #. */
@@ -274,10 +309,9 @@ const commentText = (text) =>
     .trim();
 
 /**
- * Applies one comment change to a Page's threads and answers { threads, thread } or { error }.
- * `new` { anchor, text } starts a thread on a line; `reply` { thread, text } adds to one;
- * `resolve` { thread, resolved } closes or reopens it; `resolveLine` { anchor } closes every
- * thread on a line (used when a line is dismissed).
+ * One comment change, answering { threads, thread } or { error }. Ops: `new` { anchor, text,
+ * type? }, `reply` { thread, text }, `resolve` { thread, resolved }, `type` { thread, type },
+ * `resolveLine` { anchor }. A ticking type closes the thread (the route ticks the line).
  */
 export function changeComments(threads, body, { at, by, id }) {
   const list = Array.isArray(threads) ? threads.map((t) => ({ ...t, items: [...t.items] })) : [];
@@ -288,11 +322,13 @@ export function changeComments(threads, body, { at, by, id }) {
     if (!anchor) return { error: "new needs { anchor: <the line's text>, text }" };
     if (!text || tooLong) return { error: `A comment is 1 to ${MAX_COMMENT_CHARS} characters.` };
     if (list.length >= MAX_THREADS) return { error: "This Page has too many comment threads." };
+    const type = commentType(body.type);
     const thread = {
       id,
       anchor,
       line: String(body.anchor).trim().slice(0, 300),
-      resolved: false,
+      ...(type ? { type: type.id } : {}),
+      resolved: !!type?.ticks,
       createdAt: at,
       updatedAt: at,
       items: [{ id: `${id}-1`, by, text, at }],
@@ -319,7 +355,16 @@ export function changeComments(threads, body, { at, by, id }) {
     Object.assign(thread, { resolved: body.resolved !== false, updatedAt: at });
     return { threads: list, thread };
   }
-  return { error: "op must be new, reply, resolve or resolveLine" };
+  if (body.op === "type") {
+    const type = commentType(body.type);
+    if (body.type && !type)
+      return { error: `type must be one of ${COMMENT_TYPES.map((t) => t.id).join(", ")}` };
+    if (type) thread.type = type.id;
+    else delete thread.type;
+    Object.assign(thread, { updatedAt: at, ...(type?.ticks ? { resolved: true } : {}) });
+    return { threads: list, thread };
+  }
+  return { error: "op must be new, reply, resolve, type or resolveLine" };
 }
 
 /** Threads with the line number they sit on now (1-based), or null when the line is gone. */

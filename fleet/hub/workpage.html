@@ -435,6 +435,40 @@
         border-color: var(--accent);
         color: #fff;
       }
+      .types {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin: 2px 0 4px;
+      }
+      .types button {
+        border: 1px solid color-mix(in srgb, var(--t) 45%, transparent);
+        border-radius: 999px;
+        padding: 0 8px;
+        background: transparent;
+        color: var(--t);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .types button.on {
+        background: var(--t);
+        border-color: var(--t);
+        color: #fff;
+      }
+      .btns .grow {
+        flex: 1;
+      }
+      .btns button.q {
+        min-width: 40px;
+      }
+      .tdot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        margin-left: 1px;
+      }
       #orphans {
         margin: 18px 12px 40px;
         max-width: 860px;
@@ -516,6 +550,10 @@
       const redoStack = [];
       // Comment threads beside the text, each pinned to a line by its anchor (its words).
       let threads = [];
+      // The comment types come from the hub (workPage.mjs COMMENT_TYPES), the one list of them.
+      let commentTypes = [];
+      let newType = null;
+      const typeOf = (id) => commentTypes.find((t) => t.id === id) ?? null;
       let threadsJson = "[]";
       let drawerAnchor = null;
       let drawerLine = "";
@@ -649,9 +687,15 @@
           b.innerHTML = label;
           acts.append(b);
         };
+        const urgent = openThreadsOn(anchor)
+          .map((t) => typeOf(t.type))
+          .filter(Boolean)
+          .sort((a, b) => a.order - b.order)[0];
         button(
           "comment",
-          open > 0 ? `${BUBBLE} ${open}` : BUBBLE,
+          open > 0
+            ? `${BUBBLE} ${open}${urgent ? ` <i class="tdot" style="background:${urgent.color}" title="${esc(urgent.label)}"></i>` : ""}`
+            : BUBBLE,
           open > 0 ? "Open the comments on this line" : all ? "See resolved comments" : "Comment",
           `ca${open > 0 ? " n" : ""}`,
         );
@@ -1244,21 +1288,32 @@
                 `<div class="item"><div class="who"><b class="${item.by === "agent" ? "agent" : ""}">${esc(item.by === "agent" ? "Agent" : item.by)}</b> · ${esc(when(item.at))}</div>${inline(item.text)}</div>`,
             )
             .join("");
+        const chips = (current, scope) =>
+          commentTypes.length === 0
+            ? ""
+            : `<div class="types">${commentTypes
+                .map(
+                  (type) =>
+                    `<button type="button" data-type="${esc(type.id)}" data-scope="${scope}" class="${current === type.id ? "on" : ""}" style="--t:${esc(type.color)}" title="${esc(type.hint ?? type.label)}">${esc(type.label)}</button>`,
+                )
+                .join("")}</div>`;
+        const quick = `<button type="button" class="q" data-do="yes" title="Answer Yes">Yes</button><button type="button" class="q" data-do="no" title="Answer No">No</button><span class="grow"></span>`;
         $thread.innerHTML =
           `<div class="head"><span>Comments</span><button type="button" data-do="close" title="Close (Esc)">✕</button></div>` +
           `<div class="quote">${inline(drawerLine) || "(line)"}</div>` +
           mine
             .map(
               (t) =>
-                `<div class="th${t.resolved ? " resolved" : ""}" data-id="${esc(t.id)}">${items(t)}` +
+                `<div class="th${t.resolved ? " resolved" : ""}" data-id="${esc(t.id)}">${chips(t.type, "thread")}${items(t)}` +
                 (t.resolved
                   ? `<div class="btns"><button type="button" data-do="reopen">Reopen</button></div>`
-                  : `<textarea data-key="r:${esc(t.id)}" placeholder="Reply… (Ctrl+Enter)"></textarea><div class="btns"><button type="button" data-do="resolve">Resolve</button><button type="button" class="go" data-do="reply">Reply</button></div>`) +
+                  : `<textarea data-key="r:${esc(t.id)}" placeholder="Reply… (Ctrl+Enter)"></textarea><div class="btns">${quick}<button type="button" data-do="resolve">Resolve</button><button type="button" class="go" data-do="reply">Reply</button></div>`) +
                 `</div>`,
             )
             .join("") +
           `<textarea class="new" data-key="new" placeholder="${mine.some((t) => !t.resolved) ? "Start another thread…" : "Comment on this line… paste a screenshot if it helps"} (Ctrl+Enter)"></textarea>` +
-          `<div class="btns"><button type="button" class="go" data-do="new">Comment</button></div>`;
+          chips(newType, "new") +
+          `<div class="btns">${mine.some((t) => !t.resolved) ? "" : quick}<button type="button" class="go" data-do="new">Comment</button></div>`;
         for (const ta of $thread.querySelectorAll("textarea")) {
           ta.value = typed.get(ta.dataset.key) ?? "";
           if (ta.dataset.key === focused) ta.focus();
@@ -1272,7 +1327,13 @@
         if (!text) return ta?.focus();
         const body = box
           ? { op: "reply", thread: box.dataset.id, text }
-          : { op: "new", anchor: drawerLine || drawerAnchor, text };
+          : {
+              op: "new",
+              anchor: drawerLine || drawerAnchor,
+              text,
+              ...(newType ? { type: newType } : {}),
+            };
+        if (!box) newType = null;
         const key = ta.dataset.key;
         ta.value = "";
         postComment(body, true).then((ok) => {
@@ -1290,9 +1351,33 @@
         const link = event.target.closest("a[href^='http']");
         if (link && !event.ctrlKey && !event.metaKey && openBeside(link.href))
           return event.preventDefault();
+        const chip = event.target.closest("button[data-type]");
+        if (chip) {
+          const id = chip.dataset.type;
+          if (chip.dataset.scope === "new") {
+            newType = newType === id ? null : id;
+            return paintDrawer();
+          }
+          const owner = chip.closest(".th")?.dataset.id;
+          const current = threads.find((t) => t.id === owner)?.type ?? null;
+          if (owner)
+            postComment({ op: "type", thread: owner, type: current === id ? null : id }, true);
+          return;
+        }
         const action = event.target.closest("button[data-do]")?.dataset.do;
         if (!action) return;
         if (action === "close") return closeDrawer();
+        if (action === "yes" || action === "no") {
+          // One click answers: a reply on this thread, or a new comment on the line.
+          const word = action === "yes" ? "Yes" : "No";
+          const owner = event.target.closest(".th")?.dataset.id;
+          return void postComment(
+            owner
+              ? { op: "reply", thread: owner, text: word }
+              : { op: "new", anchor: drawerLine || drawerAnchor, text: word },
+            true,
+          );
+        }
         if (action === "new" || action === "reply") return submitFrom(event.target);
         const box = event.target.closest(".th");
         const id = box?.dataset.id;
@@ -1334,7 +1419,12 @@
 
       async function refreshThreads() {
         const response = await fetch(API, { cache: "no-store" }).catch(() => null);
-        if (response?.ok) takeThreads((await response.json()).comments);
+        if (response?.ok) {
+          const result = await response.json();
+          commentTypes = result.commentTypes ?? commentTypes;
+          commentTypes = result.commentTypes ?? commentTypes;
+          takeThreads(result.comments);
+        }
       }
 
       async function postComment(body, tell) {
@@ -1775,6 +1865,7 @@
           base = result.text;
           version = result.version;
           threads = result.comments ?? [];
+          commentTypes = result.commentTypes ?? [];
           threadsJson = JSON.stringify(threads);
           render();
           setStatus("Saved");

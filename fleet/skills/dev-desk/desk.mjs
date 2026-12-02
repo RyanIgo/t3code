@@ -1672,14 +1672,22 @@ async function chatpage(sub, allArgs) {
     console.log(
       `Page for chat ${chat}${answer.body.app ? ` (${answer.body.app})` : ""}, version ${answer.body.version}:\n${lines.map((line, index) => `${String(index + 1).padStart(3)}  ${line}`).join("\n")}`,
     );
-    const open = (answer.body.comments ?? []).filter((thread) => !thread.resolved);
+    // Typed comments come first, in the order the hub's type list gives (bugs first).
+    const types = answer.body.commentTypes ?? [];
+    const rank = (thread) => types.find((type) => type.id === thread.type)?.order ?? 99;
+    const open = (answer.body.comments ?? [])
+      .filter((thread) => !thread.resolved)
+      .sort((a, b) => rank(a) - rank(b));
     if (open.length > 0) {
       console.log(
-        `\nOpen comments (answer with chatpage reply <id> "<text>", close with chatpage resolve <id>):`,
+        `\nOpen comments, most urgent first (answer with chatpage reply <id> "<text>", close with chatpage resolve <id>):`,
       );
       for (const thread of open) {
         const where = thread.lineNumber ? `line ${thread.lineNumber}` : "line removed";
-        console.log(`- [${thread.id}] on ${where}: "${thread.line ?? thread.anchor}"`);
+        const type = types.find((entry) => entry.id === thread.type);
+        console.log(
+          `- [${thread.id}]${type ? ` ${type.label.toUpperCase()}` : ""} on ${where}: "${thread.line ?? thread.anchor}"`,
+        );
         for (const item of thread.items)
           console.log(
             `    ${item.by === "agent" ? "you" : item.by}: ${item.text.replace(/\n/g, "\n      ")}`,

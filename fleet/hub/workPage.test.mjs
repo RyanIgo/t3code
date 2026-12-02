@@ -143,6 +143,30 @@ describe("page comments", () => {
     expect(started.threads[0].items).toHaveLength(1);
   });
 
+  it("types a comment from the one list; Looks good closes it", () => {
+    const bug = changeComments(
+      [],
+      { op: "new", anchor: "Fix login", text: "Broken", type: "bug" },
+      stamp("t1"),
+    );
+    expect(bug.thread).toMatchObject({ type: "bug", resolved: false });
+    const good = changeComments(
+      bug.threads,
+      { op: "type", thread: "t1", type: "good" },
+      stamp("t"),
+    );
+    expect(good.thread).toMatchObject({ type: "good", resolved: true });
+    expect(
+      changeComments(bug.threads, { op: "type", thread: "t1", type: "nope" }, stamp("t")).error,
+    ).toBeTruthy();
+    const cleared = changeComments(
+      bug.threads,
+      { op: "type", thread: "t1", type: null },
+      stamp("t"),
+    );
+    expect(cleared.thread.type).toBeUndefined();
+  });
+
   it("refuses empty comments and unknown threads", () => {
     expect(
       changeComments([], { op: "new", anchor: "x", text: "  " }, stamp("a")).error,

@@ -70,7 +70,8 @@ export async function addMarkupToComment(
   const saved = await fetch(`/fleet/workpages/${encodeURIComponent(threadId)}/comments`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ op: "new", anchor: line, text, by: "Rigo" }),
+    // "capture": the hub picks the type captures start as (COMMENT_TYPES, fleet/hub/workPage.mjs).
+    body: JSON.stringify({ op: "new", anchor: line, text, type: "capture", by: "Rigo" }),
   });
   if (!saved.ok) throw new Error(`Saving the comment failed (${saved.status})`);
   window.postMessage({ type: "t3-fleet:page-edited", threadId }, window.location.origin);

@@ -28,6 +28,7 @@ import {
   sectionCounts,
   sniffImage,
   changeComments,
+  COMMENT_TYPES,
   dismissLine,
   placeComments,
 } from "./workPage.mjs";
@@ -1519,6 +1520,7 @@ async function handleWorkPages(pathname, req, res, login) {
       humanVersion: stored?.humanVersion ?? 0,
       agentSeen: stored?.agentSeen ?? 0,
       comments: placeComments(pageTextOf(doc, threadId), doc.pageComments?.[threadId]),
+      commentTypes: COMMENT_TYPES,
     });
     // The chat's own agent reading its Page (desk.mjs chatpage show) marks it read.
     if (url.searchParams.get("reader") === "agent" && stored) {
@@ -1540,6 +1542,16 @@ async function handleWorkPages(pathname, req, res, login) {
       if (result.error) return result;
       doc.pageComments ??= {};
       doc.pageComments[threadId] = result.threads;
+      // "Looks good" (a ticking type) ticks the line it's on.
+      const type = COMMENT_TYPES.find((t) => t.id === result.thread?.type);
+      if (type?.ticks && (body?.op === "new" || body?.op === "type")) {
+        const text = pageTextOf(doc, threadId);
+        const [placed] = placeComments(text, [result.thread]);
+        const ticked = placed?.lineNumber
+          ? markLine(text, String(placed.lineNumber), "done")
+          : null;
+        if (ticked && !ticked.error) savePageText(doc, threadId, ticked.text, at, by);
+      }
       if (by !== "agent") touchPageForAgent(doc, threadId, at, by);
       return { ok: true, thread: result.thread };
     };
