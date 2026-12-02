@@ -1664,7 +1664,9 @@ async function chatpage(sub, allArgs) {
     return console.log(`Added to ${section}: ${text}`);
   }
   if (sub === "show" || sub === undefined) {
-    const answer = await call(pagePath(chat));
+    // Reading your own Page marks Rigo's edits as read, so the Review tab stops nudging you.
+    const own = chat === process.env.T3CODE_THREAD_ID;
+    const answer = await call(`${pagePath(chat)}${own ? "?reader=agent" : ""}`);
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
     const lines = answer.body.text.split("\n");
     console.log(

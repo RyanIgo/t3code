@@ -56,7 +56,6 @@ import {
 } from "./reviewWindow";
 
 const GUIDE_HEIGHT_KEY = "t3-fleet:review-guide-height";
-const GUIDE_COLLAPSED_KEY = "t3-fleet:review-guide-collapsed";
 const MIN_GUIDE = 160;
 const MIN_CHAT = 260;
 const LINKS_SHOWN = 8;
@@ -155,10 +154,10 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
   const reviewView = useReviewView();
   const [chosen, setChosen] = useState<string | null>(null);
   const [showAllLinks, setShowAllLinks] = useState(false);
+  const [showLinks, setShowLinks] = useState(false);
   const page = reviewView === "chat" ? pages.find((p) => p.id === chosen) : undefined;
 
   const [storedHeight, setStoredHeight] = useLocalStorage(GUIDE_HEIGHT_KEY, 0, Schema.Number);
-  const [collapsed, setCollapsed] = useLocalStorage(GUIDE_COLLAPSED_KEY, false, Schema.Boolean);
   const [dragTop, setDragTop] = useState<{ readonly top: number; readonly height: number } | null>(
     null,
   );
@@ -172,14 +171,13 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
     <section
       aria-label="Review"
       data-review-keep=""
-      style={collapsed || !page ? undefined : { height }}
+      style={page ? { height } : undefined}
       className={cn(
         "relative flex min-h-0 shrink-0 flex-col border-b border-border bg-background",
         dragTop !== null && "pointer-events-none select-none",
       )}
     >
       <header className="flex min-w-0 items-center gap-2 border-b border-border py-2 pr-32 pl-3">
-        <span className="text-2xs font-semibold tracking-wider text-primary uppercase">Review</span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-sm font-medium text-foreground">
             {thread?.title ?? "Chat"}
@@ -200,14 +198,6 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
                     .join(" · ")}
           </span>
         </span>
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={collapsed ? "Show the review guide" : "Hide the review guide"}
-          onClick={() => setCollapsed(!collapsed)}
-        >
-          {collapsed ? <ChevronDownIcon aria-hidden /> : <ChevronUpIcon aria-hidden />}
-        </Button>
         {onHub ? (
           <div
             role="tablist"
@@ -238,103 +228,132 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
           Normal window
         </Button>
       </header>
-      <AppBar url={appUrl} onOpen={() => appUrl && void openInBrowser(appUrl)} onAsk={send} />
-      {collapsed ? null : (
+      <AppBar
+        url={appUrl}
+        onOpen={() => appUrl && void openInBrowser(appUrl)}
+        onAsk={send}
+        trailing={
+          pullRequests.length + links.length + pages.length > 0 ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-expanded={showLinks}
+              onClick={() => {
+                if (showLinks) setChosen(null);
+                setShowLinks(!showLinks);
+              }}
+            >
+              {[
+                pullRequests.length > 0 ? `PRs ${pullRequests.length}` : null,
+                links.length + pages.length > 0 ? `Links ${links.length + pages.length}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              {showLinks ? <ChevronUpIcon aria-hidden /> : <ChevronDownIcon aria-hidden />}
+            </Button>
+          ) : null
+        }
+      />
+      {showLinks || page ? (
         <>
-          <nav
-            aria-label="Things to review"
-            className="flex max-h-[40%] shrink-0 flex-col gap-1.5 overflow-y-auto border-b border-border px-3 py-2"
-          >
-            {pullRequests.length > 0 ? (
-              <ItemRow
-                icon={<PullRequestGlyph.pullRequest aria-hidden className="size-3.5" />}
-                label="PRs"
-              >
-                {pullRequests.map((pr) => (
-                  <span
-                    key={pr.url}
-                    className={cn(
-                      "inline-flex max-w-72 items-center rounded-md border text-xs",
-                      PR_TONE[pr.state],
-                    )}
-                  >
-                    <button
-                      type="button"
-                      aria-label={`Open ${pr.label} in T3's pull request view`}
-                      onClick={() => openPullRequest(pr)}
-                      className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-l-md px-1.5 py-0.5 hover:bg-accent"
-                    >
-                      <span className="truncate">{pr.label}</span>
-                      <span className="shrink-0 text-2xs text-muted-foreground">{pr.state}</span>
-                    </button>
-                    <a
-                      href={pr.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="Open on GitHub"
-                      className="rounded-r-md border-l border-inherit px-1 py-1 text-muted-foreground hover:bg-accent"
-                    >
-                      <ExternalLinkIcon aria-hidden className="size-3" />
-                    </a>
-                  </span>
-                ))}
-              </ItemRow>
-            ) : null}
-            <ItemRow icon={<FileCode2Icon aria-hidden className="size-3.5" />} label="Pages">
-              {pages.length === 0 && !history.hasMoreHistory ? (
-                <span className="text-xs text-muted-foreground">None yet</span>
-              ) : (
-                pages.map((p, index) => (
-                  <Chip
-                    key={p.id}
-                    active={page?.id === p.id}
-                    onClick={() => setChosen(page?.id === p.id ? null : p.id)}
-                  >
-                    {p.title}
-                    {index === 0 ? (
-                      <span className="text-2xs text-muted-foreground">latest</span>
-                    ) : null}
-                  </Chip>
-                ))
-              )}
-              {history.hasMoreHistory ? (
-                <button
-                  type="button"
-                  disabled={history.loading}
-                  onClick={loadEarlier}
-                  className="inline-flex cursor-pointer items-center rounded-md px-1.5 py-0.5 text-xs text-primary outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default disabled:opacity-60"
+          {showLinks ? (
+            <nav
+              aria-label="Things to review"
+              className="flex max-h-64 shrink-0 flex-col gap-1.5 overflow-y-auto border-b border-border px-3 py-2"
+            >
+              {pullRequests.length > 0 ? (
+                <ItemRow
+                  icon={<PullRequestGlyph.pullRequest aria-hidden className="size-3.5" />}
+                  label="PRs"
                 >
-                  {history.loading ? "Loading…" : "Load earlier"}
-                </button>
+                  {pullRequests.map((pr) => (
+                    <span
+                      key={pr.url}
+                      className={cn(
+                        "inline-flex max-w-72 items-center rounded-md border text-xs",
+                        PR_TONE[pr.state],
+                      )}
+                    >
+                      <button
+                        type="button"
+                        aria-label={`Open ${pr.label} in T3's pull request view`}
+                        onClick={() => openPullRequest(pr)}
+                        className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-l-md px-1.5 py-0.5 hover:bg-accent"
+                      >
+                        <span className="truncate">{pr.label}</span>
+                        <span className="shrink-0 text-2xs text-muted-foreground">{pr.state}</span>
+                      </button>
+                      <a
+                        href={pr.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Open on GitHub"
+                        className="rounded-r-md border-l border-inherit px-1 py-1 text-muted-foreground hover:bg-accent"
+                      >
+                        <ExternalLinkIcon aria-hidden className="size-3" />
+                      </a>
+                    </span>
+                  ))}
+                </ItemRow>
               ) : null}
-            </ItemRow>
-            {links.length > 0 ? (
-              <ItemRow icon={<LinkIcon aria-hidden className="size-3.5" />} label="Links">
-                {(showAllLinks ? links : links.slice(0, LINKS_SHOWN)).map((l) => (
-                  <Chip
-                    key={l.url}
-                    active={false}
-                    onClick={() => (l.embeddable ? void openInBrowser(l.url) : openInNewTab(l.url))}
-                  >
-                    {l.tailscale ? <GlobeIcon aria-hidden className="size-3 shrink-0" /> : null}
-                    {l.label}
-                    {l.embeddable ? null : (
-                      <ExternalLinkIcon aria-hidden className="size-3 shrink-0" />
-                    )}
-                  </Chip>
-                ))}
-                {links.length > LINKS_SHOWN ? (
+              <ItemRow icon={<FileCode2Icon aria-hidden className="size-3.5" />} label="Sheets">
+                {pages.length === 0 && !history.hasMoreHistory ? (
+                  <span className="text-xs text-muted-foreground">None yet</span>
+                ) : (
+                  pages.map((p, index) => (
+                    <Chip
+                      key={p.id}
+                      active={page?.id === p.id}
+                      onClick={() => setChosen(page?.id === p.id ? null : p.id)}
+                    >
+                      {p.title}
+                      {index === 0 ? (
+                        <span className="text-2xs text-muted-foreground">latest</span>
+                      ) : null}
+                    </Chip>
+                  ))
+                )}
+                {history.hasMoreHistory ? (
                   <button
                     type="button"
-                    onClick={() => setShowAllLinks((all) => !all)}
-                    className="inline-flex cursor-pointer items-center rounded-md px-1.5 py-0.5 text-xs text-primary outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    disabled={history.loading}
+                    onClick={loadEarlier}
+                    className="inline-flex cursor-pointer items-center rounded-md px-1.5 py-0.5 text-xs text-primary outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default disabled:opacity-60"
                   >
-                    {showAllLinks ? "Fewer" : `${links.length - LINKS_SHOWN} more`}
+                    {history.loading ? "Loading…" : "Load earlier"}
                   </button>
                 ) : null}
               </ItemRow>
-            ) : null}
-          </nav>
+              {links.length > 0 ? (
+                <ItemRow icon={<LinkIcon aria-hidden className="size-3.5" />} label="Links">
+                  {(showAllLinks ? links : links.slice(0, LINKS_SHOWN)).map((l) => (
+                    <Chip
+                      key={l.url}
+                      active={false}
+                      onClick={() =>
+                        l.embeddable ? void openInBrowser(l.url) : openInNewTab(l.url)
+                      }
+                    >
+                      {l.tailscale ? <GlobeIcon aria-hidden className="size-3 shrink-0" /> : null}
+                      {l.label}
+                      {l.embeddable ? null : (
+                        <ExternalLinkIcon aria-hidden className="size-3 shrink-0" />
+                      )}
+                    </Chip>
+                  ))}
+                  {links.length > LINKS_SHOWN ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllLinks((all) => !all)}
+                      className="inline-flex cursor-pointer items-center rounded-md px-1.5 py-0.5 text-xs text-primary outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    >
+                      {showAllLinks ? "Fewer" : `${links.length - LINKS_SHOWN} more`}
+                    </button>
+                  ) : null}
+                </ItemRow>
+              ) : null}
+            </nav>
+          ) : null}
           {page ? (
             <div className="relative min-h-0 flex-1">
               <ReviewPageView
@@ -371,7 +390,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
             />
           ) : null}
         </>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -395,6 +414,7 @@ function AppBar(props: {
   readonly url: string | null;
   readonly onOpen: () => void;
   readonly onAsk: ((text: string) => Promise<void>) | undefined;
+  readonly trailing: ReactNode;
 }) {
   const { state, recheck } = useAppOnline(props.url);
   const ask = (text: string) => {
@@ -457,6 +477,7 @@ function AppBar(props: {
           Start
         </Button>
       )}
+      {props.trailing}
     </div>
   );
 }

@@ -1390,12 +1390,17 @@ function chatAppFor(doc, threadId) {
 function savePageText(doc, threadId, text, at, by) {
   doc.pages ??= {};
   const previous = doc.pages[threadId];
+  const version = (previous?.version ?? 0) + 1;
   doc.pages[threadId] = {
     text,
     app: previous?.app ?? chatAppFor(doc, threadId),
-    version: (previous?.version ?? 0) + 1,
+    version,
     updatedAt: at,
     updatedBy: by,
+    // The last version someone other than an agent wrote, and the version the chat's own agent
+    // has read: the editor tells the agent when the first is ahead of the second.
+    humanVersion: by === "agent" ? (previous?.humanVersion ?? 0) : version,
+    agentSeen: previous?.agentSeen ?? 0,
   };
 }
 
@@ -1460,6 +1465,7 @@ async function handleWorkPages(pathname, req, res, login) {
         open: chat !== undefined,
         updatedAt: page.updatedAt ?? null,
         updatedBy: page.updatedBy ?? null,
+        unread: (page.humanVersion ?? 0) > (page.agentSeen ?? 0),
         sections: sectionCounts(page.text),
       };
     });
@@ -1472,6 +1478,7 @@ async function handleWorkPages(pathname, req, res, login) {
         open: true,
         updatedAt: null,
         updatedBy: null,
+        unread: false,
         sections: [],
       }));
     send(res, 200, {
@@ -1490,7 +1497,16 @@ async function handleWorkPages(pathname, req, res, login) {
       version: stored?.version ?? 0,
       updatedAt: stored?.updatedAt ?? null,
       updatedBy: stored?.updatedBy ?? null,
+      humanVersion: stored?.humanVersion ?? 0,
+      agentSeen: stored?.agentSeen ?? 0,
     });
+    // The chat's own agent reading its Page (desk.mjs chatpage show) marks it read.
+    if (url.searchParams.get("reader") === "agent" && stored) {
+      notes.change((current) => {
+        const page = current.pages?.[threadId];
+        if (page && (page.humanVersion ?? 0) > (page.agentSeen ?? 0)) page.agentSeen = page.version;
+      }, login);
+    }
     return true;
   }
   if (req.method !== (action ? "POST" : "PUT"))

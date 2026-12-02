@@ -59,6 +59,7 @@ node <skill>/desk.mjs chatpage upload shot.png "To test" "Header on the phone"  
 node <skill>/desk.mjs chatpage image <id> /tmp/shot.png      # save a picture Rigo pasted, then Read it
 ```
 
+- **You are told automatically.** When Rigo edits the Page and pauses, a message "Rigo updated this chat's Page" lands in the chat. Run `chatpage show` (it marks his edits read, so he isn't nudged again) and act on it. Never ask him to tell you he changed it.
 - **Working on / Priority:** what you are on and what comes next. Keep **Working on** true as you go, and mark lines done when they are.
 - **To test:** put every thing Rigo must try here, with the link, as soon as it is ready. He marks it passed or failed and leaves notes under it: read those and act on them.
 - **Squirrels:** tangents. Add them here instead of chasing them. Rigo decides which to do, drop or hand off.

@@ -100,6 +100,9 @@ function trimUrl(raw: string): string {
   return url;
 }
 
+/** The retired hub Board address, still in old chat text. */
+const RETIRED_BOARD_PATH = /^\/board(?:\/|$)/;
+
 /** Loopback answers only on the machine itself, so it is no use to a reviewer elsewhere. */
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
@@ -183,7 +186,7 @@ export function collectReviewLinks(
         continue;
       }
       seen.add(url);
-      if (isLoopbackHost(parsed.hostname)) continue;
+      if (isLoopbackHost(parsed.hostname) || RETIRED_BOARD_PATH.test(parsed.pathname)) continue;
       links.push({
         url,
         label: pickLabel(labels.get(url), parsed),

@@ -261,9 +261,14 @@
         color: #ddd;
         font-size: 12px;
       }
-      #addimg {
+      #notifyl {
         flex: none;
         margin-left: auto;
+        cursor: pointer;
+        user-select: none;
+      }
+      #addimg {
+        flex: none;
         padding: 1px 8px;
         border: 1px solid var(--line);
         border-radius: 6px;
@@ -292,6 +297,12 @@
         >
         undo
       </span>
+      <label
+        id="notifyl"
+        title="Message the agent after you stop editing, so it reads your changes"
+      >
+        <input id="notify" type="checkbox" checked /> Tell agent
+      </label>
       <button id="addimg" type="button">+ Image</button>
     </div>
     <div id="doc"></div>
@@ -995,6 +1006,19 @@
         event.preventDefault();
         addImages(files);
       });
+      const $notify = document.getElementById("notify");
+      try {
+        $notify.checked = localStorage.getItem("t3-fleet:page-notify") !== "off";
+      } catch {
+        // Storage blocked: stays on.
+      }
+      $notify.addEventListener("change", () => {
+        try {
+          localStorage.setItem("t3-fleet:page-notify", $notify.checked ? "on" : "off");
+        } catch {
+          // Not remembered.
+        }
+      });
       const $file = document.getElementById("file");
       document.getElementById("addimg").addEventListener("click", () => $file.click());
       $file.addEventListener("change", () => {
@@ -1106,6 +1130,11 @@
           const result = await response.json();
           base = sent;
           version = result.version;
+          if (window.parent !== window)
+            window.parent.postMessage(
+              { type: "t3-fleet:page-edited", threadId: thread },
+              location.origin,
+            );
           if (result.text !== sent && lines.join("\n") === sent) adopt(result.text);
           dirty = lines.join("\n") !== base;
           setStatus(

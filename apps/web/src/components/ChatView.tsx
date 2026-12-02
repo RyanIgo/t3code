@@ -3636,7 +3636,7 @@ export default function ChatView(props: ChatViewProps) {
         {isReviewWindow() && isServerThread && activeThreadRef ? (
           <>
             <ReviewGuidePane key={activeThreadKey} threadRef={activeThreadRef} />
-            <WorkPageSurface threadId={activeThreadRef.threadId} />
+            <WorkPageSurface threadRef={activeThreadRef} />
           </>
         ) : null}
         {embedded ? null : (
