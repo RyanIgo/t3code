@@ -405,6 +405,8 @@ function statusVariant(status: ScheduledTask["lastRunStatus"]) {
 export function ScheduledTasksSettings(target: {
   readonly environmentId?: EnvironmentId | undefined;
   readonly taskId?: ScheduledTaskId | undefined;
+  /** Fleet fork: the hub's Scheduled tasks page uses the full width for its table. */
+  readonly wide?: boolean | undefined;
 }) {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -469,7 +471,7 @@ export function ScheduledTasksSettings(target: {
       (entry) => entry.environmentId === defaultEnvironment?.environmentId,
     ) ?? permittedEnvironments[0];
   return (
-    <SettingsPageContainer>
+    <SettingsPageContainer width={target.wide ? "wide" : "readable"}>
       <SettingsSection
         {...setting("scheduled-tasks")}
         variant="plain"

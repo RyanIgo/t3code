@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { FolderGit2Icon, LayoutDashboardIcon, ServerIcon } from "lucide-react";
+import { CalendarClockIcon, FolderGit2Icon, LayoutDashboardIcon, ServerIcon } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
 import { type FleetNavItem, useFleetNav } from "./fleetNav";
@@ -9,6 +9,7 @@ import { type FleetNavItem, useFleetNav } from "./fleetNav";
 const ICONS: Record<string, ReactNode> = {
   repos: <FolderGit2Icon />,
   machines: <ServerIcon />,
+  scheduled: <CalendarClockIcon />,
 };
 
 /**

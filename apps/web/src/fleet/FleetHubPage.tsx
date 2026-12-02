@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
@@ -9,7 +11,28 @@ import {
 } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useFleetNavItem } from "./fleetNav";
-import { MachineHealthPanel } from "./machines/MachineHealth";
+import { SettingsScopeProvider } from "../components/settings/SettingsScopeContext";
+import type { SettingsScopeSearch } from "../components/settings/settingsScope";
+import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
+import { MachinesPage } from "./machines/MachineHealth";
+
+/** Scheduled tasks with the settings page's project and machine pickers, kept on this page. */
+function ScheduledHubPage() {
+  const [scope, setScope] = useState<SettingsScopeSearch>({});
+  return (
+    <SettingsScopeProvider search={scope} onChange={setScope}>
+      <ScheduledTasksSettings wide />
+    </SettingsScopeProvider>
+  );
+}
+
+/** Hub pages T3 draws itself; the rest are the hub's own html in a frame. */
+function NativeHubPage({ page }: { page: string }) {
+  if (page === "machines") return <MachinesPage />;
+  if (page === "scheduled") return <ScheduledHubPage />;
+  return null;
+}
+const NATIVE = new Set(["machines", "scheduled"]);
 
 /** `?path=` opens a deeper hub page (a repo page) under that sidebar item; only /fleet/ paths. */
 export function fleetHubSearch(search: Record<string, unknown>): { path?: string } {
@@ -33,8 +56,9 @@ export function FleetHubPage({ page, path }: { page: string; path?: string | und
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
       </WorkspacePageHeader>
-      {page === "machines" ? <MachineHealthPanel /> : null}
-      {item ? (
+      {item && NATIVE.has(page) && !path ? (
+        <NativeHubPage page={page} />
+      ) : item ? (
         // oxlint-disable-next-line react/iframe-missing-sandbox -- the hub's own same-origin pages; a sandbox allowing their scripts would protect nothing
         <iframe
           key={src}

@@ -1,6 +1,9 @@
 import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
+import { useEffect, useRef, useState } from "react";
+
+import { Button } from "~/components/ui/button";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -9,6 +12,23 @@ import { useEnvironmentProviders, useEnvironments } from "../../state/environmen
 import { useEnvironmentSessionState } from "../../state/session";
 import { useFleetNav } from "../fleetNav";
 import { type AccountHealth, type HealthLevel, machineHealth } from "./machineHealth";
+import {
+  appLine,
+  awake,
+  dayTime,
+  type HubChat,
+  inFlight,
+  installing,
+  matchesEnvironment,
+  parseUpdates,
+  readyToInstall,
+  rulesLine,
+  type StatusLine,
+  type UpdateMachine,
+  type Updates,
+  updateProgress,
+  workingChats,
+} from "./machineUpdates";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
@@ -157,20 +177,109 @@ function Account(props: { readonly account: AccountHealth }) {
   );
 }
 
-function MachineCard(props: {
-  readonly environmentId: EnvironmentId;
+const TONE: Record<StatusLine["tone"], string> = {
+  ok: "text-muted-foreground",
+  info: "text-foreground",
+  warn: "font-medium text-warning",
+  bad: "font-medium text-destructive",
+};
+
+function Line(props: { readonly label: string; readonly children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="w-20 shrink-0 text-muted-foreground">{props.label}</span>
+      {props.children}
+    </div>
+  );
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** The hub's updater state and who is working, polled; fast while something is in flight. */
+function useFleetUpdates() {
+  const [updates, setUpdates] = useState<Updates | null>(null);
+  const [chats, setChats] = useState<ReadonlyArray<HubChat> | null>(null);
+  const [checkedAt, setCheckedAt] = useState(0);
+  const [status, setStatus] = useState("");
+  const reload = useRef<() => void>(() => {});
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the hub while the page is open
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const load = async () => {
+      let next: Updates | null = null;
+      try {
+        const [u, s] = await Promise.all([
+          fetch("/fleet/updates", { cache: "no-store" }).then((r) => r.json()),
+          fetch("/fleet/status", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+        ]);
+        if (stopped) return;
+        next = parseUpdates(u);
+        setUpdates(next);
+        setChats(Array.isArray(s?.chats) ? s.chats : null);
+        setCheckedAt(Date.now());
+        setStatus(
+          `Checked ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
+        );
+      } catch (error) {
+        if (stopped) return;
+        setStatus(`Couldn't reach the hub: ${errorText(error)}`);
+      }
+      timer = setTimeout(() => void load(), inFlight(next, Date.now()) ? 5000 : 20000);
+    };
+    reload.current = () => {
+      clearTimeout(timer);
+      void load();
+    };
+    void load();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  const post = async (path: string, body?: unknown) => {
+    try {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      if (!response.ok) {
+        const error = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(error.error ?? String(response.status));
+      }
+      setUpdates(parseUpdates(await response.json()));
+    } catch (error) {
+      setStatus(`Didn't go through: ${errorText(error)}`);
+    } finally {
+      reload.current();
+    }
+  };
+
+  return { updates, chats, status, post, now: checkedAt };
+}
+
+interface CardMachine {
+  readonly key: string;
   readonly label: string;
+  readonly environmentId: EnvironmentId | null;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly hub: UpdateMachine | null;
+}
+
+function UsageBlock(props: {
+  readonly environmentId: EnvironmentId;
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
   const { health, expiresAt } = useHealth(props.environmentId, props.providers);
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg border p-3 text-xs">
-      <div className="flex items-center gap-2">
-        <span className={`size-2 shrink-0 rounded-full ${DOT[health.level]}`} />
-        <b className="truncate text-sm">{props.label}</b>
-      </div>
+    <>
       {health.problems.length > 0 ? (
-        <div className="font-medium">{health.problems.join(" · ")}</div>
+        <div className="font-medium text-destructive">{health.problems.join(" · ")}</div>
       ) : null}
       {health.accounts.map((account) => (
         <Account key={account.name} account={account} />
@@ -178,22 +287,164 @@ function MachineCard(props: {
       {expiresAt === null ? null : (
         <div className="text-muted-foreground">Your sign-in here ends {when(expiresAt)}</div>
       )}
+    </>
+  );
+}
+
+function LevelDot(props: {
+  readonly environmentId: EnvironmentId;
+  readonly providers: ReadonlyArray<ServerProvider>;
+}) {
+  const { health } = useHealth(props.environmentId, props.providers);
+  return <span className={`size-2 shrink-0 rounded-full ${DOT[health.level]}`} />;
+}
+
+function MachineCard(props: {
+  readonly machine: CardMachine;
+  readonly updates: Updates | null;
+  readonly chats: ReadonlyArray<HubChat> | null;
+  readonly now: number;
+  readonly onInstall: (names: ReadonlyArray<string>) => void;
+}) {
+  const { machine, updates, chats, now } = props;
+  const hub = machine.hub;
+  const asleep =
+    hub !== null &&
+    !awake(hub, now) &&
+    !(updates && installing(updates, hub) && hub.phase === "installing");
+  const busy = hub ? workingChats(chats, hub) : null;
+  const badge =
+    hub === null
+      ? "No updater"
+      : asleep
+        ? `Asleep or off since ${dayTime(hub.seenAt)}`
+        : busy === null
+          ? "Can't see its chats"
+          : busy.length
+            ? `${busy.length} ${busy.length === 1 ? "chat" : "chats"} working`
+            : "Idle";
+  const rules = hub && updates && !asleep ? rulesLine(updates, hub) : null;
+  const app = hub && updates && !asleep ? appLine(updates, hub, busy, now) : null;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border p-3 text-xs">
+      <div className="flex items-center gap-2">
+        {machine.environmentId ? (
+          <LevelDot environmentId={machine.environmentId} providers={machine.providers} />
+        ) : (
+          <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />
+        )}
+        <b className="truncate text-sm">{machine.label}</b>
+        <span
+          className={`ml-auto shrink-0 rounded-full border px-2 py-0.5 ${busy?.length ? "border-primary text-primary" : "text-muted-foreground"}`}
+        >
+          {badge}
+        </span>
+      </div>
+      {machine.environmentId ? (
+        <UsageBlock environmentId={machine.environmentId} providers={machine.providers} />
+      ) : (
+        <div className="text-muted-foreground">Usage shows once this machine is linked here.</div>
+      )}
+      {rules || app ? (
+        <div className="flex flex-col gap-1 border-t pt-1.5">
+          {rules ? (
+            <Line label="Agents' rules">
+              <span className={TONE[rules.tone]}>{rules.text}</span>
+            </Line>
+          ) : null}
+          {app ? (
+            <Line label="T3 app">
+              <span className={TONE[app.tone]}>{app.text}</span>
+              {app.offer && hub ? (
+                <Button size="xs" variant="outline" onClick={() => props.onInstall([hub.machine])}>
+                  Install now (restarts T3 there)
+                </Button>
+              ) : null}
+            </Line>
+          ) : null}
+          {busy?.length ? (
+            <Line label="Working">
+              <span className="min-w-0 text-muted-foreground">
+                {busy.map((chat) => chat.title ?? "Untitled").join(" · ")}
+              </span>
+            </Line>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
 
-/** Fleet fork: usage and sign-in per machine, above the hub's Machines page. */
-export function MachineHealthPanel() {
-  const machines = useMachines();
-  if (machines.length === 0) return null;
+/** Fleet fork: the hub's Machines page: usage, sign-in, rules and app version, one card each. */
+export function MachinesPage() {
+  const linked = useMachines();
+  const { updates, chats, status, post, now } = useFleetUpdates();
+  const [asking, setAsking] = useState(false);
+  const hubMachines = updates ? Object.values(updates.machines) : [];
+  const used = new Set<string>();
+  const cards: CardMachine[] = linked.map((machine) => {
+    const hub =
+      hubMachines.find((m) => matchesEnvironment(m, machine.environmentId, machine.label)) ?? null;
+    if (hub) used.add(hub.machine);
+    return { key: machine.environmentId, ...machine, hub };
+  });
+  for (const hub of hubMachines)
+    if (!used.has(hub.machine))
+      cards.push({ key: hub.machine, label: hub.machine, environmentId: null, providers: [], hub });
+  cards.sort((a, b) => a.label.localeCompare(b.label));
+  const ready = updates ? readyToInstall(updates, chats, now) : [];
+  const install = (names: ReadonlyArray<string>) =>
+    void post("/fleet/updates/install", { machines: names });
+
   return (
-    <section
-      aria-label="Usage and logins"
-      className="grid max-h-[45%] shrink-0 gap-2 overflow-y-auto border-b p-3 sm:grid-cols-2 xl:grid-cols-3"
-    >
-      {machines.map((machine) => (
-        <MachineCard key={machine.environmentId} {...machine} />
-      ))}
-    </section>
+    <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex max-w-6xl flex-col gap-3 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-muted-foreground text-sm">
+            {cards.length} {cards.length === 1 ? "machine" : "machines"}
+          </span>
+          <span className="flex-1" />
+          {ready.length > 1 ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => install(ready.map((m) => m.machine))}
+            >
+              Install on all {ready.length} idle machines
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            disabled={asking || !updates}
+            onClick={() => {
+              setAsking(true);
+              void post("/fleet/updates/request").finally(() => setAsking(false));
+            }}
+          >
+            {asking ? "Asking…" : "Update all machines"}
+          </Button>
+        </div>
+        <p className="text-muted-foreground text-xs">
+          <b className="text-foreground">Update all machines</b>: agents get the newest rules and
+          code within 2 minutes. Nothing restarts. <b className="text-foreground">Install</b>: puts
+          the newest T3 app on one machine. T3 restarts there, so it's only offered on idle
+          machines.
+          {updates ? ` ${updateProgress(updates, now)}` : ""}
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {cards.map((machine) => (
+            <MachineCard
+              key={machine.key}
+              machine={machine}
+              updates={updates}
+              chats={chats}
+              now={now}
+              onInstall={install}
+            />
+          ))}
+        </div>
+        <p className="text-muted-foreground text-xs">{status}</p>
+      </div>
+    </div>
   );
 }

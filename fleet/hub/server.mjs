@@ -1327,11 +1327,16 @@ const HUB_PAGES = [
     nav: { label: "Your repos", icon: "repos", pinned: true },
   },
   { path: "/fleet/machines", file: "machines.html", nav: { label: "Machines", icon: "machines" } },
+  // Drawn by T3 itself (apps/web/src/fleet/FleetHubPage.tsx): no hub file, only the nav entry.
+  { path: "/fleet/scheduled", nav: { label: "Scheduled tasks", icon: "scheduled" } },
   { path: "/fleet/project", file: "project.html" },
   { path: "/fleet/workpage", file: "workpage.html" },
 ];
 const PAGES = Object.fromEntries(
-  HUB_PAGES.map((page) => [page.path, NodePath.join(HUB_DIR, page.file)]),
+  HUB_PAGES.filter((page) => page.file).map((page) => [
+    page.path,
+    NodePath.join(HUB_DIR, page.file),
+  ]),
 );
 const NAV = HUB_PAGES.filter((page) => page.nav).map((page) => ({
   id: page.path.split("/").at(-1),
