@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { bareTitle, nextTabMark, TAB_MARKS, type TabMark } from "./tabMark";
+import { bareTitle, TAB_MARKS, tabMarkOf, type TabMark } from "./tabMark";
 
 const BADGE_ID = "t3-fleet-attention-icon";
 
@@ -80,10 +80,10 @@ const NOTICES: Partial<Record<Exclude<TabMark, null>, string>> = {
 };
 
 /**
- * Fleet fork: the tab title and icon say what the chat is doing — blue dots while it works, an
- * amber ? while it waits on you, and, when it stops while you are on another tab, a green check
- * (finished) or a red ! (failed) until you come back. Waiting, finishing and failing also raise a
- * browser notification while you are away, when the browser allows it.
+ * Fleet fork: every chat tab's title and icon say where the chat stands: blue dots while it
+ * works, an amber ? while it waits on you, a red ! when its last run failed, and a green check
+ * once it has stopped. A change into waiting, failed or stopped also raises a browser
+ * notification while you are on another tab, when the browser allows it.
  */
 export function useTabAttention(input: {
   readonly enabled: boolean;
@@ -93,38 +93,23 @@ export function useTabAttention(input: {
   readonly title: string;
 }): void {
   const { enabled, working, needsInput, failed, title } = input;
-  const wasWorking = useRef(false);
   const mark = useRef<TabMark>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the tab title, icon and notification live outside React
   useEffect(() => {
     if (!enabled) return;
-    const justStopped = wasWorking.current && !working;
-    wasWorking.current = working;
-    const isAway = away();
-    const next = nextTabMark({
-      working,
-      needsInput,
-      failed,
-      justStopped,
-      away: isAway,
-      current: mark.current,
-    });
+    const next = tabMarkOf({ working, needsInput, failed });
     if (next === mark.current) return;
+    const first = mark.current === null;
     mark.current = next;
     showMark(next);
-    if (isAway) notify(next, title);
+    // Opening a tab is not news; a change while you look elsewhere is.
+    if (!first && away()) notify(next, title);
   }, [enabled, working, needsInput, failed, title]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears a finish or failure mark when you return to the tab
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks for notification permission and clears the marks on leaving the chat
   useEffect(() => {
     if (!enabled) return;
-    const onBack = () => {
-      if (document.hidden) return;
-      if (mark.current !== "done" && mark.current !== "failed") return;
-      mark.current = null;
-      showMark(null);
-    };
     // Asking once, on a click, is the only time a browser will show the permission prompt.
     const ask = () => {
       if (typeof Notification !== "undefined" && Notification.permission === "default") {
@@ -132,12 +117,8 @@ export function useTabAttention(input: {
       }
       window.removeEventListener("pointerdown", ask);
     };
-    document.addEventListener("visibilitychange", onBack);
-    window.addEventListener("focus", onBack);
     window.addEventListener("pointerdown", ask);
     return () => {
-      document.removeEventListener("visibilitychange", onBack);
-      window.removeEventListener("focus", onBack);
       window.removeEventListener("pointerdown", ask);
       mark.current = null;
       showMark(null);

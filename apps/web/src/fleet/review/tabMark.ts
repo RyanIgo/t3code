@@ -13,23 +13,17 @@ export const TAB_MARKS: Record<
 };
 
 /**
- * Working and waiting-on-you show whenever they are true, in front or behind. A finish or a
- * failure shows only when it happened while you were away, until you come back to the tab.
+ * Every chat tab always says where it stands: waiting on you, working, failed, or stopped
+ * (finished). Only the switch into a state is worth a notification, and only while you are away.
  */
-export function nextTabMark(input: {
+export function tabMarkOf(input: {
   readonly working: boolean;
   readonly needsInput: boolean;
   readonly failed: boolean;
-  readonly justStopped: boolean;
-  readonly away: boolean;
-  readonly current: TabMark;
-}): TabMark {
+}): Exclude<TabMark, null> {
   if (input.needsInput) return "needs";
   if (input.working) return "working";
-  if (input.justStopped && input.away) return input.failed ? "failed" : "done";
-  if (input.current === "done" || input.current === "failed")
-    return input.away ? input.current : null;
-  return null;
+  return input.failed ? "failed" : "done";
 }
 
 /** Strips any mark this module put on a title. */
