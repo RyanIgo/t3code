@@ -3,8 +3,13 @@
 # always-on Linux host on your tailnet (for example a DigitalOcean droplet).
 #
 #   fleet/deploy-hub.sh <ssh-host> --setup --owner you@example.com   first time
-#   fleet/deploy-hub.sh <ssh-host>                                    later updates
-#   fleet/deploy-hub.sh <ssh-host> --hub-only                         only fleet/hub/*.mjs changed
+#   fleet/deploy-hub.sh <ssh-host>                                    later updates: picks the option
+#   fleet/deploy-hub.sh <ssh-host> --plan                             say which option, deploy nothing
+#   fleet/deploy-hub.sh <ssh-host> --hub-only | --full                force one
+#
+# Option picked by comparing the files changed (since the commit the running UI was built from,
+# plus uncommitted edits) with what the UI build uses: hub files and pages ship in seconds
+# (--hub-only); a change under apps/ or packages/ needs the full UI build.
 #
 # Uploads only files that changed since the running release (rsync, hard links for the rest),
 # over one reused ssh connection.
@@ -13,15 +18,17 @@
 # a systemd user service behind `tailscale serve` (HTTPS on the host's tailnet name).
 set -euo pipefail
 
-usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-host="" setup=0 owner="" port=3790 hub_only=0
+host="" setup=0 owner="" port=3790 hub_only=0 mode=auto plan=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --setup) setup=1 ;;
     --owner) owner="${2:?--owner needs your Tailscale login}"; shift ;;
     --port) port="${2:?}"; shift ;;
-    --hub-only) hub_only=1 ;;
+    --hub-only) hub_only=1; mode=hub ;;
+    --full) mode=full ;;
+    --plan) plan=1 ;;
     -h|--help) usage 0 ;;
     -*) echo "Unknown option: $1" >&2; usage 1 ;;
     *) host="$1" ;;
@@ -54,6 +61,26 @@ hub_name="$(ssh "$host" "tailscale status --json" | node -e 'let s="";process.st
 hub_url="https://$hub_name"
 echo "Hub address: $hub_url"
 
+# Choose the option: the UI build only matters when files it bundles changed.
+web_commit="$(ssh "$host" "cat $remote_root/current/web-commit 2>/dev/null" || true)"
+head_commit="$(git -C "$repo_root" rev-parse HEAD)"
+if [[ "$mode" == auto && "$setup" == 0 ]]; then
+  if [[ -z "$web_commit" ]] || ! git -C "$repo_root" cat-file -e "$web_commit^{commit}" 2>/dev/null; then
+    mode=full; reason="the running UI has no recorded commit"
+  else
+    changed="$( { git -C "$repo_root" diff --name-only "$web_commit" HEAD; git -C "$repo_root" status --porcelain | cut -c4-; } | sort -u)"
+    ui_files="$(printf '%s\n' "$changed" | grep -E '^(apps/|packages/|package\.json$|pnpm-|bun\.lock|vite|tsconfig)' | grep -v '^packages/shared/src/artifacts\.ts$' || true)"
+    if [[ -n "$ui_files" ]]; then
+      mode=full; reason="the UI changed: $(printf '%s\n' "$ui_files" | head -3 | tr '\n' ' ')…"
+    else
+      mode=hub; reason="only hub files and pages changed"
+    fi
+  fi
+  echo "Option: $mode — $reason"
+fi
+[[ "$mode" == hub ]] && hub_only=1
+if [[ "$plan" == 1 ]]; then echo "(--plan: nothing deployed)"; exit 0; fi
+
 # A separate output folder, so this machine's own client build in apps/web/dist is untouched.
 out_dir="$(mktemp -d)"
 trap 'command ssh "${ssh_opts[@]}" -O exit "$host" 2>/dev/null; rm -rf "$out_dir" "$control_dir"' EXIT
@@ -68,6 +95,7 @@ else
     VITE_HOSTED_APP_URL="$hub_url" vp build --outDir "$out_dir/web" --emptyOutDir
   )
 fi
+if [[ "$hub_only" == 1 ]]; then printf '%s\n' "${web_commit:-unknown}" > "$out_dir/web-commit"; else printf '%s\n' "$head_commit" > "$out_dir/web-commit"; fi
 cp "$repo_root/fleet/hub/server.mjs" "$out_dir/server.mjs"
 cp "$repo_root/fleet/hub/desk.mjs" "$out_dir/desk.mjs"
 cp "$repo_root/fleet/hub/connector.mjs" "$out_dir/connector.mjs"
