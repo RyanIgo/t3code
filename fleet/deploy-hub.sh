@@ -71,6 +71,7 @@ fi
 cp "$repo_root/fleet/hub/server.mjs" "$out_dir/server.mjs"
 cp "$repo_root/fleet/hub/desk.mjs" "$out_dir/desk.mjs"
 cp "$repo_root/fleet/hub/connector.mjs" "$out_dir/connector.mjs"
+cp "$repo_root/fleet/hub/connectorTools.mjs" "$out_dir/connectorTools.mjs"
 cp "$repo_root/fleet/hub/audit.mjs" "$out_dir/audit.mjs"
 cp "$repo_root/fleet/hub/liveCheck.mjs" "$out_dir/liveCheck.mjs"
 cp "$repo_root/fleet/hub/notesDb.mjs" "$out_dir/notesDb.mjs"
