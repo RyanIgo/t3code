@@ -199,6 +199,7 @@ import {
 import { isPreviewSupportedInRuntime, useThreadPreviewState } from "../previewStateStore";
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
 import {
+  MinimizedPreviewChip,
   ThreadPreviewMiniPlayer,
   useThreadPreviewCanvasSource,
 } from "./preview/ThreadPreviewMiniPlayer";
@@ -2143,6 +2144,7 @@ export default function ChatView(props: ChatViewProps) {
   const shownPreviewMiniPlayer =
     activeThreadRef &&
     activePreviewMiniPlayer &&
+    !activePreviewMiniPlayer.minimized &&
     previewMiniPlayerVisible &&
     (activePreviewMiniPlayer.source.kind === "device" || canOperatePreview)
       ? activePreviewMiniPlayer
@@ -4186,6 +4188,12 @@ export default function ChatView(props: ChatViewProps) {
 
             {canOperatePreview && activeThreadRef && activeEnvironmentServerBrowser && !embedded ? (
               <PreviewSessionSync threadRef={activeThreadRef} />
+            ) : null}
+            {activeThreadRef &&
+            activePreviewMiniPlayer?.minimized &&
+            previewMiniPlayerVisible &&
+            !embedded ? (
+              <MinimizedPreviewChip threadRef={activeThreadRef} />
             ) : null}
             {activeThreadRef && shownPreviewMiniPlayer && !embedded ? (
               <ThreadPreviewMiniPlayer

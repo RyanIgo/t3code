@@ -267,6 +267,8 @@ interface RightPanelStoreState {
   activateSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
   /** Agent-driven activation. Not a user action, so it does not move keyboard focus. */
   revealSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
+  /** Fleet fork: an agent-opened browser tab joins the open panel; not a user action either. */
+  addBrowserSurface: (ref: ScopedThreadRef, tabId: string) => void;
   closeSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
   closeSurfaces: (ref: ScopedThreadRef, surfaceIds: readonly string[]) => void;
   closeOtherSurfaces: (ref: ScopedThreadRef, surfaceId: string) => void;
@@ -1225,6 +1227,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       activateSurface: (ref, surfaceId) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => activated(current, surfaceId)),
+        ),
+      addBrowserSurface: (ref, tabId) =>
+        set((state) =>
+          automaticUpdate(state, scopedThreadKey(ref), (current) => {
+            const surface = browserSurface(tabId);
+            const surfaces = current.surfaces.some((entry) => entry.id === surface.id)
+              ? current.surfaces
+              : [...current.surfaces.filter((entry) => entry.id !== "browser:new"), surface];
+            return activated({ ...current, surfaces }, surface.id);
+          }),
         ),
       revealSurface: (ref, surfaceId) =>
         set((state) =>

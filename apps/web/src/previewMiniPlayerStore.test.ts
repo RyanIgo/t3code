@@ -31,4 +31,17 @@ describe("previewMiniPlayerStore", () => {
       lastInteraction: "drag",
     });
   });
+
+  it("minimizes and restores, and a new page keeps it minimized", () => {
+    const store = usePreviewMiniPlayerStore.getState();
+    const shown = () =>
+      selectThreadPreviewMiniPlayer(usePreviewMiniPlayerStore.getState().byThreadKey, refA);
+    store.open(refA, tabA);
+    store.setMinimized(refA, true);
+    expect(shown()?.minimized).toBe(true);
+    store.open(refA, tabB);
+    expect(shown()).toMatchObject({ source: tabB, minimized: true });
+    store.setMinimized(refA, false);
+    expect(shown()?.minimized).toBe(false);
+  });
 });
