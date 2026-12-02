@@ -6,6 +6,7 @@ import { m } from "../../i18n/messages";
 type ExternalLinkContextMenuAction =
   | "open-in-preview"
   | "open-external"
+  | "open-split"
   | "copy-link"
   | "link-to-thread"
   | "unlink-from-thread";
@@ -21,6 +22,7 @@ type ExternalLinkContextMenuFailureOperation =
 const FAILURE_OPERATION_BY_ACTION = {
   "open-in-preview": "open-link-in-preview",
   "open-external": "open-link-external",
+  "open-split": "open-link-external",
   "copy-link": "copy-link",
   "link-to-thread": "link-pull-request-to-thread",
   "unlink-from-thread": "unlink-pull-request-from-thread",
@@ -28,7 +30,10 @@ const FAILURE_OPERATION_BY_ACTION = {
 
 const EXTERNAL_LINK_CONTEXT_MENU_ITEMS = [
   { id: "open-in-preview", label: msg("Open in integrated browser") },
-  { id: "open-external", label: msg("Open in system browser") },
+  // Fleet fork: in the hosted web app the "system browser" is a new tab, and Split screen
+  // opens the link in its own window on the right half of the screen.
+  { id: "open-external", label: msg("Open in new tab") },
+  { id: "open-split", label: msg("Split screen") },
   { id: "copy-link", label: msg("Copy Link") },
 ] as const satisfies readonly ContextMenuItem<ExternalLinkContextMenuAction>[];
 
@@ -92,6 +97,21 @@ export function resolveExternalWebLinkHost(href: string | undefined): string | n
   return resolveExternalWebLink(href)?.hostname || null;
 }
 
+/** Fleet fork: opens `href` in a window filling the right half of the screen. */
+function openSplitWindow(href: string): void {
+  const screen = window.screen as Screen & { availLeft?: number; availTop?: number };
+  const width = Math.floor(screen.availWidth / 2);
+  const left = (screen.availLeft ?? 0) + width;
+  const top = screen.availTop ?? 0;
+  const opened = window.open(
+    href,
+    "_blank",
+    `popup,left=${left},top=${top},width=${width},height=${screen.availHeight}`,
+  );
+  if (!opened) throw new Error("The browser blocked the split screen window.");
+  opened.opener = null;
+}
+
 export async function showExternalLinkContextMenu({
   href,
   position,
@@ -120,6 +140,8 @@ export async function showExternalLinkContextMenu({
       await openInPreview(href);
     } else if (action === "open-external") {
       await openExternal(href);
+    } else if (action === "open-split") {
+      openSplitWindow(href);
     } else if (action === "copy-link") {
       await copyLink(href);
     } else if (action === "link-to-thread" || action === "unlink-from-thread") {
