@@ -1,10 +1,16 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { PenToolIcon } from "lucide-react";
+import { useEffect } from "react";
 
 import { isReviewWindow } from "../../components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
-import { markupReviewThread, openMarkup } from "./markupImage";
+import {
+  captureBrowser,
+  markupReviewThread,
+  openMarkup,
+  registerBrowserFrame,
+} from "./markupImage";
 
 /** Fleet fork: the browser toolbar's "Mark up" — the current frame opens in the Markup surface. */
 export function BrowserMarkupButton(props: {
@@ -13,18 +19,17 @@ export function BrowserMarkupButton(props: {
   readonly title: string;
 }) {
   const onHub = useHubSidebar() !== null;
+  const { threadRef, canvas, title } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets a Page line capture this browser while its toolbar is shown
+  useEffect(() => {
+    if (!onHub) return;
+    return registerBrowserFrame(threadRef, { canvas, title });
+  }, [onHub, threadRef, canvas, title]);
   if (!onHub || !isReviewWindow()) return null;
   const capture = () => {
-    const frame = props.canvas();
-    if (!frame) return;
-    frame.toBlob((blob) => {
-      if (!blob) return;
-      const name = props.title
-        .replace(/[^\w.-]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 40);
-      openMarkup(props.threadRef, { src: URL.createObjectURL(blob), name: name || "browser" });
-    }, "image/png");
+    void captureBrowser(threadRef).then((shot) => {
+      if (shot) openMarkup(threadRef, shot);
+    });
   };
   return (
     <Button

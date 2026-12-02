@@ -3,17 +3,20 @@ import { useEffect, useEffectEvent } from "react";
 
 import { openUrlInPreview } from "../../browser/openFileInPreview";
 import { recordVisitForThread } from "../../browserHistoryStore";
+import { openSplitWindow } from "../../components/chat/externalLinkContextMenu";
 import { previewEnvironment } from "../../state/preview";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 /** Only web links leave the Page frame for the browser beside it. */
-export function pageLinkFrom(data: unknown): string | null {
+export function pageLinkFrom(data: unknown): { url: string; split: boolean } | null {
   if (typeof data !== "object" || data === null) return null;
-  const { type, url } = data as { type?: unknown; url?: unknown };
+  const { type, url, split } = data as { type?: unknown; url?: unknown; split?: unknown };
   if (type !== "t3-fleet:open-link" || typeof url !== "string") return null;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? { url: parsed.href, split: split === true }
+      : null;
   } catch {
     return null;
   }
@@ -34,8 +37,10 @@ export function usePageLinks(enabled: boolean, threadRef: ScopedThreadRef): void
     if (!enabled) return;
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
-      const url = pageLinkFrom(event.data);
-      if (url !== null) void open(url);
+      const link = pageLinkFrom(event.data);
+      // Shift+Open on the Page: split screen beside this window, for a site the embedded browser can't show.
+      if (link?.split) openSplitWindow(link.url);
+      else if (link) void open(link.url);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);

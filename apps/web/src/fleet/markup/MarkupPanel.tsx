@@ -23,7 +23,13 @@ import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
 import { openMarkup, useMarkupImage } from "./markupImage";
-import { addMarkupToPage, canvasFile, copyMarkup, sendMarkupToChat } from "./markupOutput";
+import {
+  addMarkupToComment,
+  addMarkupToPage,
+  canvasFile,
+  copyMarkup,
+  sendMarkupToChat,
+} from "./markupOutput";
 import {
   isMeaningful,
   MARKUP_COLORS,
@@ -82,6 +88,7 @@ export function MarkupPanel(props: { readonly threadRef: ScopedThreadRef }) {
           threadRef={props.threadRef}
           src={image.src}
           name={image.name}
+          commentLine={image.commentLine}
         />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
@@ -109,6 +116,7 @@ function MarkupEditor(props: {
   readonly threadRef: ScopedThreadRef;
   readonly src: string;
   readonly name: string;
+  readonly commentLine?: string | undefined;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -225,7 +233,7 @@ function MarkupEditor(props: {
     if (next) setTool(next);
   };
 
-  const deliver = async (to: "chat" | "page" | "copy") => {
+  const deliver = async (to: "chat" | "page" | "copy" | "comment") => {
     commitText();
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -240,7 +248,10 @@ function MarkupEditor(props: {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const base = props.name.replace(/\.[a-z0-9]+$/i, "") || "markup";
       const file = await canvasFile(canvas, `${base}-markup`);
-      if (to === "chat") {
+      if (to === "comment" && props.commentLine !== undefined) {
+        await addMarkupToComment(props.threadRef.threadId, file, note, props.commentLine);
+        setStatus({ kind: "done", text: "Saved as a comment on that Page line" });
+      } else if (to === "chat") {
         if (!sendMarkupToChat(props.threadRef, file))
           throw new Error("The chat did not take the picture");
         setStatus({ kind: "done", text: "Attached to your next message" });
@@ -351,14 +362,33 @@ function MarkupEditor(props: {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-t px-2 py-1.5">
+        {props.commentLine !== undefined ? (
+          <div className="w-full truncate text-xs text-muted-foreground">
+            For the Page line: <span className="text-foreground">{props.commentLine}</span>
+          </div>
+        ) : null}
         <input
           value={note}
           onChange={(event) => setNote(event.target.value)}
-          placeholder="Note for the Page (optional)"
+          placeholder={
+            props.commentLine !== undefined
+              ? "What's wrong or what to change"
+              : "Note for the Page (optional)"
+          }
           className="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 text-sm"
         />
+        {props.commentLine !== undefined ? (
+          <Button
+            size="xs"
+            disabled={!picture || status.kind === "busy"}
+            onClick={() => void deliver("comment")}
+          >
+            Add to comment
+          </Button>
+        ) : null}
         <Button
           size="xs"
+          variant={props.commentLine !== undefined ? "outline" : "default"}
           disabled={!picture || status.kind === "busy"}
           onClick={() => void deliver("chat")}
         >

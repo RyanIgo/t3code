@@ -4,9 +4,13 @@ import { pageLinkFrom } from "./usePageLinks";
 
 describe("pageLinkFrom", () => {
   it("takes web links from the Page frame", () => {
-    expect(pageLinkFrom({ type: "t3-fleet:open-link", url: "https://example.com/a" })).toBe(
-      "https://example.com/a",
-    );
+    expect(pageLinkFrom({ type: "t3-fleet:open-link", url: "https://example.com/a" })).toEqual({
+      url: "https://example.com/a",
+      split: false,
+    });
+    expect(
+      pageLinkFrom({ type: "t3-fleet:open-link", url: "https://example.com/", split: true })?.split,
+    ).toBe(true);
   });
 
   it("refuses other schemes, messages and junk", () => {

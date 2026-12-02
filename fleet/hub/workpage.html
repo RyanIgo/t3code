@@ -628,6 +628,8 @@
       }
 
       // Per line: Comment (with how many open threads), Open (its first link) and Dismiss.
+      const CAMERA =
+        '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h3l1.2-1.5h3.6L11 5h3v7.5H2z" stroke-linejoin="round"/><circle cx="8" cy="8.6" r="2.2"/></svg>';
       const BUBBLE =
         '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" stroke-linejoin="round"/></svg>';
 
@@ -654,7 +656,14 @@
           `ca${open > 0 ? " n" : ""}`,
         );
         if (open > 0) acts.classList.add("has");
-        if (firstUrl(text)) button("open", "↗", "Open the link beside this Page");
+        if (firstUrl(text))
+          button("open", "↗", "Open the link beside this Page (Shift+click: split screen)");
+        if (!HEADING.test(text) && window.parent !== window)
+          button(
+            "capture",
+            CAMERA,
+            "Capture the browser beside, mark it up, save it as a comment here",
+          );
         if (!HEADING.test(text)) button("dismiss", "✕", "Dismiss this line and its sub-items");
         return acts;
       }
@@ -1106,7 +1115,7 @@
         if (!row || row.classList.contains("on")) return;
         const i = Number(row.dataset.i);
         const act = event.target.closest(".acts button");
-        if (act) return onAct(act.dataset.act, i);
+        if (act) return onAct(act.dataset.act, i, event.shiftKey);
         if (event.target.closest(".cb")) return cycle(i);
         const picture = event.target.closest("a[data-img]");
         if (picture && !event.ctrlKey && !event.metaKey) {
@@ -1121,18 +1130,28 @@
       });
 
       // In the Review tab a link opens in the browser beside the Page; Ctrl+click is a new tab.
-      function openBeside(url) {
+      function openBeside(url, split = false) {
         if (window.parent === window) return false;
-        window.parent.postMessage({ type: "t3-fleet:open-link", url }, location.origin);
+        window.parent.postMessage({ type: "t3-fleet:open-link", url, split }, location.origin);
         return true;
       }
 
-      function onAct(act, i) {
+      function onAct(act, i, shift = false) {
         const text = lines[i] ?? "";
         if (act === "comment") return openDrawer(text);
         if (act === "open") {
           const url = firstUrl(text);
-          if (url && !openBeside(url)) window.open(url, "_blank", "noopener");
+          if (url && !openBeside(url, shift)) window.open(url, "_blank", "noopener");
+          return;
+        }
+        if (act === "capture") {
+          setStatus("Mark it up on the right, then Add to comment");
+          clearTimeout(flash);
+          flash = setTimeout(() => !dirty && setStatus("Saved"), 6000);
+          window.parent.postMessage(
+            { type: "t3-fleet:capture", line: shown(text) },
+            location.origin,
+          );
           return;
         }
         if (act === "dismiss") return dismiss(i);
@@ -1406,6 +1425,14 @@
         true,
       );
       $lightbox.addEventListener("click", closeLightbox);
+      window.addEventListener("message", (event) => {
+        if (event.origin !== location.origin || event.data?.type !== "t3-fleet:capture-failed")
+          return;
+        setStatus(
+          "No browser open beside the Page: open the line's link (↗) first, then Capture",
+          true,
+        );
+      });
       document.addEventListener("fullscreenchange", () => {
         if (!document.fullscreenElement) closeLightbox();
       });

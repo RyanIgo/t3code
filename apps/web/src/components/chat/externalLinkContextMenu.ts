@@ -98,7 +98,7 @@ export function resolveExternalWebLinkHost(href: string | undefined): string | n
 }
 
 /** Fleet fork: opens `href` in a window filling the right half of the screen. */
-function openSplitWindow(href: string): void {
+export function openSplitWindow(href: string): void {
   const screen = window.screen as Screen & { availLeft?: number; availTop?: number };
   const width = Math.floor(screen.availWidth / 2);
   const left = (screen.availLeft ?? 0) + width;
