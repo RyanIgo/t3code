@@ -45,6 +45,7 @@ import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarOrderButton } from "./SidebarOrderButton";
 import { FleetHeaderLinks, FleetNavItems } from "~/fleet/FleetNav";
+import { SidebarMachineHealth } from "~/fleet/machines/MachineHealth";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -326,6 +327,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
         <SidebarHostPressureWarning />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
+        <SidebarMachineHealth />
       </div>
       <SidebarUtilityMenu />
     </SidebarFooter>

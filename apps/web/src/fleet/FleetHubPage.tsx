@@ -9,6 +9,7 @@ import {
 } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useFleetNavItem } from "./fleetNav";
+import { MachineHealthPanel } from "./machines/MachineHealth";
 
 /** `?path=` opens a deeper hub page (a repo page) under that sidebar item; only /fleet/ paths. */
 export function fleetHubSearch(search: Record<string, unknown>): { path?: string } {
@@ -32,6 +33,7 @@ export function FleetHubPage({ page, path }: { page: string; path?: string | und
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
       </WorkspacePageHeader>
+      {page === "machines" ? <MachineHealthPanel /> : null}
       {item ? (
         // oxlint-disable-next-line react/iframe-missing-sandbox -- the hub's own same-origin pages; a sandbox allowing their scripts would protect nothing
         <iframe
