@@ -1546,7 +1546,7 @@ async function handleWorkPages(pathname, req, res, login) {
       doc.pageComments[threadId] = result.threads;
       // "Looks good" (a ticking type) ticks the line it's on.
       const type = COMMENT_TYPES.find((t) => t.id === result.thread?.type);
-      if (type?.ticks && (body?.op === "new" || body?.op === "type")) {
+      if (type?.ticks && (body?.op === "new" || body?.op === "type" || body?.type)) {
         const text = pageTextOf(doc, threadId);
         const [placed] = placeComments(text, [result.thread]);
         const ticked = placed?.lineNumber

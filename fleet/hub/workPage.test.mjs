@@ -167,6 +167,29 @@ describe("page comments", () => {
     expect(cleared.thread.type).toBeUndefined();
   });
 
+  it("marks each comment new, response or agent, and a typed reply posts the answer", () => {
+    const started = changeComments([], { op: "new", anchor: "Fix", text: "Hi" }, stamp("k1"));
+    const asked = changeComments(
+      started.threads,
+      { op: "reply", thread: "k1", text: "Ship it?" },
+      { ...stamp("k"), by: "agent" },
+    );
+    const answered = changeComments(
+      asked.threads,
+      { op: "reply", thread: "k1", text: "Looks good", type: "good" },
+      stamp("k"),
+    );
+    expect(answered.thread.items.map((item) => item.kind)).toEqual(["new", "agent", "response"]);
+    expect(answered.thread).toMatchObject({ type: "good", resolved: true });
+    expect(
+      changeComments(
+        asked.threads,
+        { op: "reply", thread: "k1", text: "x", type: "nope" },
+        stamp("k"),
+      ).error,
+    ).toBeTruthy();
+  });
+
   it("refuses empty comments and unknown threads", () => {
     expect(
       changeComments([], { op: "new", anchor: "x", text: "  " }, stamp("a")).error,

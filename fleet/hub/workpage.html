@@ -462,6 +462,17 @@
       .btns button.q {
         min-width: 40px;
       }
+      .kind,
+      .ttag {
+        font-size: 10px;
+        font-weight: 500;
+        color: var(--quiet);
+      }
+      .ttag {
+        color: var(--t);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
       .tdot {
         display: inline-block;
         width: 7px;
@@ -552,7 +563,6 @@
       let threads = [];
       // The comment types come from the hub (workPage.mjs COMMENT_TYPES), the one list of them.
       let commentTypes = [];
-      let newType = null;
       const typeOf = (id) => commentTypes.find((t) => t.id === id) ?? null;
       let threadsJson = "[]";
       let drawerAnchor = null;
@@ -1284,36 +1294,51 @@
         const items = (t) =>
           t.items
             .map(
-              (item) =>
-                `<div class="item"><div class="who"><b class="${item.by === "agent" ? "agent" : ""}">${esc(item.by === "agent" ? "Agent" : item.by)}</b> · ${esc(when(item.at))}</div>${inline(item.text)}</div>`,
+              (item, index) =>
+                `<div class="item"><div class="who"><b class="${item.by === "agent" ? "agent" : ""}">${esc(item.by === "agent" ? "Agent" : item.by)}</b>${kindTag(item, index)} · ${esc(when(item.at))}</div>${inline(item.text)}</div>`,
             )
             .join("");
+        const typeTag = (id) => {
+          const type = commentTypes.find((entry) => entry.id === id);
+          return type
+            ? `<div class="ttag" style="--t:${esc(type.color)}">${esc(type.label)}</div>`
+            : "";
+        };
         const chips = (current, scope) =>
           commentTypes.length === 0
             ? ""
             : `<div class="types">${commentTypes
                 .map(
                   (type) =>
-                    `<button type="button" data-type="${esc(type.id)}" data-scope="${scope}" class="${current === type.id ? "on" : ""}" style="--t:${esc(type.color)}" title="${esc(type.hint ?? type.label)}">${esc(type.label)}</button>`,
+                    `<button type="button" data-type="${esc(type.id)}" data-scope="${scope}" class="${current === type.id ? "on" : ""}" style="--t:${esc(type.color)}" title="${esc(`Post as ${type.label}: ${type.hint ?? ""} (posts what you typed, or just '${type.label}')`)}">${esc(type.label)}</button>`,
                 )
                 .join("")}</div>`;
-        const quick = `<button type="button" class="q" data-do="yes" title="Answer Yes">Yes</button><button type="button" class="q" data-do="no" title="Answer No">No</button><span class="grow"></span>`;
+        // A person's comment is New (starts a thread) or Response; older ones get it from place.
+        const kindTag = (item, index) =>
+          item.by === "agent"
+            ? ""
+            : ` <span class="kind">${(item.kind ?? (index === 0 ? "new" : "response")) === "new" ? "New" : "Response"}</span>`;
+        // Yes / No answer an agent's question, so they show only when the agent spoke last.
+        const quick = (t) =>
+          t.items.at(-1)?.by === "agent"
+            ? `<button type="button" class="q" data-do="yes" title="Answer Yes">Yes</button><button type="button" class="q" data-do="no" title="Answer No">No</button><span class="grow"></span>`
+            : "";
         $thread.innerHTML =
           `<div class="head"><span>Comments</span><button type="button" data-do="close" title="Close (Esc)">✕</button></div>` +
           `<div class="quote">${inline(drawerLine) || "(line)"}</div>` +
           mine
             .map(
               (t) =>
-                `<div class="th${t.resolved ? " resolved" : ""}" data-id="${esc(t.id)}">${chips(t.type, "thread")}${items(t)}` +
+                `<div class="th${t.resolved ? " resolved" : ""}" data-id="${esc(t.id)}">${typeTag(t.type)}${items(t)}` +
                 (t.resolved
                   ? `<div class="btns"><button type="button" data-do="reopen">Reopen</button></div>`
-                  : `<textarea data-key="r:${esc(t.id)}" placeholder="Reply… (Ctrl+Enter)"></textarea><div class="btns">${quick}<button type="button" data-do="resolve">Resolve</button><button type="button" class="go" data-do="reply">Reply</button></div>`) +
+                  : `<textarea data-key="r:${esc(t.id)}" placeholder="Reply… (Ctrl+Enter)"></textarea>${chips(t.type, "thread")}<div class="btns">${quick(t)}<button type="button" data-do="resolve">Resolve</button><button type="button" class="go" data-do="reply">Reply</button></div>`) +
                 `</div>`,
             )
             .join("") +
           `<textarea class="new" data-key="new" placeholder="${mine.some((t) => !t.resolved) ? "Start another thread…" : "Comment on this line… paste a screenshot if it helps"} (Ctrl+Enter)"></textarea>` +
-          chips(newType, "new") +
-          `<div class="btns">${mine.some((t) => !t.resolved) ? "" : quick}<button type="button" class="go" data-do="new">Comment</button></div>`;
+          chips(null, "new") +
+          `<div class="btns"><button type="button" class="go" data-do="new">Comment</button></div>`;
         for (const ta of $thread.querySelectorAll("textarea")) {
           ta.value = typed.get(ta.dataset.key) ?? "";
           if (ta.dataset.key === focused) ta.focus();
@@ -1331,9 +1356,7 @@
               op: "new",
               anchor: drawerLine || drawerAnchor,
               text,
-              ...(newType ? { type: newType } : {}),
             };
-        if (!box) newType = null;
         const key = ta.dataset.key;
         ta.value = "";
         postComment(body, true).then((ok) => {
@@ -1353,30 +1376,31 @@
           return event.preventDefault();
         const chip = event.target.closest("button[data-type]");
         if (chip) {
-          const id = chip.dataset.type;
-          if (chip.dataset.scope === "new") {
-            newType = newType === id ? null : id;
-            return paintDrawer();
-          }
-          const owner = chip.closest(".th")?.dataset.id;
-          const current = threads.find((t) => t.id === owner)?.type ?? null;
-          if (owner)
-            postComment({ op: "type", thread: owner, type: current === id ? null : id }, true);
-          return;
+          // Picking a type posts: the words typed (or the type's name) as a typed comment.
+          const type = commentTypes.find((entry) => entry.id === chip.dataset.type);
+          const box = chip.closest(".th");
+          const ta = box ? box.querySelector("textarea") : $thread.querySelector("textarea.new");
+          const text = ta?.value.trim() || type?.label || chip.textContent;
+          if (ta) ta.value = "";
+          return void postComment(
+            box
+              ? { op: "reply", thread: box.dataset.id, text, type: chip.dataset.type }
+              : { op: "new", anchor: drawerLine || drawerAnchor, text, type: chip.dataset.type },
+            true,
+          );
         }
         const action = event.target.closest("button[data-do]")?.dataset.do;
         if (!action) return;
         if (action === "close") return closeDrawer();
         if (action === "yes" || action === "no") {
-          // One click answers: a reply on this thread, or a new comment on the line.
-          const word = action === "yes" ? "Yes" : "No";
+          // One click answers the agent's question on this thread.
           const owner = event.target.closest(".th")?.dataset.id;
-          return void postComment(
-            owner
-              ? { op: "reply", thread: owner, text: word }
-              : { op: "new", anchor: drawerLine || drawerAnchor, text: word },
-            true,
-          );
+          if (owner)
+            postComment(
+              { op: "reply", thread: owner, text: action === "yes" ? "Yes" : "No" },
+              true,
+            );
+          return;
         }
         if (action === "new" || action === "reply") return submitFrom(event.target);
         const box = event.target.closest(".th");

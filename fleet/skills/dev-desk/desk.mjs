@@ -1688,10 +1688,12 @@ async function chatpage(sub, allArgs) {
         console.log(
           `- [${thread.id}]${type ? ` ${type.label.toUpperCase()}` : ""} on ${where}: "${thread.line ?? thread.anchor}"`,
         );
-        for (const item of thread.items)
+        // A person's comment is new (starts the thread) or a response to you.
+        thread.items.forEach((item, index) =>
           console.log(
-            `    ${item.by === "agent" ? "you" : item.by}: ${item.text.replace(/\n/g, "\n      ")}`,
-          );
+            `    ${item.by === "agent" ? "you" : `${item.by} (${item.kind ?? (index === 0 ? "new" : "response")})`}: ${item.text.replace(/\n/g, "\n      ")}`,
+          ),
+        );
       }
     }
     return;

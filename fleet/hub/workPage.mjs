@@ -309,9 +309,15 @@ const commentText = (text) =>
     .trim();
 
 /**
+ * What a comment is, set when it is made: a person's is `new` (starts a thread) or `response`
+ * (a reply); an agent's is `agent`. Older comments without one get it from their place.
+ */
+const commentKind = (by, first) => (by === "agent" ? "agent" : first ? "new" : "response");
+
+/**
  * One comment change, answering { threads, thread } or { error }. Ops: `new` { anchor, text,
- * type? }, `reply` { thread, text }, `resolve` { thread, resolved }, `type` { thread, type },
- * `resolveLine` { anchor }. A ticking type closes the thread (the route ticks the line).
+ * type? }, `reply` { thread, text, type? }, `resolve` { thread, resolved }, `type` { thread,
+ * type }, `resolveLine` { anchor }. A ticking type closes the thread (the route ticks the line).
  */
 export function changeComments(threads, body, { at, by, id }) {
   const list = Array.isArray(threads) ? threads.map((t) => ({ ...t, items: [...t.items] })) : [];
@@ -331,7 +337,7 @@ export function changeComments(threads, body, { at, by, id }) {
       resolved: !!type?.ticks,
       createdAt: at,
       updatedAt: at,
-      items: [{ id: `${id}-1`, by, text, at }],
+      items: [{ id: `${id}-1`, by, kind: commentKind(by, true), text, at }],
     };
     list.push(thread);
     return { threads: list, thread };
@@ -346,9 +352,14 @@ export function changeComments(threads, body, { at, by, id }) {
   if (!thread) return { error: "No comment thread with that id." };
   if (body.op === "reply") {
     if (!text || tooLong) return { error: `A comment is 1 to ${MAX_COMMENT_CHARS} characters.` };
-    thread.items.push({ id: `${thread.id}-${thread.items.length + 1}`, by, text, at });
-    // Answering a resolved thread opens it again.
-    Object.assign(thread, { resolved: false, updatedAt: at });
+    const type = body.type ? commentType(body.type) : null;
+    if (body.type && !type)
+      return { error: `type must be one of ${COMMENT_TYPES.map((t) => t.id).join(", ")}` };
+    const kind = commentKind(by, false);
+    thread.items.push({ id: `${thread.id}-${thread.items.length + 1}`, by, kind, text, at });
+    if (type) thread.type = type.id;
+    // Answering opens a resolved thread again, unless the answer is a ticking type.
+    Object.assign(thread, { resolved: !!type?.ticks, updatedAt: at });
     return { threads: list, thread };
   }
   if (body.op === "resolve") {
