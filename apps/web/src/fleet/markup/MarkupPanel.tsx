@@ -3,6 +3,8 @@ import {
   AArrowDownIcon,
   AArrowUpIcon,
   CircleIcon,
+  MessageSquarePlusIcon,
+  MousePointer2Icon,
   ImageUpIcon,
   MoveUpRightIcon,
   PencilIcon,
@@ -37,28 +39,29 @@ import {
   labelInk,
   MARKUP_COLORS,
   markupFont,
-  onGrip,
+  gripOf,
+  movedShape,
+  nearGrip,
   paintSelection,
   paintShape,
-  resizedText,
+  regripped,
+  shapeAt,
+  shapeBounds,
   textAt,
-  textBox,
   textSizeOf,
   toImagePoint,
-  type MarkupBox,
   type MarkupPoint,
   type MarkupShape,
   type MarkupTool,
   type TextShape,
 } from "./markupShapes";
 
-/** A label being dragged by its body (move) or its corner grip (resize). */
-interface TextDrag {
+/** A mark being dragged by its body (move) or its grip (resize). */
+interface MarkDrag {
   readonly mode: "move" | "resize";
   readonly index: number;
   readonly start: MarkupPoint;
-  readonly origin: TextShape;
-  readonly box: MarkupBox;
+  readonly origin: MarkupShape;
   readonly before: readonly MarkupShape[];
   moved: boolean;
 }
@@ -66,6 +69,7 @@ interface TextDrag {
 const SIZE_STEP = 1.25;
 
 const TOOLS: ReadonlyArray<{ tool: MarkupTool; label: string; Icon: typeof PencilIcon }> = [
+  { tool: "select", label: "Select, move, resize (V)", Icon: MousePointer2Icon },
   { tool: "pen", label: "Pen (P)", Icon: PencilIcon },
   { tool: "arrow", label: "Arrow (A)", Icon: MoveUpRightIcon },
   { tool: "box", label: "Box (B)", Icon: SquareIcon },
@@ -73,6 +77,7 @@ const TOOLS: ReadonlyArray<{ tool: MarkupTool; label: string; Icon: typeof Penci
   { tool: "text", label: "Text (T)", Icon: TypeIcon },
 ];
 const TOOL_KEYS: Record<string, MarkupTool> = {
+  v: "select",
   p: "pen",
   a: "arrow",
   b: "box",
@@ -167,7 +172,7 @@ function MarkupEditor(props: {
   const [selected, setSelected] = useState<number | null>(null);
   const [past, setPast] = useState<ReadonlyArray<readonly MarkupShape[]>>([]);
   const [newTextSize, setNewTextSize] = useState<number | undefined>(undefined);
-  const dragRef = useRef<TextDrag | null>(null);
+  const dragRef = useRef<MarkDrag | null>(null);
   const [typed, setTyped] = useState("");
   const [note, setNote] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -200,8 +205,13 @@ function MarkupEditor(props: {
     ctx.drawImage(picture, 0, 0);
     for (const shape of draft ? [...shapes, draft] : shapes) paintShape(ctx, shape, canvas.width);
     const chosen = selected === null ? undefined : shapes[selected];
-    if (chosen?.kind === "text")
-      paintSelection(ctx, textBox(ctx, chosen, canvas.width), canvas.width);
+    if (chosen)
+      paintSelection(
+        ctx,
+        shapeBounds(ctx, chosen, canvas.width),
+        gripOf(ctx, chosen, canvas.width),
+        canvas.width,
+      );
   }, [picture, shapes, draft, selected]);
 
   /** Every change to the marks goes through here so Undo steps back through them. */
@@ -264,6 +274,20 @@ function MarkupEditor(props: {
     if (typing)
       setTyping({ ...typing, size: Math.round(Math.max(8, (typing.size ?? base) * factor)) });
   };
+  /** A note label just below the selected mark, typed in place. */
+  const annotate = () => {
+    const canvas = canvasRef.current;
+    const ctx = context();
+    const chosen = selected === null ? undefined : shapes[selected];
+    if (!canvas || !ctx || !chosen) return;
+    const box = shapeBounds(ctx, chosen, canvas.width);
+    setSelected(null);
+    startTyping(
+      { x: box.x, y: Math.min(canvas.height - 10, box.y + box.h + canvas.width / 150) },
+      newTextSize,
+      chosen.color,
+    );
+  };
   const pickColor = (value: string) => {
     setColor(value);
     const chosen = selected === null ? undefined : shapes[selected];
@@ -310,13 +334,16 @@ function MarkupEditor(props: {
     const canvas = canvasRef.current;
     const ctx = context();
     if (!at || !canvas || !ctx || event.button !== 0) return;
-    // A label under the pointer moves (or, by its corner grip, resizes) whatever the tool.
+    // The selected mark's grip resizes it. A label moves under any tool; any mark with Select.
     const chosen = selected === null ? undefined : shapes[selected];
-    const chosenBox = chosen?.kind === "text" ? textBox(ctx, chosen, canvas.width) : null;
-    const grip = chosen?.kind === "text" && chosenBox && onGrip(at, chosenBox, canvas.width);
-    const hit = grip ? selected : textAt(ctx, shapes, at, canvas.width);
+    const grip = !!chosen && nearGrip(at, gripOf(ctx, chosen, canvas.width), canvas.width);
+    const hit = grip
+      ? selected
+      : tool === "select"
+        ? shapeAt(ctx, shapes, at, canvas.width)
+        : textAt(ctx, shapes, at, canvas.width);
     const target = hit === null ? undefined : shapes[hit];
-    if (hit !== null && target?.kind === "text") {
+    if (hit !== null && target) {
       event.preventDefault();
       commitText();
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -327,7 +354,6 @@ function MarkupEditor(props: {
         index: hit,
         start: at,
         origin: target,
-        box: textBox(ctx, target, canvas.width),
         before: shapes,
         moved: false,
       };
@@ -341,6 +367,7 @@ function MarkupEditor(props: {
       startTyping(at, newTextSize, color);
       return;
     }
+    if (tool === "select") return;
     event.currentTarget.setPointerCapture(event.pointerId);
     pointerRef.current = event.pointerId;
     setDraft(
@@ -360,11 +387,13 @@ function MarkupEditor(props: {
       const ctx = context();
       const chosen = selected === null ? undefined : shapes[selected];
       const overGrip =
-        ctx &&
-        chosen?.kind === "text" &&
-        onGrip(at, textBox(ctx, chosen, canvas.width), canvas.width);
-      const overText = ctx && textAt(ctx, shapes, at, canvas.width) !== null;
-      canvas.style.cursor = overGrip ? "nwse-resize" : overText ? "move" : "";
+        !!ctx && !!chosen && nearGrip(at, gripOf(ctx, chosen, canvas.width), canvas.width);
+      const over =
+        !!ctx &&
+        (tool === "select"
+          ? shapeAt(ctx, shapes, at, canvas.width)
+          : textAt(ctx, shapes, at, canvas.width)) !== null;
+      canvas.style.cursor = overGrip ? "nwse-resize" : over ? "move" : "";
       return;
     }
     if (pointerRef.current !== event.pointerId) return;
@@ -372,10 +401,12 @@ function MarkupEditor(props: {
       const dx = at.x - drag.start.x;
       const dy = at.y - drag.start.y;
       drag.moved = drag.moved || Math.hypot(dx, dy) > 1;
+      const ctx = context();
+      if (!ctx) return;
       const next =
         drag.mode === "move"
-          ? { ...drag.origin, at: { x: drag.origin.at.x + dx, y: drag.origin.at.y + dy } }
-          : resizedText(drag.origin, drag.box, dy, canvas.width);
+          ? movedShape(drag.origin, dx, dy)
+          : regripped(ctx, drag.origin, dx, dy, canvas.width);
       setShapes(drag.before.map((shape, i) => (i === drag.index ? next : shape)));
       return;
     }
@@ -418,7 +449,13 @@ function MarkupEditor(props: {
     }
     if (selected !== null && event.key === "Enter") {
       event.preventDefault();
-      editText(selected);
+      if (shapes[selected]?.kind === "text") editText(selected);
+      else annotate();
+      return;
+    }
+    if (selected !== null && event.key.toLowerCase() === "n") {
+      event.preventDefault();
+      annotate();
       return;
     }
     if (event.key === "Escape") setSelected(null);
@@ -513,6 +550,16 @@ function MarkupEditor(props: {
         >
           <AArrowUpIcon />
         </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label="Add a note to the selected mark (N)"
+          title="Add a note to the selected mark (N)"
+          disabled={selected === null}
+          onClick={annotate}
+        >
+          <MessageSquarePlusIcon />
+        </Button>
         <span className="mx-1 h-4 w-px bg-border" />
         <Button
           size="icon-xs"
@@ -551,7 +598,11 @@ function MarkupEditor(props: {
             aria-label={`Markup of ${props.name}`}
             className={cn(
               "block max-h-full max-w-full touch-none shadow-sm",
-              tool === "text" ? "cursor-text" : "cursor-crosshair",
+              tool === "text"
+                ? "cursor-text"
+                : tool === "select"
+                  ? "cursor-default"
+                  : "cursor-crosshair",
             )}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

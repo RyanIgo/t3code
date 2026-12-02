@@ -1,6 +1,6 @@
 /** Fleet fork: the shapes of an image markup, in the image's own pixels, and how they paint. */
 
-export type MarkupTool = "pen" | "arrow" | "box" | "circle" | "text";
+export type MarkupTool = "select" | "pen" | "arrow" | "box" | "circle" | "text";
 
 export interface MarkupPoint {
   readonly x: number;
@@ -35,7 +35,7 @@ export function strokeWidthFor(imageWidth: number): number {
 }
 
 function fontSizeFor(imageWidth: number): number {
-  return Math.max(14, Math.round(imageWidth / 60));
+  return Math.max(12, Math.round(imageWidth / 90));
 }
 
 export const textSizeOf = (shape: TextShape, imageWidth: number) =>
@@ -123,23 +123,121 @@ export function resizedText(
   return { ...shape, size: Math.round(Math.min(imageWidth / 6, Math.max(8, next))) };
 }
 
-/** The dashed outline and corner grip of the selected label (never part of the saved picture). */
+/** Distance from p to the segment a-b. */
+function segmentDistance(p: MarkupPoint, a: MarkupPoint, b: MarkupPoint): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = dx * dx + dy * dy;
+  const t =
+    length === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/** Any mark's bounds in image pixels. */
+export function shapeBounds(ctx: Measure, shape: MarkupShape, imageWidth: number): MarkupBox {
+  if (shape.kind === "text") return textBox(ctx, shape, imageWidth);
+  const points = shape.kind === "pen" ? shape.points : [shape.from, shape.to];
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+/** Whether a press at p lands on the mark: its label, its line, or a shape's outline. */
+function hitsShape(ctx: Measure, shape: MarkupShape, p: MarkupPoint, imageWidth: number): boolean {
+  const reach = strokeWidthFor(imageWidth) * 4;
+  switch (shape.kind) {
+    case "text":
+      return inBox(p, textBox(ctx, shape, imageWidth));
+    case "pen":
+      return shape.points.some(
+        (point, i) => i > 0 && segmentDistance(p, shape.points[i - 1] ?? point, point) <= reach,
+      );
+    case "arrow":
+      return segmentDistance(p, shape.from, shape.to) <= reach;
+    default:
+      return inBox(p, shapeBounds(ctx, shape, imageWidth), reach);
+  }
+}
+
+/** The topmost mark under the point, or null. */
+export function shapeAt(
+  ctx: Measure,
+  shapes: readonly MarkupShape[],
+  p: MarkupPoint,
+  imageWidth: number,
+): number | null {
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    const shape = shapes[i];
+    if (shape && hitsShape(ctx, shape, p, imageWidth)) return i;
+  }
+  return null;
+}
+
+/** Where a selected mark's resize grip sits: a label's corner, a shape's end point; pen has none. */
+export function gripOf(ctx: Measure, shape: MarkupShape, imageWidth: number): MarkupPoint | null {
+  if (shape.kind === "pen") return null;
+  if (shape.kind === "text") {
+    const box = textBox(ctx, shape, imageWidth);
+    return { x: box.x + box.w, y: box.y + box.h };
+  }
+  return shape.to;
+}
+
+export function nearGrip(p: MarkupPoint, grip: MarkupPoint | null, imageWidth: number): boolean {
+  if (!grip) return false;
+  const size = gripSize(imageWidth);
+  return Math.abs(p.x - grip.x) <= size && Math.abs(p.y - grip.y) <= size;
+}
+
+export function movedShape(shape: MarkupShape, dx: number, dy: number): MarkupShape {
+  const move = (p: MarkupPoint) => ({ x: p.x + dx, y: p.y + dy });
+  switch (shape.kind) {
+    case "text":
+      return { ...shape, at: move(shape.at) };
+    case "pen":
+      return { ...shape, points: shape.points.map(move) };
+    default:
+      return { ...shape, from: move(shape.from), to: move(shape.to) };
+  }
+}
+
+/** A dragged grip: a label grows with the drag, a shape's end point follows it. */
+export function regripped(
+  ctx: Measure,
+  shape: MarkupShape,
+  dx: number,
+  dy: number,
+  imageWidth: number,
+): MarkupShape {
+  if (shape.kind === "text")
+    return resizedText(shape, textBox(ctx, shape, imageWidth), dy, imageWidth);
+  if (shape.kind === "pen") return shape;
+  return { ...shape, to: { x: shape.to.x + dx, y: shape.to.y + dy } };
+}
+
+/** The dashed outline and grip of the selected mark (never part of the saved picture). */
 export function paintSelection(
   ctx: CanvasRenderingContext2D,
   box: MarkupBox,
+  grip: MarkupPoint | null,
   imageWidth: number,
 ): void {
   const width = Math.max(1, strokeWidthFor(imageWidth) / 2);
-  const grip = gripSize(imageWidth);
+  const size = gripSize(imageWidth);
+  const pad = width * 3;
   ctx.save();
   ctx.lineWidth = width;
   ctx.strokeStyle = "#3b82f6";
   ctx.setLineDash([width * 4, width * 3]);
-  ctx.strokeRect(box.x - width * 2, box.y - width * 2, box.w + width * 4, box.h + width * 4);
+  ctx.strokeRect(box.x - pad, box.y - pad, box.w + pad * 2, box.h + pad * 2);
   ctx.setLineDash([]);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(box.x + box.w - grip / 2, box.y + box.h - grip / 2, grip, grip);
-  ctx.strokeRect(box.x + box.w - grip / 2, box.y + box.h - grip / 2, grip, grip);
+  if (grip) {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(grip.x - size / 2, grip.y - size / 2, size, size);
+    ctx.strokeRect(grip.x - size / 2, grip.y - size / 2, size, size);
+  }
   ctx.restore();
 }
 

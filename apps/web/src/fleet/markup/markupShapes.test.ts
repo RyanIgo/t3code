@@ -4,6 +4,9 @@ import {
   arrowHead,
   isMeaningful,
   markupPageLine,
+  movedShape,
+  regripped,
+  shapeAt,
   onGrip,
   resizedText,
   strokeWidthFor,
@@ -77,5 +80,25 @@ describe("markup Page line", () => {
     expect(onGrip({ x: 136, y: 86 }, box, 1600)).toBe(true);
     expect(resizedText(label, box, 36, 1600).size).toBe(40);
     expect(resizedText(label, box, -500, 1600).size).toBe(8);
+  });
+
+  it("selects any mark under the pointer, moves it, and drags a shape's end point", () => {
+    const arrow = {
+      kind: "arrow",
+      color: "#ef4444",
+      from: { x: 0, y: 0 },
+      to: { x: 100, y: 0 },
+    } as const;
+    const box = {
+      kind: "box",
+      color: "#ef4444",
+      from: { x: 200, y: 200 },
+      to: { x: 300, y: 300 },
+    } as const;
+    expect(shapeAt(measure, [arrow, box], { x: 50, y: 3 }, 800)).toBe(0);
+    expect(shapeAt(measure, [arrow, box], { x: 250, y: 250 }, 800)).toBe(1);
+    expect(shapeAt(measure, [arrow, box], { x: 50, y: 150 }, 800)).toBeNull();
+    expect(movedShape(arrow, 10, 5)).toMatchObject({ from: { x: 10, y: 5 }, to: { x: 110, y: 5 } });
+    expect(regripped(measure, box, 20, 0, 800)).toMatchObject({ to: { x: 320, y: 300 } });
   });
 });
