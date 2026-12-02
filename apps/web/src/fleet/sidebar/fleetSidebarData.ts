@@ -42,3 +42,19 @@ const sidebar = createHubResource("/fleet/sidebar", parseHubSidebar, null, 30_00
 
 /** The hub's sidebar data, or null when T3 isn't open from the hub. Refreshes every 30s. */
 export const useHubSidebar = sidebar.useValue;
+
+export const FLEET_GROUP_NAMES: Record<FleetGroup, string> = {
+  tickets: "Tickets",
+  frontend: "Front-end developer",
+  developer: "Developer",
+  maintenance: "Maintenance",
+  other: "Other chats",
+};
+
+/** What the hub knows about one chat: its repo and which agent it is. Null off the hub. */
+export function useFleetChat(environmentId: string, threadId: string): HubSidebarThread | null {
+  const hub = useHubSidebar();
+  return (
+    hub?.threads.find((t) => t.environmentId === environmentId && t.threadId === threadId) ?? null
+  );
+}

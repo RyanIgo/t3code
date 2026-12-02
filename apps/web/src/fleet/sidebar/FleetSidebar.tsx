@@ -22,7 +22,7 @@ import {
   type NowEntry,
   type NowReason,
 } from "./fleetSidebar.logic";
-import { type FleetGroup, useHubSidebar } from "./fleetSidebarData";
+import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
@@ -34,14 +34,6 @@ type FleetSidebarView = typeof FleetSidebarView.Type;
 const VIEW_KEY = "t3-fleet:sidebar-view";
 const COLLAPSED_KEY = "t3-fleet:sidebar-collapsed-repos";
 const Collapsed = Schema.Array(Schema.String);
-
-const GROUP_NAMES: Record<FleetGroup, string> = {
-  tickets: "Tickets",
-  frontend: "Front-end developer",
-  developer: "Developer",
-  maintenance: "Maintenance",
-  other: "Other chats",
-};
 
 const REASONS: Record<NowReason, string> = {
   approval: "Needs your approval",

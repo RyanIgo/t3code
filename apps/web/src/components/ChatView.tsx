@@ -148,6 +148,7 @@ import {
   useState,
 } from "react";
 import { ReviewGuidePane } from "./review/ReviewGuidePane";
+import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
 import { isReviewWindow, lendAppMessageSender } from "./review/reviewWindow";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
@@ -4311,6 +4312,12 @@ export default function ChatView(props: ChatViewProps) {
             onAddTerminalContext={addTerminalContextToDraftStable}
           />
         )}
+        {isReviewWindow() && !embedded ? (
+          <ReviewTerminalToggle
+            open={Boolean(terminalUiState.terminalOpen)}
+            onToggle={toggleTerminalVisibilityStable}
+          />
+        ) : null}
       </div>
 
       {rightPanelPresent && activeThreadRef && !embedded ? (

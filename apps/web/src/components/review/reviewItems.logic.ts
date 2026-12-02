@@ -24,6 +24,9 @@ export interface ReviewLink {
 
 export interface ReviewPullRequest {
   readonly url: string;
+  readonly host: string;
+  readonly repository: string;
+  readonly number: number;
   readonly label: string;
   readonly state: "open" | "draft" | "merged" | "closed" | "unknown";
 }
@@ -73,6 +76,9 @@ export function collectReviewPullRequests(
                 : "closed";
       return {
         url: link.url,
+        host: link.host,
+        repository: link.repository,
+        number: link.number,
         label: `#${link.number}${snapshot ? ` ${snapshot.title}` : ""}`,
         state,
       };
@@ -89,6 +95,18 @@ function trimUrl(raw: string): string {
     url = url.slice(0, -1).replace(/[.,;:!?*_~]+$/, "");
   }
   return url;
+}
+
+/** Loopback answers only on the machine itself, so it is no use to a reviewer elsewhere. */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "::1" ||
+    host === "0.0.0.0" ||
+    host.startsWith("127.")
+  );
 }
 
 function isPrivateHost(hostname: string): boolean {
@@ -139,7 +157,7 @@ function pickLabel(written: string | undefined, url: URL): string {
 
 /**
  * Links the agent posted, newest first and each once. Pull request links are left out
- * (they have their own row), as is anything that does not parse as a web URL.
+ * (they have their own row), as are loopback addresses and anything that is not a web URL.
  */
 export function collectReviewLinks(
   assistantTexts: ReadonlyArray<string>,
@@ -162,6 +180,7 @@ export function collectReviewLinks(
         continue;
       }
       seen.add(url);
+      if (isLoopbackHost(parsed.hostname)) continue;
       links.push({
         url,
         label: pickLabel(labels.get(url), parsed),
@@ -173,7 +192,19 @@ export function collectReviewLinks(
   return links;
 }
 
-/** The app to review: the newest Tailscale link the agent posted. */
-export function reviewAppTarget(links: ReadonlyArray<ReviewLink>): ReviewLink | null {
-  return links.find((link) => link.tailscale) ?? null;
+/** Hub pages and its published artifacts are links about the work, not the app under review. */
+const HUB_PATH = /^\/(?:a|board|fleet|hub)(?:\/|$)/;
+
+/** The app to review: the newest Tailscale link the agent posted that isn't the hub itself. */
+export function reviewAppTarget(
+  links: ReadonlyArray<ReviewLink>,
+  hubHost: string | null = null,
+): ReviewLink | null {
+  return (
+    links.find((link) => {
+      if (!link.tailscale) return false;
+      const url = new URL(link.url);
+      return url.host !== hubHost && !HUB_PATH.test(url.pathname);
+    }) ?? null
+  );
 }

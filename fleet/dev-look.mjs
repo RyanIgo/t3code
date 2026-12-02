@@ -50,7 +50,9 @@ try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90_000 });
     // In touch emulation the dev server reloads the page once while it starts; let that settle.
     if (phone || tablet) await page.waitForTimeout(12_000);
-    const steps = args.slice(2).filter((arg) => !["--tall", "--phone", "--tablet"].includes(arg));
+    const steps = args
+      .slice(2)
+      .filter((arg) => !["--tall", "--phone", "--tablet", "--review"].includes(arg));
     for (let i = 0; i < steps.length; i += 2) {
       const [flag, value] = [steps[i], steps[i + 1]];
       if (flag === "--wait") await page.getByText(value).first().waitFor({ timeout: 60_000 });
@@ -72,12 +74,23 @@ try {
         await page.waitForTimeout(500);
       }
     }
+    // --review: show where the steps landed as a Review tab (its mode lives in the window name).
+    if (args.includes("--review")) {
+      await page.evaluate(() => {
+        window.name = "t3-review";
+        window.location.reload();
+      });
+      await page.waitForLoadState("domcontentloaded");
+      await page.getByText("Normal window").first().waitFor({ timeout: 120_000 });
+    }
   } catch (error) {
     failure = error.message.split("\n")[0];
   }
   await page.waitForTimeout(phone || tablet ? 1500 : 800);
   await page.screenshot({ path: out });
-  console.log(`Saved ${out}${errors.length ? `\nPage errors:\n${errors.join("\n")}` : ""}`);
+  console.log(
+    `Saved ${out} (${page.url()})${errors.length ? `\nPage errors:\n${errors.join("\n")}` : ""}`,
+  );
   if (failure) {
     console.error(`Failed: ${failure}`);
     process.exitCode = 1;

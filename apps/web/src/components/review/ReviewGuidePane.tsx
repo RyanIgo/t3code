@@ -10,6 +10,9 @@ import {
   GlobeIcon,
   LinkIcon,
   LogOutIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  CircleStopIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
@@ -18,6 +21,8 @@ import { readThreadPreviewState } from "~/previewStateStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
+import { type AppOnline, useAppOnline } from "~/fleet/review/useAppOnline";
+import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "~/fleet/sidebar/fleetSidebarData";
 
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -99,7 +104,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
     ),
     new Set(pullRequests.map((pr) => pr.url)),
   );
-  const appTarget = reviewAppTarget(links);
+  const appTarget = reviewAppTarget(links, window.location.host);
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const openInBrowser = async (url: string) => {
     const existing = Object.values(readThreadPreviewState(props.threadRef).sessions).find(
@@ -119,6 +124,19 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
     }
   };
   const appUrl = appTarget?.url ?? null;
+  const onHub = useHubSidebar() !== null;
+  const fleetChat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
+  const send = useAppMessageSender(threadKey);
+  const openPullRequest = (pr: ReviewPullRequest) => {
+    if (!thread) return openInNewTab(pr.url);
+    useRightPanelStore.getState().openPullRequest(props.threadRef, {
+      projectId: thread.projectId,
+      host: pr.host,
+      repository: pr.repository,
+      number: pr.number,
+      url: pr.url,
+    });
+  };
   const openAppInBrowser = useEffectEvent((url: string) => void openInBrowser(url));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the app under review in the server's browser once per chat in this window
   useEffect(() => {
@@ -154,15 +172,26 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
     >
       <header className="flex min-w-0 items-center gap-2 border-b border-border py-2 pr-32 pl-3">
         <span className="text-2xs font-semibold tracking-wider text-primary uppercase">Review</span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-          {thread?.title ?? "Chat"}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-sm font-medium text-foreground">
+            {thread?.title ?? "Chat"}
+          </span>
+          <span className="truncate text-2xs text-muted-foreground">
+            {!onHub
+              ? "Agent role unknown (not opened from the hub)"
+              : fleetChat === null || fleetChat.group === "other"
+                ? "No agent role"
+                : [
+                    fleetChat.group === "tickets"
+                      ? "Ticket agent"
+                      : FLEET_GROUP_NAMES[fleetChat.group],
+                    fleetChat.app,
+                    fleetChat.group === "tickets" ? fleetChat.label : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+          </span>
         </span>
-        {appTarget ? (
-          <Button size="xs" variant="outline" onClick={() => void openInBrowser(appTarget.url)}>
-            <GlobeIcon aria-hidden />
-            <span className="max-w-40 truncate">{new URL(appTarget.url).host}</span>
-          </Button>
-        ) : null}
         <Button
           size="icon-xs"
           variant="ghost"
@@ -176,6 +205,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
           Normal window
         </Button>
       </header>
+      <AppBar url={appUrl} onOpen={() => appUrl && void openInBrowser(appUrl)} onAsk={send} />
       {collapsed ? null : (
         <>
           <nav
@@ -188,19 +218,32 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
                 label="PRs"
               >
                 {pullRequests.map((pr) => (
-                  <a
+                  <span
                     key={pr.url}
-                    href={pr.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className={cn(
-                      "inline-flex max-w-64 items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs hover:bg-accent",
+                      "inline-flex max-w-72 items-center rounded-md border text-xs",
                       PR_TONE[pr.state],
                     )}
                   >
-                    <span className="truncate">{pr.label}</span>
-                    <span className="shrink-0 text-2xs text-muted-foreground">{pr.state}</span>
-                  </a>
+                    <button
+                      type="button"
+                      aria-label={`Open ${pr.label} in T3's pull request view`}
+                      onClick={() => openPullRequest(pr)}
+                      className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-l-md px-1.5 py-0.5 hover:bg-accent"
+                    >
+                      <span className="truncate">{pr.label}</span>
+                      <span className="shrink-0 text-2xs text-muted-foreground">{pr.state}</span>
+                    </button>
+                    <a
+                      href={pr.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Open on GitHub"
+                      className="rounded-r-md border-l border-inherit px-1 py-1 text-muted-foreground hover:bg-accent"
+                    >
+                      <ExternalLinkIcon aria-hidden className="size-3" />
+                    </a>
+                  </span>
                 ))}
               </ItemRow>
             ) : null}
@@ -299,6 +342,91 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
         </>
       )}
     </section>
+  );
+}
+
+const ONLINE_TEXT: Record<AppOnline, string> = {
+  checking: "Checking…",
+  online: "Online",
+  offline: "Offline",
+  unknown: "Status unknown",
+};
+
+const ONLINE_DOT: Record<AppOnline, string> = {
+  checking: "bg-muted-foreground/40",
+  online: "bg-success",
+  offline: "bg-destructive",
+  unknown: "bg-muted-foreground/40",
+};
+
+/** The app under review: whether it answers, a way to open it, and start/stop through the agent. */
+function AppBar(props: {
+  readonly url: string | null;
+  readonly onOpen: () => void;
+  readonly onAsk: ((text: string) => Promise<void>) | undefined;
+}) {
+  const { state, recheck } = useAppOnline(props.url);
+  const ask = (text: string) => {
+    if (!props.onAsk) return;
+    void props.onAsk(text).then(recheck);
+    toastManager.add({ type: "info", title: "Asked the agent", description: text });
+  };
+  return (
+    <div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-1.5">
+      <span className="flex w-14 shrink-0 items-center gap-1 text-2xs text-muted-foreground uppercase">
+        <GlobeIcon aria-hidden className="size-3.5" />
+        App
+      </span>
+      {props.url === null ? (
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          No app address yet
+        </span>
+      ) : (
+        <>
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs">
+            <span aria-hidden className={cn("size-2 rounded-full", ONLINE_DOT[state])} />
+            {ONLINE_TEXT[state]}
+          </span>
+          <button
+            type="button"
+            onClick={props.onOpen}
+            className="min-w-0 flex-1 cursor-pointer truncate text-left text-xs text-primary hover:underline"
+          >
+            {new URL(props.url).host}
+          </button>
+          <Button size="icon-xs" variant="ghost" aria-label="Check again" onClick={recheck}>
+            <RefreshCwIcon aria-hidden />
+          </Button>
+        </>
+      )}
+      {state === "online" ? (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!props.onAsk}
+          onClick={() =>
+            ask("Stop the app server you started for review, then confirm it is down.")
+          }
+        >
+          <CircleStopIcon aria-hidden />
+          Stop
+        </Button>
+      ) : (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!props.onAsk}
+          onClick={() =>
+            ask(
+              "Start the app for review: serve it on this machine's Tailscale address (t3-app-review) and post the address.",
+            )
+          }
+        >
+          <PlayIcon aria-hidden />
+          Start
+        </Button>
+      )}
+    </div>
   );
 }
 
