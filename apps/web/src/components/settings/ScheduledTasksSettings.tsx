@@ -55,6 +55,11 @@ import { m, type MessageResolver } from "../../i18n/messages";
 
 import { formatRelativeTime } from "../../timestampFormat";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
+import {
+  ScheduledTasksTable,
+  ScheduledViewControls,
+} from "../../fleet/scheduled/ScheduledTasksTable";
+import { useScheduledView } from "../../fleet/scheduled/scheduledView";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
@@ -469,18 +474,21 @@ export function ScheduledTasksSettings(target: {
         {...setting("scheduled-tasks")}
         variant="plain"
         headerAction={
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={!creationEnvironment}
-            onClick={() =>
-              creationEnvironment &&
-              setEditor({ environmentId: creationEnvironment.environmentId, task: null })
-            }
-          >
-            <PlusIcon className="size-3" />
-            <T>New task</T>
-          </Button>
+          <span className="flex items-center gap-3">
+            {environments.length > 1 ? <ScheduledViewControls /> : null}
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={!creationEnvironment}
+              onClick={() =>
+                creationEnvironment &&
+                setEditor({ environmentId: creationEnvironment.environmentId, task: null })
+              }
+            >
+              <PlusIcon className="size-3" />
+              <T>New task</T>
+            </Button>
+          </span>
         }
       >
         {scope.kind === "unavailable" ? (
@@ -553,6 +561,7 @@ function ScheduledTaskEnvironmentList({
   const messages = useMessages();
   const gt = useGT();
   const { scope, environments } = useSettingsScope();
+  const fleetView = useScheduledView();
   const connectedIds = environments.flatMap((environment) =>
     environment.connection.phase === "connected" && environment.serverConfig !== null
       ? [environment.environmentId]
@@ -600,6 +609,24 @@ function ScheduledTaskEnvironmentList({
     } else if (tasks.length === 0 && populated.length > 0) {
       summaries["No tasks on"]!.push(label);
     }
+  }
+
+  // Fleet fork: one table across machines, grouped by machine, repo, type or cadence.
+  if (fleetView.mode === "table" && populated.length > 0) {
+    return (
+      <div className="space-y-2">
+        <ScheduledTasksTable
+          RelativeLabel={ScheduledRelativeLabel}
+          onEdit={onEdit}
+          machines={populated.map(({ environment, tasks, timeZone }) => ({
+            environmentId: environment.environmentId,
+            machine: settingsScopeEnvironmentLabels(environment, environments).primary,
+            tasks: tasks ?? [],
+            timeZone,
+          }))}
+        />
+      </div>
+    );
   }
 
   return (

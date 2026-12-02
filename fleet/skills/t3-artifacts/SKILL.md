@@ -1,9 +1,15 @@
 ---
 name: t3-artifacts
-description: Publish a test sheet or interactive page the user fills in and you read back later, with a stable link that works in this chat, on their phone and for teammates (T3 Code fleet fork). Use for test plans, acceptance checks, QA passes and checklists of any length, or any page whose results should persist. Needs the fleet hub.
+description: Publish any page for Rigo on the fleet hub - mockups, alignment pages, reports, explainers, test sheets and checklists - with a stable link that works in this chat, the Review window, his phone and for teammates (T3 Code fleet fork). Use instead of claude.ai Artifacts whenever the hub is reachable; also for test plans, acceptance checks and any page whose results should persist.
 ---
 
 # Artifacts (T3 Code fleet fork)
+
+**Use this, not claude.ai Artifacts.** In the fleet every page for Rigo (a mockup, an alignment
+page, a report, an explainer, a sheet) goes on his hub, whichever model you are: no sharing step,
+one look across Claude and Codex, and it opens beside the chat. Use the claude.ai Artifact tool
+only when he asks for one by name, or when this script says the hub can't be reached (then say so
+in one line).
 
 An artifact lives on the user's fleet hub. When your reply contains its link, T3 shows it right
 under your message and in the Review window. It saves what people do as they go, and the link
