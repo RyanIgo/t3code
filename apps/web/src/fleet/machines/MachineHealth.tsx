@@ -81,7 +81,7 @@ function SidebarMachine(props: {
     props.label,
     ...health.accounts.map(
       (a) =>
-        `${a.name}: ${a.signedIn === false ? "signed out" : `session ${a.session ?? "?"}%, weekly ${a.weekly ?? "?"}%`}`,
+        `${a.name}${a.email ? ` (${a.email})` : ""}: ${a.signedIn === false ? "signed out" : `session ${a.session ?? "?"}%, weekly ${a.weekly ?? "?"}%`}`,
     ),
     ...health.problems,
   ].join("\n");
@@ -166,7 +166,16 @@ function Account(props: { readonly account: AccountHealth }) {
         {account.signedIn === false ? (
           <span className="font-medium text-destructive">signed out</span>
         ) : account.signedIn ? (
-          <span className="text-muted-foreground">signed in</span>
+          <span className="text-muted-foreground">
+            signed in
+            {account.email ? (
+              <>
+                {" as "}
+                <span className="font-medium text-foreground">{account.email}</span>
+              </>
+            ) : null}
+            {account.plan ? ` · ${account.plan}` : ""}
+          </span>
         ) : (
           <span className="text-muted-foreground">login unknown</span>
         )}

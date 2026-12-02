@@ -4,6 +4,9 @@ import type { ServerProvider } from "@t3tools/contracts";
 export interface AccountHealth {
   readonly name: string;
   readonly signedIn: boolean | null;
+  /** Which login: the account's email when the provider reports it, and its plan. */
+  readonly email: string | null;
+  readonly plan: string | null;
   readonly session: number | null;
   readonly weekly: number | null;
   readonly sessionResetsAt: string | null;
@@ -49,6 +52,8 @@ function accountHealth(provider: ServerProvider): AccountHealth {
         : provider.auth.status === "unauthenticated"
           ? false
           : null,
+    email: provider.auth.email ?? null,
+    plan: provider.auth.label ?? provider.auth.type ?? null,
     session: session ? Math.round(session.usedPercent) : null,
     weekly: weekly ? Math.round(weekly.usedPercent) : null,
     sessionResetsAt: session?.resetsAt ?? null,

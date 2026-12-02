@@ -31,6 +31,19 @@ describe("machineHealth", () => {
     expect(health.accounts[0]).toMatchObject({ name: "Claude", signedIn: true, weekly: 10 });
   });
 
+  it("names the signed-in account and its plan", () => {
+    const health = machineHealth(
+      [
+        provider({
+          auth: { status: "authenticated", email: "a@example.com", label: "Claude Max" },
+        }),
+      ],
+      null,
+      NOW,
+    );
+    expect(health.accounts[0]).toMatchObject({ email: "a@example.com", plan: "Claude Max" });
+  });
+
   it("is bad when an account is signed out", () => {
     const health = machineHealth([provider({ auth: { status: "unauthenticated" } })], null, NOW);
     expect(health.level).toBe("bad");
