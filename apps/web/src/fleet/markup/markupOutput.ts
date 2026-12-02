@@ -16,6 +16,22 @@ export async function canvasFile(canvas: HTMLCanvasElement, name: string): Promi
   return new File([blob], `${name}.${ext}`, { type: blob.type });
 }
 
+/** Copies the picture as a PNG, ready to paste into Teams, an email or a document. */
+export async function copyMarkup(canvas: HTMLCanvasElement): Promise<void> {
+  if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+    throw new Error("This browser can't copy pictures");
+  }
+  // Passing the promise keeps the click's permission while the picture encodes (Safari needs it).
+  // One frame first, so text just typed is painted before the picture is taken.
+  const png = new Promise((resolve) => requestAnimationFrame(resolve)).then(
+    () =>
+      new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("encode"))), "image/png"),
+      ),
+  );
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+}
+
 /** Attaches the marked-up picture to the chat's next message. */
 export function sendMarkupToChat(threadRef: ScopedThreadRef, file: File): boolean {
   return useComposerDraftStore.getState().addImage(threadRef, {

@@ -23,7 +23,7 @@ import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
 import { openMarkup, useMarkupImage } from "./markupImage";
-import { addMarkupToPage, canvasFile, sendMarkupToChat } from "./markupOutput";
+import { addMarkupToPage, canvasFile, copyMarkup, sendMarkupToChat } from "./markupOutput";
 import {
   isMeaningful,
   MARKUP_COLORS,
@@ -225,12 +225,17 @@ function MarkupEditor(props: {
     if (next) setTool(next);
   };
 
-  const deliver = async (to: "chat" | "page") => {
+  const deliver = async (to: "chat" | "page" | "copy") => {
     commitText();
     const canvas = canvasRef.current;
     if (!canvas) return;
     setStatus({ kind: "busy" });
     try {
+      if (to === "copy") {
+        await copyMarkup(canvas);
+        setStatus({ kind: "done", text: "Copied. Paste it anywhere." });
+        return;
+      }
       // Let a just-committed text shape paint before flattening.
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const base = props.name.replace(/\.[a-z0-9]+$/i, "") || "markup";
@@ -366,6 +371,14 @@ function MarkupEditor(props: {
           onClick={() => void deliver("page")}
         >
           Add to Page
+        </Button>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!picture || status.kind === "busy"}
+          onClick={() => void deliver("copy")}
+        >
+          Copy
         </Button>
         {status.kind === "done" || status.kind === "error" ? (
           <span
