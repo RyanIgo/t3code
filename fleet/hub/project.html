@@ -358,6 +358,7 @@
         <a id="new-chat" class="start" target="_blank" rel="noopener" hidden
           >New chat in this repo ↗</a
         >
+        <button id="set-repo" class="start" hidden>Set its GitHub repo</button>
         <span id="status"></span>
       </header>
 
@@ -505,6 +506,19 @@
         flash.t = setTimeout(() => ($("status").textContent = ""), 2500);
       };
 
+      // New-chat links need the repo's GitHub name (owner/name).
+      $("set-repo").onclick = async () => {
+        const repo = prompt(`${view.app}'s GitHub repo (owner/name):`)?.trim();
+        if (!repo) return;
+        try {
+          view = (await api("", { repo })).page;
+          render();
+          flash("Repo saved.");
+        } catch (error) {
+          flash(String(error.message));
+        }
+      };
+
       async function loadApps() {
         const { projects } = await fetch("/fleet/projects").then((r) => r.json());
         if (!app) app = projects[0]?.app ?? "";
@@ -595,6 +609,7 @@
         );
         $("new-chat").hidden = !generic;
         if (generic) $("new-chat").href = generic;
+        $("set-repo").hidden = Boolean(view.repo);
         $("tickets").innerHTML =
           view.tickets.map(ticketHtml).join("") || `<div class="muted">No open tickets.</div>`;
         $("roster").innerHTML = view.roster

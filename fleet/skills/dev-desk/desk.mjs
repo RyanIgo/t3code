@@ -1370,7 +1370,7 @@ async function page(sub, rest) {
   const app = await pageApp(given);
   if (!sub || sub === "show") {
     const view = await projectCall(app, "");
-    const out = [`# ${view.app}`];
+    const out = [`# ${view.app}${view.repo ? ` (${view.repo})` : ""}`];
     if (view.vision) out.push(`\nVision: ${view.vision}`);
     if (view.goals) out.push(`Goals: ${view.goals}`);
     for (const lane of ["now", "next", "later"]) {
@@ -1399,15 +1399,17 @@ async function page(sub, rest) {
   }
   if (sub !== "set")
     fail(
-      'Usage: node desk.mjs page [show] | page board | page set <vision|goals|next> "<text>" | page set <now|later|next-objectives> "<line>" …',
+      'Usage: node desk.mjs page [show] | page board | page set <vision|goals|next> "<text>" | page set repo <owner/name> | page set <now|later|next-objectives> "<line>" …',
     );
   const [field, ...values] = positional;
-  const fields = { vision: "vision", goals: "goals", next: "nextStep" };
+  const fields = { vision: "vision", goals: "goals", next: "nextStep", repo: "repo" };
   const lanes = { now: "now", "next-objectives": "next", later: "later" };
   if (fields[field]) await projectCall(app, "", { [fields[field]]: values.join(" ") });
   else if (lanes[field]) await projectCall(app, "", { objectives: { [lanes[field]]: values } });
   else
-    fail("page set takes vision, goals, next (the long-lead step), now, next-objectives or later.");
+    fail(
+      "page set takes vision, goals, next (the long-lead step), repo (owner/name), now, next-objectives or later.",
+    );
   console.log(`${app}: ${field} saved.`);
 }
 
