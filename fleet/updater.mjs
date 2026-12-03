@@ -6,6 +6,8 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { failureText } from "./failureText.mjs";
+
 const repo = NodePath.resolve(NodePath.dirname(new URL(import.meta.url).pathname), "..");
 const configDir = NodePath.join(NodeOS.homedir(), ".config", "t3-fleet");
 const stateFile = NodePath.join(configDir, "updater.json");
@@ -201,7 +203,7 @@ async function main() {
     try {
       outcome = update(Boolean(installing));
     } catch (error) {
-      outcome = { ok: false, result: String(error.stderr || error.message).slice(0, 500) };
+      outcome = { ok: false, result: failureText(error) };
     }
     updatedAt = new Date().toISOString();
     if (request) state.requestDone = request.id;
