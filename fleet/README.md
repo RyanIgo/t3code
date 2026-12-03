@@ -73,6 +73,21 @@ bring the fork up to that release first (below).
 Restarting T3 stops every chat running on the machine. Check the Board's **Agents → Machines**
 card says the machine is idle first.
 
+**A fresh Ubuntu machine as a remote host:** run the sudo part once from a real terminal, then
+the rest as yourself:
+
+```sh
+sudo fleet/ubuntu-host.sh                      # tools, Tailscale, linger, lid/sleep off, ufw tailnet-only
+sudo tailscale up --ssh --operator=$USER
+curl -fsSL https://t3.codes/install.sh | T3CODE_VERSION=<fork release> sh && t3 service install
+fleet/setup.sh --hub https://<hub>.<tailnet>.ts.net
+t3 service protect
+t3 pair --tailscale --ttl 30m                  # add the link on the hub
+```
+
+Install the fork's release (`git describe --tags --abbrev=0 --exclude '*-*'`), not the newest:
+`--update` only moves t3 up. Pass `--no-lid` to `ubuntu-host.sh` on a desktop.
+
 **WSL with Tailscale on the Windows side:** if `t3-hub.<tailnet>.ts.net` doesn't resolve (the
 updater says `ENOTFOUND`), point WSL's DNS at Tailscale: set `generateResolvConf = false` in
 `/etc/wsl.conf` and put `nameserver 100.100.100.100` then `nameserver 1.1.1.1` in
