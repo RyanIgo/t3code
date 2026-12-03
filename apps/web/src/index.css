@@ -2751,3 +2751,12 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Fleet fork: the phone tab bar (fleet/phoneTabs) takes the bottom of the screen; while it
+   shows, full-height screens end above it instead of under it. */
+:root {
+  --fleet-tabbar-height: calc(3.5rem + env(safe-area-inset-bottom));
+}
+html[data-fleet-tabbar] [data-slot="sidebar-wrapper"] .h-dvh {
+  height: calc(100dvh - var(--fleet-tabbar-height));
+}
