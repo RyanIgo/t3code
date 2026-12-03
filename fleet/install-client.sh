@@ -37,6 +37,15 @@ fi
 if ! command -v vp >/dev/null && [[ -x "$repo_root/node_modules/.bin/vp" ]]; then
   export PATH="$repo_root/node_modules/.bin:$PATH"
 fi
+# The repo's vp needs a pnpm on PATH; use the one vp already downloaded for this repo's pinned
+# version when none is (a machine whose shell never got vp's setup, run from the updater).
+if ! command -v pnpm >/dev/null; then
+  pinned="$(sed -n 's/.*"packageManager": *"pnpm@\([^"]*\)".*/\1/p' "$repo_root/package.json")"
+  vp_pnpm="$HOME/.local/share/vite-plus/package_manager/pnpm/$pinned/pnpm/bin"
+  if [[ -n "$pinned" && -x "$vp_pnpm/pnpm" ]]; then
+    export PATH="$PATH:$vp_pnpm"
+  fi
+fi
 
 build=1 force=0 restore=0 update=0 detached=0 skills_only=0 check=0 hub=""
 args=("$@")
