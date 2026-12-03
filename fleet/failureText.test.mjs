@@ -21,6 +21,20 @@ describe("failureText", () => {
       "✗ Build failed in 9.1s\nerror during build: Could not resolve './x'",
     );
   });
+  it("shows the errors a build lists after 'Build failed with N errors'", () => {
+    const stdout = [
+      "✗ Build failed in 4.06s",
+      "error during build:",
+      "Build failed with 2 errors:",
+      "[UNRESOLVED_IMPORT] Could not resolve './x' in src/a.ts",
+      "   ╭─[ src/a.ts:3:20 ]",
+      '[plugin rolldown:vite-resolve] Module "url" has been externalized for browser compatibility',
+      "[MISSING_EXPORT] 'y' is not exported by src/b.ts",
+    ].join("\n");
+    expect(failureText({ stdout })).toBe(
+      "Build failed with 2 errors:\n[UNRESOLVED_IMPORT] Could not resolve './x' in src/a.ts\n╭─[ src/a.ts:3:20 ]\n[MISSING_EXPORT] 'y' is not exported by src/b.ts",
+    );
+  });
   it("falls back to the last lines, and keeps the end when it is long", () => {
     expect(failureText({ stderr: "warming up\nsomething odd happened" })).toBe(
       "warming up\nsomething odd happened",
