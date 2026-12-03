@@ -24,9 +24,12 @@ import {
 } from "react";
 
 import { Button } from "~/components/ui/button";
+import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
-import { openMarkup, useMarkupImage } from "./markupImage";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { openMarkup, registerPendingMarkup, useMarkupImage, useMarkupTarget } from "./markupImage";
 import {
   addMarkupToComment,
   addMarkupToPage,
@@ -150,9 +153,10 @@ function MarkupEditor(props: {
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const workItem = useMarkupTarget(props.threadRef.threadId);
   const [picture, setPicture] = useState<HTMLImageElement | null>(null);
   const [failed, setFailed] = useState(false);
-  const [tool, setTool] = useState<MarkupTool>("arrow");
+  const [tool, setTool] = useState<MarkupTool>("pen");
   const [color, setColor] = useState(MARKUP_COLORS[0] ?? "#ef4444");
   const [shapes, setShapes] = useState<readonly MarkupShape[]>([]);
   const [draft, setDraft] = useState<MarkupShape | null>(null);
@@ -464,7 +468,34 @@ function MarkupEditor(props: {
     if (next) setTool(next);
   };
 
-  const deliver = async (to: "chat" | "page" | "copy" | "comment") => {
+  const [sent, setSent] = useState(false);
+  // Back to the page being reviewed once the picture is filed somewhere.
+  const finish = () => {
+    setSent(true);
+    useRightPanelStore.getState().closeSurface(props.threadRef, "markup");
+  };
+  const flatten = useStableCallback(async () => {
+    commitText();
+    setSelected(null);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const canvas = canvasRef.current;
+    if (!canvas) throw new Error("The markup is gone");
+    return canvasFile(canvas, `${props.name.replace(/\.[a-z0-9]+$/i, "") || "markup"}-markup`);
+  });
+  const currentNote = useStableCallback(() => note);
+  const markSent = useStableCallback(finish);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets a feedback box offer to take this unsent markup along
+  useEffect(() => {
+    if (!picture || sent) return;
+    return registerPendingMarkup(props.threadRef, {
+      flatten,
+      note: currentNote,
+      done: markSent,
+    });
+  }, [picture, sent, props.threadRef, flatten, currentNote, markSent]);
+
+  const deliver = async (to: "chat" | "page" | "copy" | "comment" | "item") => {
     commitText();
     setSelected(null);
     const canvas = canvasRef.current;
@@ -481,16 +512,23 @@ function MarkupEditor(props: {
       }
       const base = props.name.replace(/\.[a-z0-9]+$/i, "") || "markup";
       const file = await canvasFile(canvas, `${base}-markup`);
-      if (to === "comment" && props.commentLine !== undefined) {
+      if (to === "item" && workItem) {
+        await workItem.deliver(file, note);
+        toastManager.add({ type: "success", title: `Added to ${workItem.label}` });
+        finish();
+      } else if (to === "comment" && props.commentLine !== undefined) {
         await addMarkupToComment(props.threadRef.threadId, file, note, props.commentLine);
         setStatus({ kind: "done", text: "Saved as a comment on that Page line" });
+        setSent(true);
       } else if (to === "chat") {
         if (!sendMarkupToChat(props.threadRef, file))
           throw new Error("The chat did not take the picture");
         setStatus({ kind: "done", text: "Attached to your next message" });
+        setSent(true);
       } else {
         await addMarkupToPage(props.threadRef.threadId, file, note);
         setStatus({ kind: "done", text: "Added under Feedback on the Page" });
+        setSent(true);
       }
     } catch (error) {
       setStatus({
@@ -655,10 +693,21 @@ function MarkupEditor(props: {
           placeholder={
             props.commentLine !== undefined
               ? "What's wrong or what to change"
-              : "Note for the Page (optional)"
+              : workItem
+                ? `Note for ${workItem.label} (optional)`
+                : "Note for the Page (optional)"
           }
           className="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 text-sm"
         />
+        {workItem ? (
+          <Button
+            size="xs"
+            disabled={!picture || status.kind === "busy"}
+            onClick={() => void deliver("item")}
+          >
+            Add to {workItem.label}
+          </Button>
+        ) : null}
         {props.commentLine !== undefined ? (
           <Button
             size="xs"
@@ -670,7 +719,7 @@ function MarkupEditor(props: {
         ) : null}
         <Button
           size="xs"
-          variant={props.commentLine !== undefined ? "outline" : "default"}
+          variant={props.commentLine !== undefined || workItem ? "outline" : "default"}
           disabled={!picture || status.kind === "busy"}
           onClick={() => void deliver("chat")}
         >

@@ -32,6 +32,7 @@ Keep this list short so upstream merges stay trivial.
 | `apps/web/src/components/sidebar/SidebarChrome.tsx`                                    | Hub pages in the footer, order button    |
 | `apps/web/src/components/Sidebar.tsx`, `useSidebarProjectGroups.ts`                    | Held chat order                          |
 | `apps/web/src/components/chat/*`                                                       | Machine name, times shown, page feedback |
+| `apps/web/src/components/ChatView.tsx`                                                 | Work Items view in the Review window     |
 | `apps/web/src/components/preview/*`, `previewMiniPlayerStore.ts`, `rightPanelStore.ts` | Mini-player                              |
 | `apps/web/src/components/settings/ConnectionsSettings.tsx`                             | Hub sync section                         |
 | `apps/web/src/connection/storage.ts`                                                   | Connections kept on the hub              |
@@ -42,7 +43,8 @@ Keep this list short so upstream merges stay trivial.
 
 New files only: `apps/web/src/fleet/*`, `apps/web/src/routes/_chat.hub.$page.tsx`,
 `apps/web/src/components/review/*`, `apps/web/src/connection/fleetHubSync*`,
-`packages/shared/src/artifacts.ts`, `apps/server/src/background/FleetHubReporter.ts`, `fleet/*`.
+`packages/shared/src/artifacts.ts`, `apps/server/src/background/FleetHubReporter.ts`, `fleet/*`,
+`release-flags.json` (unfinished work stays hidden until its flag reaches Me or Everyone).
 
 ## Set up a machine
 

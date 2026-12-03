@@ -85,7 +85,9 @@ node --input-type=module -e '
   writeFileSync(process.argv[2], JSON.stringify({ sheetHtml: shared.artifactSheetHtml(), themeHead: shared.artifactThemeHead() }));
 ' "$repo_root/packages/shared/src/artifacts.ts" "$state/hub/artifact-assets.json"
 
-url="http://localhost:$port"
+# DEV_REVIEW_URL: the address you open it at (e.g. a tailscale serve HTTPS name); the hosted
+# app only recognises itself there.
+url="${DEV_REVIEW_URL:-http://localhost:$port}"
 echo "$url" > "$state/url"
 
 HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \

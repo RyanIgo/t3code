@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { isElectron } from "../../env";
+import { useReleaseFlag } from "../../fleet/releaseFlags";
 
 /**
  * Fleet fork: a Review tab is a browser tab showing one chat with no sidebar and its pages,
@@ -76,8 +77,11 @@ export function useAppMessageSender(threadKey: string | null): AppMessageSender 
   );
 }
 
-/** The left panel shows the chat ("chat") or the chat's Page ("page"); the Page also opens as a right-panel surface. */
-export type ReviewView = "chat" | "page";
+/**
+ * The left panel shows the chat ("chat") or the chat's Page ("page"); the Page also opens as a
+ * right-panel surface. "items" keeps the chat (narrow, foldable) and puts its Work Items beside it.
+ */
+export type ReviewView = "chat" | "page" | "items";
 
 const REVIEW_VIEW_KEY = "t3-fleet:review-view";
 const viewListeners = new Set<() => void>();
@@ -86,7 +90,7 @@ try {
   const stored =
     typeof window !== "undefined" ? window.localStorage.getItem(REVIEW_VIEW_KEY) : null;
   // "side" (Page beside the chat) is retired; it falls back to the chat.
-  if (stored === "page") reviewView = stored;
+  if (stored === "page" || stored === "items") reviewView = stored;
 } catch {
   // Storage is blocked; the chat shows.
 }
@@ -109,12 +113,37 @@ export function toggleReviewPage(): void {
 
 /** Whether the Review tab shows the chat or the chat's Page. */
 export function useReviewView(): ReviewView {
-  return useSyncExternalStore(
+  const itemsOn = useReleaseFlag("work-items");
+  const view = useSyncExternalStore<ReviewView>(
     (listener) => {
       viewListeners.add(listener);
       return () => viewListeners.delete(listener);
     },
     () => reviewView,
     () => "chat",
+  );
+  // Behind its release flag, the Items view falls back to the chat.
+  return view === "items" && !itemsOn ? "chat" : view;
+}
+
+/** In the Work Items view, the chat can fold away to a thin rail. */
+const foldListeners = new Set<() => void>();
+// Items view starts with the chat folded away; the header keeps the chat's name and status.
+let chatFolded = true;
+
+export function setChatFolded(next: boolean): void {
+  if (next === chatFolded) return;
+  chatFolded = next;
+  for (const listener of foldListeners) listener();
+}
+
+export function useChatFolded(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      foldListeners.add(listener);
+      return () => foldListeners.delete(listener);
+    },
+    () => chatFolded,
+    () => true,
   );
 }

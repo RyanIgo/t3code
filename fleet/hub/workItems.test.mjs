@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { changeItems, emptyItems, itemSummary, itemsView } from "./workItems.mjs";
+
+let n = 0;
+const ctx = (by = "rigo@example.com") => ({
+  at: `2026-12-03T10:00:${String(n).padStart(2, "0")}Z`,
+  by,
+  id: `id${++n}`,
+});
+const apply = (state, body, by) => {
+  const result = changeItems(state, body, ctx(by));
+  if (result.error) throw new Error(result.error);
+  return result;
+};
+
+describe("work items", () => {
+  it("creates an item with only a title, numbered per chat, as a bug by default", () => {
+    const { state, item } = apply(emptyItems(), { op: "create", title: "  Bar covers keyboard " });
+    expect(item).toMatchObject({
+      number: 1,
+      type: "bug",
+      title: "Bar covers keyboard",
+      status: "added",
+      details: null,
+      link: null,
+      right: null,
+    });
+    const second = apply(state, {
+      op: "create",
+      type: "feature",
+      title: "Share sheet",
+      area: "@mobile",
+    });
+    expect(second.item).toMatchObject({ number: 2, type: "feature", area: "mobile" });
+    expect(second.state.humanVersion).toBe(second.state.version);
+  });
+
+  it("refuses an item without a title and leaves the input untouched", () => {
+    const start = emptyItems();
+    expect(changeItems(start, { op: "create", title: "  " }, ctx()).error).toMatch(/title/);
+    expect(start.items).toHaveLength(0);
+  });
+
+  it("keeps only real picture ids", () => {
+    const { item } = apply(emptyItems(), {
+      op: "create",
+      title: "x",
+      images: ["0123456789abcdef01234567.png", "../etc/passwd", "0123456789abcdef01234567.png"],
+    });
+    expect(item.images).toEqual(["0123456789abcdef01234567.png"]);
+  });
+
+  it("finds items by #number or id", () => {
+    const { state } = apply(emptyItems(), { op: "create", title: "x" });
+    expect(apply(state, { op: "status", item: "#1", status: "sorted" }).item.status).toBe("sorted");
+  });
+
+  it("limits what each side can post", () => {
+    const { state } = apply(emptyItems(), { op: "create", title: "x" });
+    expect(
+      changeItems(state, { op: "comment", item: 1, kind: "test", text: "t" }, ctx()).error,
+    ).toMatch(/You can post/);
+    expect(
+      changeItems(state, { op: "comment", item: 1, kind: "voice", text: "t" }, ctx("agent")).error,
+    ).toMatch(/Agents can post/);
+    expect(
+      changeItems(
+        state,
+        { op: "comment", item: 1, kind: "question", text: "q", options: ["only"] },
+        ctx("agent"),
+      ).error,
+    ).toMatch(/two options/);
+  });
+
+  it("moves status with the cards: test, fail back to agent, all passed to done", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "x" });
+    const t1 = apply(
+      state,
+      { op: "comment", item: 1, kind: "test", text: "Bar hides", pass: "no bar" },
+      "agent",
+    );
+    state = t1.state;
+    const t2 = apply(state, { op: "comment", item: 1, kind: "test", text: "Bar returns" }, "agent");
+    state = t2.state;
+    expect(state.items[0].status).toBe("test");
+    expect(itemSummary(state.items[0])).toMatchObject({ tests: 2, toTest: 2, needsYou: true });
+
+    state = apply(state, { op: "result", item: 1, test: t1.comment.id, outcome: "pass" }).state;
+    state = apply(state, {
+      op: "result",
+      item: 1,
+      test: t2.comment.id,
+      outcome: "fail",
+      text: "landscape",
+    }).state;
+    expect(state.items[0].status).toBe("agent");
+    expect(itemSummary(state.items[0])).toMatchObject({ failed: 1, needsYou: false });
+
+    state = apply(state, { op: "result", item: 1, test: t2.comment.id, outcome: "pass" }).state;
+    expect(state.items[0].status).toBe("done");
+  });
+
+  it("only Rigo passes or fails a check", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "x" });
+    const t = apply(state, { op: "comment", item: 1, kind: "test", text: "t" }, "agent");
+    expect(
+      changeItems(
+        t.state,
+        { op: "result", item: 1, test: t.comment.id, outcome: "pass" },
+        ctx("agent"),
+      ).error,
+    ).toMatch(/Only Rigo/);
+  });
+
+  it("an open question keeps a passed item waiting on Rigo until answered", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "x" });
+    const t = apply(state, { op: "comment", item: 1, kind: "test", text: "t" }, "agent");
+    state = apply(t.state, { op: "result", item: 1, test: t.comment.id, outcome: "pass" }).state;
+    const q = apply(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        text: "Hide in landscape?",
+        options: ["Yes", "No"],
+      },
+      "agent",
+    );
+    expect(q.state.items[0].status).toBe("test");
+    const answered = apply(q.state, {
+      op: "answer",
+      item: 1,
+      question: q.comment.id,
+      answer: "Yes",
+    });
+    expect(answered.state.items[0].status).toBe("done");
+    expect(answered.comment.answer).toMatchObject({ text: "Yes" });
+  });
+
+  it("agent changes don't count as unread for the agent", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "x" });
+    const human = state.humanVersion;
+    state = apply(state, { op: "comment", item: 1, kind: "note", text: "on it" }, "agent").state;
+    expect(state.humanVersion).toBe(human);
+    expect(state.version).toBeGreaterThan(human);
+  });
+
+  it("lists items with their summaries", () => {
+    const { state } = apply(emptyItems(), { op: "create", title: "x" });
+    expect(itemsView(state).items[0].summary).toMatchObject({ tests: 0, needsYou: false });
+    expect(itemsView(undefined).items).toEqual([]);
+  });
+
+  it("records the flag an item ships behind; only Rigo approves its stage", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "x" });
+    state = apply(state, { op: "flag", item: 1, name: "work-items" }, "agent").state;
+    expect(state.items[0].flag).toMatchObject({ name: "work-items", approved: "dev" });
+    expect(changeItems(state, { op: "flag", item: 1, stage: "me" }, ctx("agent")).error).toMatch(
+      /Only Rigo/,
+    );
+    expect(changeItems(state, { op: "flag", item: 1, name: "Bad Name" }, ctx()).error).toMatch(
+      /lowercase/,
+    );
+    state = apply(state, { op: "flag", item: 1, stage: "everyone" }).state;
+    expect(state.items[0].flag.approved).toBe("everyone");
+  });
+
+  it("stashing unpins an item and takes its release back to Dev", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "x" });
+    state = apply(state, { op: "flag", item: 1, name: "x-flag", stage: "me" }).state;
+    state = apply(state, { op: "pin", item: 1 }).state;
+    expect(state.items[0].pinned).toBe(true);
+    state = apply(state, { op: "stash", item: 1 }).state;
+    expect(state.items[0]).toMatchObject({ stashed: true, pinned: false });
+    expect(state.items[0].flag.approved).toBe("dev");
+    expect(changeItems(state, { op: "flag", item: 1, stage: "me" }, ctx()).error).toMatch(
+      /Unstash/,
+    );
+    state = apply(state, { op: "stash", item: 1, on: false }).state;
+    expect(state.items[0].stashed).toBe(false);
+  });
+});

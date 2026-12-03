@@ -92,3 +92,60 @@ export function captureBrowser(
     }, "image/png"),
   );
 }
+
+/**
+ * A markup open in a thread's Markup surface that hasn't been sent anywhere yet, so a box that
+ * sends feedback can offer to take it along instead of leaving it behind.
+ */
+export interface PendingMarkup {
+  readonly flatten: () => Promise<File>;
+  readonly note: () => string;
+  /** Marks it as sent and closes the Markup surface. */
+  readonly done: () => void;
+}
+const pending = new Map<string, PendingMarkup>();
+
+export function registerPendingMarkup(
+  threadRef: ScopedThreadRef,
+  entry: PendingMarkup,
+): () => void {
+  const key = scopedThreadKey(threadRef);
+  pending.set(key, entry);
+  return () => {
+    if (pending.get(key) === entry) pending.delete(key);
+  };
+}
+
+export function pendingMarkup(threadRef: ScopedThreadRef): PendingMarkup | null {
+  return pending.get(scopedThreadKey(threadRef)) ?? null;
+}
+
+/** Where Mark up's "Add to …" sends the picture: the selected work item, or the one being created. */
+export interface MarkupTarget {
+  readonly label: string;
+  readonly deliver: (file: File, note: string) => Promise<void>;
+}
+const targets = new Map<string, MarkupTarget>();
+const targetListeners = new Set<() => void>();
+
+export function setMarkupTarget(threadId: string, target: MarkupTarget | null): () => void {
+  if (target) targets.set(threadId, target);
+  else targets.delete(threadId);
+  for (const listener of targetListeners) listener();
+  return () => {
+    if (target && targets.get(threadId) !== target) return;
+    targets.delete(threadId);
+    for (const listener of targetListeners) listener();
+  };
+}
+
+export function useMarkupTarget(threadId: string): MarkupTarget | null {
+  return useSyncExternalStore(
+    (listener) => {
+      targetListeners.add(listener);
+      return () => targetListeners.delete(listener);
+    },
+    () => targets.get(threadId) ?? null,
+    () => null,
+  );
+}
