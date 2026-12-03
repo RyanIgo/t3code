@@ -362,9 +362,9 @@
         <span id="status"></span>
       </header>
 
-      <section id="older-section" hidden>
-        <h2>Older chats</h2>
-        <div id="older"></div>
+      <section>
+        <h2>Agents</h2>
+        <div class="grid roster" id="roster"></div>
       </section>
 
       <section>
@@ -398,33 +398,14 @@
       </section>
 
       <section>
-        <h2>Agents</h2>
-        <div class="grid roster" id="roster"></div>
-      </section>
-
-      <section>
-        <h2>Iteration board</h2>
-        <div class="grid board">
-          <div>
-            <label>Now</label>
-            <div id="board-now"></div>
-          </div>
-          <div>
-            <label>Parked</label>
-            <div id="board-parked"></div>
-          </div>
-        </div>
-        <label for="next-step" style="margin-top: 10px">Next long-lead step</label>
+        <h2>Work</h2>
         <div class="next">
+          <label for="next-step" style="margin: 0; align-self: center">Next step</label>
           <input id="next-step" placeholder="What to pick up next time" /><button id="save-next">
             Save
           </button>
         </div>
-      </section>
-
-      <section>
-        <h2>Backlog</h2>
-        <form class="add" id="add">
+        <form class="add" id="add" style="margin-top: 8px">
           <input id="add-title" placeholder="Add an error, update, feedback or idea" required />
           <select id="add-kind">
             <option value="idea">Idea</option>
@@ -435,36 +416,47 @@
           <button class="primary">Add</button>
         </form>
         <div class="grid lanes" id="lanes"></div>
-        <details>
-          <summary id="done-summary">Done</summary>
+        <details id="later-box">
+          <summary id="later-summary">Later · Parked · Done</summary>
+          <div class="grid lanes" id="lanes-later"></div>
+          <h3 id="done-summary" style="font-size: 13px; margin: 10px 4px 6px">Done</h3>
           <div id="done"></div>
         </details>
       </section>
 
       <section>
-        <h2>About</h2>
-        <div class="grid two">
-          <div>
-            <label for="vision">Vision</label><textarea id="vision" data-field="vision"></textarea>
+        <details id="about-box">
+          <summary><h2 style="display: inline">About and goals</h2></summary>
+          <div class="grid two">
+            <div>
+              <label for="vision">Vision</label
+              ><textarea id="vision" data-field="vision"></textarea>
+            </div>
+            <div>
+              <label for="goals">Goals</label><textarea id="goals" data-field="goals"></textarea>
+            </div>
           </div>
-          <div>
-            <label for="goals">Goals</label><textarea id="goals" data-field="goals"></textarea>
+          <label style="margin-top: 14px">Goals by horizon</label>
+          <div class="grid objectives">
+            <div>
+              <label for="obj-now">This quarter (one per line)</label
+              ><textarea id="obj-now" data-lane="now"></textarea>
+            </div>
+            <div>
+              <label for="obj-next">After that</label
+              ><textarea id="obj-next" data-lane="next"></textarea>
+            </div>
+            <div>
+              <label for="obj-later">Someday</label
+              ><textarea id="obj-later" data-lane="later"></textarea>
+            </div>
           </div>
-        </div>
-        <h2 style="margin-top: 14px">Objectives</h2>
-        <div class="grid objectives">
-          <div>
-            <label for="obj-now">Now (one per line)</label
-            ><textarea id="obj-now" data-lane="now"></textarea>
-          </div>
-          <div>
-            <label for="obj-next">Next</label><textarea id="obj-next" data-lane="next"></textarea>
-          </div>
-          <div>
-            <label for="obj-later">Later</label
-            ><textarea id="obj-later" data-lane="later"></textarea>
-          </div>
-        </div>
+        </details>
+      </section>
+
+      <section id="older-section" hidden>
+        <h2>Older chats</h2>
+        <div id="older"></div>
       </section>
     </main>
     <script>
@@ -624,14 +616,13 @@
   </div>`,
           )
           .join("");
-        $("board-now").innerHTML =
-          view.board.now.map(itemHtml).join("") || `<div class="muted">Nothing in Now.</div>`;
-        $("board-parked").innerHTML =
-          view.board.parked.map(itemHtml).join("") || `<div class="muted">Nothing parked.</div>`;
-        $("lanes").innerHTML = LANES.map(
-          ([k, l]) =>
-            `<div class="lane" data-lane="${k}"><h3>${l}<span class="muted">${view.backlog[k].length}</span></h3>${view.backlog[k].map(itemHtml).join("")}</div>`,
-        ).join("");
+        // One work list: Now and Next open; Later, Parked and Done folded below them.
+        const laneHtml = ([k, l]) =>
+          `<div class="lane" data-lane="${k}"><h3>${l}<span class="muted">${view.backlog[k].length}</span></h3>${view.backlog[k].map(itemHtml).join("") || `<div class="muted">Nothing here.</div>`}</div>`;
+        $("lanes").innerHTML = LANES.slice(0, 2).map(laneHtml).join("");
+        $("lanes-later").innerHTML = LANES.slice(2).map(laneHtml).join("");
+        $("later-summary").textContent =
+          `Later (${view.backlog.later.length}) · Parked (${view.backlog.parked.length}) · Done (${view.backlog.done.length})`;
         $("done-summary").textContent = `Done (${view.backlog.done.length})`;
         $("done").innerHTML = view.backlog.done.map(itemHtml).join("");
         if (!editing) {
