@@ -5,6 +5,7 @@ import { CalendarClockIcon, FolderGit2Icon, LayoutDashboardIcon, ServerIcon } fr
 import type { ComponentType, ReactNode } from "react";
 
 import { type FleetNavItem, useFleetNav } from "./fleetNav";
+import { QuickTicketButton } from "./quickTicket/QuickTicketButton";
 
 const ICONS: Record<string, ReactNode> = {
   repos: <FolderGit2Icon />,
@@ -22,7 +23,7 @@ const iconOf = (item: FleetNavItem) => ICONS[item.icon ?? ""] ?? <LayoutDashboar
 export function FleetHeaderLinks() {
   const items = useFleetNav().filter((item) => item.pinned);
   const navigate = useNavigate();
-  return items.map((item) => (
+  const links = items.map((item) => (
     <SharedTooltipTrigger
       key={item.id}
       side="bottom"
@@ -39,6 +40,13 @@ export function FleetHeaderLinks() {
       {iconOf(item)}
     </SharedTooltipTrigger>
   ));
+  // Fleet fork: + Ticket sits with the hub links (only on the hub).
+  return items.length > 0 ? (
+    <>
+      <QuickTicketButton />
+      {links}
+    </>
+  ) : null;
 }
 
 export function FleetNavItems({

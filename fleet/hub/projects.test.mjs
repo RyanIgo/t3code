@@ -150,13 +150,13 @@ it("shows one app's page: backlog by lane, the board and a roster of the three r
 
 it("lists apps with their open and Now counts and agents", () => {
   const doc = { work: { t1: { app: "A", role: "developer" } } };
-  updateProject(doc, "B", { vision: "x" }, at);
+  updateProject(doc, "B", { vision: "x", repo: "cfevans/b-repo" }, at);
   addBacklogItem(doc, { app: "A", title: "One", lane: "now" }, at, "b1");
   addBacklogItem(doc, { app: "A", title: "Two" }, at, "b2");
   updateBacklogItem(doc, "b2", { lane: "done" }, at);
   expect(projectList(doc)).toEqual([
     { app: "A", open: 1, now: 1, agents: 1, tickets: 0 },
-    { app: "B", open: 0, now: 0, agents: 0, tickets: 0 },
+    { app: "B", open: 0, now: 0, agents: 0, tickets: 0, repo: "cfevans/b-repo" },
   ]);
 });
 

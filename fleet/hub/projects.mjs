@@ -178,6 +178,10 @@ export function projectList(doc) {
     return apps.get(app);
   };
   for (const app of Object.keys(doc.projects)) touch(app);
+  // The GitHub repo (owner/name) a page is for, so T3 can match it to a project (Quick Add).
+  for (const [app, page] of Object.entries(doc.projects)) {
+    if (page?.repo) apps.get(app).repo = page.repo;
+  }
   for (const item of Object.values(doc.backlog)) {
     const row = touch(item.app);
     if (item.lane !== "done") row.open += 1;
