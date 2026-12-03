@@ -473,6 +473,26 @@
         text-transform: uppercase;
         letter-spacing: 0.04em;
       }
+      .btns button.mic {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 32px;
+      }
+      .btns button.mic svg {
+        width: 15px;
+        height: 15px;
+      }
+      .btns button.mic.rec {
+        background: #dc2626;
+        border-color: #dc2626;
+        color: #fff;
+      }
+      .dictating {
+        font-size: 12px;
+        color: var(--quiet);
+        margin: -2px 0 4px;
+      }
       .tdot {
         display: inline-block;
         width: 7px;
@@ -550,6 +570,8 @@
       let lastActive = 0;
       let dragFrom = null;
       let suppressClick = false;
+      // What T3 says about dictation: which box, recording or not, the words so far.
+      let dictation = { key: null, phase: "idle", preview: "", error: null, available: undefined };
       let dirty = false;
       let saving = false;
       let saveAgain = false;
@@ -678,6 +700,8 @@
       // Per line: Comment (with how many open threads), Open (its first link) and Dismiss.
       const CAMERA =
         '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h3l1.2-1.5h3.6L11 5h3v7.5H2z" stroke-linejoin="round"/><circle cx="8" cy="8.6" r="2.2"/></svg>';
+      const MIC_ICON =
+        '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" stroke-linecap="round"/></svg>';
       const BUBBLE =
         '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" stroke-linejoin="round"/></svg>';
 
@@ -1318,6 +1342,11 @@
           item.by === "agent"
             ? ""
             : ` <span class="kind">${(item.kind ?? (index === 0 ? "new" : "response")) === "new" ? "New" : "Response"}</span>`;
+        // Dictation runs in T3 (same voice setup as the chat box); only inside T3.
+        const mic = (key) =>
+          window.parent === window || dictation.available === false
+            ? ""
+            : `<button type="button" class="mic${dictation.key === key && dictation.phase === "recording" ? " rec" : ""}" data-do="mic" data-key="${esc(key)}" title="Dictate (click again to stop)" aria-label="Dictate">${MIC_ICON}</button>`;
         // Yes / No answer an agent's question, so they show only when the agent spoke last.
         const quick = (t) =>
           t.items.at(-1)?.by === "agent"
@@ -1332,18 +1361,57 @@
                 `<div class="th${t.resolved ? " resolved" : ""}" data-id="${esc(t.id)}">${typeTag(t.type)}${items(t)}` +
                 (t.resolved
                   ? `<div class="btns"><button type="button" data-do="reopen">Reopen</button></div>`
-                  : `<textarea data-key="r:${esc(t.id)}" placeholder="Reply… (Ctrl+Enter)"></textarea>${chips(t.type, "thread")}<div class="btns">${quick(t)}<button type="button" data-do="resolve">Resolve</button><button type="button" class="go" data-do="reply">Reply</button></div>`) +
+                  : `<textarea data-key="r:${esc(t.id)}" placeholder="Reply… (Ctrl+Enter)"></textarea>${chips(t.type, "thread")}<div class="btns">${mic(`r:${t.id}`)}${quick(t)}<button type="button" data-do="resolve">Resolve</button><button type="button" class="go" data-do="reply">Reply</button></div>`) +
                 `</div>`,
             )
             .join("") +
           `<textarea class="new" data-key="new" placeholder="${mine.some((t) => !t.resolved) ? "Start another thread…" : "Comment on this line… paste a screenshot if it helps"} (Ctrl+Enter)"></textarea>` +
           chips(null, "new") +
-          `<div class="btns"><button type="button" class="go" data-do="new">Comment</button></div>`;
+          `<div class="btns">${mic("new")}<span class="grow"></span><button type="button" class="go" data-do="new">Comment</button></div>`;
         for (const ta of $thread.querySelectorAll("textarea")) {
           ta.value = typed.get(ta.dataset.key) ?? "";
           if (ta.dataset.key === focused) ta.focus();
         }
+        paintDictation();
       }
+
+      function paintDictation() {
+        for (const button of $thread.querySelectorAll("button.mic"))
+          button.classList.toggle(
+            "rec",
+            button.dataset.key === dictation.key && dictation.phase === "recording",
+          );
+        $thread.querySelector(".dictating")?.remove();
+        const busy = dictation.phase === "recording" || dictation.phase === "transcribing";
+        if (!busy && !dictation.error) return;
+        const ta = $thread.querySelector(`textarea[data-key="${CSS.escape(dictation.key ?? "")}"]`);
+        if (!ta) return;
+        const note = document.createElement("div");
+        note.className = "dictating";
+        note.textContent = dictation.error
+          ? dictation.error
+          : dictation.phase === "recording"
+            ? `Listening… ${dictation.preview}`
+            : `Writing it down… ${dictation.preview}`;
+        ta.after(note);
+      }
+      window.addEventListener("message", (event) => {
+        if (event.origin !== location.origin || event.source !== window.parent) return;
+        const data = event.data ?? {};
+        if (data.type === "t3-fleet:dictation") {
+          const wasAvailable = dictation.available;
+          dictation = data;
+          if (wasAvailable !== data.available) paintDrawer();
+          else paintDictation();
+        }
+        if (data.type === "t3-fleet:dictated") {
+          const ta = $thread.querySelector(`textarea[data-key="${CSS.escape(data.key)}"]`);
+          if (!ta) return;
+          ta.value = data.text;
+          ta.focus();
+          ta.setSelectionRange(data.start, data.end);
+        }
+      });
 
       function submitFrom(target) {
         const box = target.closest(".th");
@@ -1392,6 +1460,21 @@
         const action = event.target.closest("button[data-do]")?.dataset.do;
         if (!action) return;
         if (action === "close") return closeDrawer();
+        if (action === "mic") {
+          const key = event.target.closest("button[data-do]").dataset.key;
+          const ta = $thread.querySelector(`textarea[data-key="${CSS.escape(key)}"]`);
+          window.parent.postMessage(
+            {
+              type: "t3-fleet:dictate",
+              key,
+              text: ta?.value ?? "",
+              start: ta?.selectionStart ?? 0,
+              end: ta?.selectionEnd ?? 0,
+            },
+            location.origin,
+          );
+          return;
+        }
         if (action === "yes" || action === "no") {
           // One click answers the agent's question on this thread.
           const owner = event.target.closest(".th")?.dataset.id;

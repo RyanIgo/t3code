@@ -42,7 +42,7 @@ export function WorkPageSurface(props: { readonly threadRef: ScopedThreadRef }) 
   if (view !== "page" || !onHub) return null;
   return (
     <div data-review-keep="" className="min-h-0 flex-1">
-      <WorkPageFrame threadId={props.threadRef.threadId} />
+      <WorkPageFrame threadRef={props.threadRef} />
     </div>
   );
 }

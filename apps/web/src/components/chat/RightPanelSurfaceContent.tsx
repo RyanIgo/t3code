@@ -235,7 +235,7 @@ export function RightPanelSurfaceContent(props: {
     case "pull-requests":
       return <ThreadPullRequestsPanel threadRef={threadRef} />;
     case "page":
-      return <WorkPageFrame threadId={threadRef.threadId} />;
+      return <WorkPageFrame threadRef={threadRef} />;
     case "markup":
       return <MarkupPanel threadRef={threadRef} />;
     case "thread":
