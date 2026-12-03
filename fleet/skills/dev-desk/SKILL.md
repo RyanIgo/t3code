@@ -21,7 +21,7 @@ Three agents per app; each records itself once with `role <frontend|developer|ma
 | Role                              | Does                                                                                                                                                          | Doesn't                                                                          |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | **frontend** (Rigo leads it live) | works directly in Rigo's chat: designs, iterates, takes his feedback; keeps the iteration board; when he switches away, parks the work and sets the next step | route him to a planner, ask him to file things, make a test sheet unless he asks |
-| **developer** (background)        | takes items Rigo or the frontend agent put in Now for it: refines, tests, opens PRs; hands back to the frontend agent                                         | start an item nobody put in Now                                                  |
+| **developer** (background)        | takes items Rigo or the frontend agent put in Now for it: refines, tests, pushes to its workstream branch; hands back to the frontend agent                   | start an item nobody put in Now                                                  |
 | **maintenance** (background)      | triages errors, dependency and platform updates; files them on the backlog; fixes small items as PRs                                                          | product changes without Rigo's OK                                                |
 
 ```sh
@@ -42,6 +42,18 @@ node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # 
   count instead of adding a duplicate.
 - Planners, story leads, helpers and test sheets (`OLD-FLOW.md`) are the **delegate lane**: use them only
   when Rigo asks for it.
+
+### Branches and PRs: one workstream branch, merged at checkpoints
+
+- **frontend** and **developer** each keep their own **workstream branch** (never shared between them), one at a time, holding like items
+  and their iterations. Keep pushing to it with one draft PR for the branch, not one PR per item or
+  change. Reuse the open workstream branch for the next like item; start a new one only for unrelated
+  work, and say so in one line first.
+- The branch merges into the default branch only at a **checkpoint Rigo defines**. Then mark the PR
+  ready, show it running, and ask to merge. Never open a second PR for a follow-up on the same work.
+- Name the branch and its PR on the board: `on "<item> · branch <name> · <PR link>"`.
+- **maintenance** and **hot-fix tickets** may open one small PR per fix.
+- Every branch shares the one production database (see the shared rules on non-breaking schema).
 
 ## The front-end developer's workspace: chat, board, app
 
