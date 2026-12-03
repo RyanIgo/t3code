@@ -80,6 +80,7 @@ the rest as yourself:
 sudo fleet/ubuntu-host.sh                      # tools, Tailscale, linger, lid/sleep off, ufw tailnet-only
 sudo tailscale up --ssh --operator=$USER
 curl -fsSL https://t3.codes/install.sh | T3CODE_VERSION=<fork release> sh && t3 service install
+sudo ~/.t3/runtime/versions/<fork release>/t3 browser setup   # Ubuntu 23.10+ blocks the Review window's browser without it
 fleet/setup.sh --hub https://<hub>.<tailnet>.ts.net
 t3 service protect
 t3 pair --tailscale --ttl 30m                  # add the link on the hub

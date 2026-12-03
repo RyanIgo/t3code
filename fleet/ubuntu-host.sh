@@ -90,7 +90,8 @@ fi
 step "Next, as $user"
 cat <<EOF
   1. sudo tailscale up --ssh --operator=$user   (sign in in the browser; MagicDNS + HTTPS on)
-  2. curl -fsSL https://t3.codes/install.sh | sh && t3 service install
+  2. curl -fsSL https://t3.codes/install.sh | T3CODE_VERSION=<fork release> sh && t3 service install
+     sudo ~/.t3/runtime/versions/<fork release>/t3 browser setup   (lets T3's built-in browser run)
   3. fleet/setup.sh --hub https://<hub>.<tailnet>.ts.net
   4. t3 service protect                          (keeps T3 and Tailscale alive under memory pressure)
 EOF
