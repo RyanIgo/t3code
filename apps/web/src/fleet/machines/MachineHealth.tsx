@@ -10,8 +10,8 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useNowAfter } from "../../hooks/useDeadline";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
 import { useEnvironmentSessionState } from "../../state/session";
-import { useFleetNav } from "../fleetNav";
-import { type AccountHealth, type HealthLevel, machineHealth } from "./machineHealth";
+import { useFleetNav } from "../fleetNavData";
+import { type AccountHealth, type HealthLevel, machineHealth } from "./machineHealthData";
 import {
   appLine,
   awake,
