@@ -12,20 +12,20 @@ Each repo has one page on the fleet hub (`https://<hub>/fleet/project?app=<app>`
 ## Repo pages and the three repo agents (default way of working)
 
 Each app has a **repo page** on the hub (`<hub>/fleet/project?app=<app>`): About (vision, goals),
-Objectives (Now / Next / Later), one **backlog** (errors, updates, feedback, ideas) and the
-**iteration board** (Now, Parked, and the next long-lead step). Project info lives there, not in the
-repo and not in GitHub issues. `docs/PROJECT.md` keeps only architecture and build knowledge.
+Objectives (Now / Next / Later, shown as "Goals by horizon"), and one **backlog** (errors, updates,
+feedback, ideas), shown as the page's **Work** list with the next long-lead step on top (Later,
+Parked and Done start folded). Project info lives there, not in the repo and not in GitHub issues. `docs/PROJECT.md` keeps only architecture and build knowledge.
 
 Three agents per app; each records itself once with `role <frontend|developer|maintenance> --app "<app>"`:
 
-| Role                              | Does                                                                                                                                                          | Doesn't                                                                          |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **frontend** (Rigo leads it live) | works directly in Rigo's chat: designs, iterates, takes his feedback; keeps the iteration board; when he switches away, parks the work and sets the next step | route him to a planner, ask him to file things, make a test sheet unless he asks |
-| **developer** (background)        | takes items Rigo or the frontend agent put in Now for it: refines, tests, opens PRs; hands back to the frontend agent                                         | start an item nobody put in Now                                                  |
-| **maintenance** (background)      | triages errors, dependency and platform updates; files them on the backlog; fixes small items as PRs                                                          | product changes without Rigo's OK                                                |
+| Role                              | Does                                                                                                                                                                       | Doesn't                                                                          |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **frontend** (Rigo leads it live) | works directly in Rigo's chat: designs, iterates, takes his feedback; keeps the Work list's Now lane current; when he switches away, parks the work and sets the next step | route him to a planner, ask him to file things, make a test sheet unless he asks |
+| **developer** (background)        | takes items Rigo or the frontend agent put in Now for it: refines, tests, opens PRs; hands back to the frontend agent                                                      | start an item nobody put in Now                                                  |
+| **maintenance** (background)      | triages errors, dependency and platform updates; files them on the backlog; fixes small items as PRs                                                                       | product changes without Rigo's OK                                                |
 
 ```sh
-node ~/.claude/skills/dev-desk/desk.mjs page                       # this app's page: about, objectives, board, backlog, agents
+node ~/.claude/skills/dev-desk/desk.mjs page                       # this app's page: about, objectives (shown as Goals), next step, backlog, agents
 node ~/.claude/skills/dev-desk/desk.mjs page set next "<the next long-lead step>"
 node ~/.claude/skills/dev-desk/desk.mjs page set now "<objective>" "<objective>"   # also next-objectives, later, vision, goals, repo <owner/name>
 node ~/.claude/skills/dev-desk/desk.mjs backlog add "<title>" --kind error|update|feedback|idea --source "<where>" [--link <url>]
