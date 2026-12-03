@@ -3639,8 +3639,10 @@ export default function ChatView(props: ChatViewProps) {
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
-          // Fleet fork: the Page replaces the chat in the Review tab (the chat stays mounted).
-          "data-[review-view=page]:[&>:not([data-review-keep])]:hidden",
+          // Fleet fork: the Page replaces the chat in the Review tab (the chat stays mounted). The
+          // header stays on top, so its Chat | Page switch can bring the chat back (no Alt+T on a phone).
+          "data-[review-view=page]:[&>:not([data-review-keep]):not([data-chat-header])]:hidden",
+          "data-[review-view=page]:[&>[data-chat-header]]:order-first",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-review-view={isReviewWindow() ? reviewView : undefined}
