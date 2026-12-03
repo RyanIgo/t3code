@@ -10,7 +10,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
-import { useFleetNavItem } from "./fleetNav";
+import { useFleetNavItem } from "./fleetNavData";
 import { SettingsScopeProvider } from "../components/settings/SettingsScopeContext";
 import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";

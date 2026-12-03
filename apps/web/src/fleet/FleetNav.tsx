@@ -4,7 +4,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { CalendarClockIcon, FolderGit2Icon, LayoutDashboardIcon, ServerIcon } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
-import { type FleetNavItem, useFleetNav } from "./fleetNav";
+import { type FleetNavItem, useFleetNav } from "./fleetNavData";
 import { QuickTicketButton } from "./quickTicket/QuickTicketButton";
 
 const ICONS: Record<string, ReactNode> = {

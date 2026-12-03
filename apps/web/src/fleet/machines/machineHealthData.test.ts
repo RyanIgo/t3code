@@ -1,7 +1,7 @@
 import type { ServerProvider } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { machineHealth } from "./machineHealth";
+import { machineHealth } from "./machineHealthData";
 
 const NOW = Date.parse("2026-12-02T12:00:00Z");
 

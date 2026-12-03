@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseFleetNav } from "./fleetNav";
+import { parseFleetNav } from "./fleetNavData";
 
 describe("parseFleetNav", () => {
   it("keeps the hub's pages and drops anything that isn't one", () => {
