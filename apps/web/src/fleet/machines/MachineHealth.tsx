@@ -398,7 +398,7 @@ function MachineCard(props: {
           ) : null}
           {app ? (
             <Line label="T3 app">
-              <span className={TONE[app.tone]}>{app.text}</span>
+              <span className={`${TONE[app.tone]} whitespace-pre-line`}>{app.text}</span>
               {app.offer && hub ? (
                 <Button size="xs" variant="outline" onClick={() => props.onInstall([hub.machine])}>
                   Install now (restarts T3 there)
