@@ -5,11 +5,13 @@ import {
   type ReviewView,
   useReviewView,
 } from "../../components/review/reviewWindow";
+import { useReleaseFlag } from "../releaseFlags";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
 
 const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string }> = [
   { value: "chat", label: "Chat" },
   { value: "page", label: "Page" },
+  { value: "items", label: "Items" },
 ];
 
 /**
@@ -19,6 +21,7 @@ const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string 
 export function ReviewViewSwitch() {
   const view = useReviewView();
   const onHub = useHubSidebar() !== null;
+  const itemsOn = useReleaseFlag("work-items");
   if (!onHub) return null;
   return (
     <div
@@ -26,7 +29,7 @@ export function ReviewViewSwitch() {
       aria-label="Chat or Page (Alt+T)"
       className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5 [-webkit-app-region:no-drag]"
     >
-      {VIEWS.map(({ value, label }) => (
+      {VIEWS.filter(({ value }) => value !== "items" || itemsOn).map(({ value, label }) => (
         <button
           key={value}
           type="button"

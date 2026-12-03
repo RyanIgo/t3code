@@ -1,0 +1,946 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import {
+  BoldIcon,
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  CameraIcon,
+  ChevronRightIcon,
+  CodeIcon,
+  FlagIcon,
+  ExternalLinkIcon,
+  ListIcon,
+  MicIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+  PenToolIcon,
+  PinIcon,
+  PinOffIcon,
+  PlusIcon,
+  SendIcon,
+  XIcon,
+} from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+
+import ChatMarkdown from "../../components/ChatMarkdown";
+import { setChatFolded, useChatFolded } from "../../components/review/reviewWindow";
+import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
+import { uploadPicture } from "../markup/markupOutput";
+import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
+import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "../sidebar/fleetSidebarData";
+
+import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
+import { Textarea } from "~/components/ui/textarea";
+import { toastManager } from "~/components/ui/toast";
+import { cn } from "~/lib/utils";
+
+import { CreateItemForm } from "./CreateItemForm";
+import { MarkupPrompt } from "./MarkupPrompt";
+import { useDictation } from "./dictation";
+import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } from "./pictures";
+import {
+  groupItems,
+  imageUrl,
+  ITEM_STEPS,
+  ITEM_TYPES,
+  type ItemComment,
+  type ItemType,
+  testOutcomes,
+  type WorkItem,
+} from "./workItems";
+import { changeWorkItems, useWorkItems } from "./workItemsStore";
+
+const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
+  bug: { tag: "bg-orange-600/10 text-orange-600", edge: "border-t-orange-600" },
+  fix: { tag: "bg-fuchsia-600/10 text-fuchsia-600", edge: "border-t-fuchsia-600" },
+  feature: { tag: "bg-success/10 text-success", edge: "border-t-success" },
+};
+
+function TypeTag(props: { readonly type: ItemType }) {
+  return (
+    <span
+      className={cn("rounded-full px-2 py-px text-2xs font-semibold", TYPE_STYLE[props.type].tag)}
+    >
+      {ITEM_TYPES.find((entry) => entry.id === props.type)?.label}
+    </span>
+  );
+}
+
+/** Opens a link in this chat's browser on the right (handled by usePageLinks). */
+function openInBrowser(url: string): void {
+  window.postMessage({ type: "t3-fleet:open-link", url }, window.location.origin);
+}
+
+/** The browser's starting width in the Items view: everything but the list and one card. */
+export function itemsBrowserWidth(): number {
+  return typeof window === "undefined" ? 900 : Math.max(540, window.innerWidth - 640);
+}
+
+const fail = (error: unknown) =>
+  toastManager.add({
+    type: "error",
+    title: error instanceof Error ? error.message : "That didn't save",
+  });
+
+/**
+ * Fleet fork: Work Items for this chat in the Review tab. A header keeps the chat's name and
+ * status (the chat itself starts folded away), then a narrow list of items and the selected item
+ * as one card, so the browser on the right gets the room. Alt+N creates an item.
+ */
+export function WorkItemsPanel(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string;
+  readonly working: boolean;
+}) {
+  const onHub = useHubSidebar() !== null;
+  return onHub ? <WorkItemsOnHub {...props} /> : null;
+}
+
+function WorkItemsOnHub(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string;
+  readonly working: boolean;
+}) {
+  const threadId = props.threadRef.threadId;
+  const { items, loaded, app } = useWorkItems(threadId);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [showStashed, setShowStashed] = useState(false);
+  const groups = groupItems(items);
+  const active =
+    items.find((item) => item.id === selected) ??
+    groups.find((group) => group.id !== "stashed" && group.items.length > 0)?.items[0] ??
+    null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Alt+N opens Create wherever focus is in this window
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyN") {
+        event.preventDefault();
+        setCreating(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div data-work-items="" className="flex min-h-0 min-w-0 flex-1 flex-col border-l bg-muted/40">
+      <ChatHeader
+        threadRef={props.threadRef}
+        title={props.title}
+        working={props.working}
+        app={app}
+      />
+      <div className="flex min-h-0 flex-1">
+        <div className="flex w-56 shrink-0 flex-col border-r bg-background">
+          <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
+            <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              Work Items
+            </span>
+            <Button
+              size="xs"
+              onClick={() => setCreating(true)}
+              aria-label="Create a work item (Alt+N)"
+            >
+              <PlusIcon /> Create
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {loaded && items.length === 0 ? (
+              <p className="px-1 py-4 text-sm text-muted-foreground">
+                No items yet. Create one (Alt+N); a screenshot can start it.
+              </p>
+            ) : null}
+            {groups.map((group) =>
+              group.items.length === 0 ? null : (
+                <div key={group.id}>
+                  {group.id === "stashed" ? (
+                    <button
+                      type="button"
+                      aria-expanded={showStashed}
+                      onClick={() => setShowStashed(!showStashed)}
+                      className="mt-2 mb-1.5 flex cursor-pointer items-center gap-1 px-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                    >
+                      <ChevronRightIcon
+                        className={cn("size-3.5 transition-transform", showStashed && "rotate-90")}
+                      />
+                      {group.label} · {group.items.length}
+                    </button>
+                  ) : (
+                    <div className="mt-2 mb-1.5 px-1 text-xs font-semibold text-muted-foreground">
+                      {group.label} · {group.items.length}
+                    </div>
+                  )}
+                  {(group.id !== "stashed" ||
+                  showStashed ||
+                  group.items.some((item) => item.id === active?.id)
+                    ? group.items
+                    : []
+                  ).map((item) => (
+                    <ListRow
+                      key={item.id}
+                      item={item}
+                      active={!creating && item.id === active?.id}
+                      onSelect={() => {
+                        setCreating(false);
+                        setSelected(item.id);
+                      }}
+                    />
+                  ))}
+                </div>
+              ),
+            )}
+          </div>
+        </div>
+        <div className="flex min-h-0 min-w-72 flex-1 p-2.5">
+          {creating ? (
+            <CreateItemForm
+              threadRef={props.threadRef}
+              onClose={() => setCreating(false)}
+              onCreated={(id) => setSelected(id)}
+            />
+          ) : active ? (
+            <ItemCard
+              key={active.id}
+              threadRef={props.threadRef}
+              item={active}
+              onKeep={() => setSelected(active.id)}
+            />
+          ) : (
+            <div className="m-auto text-sm text-muted-foreground">Pick an item, or create one.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The chat's name and state, a way to unfold it, and its repo page in the browser. */
+function ChatHeader(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string;
+  readonly working: boolean;
+  readonly app: string | null;
+}) {
+  const folded = useChatFolded();
+  const chat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
+  const state = props.working
+    ? { text: "Working", dot: "bg-blue-500" }
+    : chat?.waitingFor
+      ? { text: `Waiting on you: ${chat.waitingFor}`, dot: "bg-warning" }
+      : { text: "Idle", dot: "bg-muted-foreground/50" };
+  const role = chat ? FLEET_GROUP_NAMES[chat.group] : null;
+  const app = chat?.app ?? props.app;
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2">
+      <button
+        type="button"
+        onClick={() => setChatFolded(!folded)}
+        aria-label={folded ? "Show the chat" : "Fold the chat away"}
+        className="cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground max-md:hidden"
+      >
+        {folded ? (
+          <PanelLeftOpenIcon className="size-4" />
+        ) : (
+          <PanelLeftCloseIcon className="size-4" />
+        )}
+      </button>
+      <div className="flex min-w-0 flex-1 flex-col leading-tight">
+        <span className="truncate text-sm font-semibold">{props.title || "This chat"}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
+          <span className={cn("size-1.5 shrink-0 rounded-full", state.dot)} />
+          <span className="truncate">
+            {state.text}
+            {app ? ` · ${app}` : ""}
+            {role ? ` · ${role}` : ""}
+          </span>
+        </span>
+      </div>
+      <Button
+        size="xs"
+        variant="outline"
+        onClick={() =>
+          openInBrowser(
+            app
+              ? `${window.location.origin}/hub/repos?path=${encodeURIComponent(
+                  `/fleet/project?app=${encodeURIComponent(app)}`,
+                )}`
+              : `${window.location.origin}/hub/repos`,
+          )
+        }
+      >
+        <ExternalLinkIcon /> {app ? "Repo page" : "Repos"}
+      </Button>
+    </div>
+  );
+}
+
+function ListRow(props: {
+  readonly item: WorkItem;
+  readonly active: boolean;
+  readonly onSelect: () => void;
+}) {
+  const { item } = props;
+  const s = item.summary;
+  const pill =
+    s.toTest > 0
+      ? { text: `${s.toTest} to test`, tone: "bg-warning/15 text-warning" }
+      : s.questions > 0
+        ? { text: "question", tone: "bg-warning/15 text-warning" }
+        : item.status === "agent"
+          ? { text: "working", tone: "bg-blue-500/10 text-blue-700" }
+          : null;
+  return (
+    <button
+      type="button"
+      onClick={props.onSelect}
+      aria-current={props.active}
+      className={cn(
+        "relative mb-1.5 block w-full cursor-pointer rounded-lg border bg-background px-2.5 py-2 text-left hover:border-foreground/25",
+        props.active && "border-primary bg-primary/5 ring-2 ring-primary/15",
+      )}
+    >
+      <span className="flex flex-wrap items-center gap-1.5">
+        <TypeTag type={item.type} />
+        <span className="text-2xs text-muted-foreground">#{item.number}</span>
+        {item.pinned ? <PinIcon aria-label="Pinned" className="size-3 text-primary" /> : null}
+        {item.flag?.name ? <StagePill stage={item.flag.approved} /> : null}
+        {item.urgent ? (
+          <span className="text-2xs font-semibold text-destructive">urgent</span>
+        ) : null}
+        {pill ? (
+          <span className={cn("rounded-full px-1.5 text-2xs", pill.tone)}>{pill.text}</span>
+        ) : null}
+      </span>
+      <span className="mt-1 line-clamp-2 block text-sm leading-snug font-semibold">
+        {item.title}
+      </span>
+      {props.active ? (
+        <span aria-hidden className="absolute top-1/2 -right-[13px] h-0.5 w-3 bg-primary" />
+      ) : null}
+    </button>
+  );
+}
+
+function Steps(props: { readonly status: WorkItem["status"] }) {
+  const at = ITEM_STEPS.findIndex((step) => step.id === props.status);
+  return (
+    <div className="flex text-2xs">
+      {ITEM_STEPS.map((step, index) => (
+        <span
+          key={step.id}
+          className={cn(
+            "-ml-px flex-1 border px-1 py-0.5 text-center first:ml-0 first:rounded-l-md last:rounded-r-md",
+            index < at && "bg-success/10 text-success",
+            index === at && "border-primary bg-primary font-semibold text-primary-foreground",
+            index > at && "bg-muted/50 text-muted-foreground",
+          )}
+        >
+          {step.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Pictures(props: {
+  readonly ids: ReadonlyArray<string>;
+  readonly onRemove?: (id: string) => void;
+}) {
+  if (props.ids.length === 0) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {props.ids.map((id) => (
+        <span key={id} className="relative">
+          <a href={imageUrl(id)} target="_blank" rel="noreferrer">
+            <img
+              src={imageUrl(id)}
+              alt=""
+              className="h-16 max-w-28 rounded-md border object-cover"
+            />
+          </a>
+          {props.onRemove ? (
+            <button
+              type="button"
+              aria-label="Remove picture"
+              onClick={() => props.onRemove?.(id)}
+              className="absolute -top-1.5 -right-1.5 cursor-pointer rounded-full border bg-background p-0.5"
+            >
+              <XIcon className="size-3" />
+            </button>
+          ) : null}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** One item as a contained card: header, details, comments, and the box to add feedback. */
+function ItemCard(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly item: WorkItem;
+  /** Keeps this card open when pinning or stashing moves it in the list. */
+  readonly onKeep: () => void;
+}) {
+  const { item } = props;
+  const threadId = props.threadRef.threadId;
+  const outcomes = testOutcomes(item);
+  const tests = new Map(item.comments.filter((c) => c.kind === "test").map((c) => [c.id, c]));
+  const change = (body: Record<string, unknown>) =>
+    changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Mark up's "Add to #n" files the picture on this item
+  useEffect(
+    () =>
+      setMarkupTarget(threadId, {
+        label: `#${item.number}`,
+        deliver: async (file, note) => {
+          const id = await uploadPicture(file);
+          await changeWorkItems(threadId, {
+            op: "comment",
+            item: item.id,
+            kind: "shot",
+            text: note,
+            images: [id],
+          });
+        },
+      }),
+    [threadId, item.id, item.number],
+  );
+  return (
+    <div
+      className={cn(
+        "flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-t-4 bg-background shadow-sm",
+        TYPE_STYLE[item.type].edge,
+      )}
+    >
+      <div className="shrink-0 border-b px-3.5 py-2.5">
+        <div className="flex items-center gap-1.5">
+          <TypeTag type={item.type} />
+          <span className="text-xs text-muted-foreground">
+            #{item.number}
+            {item.area ? ` · @${item.area}` : ""}
+          </span>
+          {item.urgent ? (
+            <span className="text-xs font-semibold text-destructive">urgent</span>
+          ) : null}
+          {item.stashed ? (
+            <span className="rounded-full bg-muted px-1.5 text-2xs text-muted-foreground">
+              stashed
+            </span>
+          ) : null}
+          <span className="ml-auto flex items-center gap-0.5">
+            {item.stashed ? null : (
+              <IconToggle
+                label={item.pinned ? "Unpin" : "Pin to the top"}
+                pressed={item.pinned}
+                onClick={() => {
+                  props.onKeep();
+                  void change({ op: "pin", on: !item.pinned });
+                }}
+              >
+                {item.pinned ? <PinOffIcon /> : <PinIcon />}
+              </IconToggle>
+            )}
+            <IconToggle
+              label={item.stashed ? "Unstash" : "Stash: set aside, release back to Dev"}
+              pressed={item.stashed}
+              onClick={() => {
+                props.onKeep();
+                void change({ op: "stash", on: !item.stashed });
+              }}
+            >
+              {item.stashed ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+            </IconToggle>
+          </span>
+        </div>
+        <div className="mt-1 mb-2 text-base leading-snug font-semibold">{item.title}</div>
+        <Steps status={item.status} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
+        <Section label="Details">
+          {item.details ? (
+            <p className="whitespace-pre-wrap">{item.details}</p>
+          ) : (
+            <Muted>None</Muted>
+          )}
+          {item.right ? (
+            <p className="mt-1.5">
+              <span className="text-muted-foreground">Right looks like: </span>
+              {item.right}
+            </p>
+          ) : null}
+          {item.link ? (
+            <button
+              type="button"
+              onClick={() => openInBrowser(item.link!)}
+              className="mt-1.5 inline-flex max-w-full cursor-pointer items-center gap-1 truncate text-primary hover:underline"
+            >
+              <ExternalLinkIcon className="size-3.5 shrink-0" />
+              <span className="truncate">{item.link}</span>
+            </button>
+          ) : null}
+          <Pictures ids={item.images} />
+        </Section>
+        <Release item={item} onChange={(body) => void change({ op: "flag", ...body })} />
+        <Section label="Comments">
+          {item.comments.length === 0 ? (
+            <Muted>Nothing yet. The agent posts things to test here.</Muted>
+          ) : null}
+          {item.comments.map((comment) => (
+            <CommentCard
+              key={comment.id}
+              comment={comment}
+              outcome={outcomes.get(comment.id) ?? null}
+              testTitle={comment.testId ? (tests.get(comment.testId)?.text ?? null) : null}
+              onResult={(outcome) => void change({ op: "result", test: comment.id, outcome })}
+              onAnswer={(answer) => void change({ op: "answer", question: comment.id, answer })}
+            />
+          ))}
+        </Section>
+      </div>
+      <FeedbackBox threadRef={props.threadRef} item={item} />
+    </div>
+  );
+}
+
+function IconToggle(props: {
+  readonly label: string;
+  readonly pressed: boolean;
+  readonly onClick: () => void;
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={props.label}
+      aria-pressed={props.pressed}
+      onClick={props.onClick}
+      className={cn(
+        "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-4",
+        props.pressed && "text-primary",
+      )}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+const STAGE_TONE: Record<FlagStage, string> = {
+  dev: "bg-muted text-muted-foreground",
+  me: "bg-blue-500/10 text-blue-700",
+  everyone: "bg-success/10 text-success",
+};
+const stageIndex = (stage: FlagStage) => FLAG_STAGES.findIndex((entry) => entry.id === stage);
+const stageLabel = (stage: FlagStage) => FLAG_STAGES.find((entry) => entry.id === stage)?.label;
+
+function StagePill(props: { readonly stage: FlagStage }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 rounded-full px-1.5 text-2xs",
+        STAGE_TONE[props.stage],
+      )}
+    >
+      <FlagIcon className="size-2.5" />
+      {stageLabel(props.stage)}
+    </span>
+  );
+}
+
+/**
+ * The release flag this item ships behind and the stage Rigo approved. The code's stage
+ * (release-flags.json) catches up with the next deploy; until then the row says so.
+ */
+function Release(props: {
+  readonly item: WorkItem;
+  readonly onChange: (body: { name?: string; stage?: FlagStage }) => void;
+}) {
+  const { item } = props;
+  const listId = useId();
+  const name = item.flag?.name ?? null;
+  const [draft, setDraft] = useState(name ?? "");
+  const approved = item.flag?.approved ?? "dev";
+  const inCode = name ? RELEASE_FLAGS.get(name) : undefined;
+  const saveName = () => {
+    const next = draft.trim();
+    if (next && next !== name) props.onChange({ name: next });
+  };
+  return (
+    <Section label="Release">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          size="sm"
+          list={listId}
+          value={draft}
+          aria-label="Release flag"
+          placeholder="flag-name"
+          className="w-40"
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={saveName}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              saveName();
+            }
+          }}
+        />
+        <datalist id={listId}>
+          {[...RELEASE_FLAGS.keys()].map((flag) => (
+            <option key={flag} value={flag} />
+          ))}
+        </datalist>
+        <div
+          role="radiogroup"
+          aria-label="Approved stage"
+          className="inline-flex overflow-hidden rounded-md border text-xs"
+        >
+          {FLAG_STAGES.map((stage) => (
+            <button
+              key={stage.id}
+              type="button"
+              role="radio"
+              aria-checked={approved === stage.id}
+              disabled={!name || item.stashed}
+              onClick={() => props.onChange({ stage: stage.id })}
+              className={cn(
+                "cursor-pointer border-r px-2 py-0.5 last:border-r-0 disabled:cursor-not-allowed disabled:opacity-50",
+                approved === stage.id ? "bg-foreground text-background" : "bg-background",
+              )}
+            >
+              {stage.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        {!name
+          ? "No flag yet. The agent names one when the work starts."
+          : !inCode
+            ? `${name} isn't in the code yet.`
+            : stageIndex(approved) > stageIndex(inCode.stage)
+              ? `In code: ${stageLabel(inCode.stage)}. ${stageLabel(approved)} ships with the next deploy.`
+              : stageIndex(approved) < stageIndex(inCode.stage)
+                ? `In code: ${stageLabel(inCode.stage)}. Goes back to ${stageLabel(approved)} with the next deploy.`
+                : `In code: ${stageLabel(inCode.stage)}.`}
+        {item.stashed ? " Stashed items stay at Dev." : ""}
+      </p>
+    </Section>
+  );
+}
+
+function Section(props: { readonly label: string; readonly children: React.ReactNode }) {
+  return (
+    <section className="mb-3">
+      <h3 className="mb-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+        {props.label}
+      </h3>
+      {props.children}
+    </section>
+  );
+}
+
+const Muted = (props: { readonly children: React.ReactNode }) => (
+  <p className="text-muted-foreground">{props.children}</p>
+);
+
+const fromAgent = (comment: ItemComment) => comment.by === "agent";
+
+function CommentCard(props: {
+  readonly comment: ItemComment;
+  readonly outcome: "pass" | "fail" | null;
+  readonly testTitle: string | null;
+  readonly onResult: (outcome: "pass" | "fail") => void;
+  readonly onAnswer: (answer: string) => void;
+}) {
+  const { comment } = props;
+  if (comment.kind === "test") {
+    return (
+      <div className="mb-2 rounded-lg border border-l-4 border-l-success px-3 py-2">
+        <Kicker>To test</Kicker>
+        <div className="font-semibold">{comment.text}</div>
+        {comment.pass ? (
+          <div className="text-xs text-muted-foreground">Pass: {comment.pass}</div>
+        ) : null}
+        <Pictures ids={comment.images} />
+        <div className="mt-1.5 flex gap-1.5">
+          <Button
+            size="xs"
+            variant={props.outcome === "pass" ? "default" : "outline"}
+            aria-pressed={props.outcome === "pass"}
+            onClick={() => props.onResult("pass")}
+          >
+            Pass
+          </Button>
+          <Button
+            size="xs"
+            variant={props.outcome === "fail" ? "destructive" : "outline"}
+            aria-pressed={props.outcome === "fail"}
+            onClick={() => props.onResult("fail")}
+          >
+            Fail
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  if (comment.kind === "question") {
+    return (
+      <div className="mb-2 rounded-lg border border-l-4 border-l-warning px-3 py-2">
+        <Kicker>Question</Kicker>
+        <div>{comment.text}</div>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {comment.options.map((option) => (
+            <Button
+              key={option}
+              size="xs"
+              variant={comment.answer?.text === option ? "default" : "outline"}
+              onClick={() => props.onAnswer(option)}
+            >
+              {option}
+            </Button>
+          ))}
+        </div>
+        {comment.answer && !comment.options.includes(comment.answer.text) ? (
+          <div className="mt-1 text-xs text-muted-foreground">You: {comment.answer.text}</div>
+        ) : null}
+      </div>
+    );
+  }
+  if (comment.kind === "interpretation") {
+    return (
+      <div className="mb-2 rounded-lg border border-l-4 border-primary/30 border-l-primary bg-primary/5 px-3 py-2">
+        <Kicker tone="text-primary">What I took from your review</Kicker>
+        <div className="whitespace-pre-wrap">{comment.text}</div>
+      </div>
+    );
+  }
+  if (fromAgent(comment)) {
+    return (
+      <div className="mb-2 rounded-lg border px-3 py-2">
+        <Kicker>Agent</Kicker>
+        <Note text={comment.text} />
+        <Pictures ids={comment.images} />
+      </div>
+    );
+  }
+  // Rigo's raw input: small and grey, it's data for the agent.
+  const chip =
+    comment.kind === "result"
+      ? comment.outcome === "pass"
+        ? { text: "PASS", tone: "bg-success/10 text-success" }
+        : { text: "FAIL", tone: "bg-destructive/10 text-destructive" }
+      : { text: comment.kind.toUpperCase(), tone: "bg-muted text-muted-foreground" };
+  return (
+    <div className="mb-1.5 rounded-lg border border-dashed bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground">
+      <span className={cn("mr-1.5 rounded px-1 font-semibold", chip.tone)}>{chip.text}</span>
+      {props.testTitle ? <span className="text-foreground">{props.testTitle}</span> : null}
+      {comment.text && props.testTitle ? <span>: {comment.text}</span> : null}
+      {comment.text && !props.testTitle ? <Note text={comment.text} /> : null}
+      <Pictures ids={comment.images} />
+    </div>
+  );
+}
+
+function Kicker(props: { readonly children: React.ReactNode; readonly tone?: string }) {
+  return (
+    <div
+      className={cn(
+        "mb-0.5 text-2xs font-semibold tracking-wide uppercase",
+        props.tone ?? "text-muted-foreground",
+      )}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+/** A note as light markdown (bold, lists, code), the same renderer as the chat. */
+function Note(props: { readonly text: string }) {
+  return <ChatMarkdown text={props.text} cwd={undefined} className="text-sm text-foreground" />;
+}
+
+/** Wraps the selection in `mark`, or prefixes each selected line with `line`. */
+function format(box: HTMLTextAreaElement, how: { wrap: string } | { line: string }): string {
+  const { selectionStart: from, selectionEnd: to, value } = box;
+  if ("wrap" in how) {
+    return value.slice(0, from) + how.wrap + value.slice(from, to) + how.wrap + value.slice(to);
+  }
+  const lineStart = value.lastIndexOf("\n", from - 1) + 1;
+  const block = value
+    .slice(lineStart, to)
+    .split("\n")
+    .map((line) => (line.startsWith(how.line) ? line : how.line + line))
+    .join("\n");
+  return value.slice(0, lineStart) + block + value.slice(to);
+}
+
+/**
+ * The feedback box pinned to the card: a note (light markdown, or dictated), pasted pictures, a
+ * screenshot of the browser, or Mark up on it; everything goes to this item.
+ */
+function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item: WorkItem }) {
+  const [text, setText] = useState("");
+  const [pictures, setPictures] = useState<ReadonlyArray<string>>([]);
+  const [busy, setBusy] = useState(false);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const dictation = useDictation((heard) =>
+    setText((current) =>
+      current && !current.endsWith(" ") ? `${current} ${heard}` : current + heard,
+    ),
+  );
+  const textarea = () => boxRef.current?.querySelector("textarea") ?? null;
+  const apply = (how: { wrap: string } | { line: string }) => {
+    const box = textarea();
+    if (!box) return;
+    const caret = box.selectionStart + ("wrap" in how ? how.wrap.length : how.line.length);
+    const empty = box.selectionStart === box.selectionEnd;
+    setText(format(box, how));
+    box.focus();
+    // With nothing selected, type straight into the new markers.
+    if (empty) requestAnimationFrame(() => box.setSelectionRange(caret, caret));
+  };
+  const screenshot = () => {
+    screenshotBrowser(props.threadRef)
+      .then((id) =>
+        id
+          ? setPictures((list) => [...list, id])
+          : fail(new Error("Open a page in the browser on the right first.")),
+      )
+      .catch(fail);
+  };
+  const markUp = () => {
+    void markUpBrowser(props.threadRef).then(
+      (opened) => opened || fail(new Error("Open a page in the browser on the right first.")),
+    );
+  };
+  const [askMarkup, setAskMarkup] = useState(false);
+  const send = async (markup?: "attach" | "skip") => {
+    if (markup === undefined && pendingMarkup(props.threadRef)) {
+      setAskMarkup(true);
+      return;
+    }
+    setAskMarkup(false);
+    dictation.stop();
+    setBusy(true);
+    try {
+      const taken = markup === "attach" ? await takePendingMarkup(props.threadRef) : null;
+      const images = taken ? [...pictures, taken.id] : pictures;
+      const note = [text.trim(), taken?.note ?? ""].filter(Boolean).join("\n\n");
+      if (!note && images.length === 0) return;
+      await changeWorkItems(props.threadRef.threadId, {
+        op: "comment",
+        item: props.item.id,
+        kind: images.length > 0 ? "shot" : "note",
+        text: note,
+        images,
+      });
+      setText("");
+      setPictures([]);
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const tool =
+    "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground";
+  return (
+    <div ref={boxRef} className="shrink-0 border-t bg-muted/20 px-3 py-2">
+      <div className="mb-1 flex items-center gap-1.5 text-2xs font-semibold text-primary">
+        <span className="size-1.5 rounded-full bg-primary" />
+        Your feedback goes to #{props.item.number}
+      </div>
+      <Pictures
+        ids={pictures}
+        onRemove={(id) => setPictures((list) => list.filter((entry) => entry !== id))}
+      />
+      <Textarea
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onPaste={(event) => {
+          picturesFrom(event)
+            .then((ids) => ids.length > 0 && setPictures((list) => [...list, ...ids]))
+            .catch(fail);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            void send();
+          }
+        }}
+        placeholder={
+          dictation.listening
+            ? "Listening… speak, then press the mic again"
+            : "Note, or paste a screenshot… (Ctrl+Enter sends)"
+        }
+        rows={5}
+        className="mt-1"
+      />
+      {askMarkup ? (
+        <MarkupPrompt
+          target={`#${props.item.number}`}
+          onAttach={() => void send("attach")}
+          onSkip={() => void send("skip")}
+        />
+      ) : null}
+      <div className="mt-1.5 flex items-center gap-0.5">
+        <button
+          type="button"
+          aria-label="Bold"
+          onClick={() => apply({ wrap: "**" })}
+          className={tool}
+        >
+          <BoldIcon className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Bulleted list"
+          onClick={() => apply({ line: "- " })}
+          className={tool}
+        >
+          <ListIcon className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Code"
+          onClick={() => apply({ wrap: "`" })}
+          className={tool}
+        >
+          <CodeIcon className="size-3.5" />
+        </button>
+        <span className="mx-1 h-4 w-px bg-border" />
+        {dictation.supported ? (
+          <button
+            type="button"
+            aria-label={dictation.listening ? "Stop dictation" : "Dictate"}
+            aria-pressed={dictation.listening}
+            onClick={dictation.toggle}
+            className={cn(tool, dictation.listening && "bg-destructive/10 text-destructive")}
+          >
+            <MicIcon className="size-3.5" />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          aria-label="Screenshot the browser"
+          onClick={screenshot}
+          className={tool}
+        >
+          <CameraIcon className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Mark up the browser"
+          onClick={markUp}
+          className={cn(tool, "flex items-center gap-1 text-xs")}
+        >
+          <PenToolIcon className="size-3.5" /> Mark up
+        </button>
+        <Button size="sm" className="ml-auto" onClick={() => void send()} disabled={busy}>
+          <SendIcon /> Send
+        </Button>
+      </div>
+    </div>
+  );
+}

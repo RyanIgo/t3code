@@ -77,7 +77,7 @@ export async function addMarkupToComment(
   window.postMessage({ type: "t3-fleet:page-edited", threadId }, window.location.origin);
 }
 
-async function uploadPicture(file: File): Promise<string> {
+export async function uploadPicture(file: File): Promise<string> {
   const upload = await fetch("/fleet/workpages/images", {
     method: "POST",
     headers: { "content-type": "application/json" },

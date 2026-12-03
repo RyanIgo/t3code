@@ -307,12 +307,13 @@ export function paintShape(
       break;
     }
     case "arrow": {
-      const [a, b] = arrowHead(shape.from, shape.to, width * 6);
+      // The head sits where the drag started (the thing being pointed at); the tail follows the drag.
+      const [a, b] = arrowHead(shape.to, shape.from, width * 6);
       ctx.beginPath();
-      ctx.moveTo(shape.from.x, shape.from.y);
-      ctx.lineTo(shape.to.x, shape.to.y);
+      ctx.moveTo(shape.to.x, shape.to.y);
+      ctx.lineTo(shape.from.x, shape.from.y);
       ctx.moveTo(a.x, a.y);
-      ctx.lineTo(shape.to.x, shape.to.y);
+      ctx.lineTo(shape.from.x, shape.from.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
       break;

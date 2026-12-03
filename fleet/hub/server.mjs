@@ -32,6 +32,7 @@ import {
   dismissLine,
   placeComments,
 } from "./workPage.mjs";
+import { changeItems, itemsView } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
@@ -1645,10 +1646,59 @@ async function handleWorkPages(pathname, req, res, login) {
   return true;
 }
 
+// A chat's Work Items (workItems.mjs): GET /fleet/workitems/<thread id> lists them (an agent
+// reading with ?reader=agent marks them read); POST applies one op (create, update, status,
+// comment, result, answer, remove). Pictures go through /fleet/workpages/images.
+const WORK_ITEMS = /^\/fleet\/workitems\/([\w:.%-]{1,300})$/;
+
+async function handleWorkItems(pathname, req, res, login) {
+  const match = WORK_ITEMS.exec(pathname);
+  if (!match) return false;
+  const threadId = decodeURIComponent(match[1]);
+  const url = new URL(req.url, "http://hub");
+  if (req.method === "GET") {
+    const doc = notesDocument();
+    send(res, 200, {
+      threadId,
+      app: chatAppFor(doc, threadId),
+      ...itemsView(doc.workItems?.[threadId]),
+    });
+    if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId]) {
+      notes.change((current) => {
+        const state = current.workItems?.[threadId];
+        if (state && (state.humanVersion ?? 0) > (state.agentSeen ?? 0))
+          state.agentSeen = state.version;
+      }, login);
+    }
+    return true;
+  }
+  if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
+  const body = await readJsonBody(req);
+  const by = cleanBy(body?.by, login);
+  const id = NodeCrypto.randomBytes(6).toString("hex");
+  const apply = (doc, at) => {
+    const result = changeItems(doc.workItems?.[threadId], body, { at, by, id });
+    if (result.error) return result;
+    doc.workItems ??= {};
+    result.state.app ??= chatAppFor(doc, threadId);
+    doc.workItems[threadId] = result.state;
+    return { ok: true, item: result.item, comment: result.comment ?? null };
+  };
+  const preview = apply(notesDocument(), new Date().toISOString());
+  if (preview.error) return (send(res, 400, preview), true);
+  let outcome = preview;
+  notes.change((doc, at) => {
+    outcome = apply(doc, at);
+  }, login);
+  send(res, outcome.error ? 400 : 200, outcome);
+  return true;
+}
+
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
 // /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
 async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages")) return handleWorkPages(pathname, req, res, login);
+  if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
   if (pathname === "/fleet/sidebar" && req.method === "GET") {
     send(res, 200, sidebarView(notesDocument(), workStatus().chats));
     return true;
@@ -1768,6 +1818,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/sidebar" ||
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages") ||
+        pathname.startsWith("/fleet/workitems/") ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||
         pathname.startsWith("/fleet/projects")) &&
@@ -1801,7 +1852,8 @@ const server = NodeHttp.createServer(async (req, res) => {
       return;
     }
     if (pathname === "/fleet/whoami") {
-      send(res, 200, { login });
+      // owner: the app's "Me" release stage turns a flag on for the hub's owners only.
+      send(res, 200, { login, owner });
       return;
     }
     const documentName = pathname.match(/^\/fleet\/(\w+)$/)?.[1];

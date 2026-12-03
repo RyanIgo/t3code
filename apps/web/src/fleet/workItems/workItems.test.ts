@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { groupItems, parseShorthand, parseWorkItems, testOutcomes } from "./workItems";
+
+const raw = (over: Record<string, unknown>) => ({
+  id: "a",
+  number: 1,
+  type: "bug",
+  title: "t",
+  status: "added",
+  updatedAt: "2026-12-03T10:00:00Z",
+  comments: [],
+  summary: {},
+  ...over,
+});
+
+describe("parseShorthand", () => {
+  it("reads type, title, area, urgency, details, right-looks-like and link", () => {
+    const draft = parseShorthand(
+      "bug: phone bar covers the keyboard @mobile !\n  - any chat\n  iPhone 15\n  > bar hides while typing\n  link https://hub/chat",
+    );
+    expect(draft).toMatchObject({
+      type: "bug",
+      title: "phone bar covers the keyboard",
+      area: "mobile",
+      urgent: true,
+      details: "- any chat\n- iPhone 15",
+      right: "bar hides while typing",
+      link: "https://hub/chat",
+    });
+  });
+
+  it("defaults to a bug and keeps a plain title", () => {
+    expect(parseShorthand("comment box loses text")).toMatchObject({
+      type: "bug",
+      title: "comment box loses text",
+      urgent: false,
+    });
+    expect(parseShorthand("feat: share sheet").type).toBe("feature");
+  });
+});
+
+describe("parseWorkItems", () => {
+  it("drops malformed entries and fills defaults", () => {
+    const items = parseWorkItems({
+      items: [raw({}), { id: 3 }, raw({ id: "b", type: "nope", status: "nope" })],
+    });
+    expect(items.map((item) => item.id)).toEqual(["a", "b"]);
+    expect(items[1]).toMatchObject({ type: "bug", status: "added" });
+    expect(parseWorkItems(null)).toEqual([]);
+  });
+});
+
+describe("groupItems and testOutcomes", () => {
+  it("puts items that need Rigo first, urgent new items first", () => {
+    const items = parseWorkItems({
+      items: [
+        raw({ id: "n1", number: 1 }),
+        raw({ id: "n2", number: 2, urgent: true }),
+        raw({ id: "y", status: "test", summary: { needsYou: true } }),
+        raw({ id: "d", status: "done" }),
+      ],
+    });
+    const groups = groupItems(items);
+    expect(groups[1].items.map((item) => item.id)).toEqual(["y"]);
+    expect(groups[3].items.map((item) => item.id)).toEqual(["n2", "n1"]);
+    expect(groups[4].items.map((item) => item.id)).toEqual(["d"]);
+  });
+
+  it("puts pinned items on top and stashed ones at the bottom, out of the other groups", () => {
+    const items = parseWorkItems({
+      items: [
+        raw({ id: "p", pinned: true, status: "test", summary: { needsYou: true } }),
+        raw({ id: "s", stashed: true, pinned: true }),
+        raw({ id: "n" }),
+      ],
+    });
+    const groups = groupItems(items);
+    expect(groups.map((group) => [group.id, group.items.map((item) => item.id)])).toEqual([
+      ["pinned", ["p"]],
+      ["you", []],
+      ["agent", []],
+      ["new", ["n"]],
+      ["done", []],
+      ["stashed", ["s"]],
+    ]);
+  });
+
+  it("reads an item's flag, Dev when the stage is unknown", () => {
+    const [item] = parseWorkItems({
+      items: [raw({ flag: { name: "work-items", approved: "later" } })],
+    });
+    expect(item!.flag).toEqual({ name: "work-items", approved: "dev" });
+  });
+
+  it("takes each test's latest result", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          comments: [
+            { id: "t1", kind: "test", text: "a" },
+            { id: "r1", kind: "result", testId: "t1", outcome: "fail" },
+            { id: "r2", kind: "result", testId: "t1", outcome: "pass" },
+            { id: "t2", kind: "test", text: "b" },
+          ],
+        }),
+      ],
+    });
+    expect([...testOutcomes(item!)]).toEqual([
+      ["t1", "pass"],
+      ["t2", null],
+    ]);
+  });
+});

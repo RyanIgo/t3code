@@ -1,0 +1,10 @@
+{
+  "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only; everyone = released. Changing a stage is a code change that ships with a deploy. Each flag names the work item it belongs to.",
+  "flags": {
+    "work-items": {
+      "stage": "me",
+      "what": "Work Items view in the Review tab (Chat | Page | Items)",
+      "item": "Dev platform: front-end with Rigo · Work Items"
+    }
+  }
+}
