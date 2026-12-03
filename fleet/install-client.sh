@@ -406,6 +406,9 @@ if [[ "$detached" != 1 ]]; then
 fi
 
 if [[ "$build" == 1 ]]; then
+  # Untracked copies beside tracked files (FleetNav.ts beside FleetNav.tsx) win module
+  # resolution and fail the build; name them instead of a wall of MISSING_EXPORT errors.
+  node "$repo_root/fleet/strayFiles.mjs" "$repo_root"
   (cd "$repo_root" && vp install --frozen-lockfile && vp run --filter @t3tools/web build)
 fi
 dist_dir="$repo_root/apps/web/dist"
