@@ -237,6 +237,7 @@ import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { shortcutLabelForCommand } from "../keybindings";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+import { useMobileSidebarSheetMounted } from "./ui/sidebar";
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import { newMessageId } from "~/lib/utils";
@@ -2646,6 +2647,13 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectCwd,
     onDiffPanelOpen,
   });
+  // Fleet fork: on a phone the menu and the right panel are both slide-in sheets; opening the
+  // menu closes the panel so the two never stack.
+  const mobileMenuOpen = useMobileSidebarSheetMounted();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the phone's right panel sheet when the menu sheet opens over it
+  useEffect(() => {
+    if (mobileMenuOpen && shouldUsePlanSidebarSheet && rightPanelOpen) closePreviewPanelStable();
+  }, [closePreviewPanelStable, mobileMenuOpen, rightPanelOpen, shouldUsePlanSidebarSheet]);
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
     acknowledgeActiveThreadWoke,

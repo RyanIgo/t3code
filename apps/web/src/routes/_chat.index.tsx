@@ -1,7 +1,7 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -11,7 +11,11 @@ import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
-import { SidebarInset } from "../components/ui/sidebar";
+import { SidebarInset, useSidebarMobile } from "../components/ui/sidebar";
+import { lastOpenedChat } from "../fleet/opening/lastOpenedChat";
+import { useFleetSidebarView } from "../fleet/sidebar/FleetSidebar";
+import { buildThreadRouteParams } from "../threadRoutes";
+import { useUiStateStore } from "../uiStateStore";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import {
@@ -44,6 +48,34 @@ function IndexDraftLanding() {
   const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
+  const navigate = useNavigate();
+  const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const lastChat = lastOpenedChat(threads, visits);
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const { setView } = useFleetSidebarView();
+  const [waited, setWaited] = useState(false);
+
+  // Fleet fork: give the chat list a moment to load before falling back to a new draft.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-shot timer held until unmount that ends the wait for the chat list
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaited(true), 2000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fleet fork: open the last chat (and the Now list on a phone) instead of a new draft
+  useEffect(() => {
+    if (lastChat === null || !isStillOnIndex()) return;
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(lastChat.environmentId, lastChat.id)),
+      replace: true,
+    }).then(() => {
+      // Opened after the move: a route change closes the phone's menu.
+      if (!isMobile) return;
+      setView("now");
+      setOpenMobile(true);
+    });
+  }, [isMobile, lastChat, navigate, setOpenMobile, setView]);
 
   const mostRecentProject =
     sortScopedProjectsForSidebar(
@@ -56,7 +88,13 @@ function IndexDraftLanding() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
-    if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
+    if (
+      lastChat !== null ||
+      (!bootstrapped && !waited) ||
+      mostRecentProject === null ||
+      startedAttemptRef.current === attempt ||
+      !isStillOnIndex()
+    ) {
       return;
     }
     const projectRef = scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id);
@@ -73,7 +111,7 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, bootstrapped, handleNewThread, lastChat, mostRecentProject, waited]);
 
   if (mostRecentProject !== null) {
     return startState.failed ? (
