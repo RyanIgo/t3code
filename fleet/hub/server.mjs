@@ -1711,6 +1711,13 @@ async function handleProjects(pathname, req, res, login) {
     send(res, 200, pageOf(app));
     return true;
   }
+  // The ticket archive: every ticket of this repo, closed ones included.
+  if (req.method === "GET" && list === "tickets" && !itemId) {
+    send(res, 200, {
+      tickets: ticketList(notesDocument(), app, { closedDays: Number.POSITIVE_INFINITY }),
+    });
+    return true;
+  }
   if (req.method !== "POST") {
     send(res, 405, { error: "method-not-allowed" }, { allow: "GET, POST" });
     return true;

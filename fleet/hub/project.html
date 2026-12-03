@@ -254,6 +254,39 @@
         color: var(--quiet);
         margin: 4px;
       }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 16px;
+        width: min(560px, calc(100vw - 32px));
+        background: var(--card, #fff);
+        color: var(--ink);
+      }
+      dialog.wide {
+        width: min(900px, calc(100vw - 32px));
+        max-height: 85vh;
+      }
+      dialog::backdrop {
+        background: rgb(0 0 0 / 0.35);
+      }
+      .arch {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      .arch td,
+      .arch th {
+        text-align: left;
+        padding: 6px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      .arch tr[data-arch] {
+        cursor: pointer;
+      }
+      .arch tr[data-arch]:hover {
+        background: var(--bg);
+      }
       .ticket {
         border: 1px solid var(--line);
         border-radius: 8px;
@@ -368,10 +401,16 @@
       </section>
 
       <section>
-        <h2>Tickets</h2>
-        <details id="new-ticket-box">
-          <summary>New ticket</summary>
-          <form class="grid" id="new-ticket" style="margin: 8px 0 12px">
+        <div class="row" style="justify-content: space-between">
+          <h2 style="margin: 0">Tickets</h2>
+          <div class="row">
+            <button id="open-archive">Archive</button
+            ><button class="primary" id="open-new-ticket">New ticket</button>
+          </div>
+        </div>
+        <dialog id="new-ticket-box">
+          <h2>New ticket</h2>
+          <form class="grid" id="new-ticket" method="dialog">
             <div class="row">
               <select id="t-type" aria-label="Type">
                 <option value="hotfix">Hot fix: broken in production</option>
@@ -391,9 +430,27 @@
               </select>
             </div>
             <textarea id="t-said" placeholder="What they said (paste it)"></textarea>
-            <div><button class="primary">Open ticket</button></div>
+            <div class="row" style="justify-content: flex-end">
+              <button type="button" data-close-dialog>Cancel</button
+              ><button class="primary">Open ticket</button>
+            </div>
           </form>
-        </details>
+        </dialog>
+        <dialog id="archive-box" class="wide">
+          <div class="row" style="justify-content: space-between">
+            <h2 style="margin: 0">All tickets</h2>
+            <button data-close-dialog>Close</button>
+          </div>
+          <div class="row" style="margin: 10px 0">
+            <input id="archive-q" placeholder="Search title, who, outcome" style="flex: 1" />
+            <select id="archive-state" aria-label="Show">
+              <option value="all">All</option>
+              <option value="open">Open</option>
+              <option value="closed">Closed</option>
+            </select>
+          </div>
+          <div id="archive"></div>
+        </dialog>
         <div id="tickets"></div>
       </section>
 
@@ -602,8 +659,13 @@
         $("new-chat").hidden = !generic;
         if (generic) $("new-chat").href = generic;
         $("set-repo").hidden = Boolean(view.repo);
+        const openOnes = view.tickets.filter((t) => t.state !== "closed");
+        const closedWeek = view.tickets.filter((t) => t.state === "closed");
         $("tickets").innerHTML =
-          view.tickets.map(ticketHtml).join("") || `<div class="muted">No open tickets.</div>`;
+          (openOnes.map(ticketHtml).join("") || `<div class="muted">No open tickets.</div>`) +
+          (closedWeek.length
+            ? `<details ${openTickets.size && closedWeek.some((t) => openTickets.has(t.id)) ? "open" : ""}><summary>Closed in the last 7 days (${closedWeek.length})</summary>${closedWeek.map(ticketHtml).join("")}</details>`
+            : "");
         $("roster").innerHTML = view.roster
           .map(
             (a) => `<div class="agent">
@@ -879,6 +941,70 @@
           })
           .catch((err) => flash(err.message));
       });
+      $("open-new-ticket").addEventListener("click", () => {
+        $("new-ticket-box").showModal();
+        $("t-title").focus();
+      });
+      document.addEventListener("click", (e) => {
+        if (e.target.closest?.("[data-close-dialog]")) e.target.closest("dialog")?.close();
+      });
+      // Archive: every ticket of this repo. Ones still on the page jump there; older ones open here.
+      let archive = [];
+      const day = (at) => (at ? new Date(at).toLocaleDateString() : "");
+      function paintArchive() {
+        const q = $("archive-q").value.trim().toLowerCase();
+        const show = $("archive-state").value;
+        const rows = archive
+          .filter((t) => show === "all" || (show === "closed") === (t.state === "closed"))
+          .filter(
+            (t) =>
+              !q ||
+              [t.title, t.who, t.outcome, TYPE_NAMES[t.type]].some((v) =>
+                String(v ?? "")
+                  .toLowerCase()
+                  .includes(q),
+              ),
+          )
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        $("archive").innerHTML = rows.length
+          ? `<table class="arch"><tr><th>Opened</th><th>Type</th><th>Title</th><th>Who</th><th>State</th><th>Closed</th></tr>${rows
+              .map(
+                (t) =>
+                  `<tr data-arch="${esc(t.id)}"><td>${day(t.createdAt)}</td><td><span class="tag ${esc(t.type)}">${TYPE_NAMES[t.type] ?? esc(t.type)}</span></td><td><b>${esc(t.title)}</b>${t.outcome ? `<div class="muted">${esc(t.outcome)}</div>` : ""}</td><td>${esc(t.who ?? "")}</td><td>${STATE_NAMES[t.state] ?? esc(t.state)}</td><td>${day(t.closedAt)}</td></tr><tr hidden data-arch-body="${esc(t.id)}"><td colspan="6"></td></tr>`,
+              )
+              .join("")}</table>`
+          : `<div class="muted">No tickets match.</div>`;
+      }
+      $("open-archive").addEventListener("click", () => {
+        $("archive").innerHTML = `<div class="muted">Loading…</div>`;
+        $("archive-box").showModal();
+        api("/tickets")
+          .then((r) => {
+            archive = r.tickets;
+            paintArchive();
+          })
+          .catch((err) => flash(err.message));
+      });
+      $("archive-q").addEventListener("input", paintArchive);
+      $("archive-state").addEventListener("change", paintArchive);
+      $("archive").addEventListener("click", (e) => {
+        const id = e.target.closest?.("tr[data-arch]")?.dataset.arch;
+        if (!id) return;
+        if (view.tickets.some((t) => t.id === id)) {
+          $("archive-box").close();
+          openTickets.add(id);
+          render();
+          document.getElementById(`ticket-${id}`)?.scrollIntoView({ block: "center" });
+          return;
+        }
+        const body = document.querySelector(`[data-arch-body="${CSS.escape(id)}"]`);
+        if (!body) return;
+        body.hidden = !body.hidden;
+        if (!body.hidden) {
+          openTickets.add(id);
+          body.firstElementChild.innerHTML = ticketHtml(archive.find((t) => t.id === id));
+        }
+      });
       $("new-ticket").addEventListener("submit", (e) => {
         e.preventDefault();
         api("/tickets", {
@@ -890,7 +1016,7 @@
         })
           .then((r) => {
             for (const id of ["t-title", "t-who", "t-said"]) $(id).value = "";
-            $("new-ticket-box").open = false;
+            $("new-ticket-box").close();
             openTickets.add(r.ticket.id);
             view = r.page;
             render();

@@ -230,6 +230,17 @@ it("lists tickets waiting on Rigo first and hot fixes ahead of the rest", () => 
   expect(projectView(doc, "A").tickets).toHaveLength(2);
 });
 
+it("keeps tickets closed over a week out of the page but in the archive", () => {
+  const doc = {};
+  addTicket(doc, { app: "A", type: "question", title: "old" }, at, "k1");
+  updateTicket(doc, "k1", { close: "Answered" }, at, "b1");
+  const later = Date.parse(at) + 8 * 24 * 3600 * 1000;
+  expect(ticketList(doc, "A", { nowMs: later })).toHaveLength(0);
+  expect(
+    ticketList(doc, "A", { nowMs: later, closedDays: Number.POSITIVE_INFINITY }).map((t) => t.id),
+  ).toEqual(["k1"]);
+});
+
 it("builds the hub home with each repo's open tickets and what waits on Rigo", () => {
   const doc = {
     work: { t1: { app: "A", role: "frontend", waitingOnRigo: "Pick a layout", updatedAt: at } },
