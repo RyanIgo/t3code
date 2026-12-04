@@ -287,6 +287,37 @@ export type BootServiceStep = {
 /** Must exceed systemd TimeoutStopSec and launchd ExitTimeOut (both 90s) to avoid shutdown races. */
 const STOP_STEP_TIMEOUT = Duration.seconds(120);
 
+/**
+ * Older macOS (Sonoma and earlier) rejects `bootout --wait` as a usage error (exit 64) and leaves the
+ * job loaded, so the bootstrap that follows fails with EIO (exit 5). When the job is still loaded,
+ * boot it out without `--wait` and poll until launchd lets go; a no-op once `--wait` worked.
+ */
+const LAUNCHD_STOP_FALLBACK_SCRIPT = [
+  'launchctl print "$1" >/dev/null 2>&1 || exit 0',
+  'launchctl bootout "$1"',
+  "i=0",
+  'while [ "$i" -lt 100 ] && launchctl print "$1" >/dev/null 2>&1; do sleep 1; i=$((i + 1)); done',
+  '! launchctl print "$1" >/dev/null 2>&1',
+].join("\n");
+
+const launchdStopSteps = (step: string, serviceTarget: string): ReadonlyArray<BootServiceStep> => [
+  // bootout --wait is undocumented but waits through ExitTimeOut, preventing bootstrap EIO races.
+  {
+    step,
+    command: "launchctl",
+    args: ["bootout", "--wait", serviceTarget],
+    optional: true,
+    timeout: STOP_STEP_TIMEOUT,
+  },
+  {
+    step: `${step} (older macOS)`,
+    command: "/bin/sh",
+    args: ["-c", LAUNCHD_STOP_FALLBACK_SCRIPT, "t3-launchd-stop", serviceTarget],
+    optional: true,
+    timeout: STOP_STEP_TIMEOUT,
+  },
+];
+
 interface BootServiceHandoff {
   readonly prepare: ReadonlyArray<BootServiceStep>;
   readonly restart: ReadonlyArray<BootServiceStep>;
@@ -420,16 +451,7 @@ function launchdManager(input: {
         homeDir: input.homeDir,
         environmentPath: input.environmentPath,
       }),
-    // bootout --wait is undocumented but waits through ExitTimeOut, preventing bootstrap EIO races.
-    stop: [
-      {
-        step: "stopping the installed launch agent",
-        command: "launchctl",
-        args: ["bootout", "--wait", serviceTarget],
-        optional: true,
-        timeout: STOP_STEP_TIMEOUT,
-      },
-    ],
+    stop: launchdStopSteps("stopping the installed launch agent", serviceTarget),
     activate: [
       // A persisted `launchctl disable` override refuses bootstrap; clear it.
       {
@@ -452,15 +474,7 @@ function launchdManager(input: {
       },
     ],
     // Persisted launchctl disable overrides would block reinstall.
-    deactivate: [
-      {
-        step: "stopping the service",
-        command: "launchctl",
-        args: ["bootout", "--wait", serviceTarget],
-        optional: true,
-        timeout: STOP_STEP_TIMEOUT,
-      },
-    ],
+    deactivate: launchdStopSteps("stopping the service", serviceTarget),
     finalize: [],
   };
 }
