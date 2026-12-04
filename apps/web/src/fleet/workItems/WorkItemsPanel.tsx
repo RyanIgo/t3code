@@ -158,7 +158,7 @@ function WorkItemsOnHub(props: {
         working={props.working}
         app={app}
       />
-      <ItemsAppBar threadRef={props.threadRef} />
+      <ItemsAppBar threadRef={props.threadRef} itemLink={active?.link ?? null} />
       <div className="flex min-h-0 flex-1">
         <div className="flex w-56 shrink-0 flex-col border-r bg-background">
           <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
@@ -311,11 +311,18 @@ function ChatHeader(props: {
  * The app under review, as in the guide above the chat: Online / Offline light, open it beside,
  * and Start / Stop (asks this chat's agent). Shown here because Items can fold the chat away.
  */
-function ItemsAppBar(props: { readonly threadRef: ScopedThreadRef }) {
+function ItemsAppBar(props: {
+  readonly threadRef: ScopedThreadRef;
+  /** The selected item's link: the app to show when the agent hasn't posted one. */
+  readonly itemLink: string | null;
+}) {
   const app = useReviewApp(props.threadRef);
+  const itemLink = props.itemLink && /^https?:\/\//.test(props.itemLink) ? props.itemLink : null;
+  const url = app.url ?? itemLink;
+  const open = app.url ? app.open : () => itemLink && openInBrowser(itemLink);
   return (
     <div className="shrink-0 bg-background">
-      <AppBar url={app.url} onOpen={app.open} onAsk={app.ask} trailing={null} />
+      <AppBar url={url} onOpen={open} onAsk={app.ask} trailing={null} />
     </div>
   );
 }
