@@ -188,11 +188,11 @@ describe("itemsChangedMessage", () => {
     expect(itemsChangedMessage(items.slice(1), "handson")).toBeNull();
   });
 
-  it("features ship flagged unless the hub says otherwise", () => {
+  it("items ship unflagged unless Rigo turned the flag on (#22)", () => {
     const items = parseWorkItems({
-      items: [raw({ id: "f", type: "feature" }), raw({ id: "g", type: "feature", flagged: false })],
+      items: [raw({ id: "f", type: "feature" }), raw({ id: "g", type: "feature", flagged: true })],
     });
-    expect(items.map((item) => item.flagged)).toEqual([true, false]);
+    expect(items.map((item) => item.flagged)).toEqual([false, true]);
   });
 });
 

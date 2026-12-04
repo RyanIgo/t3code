@@ -1,0 +1,113 @@
+/**
+ * Fleet fork (#23): collects this machine's pending Work Items wakes from the fleet hub and posts
+ * each into its chat as a queued message, so the agent hears Rigo's changes and Later's daily
+ * pickup with no browser open. Same fixed ids on a retry, so a wake never posts twice.
+ */
+import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { forkParked } from "../serverActivation.ts";
+import { hubOrigin } from "./FleetHubReporter.ts";
+
+const POLL = Duration.seconds(15);
+
+const WakeJob = Schema.Struct({ id: Schema.String, threadId: Schema.String, text: Schema.String });
+const WakeJobs = Schema.Struct({ jobs: Schema.Array(WakeJob) });
+const encodeAck = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Struct({ ids: Schema.Array(Schema.String) })),
+);
+
+export const layer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const hub = yield* hubOrigin;
+    if (hub === null) return;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+    const environmentId = yield* identity.getEnvironmentId;
+    const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
+    yield* Effect.logInfo("fleet hub wakes on", { hub });
+
+    // A chat can move project (No project to a project) between the lookup and the send:
+    // follow it, as scheduled tasks do. The same ids replay safely.
+    const post = (
+      job: typeof WakeJob.Type,
+      threadId: ThreadId,
+      projectId: ProjectId,
+      retries: number,
+    ): ReturnType<typeof threads.sendToThread> =>
+      threads
+        .sendToThread({
+          projectId,
+          commandId: CommandId.make(job.id),
+          threadId,
+          messageId: MessageId.make(`${job.id}:message`),
+          text: job.text,
+          attachments: [],
+          mode: "queue",
+          createdBy: "user",
+          creationSource: "server",
+        })
+        .pipe(
+          Effect.catchTags({
+            ThreadManagementThreadNotFoundError: (error) =>
+              retries === 0
+                ? Effect.fail(error)
+                : threads.getThreadShell(threadId).pipe(
+                    Effect.orElseSucceed(() => null),
+                    Effect.flatMap((shell) =>
+                      shell == null || shell.projectId === projectId
+                        ? Effect.fail(error)
+                        : post(job, threadId, shell.projectId, retries - 1),
+                    ),
+                  ),
+          }),
+        );
+
+    // True when the wake is settled: posted, or its chat is gone (nothing to retry).
+    const deliver = Effect.fn("FleetHubWake.deliver")(function* (job: typeof WakeJob.Type) {
+      const threadId = ThreadId.make(job.threadId);
+      const shell = yield* threads.getThreadShell(threadId);
+      if (shell == null) return true;
+      yield* post(job, threadId, shell.projectId, 2);
+      return true;
+    });
+    const settle = (job: typeof WakeJob.Type) =>
+      deliver(job).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("fleet hub wake not delivered", { id: job.id, cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
+
+    const collectOnce = Effect.fn("FleetHubWake.collectOnce")(function* () {
+      const response = yield* http.execute(
+        HttpClientRequest.get(`${hub}/fleet/wake`, { urlParams: { environmentId } }),
+      );
+      const { jobs } = yield* HttpClientResponse.schemaBodyJson(WakeJobs)(response);
+      const settled: Array<string> = [];
+      for (const job of jobs) if (yield* settle(job)) settled.push(job.id);
+      if (settled.length === 0) return;
+      yield* http.execute(
+        HttpClientRequest.post(`${hub}/fleet/wake/ack`).pipe(
+          HttpClientRequest.bodyText(encodeAck({ ids: settled }), "application/json"),
+        ),
+      );
+    });
+
+    yield* forkParked(
+      collectOnce().pipe(
+        Effect.timeout(Duration.seconds(30)),
+        Effect.catchCause((cause) => Effect.logDebug("fleet hub wake check failed", { cause })),
+        Effect.repeat(Schedule.spaced(POLL)),
+      ),
+    );
+  }),
+).pipe(Layer.provide(FetchHttpClient.layer));

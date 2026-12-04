@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { useAppMessageSender } from "../../components/review/reviewWindow";
 import { itemsChangedMessage, type ItemsMeta, nextPickup, type WorkItem } from "./workItems";
-import { changeWorkItems } from "./workItemsStore";
+import { changeWorkItems, freshWorkItems } from "./workItemsStore";
 
 /** How long Rigo's changes must sit still before the agent is told, so a burst is one message. */
 const ITEMS_QUIET_MS = 10_000;
@@ -28,18 +28,30 @@ export function useItemsNotifier(
   const send = useAppMessageSender(key);
   const later = meta.mode === "later";
   // The change to tell about, or null when the agent is up to date; a new change restarts the wait.
-  const waitingFor = !later && meta.humanVersion > meta.agentSeen ? meta.humanVersion : null;
+  // When the chat's machine collects the hub's wakes, the hub tells the agent instead.
+  const waitingFor =
+    !later && !meta.hubWakes && meta.humanVersion > Math.max(meta.agentSeen, meta.toldVersion)
+      ? meta.humanVersion
+      : null;
   const saved = later ? items.filter((item) => item.unread.length > 0 && !item.handedAt) : [];
   const [now, setNow] = useState(() => new Date());
   const pickupAt = nextPickup(meta.laterTime, meta.lastPickupAt, now);
 
   const tell = async () => {
-    if (send === undefined || (told.get(key) ?? 0) >= meta.humanVersion) return;
-    const message = itemsChangedMessage(items, meta.mode);
+    if (send === undefined) return;
+    // Another window (or the agent's own read) may already have covered this: ask the hub, so a
+    // stale tab never re-sends old changes or the wrong mode.
+    const fresh = await freshWorkItems(threadRef.threadId);
+    const version = fresh.meta.humanVersion;
+    const covered = Math.max(fresh.meta.agentSeen, fresh.meta.toldVersion);
+    if (fresh.meta.mode === "later" || fresh.meta.hubWakes || covered >= version) return;
+    if ((told.get(key) ?? 0) >= version) return;
+    const message = itemsChangedMessage(fresh.items, fresh.meta.mode);
     if (message === null) return;
-    told.set(key, meta.humanVersion);
+    told.set(key, version);
     try {
       await send(message);
+      await changeWorkItems(threadRef.threadId, { op: "told", version }).catch(() => undefined);
     } catch {
       told.delete(key);
     }
@@ -63,7 +75,11 @@ export function useItemsNotifier(
   const checkPickup = useEffectEvent(() => {
     const at = new Date();
     setNow(at);
-    if (saved.length > 0 && nextPickup(meta.laterTime, meta.lastPickupAt, at) <= at)
+    if (
+      !meta.hubWakes &&
+      saved.length > 0 &&
+      nextPickup(meta.laterTime, meta.lastPickupAt, at) <= at
+    )
       void handOver().catch(() => undefined);
   });
 

@@ -42,7 +42,8 @@ const ChatsReport = Schema.Struct({
 });
 const encodeReport = Schema.encodeSync(Schema.fromJsonString(ChatsReport));
 
-const hubOrigin = Effect.gen(function* () {
+/** The fleet hub's address on this machine, or null when it has none. */
+export const hubOrigin = Effect.gen(function* () {
   const fromEnv = yield* Config.String("T3_FLEET_HUB_URL").pipe(Config.option);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

@@ -199,6 +199,10 @@ export interface ItemsMeta {
   /** Later's daily pickup, "HH:MM" in Rigo's local time, and when it last ran. */
   readonly laterTime: string;
   readonly lastPickupAt: string | null;
+  /** The latest change a window (or the hub) already told the agent about. */
+  readonly toldVersion: number;
+  /** The chat's machine collects the hub's wakes, so the hub tells the agent, not this window. */
+  readonly hubWakes: boolean;
 }
 
 export function parseItemsMeta(body: unknown): ItemsMeta {
@@ -211,6 +215,8 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
       ? str(entry.laterTime)
       : "19:00",
     lastPickupAt: strOrNull(entry.lastPickupAt),
+    toldVersion: num(entry.toldVersion),
+    hubWakes: entry.hubWakes === true,
   };
 }
 
@@ -390,7 +396,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         pinned: entry.pinned === true,
         stashed: entry.stashed === true,
         flag: parseFlag(entry.flag),
-        flagged: typeof entry.flagged === "boolean" ? entry.flagged : entry.type === "feature",
+        flagged: entry.flagged === true,
         handedAt: strOrNull(entry.handedAt),
         lastHumanAt: strOrNull(entry.lastHumanAt),
         pickedUpAt: strOrNull(entry.pickedUpAt),

@@ -158,7 +158,10 @@ function settleStatus(item) {
 // the item until the agent reads them, so the chat can be told exactly what changed.
 function touch(state, item, at, by, what) {
   state.version += 1;
-  if (!isAgent(by)) state.humanVersion = state.version;
+  if (!isAgent(by)) {
+    state.humanVersion = state.version;
+    state.lastHumanAt = at;
+  }
   if (item) {
     item.updatedAt = at;
     item.updatedBy = by;
@@ -210,7 +213,8 @@ export function changeItems(current, body, { at, by, id }) {
       images: images(body.images),
       urgent: body.urgent === true,
       // Features ship behind their release flag by default; Rigo switches it per item.
-      flagged: typeof body.flagged === "boolean" ? body.flagged : type === "feature",
+      // #22: the dev branch is the gate; a flag is opted into, for big multi-week work only.
+      flagged: body.flagged === true,
       status: "added",
       createdAt: at,
       createdBy: by,
@@ -228,6 +232,10 @@ export function changeItems(current, body, { at, by, id }) {
     if (isAgent(by)) return { error: "Only Rigo sets when Later is picked up." };
     if (!LATER_TIME.test(String(body.time ?? ""))) return { error: "time is HH:MM (24-hour)" };
     state.laterTime = body.time;
+    if (body.zone !== undefined) {
+      if (!validZone(body.zone)) return { error: "zone is a time zone like America/New_York" };
+      state.laterZone = body.zone;
+    }
     touch(state, null, at, by);
     return { state };
   }
@@ -244,6 +252,14 @@ export function changeItems(current, body, { at, by, id }) {
     state.version += 1;
     state.humanVersion = state.version;
     return { state, handed: targets.map((entry) => entry.number) };
+  }
+  if (op === "told") {
+    // A window told the agent about changes up to `version` itself, so the hub doesn't again.
+    if (isAgent(by)) return { error: "Only Rigo's windows record what the agent was told." };
+    const version = Number(body.version);
+    if (!Number.isInteger(version) || version < 0) return { error: "version is a number" };
+    state.toldVersion = Math.max(state.toldVersion ?? 0, Math.min(version, state.version));
+    return { state };
   }
   if (op === "mode") {
     if (isAgent(by)) return { error: "Only Rigo switches how the agent works." };
@@ -520,6 +536,137 @@ export function markAgentRead(state, at = new Date().toISOString()) {
 }
 
 /** The list view: each item with its summary, whether it ships flagged, and what's unread. */
+/** Where Later's daily pickup runs when the browser never said (Rigo's office). */
+export const DEFAULT_LATER_ZONE = "America/New_York";
+/** How long Rigo's changes must sit still before the agent is woken, so a burst is one message. */
+const WAKE_QUIET_MS = 10_000;
+
+function validZone(zone) {
+  if (typeof zone !== "string" || zone === "" || zone.length > 64) return false;
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone !== "";
+  } catch {
+    return false;
+  }
+}
+
+// How far `zone`'s wall clock is ahead of UTC at instant `ms`.
+function zoneOffsetMs(zone, ms) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    })
+      .formatToParts(new Date(ms))
+      .map((part) => [part.type, Number(part.value)]),
+  );
+  const wall = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  );
+  return wall - Math.floor(ms / 1000) * 1000;
+}
+
+/** Today's pickup slot (laterTime on today's date in Rigo's zone), as epoch ms. */
+export function pickupSlot(laterTime, zone, nowMs) {
+  const where = validZone(zone) ? zone : DEFAULT_LATER_ZONE;
+  const [hours, minutes] = (LATER_TIME.test(laterTime ?? "") ? laterTime : DEFAULT_LATER_TIME)
+    .split(":")
+    .map(Number);
+  const today = new Date(nowMs + zoneOffsetMs(where, nowMs));
+  const wall = Date.UTC(
+    today.getUTCFullYear(),
+    today.getUTCMonth(),
+    today.getUTCDate(),
+    hours,
+    minutes,
+  );
+  return wall - zoneOffsetMs(where, wall - zoneOffsetMs(where, nowMs));
+}
+
+const MODE_ASK = {
+  handson:
+    "Hands-on: work the top item yourself, here in the chat, and wait for Rigo's answer when you ask.",
+  later:
+    "Later: Rigo saved this feedback and is handing over only the items above; he may not be watching. Leave his other saved feedback alone until it's handed over. Plan these items, hand items (or groups of related items) to background helpers in their own worktrees, skip items blocked on a question, stop each at Test (never production, never Done), and finish with one summary note on the top item.",
+  realtime:
+    "Realtime: Rigo keeps giving feedback while you work. Plan, post the plan on the items, hand each item (or group of related items) to a background helper in its own worktree, and reply in a line or two so you're free for his next message. Results come back on the items as test cards; stop each at Test (never production, never Done).",
+};
+
+/** The message that tells the chat's agent what Rigo changed (same words as the web's). */
+export function itemsChangedMessage(items, mode) {
+  const changed = items.filter((item) => item.unread.length > 0);
+  if (changed.length === 0) return null;
+  const lines = changed.map(
+    (item) =>
+      `- #${item.number} ${item.title}${item.stashed ? " (stashed)" : ""}: ${item.unread.join("; ")}`,
+  );
+  return [
+    "Rigo updated this chat's Work Items:",
+    ...lines,
+    "",
+    MODE_ASK[mode],
+    "Read the list with `node ~/.claude/skills/dev-desk/desk.mjs items show`, then follow the Work Items loop in the dev-desk skill.",
+  ].join("\n");
+}
+
+/**
+ * Whether the hub should wake this chat's agent now: Rigo's changes have sat still for 10 s and
+ * nobody told the agent (Hands-on, Realtime), or Later's daily pickup is due with feedback saved.
+ */
+export function wakeDue(state, nowMs) {
+  if (!state?.items) return null;
+  const mode = modeOf(state.mode);
+  if (mode === "later") {
+    const saved = state.items.some(
+      (item) => !item.handedAt && unreadChanges(item, seenOf(state, item)).length > 0,
+    );
+    if (!saved) return null;
+    const slot = pickupSlot(state.laterTime, state.laterZone, nowMs);
+    const ran = state.lastPickupAt && Date.parse(state.lastPickupAt) >= slot;
+    return slot <= nowMs && !ran ? "pickup" : null;
+  }
+  const told = Math.max(state.agentSeen ?? 0, state.toldVersion ?? 0);
+  if ((state.humanVersion ?? 0) <= told) return null;
+  // Only changes made since the hub started keeping time; older unread changes wait for a window.
+  if (!state.lastHumanAt) return null;
+  const quietFor = nowMs - Date.parse(state.lastHumanAt);
+  return quietFor >= WAKE_QUIET_MS ? "changes" : null;
+}
+
+/**
+ * Does the wake on the chat's state: hands saved Later feedback over, writes the message as a
+ * pending wake (`state.wake`, collected by the chat's machine) and records what the agent was
+ * told. Returns the state, or null when nothing was due.
+ */
+export function planWake(state, threadId, at) {
+  const nowMs = Date.parse(at);
+  const due = wakeDue(state, nowMs);
+  if (due === null) return null;
+  let current = state;
+  if (due === "pickup") {
+    current = changeItems(state, { op: "handover" }, { at, by: "hub", id: "pickup" }).state;
+  }
+  const view = itemsView(current);
+  const items =
+    view.mode === "later" ? view.items.filter((item) => item.handedAt !== null) : view.items;
+  const text = itemsChangedMessage(items, view.mode);
+  current.toldVersion = current.humanVersion;
+  if (text !== null)
+    current.wake = { id: `fleet-wake:${threadId}:${current.humanVersion}`, text, at };
+  return current;
+}
+
 export function itemsView(state) {
   const current = state ?? emptyItems();
   const agentSeen = current.agentSeen ?? 0;
@@ -529,13 +676,15 @@ export function itemsView(state) {
     agentSeen,
     mode: modeOf(current.mode),
     laterTime: LATER_TIME.test(current.laterTime ?? "") ? current.laterTime : DEFAULT_LATER_TIME,
+    laterZone: validZone(current.laterZone) ? current.laterZone : DEFAULT_LATER_ZONE,
+    toldVersion: current.toldVersion ?? 0,
     lastPickupAt: current.lastPickupAt ?? null,
     items: (current.items ?? []).map((item) => {
       const { changes: _changes, agentSeen: _seen, ...rest } = item;
       return {
         ...rest,
         handedAt: item.handedAt ?? null,
-        flagged: typeof item.flagged === "boolean" ? item.flagged : item.type === "feature",
+        flagged: item.flagged === true,
         summary: itemSummary(item),
         unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),
       };
