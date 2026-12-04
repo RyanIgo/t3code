@@ -59,6 +59,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { CreateItemForm } from "./CreateItemForm";
+import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
 import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } from "./pictures";
@@ -81,7 +82,7 @@ import {
   type WorkItem,
   type WorkMode,
 } from "./workItems";
-import { changeWorkItems, useWorkItems } from "./workItemsStore";
+import { changeWorkItems, freshWorkItems, useWorkItems } from "./workItemsStore";
 import { useItemsNotifier } from "./useItemsNotifier";
 
 const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
@@ -214,6 +215,25 @@ function WorkItemsOnHub(props: {
     .filter((item) => item.id !== active?.id && item.status !== "done");
   const next = others.find((item) => item.summary.needsYou) ?? others[0] ?? null;
   const goNext = () => setSelected(next?.id ?? null);
+  const [now, setNow] = useState(() => new Date());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a minute clock for "last deploy 5 min ago"
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const requestDeploy = async (urgency: "wait" | "now") => {
+    try {
+      const { message } = await changeWorkItems(threadId, { op: "deploy-request", urgency });
+      // The hub tells the agent when the chat's machine collects wakes; otherwise this window does.
+      if (message !== null && !meta.hubWakes && notifier.canSend) {
+        await notifier.ask(message);
+        const fresh = await freshWorkItems(threadId);
+        await changeWorkItems(threadId, { op: "told", version: fresh.meta.humanVersion });
+      }
+    } catch (error) {
+      fail(error);
+    }
+  };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Alt+N opens Create wherever focus is in this window
   useEffect(() => {
@@ -274,6 +294,18 @@ function WorkItemsOnHub(props: {
             }
           />
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {loaded ? (
+              <DeploysRow
+                deploys={meta.deploys}
+                items={items}
+                now={now}
+                active={!creating && selected === DEPLOYS_ID}
+                onSelect={() => {
+                  setCreating(false);
+                  setSelected(DEPLOYS_ID);
+                }}
+              />
+            ) : null}
             {loaded && items.length === 0 ? (
               <p className="px-1 py-4 text-sm text-muted-foreground">
                 No items yet. Create one (Alt+N); a screenshot can start it.
@@ -335,6 +367,20 @@ function WorkItemsOnHub(props: {
               threadRef={props.threadRef}
               onClose={() => setCreating(false)}
               onCreated={(id) => setSelected(id)}
+            />
+          ) : selected === DEPLOYS_ID ? (
+            <DeploysView
+              deploys={meta.deploys}
+              items={items}
+              now={now}
+              onRequest={requestDeploy}
+              onCancel={() =>
+                changeWorkItems(threadId, { op: "deploy-cancel" }).then(
+                  () => undefined,
+                  (error: unknown) => void fail(error),
+                )
+              }
+              onOpenItem={(id) => setSelected(id)}
             />
           ) : active ? (
             <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
@@ -761,19 +807,21 @@ function ListRow(props: {
       ? { text: `${s.toTest} to test`, tone: "bg-warning/15 text-warning" }
       : s.questions > 0
         ? { text: "question", tone: "bg-warning/15 text-warning" }
-        : item.status === "agent"
-          ? {
-              text:
-                stage === "helper"
-                  ? "with a helper"
-                  : stage === "planned"
-                    ? "planned"
-                    : stage === "merged"
-                      ? "merged"
-                      : "working",
-              tone: "bg-info/10 text-info",
-            }
-          : null;
+        : item.status === "done" && item.deployedAt === null
+          ? { text: "on dev", tone: "bg-warning/15 text-warning" }
+          : item.status === "agent"
+            ? {
+                text:
+                  stage === "helper"
+                    ? "with a helper"
+                    : stage === "planned"
+                      ? "planned"
+                      : stage === "merged"
+                        ? "merged"
+                        : "working",
+                tone: "bg-info/10 text-info",
+              }
+            : null;
   const replies = props.active ? 0 : newAgentReplies(item);
   return (
     <button

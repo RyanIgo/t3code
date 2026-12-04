@@ -269,6 +269,8 @@ export function changeItems(current, body, { at, by, id }) {
     return { state };
   }
 
+  if (op.startsWith("deploy-")) return changeDeploys(state, body, { at, by, id });
+
   const item = findItem(state, body?.item);
   if (!item) return { error: `No work item ${body?.item ?? ""} in this chat.` };
 
@@ -626,6 +628,7 @@ export function itemsChangedMessage(items, mode) {
  */
 export function wakeDue(state, nowMs) {
   if (!state?.items) return null;
+  if (untoldDeploy(state)) return "deploy";
   const mode = modeOf(state.mode);
   if (mode === "later") {
     const saved = state.items.some(
@@ -654,6 +657,18 @@ export function planWake(state, threadId, at) {
   const due = wakeDue(state, nowMs);
   if (due === null) return null;
   let current = state;
+  if (due === "deploy") {
+    const deploy = untoldDeploy(current);
+    deploy.toldAt = at;
+    current.toldVersion = Math.max(current.toldVersion ?? 0, deploy.version);
+    current.wake = {
+      id: `fleet-wake:${threadId}:deploy-${deploy.id}`,
+      text: deployMessage(current, deploy),
+      at,
+      mode: deploy.urgency === "now" ? "steer" : "queue",
+    };
+    return current;
+  }
   if (due === "pickup") {
     current = changeItems(state, { op: "handover" }, { at, by: "hub", id: "pickup" }).state;
   }
@@ -667,6 +682,144 @@ export function planWake(state, threadId, at) {
   return current;
 }
 
+// ── Deploys (#26): each chat's production pushes, asked for by Rigo and reported by the agent ──
+
+const DEPLOY_URGENCIES = ["wait", "now"];
+const MAX_DEPLOYS = 30;
+const MAX_DEPLOY_STEPS = 40;
+const openDeploy = (state) =>
+  (state.deploys ?? []).find(
+    (deploy) => deploy.status === "requested" || deploy.status === "running",
+  ) ?? null;
+const untoldDeploy = (state) => {
+  const deploy = openDeploy(state);
+  return deploy && !deploy.toldAt && (state.toldVersion ?? 0) < deploy.version ? deploy : null;
+};
+/** Done items whose work hasn't gone out in a deploy yet. */
+export const waitingToDeploy = (state) =>
+  (state.items ?? []).filter((item) => item.status === "done" && !item.deployedAt && !item.stashed);
+
+/** What the agent is told when Rigo presses Deploy. */
+export function deployMessage(state, deploy) {
+  const waiting = waitingToDeploy(state);
+  const desk = "node ~/.claude/skills/dev-desk/desk.mjs items deploy";
+  return [
+    deploy.urgency === "now"
+      ? "Rigo pressed Deploy now: pause what you're doing at the next safe point (don't leave a half-done edit), deploy, then pick your work back up."
+      : "Rigo pressed Deploy when free: finish what you're doing now, then deploy before starting anything new.",
+    waiting.length > 0
+      ? `Done items waiting to go out: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ")}.`
+      : "No Done items are waiting; deploy what's on the dev branch.",
+    "",
+    `1. \`${desk} start\` (the Work Items page shows the deploy running).`,
+    "2. Follow this repo's release steps (its CLAUDE.md / your notes). After each step: " +
+      `\`${desk} step "<what just happened>"\`.`,
+    `3. When it's live: \`${desk} done "<one line: what went out>" [--pr <url>]...\` (marks the waiting items as deployed). If it fails: \`${desk} failed "<why>"\` and say what you need.`,
+  ].join("\n");
+}
+
+function changeDeploys(state, body, { at, by, id }) {
+  const op = body.op;
+  state.deploys ??= [];
+  const current = openDeploy(state);
+  if (op === "deploy-request") {
+    if (isAgent(by)) return { error: "Only Rigo asks for a deploy." };
+    if (!DEPLOY_URGENCIES.includes(body.urgency)) return { error: "urgency is wait or now" };
+    if (current) {
+      // Asking again to expedite a waiting deploy hurries the one already asked for.
+      if (body.urgency !== "now" || current.urgency === "now")
+        return { error: "A deploy is already asked for or running." };
+      current.urgency = "now";
+      current.toldAt = null;
+      touch(state, null, at, by);
+      current.version = state.version;
+      return { state, deploy: current, message: deployMessage(state, current) };
+    }
+    const deploy = {
+      id,
+      number: (state.deploys.at(-1)?.number ?? 0) + 1,
+      urgency: body.urgency,
+      status: "requested",
+      requestedAt: at,
+      requestedBy: by,
+      startedAt: null,
+      finishedAt: null,
+      toldAt: null,
+      steps: [],
+      items: waitingToDeploy(state).map((item) => item.number),
+      prs: [],
+      summary: null,
+    };
+    touch(state, null, at, by);
+    deploy.version = state.version;
+    state.deploys = [...state.deploys, deploy].slice(-MAX_DEPLOYS);
+    return { state, deploy, message: deployMessage(state, deploy) };
+  }
+  if (op === "deploy-cancel") {
+    if (isAgent(by)) return { error: "Only Rigo cancels a deploy." };
+    if (!current || current.status !== "requested")
+      return { error: "Only a deploy that hasn't started can be cancelled." };
+    current.status = "cancelled";
+    current.finishedAt = at;
+    touch(state, null, at, by);
+    return { state, deploy: current };
+  }
+  if (!isAgent(by)) return { error: "The agent reports a deploy's progress." };
+  const text = optional(body.text, MAX.field);
+  if (op === "deploy-start") {
+    // The agent may also deploy on its own (Rigo said push in the chat): that starts one too.
+    const deploy = current ?? {
+      id,
+      number: (state.deploys.at(-1)?.number ?? 0) + 1,
+      urgency: "wait",
+      status: "requested",
+      requestedAt: at,
+      requestedBy: "chat",
+      startedAt: null,
+      finishedAt: null,
+      toldAt: at,
+      steps: [],
+      items: waitingToDeploy(state).map((item) => item.number),
+      prs: [],
+      summary: null,
+      version: state.version,
+    };
+    if (!current) state.deploys = [...state.deploys, deploy].slice(-MAX_DEPLOYS);
+    deploy.status = "running";
+    deploy.startedAt ??= at;
+    deploy.toldAt ??= at;
+    if (text) deploy.steps = [...deploy.steps, { at, text }];
+    touch(state, null, at, by);
+    return { state, deploy };
+  }
+  if (!current || current.status !== "running")
+    return { error: "No deploy is running; start one first." };
+  if (op === "deploy-step") {
+    if (!text) return { error: "A step needs text." };
+    current.steps = [...current.steps, { at, text }].slice(-MAX_DEPLOY_STEPS);
+    touch(state, null, at, by);
+    return { state, deploy: current };
+  }
+  if (op === "deploy-done" || op === "deploy-failed") {
+    current.status = op === "deploy-done" ? "done" : "failed";
+    current.finishedAt = at;
+    current.summary = text;
+    const prs = Array.isArray(body.prs) ? body.prs.filter((pr) => typeof pr === "string") : [];
+    current.prs = [...new Set([...current.prs, ...prs])].slice(0, 10);
+    if (op === "deploy-done") {
+      const shipped = waitingToDeploy(state);
+      current.items = [...new Set([...current.items, ...shipped.map((item) => item.number)])];
+      for (const item of shipped) item.deployedAt = at;
+    }
+    touch(state, null, at, by);
+    return { state, deploy: current };
+  }
+  return {
+    error:
+      "deploy op is deploy-request, deploy-cancel, deploy-start, deploy-step, deploy-done or deploy-failed",
+  };
+}
+
 export function itemsView(state) {
   const current = state ?? emptyItems();
   const agentSeen = current.agentSeen ?? 0;
@@ -678,6 +831,7 @@ export function itemsView(state) {
     laterTime: LATER_TIME.test(current.laterTime ?? "") ? current.laterTime : DEFAULT_LATER_TIME,
     laterZone: validZone(current.laterZone) ? current.laterZone : DEFAULT_LATER_ZONE,
     toldVersion: current.toldVersion ?? 0,
+    deploys: (current.deploys ?? []).map(({ version: _version, ...deploy }) => deploy),
     lastPickupAt: current.lastPickupAt ?? null,
     items: (current.items ?? []).map((item) => {
       const { changes: _changes, agentSeen: _seen, ...rest } = item;

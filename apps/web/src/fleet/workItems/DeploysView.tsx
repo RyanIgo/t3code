@@ -1,0 +1,262 @@
+import { CheckIcon, RocketIcon, XIcon, ZapIcon } from "lucide-react";
+import { type ReactElement, useState } from "react";
+
+import { Button } from "~/components/ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { cn } from "~/lib/utils";
+
+import {
+  type Deploy,
+  type DeployStatus,
+  openDeploy,
+  timeAgo,
+  waitingToDeploy,
+  type WorkItem,
+} from "./workItems";
+
+/** The list's id for the Deploys entry, so it can be selected like an item. */
+export const DEPLOYS_ID = "deploys";
+
+function Tip(props: { readonly tip: string; readonly children: ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={props.children} />
+      <TooltipPopup>{props.tip}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+const STATUS_LABEL: Record<DeployStatus, string> = {
+  requested: "asked for",
+  running: "deploying",
+  done: "live",
+  failed: "failed",
+  cancelled: "cancelled",
+};
+const STATUS_TONE: Record<DeployStatus, string> = {
+  requested: "bg-warning/15 text-warning",
+  running: "bg-info/10 text-info",
+  done: "bg-success/15 text-success",
+  failed: "bg-destructive/15 text-destructive",
+  cancelled: "bg-muted text-muted-foreground",
+};
+
+const clock = (iso: string) =>
+  new Date(iso).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+/** One line for the list: what's going on with deploys in this chat. */
+function deployLine(deploys: ReadonlyArray<Deploy>, now: Date): string {
+  const open = openDeploy(deploys);
+  if (open?.status === "running") return `Deploying · ${open.steps.at(-1)?.text ?? "started"}`;
+  if (open) return `Asked for · ${open.urgency === "now" ? "now" : "when free"}`;
+  const last = deploys.findLast((d) => d.status === "done" || d.status === "failed");
+  if (!last?.finishedAt) return "No deploys yet";
+  return `Last deploy ${timeAgo(last.finishedAt, now)}${last.status === "failed" ? " · failed" : ""}`;
+}
+
+/** Pinned at the top of the list: time since the last deploy, one in progress, items waiting. */
+export function DeploysRow(props: {
+  readonly deploys: ReadonlyArray<Deploy>;
+  readonly items: ReadonlyArray<WorkItem>;
+  readonly active: boolean;
+  readonly now: Date;
+  readonly onSelect: () => void;
+}) {
+  const waiting = waitingToDeploy(props.items).length;
+  const running = openDeploy(props.deploys)?.status === "running";
+  return (
+    <button
+      type="button"
+      onClick={props.onSelect}
+      aria-current={props.active}
+      className={cn(
+        "mb-2 flex w-full cursor-pointer items-center gap-2 rounded-lg border bg-background px-2.5 py-2 text-left hover:border-foreground/25",
+        props.active && "border-primary ring-1 ring-primary",
+      )}
+    >
+      <RocketIcon className={cn("size-4 shrink-0 text-primary", running && "animate-pulse")} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold">Deploys</span>
+        <span className="block truncate text-2xs text-muted-foreground">
+          {deployLine(props.deploys, props.now)}
+        </span>
+      </span>
+      {waiting > 0 ? (
+        <span className="rounded-full bg-warning/15 px-1.5 text-2xs text-warning">
+          {waiting} ready
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/** The Deploys view: ask for one (when free, or now), follow it, and look back at past ones. */
+export function DeploysView(props: {
+  readonly deploys: ReadonlyArray<Deploy>;
+  readonly items: ReadonlyArray<WorkItem>;
+  readonly now: Date;
+  readonly onRequest: (urgency: "wait" | "now") => Promise<void>;
+  readonly onCancel: () => Promise<void>;
+  readonly onOpenItem: (id: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const open = openDeploy(props.deploys);
+  const waiting = waitingToDeploy(props.items);
+  const past = props.deploys.filter((d) => d !== open).toReversed();
+  const byNumber = new Map(props.items.map((item) => [item.number, item]));
+  const run = (action: () => Promise<void>) => {
+    setBusy(true);
+    void action().finally(() => setBusy(false));
+  };
+  const canExpedite = open?.status === "requested" && open.urgency === "wait";
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-xl border border-t-4 border-t-primary bg-background p-3.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <RocketIcon className="size-5 text-primary" />
+        <h2 className="flex-1 text-base font-semibold">Deploys</h2>
+        <Tip tip="The agent finishes what it's doing, then deploys before starting anything new">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || open !== null}
+            onClick={() => run(() => props.onRequest("wait"))}
+          >
+            <RocketIcon /> Deploy when free
+          </Button>
+        </Tip>
+        <Tip
+          tip={
+            canExpedite
+              ? "Hurry the deploy already asked for: the agent pauses at the next safe point"
+              : "The agent pauses at the next safe point, deploys, then picks its work back up"
+          }
+        >
+          <Button
+            size="sm"
+            disabled={busy || (open !== null && !canExpedite)}
+            onClick={() => run(() => props.onRequest("now"))}
+          >
+            <ZapIcon /> {canExpedite ? "Expedite" : "Deploy now"}
+          </Button>
+        </Tip>
+      </div>
+
+      {open ? (
+        <section className="mt-3 rounded-lg border px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-semibold">Deploy #{open.number}</span>
+            <span className={cn("rounded-full px-1.5 text-2xs", STATUS_TONE[open.status])}>
+              {STATUS_LABEL[open.status]}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {open.urgency === "now" ? "now" : "when free"} · asked{" "}
+              {timeAgo(open.requestedAt, props.now)}
+            </span>
+            {open.status === "requested" ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="ms-auto"
+                disabled={busy}
+                onClick={() => run(props.onCancel)}
+              >
+                <XIcon /> Cancel
+              </Button>
+            ) : null}
+          </div>
+          {open.steps.length === 0 ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Waiting for the agent to start
+              {open.urgency === "now" ? " (it pauses at a safe point)" : ""}.
+            </p>
+          ) : (
+            <ol className="mt-1.5 flex flex-col gap-0.5 text-xs">
+              {open.steps.map((step) => (
+                <li key={`${step.at}${step.text}`} className="flex gap-2">
+                  <CheckIcon className="mt-0.5 size-3 shrink-0 text-success" />
+                  <span className="flex-1">{step.text}</span>
+                  <span className="text-muted-foreground">{clock(step.at)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      ) : null}
+
+      <section className="mt-3">
+        <h3 className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          Waiting to go out · {waiting.length}
+        </h3>
+        {waiting.length === 0 ? (
+          <p className="text-xs text-muted-foreground">Nothing done is waiting for production.</p>
+        ) : (
+          <ul className="flex flex-col gap-0.5 text-sm">
+            {waiting.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => props.onOpenItem(item.id)}
+                  className="cursor-pointer text-left hover:underline"
+                >
+                  <span className="text-muted-foreground">#{item.number}</span> {item.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="mt-3">
+        <h3 className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          History
+        </h3>
+        {past.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No deploys recorded yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {past.map((deploy) => (
+              <li key={deploy.id} className="rounded-lg border px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold">#{deploy.number}</span>
+                  <span className={cn("rounded-full px-1.5 text-2xs", STATUS_TONE[deploy.status])}>
+                    {STATUS_LABEL[deploy.status]}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {clock(deploy.finishedAt ?? deploy.requestedAt)}
+                    {deploy.startedAt && deploy.finishedAt
+                      ? ` · took ${Math.max(1, Math.round((Date.parse(deploy.finishedAt) - Date.parse(deploy.startedAt)) / 60_000))} min`
+                      : ""}
+                  </span>
+                </div>
+                {deploy.summary ? <p className="mt-1">{deploy.summary}</p> : null}
+                {deploy.items.length > 0 ? (
+                  <p className="mt-1 text-muted-foreground">
+                    {deploy.items
+                      .map((n) => `#${n}${byNumber.get(n) ? ` ${byNumber.get(n)!.title}` : ""}`)
+                      .join(" · ")}
+                  </p>
+                ) : null}
+                {deploy.prs.map((pr) => (
+                  <a
+                    key={pr}
+                    href={pr}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-0.5 block truncate text-primary hover:underline"
+                  >
+                    {pr}
+                  </a>
+                ))}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

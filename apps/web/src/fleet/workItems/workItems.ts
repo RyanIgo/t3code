@@ -103,6 +103,8 @@ export interface WorkItem {
   readonly flagged: boolean;
   /** Later mode: when Rigo handed this item's saved feedback over (until the agent reads it). */
   readonly handedAt: string | null;
+  /** When a deploy took this item's work to production (#26); null while it's only on dev. */
+  readonly deployedAt: string | null;
   /** Rigo's latest change, when the agent last read his changes, and when he read its replies. */
   readonly lastHumanAt: string | null;
   readonly pickedUpAt: string | null;
@@ -203,6 +205,74 @@ export interface ItemsMeta {
   readonly toldVersion: number;
   /** The chat's machine collects the hub's wakes, so the hub tells the agent, not this window. */
   readonly hubWakes: boolean;
+  /** This chat's deploys, oldest first (#26). */
+  readonly deploys: ReadonlyArray<Deploy>;
+}
+
+export type DeployStatus = "requested" | "running" | "done" | "failed" | "cancelled";
+export interface Deploy {
+  readonly id: string;
+  readonly number: number;
+  /** "wait": when the agent is free; "now": expedited, it pauses at a safe point. */
+  readonly urgency: "wait" | "now";
+  readonly status: DeployStatus;
+  readonly requestedAt: string;
+  readonly requestedBy: string;
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+  readonly steps: ReadonlyArray<{ readonly at: string; readonly text: string }>;
+  /** Item numbers that went out (or are going out). */
+  readonly items: ReadonlyArray<number>;
+  readonly prs: ReadonlyArray<string>;
+  readonly summary: string | null;
+}
+
+function parseDeploy(raw: unknown): Deploy | null {
+  const entry = raw as Record<string, unknown> | null;
+  if (!entry || typeof entry.id !== "string") return null;
+  return {
+    id: entry.id,
+    number: num(entry.number),
+    urgency: entry.urgency === "now" ? "now" : "wait",
+    status: oneOf<DeployStatus>(
+      entry.status,
+      ["requested", "running", "done", "failed", "cancelled"],
+      "requested",
+    ),
+    requestedAt: str(entry.requestedAt),
+    requestedBy: str(entry.requestedBy),
+    startedAt: strOrNull(entry.startedAt),
+    finishedAt: strOrNull(entry.finishedAt),
+    steps: Array.isArray(entry.steps)
+      ? entry.steps.flatMap((step: unknown) => {
+          const s = step as Record<string, unknown> | null;
+          return s && typeof s.text === "string" ? [{ at: str(s.at), text: s.text }] : [];
+        })
+      : [],
+    items: Array.isArray(entry.items)
+      ? entry.items.filter((n): n is number => typeof n === "number")
+      : [],
+    prs: strings(entry.prs),
+    summary: strOrNull(entry.summary),
+  };
+}
+
+/** The deploy asked for or running, if any. */
+export const openDeploy = (deploys: ReadonlyArray<Deploy>): Deploy | null =>
+  deploys.findLast((d) => d.status === "requested" || d.status === "running") ?? null;
+
+/** Done items whose work hasn't gone out in a deploy yet. */
+export const waitingToDeploy = (items: ReadonlyArray<WorkItem>): ReadonlyArray<WorkItem> =>
+  items.filter((item) => item.status === "done" && item.deployedAt === null && !item.stashed);
+
+/** "just now" / "5 min ago" / "3 h ago" / "2 days ago". */
+export function timeAgo(iso: string, now: Date): string {
+  const minutes = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 36) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
 }
 
 export function parseItemsMeta(body: unknown): ItemsMeta {
@@ -217,6 +287,9 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
     lastPickupAt: strOrNull(entry.lastPickupAt),
     toldVersion: num(entry.toldVersion),
     hubWakes: entry.hubWakes === true,
+    deploys: Array.isArray(entry.deploys)
+      ? entry.deploys.flatMap((deploy: unknown) => parseDeploy(deploy) ?? [])
+      : [],
   };
 }
 
@@ -398,6 +471,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         flag: parseFlag(entry.flag),
         flagged: entry.flagged === true,
         handedAt: strOrNull(entry.handedAt),
+        deployedAt: strOrNull(entry.deployedAt),
         lastHumanAt: strOrNull(entry.lastHumanAt),
         pickedUpAt: strOrNull(entry.pickedUpAt),
         rigoSeenAt: strOrNull(entry.rigoSeenAt),

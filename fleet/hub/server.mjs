@@ -1092,7 +1092,12 @@ async function handleDesk(pathname, req, res) {
     const jobs = Object.entries(notesDocument().workItems ?? {})
       .filter(([threadId, state]) => threads.has(threadId) && state?.wake)
       .filter(([, state]) => Date.now() - Date.parse(state.wake.at) < WAKE_KEEP_MS)
-      .map(([threadId, state]) => ({ id: state.wake.id, threadId, text: state.wake.text }));
+      .map(([threadId, state]) => ({
+        id: state.wake.id,
+        threadId,
+        text: state.wake.text,
+        mode: state.wake.mode === "steer" ? "steer" : "queue",
+      }));
     send(res, 200, { jobs });
     return true;
   }
@@ -1754,6 +1759,8 @@ async function handleWorkItems(pathname, req, res, login) {
       item: result.item,
       comment: result.comment ?? null,
       handed: result.handed ?? null,
+      // Deploy asked for: the message, for a window whose chat's machine doesn't collect wakes.
+      message: result.message ?? null,
     };
   };
   const preview = apply(notesDocument(), new Date().toISOString());
