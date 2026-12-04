@@ -226,10 +226,11 @@ describe("work items", () => {
     expect(changeItems(state, { op: "flag", item: 2, flagged: false }, ctx("agent")).error).toMatch(
       /Only Rigo/,
     );
-    expect(itemsView(state).mode).toBe("interactive");
-    state = apply(state, { op: "mode", mode: "async" }).state;
-    expect(itemsView(state).mode).toBe("async");
-    expect(changeItems(state, { op: "mode", mode: "interactive" }, ctx("agent")).error).toMatch(
+    expect(itemsView(state).mode).toBe("handson");
+    state = apply(state, { op: "mode", mode: "queue" }).state;
+    expect(itemsView(state).mode).toBe("queue");
+    expect(itemsView({ ...state, mode: "async" }).mode).toBe("realtime");
+    expect(changeItems(state, { op: "mode", mode: "realtime" }, ctx("agent")).error).toMatch(
       /Only Rigo/,
     );
   });

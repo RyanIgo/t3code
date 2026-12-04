@@ -134,11 +134,12 @@ function parseFlag(raw: unknown): ItemFlag | null {
 }
 
 /**
- * How the chat's agent works the list. Interactive: it does each item itself, in the chat.
- * Async: it plans, hands items to background helpers and stays free for Rigo's next feedback;
- * results come back on the items.
+ * How the chat's agent works the list. Hands-on: it does each item itself, in the chat.
+ * Realtime: it plans, hands items to background helpers and stays free for Rigo's next note.
+ * Queue: Rigo's feedback is saved and nothing is sent (no tokens) until he hands the batch over.
  */
-export type WorkMode = "interactive" | "async";
+export type WorkMode = "handson" | "realtime" | "queue";
+const WORK_MODES: ReadonlyArray<WorkMode> = ["handson", "realtime", "queue"];
 
 export interface ItemsMeta {
   readonly mode: WorkMode;
@@ -150,17 +151,19 @@ export interface ItemsMeta {
 export function parseItemsMeta(body: unknown): ItemsMeta {
   const entry = (body ?? {}) as Record<string, unknown>;
   return {
-    mode: entry.mode === "async" ? "async" : "interactive",
+    mode: oneOf(entry.mode, WORK_MODES, entry.mode === "async" ? "realtime" : "handson"),
     humanVersion: num(entry.humanVersion),
     agentSeen: num(entry.agentSeen),
   };
 }
 
 const MODE_ASK: Record<WorkMode, string> = {
-  interactive:
-    "Interactive: work the top item yourself, here in the chat, and wait for Rigo's answer when you ask.",
-  async:
-    "Async: Rigo keeps giving feedback while you work. Plan, post the plan on the items, hand each item (or group of related items) to a background helper in its own worktree, and reply in a line or two so you're free for his next message. Results come back on the items as test cards; stop each at Test (never production, never Done).",
+  handson:
+    "Hands-on: work the top item yourself, here in the chat, and wait for Rigo's answer when you ask.",
+  queue:
+    "Queue: Rigo saved this feedback and is handing the batch over now; he may not be watching. Plan the whole batch, hand items (or groups of related items) to background helpers in their own worktrees, skip items blocked on a question, stop each at Test (never production, never Done), and finish with one summary note on the top item.",
+  realtime:
+    "Realtime: Rigo keeps giving feedback while you work. Plan, post the plan on the items, hand each item (or group of related items) to a background helper in its own worktree, and reply in a line or two so you're free for his next message. Results come back on the items as test cards; stop each at Test (never production, never Done).",
 };
 
 /** The message that tells the chat's agent what Rigo changed in its Work Items. */

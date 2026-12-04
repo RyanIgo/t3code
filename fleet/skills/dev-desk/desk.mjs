@@ -1796,12 +1796,15 @@ async function items(sub, allArgs) {
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
     const list = answer.body.items ?? [];
     if (list.length === 0) return console.log("No Work Items in this chat yet.");
-    const mode = answer.body.mode === "async" ? "async" : "interactive";
-    console.log(
-      mode === "async"
-        ? "Mode: ASYNC. Rigo keeps giving feedback: plan, hand items to background helpers, stay free for his next message; results come back as test cards. Stop each at test."
-        : "Mode: INTERACTIVE. Work each item yourself in this chat, one at a time; wait for his answers.",
-    );
+    const modes = {
+      handson:
+        "Mode: HANDS-ON. Work each item yourself in this chat, one at a time; wait for his answers.",
+      realtime:
+        "Mode: REALTIME. Rigo keeps giving feedback: plan, hand items to background helpers, stay free for his next message; results come back as test cards. Stop each at test.",
+      queue:
+        "Mode: QUEUE. Rigo saves feedback for later. Work it only when he hands the batch over (or the nightly pickup runs): plan the batch, use background helpers, stop each at test, leave a summary note.",
+    };
+    console.log(modes[answer.body.mode] ?? modes.handson);
     const order = ["agent", "added", "sorted", "test", "done"];
     for (const status of order) {
       const group = list.filter((item) => item.status === status && !item.stashed);

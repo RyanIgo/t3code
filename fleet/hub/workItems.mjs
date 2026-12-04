@@ -7,9 +7,11 @@ export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "done"];
 // Release stages of an item's code flag (the flag itself lives in the code and changes with a
 // deploy): Dev builds only, then live for the hub owner only, then everyone.
 export const FLAG_STAGES = ["dev", "me", "everyone"];
-// How the chat's agent works the list: with Rigo watching (one item at a time, waits on his
-// answers) or on its own (plans the list, uses helpers, stops at Test).
-export const WORK_MODES = ["interactive", "async"];
+// How the chat's agent works the list: hands-on (itself, in the chat), realtime (background
+// helpers, told right away) or queue (saved; nothing is sent until Rigo hands the batch over).
+export const WORK_MODES = ["handson", "realtime", "queue"];
+const OLD_MODES = { interactive: "handson", async: "realtime" };
+const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
 
@@ -51,7 +53,7 @@ export function emptyItems() {
     version: 0,
     humanVersion: 0,
     agentSeen: 0,
-    mode: "interactive",
+    mode: "handson",
   };
 }
 
@@ -155,7 +157,7 @@ export function changeItems(current, body, { at, by, id }) {
 
   if (op === "mode") {
     if (isAgent(by)) return { error: "Only Rigo switches how the agent works." };
-    if (!WORK_MODES.includes(body.mode)) return { error: `mode is ${WORK_MODES.join(" or ")}` };
+    if (!WORK_MODES.includes(body.mode)) return { error: `mode is ${WORK_MODES.join(", ")}` };
     state.mode = body.mode;
     touch(state, null, at, by);
     return { state };
@@ -333,7 +335,7 @@ export function itemsView(state) {
     version: current.version ?? 0,
     humanVersion: current.humanVersion ?? 0,
     agentSeen,
-    mode: WORK_MODES.includes(current.mode) ? current.mode : "interactive",
+    mode: modeOf(current.mode),
     items: (current.items ?? []).map((item) => {
       const { changes: _changes, ...rest } = item;
       return {

@@ -132,7 +132,7 @@ function WorkItemsOnHub(props: {
 }) {
   const threadId = props.threadRef.threadId;
   const { items, loaded, app, meta } = useWorkItems(threadId);
-  useItemsNotifier(props.threadRef, items, meta);
+  const notifier = useItemsNotifier(props.threadRef, items, meta);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -185,6 +185,9 @@ function WorkItemsOnHub(props: {
             </Tip>
           </div>
           <ModeSwitch
+            queued={notifier.queued}
+            canSend={notifier.canSend}
+            onSendQueue={notifier.sendQueue}
             mode={meta.mode}
             onChange={(mode) =>
               void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
@@ -365,14 +368,19 @@ function ItemsAppBar(props: {
 
 const MODES = [
   {
-    id: "interactive",
-    label: "Interactive",
+    id: "handson",
+    label: "Hands-on",
     tip: "The agent works each item itself, in the chat, one at a time, and waits for your answers.",
   },
   {
-    id: "async",
-    label: "Async",
+    id: "realtime",
+    label: "Realtime",
     tip: "Keep giving feedback: the agent plans, hands items to background helpers and stays free for your next note. Results come back on the items as checks to test.",
+  },
+  {
+    id: "queue",
+    label: "Queue",
+    tip: "Your feedback is saved and nothing is sent (no tokens used) until you press Send queue.",
   },
 ] as const;
 
@@ -380,31 +388,64 @@ const MODES = [
 function ModeSwitch(props: {
   readonly mode: WorkMode;
   readonly onChange: (mode: WorkMode) => void;
+  readonly queued: number;
+  readonly canSend: boolean;
+  readonly onSendQueue: () => Promise<void>;
 }) {
+  const [sending, setSending] = useState(false);
   return (
-    <div
-      role="radiogroup"
-      aria-label="How the agent works this list"
-      className="mx-2 mb-1 grid shrink-0 grid-cols-2 overflow-hidden rounded-md border text-xs"
-    >
-      {MODES.map((mode) => (
-        <Tip key={mode.id} tip={mode.tip}>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={props.mode === mode.id}
-            onClick={() => props.mode !== mode.id && props.onChange(mode.id)}
-            className={cn(
-              "cursor-pointer border-r py-1 last:border-r-0",
-              props.mode === mode.id
-                ? "bg-foreground font-medium text-background"
-                : "bg-background text-muted-foreground hover:text-foreground",
-            )}
+    <div className="mx-2 mb-1 flex shrink-0 flex-col gap-1">
+      <div
+        role="radiogroup"
+        aria-label="How the agent works this list"
+        className="grid grid-cols-3 overflow-hidden rounded-md border text-xs"
+      >
+        {MODES.map((mode) => (
+          <Tip key={mode.id} tip={mode.tip}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={props.mode === mode.id}
+              onClick={() => props.mode !== mode.id && props.onChange(mode.id)}
+              className={cn(
+                "cursor-pointer border-r py-1 last:border-r-0",
+                props.mode === mode.id
+                  ? "bg-foreground font-medium text-background"
+                  : "bg-background text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {mode.label}
+            </button>
+          </Tip>
+        ))}
+      </div>
+      {props.mode === "queue" ? (
+        props.queued > 0 ? (
+          <Tip
+            tip={
+              props.canSend
+                ? "Hand the saved feedback to the agent now; it plans the batch and works it with helpers, stopping each item at Test."
+                : "Open this chat in T3 to send the queue."
+            }
           >
-            {mode.label}
-          </button>
-        </Tip>
-      ))}
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!props.canSend || sending}
+              onClick={() => {
+                setSending(true);
+                void props.onSendQueue().finally(() => setSending(false));
+              }}
+            >
+              <SendIcon /> Send queue to agent ({props.queued})
+            </Button>
+          </Tip>
+        ) : (
+          <p className="px-0.5 text-2xs text-muted-foreground">
+            Saved for later: nothing is sent until you press Send queue.
+          </p>
+        )
+      ) : null}
     </div>
   );
 }

@@ -64,7 +64,7 @@ node <skill>/desk.mjs items ask <#n> "<question>" "<choice>" "<choice>"
 
 ### Working the list (Rigo changes Items → you work it)
 
-When Rigo changes Items and pauses, a message "Rigo updated this chat's Work Items:" lands in the chat, naming each change (`#4 Header: failed "Fits": still overlaps`) and the **mode**. `items show` prints the mode on top and `NEW FROM RIGO:` under each changed item; reading clears his unread dots.
+When Rigo changes Items and pauses, a message "Rigo updated this chat's Work Items:" lands in the chat, naming each change (`#4 Header: failed "Fits": still overlaps`) and the **mode** (Hands-on, Realtime or Queue; Queue sends it only when he presses Send queue). `items show` prints the mode on top and `NEW FROM RIGO:` under each changed item; reading clears his unread dots.
 
 1. **Read and plan.** Run `items show`. Order the open items: pinned, urgent, his fails, answered questions, then new. Skip stashed and items waiting on his answer. Group the ones that are independent (different screens or files) from the ones that touch the same code. Post the plan as one note on the top item (`items note <#n> "Plan: #4 now, then #7; #5 and #6 in parallel"`).
 2. **Build each item.** Move it to `agent` when you start. Small items: do them here. Independent or larger items: hand each to a helper agent in its own worktree with the item's text, its screenshots and what passing looks like, then merge its branch. **Flag on** (`flag #<id>` in the list): gate the visible change with `useReleaseFlag("<id>")` and add it to `release-flags.json` at its approved stage. **Flag off**: no flag.
@@ -72,15 +72,17 @@ When Rigo changes Items and pauses, a message "Rigo updated this chat's Work Ite
 4. **Hand it back on the item.** One `items test` card per check, starting from the test build's exact page, with what passing looks like; the item moves to `test`. A decision goes on the item as `items ask` with choices, never only in chat.
 5. **Then the next item**, re-reading `items show` between items so his newest changes come first.
 
-**Interactive:** you do each item yourself, in this chat, one at a time; after an `items ask`, wait for his answer before going on with that item. Keep chat replies short; the item is the record.
+**Hands-on:** you do each item yourself, in this chat, one at a time; after an `items ask`, wait for his answer before going on with that item. Keep chat replies short; the item is the record.
 
-**Async** is still a conversation, just not a blocking one: Rigo keeps adding feedback while the work happens. On each "Work Items changed" message:
+**Realtime** is still a conversation, just not a blocking one: Rigo keeps adding feedback while the work happens. On each "Work Items changed" message:
 
 - Plan quickly and post the plan on the items. Hand each item, or a group of items that touch the same code, to a **background** helper in its own worktree (in T3: `delegate_task` with worktree isolation) with the item's text, screenshots, flag on/off and what passing looks like. Don't hand the same item to two helpers; a new note on an item a helper already has goes to that helper.
 - Reply in a line or two and end your turn, so his next message reaches you right away.
 - When a helper finishes: merge its branch to the dev branch after checks pass, keep the test build current, and post its `items test` cards. A helper's question goes on the item as `items ask`; the rest keep moving.
 - Stop every item at `test`: never mark done, never touch production, never answer for him.
 - With his tab closed nothing wakes you yet (coming: the hub will); when you next run, `items show` still shows everything he changed.
+
+**Queue:** he is saving feedback without spending tokens. You are told nothing until he presses **Send queue to agent** (later: a nightly pickup). Then work the whole batch the Realtime way, but assume he isn't watching: stop each item at `test`, park questions on the items, and finish with one summary note on the top item (what's at Test, what's blocked and on what). Never act on queued feedback before it is handed over.
 
 ## The Page (older; reference only)
 

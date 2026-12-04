@@ -13,8 +13,9 @@ const told = new Map<string, number>();
 
 /**
  * Fleet fork: when Rigo changes this chat's Work Items (here or on another device) and stops
- * for a moment, send the chat's agent one message naming what changed and how to work it
- * (Interactive or Async). The hub knows what the agent has read; reading clears it.
+ * for a moment, send the chat's agent one message naming what changed and how to work it. In
+ * Queue mode nothing is sent on its own: `sendQueue` hands the saved batch over. The hub knows
+ * what the agent has read; reading clears it.
  */
 export function useItemsNotifier(
   threadRef: ScopedThreadRef,
@@ -26,7 +27,8 @@ export function useItemsNotifier(
   // The change to tell about, or null when the agent is up to date; a new change restarts the wait.
   const waitingFor = meta.humanVersion > meta.agentSeen ? meta.humanVersion : null;
 
-  const notify = useEffectEvent(async () => {
+  const queued = items.filter((item) => item.unread.length > 0).length;
+  const tell = async () => {
     if (send === undefined || (told.get(key) ?? 0) >= meta.humanVersion) return;
     const message = itemsChangedMessage(items, meta.mode);
     if (message === null) return;
@@ -36,6 +38,10 @@ export function useItemsNotifier(
     } catch {
       told.delete(key);
     }
+  };
+  const notify = useEffectEvent(async () => {
+    if (meta.mode === "queue") return;
+    await tell();
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a quiet-period timer before telling the agent
@@ -44,4 +50,12 @@ export function useItemsNotifier(
     const timer = window.setTimeout(() => void notify(), ITEMS_QUIET_MS);
     return () => window.clearTimeout(timer);
   }, [waitingFor]);
+
+  return {
+    /** Items with feedback the agent hasn't read. */
+    queued,
+    /** Whether the chat can be messaged from this window. */
+    canSend: send !== undefined,
+    sendQueue: tell,
+  };
 }

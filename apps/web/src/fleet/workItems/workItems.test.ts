@@ -154,11 +154,12 @@ describe("itemsChangedMessage", () => {
         raw({ id: "b", number: 5, title: "Quiet", unread: [] }),
       ],
     });
-    const message = itemsChangedMessage(items, "async") ?? "";
+    const message = itemsChangedMessage(items, "realtime") ?? "";
     expect(message).toContain('- #4 Header: failed "Fits": overlaps');
     expect(message).not.toContain("#5");
-    expect(message).toContain("Async: Rigo keeps giving feedback");
-    expect(itemsChangedMessage(items.slice(1), "interactive")).toBeNull();
+    expect(message).toContain("Realtime: Rigo keeps giving feedback");
+    expect(itemsChangedMessage(items, "queue")).toContain("handing the batch over");
+    expect(itemsChangedMessage(items.slice(1), "handson")).toBeNull();
   });
 
   it("features ship flagged unless the hub says otherwise", () => {
