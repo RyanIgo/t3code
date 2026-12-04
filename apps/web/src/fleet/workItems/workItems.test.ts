@@ -70,8 +70,16 @@ describe("groupItems and testOutcomes", () => {
     });
     const groups = groupItems(items);
     expect(groups[1].items.map((item) => item.id)).toEqual(["y"]);
-    expect(groups[3].items.map((item) => item.id)).toEqual(["n2", "n1"]);
-    expect(groups[4].items.map((item) => item.id)).toEqual(["d"]);
+    expect(groups[2].items.map((item) => item.id)).toEqual(["n2", "n1"]);
+    expect(groups[3].items.map((item) => item.id)).toEqual(["d"]);
+    expect(groups.map((group) => group.id)).toEqual([
+      "pinned",
+      "you",
+      "new",
+      "done",
+      "agent",
+      "stashed",
+    ]);
   });
 
   it("puts pinned items on top and stashed ones at the bottom, out of the other groups", () => {
@@ -86,9 +94,9 @@ describe("groupItems and testOutcomes", () => {
     expect(groups.map((group) => [group.id, group.items.map((item) => item.id)])).toEqual([
       ["pinned", ["p"]],
       ["you", []],
-      ["agent", []],
       ["new", ["n"]],
       ["done", []],
+      ["agent", []],
       ["stashed", ["s"]],
     ]);
   });
