@@ -1778,7 +1778,8 @@ async function items(sub, allArgs) {
   items status <#n> added|sorted|agent|test|done
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
   items note <#n> "<text>"                      # what you did, with the link to look at
-  items test <#n> "<what to check>" [--pass "<what passing looks like>"]
+  items test <#n> "<what to check>" [--pass "<what passing looks like>"] [--replace <card id>]
+  items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
   items progress <#n> planned|helper|building|merged "<one line: what's happening>"
   items block <#n> stuck|approval|question "<what you need from Rigo>"   |   items unblock <#n>
@@ -1834,7 +1835,12 @@ async function items(sub, allArgs) {
             `      ${answer.body.mode === "later" ? (item.handedAt ? "HANDED OVER: " : "SAVED FOR LATER (not yet): ") : "NEW FROM RIGO: "}${item.unread.join("; ")}`,
           );
         if (item.details) console.log(`      ${item.details.split("\n").join("\n      ")}`);
-        for (const comment of item.comments.slice(-3)) {
+        for (const card of item.comments.filter((c) => c.kind === "test")) {
+          const result = item.comments.findLast((c) => c.kind === "result" && c.testId === card.id);
+          const state = card.withdrawnAt ? "withdrawn" : (result?.outcome ?? "not tested");
+          console.log(`      test card ${card.id.slice(0, 8)} (${state}): ${card.text}`);
+        }
+        for (const comment of item.comments.filter((c) => c.kind !== "test").slice(-3)) {
           const what = comment.kind === "result" ? `${comment.outcome}` : comment.kind;
           console.log(
             `      [${comment.by} ${what}] ${comment.text ?? ""}${comment.answer ? ` -> ${comment.answer.text}` : ""}`,
@@ -1913,12 +1919,21 @@ async function items(sub, allArgs) {
       return body;
     },
     note: () => ({ op: "comment", item: ref, kind: "note", text: positional.slice(1).join(" ") }),
-    test: () => ({
-      op: "comment",
+    test: () =>
+      options.replace
+        ? {
+            op: "replace-test",
+            item: ref,
+            test: options.replace,
+            text: positional[1],
+            pass: options.pass,
+          }
+        : { op: "comment", item: ref, kind: "test", text: positional[1], pass: options.pass },
+    withdraw: () => ({
+      op: "withdraw-test",
       item: ref,
-      kind: "test",
-      text: positional[1],
-      pass: options.pass,
+      test: positional[1],
+      reason: positional.slice(2).join(" ") || undefined,
     }),
     ask: () => ({
       op: "comment",

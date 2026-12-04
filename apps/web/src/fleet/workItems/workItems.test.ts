@@ -131,6 +131,28 @@ describe("groupItems and testOutcomes", () => {
       ["t2", null],
     ]);
   });
+
+  it("leaves withdrawn tests out and keeps a replaced card's earlier wording", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          comments: [
+            { id: "t1", kind: "test", text: "old", withdrawnAt: "2026-12-04T10:00:00Z" },
+            {
+              id: "t2",
+              kind: "test",
+              text: "http://localhost:5293",
+              history: [{ at: "2026-12-04T09:00:00Z", text: "http://box.ts.net:8447" }],
+            },
+          ],
+        }),
+      ],
+    });
+    expect([...testOutcomes(item!)]).toEqual([["t2", null]]);
+    expect(item!.comments[1]!.history).toEqual([
+      { at: "2026-12-04T09:00:00Z", text: "http://box.ts.net:8447", pass: null },
+    ]);
+  });
 });
 
 describe("flagKey and cleanUrl", () => {
