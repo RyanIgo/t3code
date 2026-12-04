@@ -43,9 +43,29 @@ node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # 
 - Planners, story leads, helpers and test sheets (`OLD-FLOW.md`) are the **delegate lane**: use them only
   when Rigo asks for it.
 
-## The Page: how Rigo steers each chat
+## Work Items: how Rigo steers each chat
 
-Every chat has a **Page**: markdown Rigo edits in the Review tab, in sections (Working on, Priority, Squirrels, To test, Feedback, Done) of task lines (`- [ ]` open, `- [x]` done, `- [!]` failed, `- [~]` in progress). It is how he prioritizes this chat, hands you squirrels, and tracks what he must test. Read it at the start of a session and whenever he says he changed it:
+Every chat has **Work Items** (the Items view in Rigo's Review window): its bugs, fixes and features, one card each, with comments. They replace the Page below. Read them at the start of a session and whenever Rigo sends you a message from the Items view:
+
+```
+node <skill>/desk.mjs items show                                   # grouped by status, with recent comments
+node <skill>/desk.mjs items add bug|fix|feature "<title>" [--details "…"] [--status sorted]
+node <skill>/desk.mjs items status <#n> agent|test|done            # added → sorted → agent → test → done
+node <skill>/desk.mjs items note <#n> "Fixed in <sha>: <what to look at, link>"
+node <skill>/desk.mjs items test <#n> "<what to check>" --pass "<what passing looks like>"
+node <skill>/desk.mjs items ask <#n> "<question>" "<choice>" "<choice>"
+node <skill>/desk.mjs items flag <#n> <flag-name>                  # the release flag the work ships behind
+```
+
+- **Status follows the work.** Move an item to `agent` when you start it. A test card moves it to `test`. Rigo's fail sends it back to `agent`, and his passes (with no open questions) close it as `done`.
+- **Your comments** are notes (what you did), test cards (one check each, with what passing looks like) and questions (with choices). Rigo's are notes, screenshots and voice. Only he passes or fails a check, answers a question, pins or stashes an item, or approves a release stage (Dev → Me → Everyone).
+- **Leave stashed items alone.** Never rewrite his titles or details unless he asks.
+- **Release flags:** user-visible work goes behind a flag from `release-flags.json`; name it on the item with `items flag`. Rigo approves its stage, and the stage ships with the next deploy.
+- **Tangents** go in as new items (`items add … --status added`), not chased.
+
+## The Page (older; reference only)
+
+Chats from before Work Items also have a **Page**. Don't add new lines to it: new work goes in Work Items. Read it when Rigo points you at it. Its lines have already been converted. Every chat has a **Page**: markdown Rigo edits in the Review tab, in sections (Working on, Priority, Squirrels, To test, Feedback, Done) of task lines (`- [ ]` open, `- [x]` done, `- [!]` failed, `- [~]` in progress). It is how he prioritizes this chat, hands you squirrels, and tracks what he must test. Read it at the start of a session and whenever he says he changed it:
 
 ```
 node <skill>/desk.mjs chatpage show                          # your Page, with line numbers
