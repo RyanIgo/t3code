@@ -100,8 +100,8 @@ describe("groupItems and testOutcomes", () => {
       ["pinned", ["p"]],
       ["you", []],
       ["new", ["n"]],
-      ["done", []],
       ["agent", []],
+      ["done", []],
       ["stashed", ["s"]],
     ]);
   });

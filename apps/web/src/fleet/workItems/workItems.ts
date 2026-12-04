@@ -445,7 +445,7 @@ export function cleanUrl(url: string): { readonly host: string; readonly rest: s
 }
 
 /** Groups that start folded; an item open in one still shows. "Agent on it" sits at the bottom. */
-export const FOLDED_GROUPS: ReadonlySet<string> = new Set(["agent", "stashed"]);
+export const FOLDED_GROUPS: ReadonlySet<string> = new Set(["agent", "done", "stashed"]);
 
 export function groupItems(items: ReadonlyArray<WorkItem>) {
   const byRecent = (a: WorkItem, b: WorkItem) => b.updatedAt.localeCompare(a.updatedAt);
@@ -465,16 +465,16 @@ export function groupItems(items: ReadonlyArray<WorkItem>) {
         .toSorted((a, b) => Number(b.urgent) - Number(a.urgent) || a.number - b.number),
     },
     {
-      id: "done",
-      label: "Done",
-      items: rest.filter((item) => item.status === "done").toSorted(byRecent),
-    },
-    {
       id: "agent",
       label: "Agent on it",
       items: rest
         .filter((item) => item.status === "agent" || item.status === "test")
         .toSorted(byRecent),
+    },
+    {
+      id: "done",
+      label: "Done",
+      items: rest.filter((item) => item.status === "done").toSorted(byRecent),
     },
     {
       id: "stashed",
