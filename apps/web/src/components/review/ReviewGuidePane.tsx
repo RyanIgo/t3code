@@ -379,8 +379,51 @@ const ONLINE_DOT: Record<AppOnline, string> = {
   unknown: "bg-muted-foreground/40",
 };
 
+/**
+ * Fleet fork: the app under review for a chat (the first app link its agent posted), a way to
+ * open it in T3's browser on the right, and a sender that asks the chat's agent to start or stop
+ * it. Used by the Work Items view, which replaces the guide while the chat is folded away.
+ */
+export function useReviewApp(threadRef: ScopedThreadRef): {
+  readonly url: string | null;
+  readonly open: () => void;
+  readonly ask: ((text: string) => Promise<void>) | undefined;
+} {
+  const turnItems = useThreadVisibleTurnItems(threadRef);
+  const thread = useQuietThreadShell(threadRef);
+  const pullRequests = collectReviewPullRequests(thread?.pullRequests ?? []);
+  const links = collectReviewLinks(
+    turnItems.flatMap(({ item }) =>
+      item.type === "assistant_message" && !item.streaming ? [item.text] : [],
+    ),
+    new Set(pullRequests.map((pr) => pr.url)),
+  );
+  const url = reviewAppTarget(links, window.location.host)?.url ?? null;
+  const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
+  const ask = useAppMessageSender(scopedThreadKey(threadRef));
+  const open = () => {
+    if (url === null) return;
+    const existing = Object.values(readThreadPreviewState(threadRef).sessions).find(
+      (session) => sessionUrl(session) === url,
+    );
+    if (existing) {
+      useRightPanelStore.getState().openBrowser(threadRef, existing.tabId);
+      return;
+    }
+    void openUrlInPreview({ threadRef, url, openPreview }).then((result) => {
+      if (result._tag === "Failure")
+        toastManager.add({
+          type: "error",
+          title: "Could not open the browser",
+          description: "Check that this machine can reach the address, then try again.",
+        });
+    });
+  };
+  return { url, open, ask };
+}
+
 /** The app under review: whether it answers, a way to open it, and start/stop through the agent. */
-function AppBar(props: {
+export function AppBar(props: {
   readonly url: string | null;
   readonly onOpen: () => void;
   readonly onAsk: ((text: string) => Promise<void>) | undefined;
