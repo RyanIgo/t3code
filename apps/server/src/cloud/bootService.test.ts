@@ -1806,6 +1806,30 @@ process.disconnect();
     }),
   );
 
+  // regression: older macOS rejects `bootout --wait` (exit 64) and the bootstrap then hit EIO.
+  it.effect("falls back to a plain bootout on macOS without bootout --wait", () =>
+    Effect.gen(function* () {
+      const { service, control, invocations } = yield* makeHarness("darwin");
+      yield* service.install();
+      control.failCommand = "launchctl bootout --wait gui/501/com.t3tools.t3code.service";
+      invocations.length = 0;
+
+      yield* service.install();
+      const fallback = invocations.findIndex((input) => input.command === "/bin/sh");
+      const bootstrap = invocations.findIndex(
+        (input) => input.command === "launchctl" && input.args[0] === "bootstrap",
+      );
+      expect(fallback).toBeGreaterThanOrEqual(0);
+      expect(fallback).toBeLessThan(bootstrap);
+      expect(invocations[fallback]?.args.slice(2)).toEqual([
+        "t3-launchd-stop",
+        "gui/501/com.t3tools.t3code.service",
+      ]);
+      expect(invocations[fallback]?.args[1]).toContain('launchctl bootout "$1"');
+      expect(invocations[fallback]?.timeout).toEqual(Duration.seconds(120));
+    }),
+  );
+
   it.effect("ignores a bootout for an agent that is not loaded", () =>
     Effect.gen(function* () {
       const { service, control } = yield* makeHarness("darwin");

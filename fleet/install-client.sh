@@ -249,8 +249,23 @@ UNIT
   fi
 }
 
+# t3's launchd restart runs `launchctl bootout --wait`, which older macOS (Sonoma and earlier)
+# rejects, so its bootstrap then fails with EIO. Boot the agent out plainly, wait, and load it again.
+restart_launch_agent() {
+  local plist="$HOME/Library/LaunchAgents/com.t3tools.t3code.service.plist"
+  local target="gui/$(id -u)/com.t3tools.t3code.service" i=0
+  [[ "$(uname)" == "Darwin" && -f "$plist" ]] || return 1
+  echo "Restarting T3's launch agent directly..."
+  launchctl bootout "$target" 2>/dev/null || true
+  while ((i < 100)) && launchctl print "$target" >/dev/null 2>&1; do
+    sleep 1
+    i=$((i + 1))
+  done
+  launchctl bootstrap "gui/$(id -u)" "$plist"
+}
+
 restart_service() {
-  if t3 service restart; then
+  if t3 service restart || restart_launch_agent; then
     restarted=1
     return 0
   fi
@@ -449,7 +464,12 @@ restarted=0
 
 if [[ "$needs_update" == 1 ]]; then
   echo "Moving t3 $(installed_version) to the fork's version $fork_version..."
-  t3 update "$fork_version" -y
+  if ! t3 update "$fork_version" -y; then
+    # The old t3's own restart can fail after the new version is in place (older macOS rejects
+    # its `launchctl bootout --wait`); restart_service below restarts it another way.
+    [[ "$(installed_version)" == "$fork_version" ]] || exit 1
+    echo "t3 $fork_version is installed but its restart failed; restarting it below."
+  fi
 fi
 
 client_paths
