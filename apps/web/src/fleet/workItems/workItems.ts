@@ -319,7 +319,10 @@ export function itemTrack(item: WorkItem, mode: WorkMode): ReadonlyArray<TrackSt
     !waiting && back && item.status === "done",
     !waiting && item.status === "done",
   ];
-  // Testing is "done" only when the item is; while it waits on Rigo it is the current step.
+  // A later step reached means the earlier ones happened, even if they weren't recorded (items
+  // from before the tracker, or work the agent didn't check in).
+  for (let index = done.length - 2; index >= 0; index -= 1)
+    if (done[index + 1] && !(index === 0 && saved)) done[index] = true;
   const current = done.findIndex((isDone) => !isDone);
   const steps = [
     { id: "sent", label: saved ? "Saved for later" : "Sent", at: saved ? null : sentAt },
