@@ -1900,7 +1900,8 @@ const server = NodeHttp.createServer(async (req, res) => {
     if (
       (pathname.startsWith("/fleet/desk") ||
         pathname === "/fleet/status" ||
-        pathname === "/fleet/chats") &&
+        pathname === "/fleet/chats" ||
+        pathname.startsWith("/fleet/wake")) &&
       (await handleDesk(pathname, req, res))
     )
       return;
@@ -1908,6 +1909,7 @@ const server = NodeHttp.createServer(async (req, res) => {
       (PAGES[pathname] ||
         pathname === "/fleet/nav" ||
         pathname === "/fleet/sidebar" ||
+        pathname === "/fleet/needs" ||
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages") ||
         pathname.startsWith("/fleet/workitems/") ||
