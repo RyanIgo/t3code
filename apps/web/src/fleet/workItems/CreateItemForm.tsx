@@ -6,12 +6,13 @@ import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
 
 import { Button } from "~/components/ui/button";
+import { Kbd } from "~/components/ui/kbd";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { useDictation } from "./dictation";
@@ -22,6 +23,9 @@ import { changeWorkItems } from "./workItemsStore";
 
 const joinNote = (current: string, added: string) =>
   [current.trim(), added.trim()].filter(Boolean).join("\n");
+
+/** The shortcut key shown on the buttons: Cmd on a Mac, Ctrl elsewhere. */
+const MOD = typeof navigator !== "undefined" && isMacPlatform(navigator.platform) ? "⌘" : "Ctrl ";
 
 /**
  * Fleet fork: Create a work item (the "Create" button or Alt+N), in the card's place on the left so
@@ -185,7 +189,7 @@ export function CreateItemForm(props: {
           }
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey || event.altKey)) {
             event.preventDefault();
-            void submit(false);
+            void submit(event.shiftKey);
           }
         }}
         onSubmit={(event) => {
@@ -371,10 +375,10 @@ export function CreateItemForm(props: {
               disabled={busy}
               onClick={() => void submit(true)}
             >
-              Create + another
+              Create + another <Kbd className="ms-1">{MOD}⇧↵</Kbd>
             </Button>
             <Button type="submit" disabled={busy}>
-              Create
+              Create <Kbd className="ms-1">{MOD}↵</Kbd>
             </Button>
           </div>
         </div>

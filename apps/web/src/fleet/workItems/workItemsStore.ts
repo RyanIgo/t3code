@@ -78,6 +78,15 @@ function subscribe(threadId: string, listener: () => void) {
   };
 }
 
+/** Reads the hub now (not the last refresh, which a hidden tab doesn't run). */
+export async function freshWorkItems(
+  threadId: string,
+): Promise<{ readonly items: ReadonlyArray<WorkItem>; readonly meta: ItemsMeta }> {
+  await load(threadId);
+  const store = storeOf(threadId);
+  return { items: store.items, meta: store.meta };
+}
+
 export function useWorkItems(threadId: string): {
   readonly items: ReadonlyArray<WorkItem>;
   readonly loaded: boolean;

@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { useAppMessageSender } from "../../components/review/reviewWindow";
 import { itemsChangedMessage, type ItemsMeta, nextPickup, type WorkItem } from "./workItems";
-import { changeWorkItems } from "./workItemsStore";
+import { changeWorkItems, freshWorkItems } from "./workItemsStore";
 
 /** How long Rigo's changes must sit still before the agent is told, so a burst is one message. */
 const ITEMS_QUIET_MS = 10_000;
@@ -34,10 +34,16 @@ export function useItemsNotifier(
   const pickupAt = nextPickup(meta.laterTime, meta.lastPickupAt, now);
 
   const tell = async () => {
-    if (send === undefined || (told.get(key) ?? 0) >= meta.humanVersion) return;
-    const message = itemsChangedMessage(items, meta.mode);
+    if (send === undefined) return;
+    // Another window (or the agent's own read) may already have covered this: ask the hub, so a
+    // stale tab never re-sends old changes or the wrong mode.
+    const fresh = await freshWorkItems(threadRef.threadId);
+    const version = fresh.meta.humanVersion;
+    if (fresh.meta.mode === "later" || fresh.meta.agentSeen >= version) return;
+    if ((told.get(key) ?? 0) >= version) return;
+    const message = itemsChangedMessage(fresh.items, fresh.meta.mode);
     if (message === null) return;
-    told.set(key, meta.humanVersion);
+    told.set(key, version);
     try {
       await send(message);
     } catch {

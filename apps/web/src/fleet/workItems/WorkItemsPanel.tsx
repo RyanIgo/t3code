@@ -51,10 +51,11 @@ import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "../sidebar/fleet
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { Kbd } from "~/components/ui/kbd";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { CreateItemForm } from "./CreateItemForm";
@@ -1342,6 +1343,9 @@ function Section(props: { readonly label: string; readonly children: React.React
   );
 }
 
+/** The shortcut key shown on the buttons: Cmd on a Mac, Ctrl elsewhere. */
+const MOD = typeof navigator !== "undefined" && isMacPlatform(navigator.platform) ? "⌘" : "Ctrl ";
+
 const Muted = (props: { readonly children: React.ReactNode }) => (
   <p className="text-muted-foreground">{props.children}</p>
 );
@@ -1752,7 +1756,7 @@ function FeedbackBox(props: {
             onClick={() => void send(undefined, false)}
             disabled={busy || (!text.trim() && pictures.length === 0)}
           >
-            <SendIcon /> Send
+            <SendIcon /> Send <Kbd className="ms-1">{MOD}↵</Kbd>
           </Button>
         </Tip>
         <Tip
@@ -1763,6 +1767,7 @@ function FeedbackBox(props: {
           <Button size="sm" onClick={() => void send(undefined, true)} disabled={busy}>
             {text.trim() || pictures.length > 0 ? "Send & next" : "Done · next"}
             <ChevronRightIcon />
+            <Kbd>{MOD}⇧↵</Kbd>
           </Button>
         </Tip>
       </div>
