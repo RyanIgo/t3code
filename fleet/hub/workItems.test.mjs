@@ -315,4 +315,61 @@ describe("work items", () => {
     state = apply(state, { op: "block", item: 1, clear: true }, "agent").state;
     expect(state.items[0].blocked).toBeUndefined();
   });
+
+  it("the agent replaces or withdraws a check until Rigo has tested it", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "A" });
+    const old = apply(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        text: "Open http://box.ts.net:8447/x",
+        pass: "Loads",
+      },
+      "agent",
+    );
+    const kept = apply(
+      old.state,
+      { op: "comment", item: 1, kind: "test", text: "Second" },
+      "agent",
+    );
+    state = kept.state;
+    expect(itemSummary(state.items[0]).toTest).toBe(2);
+    const replaced = apply(
+      state,
+      {
+        op: "replace-test",
+        item: 1,
+        test: old.comment.id.slice(0, 5),
+        text: "Open http://localhost:5293/x",
+      },
+      "agent",
+    );
+    state = replaced.state;
+    const card = state.items[0].comments.find((c) => c.id === old.comment.id);
+    expect(card).toMatchObject({ text: "Open http://localhost:5293/x", pass: "Loads" });
+    expect(card.history).toEqual([
+      { at: old.comment.at, text: "Open http://box.ts.net:8447/x", pass: "Loads" },
+    ]);
+    state = apply(
+      state,
+      { op: "withdraw-test", item: 1, test: old.comment.id, reason: "Duplicate" },
+      "agent",
+    ).state;
+    expect(itemSummary(state.items[0]).toTest).toBe(1);
+    expect(
+      changeItems(state, { op: "result", item: 1, test: old.comment.id, outcome: "pass" }, ctx())
+        .error,
+    ).toMatch(/withdrawn/);
+    state = apply(state, { op: "result", item: 1, test: kept.comment.id, outcome: "pass" }).state;
+    expect(state.items[0].status).toBe("done");
+    expect(
+      changeItems(state, { op: "withdraw-test", item: 1, test: kept.comment.id }, ctx("agent"))
+        .error,
+    ).toMatch(/already tested/);
+    expect(
+      changeItems(state, { op: "withdraw-test", item: 1, test: kept.comment.id }, ctx()).error,
+    ).toMatch(/Only the agent/);
+  });
 });

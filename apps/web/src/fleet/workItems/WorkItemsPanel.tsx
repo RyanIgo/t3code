@@ -1312,10 +1312,30 @@ function CommentCard(props: {
   readonly onAnswer: (answer: string) => void;
 }) {
   const { comment } = props;
+  if (comment.kind === "test" && comment.withdrawnAt) {
+    return (
+      <div className="mb-2 rounded-lg border border-dashed px-3 py-2 text-muted-foreground">
+        <Kicker>Withdrawn by the agent</Kicker>
+        <div className="line-through">{comment.text}</div>
+        {comment.withdrawReason ? <div className="text-xs">{comment.withdrawReason}</div> : null}
+      </div>
+    );
+  }
   if (comment.kind === "test") {
     return (
       <div className="mb-2 rounded-lg border border-l-4 border-l-success px-3 py-2">
-        <Kicker>To test</Kicker>
+        <Kicker>
+          To test
+          {comment.history.length > 0 ? (
+            <Tip
+              tip={`Updated by the agent. Before: ${comment.history
+                .map((old) => old.text)
+                .join(" → ")}`}
+            >
+              <span className="ms-1.5 normal-case">· updated</span>
+            </Tip>
+          ) : null}
+        </Kicker>
         <div className="font-semibold">
           <Linked text={comment.text} />
         </div>

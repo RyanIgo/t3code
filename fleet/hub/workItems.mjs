@@ -75,7 +75,9 @@ function findItem(state, ref) {
 export function testResults(item) {
   const results = new Map();
   for (const comment of item.comments) {
-    if (comment.kind === "test" && !results.has(comment.id)) results.set(comment.id, null);
+    // A withdrawn card is history, not a check: it doesn't count either way.
+    if (comment.kind === "test" && !comment.withdrawnAt && !results.has(comment.id))
+      results.set(comment.id, null);
     if (comment.kind === "result" && results.has(comment.testId))
       results.set(comment.testId, comment.outcome);
   }
@@ -83,6 +85,26 @@ export function testResults(item) {
 }
 
 /** Open questions: question cards nobody has answered. */
+/** A test card by id, or by a unique prefix of at least 4 characters. */
+function findTest(item, ref) {
+  const key = String(ref ?? "").trim();
+  const tests = item.comments.filter((c) => c.kind === "test");
+  const exact = tests.find((c) => c.id === key);
+  if (exact) return { test: exact };
+  const matches = key.length >= 4 ? tests.filter((c) => c.id.startsWith(key)) : [];
+  if (matches.length === 1) return { test: matches[0] };
+  return {
+    error:
+      matches.length > 1
+        ? `More than one check starts with ${key}.`
+        : "No such check on this item.",
+  };
+}
+
+/** Whether Rigo has passed or failed this card. */
+const hasResult = (item, test) =>
+  item.comments.some((c) => c.kind === "result" && c.testId === test.id);
+
 const openQuestions = (item) =>
   item.comments.filter((c) => c.kind === "question" && !c.answer).length;
 
@@ -280,6 +302,7 @@ export function changeItems(current, body, { at, by, id }) {
     if (isAgent(by)) return { error: "Only Rigo passes or fails a check." };
     const test = item.comments.find((c) => c.id === body.test && c.kind === "test");
     if (!test) return { error: "No such check on this item." };
+    if (test.withdrawnAt) return { error: "That check was withdrawn." };
     if (body.outcome !== "pass" && body.outcome !== "fail")
       return { error: "outcome is pass or fail" };
     const comment = {
@@ -373,6 +396,34 @@ export function changeItems(current, body, { at, by, id }) {
     touch(state, item, at, by);
     return { state, item };
   }
+  if (op === "replace-test" || op === "withdraw-test") {
+    // The agent fixes or takes back a check it posted, until Rigo has tested it. The old wording
+    // is kept on the card (`history`); a withdrawn card stays, struck through, out of the count.
+    if (!isAgent(by)) return { error: "Only the agent changes the checks it posted." };
+    const found = findTest(item, body.test);
+    if (found.error) return { error: found.error };
+    const { test } = found;
+    if (test.withdrawnAt) return { error: "That check was already withdrawn." };
+    if (hasResult(item, test))
+      return { error: "Rigo already tested that check; post a new one instead." };
+    if (op === "withdraw-test") {
+      test.withdrawnAt = at;
+      test.withdrawReason = optional(body.reason, MAX.field);
+    } else {
+      const text = "text" in body ? clip(body.text, MAX.text) : test.text;
+      if (!text) return { error: "A test card needs what to check." };
+      test.history = [
+        ...(test.history ?? []),
+        { at: test.editedAt ?? test.at, text: test.text, pass: test.pass ?? null },
+      ].slice(-10);
+      test.text = text;
+      if ("pass" in body) test.pass = optional(body.pass, MAX.field);
+      test.editedAt = at;
+    }
+    settleStatus(item);
+    touch(state, item, at, by);
+    return { state, item, comment: test };
+  }
   if (op === "seen") {
     // Rigo opened the item: the agent's replies so far are read. Not a change for the agent.
     if (isAgent(by)) return { error: "Only Rigo marks agent replies read." };
@@ -402,7 +453,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block or seen",
+      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, replace-test or withdraw-test",
   };
 }
 

@@ -44,6 +44,15 @@ export interface ItemComment {
   /** result: which test, and how it went */
   readonly testId: string | null;
   readonly outcome: "pass" | "fail" | null;
+  /** test: when the agent took it back (struck through, not counted), and why */
+  readonly withdrawnAt: string | null;
+  readonly withdrawReason: string | null;
+  /** test: earlier wordings, oldest first, when the agent replaced the card */
+  readonly history: ReadonlyArray<{
+    readonly at: string;
+    readonly text: string;
+    readonly pass: string | null;
+  }>;
 }
 
 export interface ItemSummary {
@@ -146,6 +155,16 @@ function parseComment(raw: unknown): ItemComment | null {
       answer && typeof answer.text === "string" ? { text: answer.text, by: str(answer.by) } : null,
     testId: strOrNull(entry.testId),
     outcome: entry.outcome === "pass" || entry.outcome === "fail" ? entry.outcome : null,
+    withdrawnAt: strOrNull(entry.withdrawnAt),
+    withdrawReason: strOrNull(entry.withdrawReason),
+    history: Array.isArray(entry.history)
+      ? entry.history.flatMap((raw: unknown) => {
+          const old = raw as Record<string, unknown> | null;
+          return old && typeof old.text === "string"
+            ? [{ at: str(old.at), text: old.text, pass: strOrNull(old.pass) }]
+            : [];
+        })
+      : [],
   };
 }
 
@@ -463,7 +482,8 @@ export function groupItems(items: ReadonlyArray<WorkItem>) {
 export function testOutcomes(item: WorkItem): ReadonlyMap<string, "pass" | "fail" | null> {
   const outcomes = new Map<string, "pass" | "fail" | null>();
   for (const comment of item.comments) {
-    if (comment.kind === "test" && !outcomes.has(comment.id)) outcomes.set(comment.id, null);
+    if (comment.kind === "test" && !comment.withdrawnAt && !outcomes.has(comment.id))
+      outcomes.set(comment.id, null);
     if (comment.kind === "result" && comment.testId && outcomes.has(comment.testId))
       outcomes.set(comment.testId, comment.outcome);
   }
