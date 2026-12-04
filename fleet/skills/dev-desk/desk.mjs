@@ -1766,11 +1766,126 @@ async function chatpage(sub, allArgs) {
   );
 }
 
+/**
+ * `items`: this chat's Work Items (the Items view in Rigo's Review window): bugs, fixes and
+ * features, each with comments. Agents read them, add items, move their status, post notes, test
+ * cards and questions, and name the code flag the work ships behind; Rigo passes, fails, answers,
+ * pins, stashes and approves release stages.
+ */
+async function items(sub, allArgs) {
+  const usage = `Usage: node desk.mjs items [show] [--chat <thread id>]
+  items add bug|fix|feature "<title>" [--details "<text>"] [--status added|sorted|agent|test|done] [--area <name>] [--link <url>]
+  items status <#n> added|sorted|agent|test|done
+  items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
+  items note <#n> "<text>"                      # what you did, with the link to look at
+  items test <#n> "<what to check>" [--pass "<what passing looks like>"]
+  items ask <#n> "<question>" "<choice>" "<choice>" [...]
+  items flag <#n> <flag-name>                  # the release flag this work is behind
+  items remove <#n>`;
+  const options = flags(allArgs ?? []);
+  const positional = [];
+  for (let index = 0; index < (allArgs ?? []).length; index += 1) {
+    if (allArgs[index].startsWith("--")) index += 1;
+    else positional.push(allArgs[index]);
+  }
+  const chat = options.chat || thisThread();
+  if (!THREAD_ID.test(chat)) fail("--chat needs a chat's thread id.");
+  const path = `/fleet/workitems/${encodeURIComponent(chat)}`;
+
+  if (!sub || sub === "show") {
+    const answer = await call(`${path}?reader=agent`);
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    const list = answer.body.items ?? [];
+    if (list.length === 0) return console.log("No Work Items in this chat yet.");
+    const order = ["agent", "added", "sorted", "test", "done"];
+    for (const status of order) {
+      const group = list.filter((item) => item.status === status && !item.stashed);
+      if (group.length === 0) continue;
+      console.log(`\n${status}`);
+      for (const item of group) {
+        const marks = [
+          item.pinned ? "pinned" : "",
+          item.urgent ? "urgent" : "",
+          item.flag?.name ? `flag ${item.flag.name}=${item.flag.approved}` : "",
+          item.summary.toTest ? `${item.summary.toTest} to test` : "",
+          item.summary.failed ? `${item.summary.failed} failed` : "",
+          item.summary.questions ? `${item.summary.questions} open question(s)` : "",
+        ].filter(Boolean);
+        console.log(
+          `  #${item.number} ${item.type}: ${item.title}${marks.length ? `  (${marks.join(", ")})` : ""}`,
+        );
+        if (item.details) console.log(`      ${item.details.split("\n").join("\n      ")}`);
+        for (const comment of item.comments.slice(-3)) {
+          const what = comment.kind === "result" ? `${comment.outcome}` : comment.kind;
+          console.log(
+            `      [${comment.by} ${what}] ${comment.text ?? ""}${comment.answer ? ` -> ${comment.answer.text}` : ""}`,
+          );
+        }
+      }
+    }
+    const stashed = list.filter((item) => item.stashed).length;
+    if (stashed) console.log(`\n(${stashed} stashed; leave those alone)`);
+    return;
+  }
+
+  const ref = positional[0];
+  const bodies = {
+    add: () => ({
+      op: "create",
+      type: positional[0],
+      title: positional.slice(1).join(" "),
+      details: options.details,
+      area: options.area,
+      link: options.link,
+    }),
+    status: () => ({ op: "status", item: ref, status: positional[1] }),
+    update: () => {
+      const body = { op: "update", item: ref };
+      for (const key of ["title", "type", "details", "link", "area"])
+        if (key in options) body[key] = options[key];
+      return body;
+    },
+    note: () => ({ op: "comment", item: ref, kind: "note", text: positional.slice(1).join(" ") }),
+    test: () => ({
+      op: "comment",
+      item: ref,
+      kind: "test",
+      text: positional[1],
+      pass: options.pass,
+    }),
+    ask: () => ({
+      op: "comment",
+      item: ref,
+      kind: "question",
+      text: positional[1],
+      options: positional.slice(2),
+    }),
+    flag: () => ({ op: "flag", item: ref, name: positional[1] ?? null }),
+    remove: () => ({ op: "remove", item: ref }),
+  };
+  if (!bodies[sub]) fail(usage);
+  if (sub === "add" && !["bug", "fix", "feature"].includes(positional[0])) fail(usage);
+  const post = (body) =>
+    call(path, { method: "POST", body: JSON.stringify({ ...body, by: "agent" }) });
+  const answer = await post(bodies[sub]());
+  if (answer.status !== 200)
+    fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
+  const item = answer.body.item;
+  if (sub === "add" && options.status && options.status !== "added") {
+    const moved = await post({ op: "status", item: item.id, status: options.status });
+    if (moved.status !== 200) fail(moved.body?.error ?? `The hub answered ${moved.status}.`);
+  }
+  console.log(
+    `${sub} done: #${item.number} ${item.title}${sub === "add" && options.status ? ` (${options.status})` : ""}.`,
+  );
+}
+
 const [command, first, ...rest] = process.argv.slice(2);
 if (command === "context") await context(first);
 else if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
 else if (command === "chatpage") await chatpage(first, rest);
+else if (command === "items") await items(first, rest);
 else if (command === "ticket") await ticket(first, rest);
 else if (command === "chats") await olderChats(first, rest);
 else if (command === "on" || command === "ask" || command === "waiting")
@@ -1797,5 +1912,5 @@ else if (command === "report" && first === "--hook") await reportHook().catch(()
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | page [show|set …] | chatpage [show|list|add|move|mark|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | chatpage [show|list|add|move|mark|remove …] | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );
