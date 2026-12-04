@@ -16,7 +16,13 @@ export function isTailnetUrl(raw) {
   return v4 !== null && Number(v4[1]) >= 64 && Number(v4[1]) <= 127;
 }
 
-/** { online, status? } within `timeoutMs`; any HTTP answer, even an error page, counts as up. */
+// A gateway error is Tailscale serve (or another proxy) answering for an app that isn't running.
+const GATEWAY_DOWN = new Set([502, 503, 504]);
+
+/**
+ * { online, status? } within `timeoutMs`. Any answer from the app itself, even an error page,
+ * counts as up; a proxy's gateway error (502/503/504) means the app behind it is down.
+ */
 export async function pingApp(url, { timeoutMs = 4000, fetchImpl = fetch } = {}) {
   try {
     const res = await fetchImpl(url, {
@@ -25,7 +31,7 @@ export async function pingApp(url, { timeoutMs = 4000, fetchImpl = fetch } = {})
       signal: AbortSignal.timeout(timeoutMs),
     });
     await res.body?.cancel().catch(() => {});
-    return { online: true, status: res.status };
+    return { online: !GATEWAY_DOWN.has(res.status), status: res.status };
   } catch {
     return { online: false };
   }
