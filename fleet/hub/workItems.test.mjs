@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { changeItems, emptyItems, itemSummary, itemsView } from "./workItems.mjs";
+import { changeItems, emptyItems, itemSummary, itemsView, markAgentRead } from "./workItems.mjs";
 
 let n = 0;
 const ctx = (by = "rigo@example.com") => ({
@@ -227,11 +227,44 @@ describe("work items", () => {
       /Only Rigo/,
     );
     expect(itemsView(state).mode).toBe("handson");
-    state = apply(state, { op: "mode", mode: "queue" }).state;
-    expect(itemsView(state).mode).toBe("queue");
+    state = apply(state, { op: "mode", mode: "later" }).state;
+    expect(itemsView(state).mode).toBe("later");
     expect(itemsView({ ...state, mode: "async" }).mode).toBe("realtime");
     expect(changeItems(state, { op: "mode", mode: "realtime" }, ctx("agent")).error).toMatch(
       /Only Rigo/,
     );
+  });
+
+  it("Later keeps feedback saved until Rigo hands it over, one item or all", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "A" });
+    state = apply(state, { op: "create", title: "B" }).state;
+    markAgentRead(state);
+    state = apply(state, { op: "mode", mode: "later" }).state;
+    state = apply(state, { op: "comment", item: 1, kind: "note", text: "one" }).state;
+    state = apply(state, { op: "comment", item: 2, kind: "note", text: "two" }).state;
+    markAgentRead(state);
+    expect(itemsView(state).items.map((item) => item.unread)).toEqual([
+      ["note: one"],
+      ["note: two"],
+    ]);
+    const handed = apply(state, { op: "handover", item: 1 });
+    expect(handed.handed).toEqual([1]);
+    state = handed.state;
+    markAgentRead(state);
+    expect(itemsView(state).items.map((item) => item.unread)).toEqual([[], ["note: two"]]);
+    const all = apply(state, { op: "handover" });
+    expect(all.handed).toEqual([2]);
+    expect(itemsView(all.state).lastPickupAt).not.toBeNull();
+    markAgentRead(all.state);
+    expect(itemsView(all.state).items.map((item) => item.unread)).toEqual([[], []]);
+  });
+
+  it("sets the daily Later pickup time; only Rigo", () => {
+    let state = emptyItems();
+    expect(itemsView(state).laterTime).toBe("19:00");
+    state = apply(state, { op: "later", time: "21:30" }).state;
+    expect(itemsView(state).laterTime).toBe("21:30");
+    expect(changeItems(state, { op: "later", time: "7pm" }, ctx()).error).toMatch(/HH:MM/);
+    expect(changeItems(state, { op: "handover" }, ctx("agent")).error).toMatch(/Only Rigo/);
   });
 });

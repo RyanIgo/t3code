@@ -6,10 +6,12 @@ import {
   CameraIcon,
   CheckIcon,
   ChevronRightIcon,
+  ClockIcon,
   CodeIcon,
   CopyIcon,
   FlagIcon,
   ExternalLinkIcon,
+  HammerIcon,
   LinkIcon,
   ListIcon,
   MicIcon,
@@ -21,6 +23,7 @@ import {
   PinOffIcon,
   PlusIcon,
   SendIcon,
+  TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
 import { type ReactElement, useEffect, useRef, useState } from "react";
@@ -42,6 +45,7 @@ import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "../sidebar/fleet
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -62,6 +66,7 @@ import {
   ITEM_TYPES,
   type ItemComment,
   type ItemType,
+  pickupLabel,
   testOutcomes,
   type WorkItem,
   type WorkMode,
@@ -185,9 +190,10 @@ function WorkItemsOnHub(props: {
             </Tip>
           </div>
           <ModeSwitch
-            queued={notifier.queued}
+            saved={notifier.saved}
+            pickup={pickupLabel(notifier.pickupAt, notifier.now)}
             canSend={notifier.canSend}
-            onSendQueue={notifier.sendQueue}
+            onSendAll={() => notifier.handOver().catch((error: unknown) => void fail(error))}
             mode={meta.mode}
             onChange={(mode) =>
               void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
@@ -263,12 +269,28 @@ function WorkItemsOnHub(props: {
               onCreated={(id) => setSelected(id)}
             />
           ) : active ? (
-            <ItemCard
-              key={active.id}
-              threadRef={props.threadRef}
-              item={active}
-              onKeep={() => setSelected(active.id)}
-            />
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+              <ItemBanner
+                item={active}
+                mode={meta.mode}
+                laterTime={meta.laterTime}
+                pickup={pickupLabel(notifier.pickupAt, notifier.now)}
+                canSend={notifier.canSend}
+                agentWorking={props.working}
+                onSendNow={() =>
+                  notifier.handOver(active.id).catch((error: unknown) => void fail(error))
+                }
+                onSetTime={(time) =>
+                  void changeWorkItems(threadId, { op: "later", time }).catch(fail)
+                }
+              />
+              <ItemCard
+                key={active.id}
+                threadRef={props.threadRef}
+                item={active}
+                onKeep={() => setSelected(active.id)}
+              />
+            </div>
           ) : (
             <div className="m-auto text-sm text-muted-foreground">Pick an item, or create one.</div>
           )}
@@ -378,9 +400,9 @@ const MODES = [
     tip: "Keep giving feedback: the agent plans, hands items to background helpers and stays free for your next note. Results come back on the items as checks to test.",
   },
   {
-    id: "queue",
-    label: "Queue",
-    tip: "Your feedback is saved and nothing is sent (no tokens used) until you press Send queue.",
+    id: "later",
+    label: "Later",
+    tip: "Your feedback is saved and nothing is sent (no tokens used) until you send it, or the daily pickup does.",
   },
 ] as const;
 
@@ -388,9 +410,10 @@ const MODES = [
 function ModeSwitch(props: {
   readonly mode: WorkMode;
   readonly onChange: (mode: WorkMode) => void;
-  readonly queued: number;
+  readonly saved: number;
+  readonly pickup: string;
   readonly canSend: boolean;
-  readonly onSendQueue: () => Promise<void>;
+  readonly onSendAll: () => Promise<void>;
 }) {
   const [sending, setSending] = useState(false);
   return (
@@ -419,35 +442,153 @@ function ModeSwitch(props: {
           </Tip>
         ))}
       </div>
-      {props.mode === "queue" ? (
-        props.queued > 0 ? (
-          <Tip
-            tip={
-              props.canSend
-                ? "Hand the saved feedback to the agent now; it plans the batch and works it with helpers, stopping each item at Test."
-                : "Open this chat in T3 to send the queue."
-            }
-          >
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={!props.canSend || sending}
-              onClick={() => {
-                setSending(true);
-                void props.onSendQueue().finally(() => setSending(false));
-              }}
+      {props.mode === "later" ? (
+        <div className="flex items-center gap-1.5 px-0.5 text-2xs text-muted-foreground">
+          <span className="min-w-0 flex-1">
+            {props.saved > 0
+              ? `${props.saved} saved · picked up ${props.pickup}`
+              : `Nothing saved · pickup ${props.pickup}`}
+          </span>
+          {props.saved > 0 ? (
+            <Tip
+              tip={
+                props.canSend
+                  ? "Hand all saved feedback to the agent now"
+                  : "Open this chat in T3 to send it"
+              }
             >
-              <SendIcon /> Send queue to agent ({props.queued})
-            </Button>
-          </Tip>
-        ) : (
-          <p className="px-0.5 text-2xs text-muted-foreground">
-            Saved for later: nothing is sent until you press Send queue.
-          </p>
-        )
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!props.canSend || sending}
+                onClick={() => {
+                  setSending(true);
+                  void props.onSendAll().finally(() => setSending(false));
+                }}
+              >
+                <SendIcon /> Send all
+              </Button>
+            </Tip>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
+}
+
+const PICKUP_TIMES = ["07:00", "12:00", "17:00", "19:00", "21:00", "23:00"] as const;
+const timeLabel = (time: string) => {
+  const [hours, minutes] = time.split(":").map(Number);
+  const at = new Date();
+  at.setHours(hours ?? 0, minutes ?? 0, 0, 0);
+  return at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+};
+
+/**
+ * Above the open item: when the agent will get to it and how far it has come. Later shows the
+ * pickup with Send now and the daily time; otherwise it shows the item's progress and what it
+ * needs from Rigo.
+ */
+function ItemBanner(props: {
+  readonly item: WorkItem;
+  readonly mode: WorkMode;
+  readonly laterTime: string;
+  readonly pickup: string;
+  readonly canSend: boolean;
+  readonly agentWorking: boolean;
+  readonly onSendNow: () => Promise<void>;
+  readonly onSetTime: (time: string) => void;
+}) {
+  const { item } = props;
+  const [sending, setSending] = useState(false);
+  const s = item.summary;
+  const needs = [
+    s.toTest > 0 ? `${s.toTest} check${s.toTest === 1 ? "" : "s"} to test` : null,
+    s.questions > 0 ? `${s.questions} question${s.questions === 1 ? "" : "s"} to answer` : null,
+  ].filter(Boolean);
+  const box = "flex shrink-0 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs";
+  if (item.stashed) return null;
+  if (props.mode === "later" && item.unread.length > 0 && !item.handedAt)
+    return (
+      <div role="status" className={cn(box, "border-warning/40 bg-warning/10")}>
+        <ClockIcon className="size-4 shrink-0 text-warning" />
+        <span className="min-w-0 flex-1">
+          <span className="font-semibold">Saved for later.</span> The agent picks this up{" "}
+          {props.pickup}
+          {item.unread.length > 1 ? ` (${item.unread.length} changes)` : ""}.
+        </span>
+        <select
+          aria-label="Daily pickup time"
+          value={props.laterTime}
+          onChange={(event) => props.onSetTime(event.target.value)}
+          className="cursor-pointer rounded-md border bg-background px-1.5 py-0.5"
+        >
+          {[...new Set([...PICKUP_TIMES, props.laterTime])].toSorted().map((time) => (
+            <option key={time} value={time}>
+              Daily at {timeLabel(time)}
+            </option>
+          ))}
+        </select>
+        <Tip
+          tip={
+            props.canSend
+              ? `Hand #${item.number} to the agent now`
+              : "Open this chat in T3 to send it"
+          }
+        >
+          <Button
+            size="xs"
+            disabled={!props.canSend || sending}
+            onClick={() => {
+              setSending(true);
+              void props.onSendNow().finally(() => setSending(false));
+            }}
+          >
+            <SendIcon /> Send now
+          </Button>
+        </Tip>
+      </div>
+    );
+  if (item.unread.length > 0)
+    return (
+      <div role="status" className={cn(box, "border-info/40 bg-info/10")}>
+        <SendIcon className="size-4 shrink-0 text-info" />
+        <span className="min-w-0 flex-1">
+          {item.handedAt
+            ? `Sent to the agent at ${new Date(item.handedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}; waiting for it to pick up.`
+            : "Your changes go to the agent in a few seconds."}
+        </span>
+      </div>
+    );
+  if (s.needsYou)
+    return (
+      <div role="status" className={cn(box, "border-warning/40 bg-warning/10")}>
+        <TriangleAlertIcon className="size-4 shrink-0 text-warning" />
+        <span className="min-w-0 flex-1">
+          <span className="font-semibold">Needs you:</span> {needs.join(" · ")}
+          {s.tests > s.toTest ? ` · ${s.tests - s.toTest} of ${s.tests} checks done` : ""}.
+        </span>
+      </div>
+    );
+  if (item.status === "agent")
+    return (
+      <div role="status" className={cn(box, "border-info/40 bg-info/10")}>
+        {props.agentWorking ? (
+          <Spinner className="size-4 shrink-0" />
+        ) : (
+          <HammerIcon className="size-4 shrink-0 text-info" />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="font-semibold">Agent on it.</span>{" "}
+          {s.failed > 0
+            ? `Fixing ${s.failed} failed check${s.failed === 1 ? "" : "s"}.`
+            : props.agentWorking
+              ? "Working now."
+              : "Waiting for the agent's next turn."}
+        </span>
+      </div>
+    );
+  return null;
 }
 
 function ListRow(props: {

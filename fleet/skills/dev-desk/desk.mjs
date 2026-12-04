@@ -1801,8 +1801,8 @@ async function items(sub, allArgs) {
         "Mode: HANDS-ON. Work each item yourself in this chat, one at a time; wait for his answers.",
       realtime:
         "Mode: REALTIME. Rigo keeps giving feedback: plan, hand items to background helpers, stay free for his next message; results come back as test cards. Stop each at test.",
-      queue:
-        "Mode: QUEUE. Rigo saves feedback for later. Work it only when he hands the batch over (or the nightly pickup runs): plan the batch, use background helpers, stop each at test, leave a summary note.",
+      later:
+        "Mode: LATER. Rigo saves feedback for later. Work only items marked HANDED OVER (he pressed Send, or the daily pickup ran): plan them, use background helpers, stop each at test, leave a summary note. Leave saved items alone.",
     };
     console.log(modes[answer.body.mode] ?? modes.handson);
     const order = ["agent", "added", "sorted", "test", "done"];
@@ -1824,7 +1824,10 @@ async function items(sub, allArgs) {
         console.log(
           `  #${item.number} ${item.type}: ${item.title}${marks.length ? `  (${marks.join(", ")})` : ""}`,
         );
-        if (item.unread?.length) console.log(`      NEW FROM RIGO: ${item.unread.join("; ")}`);
+        if (item.unread?.length)
+          console.log(
+            `      ${answer.body.mode === "later" ? (item.handedAt ? "HANDED OVER: " : "SAVED FOR LATER (not yet): ") : "NEW FROM RIGO: "}${item.unread.join("; ")}`,
+          );
         if (item.details) console.log(`      ${item.details.split("\n").join("\n      ")}`);
         for (const comment of item.comments.slice(-3)) {
           const what = comment.kind === "result" ? `${comment.outcome}` : comment.kind;

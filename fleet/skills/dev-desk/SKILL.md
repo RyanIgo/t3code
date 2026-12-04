@@ -64,7 +64,7 @@ node <skill>/desk.mjs items ask <#n> "<question>" "<choice>" "<choice>"
 
 ### Working the list (Rigo changes Items → you work it)
 
-When Rigo changes Items and pauses, a message "Rigo updated this chat's Work Items:" lands in the chat, naming each change (`#4 Header: failed "Fits": still overlaps`) and the **mode** (Hands-on, Realtime or Queue; Queue sends it only when he presses Send queue). `items show` prints the mode on top and `NEW FROM RIGO:` under each changed item; reading clears his unread dots.
+When Rigo changes Items and pauses, a message "Rigo updated this chat's Work Items:" lands in the chat, naming each change (`#4 Header: failed "Fits": still overlaps`) and the **mode** (Hands-on, Realtime or Later; Later sends only what he hands over). `items show` prints the mode on top and `NEW FROM RIGO:` under each changed item; reading clears his unread dots.
 
 1. **Read and plan.** Run `items show`. Order the open items: pinned, urgent, his fails, answered questions, then new. Skip stashed and items waiting on his answer. Group the ones that are independent (different screens or files) from the ones that touch the same code. Post the plan as one note on the top item (`items note <#n> "Plan: #4 now, then #7; #5 and #6 in parallel"`).
 2. **Build each item.** Move it to `agent` when you start. Small items: do them here. Independent or larger items: hand each to a helper agent in its own worktree with the item's text, its screenshots and what passing looks like, then merge its branch. **Flag on** (`flag #<id>` in the list): gate the visible change with `useReleaseFlag("<id>")` and add it to `release-flags.json` at its approved stage. **Flag off**: no flag.
@@ -82,7 +82,7 @@ When Rigo changes Items and pauses, a message "Rigo updated this chat's Work Ite
 - Stop every item at `test`: never mark done, never touch production, never answer for him.
 - With his tab closed nothing wakes you yet (coming: the hub will); when you next run, `items show` still shows everything he changed.
 
-**Queue:** he is saving feedback without spending tokens. You are told nothing until he presses **Send queue to agent** (later: a nightly pickup). Then work the whole batch the Realtime way, but assume he isn't watching: stop each item at `test`, park questions on the items, and finish with one summary note on the top item (what's at Test, what's blocked and on what). Never act on queued feedback before it is handed over.
+**Later:** he is saving feedback without spending tokens. You are told only when he hands items over (**Send now** on one item, **Send all**, or the daily pickup at his set time). `items show` marks those `HANDED OVER`; others say `SAVED FOR LATER (not yet)`: never act on those. Work the handed-over items the Realtime way, but assume he isn't watching: stop each at `test`, park questions on the items, and finish with one summary note on the top item (what's at Test, what's blocked and on what). Reading the list clears only what was handed over.
 
 ## The Page (older; reference only)
 

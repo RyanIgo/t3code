@@ -32,7 +32,7 @@ import {
   dismissLine,
   placeComments,
 } from "./workPage.mjs";
-import { changeItems, itemsView } from "./workItems.mjs";
+import { changeItems, itemsView, markAgentRead } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
@@ -1665,9 +1665,7 @@ async function handleWorkItems(pathname, req, res, login) {
     });
     if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId]) {
       notes.change((current) => {
-        const state = current.workItems?.[threadId];
-        if (state && (state.humanVersion ?? 0) > (state.agentSeen ?? 0))
-          state.agentSeen = state.version;
+        markAgentRead(current.workItems?.[threadId]);
       }, login);
     }
     return true;
@@ -1682,7 +1680,12 @@ async function handleWorkItems(pathname, req, res, login) {
     doc.workItems ??= {};
     result.state.app ??= chatAppFor(doc, threadId);
     doc.workItems[threadId] = result.state;
-    return { ok: true, item: result.item, comment: result.comment ?? null };
+    return {
+      ok: true,
+      item: result.item,
+      comment: result.comment ?? null,
+      handed: result.handed ?? null,
+    };
   };
   const preview = apply(notesDocument(), new Date().toISOString());
   if (preview.error) return (send(res, 400, preview), true);

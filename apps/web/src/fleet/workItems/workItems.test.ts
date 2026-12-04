@@ -5,6 +5,8 @@ import {
   flagKey,
   groupItems,
   itemsChangedMessage,
+  nextPickup,
+  pickupLabel,
   parseShorthand,
   parseWorkItems,
   testOutcomes,
@@ -158,7 +160,7 @@ describe("itemsChangedMessage", () => {
     expect(message).toContain('- #4 Header: failed "Fits": overlaps');
     expect(message).not.toContain("#5");
     expect(message).toContain("Realtime: Rigo keeps giving feedback");
-    expect(itemsChangedMessage(items, "queue")).toContain("handing the batch over");
+    expect(itemsChangedMessage(items, "later")).toContain("handing over only the items above");
     expect(itemsChangedMessage(items.slice(1), "handson")).toBeNull();
   });
 
@@ -167,5 +169,24 @@ describe("itemsChangedMessage", () => {
       items: [raw({ id: "f", type: "feature" }), raw({ id: "g", type: "feature", flagged: false })],
     });
     expect(items.map((item) => item.flagged)).toEqual([true, false]);
+  });
+});
+
+describe("Later pickup", () => {
+  const at = (iso: string) => new Date(iso);
+  it("is today at the set time until it has run, then tomorrow", () => {
+    const now = at("2026-12-04T15:00:00");
+    expect(nextPickup("19:00", null, now)).toEqual(at("2026-12-04T19:00:00"));
+    expect(nextPickup("19:00", "2026-12-04T19:00:30", at("2026-12-04T20:00:00"))).toEqual(
+      at("2026-12-05T19:00:00"),
+    );
+    // Past the time and not run yet: due now.
+    expect(nextPickup("09:00", "2026-12-03T09:00:00", now) <= now).toBe(true);
+  });
+  it("reads as today, tomorrow or now", () => {
+    const now = at("2026-12-04T15:00:00");
+    expect(pickupLabel(at("2026-12-04T19:00:00"), now)).toMatch(/^today at /);
+    expect(pickupLabel(at("2026-12-05T19:00:00"), now)).toMatch(/^tomorrow at /);
+    expect(pickupLabel(at("2026-12-04T09:00:00"), now)).toBe("now");
   });
 });
