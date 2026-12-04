@@ -69,7 +69,7 @@ import { changeWorkItems, useWorkItems } from "./workItemsStore";
 const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
   bug: { tag: "bg-orange-600/10 text-orange-600", edge: "border-t-orange-600" },
   fix: { tag: "bg-fuchsia-600/10 text-fuchsia-600", edge: "border-t-fuchsia-600" },
-  feature: { tag: "bg-success/10 text-success", edge: "border-t-success" },
+  feature: { tag: "bg-info/10 text-info", edge: "border-t-info" },
 };
 
 /** Hover text on a control (the project's tooltip, so it matches the rest of T3). */
