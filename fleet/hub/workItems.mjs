@@ -16,7 +16,8 @@ export const DEFAULT_LATER_TIME = "19:00";
 // Where the agent is with an item, between picking it up and handing it back as test cards.
 export const PROGRESS_STAGES = ["planned", "helper", "building", "merged"];
 // What the agent (or its helper) raises to Rigo when it can't go on alone.
-export const BLOCK_KINDS = ["stuck", "approval", "question"];
+// "issue" (#27) is awareness: something wrong or in conflict that Rigo should know about.
+export const BLOCK_KINDS = ["stuck", "approval", "question", "issue"];
 const LATER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
@@ -428,9 +429,46 @@ export function changeItems(current, body, { at, by, id }) {
       return { error: `kind is one of ${BLOCK_KINDS.join(", ")}` };
     const text = clip(body.text, MAX.field);
     if (!text) return { error: "Say what you need." };
-    item.blocked = { kind: body.kind, text, at, answeredAt: null };
+    const options = Array.isArray(body.options)
+      ? body.options
+          .map((option) => clip(option, MAX.field))
+          .filter(Boolean)
+          .slice(0, 6)
+      : [];
+    item.blocked = { kind: body.kind, text, at, answeredAt: null, options };
     item.comments.push({ id, kind: "note", by, at, text: `${body.kind}: ${text}`, images: [] });
     touch(state, item, at, by);
+    return { state, item };
+  }
+  if (op === "block-answer" || op === "snooze") {
+    // Rigo answers what was raised from the Needs you list (a choice, a reply, or "got it"), or
+    // snoozes it until a time; a snoozed alert leaves the list until then.
+    if (isAgent(by)) return { error: "Only Rigo answers or snoozes what was raised." };
+    if (!item.blocked || item.blocked.answeredAt)
+      return { error: "Nothing is raised on that item." };
+    if (op === "snooze") {
+      const until = Date.parse(String(body.until ?? ""));
+      if (!Number.isFinite(until)) return { error: "until is a date and time" };
+      item.blocked = { ...item.blocked, snoozedUntil: new Date(until).toISOString() };
+      touch(state, item, at, by);
+      return { state, item };
+    }
+    const answer = clip(body.answer, MAX.field) || "got it";
+    item.comments.push({
+      id,
+      kind: "note",
+      by,
+      at,
+      text: `Re: ${item.blocked.text}\n${answer}`,
+      images: [],
+    });
+    touch(
+      state,
+      item,
+      at,
+      by,
+      `answered what you raised ("${firstLine(item.blocked.text)}"): ${answer}`,
+    );
     return { state, item };
   }
   if (op === "replace-test" || op === "withdraw-test") {
@@ -504,7 +542,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, replace-test or withdraw-test",
+      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, replace-test or withdraw-test",
   };
 }
 
@@ -754,6 +792,16 @@ function changeDeploys(state, body, { at, by, id }) {
     deploy.version = state.version;
     state.deploys = [...state.deploys, deploy].slice(-MAX_DEPLOYS);
     return { state, deploy, message: deployMessage(state, deploy) };
+  }
+  if (op === "deploy-ack") {
+    // Rigo saw a failed deploy on the Needs you list.
+    if (isAgent(by)) return { error: "Only Rigo dismisses a failed deploy." };
+    const failed = state.deploys.find(
+      (deploy) => deploy.id === body.deploy && deploy.status === "failed",
+    );
+    if (!failed) return { error: "No such failed deploy." };
+    failed.ackedAt = at;
+    return { state, deploy: failed };
   }
   if (op === "deploy-cancel") {
     if (isAgent(by)) return { error: "Only Rigo cancels a deploy." };

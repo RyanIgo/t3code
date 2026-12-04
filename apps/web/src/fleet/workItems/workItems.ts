@@ -72,7 +72,7 @@ export interface ItemFlag {
   readonly approved: FlagStage;
 }
 
-export type BlockKind = "stuck" | "approval" | "question";
+export type BlockKind = "stuck" | "approval" | "question" | "issue";
 export interface ItemBlock {
   readonly kind: BlockKind;
   readonly text: string;
@@ -345,7 +345,7 @@ export function itemsChangedMessage(
 function parseBlock(raw: unknown): ItemBlock | null {
   const entry = raw as Record<string, unknown> | null;
   if (!entry || typeof entry !== "object" || entry.answeredAt) return null;
-  const kind = oneOf<BlockKind | "">(entry.kind, ["stuck", "approval", "question"], "");
+  const kind = oneOf<BlockKind | "">(entry.kind, ["stuck", "approval", "question", "issue"], "");
   return kind === "" ? null : { kind, text: str(entry.text), at: str(entry.at) };
 }
 
@@ -490,7 +490,11 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
           questions: num(summary.questions),
           needsYou: summary.needsYou === true,
           blocked:
-            oneOf<BlockKind | "">(summary.blocked, ["stuck", "approval", "question"], "") || null,
+            oneOf<BlockKind | "">(
+              summary.blocked,
+              ["stuck", "approval", "question", "issue"],
+              "",
+            ) || null,
         },
       },
     ];

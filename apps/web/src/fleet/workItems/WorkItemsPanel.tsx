@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
 import {
   BoldIcon,
   ArchiveIcon,
@@ -36,7 +37,13 @@ import {
 
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
-import { setChatFolded, useChatFolded } from "../../components/review/reviewWindow";
+import {
+  openReviewWindow,
+  setChatFolded,
+  useChatFolded,
+} from "../../components/review/reviewWindow";
+import { NeedsColumn } from "../needs/NeedsColumn";
+import type { Need } from "../needs/needsData";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
@@ -221,6 +228,22 @@ function WorkItemsOnHub(props: {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+  const router = useRouter();
+  // More info on an alert: this chat's item opens here; another chat opens in its Review tab.
+  const showNeed = (need: Need) => {
+    if (need.threadId === threadId) {
+      setCreating(false);
+      setSelected(need.item?.id ?? DEPLOYS_ID);
+      return;
+    }
+    if (need.environmentId === null) {
+      fail(new Error("That chat's machine hasn't reported in; open it from the sidebar."));
+      return;
+    }
+    const path = `/${encodeURIComponent(need.environmentId)}/${encodeURIComponent(need.threadId)}`;
+    if (!openReviewWindow(router.history.createHref(path)))
+      fail(new Error("The browser blocked the Review tab; allow pop-ups for this site."));
+  };
   const requestDeploy = async (urgency: "wait" | "now") => {
     try {
       const { message } = await changeWorkItems(threadId, { op: "deploy-request", urgency });
@@ -261,6 +284,7 @@ function WorkItemsOnHub(props: {
         agentWorking={props.working}
       />
       <div className="flex min-h-0 flex-1">
+        <NeedsColumn now={now} onMoreInfo={showNeed} />
         <div className="flex w-56 shrink-0 flex-col border-r bg-background">
           <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
             <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -624,6 +648,7 @@ const BLOCK_LABEL: Record<BlockKind, string> = {
   stuck: "Stuck",
   approval: "Needs your approval",
   question: "Question for you",
+  issue: "Issue to know about",
 };
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

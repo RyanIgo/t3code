@@ -32,6 +32,7 @@ import {
   dismissLine,
   placeComments,
 } from "./workPage.mjs";
+import { needsList } from "./needs.mjs";
 import { changeItems, itemsView, markAgentRead, planWake, wakeDue } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
@@ -1778,6 +1779,18 @@ async function handleWorkItems(pathname, req, res, login) {
 async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages")) return handleWorkPages(pathname, req, res, login);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
+  if (pathname === "/fleet/needs" && req.method === "GET") {
+    const chats = new Map();
+    for (const report of chatReports.values())
+      for (const thread of report.threads)
+        if (thread?.id)
+          chats.set(thread.id, {
+            environmentId: report.environmentId,
+            title: thread.title ?? null,
+          });
+    send(res, 200, needsList(notesDocument().workItems, chats, Date.now()));
+    return true;
+  }
   if (pathname === "/fleet/sidebar" && req.method === "GET") {
     send(res, 200, sidebarView(notesDocument(), workStatus().chats));
     return true;
