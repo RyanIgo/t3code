@@ -13,6 +13,10 @@ export const FLAG_STAGES = ["dev", "me", "everyone"];
 export const WORK_MODES = ["handson", "realtime", "later"];
 const OLD_MODES = { interactive: "handson", async: "realtime", queue: "later" };
 export const DEFAULT_LATER_TIME = "19:00";
+// Where the agent is with an item, between picking it up and handing it back as test cards.
+export const PROGRESS_STAGES = ["planned", "helper", "building", "merged"];
+// What the agent (or its helper) raises to Rigo when it can't go on alone.
+export const BLOCK_KINDS = ["stuck", "approval", "question"];
 const LATER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
@@ -90,8 +94,12 @@ export function itemSummary(item) {
     toTest: results.filter((r) => r === null).length,
     failed: results.filter((r) => r === "fail").length,
     questions: openQuestions(item),
+    blocked: item.blocked && !item.blocked.answeredAt ? item.blocked.kind : null,
     needsYou:
-      item.status !== "done" && (results.some((r) => r === null) || openQuestions(item) > 0),
+      item.status !== "done" &&
+      (results.some((r) => r === null) ||
+        openQuestions(item) > 0 ||
+        Boolean(item.blocked && !item.blocked.answeredAt)),
   };
 }
 
@@ -113,8 +121,21 @@ function touch(state, item, at, by, what) {
   if (item) {
     item.updatedAt = at;
     item.updatedBy = by;
+    if (!isAgent(by) && what) {
+      item.lastHumanAt = at;
+      // Rigo answered on the item: whatever was raised to him is his to have seen.
+      if (item.blocked) item.blocked = { ...item.blocked, answeredAt: at };
+    }
+    // A switch flipped twice (flag, pin, stash) reads as its latest position, not both.
+    const toggle = (text) =>
+      /^(flag o|pinned|unpinned|stashed|unstashed)/.exec(text)?.[1]?.replace(/^un/, "");
     if (!isAgent(by) && what)
-      item.changes = [...(item.changes ?? []), { version: state.version, what: clip(what, 160) }]
+      item.changes = [
+        ...(item.changes ?? []).filter(
+          (change) => toggle(what) === undefined || toggle(change.what) !== toggle(what),
+        ),
+        { version: state.version, what: clip(what, 160) },
+      ]
         .filter((change) => change.version > seenOf(state, item))
         .slice(-MAX_CHANGES);
   }
@@ -323,6 +344,41 @@ export function changeItems(current, body, { at, by, id }) {
     touch(state, item, at, by, what);
     return { state, item };
   }
+  if (op === "progress") {
+    if (!isAgent(by)) return { error: "Progress is the agent's report." };
+    if (!PROGRESS_STAGES.includes(body.stage))
+      return { error: `stage is one of ${PROGRESS_STAGES.join(", ")}` };
+    const text = clip(body.text, MAX.field);
+    item.progress = { stage: body.stage, text, at };
+    if (item.status === "added" || item.status === "sorted") item.status = "agent";
+    if (text)
+      item.comments.push({ id, kind: "note", by, at, text: `${body.stage}: ${text}`, images: [] });
+    touch(state, item, at, by);
+    return { state, item };
+  }
+  if (op === "block") {
+    // The agent or a helper raises something it can't settle alone; `clear` takes it down.
+    if (!isAgent(by)) return { error: "Only the agent raises a block." };
+    if (body.clear === true) {
+      delete item.blocked;
+      touch(state, item, at, by);
+      return { state, item };
+    }
+    if (!BLOCK_KINDS.includes(body.kind))
+      return { error: `kind is one of ${BLOCK_KINDS.join(", ")}` };
+    const text = clip(body.text, MAX.field);
+    if (!text) return { error: "Say what you need." };
+    item.blocked = { kind: body.kind, text, at, answeredAt: null };
+    item.comments.push({ id, kind: "note", by, at, text: `${body.kind}: ${text}`, images: [] });
+    touch(state, item, at, by);
+    return { state, item };
+  }
+  if (op === "seen") {
+    // Rigo opened the item: the agent's replies so far are read. Not a change for the agent.
+    if (isAgent(by)) return { error: "Only Rigo marks agent replies read." };
+    item.rigoSeenAt = at;
+    return { state, item };
+  }
   if (op === "pin" || op === "stash") {
     if (isAgent(by)) return { error: "Only Rigo pins or stashes an item." };
     const on = body.on !== false;
@@ -346,7 +402,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later or handover",
+      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block or seen",
   };
 }
 
@@ -359,7 +415,7 @@ export function unreadChanges(item, agentSeen) {
  * The agent read the list. In Later mode it has read only what Rigo handed over; the rest stays
  * saved (and unread) until he does. Returns whether anything changed.
  */
-export function markAgentRead(state) {
+export function markAgentRead(state, at = new Date().toISOString()) {
   if (!state) return false;
   const later = modeOf(state.mode) === "later";
   let changed = false;
@@ -370,6 +426,7 @@ export function markAgentRead(state) {
       continue;
     }
     if (item.agentSeen !== state.version || item.handedAt) changed = true;
+    if (unreadChanges(item, seenOf(state, item)).length > 0) item.pickedUpAt = at;
     item.agentSeen = state.version;
     delete item.handedAt;
   }

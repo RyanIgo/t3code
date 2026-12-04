@@ -90,5 +90,9 @@ export function useItemsNotifier(
     /** Whether the chat can be messaged from this window. */
     canSend: send !== undefined,
     handOver,
+    /** Sends Rigo's own message to the chat (a status check). */
+    ask: async (text: string) => {
+      if (send !== undefined) await send(text);
+    },
   };
 }

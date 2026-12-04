@@ -5,6 +5,8 @@ import {
   flagKey,
   groupItems,
   itemsChangedMessage,
+  itemTrack,
+  stalledMinutes,
   nextPickup,
   pickupLabel,
   parseShorthand,
@@ -188,5 +190,61 @@ describe("Later pickup", () => {
     expect(pickupLabel(at("2026-12-04T19:00:00"), now)).toMatch(/^today at /);
     expect(pickupLabel(at("2026-12-05T19:00:00"), now)).toMatch(/^tomorrow at /);
     expect(pickupLabel(at("2026-12-04T09:00:00"), now)).toBe("now");
+  });
+});
+
+describe("item tracker", () => {
+  it("walks Sent, Picked up, Planned, Building, Ready to test", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          status: "agent",
+          lastHumanAt: "2026-12-04T15:00:00Z",
+          pickedUpAt: "2026-12-04T15:01:00Z",
+          progress: { stage: "helper", text: "Helper on it", at: "2026-12-04T15:02:00Z" },
+        }),
+      ],
+    });
+    const track = itemTrack(item!, "realtime");
+    expect(track.map((step) => [step.id, step.state])).toEqual([
+      ["sent", "done"],
+      ["picked", "done"],
+      ["planned", "done"],
+      ["building", "current"],
+      ["test", "todo"],
+      ["done", "todo"],
+    ]);
+    expect(track[3]?.label).toBe("With a helper");
+    expect(stalledMinutes(item!, new Date("2026-12-04T15:10:00Z"))).toBeNull();
+    expect(stalledMinutes(item!, new Date("2026-12-04T15:30:00Z"))).toBe(28);
+  });
+
+  it("shows unread changes as waiting to be picked up, and Later's saved ones as saved", () => {
+    const [item] = parseWorkItems({
+      items: [raw({ status: "agent", unread: ["note: x"], lastHumanAt: "2026-12-04T15:00:00Z" })],
+    });
+    expect(itemTrack(item!, "realtime").find((step) => step.state === "current")?.id).toBe(
+      "picked",
+    );
+    expect(itemTrack(item!, "later")[0]).toMatchObject({
+      label: "Saved for later",
+      state: "current",
+    });
+  });
+
+  it("an open block stops the stall clock and needs Rigo", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          status: "agent",
+          pickedUpAt: "2026-12-04T15:00:00Z",
+          blocked: { kind: "approval", text: "Drop column?", at: "2026-12-04T15:01:00Z" },
+          summary: { blocked: "approval", needsYou: true },
+        }),
+      ],
+    });
+    expect(item!.block?.kind).toBe("approval");
+    expect(item!.summary.blocked).toBe("approval");
+    expect(stalledMinutes(item!, new Date("2026-12-04T17:00:00Z"))).toBeNull();
   });
 });

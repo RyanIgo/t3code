@@ -52,6 +52,8 @@ export interface ItemSummary {
   readonly failed: number;
   readonly questions: number;
   readonly needsYou: boolean;
+  /** What the agent raised to Rigo and he hasn't answered yet. */
+  readonly blocked: BlockKind | null;
 }
 
 export interface ItemFlag {
@@ -59,6 +61,19 @@ export interface ItemFlag {
   readonly name: string | null;
   /** The stage Rigo approved; the code catches up with the next deploy. */
   readonly approved: FlagStage;
+}
+
+export type BlockKind = "stuck" | "approval" | "question";
+export interface ItemBlock {
+  readonly kind: BlockKind;
+  readonly text: string;
+  readonly at: string;
+}
+export type ProgressStage = "planned" | "helper" | "building" | "merged";
+export interface ItemProgress {
+  readonly stage: ProgressStage;
+  readonly text: string;
+  readonly at: string;
 }
 
 export interface WorkItem {
@@ -79,6 +94,14 @@ export interface WorkItem {
   readonly flagged: boolean;
   /** Later mode: when Rigo handed this item's saved feedback over (until the agent reads it). */
   readonly handedAt: string | null;
+  /** Rigo's latest change, when the agent last read his changes, and when he read its replies. */
+  readonly lastHumanAt: string | null;
+  readonly pickedUpAt: string | null;
+  readonly rigoSeenAt: string | null;
+  /** The agent's latest report of where it is with this item. */
+  readonly progress: ItemProgress | null;
+  /** Raised to Rigo by the agent or a helper, until he answers on the item. */
+  readonly block: ItemBlock | null;
   /** Rigo's changes the agent hasn't read yet, oldest first ("failed: …", "note: …"). */
   readonly unread: ReadonlyArray<string>;
   readonly status: ItemStatus;
@@ -221,6 +244,108 @@ export function itemsChangedMessage(
   ].join("\n");
 }
 
+function parseBlock(raw: unknown): ItemBlock | null {
+  const entry = raw as Record<string, unknown> | null;
+  if (!entry || typeof entry !== "object" || entry.answeredAt) return null;
+  const kind = oneOf<BlockKind | "">(entry.kind, ["stuck", "approval", "question"], "");
+  return kind === "" ? null : { kind, text: str(entry.text), at: str(entry.at) };
+}
+
+/** How long an item the agent has may go without a check-in before it shows as stalled. */
+const STALL_MS = 20 * 60_000;
+
+/** The agent's latest check-in on an item: its progress, a comment, or picking it up. */
+function lastAgentActivity(item: WorkItem): string | null {
+  const times = [
+    item.progress?.at ?? "",
+    item.pickedUpAt ?? "",
+    ...item.comments.filter((comment) => comment.by === "agent").map((comment) => comment.at),
+  ].filter(Boolean);
+  return times.length === 0 ? null : times.toSorted().at(-1)!;
+}
+
+/** Minutes since the agent's last check-in on an item it is working, or null if it isn't stalled. */
+export function stalledMinutes(item: WorkItem, now: Date): number | null {
+  if (item.status !== "agent" || item.block !== null || item.unread.length > 0) return null;
+  const last = lastAgentActivity(item);
+  if (last === null) return null;
+  const idle = now.getTime() - new Date(last).getTime();
+  return idle >= STALL_MS ? Math.round(idle / 60_000) : null;
+}
+
+function parseProgress(raw: unknown): ItemProgress | null {
+  const entry = raw as Record<string, unknown> | null;
+  if (!entry || typeof entry !== "object") return null;
+  const stage = oneOf<ProgressStage | "">(
+    entry.stage,
+    ["planned", "helper", "building", "merged"],
+    "",
+  );
+  return stage === "" ? null : { stage, text: str(entry.text), at: str(entry.at) };
+}
+
+/** The agent's comments Rigo hasn't seen yet (posted after he last opened the item). */
+export function newAgentReplies(item: Pick<WorkItem, "comments" | "rigoSeenAt">): number {
+  const since = item.rigoSeenAt ?? "";
+  return item.comments.filter((comment) => comment.by === "agent" && comment.at > since).length;
+}
+
+export type TrackState = "done" | "current" | "todo";
+export interface TrackStep {
+  readonly id: "sent" | "picked" | "planned" | "building" | "test" | "done";
+  readonly label: string;
+  readonly state: TrackState;
+  readonly at: string | null;
+}
+
+/**
+ * Where an item is in the loop: Rigo's change sent, the agent picked it up, planned it, is
+ * building it (itself or with a helper), and handed it back to test; then done.
+ */
+export function itemTrack(item: WorkItem, mode: WorkMode): ReadonlyArray<TrackStep> {
+  const stage = item.progress?.stage ?? null;
+  const order: ReadonlyArray<ProgressStage> = ["planned", "helper", "building", "merged"];
+  const reached = (at: ProgressStage) =>
+    stage !== null && order.indexOf(stage) >= order.indexOf(at);
+  const back = item.status === "test" || item.status === "done";
+  const waiting = item.unread.length > 0;
+  const saved = waiting && mode === "later" && !item.handedAt;
+  const sentAt = item.handedAt ?? item.lastHumanAt;
+  const done = [
+    !saved && sentAt !== null,
+    !waiting && (item.pickedUpAt !== null || stage !== null || back),
+    !waiting && (reached("planned") || back),
+    !waiting && (reached("merged") || back),
+    !waiting && back && item.status === "done",
+    !waiting && item.status === "done",
+  ];
+  // Testing is "done" only when the item is; while it waits on Rigo it is the current step.
+  const current = done.findIndex((isDone) => !isDone);
+  const steps = [
+    { id: "sent", label: saved ? "Saved for later" : "Sent", at: saved ? null : sentAt },
+    { id: "picked", label: "Picked up", at: item.pickedUpAt },
+    {
+      id: "planned",
+      label: "Planned",
+      at: stage === "planned" ? (item.progress?.at ?? null) : null,
+    },
+    {
+      id: "building",
+      label: stage === "helper" ? "With a helper" : "Building",
+      at:
+        stage === "helper" || stage === "building" || stage === "merged"
+          ? (item.progress?.at ?? null)
+          : null,
+    },
+    { id: "test", label: "Ready to test", at: null },
+    { id: "done", label: "Done", at: null },
+  ] as const;
+  return steps.map((step, index) => ({
+    ...step,
+    state: current === -1 || index < current ? "done" : index === current ? "current" : "todo",
+  }));
+}
+
 export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
   const items = (body as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return [];
@@ -245,6 +370,11 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         flag: parseFlag(entry.flag),
         flagged: typeof entry.flagged === "boolean" ? entry.flagged : entry.type === "feature",
         handedAt: strOrNull(entry.handedAt),
+        lastHumanAt: strOrNull(entry.lastHumanAt),
+        pickedUpAt: strOrNull(entry.pickedUpAt),
+        rigoSeenAt: strOrNull(entry.rigoSeenAt),
+        progress: parseProgress(entry.progress),
+        block: parseBlock(entry.blocked),
         unread: strings(entry.unread),
         status: oneOf(entry.status, ["added", "sorted", "agent", "test", "done"], "added"),
         updatedAt: str(entry.updatedAt),
@@ -257,6 +387,8 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
           failed: num(summary.failed),
           questions: num(summary.questions),
           needsYou: summary.needsYou === true,
+          blocked:
+            oneOf<BlockKind | "">(summary.blocked, ["stuck", "approval", "question"], "") || null,
         },
       },
     ];

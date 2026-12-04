@@ -11,7 +11,6 @@ import {
   CopyIcon,
   FlagIcon,
   ExternalLinkIcon,
-  HammerIcon,
   LinkIcon,
   ListIcon,
   MicIcon,
@@ -45,7 +44,6 @@ import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "../sidebar/fleet
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -66,7 +64,11 @@ import {
   ITEM_TYPES,
   type ItemComment,
   type ItemType,
+  type BlockKind,
+  itemTrack,
+  newAgentReplies,
   pickupLabel,
+  stalledMinutes,
   testOutcomes,
   type WorkItem,
   type WorkMode,
@@ -276,7 +278,11 @@ function WorkItemsOnHub(props: {
                 laterTime={meta.laterTime}
                 pickup={pickupLabel(notifier.pickupAt, notifier.now)}
                 canSend={notifier.canSend}
-                agentWorking={props.working}
+                onAskStatus={() =>
+                  notifier.ask(
+                    `Status check on Work Item #${active.number} ${active.title}: there's been no check-in for a while. Post where it stands with \`items progress\`, or raise what's blocking it with \`items block\`.`,
+                  )
+                }
                 onSendNow={() =>
                   notifier.handOver(active.id).catch((error: unknown) => void fail(error))
                 }
@@ -484,10 +490,23 @@ const timeLabel = (time: string) => {
   return at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 };
 
+const TRACK_TONE: Record<"done" | "current" | "todo", string> = {
+  done: "border-info/30 bg-info/10 text-info",
+  current: "border-warning bg-warning/15 font-semibold text-foreground",
+  todo: "bg-muted/40 text-muted-foreground",
+};
+const BLOCK_LABEL: Record<BlockKind, string> = {
+  stuck: "Stuck",
+  approval: "Needs your approval",
+  question: "Question for you",
+};
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
 /**
- * Above the open item: when the agent will get to it and how far it has come. Later shows the
- * pickup with Send now and the daily time; otherwise it shows the item's progress and what it
- * needs from Rigo.
+ * Above the open item: where it is in the loop (Sent → Picked up → Planned → Building → Ready
+ * to test → Done), what the agent last said, anything it raised to Rigo, a stall warning, and
+ * in Later mode when it will be picked up.
  */
 function ItemBanner(props: {
   readonly item: WorkItem;
@@ -495,100 +514,138 @@ function ItemBanner(props: {
   readonly laterTime: string;
   readonly pickup: string;
   readonly canSend: boolean;
-  readonly agentWorking: boolean;
   readonly onSendNow: () => Promise<void>;
   readonly onSetTime: (time: string) => void;
+  readonly onAskStatus: () => Promise<void>;
 }) {
   const { item } = props;
   const [sending, setSending] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a minute clock for the stall warning
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  if (item.stashed) return null;
   const s = item.summary;
+  const track = itemTrack(item, props.mode);
+  const started =
+    track.some((step) => step.state !== "todo" && step.id !== "sent") || item.unread.length > 0;
+  const saved = props.mode === "later" && item.unread.length > 0 && !item.handedAt;
+  const lastAgent = item.comments.filter((comment) => comment.by === "agent").at(-1) ?? null;
+  const stalled = stalledMinutes(item, now);
   const needs = [
     s.toTest > 0 ? `${s.toTest} check${s.toTest === 1 ? "" : "s"} to test` : null,
     s.questions > 0 ? `${s.questions} question${s.questions === 1 ? "" : "s"} to answer` : null,
   ].filter(Boolean);
   const box = "flex shrink-0 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs";
-  if (item.stashed) return null;
-  if (props.mode === "later" && item.unread.length > 0 && !item.handedAt)
-    return (
-      <div role="status" className={cn(box, "border-warning/40 bg-warning/10")}>
-        <ClockIcon className="size-4 shrink-0 text-warning" />
-        <span className="min-w-0 flex-1">
-          <span className="font-semibold">Saved for later.</span> The agent picks this up{" "}
-          {props.pickup}
-          {item.unread.length > 1 ? ` (${item.unread.length} changes)` : ""}.
-        </span>
-        <select
-          aria-label="Daily pickup time"
-          value={props.laterTime}
-          onChange={(event) => props.onSetTime(event.target.value)}
-          className="cursor-pointer rounded-md border bg-background px-1.5 py-0.5"
-        >
-          {[...new Set([...PICKUP_TIMES, props.laterTime])].toSorted().map((time) => (
-            <option key={time} value={time}>
-              Daily at {timeLabel(time)}
-            </option>
-          ))}
-        </select>
-        <Tip
-          tip={
-            props.canSend
-              ? `Hand #${item.number} to the agent now`
-              : "Open this chat in T3 to send it"
-          }
-        >
-          <Button
-            size="xs"
-            disabled={!props.canSend || sending}
-            onClick={() => {
-              setSending(true);
-              void props.onSendNow().finally(() => setSending(false));
-            }}
+  if (!started && !item.block && !s.needsYou && item.status !== "agent") return null;
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5">
+      {item.block ? (
+        <div role="alert" className={cn(box, "border-destructive/50 bg-destructive/10")}>
+          <TriangleAlertIcon className="size-4 shrink-0 text-destructive" />
+          <span className="min-w-0 flex-1">
+            <span className="font-semibold text-destructive">{BLOCK_LABEL[item.block.kind]}:</span>{" "}
+            {item.block.text}
+            <span className="text-muted-foreground">
+              {" "}
+              · {clock(item.block.at)} · reply below to answer
+            </span>
+          </span>
+        </div>
+      ) : null}
+      {saved ? (
+        <div role="status" className={cn(box, "border-warning/40 bg-warning/10")}>
+          <ClockIcon className="size-4 shrink-0 text-warning" />
+          <span className="min-w-0 flex-1">
+            <span className="font-semibold">Saved for later.</span> The agent picks this up{" "}
+            {props.pickup}
+            {item.unread.length > 1 ? ` (${item.unread.length} changes)` : ""}.
+          </span>
+          <select
+            aria-label="Daily pickup time"
+            value={props.laterTime}
+            onChange={(event) => props.onSetTime(event.target.value)}
+            className="cursor-pointer rounded-md border bg-background px-1.5 py-0.5"
           >
-            <SendIcon /> Send now
-          </Button>
-        </Tip>
+            {[...new Set([...PICKUP_TIMES, props.laterTime])].toSorted().map((time) => (
+              <option key={time} value={time}>
+                Daily at {timeLabel(time)}
+              </option>
+            ))}
+          </select>
+          <Tip
+            tip={
+              props.canSend
+                ? `Hand #${item.number} to the agent now`
+                : "Open this chat in T3 to send it"
+            }
+          >
+            <Button
+              size="xs"
+              disabled={!props.canSend || sending}
+              onClick={() => {
+                setSending(true);
+                void props.onSendNow().finally(() => setSending(false));
+              }}
+            >
+              <SendIcon /> Send now
+            </Button>
+          </Tip>
+        </div>
+      ) : null}
+      <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+        <ol aria-label="Where this item is" className="flex flex-wrap items-center gap-1">
+          {track.map((step, index) => (
+            <li key={step.id} className="flex items-center gap-1">
+              {index > 0 ? (
+                <ChevronRightIcon aria-hidden className="size-3 text-muted-foreground/60" />
+              ) : null}
+              <span
+                aria-current={step.state === "current" ? "step" : undefined}
+                className={cn("rounded-md border px-1.5 py-0.5", TRACK_TONE[step.state])}
+              >
+                {step.state === "done" ? (
+                  <CheckIcon aria-hidden className="mr-0.5 inline size-3" />
+                ) : null}
+                {step.label}
+                {step.at ? (
+                  <span className="ml-1 font-normal opacity-70">{clock(step.at)}</span>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ol>
+        {lastAgent ? (
+          <p className="mt-1.5 line-clamp-2 text-muted-foreground">
+            <span className="font-medium text-foreground">Agent · {clock(lastAgent.at)}:</span>{" "}
+            {lastAgent.text}
+          </p>
+        ) : null}
+        {needs.length > 0 ? (
+          <p className="mt-1 font-medium text-warning">Needs you: {needs.join(" · ")}</p>
+        ) : null}
+        {stalled !== null ? (
+          <p className="mt-1.5 flex flex-wrap items-center gap-2 text-warning">
+            <span>No update from the agent for {stalled} min; it may be stalled.</span>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!props.canSend || asked}
+              onClick={() => {
+                setAsked(true);
+                void props.onAskStatus();
+              }}
+            >
+              {asked ? "Asked" : "Ask for status"}
+            </Button>
+          </p>
+        ) : null}
       </div>
-    );
-  if (item.unread.length > 0)
-    return (
-      <div role="status" className={cn(box, "border-info/40 bg-info/10")}>
-        <SendIcon className="size-4 shrink-0 text-info" />
-        <span className="min-w-0 flex-1">
-          {item.handedAt
-            ? `Sent to the agent at ${new Date(item.handedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}; waiting for it to pick up.`
-            : "Your changes go to the agent in a few seconds."}
-        </span>
-      </div>
-    );
-  if (s.needsYou)
-    return (
-      <div role="status" className={cn(box, "border-warning/40 bg-warning/10")}>
-        <TriangleAlertIcon className="size-4 shrink-0 text-warning" />
-        <span className="min-w-0 flex-1">
-          <span className="font-semibold">Needs you:</span> {needs.join(" · ")}
-          {s.tests > s.toTest ? ` · ${s.tests - s.toTest} of ${s.tests} checks done` : ""}.
-        </span>
-      </div>
-    );
-  if (item.status === "agent")
-    return (
-      <div role="status" className={cn(box, "border-info/40 bg-info/10")}>
-        {props.agentWorking ? (
-          <Spinner className="size-4 shrink-0" />
-        ) : (
-          <HammerIcon className="size-4 shrink-0 text-info" />
-        )}
-        <span className="min-w-0 flex-1">
-          <span className="font-semibold">Agent on it.</span>{" "}
-          {s.failed > 0
-            ? `Fixing ${s.failed} failed check${s.failed === 1 ? "" : "s"}.`
-            : props.agentWorking
-              ? "Working now."
-              : "Waiting for the agent's next turn."}
-        </span>
-      </div>
-    );
-  return null;
+    </div>
+  );
 }
 
 function ListRow(props: {
@@ -598,14 +655,27 @@ function ListRow(props: {
 }) {
   const { item } = props;
   const s = item.summary;
-  const pill =
-    s.toTest > 0
+  const stage = item.progress?.stage;
+  const pill = s.blocked
+    ? { text: BLOCK_LABEL[s.blocked].toLowerCase(), tone: "bg-destructive/15 text-destructive" }
+    : s.toTest > 0
       ? { text: `${s.toTest} to test`, tone: "bg-warning/15 text-warning" }
       : s.questions > 0
         ? { text: "question", tone: "bg-warning/15 text-warning" }
         : item.status === "agent"
-          ? { text: "working", tone: "bg-blue-500/10 text-blue-700" }
+          ? {
+              text:
+                stage === "helper"
+                  ? "with a helper"
+                  : stage === "planned"
+                    ? "planned"
+                    : stage === "merged"
+                      ? "merged"
+                      : "working",
+              tone: "bg-info/10 text-info",
+            }
           : null;
+  const replies = props.active ? 0 : newAgentReplies(item);
   return (
     <button
       type="button"
@@ -628,6 +698,17 @@ function ListRow(props: {
               aria-label="Not read by the agent yet"
               className="size-2 rounded-full bg-info"
             />
+          </Tip>
+        ) : null}
+        {replies > 0 ? (
+          <Tip tip={`${replies} new from the agent since you last opened this item`}>
+            <span
+              role="img"
+              aria-label="New from the agent"
+              className="rounded-full bg-primary px-1 text-2xs font-semibold text-primary-foreground"
+            >
+              {replies}
+            </span>
           </Tip>
         ) : null}
         {item.pinned ? <PinIcon aria-label="Pinned" className="size-3 text-primary" /> : null}
@@ -727,6 +808,16 @@ function ItemCard(props: {
   const tests = new Map(item.comments.filter((c) => c.kind === "test").map((c) => [c.id, c]));
   const change = (body: Record<string, unknown>) =>
     changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
+  const unseen = newAgentReplies(item);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening the item reads the agent's new replies (after a moment, so a passing click doesn't)
+  useEffect(() => {
+    if (unseen === 0) return;
+    const timer = window.setTimeout(
+      () => void changeWorkItems(threadId, { op: "seen", item: item.id }).catch(() => undefined),
+      2000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [threadId, item.id, unseen]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Mark up's "Add to #n" files the picture on this item
   useEffect(
     () =>
