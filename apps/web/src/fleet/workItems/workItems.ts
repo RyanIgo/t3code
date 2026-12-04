@@ -75,6 +75,10 @@ export interface WorkItem {
   readonly pinned: boolean;
   readonly stashed: boolean;
   readonly flag: ItemFlag | null;
+  /** Rigo's switch: build this behind its release flag, or ship it to the dev branch as is. */
+  readonly flagged: boolean;
+  /** Rigo's changes the agent hasn't read yet, oldest first ("failed: …", "note: …"). */
+  readonly unread: ReadonlyArray<string>;
   readonly status: ItemStatus;
   readonly updatedAt: string;
   readonly comments: ReadonlyArray<ItemComment>;
@@ -129,6 +133,52 @@ function parseFlag(raw: unknown): ItemFlag | null {
   };
 }
 
+/** How the chat's agent works the list: Rigo watching, or on its own while he's away. */
+export type WorkMode = "interactive" | "async";
+
+export interface ItemsMeta {
+  readonly mode: WorkMode;
+  /** The hub's version of Rigo's latest change, and the latest one the agent has read. */
+  readonly humanVersion: number;
+  readonly agentSeen: number;
+}
+
+export function parseItemsMeta(body: unknown): ItemsMeta {
+  const entry = (body ?? {}) as Record<string, unknown>;
+  return {
+    mode: entry.mode === "async" ? "async" : "interactive",
+    humanVersion: num(entry.humanVersion),
+    agentSeen: num(entry.agentSeen),
+  };
+}
+
+const MODE_ASK: Record<WorkMode, string> = {
+  interactive:
+    "Interactive: Rigo is watching. Take the top item, work it in this chat, and wait for his answer when you ask.",
+  async:
+    "Async: Rigo is away. Plan the whole list, hand independent items to helpers, skip items blocked on a question, stop each at Test (never production, never Done), and leave a summary note.",
+};
+
+/** The message that tells the chat's agent what Rigo changed in its Work Items. */
+export function itemsChangedMessage(
+  items: ReadonlyArray<Pick<WorkItem, "number" | "title" | "unread" | "stashed">>,
+  mode: WorkMode,
+): string | null {
+  const changed = items.filter((item) => item.unread.length > 0);
+  if (changed.length === 0) return null;
+  const lines = changed.map(
+    (item) =>
+      `- #${item.number} ${item.title}${item.stashed ? " (stashed)" : ""}: ${item.unread.join("; ")}`,
+  );
+  return [
+    "Rigo updated this chat's Work Items:",
+    ...lines,
+    "",
+    MODE_ASK[mode],
+    "Read the list with `node ~/.claude/skills/dev-desk/desk.mjs items show`, then follow the Work Items loop in the dev-desk skill.",
+  ].join("\n");
+}
+
 export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
   const items = (body as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return [];
@@ -151,6 +201,8 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         pinned: entry.pinned === true,
         stashed: entry.stashed === true,
         flag: parseFlag(entry.flag),
+        flagged: typeof entry.flagged === "boolean" ? entry.flagged : entry.type === "feature",
+        unread: strings(entry.unread),
         status: oneOf(entry.status, ["added", "sorted", "agent", "test", "done"], "added"),
         updatedAt: str(entry.updatedAt),
         comments: Array.isArray(entry.comments)

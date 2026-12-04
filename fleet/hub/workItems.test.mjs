@@ -181,4 +181,56 @@ describe("work items", () => {
     state = apply(state, { op: "stash", item: 1, on: false }).state;
     expect(state.items[0].stashed).toBe(false);
   });
+
+  it("keeps Rigo's changes per item until the agent reads them", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "Header" });
+    state = apply(state, {
+      op: "comment",
+      item: 1,
+      kind: "note",
+      text: "Too tall\nsee shot",
+    }).state;
+    state = apply(state, { op: "comment", item: 1, kind: "note", text: "Done" }, "agent").state;
+    expect(itemsView(state).items[0].unread).toEqual(["new item", "note: Too tall"]);
+    state = { ...state, agentSeen: state.version };
+    expect(itemsView(state).items[0].unread).toEqual([]);
+    state = apply(state, { op: "pin", item: 1 }).state;
+    expect(itemsView(state).items[0].unread).toEqual(["pinned"]);
+    expect(state.items[0].changes).toHaveLength(1);
+  });
+
+  it("says which check failed and why", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "Header" });
+    const test = apply(
+      state,
+      { op: "comment", item: 1, kind: "test", text: "Header fits" },
+      "agent",
+    );
+    state = { ...test.state, agentSeen: test.state.version };
+    state = apply(state, {
+      op: "result",
+      item: 1,
+      test: test.comment.id,
+      outcome: "fail",
+      text: "still overlaps",
+    }).state;
+    expect(itemsView(state).items[0].unread).toEqual(['failed "Header fits": still overlaps']);
+  });
+
+  it("features ship flagged by default; only Rigo switches the flag or the mode", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "A", type: "feature" });
+    state = apply(state, { op: "create", title: "B", type: "bug" }).state;
+    expect(itemsView(state).items.map((item) => item.flagged)).toEqual([true, false]);
+    state = apply(state, { op: "flag", item: 2, flagged: true }).state;
+    expect(itemsView(state).items[1].flagged).toBe(true);
+    expect(changeItems(state, { op: "flag", item: 2, flagged: false }, ctx("agent")).error).toMatch(
+      /Only Rigo/,
+    );
+    expect(itemsView(state).mode).toBe("interactive");
+    state = apply(state, { op: "mode", mode: "async" }).state;
+    expect(itemsView(state).mode).toBe("async");
+    expect(changeItems(state, { op: "mode", mode: "interactive" }, ctx("agent")).error).toMatch(
+      /Only Rigo/,
+    );
+  });
 });

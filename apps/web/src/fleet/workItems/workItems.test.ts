@@ -4,6 +4,7 @@ import {
   cleanUrl,
   flagKey,
   groupItems,
+  itemsChangedMessage,
   parseShorthand,
   parseWorkItems,
   testOutcomes,
@@ -142,5 +143,28 @@ describe("flagKey and cleanUrl", () => {
     });
     expect(cleanUrl("https://example.com/")).toEqual({ host: "example.com", rest: "" });
     expect(cleanUrl("not a url")).toEqual({ host: "not a url", rest: "" });
+  });
+});
+
+describe("itemsChangedMessage", () => {
+  it("lists only the items with unread changes, and says how to work them", () => {
+    const items = parseWorkItems({
+      items: [
+        raw({ id: "a", number: 4, title: "Header", unread: ['failed "Fits": overlaps'] }),
+        raw({ id: "b", number: 5, title: "Quiet", unread: [] }),
+      ],
+    });
+    const message = itemsChangedMessage(items, "async") ?? "";
+    expect(message).toContain('- #4 Header: failed "Fits": overlaps');
+    expect(message).not.toContain("#5");
+    expect(message).toContain("Async: Rigo is away");
+    expect(itemsChangedMessage(items.slice(1), "interactive")).toBeNull();
+  });
+
+  it("features ship flagged unless the hub says otherwise", () => {
+    const items = parseWorkItems({
+      items: [raw({ id: "f", type: "feature" }), raw({ id: "g", type: "feature", flagged: false })],
+    });
+    expect(items.map((item) => item.flagged)).toEqual([true, false]);
   });
 });

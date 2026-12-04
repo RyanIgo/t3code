@@ -64,8 +64,10 @@ import {
   type ItemType,
   testOutcomes,
   type WorkItem,
+  type WorkMode,
 } from "./workItems";
 import { changeWorkItems, useWorkItems } from "./workItemsStore";
+import { useItemsNotifier } from "./useItemsNotifier";
 
 const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
   bug: { tag: "bg-orange-600/10 text-orange-600", edge: "border-t-orange-600" },
@@ -129,7 +131,8 @@ function WorkItemsOnHub(props: {
   readonly working: boolean;
 }) {
   const threadId = props.threadRef.threadId;
-  const { items, loaded, app } = useWorkItems(threadId);
+  const { items, loaded, app, meta } = useWorkItems(threadId);
+  useItemsNotifier(props.threadRef, items, meta);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -181,6 +184,18 @@ function WorkItemsOnHub(props: {
               </Button>
             </Tip>
           </div>
+          <ModeSwitch
+            mode={meta.mode}
+            onChange={(mode) =>
+              void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
+                toastManager.add({
+                  type: "error",
+                  title: "Couldn't switch how the agent works",
+                  description: error instanceof Error ? error.message : String(error),
+                }),
+              )
+            }
+          />
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             {loaded && items.length === 0 ? (
               <p className="px-1 py-4 text-sm text-muted-foreground">
@@ -348,6 +363,52 @@ function ItemsAppBar(props: {
   );
 }
 
+const MODES = [
+  {
+    id: "interactive",
+    label: "Interactive",
+    tip: "You're watching: the agent takes one item at a time in the chat and waits for your answers.",
+  },
+  {
+    id: "async",
+    label: "Async",
+    tip: "You're away: the agent plans the list, hands independent items to helpers, skips blocked ones and stops each at Test.",
+  },
+] as const;
+
+/** How the chat's agent works this list; it's told with every change. */
+function ModeSwitch(props: {
+  readonly mode: WorkMode;
+  readonly onChange: (mode: WorkMode) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="How the agent works this list"
+      className="mx-2 mb-1 grid shrink-0 grid-cols-2 overflow-hidden rounded-md border text-xs"
+    >
+      {MODES.map((mode) => (
+        <Tip key={mode.id} tip={mode.tip}>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={props.mode === mode.id}
+            onClick={() => props.mode !== mode.id && props.onChange(mode.id)}
+            className={cn(
+              "cursor-pointer border-r py-1 last:border-r-0",
+              props.mode === mode.id
+                ? "bg-foreground font-medium text-background"
+                : "bg-background text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {mode.label}
+          </button>
+        </Tip>
+      ))}
+    </div>
+  );
+}
+
 function ListRow(props: {
   readonly item: WorkItem;
   readonly active: boolean;
@@ -376,6 +437,17 @@ function ListRow(props: {
       <span className="flex flex-wrap items-center gap-1.5">
         <TypeTag type={item.type} />
         <span className="text-2xs text-muted-foreground">#{item.number}</span>
+        {item.unread.length > 0 ? (
+          <Tip
+            tip={`The agent hasn't read ${item.unread.length === 1 ? "your change" : `${item.unread.length} changes`} yet: ${item.unread.join("; ")}`}
+          >
+            <span
+              role="img"
+              aria-label="Not read by the agent yet"
+              className="size-2 rounded-full bg-info"
+            />
+          </Tip>
+        ) : null}
         {item.pinned ? <PinIcon aria-label="Pinned" className="size-3 text-primary" /> : null}
         {(() => {
           const stage = item.flag?.approved ?? RELEASE_FLAGS.get(flagKey(item))?.stage;
@@ -654,17 +726,65 @@ function useCopy() {
  */
 function Release(props: {
   readonly item: WorkItem;
-  readonly onChange: (body: { stage: FlagStage }) => void;
+  readonly onChange: (body: { stage: FlagStage } | { flagged: boolean }) => void;
 }) {
   const { item } = props;
   const key = flagKey(item);
+  const { copied, copy } = useCopy();
+  const flagSwitch = (
+    <Tip
+      tip={
+        item.flagged
+          ? "Flag on: the agent builds this behind its release flag (Dev, Me, Everyone). Click to ship it without one."
+          : "Flag off: the agent ships this to the dev branch as is. Click to put it behind a release flag."
+      }
+    >
+      <button
+        type="button"
+        role="switch"
+        aria-checked={item.flagged}
+        onClick={() => props.onChange({ flagged: !item.flagged })}
+        className={cn(
+          "inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-xs",
+          item.flagged
+            ? "border-info/40 bg-info/10 text-info"
+            : "bg-background text-muted-foreground",
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "relative h-3 w-5 rounded-full transition-colors",
+            item.flagged ? "bg-info" : "bg-muted-foreground/30",
+          )}
+        >
+          <span
+            className={cn(
+              "absolute top-0.5 size-2 rounded-full bg-background transition-all",
+              item.flagged ? "left-2.5" : "left-0.5",
+            )}
+          />
+        </span>
+        Flag {item.flagged ? "on" : "off"}
+      </button>
+    </Tip>
+  );
+  if (!item.flagged)
+    return (
+      <Section label="Release">
+        <div className="flex flex-wrap items-center gap-2">{flagSwitch}</div>
+        <p className="mt-1.5 text-xs text-muted-foreground">
+          No release flag: it ships to the dev branch as is, and to production with the next push.
+        </p>
+      </Section>
+    );
   const inCode = RELEASE_FLAGS.get(key);
   // Until Rigo picks a stage on the card, the code's stage is the approved one.
   const approved = item.flag?.approved ?? inCode?.stage ?? "dev";
-  const { copied, copy } = useCopy();
   return (
     <Section label="Release">
       <div className="flex flex-wrap items-center gap-2">
+        {flagSwitch}
         <Tip tip="Copy the flag id: the code checks this id to show or hide the work">
           <button
             type="button"
