@@ -1780,6 +1780,9 @@ async function items(sub, allArgs) {
   items note <#n> "<text>"                      # what you did, with the link to look at
   items test <#n> "<what to check>" [--pass "<what passing looks like>"]
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
+  items progress <#n> planned|helper|building|merged "<one line: what's happening>"
+  items block <#n> stuck|approval|question "<what you need from Rigo>"   |   items unblock <#n>
+  items brief <#n> [--worktree <path>] [--branch <name>]   # the helper's instructions, with its required check-ins
   items remove <#n>`;
   const options = flags(allArgs ?? []);
   const positional = [];
@@ -1812,6 +1815,8 @@ async function items(sub, allArgs) {
       console.log(`\n${status}`);
       for (const item of group) {
         const marks = [
+          item.summary?.blocked ? `RAISED TO RIGO (${item.summary.blocked})` : "",
+          item.progress ? `progress ${item.progress.stage} ${item.progress.at.slice(11, 16)}Z` : "",
           item.pinned ? "pinned" : "",
           item.urgent ? "urgent" : "",
           item.flagged === false
@@ -1843,6 +1848,54 @@ async function items(sub, allArgs) {
   }
 
   const ref = positional[0];
+  if (sub === "brief") {
+    const answer = await call(`${path}?reader=agent`);
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    const item = (answer.body.items ?? []).find(
+      (entry) => entry.id === ref || `#${entry.number}` === ref || String(entry.number) === ref,
+    );
+    if (!item) fail(`No item ${ref} in this chat.\n${usage}`);
+    const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
+    const at = `--chat ${chat}`;
+    const n = `#${item.number}`;
+    const rigo = item.comments.filter((c) => c.by !== "agent").slice(-6);
+    const images = [...item.images, ...rigo.flatMap((c) => c.images ?? [])];
+    console.log(
+      [
+        `You are a helper on Work Item ${n} (${item.type}): ${item.title}`,
+        "",
+        item.details ? `Details:\n${item.details}` : "",
+        item.right ? `Right looks like: ${item.right}` : "",
+        item.link ? `Where: ${item.link}` : "",
+        rigo.length
+          ? `Rigo's latest feedback:\n${rigo.map((c) => `- ${c.kind === "result" ? `${c.outcome}: ` : ""}${c.text}`).join("\n")}`
+          : "",
+        images.length
+          ? `Screenshots (save one with: node ~/.claude/skills/dev-desk/desk.mjs chatpage image <id> <file>, then read it): ${images.join(", ")}`
+          : "",
+        item.flagged === false
+          ? "Release flag: OFF. Ship the change as is."
+          : `Release flag: ON. Gate the visible change with useReleaseFlag("${item.flag?.name ?? item.id}") and add "${item.flag?.name ?? item.id}" to release-flags.json at stage "${item.flag?.approved ?? "dev"}".`,
+        options.worktree ? `Work only in: ${options.worktree}` : "Work in your own worktree.",
+        options.branch
+          ? `Commit on branch: ${options.branch}. Don't merge, push to main, or deploy.`
+          : "Commit on your own branch. Don't merge, push to main, or deploy.",
+        "",
+        "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",
+        `1. Now, before anything else: ${desk} progress ${n} building "<what you're about to do>" ${at}`,
+        `2. If you can't go on (stuck, need an approval, or a question only Rigo can answer): ${desk} block ${n} stuck|approval|question "<what you need>" ${at}`,
+        `   Then stop and report back; don't guess.`,
+        `3. Every 15 minutes of work, or at each milestone: ${desk} progress ${n} building "<where you are>" ${at}`,
+        `4. When done and the project's checks pass: ${desk} note ${n} "Done on <branch> at <sha>: <what changed, what to look at>" ${at}`,
+        "   Then end with: branch, commit, checks run and their result, and what passing looks like for Rigo.",
+        "",
+        "Never mark the item done, never post test cards (the lead does after merging), never answer for Rigo.",
+      ]
+        .filter((line) => line !== "")
+        .join("\n"),
+    );
+    return;
+  }
   const bodies = {
     add: () => ({
       op: "create",
@@ -1875,6 +1928,19 @@ async function items(sub, allArgs) {
       options: positional.slice(2),
     }),
     flag: () => ({ op: "flag", item: ref, name: positional[1] ?? null }),
+    progress: () => ({
+      op: "progress",
+      item: ref,
+      stage: positional[1],
+      text: positional.slice(2).join(" "),
+    }),
+    block: () => ({
+      op: "block",
+      item: ref,
+      kind: positional[1],
+      text: positional.slice(2).join(" "),
+    }),
+    unblock: () => ({ op: "block", item: ref, clear: true }),
     remove: () => ({ op: "remove", item: ref }),
   };
   if (!bodies[sub]) fail(usage);

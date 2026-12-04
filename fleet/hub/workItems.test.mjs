@@ -267,4 +267,52 @@ describe("work items", () => {
     expect(changeItems(state, { op: "later", time: "7pm" }, ctx()).error).toMatch(/HH:MM/);
     expect(changeItems(state, { op: "handover" }, ctx("agent")).error).toMatch(/Only Rigo/);
   });
+
+  it("tracks where the agent is: picked up, its progress stage, and Rigo's read of its replies", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "A" });
+    state = apply(state, { op: "flag", item: 1, flagged: false }).state;
+    state = apply(state, { op: "flag", item: 1, flagged: true }).state;
+    expect(itemsView(state).items[0].unread).toEqual([
+      "new item",
+      "flag on: build it behind its release flag",
+    ]);
+    expect(state.items[0].lastHumanAt).toBeTruthy();
+    markAgentRead(state, "2026-12-04T15:00:00Z");
+    expect(state.items[0].pickedUpAt).toBe("2026-12-04T15:00:00Z");
+    state = apply(
+      state,
+      { op: "progress", item: 1, stage: "helper", text: "Handed to a helper" },
+      "agent",
+    ).state;
+    expect(itemsView(state).items[0]).toMatchObject({
+      status: "agent",
+      progress: { stage: "helper", text: "Handed to a helper" },
+    });
+    expect(itemsView(state).items[0].unread).toEqual([]);
+    expect(changeItems(state, { op: "progress", item: 1, stage: "helper" }, ctx()).error).toMatch(
+      /agent/,
+    );
+    state = apply(state, { op: "seen", item: 1 }).state;
+    expect(state.items[0].rigoSeenAt).toBeTruthy();
+  });
+
+  it("raises a block to Rigo until he answers on the item", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "A" });
+    state = apply(
+      state,
+      { op: "block", item: 1, kind: "approval", text: "Drop the old column?" },
+      "agent",
+    ).state;
+    expect(itemsView(state).items[0].summary).toMatchObject({
+      blocked: "approval",
+      needsYou: true,
+    });
+    state = apply(state, { op: "comment", item: 1, kind: "note", text: "Yes, drop it" }).state;
+    expect(itemsView(state).items[0].summary).toMatchObject({ blocked: null, needsYou: false });
+    expect(
+      changeItems(state, { op: "block", item: 1, kind: "stuck", text: "x" }, ctx()).error,
+    ).toMatch(/agent/);
+    state = apply(state, { op: "block", item: 1, clear: true }, "agent").state;
+    expect(state.items[0].blocked).toBeUndefined();
+  });
 });
