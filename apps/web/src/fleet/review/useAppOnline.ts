@@ -3,6 +3,37 @@ import { useEffect, useState } from "react";
 export type AppOnline = "checking" | "online" | "offline" | "unknown";
 
 const EVERY_MS = 15_000;
+/** While a Start or Stop is under way, check every few seconds so the light flips promptly. */
+const FAST_MS = 3_000;
+/** How long a Start or Stop may take before the bar says to look at the chat. */
+export const APP_ACTION_TIMEOUT_MS = 3 * 60_000;
+
+export interface AppAction {
+  readonly kind: "start" | "stop";
+  readonly at: number;
+}
+
+/**
+ * Where a Start or Stop the agent was asked for stands: done once the light shows the asked-for
+ * state, stalled when it hasn't after the timeout (or the agent went idle without it), else waiting.
+ */
+export function appActionPhase(
+  action: AppAction,
+  state: AppOnline,
+  now: number,
+  agent: { readonly working: boolean | undefined } = { working: undefined },
+): "waiting" | "done" | "stalled" {
+  if (
+    (action.kind === "start" && state === "online") ||
+    (action.kind === "stop" && state === "offline")
+  )
+    return "done";
+  const elapsed = now - action.at;
+  if (elapsed >= APP_ACTION_TIMEOUT_MS) return "stalled";
+  // The agent finished its turn and the app still isn't there: no point waiting the full timeout.
+  if (agent.working === false && elapsed >= 20_000) return "stalled";
+  return "waiting";
+}
 
 async function ping(url: string): Promise<AppOnline> {
   try {
@@ -26,7 +57,10 @@ async function ping(url: string): Promise<AppOnline> {
  * Fleet fork: whether the app under review answers, asked through the hub (the browser can't
  * reach an http app from the https hub). "unknown" off the hub or for a non-tailnet address.
  */
-export function useAppOnline(url: string | null): {
+export function useAppOnline(
+  url: string | null,
+  options: { readonly fast?: boolean } = {},
+): {
   readonly state: AppOnline;
   readonly recheck: () => void;
 } {
@@ -45,12 +79,12 @@ export function useAppOnline(url: string | null): {
       });
     };
     run();
-    const timer = window.setInterval(run, EVERY_MS);
+    const timer = window.setInterval(run, options.fast ? FAST_MS : EVERY_MS);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [url]);
+  }, [url, options.fast]);
   return {
     state: url === null ? "unknown" : state.url === url ? state.value : "checking",
     recheck: () => {

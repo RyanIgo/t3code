@@ -13,6 +13,9 @@ import {
   PlayIcon,
   RefreshCwIcon,
   CircleStopIcon,
+  CheckIcon,
+  TriangleAlertIcon,
+  XIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
@@ -21,7 +24,12 @@ import { readThreadPreviewState } from "~/previewStateStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
-import { type AppOnline, useAppOnline } from "~/fleet/review/useAppOnline";
+import {
+  type AppAction,
+  appActionPhase,
+  type AppOnline,
+  useAppOnline,
+} from "~/fleet/review/useAppOnline";
 import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "~/fleet/sidebar/fleetSidebarData";
 
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -39,6 +47,7 @@ import { makePageFeedbackHandler } from "../chat/pageFeedbackHandler";
 import { ArtifactFrame } from "../chat/ArtifactFrame";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import {
   collectReviewLinks,
@@ -422,18 +431,50 @@ export function useReviewApp(threadRef: ScopedThreadRef): {
   return { url, open, ask };
 }
 
-/** The app under review: whether it answers, a way to open it, and start/stop through the agent. */
+const START_ASK =
+  "Start the app for review: serve it on this machine's Tailscale address (t3-app-review) and post the address.";
+const STOP_ASK = "Stop the app server you started for review, then confirm it is down.";
+
+const clock = (ms: number) => {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+/**
+ * The app under review: whether it answers, a way to open it, and start/stop through the agent.
+ * Start and Stop are messages to the chat's agent, so the bar shows the request under way (with
+ * a timer, checking every few seconds) until the light shows it done, or says to look at the chat.
+ */
 export function AppBar(props: {
   readonly url: string | null;
   readonly onOpen: () => void;
   readonly onAsk: ((text: string) => Promise<void>) | undefined;
   readonly trailing: ReactNode;
+  /** Whether the chat's agent is working now, when known: an idle agent ends the wait sooner. */
+  readonly agentWorking?: boolean;
 }) {
-  const { state, recheck } = useAppOnline(props.url);
-  const ask = (text: string) => {
+  const [action, setAction] = useState<AppAction | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const { state, recheck } = useAppOnline(props.url, { fast: action !== null });
+  const phase = action ? appActionPhase(action, state, now, { working: props.agentWorking }) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-second clock for the request's timer
+  useEffect(() => {
+    if (action === null || phase !== "waiting") return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [action, phase]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the light reached the asked-for state: show it for a few seconds, then clear
+  useEffect(() => {
+    if (phase !== "done") return;
+    const timer = window.setTimeout(() => setAction(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+  const ask = (kind: AppAction["kind"]) => {
     if (!props.onAsk) return;
-    void props.onAsk(text).then(recheck);
-    toastManager.add({ type: "info", title: "Asked the agent", description: text });
+    const started = Date.now();
+    setAction({ kind, at: started });
+    setNow(started);
+    void props.onAsk(kind === "start" ? START_ASK : STOP_ASK).then(recheck, () => setAction(null));
   };
   return (
     <div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-1.5">
@@ -463,29 +504,47 @@ export function AppBar(props: {
           </Button>
         </>
       )}
-      {state === "online" ? (
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={!props.onAsk}
-          onClick={() =>
-            ask("Stop the app server you started for review, then confirm it is down.")
-          }
+      {action !== null && phase === "waiting" ? (
+        <span
+          role="status"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-warning"
         >
+          <Spinner className="size-3" />
+          {action.kind === "start" ? "Agent is starting the app" : "Agent is stopping the app"}
+          <span className="tabular-nums opacity-80">{clock(now - action.at)}</span>
+        </span>
+      ) : action !== null && phase === "stalled" ? (
+        <span
+          role="status"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs text-destructive"
+        >
+          <TriangleAlertIcon className="size-3.5" />
+          {action.kind === "start" ? "Not up yet" : "Still running"}: check the chat
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => setAction(null)}
+            className="cursor-pointer rounded p-0.5 hover:bg-destructive/10"
+          >
+            <XIcon className="size-3" />
+          </button>
+        </span>
+      ) : action !== null && phase === "done" ? (
+        <span
+          role="status"
+          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-success/10 px-2 py-0.5 text-xs text-success"
+        >
+          <CheckIcon className="size-3.5" />
+          {action.kind === "start" ? "Started" : "Stopped"}
+        </span>
+      ) : null}
+      {action !== null && phase === "waiting" ? null : state === "online" ? (
+        <Button size="xs" variant="outline" disabled={!props.onAsk} onClick={() => ask("stop")}>
           <CircleStopIcon aria-hidden />
           Stop
         </Button>
       ) : (
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={!props.onAsk}
-          onClick={() =>
-            ask(
-              "Start the app for review: serve it on this machine's Tailscale address (t3-app-review) and post the address.",
-            )
-          }
-        >
+        <Button size="xs" variant="outline" disabled={!props.onAsk} onClick={() => ask("start")}>
           <PlayIcon aria-hidden />
           Start
         </Button>
