@@ -1796,6 +1796,15 @@ async function items(sub, allArgs) {
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
     const list = answer.body.items ?? [];
     if (list.length === 0) return console.log("No Work Items in this chat yet.");
+    const modes = {
+      handson:
+        "Mode: HANDS-ON. Work each item yourself in this chat, one at a time; wait for his answers.",
+      realtime:
+        "Mode: REALTIME. Rigo keeps giving feedback: plan, hand items to background helpers, stay free for his next message; results come back as test cards. Stop each at test.",
+      later:
+        "Mode: LATER. Rigo saves feedback for later. Work only items marked HANDED OVER (he pressed Send, or the daily pickup ran): plan them, use background helpers, stop each at test, leave a summary note. Leave saved items alone.",
+    };
+    console.log(modes[answer.body.mode] ?? modes.handson);
     const order = ["agent", "added", "sorted", "test", "done"];
     for (const status of order) {
       const group = list.filter((item) => item.status === status && !item.stashed);
@@ -1805,7 +1814,9 @@ async function items(sub, allArgs) {
         const marks = [
           item.pinned ? "pinned" : "",
           item.urgent ? "urgent" : "",
-          `flag #${item.flag?.name ?? item.id}${item.flag?.approved ? `=${item.flag.approved}` : ""}`,
+          item.flagged === false
+            ? "no flag: ship to the dev branch as is"
+            : `flag #${item.flag?.name ?? item.id}${item.flag?.approved ? `=${item.flag.approved}` : ""}`,
           item.summary.toTest ? `${item.summary.toTest} to test` : "",
           item.summary.failed ? `${item.summary.failed} failed` : "",
           item.summary.questions ? `${item.summary.questions} open question(s)` : "",
@@ -1813,6 +1824,10 @@ async function items(sub, allArgs) {
         console.log(
           `  #${item.number} ${item.type}: ${item.title}${marks.length ? `  (${marks.join(", ")})` : ""}`,
         );
+        if (item.unread?.length)
+          console.log(
+            `      ${answer.body.mode === "later" ? (item.handedAt ? "HANDED OVER: " : "SAVED FOR LATER (not yet): ") : "NEW FROM RIGO: "}${item.unread.join("; ")}`,
+          );
         if (item.details) console.log(`      ${item.details.split("\n").join("\n      ")}`);
         for (const comment of item.comments.slice(-3)) {
           const what = comment.kind === "result" ? `${comment.outcome}` : comment.kind;

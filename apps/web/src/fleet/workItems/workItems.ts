@@ -75,6 +75,12 @@ export interface WorkItem {
   readonly pinned: boolean;
   readonly stashed: boolean;
   readonly flag: ItemFlag | null;
+  /** Rigo's switch: build this behind its release flag, or ship it to the dev branch as is. */
+  readonly flagged: boolean;
+  /** Later mode: when Rigo handed this item's saved feedback over (until the agent reads it). */
+  readonly handedAt: string | null;
+  /** Rigo's changes the agent hasn't read yet, oldest first ("failed: …", "note: …"). */
+  readonly unread: ReadonlyArray<string>;
   readonly status: ItemStatus;
   readonly updatedAt: string;
   readonly comments: ReadonlyArray<ItemComment>;
@@ -129,6 +135,92 @@ function parseFlag(raw: unknown): ItemFlag | null {
   };
 }
 
+/**
+ * How the chat's agent works the list. Hands-on: it does each item itself, in the chat.
+ * Realtime: it plans, hands items to background helpers and stays free for Rigo's next note.
+ * Later: Rigo's feedback is saved and nothing is sent (no tokens) until he hands it over, or the
+ * daily pickup does.
+ */
+export type WorkMode = "handson" | "realtime" | "later";
+const WORK_MODES: ReadonlyArray<WorkMode> = ["handson", "realtime", "later"];
+const OLD_MODES: Record<string, WorkMode> = {
+  interactive: "handson",
+  async: "realtime",
+  queue: "later",
+};
+
+export interface ItemsMeta {
+  readonly mode: WorkMode;
+  /** The hub's version of Rigo's latest change, and the latest one the agent has read. */
+  readonly humanVersion: number;
+  readonly agentSeen: number;
+  /** Later's daily pickup, "HH:MM" in Rigo's local time, and when it last ran. */
+  readonly laterTime: string;
+  readonly lastPickupAt: string | null;
+}
+
+export function parseItemsMeta(body: unknown): ItemsMeta {
+  const entry = (body ?? {}) as Record<string, unknown>;
+  return {
+    mode: oneOf(entry.mode, WORK_MODES, OLD_MODES[str(entry.mode)] ?? "handson"),
+    humanVersion: num(entry.humanVersion),
+    agentSeen: num(entry.agentSeen),
+    laterTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(str(entry.laterTime))
+      ? str(entry.laterTime)
+      : "19:00",
+    lastPickupAt: strOrNull(entry.lastPickupAt),
+  };
+}
+
+/** The next daily Later pickup after `now`: today at `laterTime` unless it already ran. */
+export function nextPickup(laterTime: string, lastPickupAt: string | null, now: Date): Date {
+  const [hours, minutes] = laterTime.split(":").map(Number);
+  const today = new Date(now);
+  today.setHours(hours ?? 19, minutes ?? 0, 0, 0);
+  const ranToday = lastPickupAt !== null && new Date(lastPickupAt) >= today;
+  // Today's slot hasn't run: it's next (and due now if its time has passed).
+  if (!ranToday) return today;
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return tomorrow;
+}
+
+/** "today at 7:00 PM" / "tomorrow at 7:00 PM" / "now" for a pickup time. */
+export function pickupLabel(at: Date, now: Date): string {
+  if (at <= now) return "now";
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return at.getDate() === now.getDate() ? `today at ${time}` : `tomorrow at ${time}`;
+}
+
+const MODE_ASK: Record<WorkMode, string> = {
+  handson:
+    "Hands-on: work the top item yourself, here in the chat, and wait for Rigo's answer when you ask.",
+  later:
+    "Later: Rigo saved this feedback and is handing over only the items above; he may not be watching. Leave his other saved feedback alone until it's handed over. Plan these items, hand items (or groups of related items) to background helpers in their own worktrees, skip items blocked on a question, stop each at Test (never production, never Done), and finish with one summary note on the top item.",
+  realtime:
+    "Realtime: Rigo keeps giving feedback while you work. Plan, post the plan on the items, hand each item (or group of related items) to a background helper in its own worktree, and reply in a line or two so you're free for his next message. Results come back on the items as test cards; stop each at Test (never production, never Done).",
+};
+
+/** The message that tells the chat's agent what Rigo changed in its Work Items. */
+export function itemsChangedMessage(
+  items: ReadonlyArray<Pick<WorkItem, "number" | "title" | "unread" | "stashed">>,
+  mode: WorkMode,
+): string | null {
+  const changed = items.filter((item) => item.unread.length > 0);
+  if (changed.length === 0) return null;
+  const lines = changed.map(
+    (item) =>
+      `- #${item.number} ${item.title}${item.stashed ? " (stashed)" : ""}: ${item.unread.join("; ")}`,
+  );
+  return [
+    "Rigo updated this chat's Work Items:",
+    ...lines,
+    "",
+    MODE_ASK[mode],
+    "Read the list with `node ~/.claude/skills/dev-desk/desk.mjs items show`, then follow the Work Items loop in the dev-desk skill.",
+  ].join("\n");
+}
+
 export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
   const items = (body as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return [];
@@ -151,6 +243,9 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         pinned: entry.pinned === true,
         stashed: entry.stashed === true,
         flag: parseFlag(entry.flag),
+        flagged: typeof entry.flagged === "boolean" ? entry.flagged : entry.type === "feature",
+        handedAt: strOrNull(entry.handedAt),
+        unread: strings(entry.unread),
         status: oneOf(entry.status, ["added", "sorted", "agent", "test", "done"], "added"),
         updatedAt: str(entry.updatedAt),
         comments: Array.isArray(entry.comments)

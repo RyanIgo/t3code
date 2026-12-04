@@ -4,6 +4,9 @@ import {
   cleanUrl,
   flagKey,
   groupItems,
+  itemsChangedMessage,
+  nextPickup,
+  pickupLabel,
   parseShorthand,
   parseWorkItems,
   testOutcomes,
@@ -142,5 +145,48 @@ describe("flagKey and cleanUrl", () => {
     });
     expect(cleanUrl("https://example.com/")).toEqual({ host: "example.com", rest: "" });
     expect(cleanUrl("not a url")).toEqual({ host: "not a url", rest: "" });
+  });
+});
+
+describe("itemsChangedMessage", () => {
+  it("lists only the items with unread changes, and says how to work them", () => {
+    const items = parseWorkItems({
+      items: [
+        raw({ id: "a", number: 4, title: "Header", unread: ['failed "Fits": overlaps'] }),
+        raw({ id: "b", number: 5, title: "Quiet", unread: [] }),
+      ],
+    });
+    const message = itemsChangedMessage(items, "realtime") ?? "";
+    expect(message).toContain('- #4 Header: failed "Fits": overlaps');
+    expect(message).not.toContain("#5");
+    expect(message).toContain("Realtime: Rigo keeps giving feedback");
+    expect(itemsChangedMessage(items, "later")).toContain("handing over only the items above");
+    expect(itemsChangedMessage(items.slice(1), "handson")).toBeNull();
+  });
+
+  it("features ship flagged unless the hub says otherwise", () => {
+    const items = parseWorkItems({
+      items: [raw({ id: "f", type: "feature" }), raw({ id: "g", type: "feature", flagged: false })],
+    });
+    expect(items.map((item) => item.flagged)).toEqual([true, false]);
+  });
+});
+
+describe("Later pickup", () => {
+  const at = (iso: string) => new Date(iso);
+  it("is today at the set time until it has run, then tomorrow", () => {
+    const now = at("2026-12-04T15:00:00");
+    expect(nextPickup("19:00", null, now)).toEqual(at("2026-12-04T19:00:00"));
+    expect(nextPickup("19:00", "2026-12-04T19:00:30", at("2026-12-04T20:00:00"))).toEqual(
+      at("2026-12-05T19:00:00"),
+    );
+    // Past the time and not run yet: due now.
+    expect(nextPickup("09:00", "2026-12-03T09:00:00", now) <= now).toBe(true);
+  });
+  it("reads as today, tomorrow or now", () => {
+    const now = at("2026-12-04T15:00:00");
+    expect(pickupLabel(at("2026-12-04T19:00:00"), now)).toMatch(/^today at /);
+    expect(pickupLabel(at("2026-12-05T19:00:00"), now)).toMatch(/^tomorrow at /);
+    expect(pickupLabel(at("2026-12-04T09:00:00"), now)).toBe("now");
   });
 });

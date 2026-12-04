@@ -7,6 +7,15 @@ export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "done"];
 // Release stages of an item's code flag (the flag itself lives in the code and changes with a
 // deploy): Dev builds only, then live for the hub owner only, then everyone.
 export const FLAG_STAGES = ["dev", "me", "everyone"];
+// How the chat's agent works the list: hands-on (itself, in the chat), realtime (background
+// helpers, told right away) or later (saved; nothing is sent until Rigo hands it over, or the
+// daily pickup at `laterTime` does).
+export const WORK_MODES = ["handson", "realtime", "later"];
+const OLD_MODES = { interactive: "handson", async: "realtime", queue: "later" };
+export const DEFAULT_LATER_TIME = "19:00";
+const LATER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
+const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
 
 // What each side may post in an item's comments. Rigo's input is raw data (notes, shots, voice,
@@ -41,7 +50,16 @@ const images = (list) =>
 const isAgent = (by) => by === "agent";
 
 export function emptyItems() {
-  return { nextNumber: 1, items: [], version: 0, humanVersion: 0, agentSeen: 0 };
+  return {
+    nextNumber: 1,
+    items: [],
+    version: 0,
+    humanVersion: 0,
+    agentSeen: 0,
+    mode: "handson",
+    laterTime: DEFAULT_LATER_TIME,
+    lastPickupAt: null,
+  };
 }
 
 function findItem(state, ref) {
@@ -87,14 +105,23 @@ function settleStatus(item) {
   else item.status = openQuestions(item) === 0 ? "done" : "test";
 }
 
-function touch(state, item, at, by) {
+// `what` is a short line for the agent ("failed: header overlaps"); Rigo's changes are kept on
+// the item until the agent reads them, so the chat can be told exactly what changed.
+function touch(state, item, at, by, what) {
   state.version += 1;
   if (!isAgent(by)) state.humanVersion = state.version;
   if (item) {
     item.updatedAt = at;
     item.updatedBy = by;
+    if (!isAgent(by) && what)
+      item.changes = [...(item.changes ?? []), { version: state.version, what: clip(what, 160) }]
+        .filter((change) => change.version > seenOf(state, item))
+        .slice(-MAX_CHANGES);
   }
 }
+/** The last change version the agent has read on this item. */
+const seenOf = (state, item) => item.agentSeen ?? state.agentSeen ?? 0;
+const firstLine = (text) => String(text ?? "").split("\n")[0];
 
 /**
  * One change to a chat's items: create, update, status, comment, result (pass/fail a test card),
@@ -120,6 +147,8 @@ export function changeItems(current, body, { at, by, id }) {
       right: optional(body.right, MAX.field),
       images: images(body.images),
       urgent: body.urgent === true,
+      // Features ship behind their release flag by default; Rigo switches it per item.
+      flagged: typeof body.flagged === "boolean" ? body.flagged : type === "feature",
       status: "added",
       createdAt: at,
       createdBy: by,
@@ -129,8 +158,37 @@ export function changeItems(current, body, { at, by, id }) {
     };
     state.nextNumber += 1;
     state.items.push(item);
-    touch(state, null, at, by);
+    touch(state, item, at, by, "new item");
     return { state, item };
+  }
+
+  if (op === "later") {
+    if (isAgent(by)) return { error: "Only Rigo sets when Later is picked up." };
+    if (!LATER_TIME.test(String(body.time ?? ""))) return { error: "time is HH:MM (24-hour)" };
+    state.laterTime = body.time;
+    touch(state, null, at, by);
+    return { state };
+  }
+  if (op === "handover") {
+    // Rigo hands saved (Later) feedback to the agent: one item, or all of it (`item` omitted).
+    if (isAgent(by)) return { error: "Only Rigo hands feedback over." };
+    const targets = body.item
+      ? [findItem(state, body.item)].filter(Boolean)
+      : state.items.filter((entry) => unreadChanges(entry, seenOf(state, entry)).length > 0);
+    if (body.item && targets.length === 0)
+      return { error: `No work item ${body.item} in this chat.` };
+    for (const entry of targets) entry.handedAt = at;
+    if (!body.item) state.lastPickupAt = at;
+    state.version += 1;
+    state.humanVersion = state.version;
+    return { state, handed: targets.map((entry) => entry.number) };
+  }
+  if (op === "mode") {
+    if (isAgent(by)) return { error: "Only Rigo switches how the agent works." };
+    if (!WORK_MODES.includes(body.mode)) return { error: `mode is ${WORK_MODES.join(", ")}` };
+    state.mode = body.mode;
+    touch(state, null, at, by);
+    return { state };
   }
 
   const item = findItem(state, body?.item);
@@ -155,14 +213,14 @@ export function changeItems(current, body, { at, by, id }) {
     if ("area" in body) item.area = optional(body.area, 60)?.replace(/^@/, "") ?? null;
     if ("urgent" in body) item.urgent = body.urgent === true;
     if ("images" in body) item.images = images(body.images);
-    touch(state, item, at, by);
+    touch(state, item, at, by, "edited");
     return { state, item };
   }
   if (op === "status") {
     if (!ITEM_STATUSES.includes(body.status))
       return { error: `status is one of ${ITEM_STATUSES.join(", ")}` };
     item.status = body.status;
-    touch(state, item, at, by);
+    touch(state, item, at, by, `moved to ${body.status}`);
     return { state, item };
   }
   if (op === "remove") {
@@ -194,7 +252,7 @@ export function changeItems(current, body, { at, by, id }) {
     if (kind === "test") comment.pass = optional(body.pass, MAX.field);
     item.comments.push(comment);
     settleStatus(item);
-    touch(state, item, at, by);
+    touch(state, item, at, by, `${kind}: ${firstLine(text) || "a picture"}`);
     return { state, item, comment };
   }
   if (op === "result") {
@@ -215,7 +273,13 @@ export function changeItems(current, body, { at, by, id }) {
     };
     item.comments.push(comment);
     settleStatus(item);
-    touch(state, item, at, by);
+    touch(
+      state,
+      item,
+      at,
+      by,
+      `${body.outcome === "pass" ? "passed" : "failed"} "${firstLine(test.text)}"${comment.text ? `: ${firstLine(comment.text)}` : ""}`,
+    );
     return { state, item, comment };
   }
   if (op === "answer") {
@@ -225,7 +289,7 @@ export function changeItems(current, body, { at, by, id }) {
     if (!answer) return { error: "An answer needs text." };
     question.answer = { text: answer, by, at };
     settleStatus(item);
-    touch(state, item, at, by);
+    touch(state, item, at, by, `answered "${firstLine(question.text)}": ${answer}`);
     return { state, item, comment: question };
   }
   if (op === "flag") {
@@ -237,6 +301,14 @@ export function changeItems(current, body, { at, by, id }) {
         return { error: "A flag name is lowercase letters, digits and dashes." };
       flag.name = name;
     }
+    let what = null;
+    if ("flagged" in body) {
+      if (isAgent(by)) return { error: "Only Rigo decides whether an item ships behind a flag." };
+      item.flagged = body.flagged === true;
+      what = item.flagged
+        ? "flag on: build it behind its release flag"
+        : "flag off: no release flag";
+    }
     if ("stage" in body) {
       if (isAgent(by)) return { error: "Only Rigo approves a release stage." };
       if (!FLAG_STAGES.includes(body.stage))
@@ -245,9 +317,10 @@ export function changeItems(current, body, { at, by, id }) {
         return { error: "Unstash the item before approving its release." };
       flag.approved = body.stage;
       flag.approvedAt = at;
+      what = `release approved for ${body.stage}`;
     }
     item.flag = flag;
-    touch(state, item, at, by);
+    touch(state, item, at, by, what);
     return { state, item };
   }
   if (op === "pin" || op === "stash") {
@@ -262,21 +335,69 @@ export function changeItems(current, body, { at, by, id }) {
         if (item.flag) item.flag = { ...item.flag, approved: "dev", approvedAt: at };
       }
     }
-    touch(state, item, at, by);
+    touch(
+      state,
+      item,
+      at,
+      by,
+      op === "pin" ? (on ? "pinned" : "unpinned") : on ? "stashed" : "unstashed",
+    );
     return { state, item };
   }
   return {
-    error: "op is create, update, status, comment, result, answer, flag, pin, stash or remove",
+    error:
+      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later or handover",
   };
 }
 
-/** The list view: items newest-active first within status groups, each with its summary. */
+/** Rigo's changes to an item the agent hasn't read yet, oldest first. */
+export function unreadChanges(item, agentSeen) {
+  return (item.changes ?? []).filter((change) => change.version > (agentSeen ?? 0));
+}
+
+/**
+ * The agent read the list. In Later mode it has read only what Rigo handed over; the rest stays
+ * saved (and unread) until he does. Returns whether anything changed.
+ */
+export function markAgentRead(state) {
+  if (!state) return false;
+  const later = modeOf(state.mode) === "later";
+  let changed = false;
+  for (const item of state.items ?? []) {
+    if (later && !item.handedAt) {
+      // Keep this item's saved feedback unread; pin its seen mark so the chat-wide one can move.
+      if (item.agentSeen === undefined) item.agentSeen = state.agentSeen ?? 0;
+      continue;
+    }
+    if (item.agentSeen !== state.version || item.handedAt) changed = true;
+    item.agentSeen = state.version;
+    delete item.handedAt;
+  }
+  if ((state.agentSeen ?? 0) !== state.version) changed = true;
+  state.agentSeen = state.version;
+  return changed;
+}
+
+/** The list view: each item with its summary, whether it ships flagged, and what's unread. */
 export function itemsView(state) {
   const current = state ?? emptyItems();
+  const agentSeen = current.agentSeen ?? 0;
   return {
     version: current.version ?? 0,
     humanVersion: current.humanVersion ?? 0,
-    agentSeen: current.agentSeen ?? 0,
-    items: (current.items ?? []).map((item) => ({ ...item, summary: itemSummary(item) })),
+    agentSeen,
+    mode: modeOf(current.mode),
+    laterTime: LATER_TIME.test(current.laterTime ?? "") ? current.laterTime : DEFAULT_LATER_TIME,
+    lastPickupAt: current.lastPickupAt ?? null,
+    items: (current.items ?? []).map((item) => {
+      const { changes: _changes, agentSeen: _seen, ...rest } = item;
+      return {
+        ...rest,
+        handedAt: item.handedAt ?? null,
+        flagged: typeof item.flagged === "boolean" ? item.flagged : item.type === "feature",
+        summary: itemSummary(item),
+        unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),
+      };
+    }),
   };
 }
