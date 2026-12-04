@@ -23,6 +23,7 @@ import {
   type NowReason,
 } from "./fleetSidebar.logic";
 import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
+import { NEED_LABEL, useNeeds } from "../needs/needsData";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
@@ -95,7 +96,7 @@ export function FleetSidebarTabs({
 }) {
   const { chats } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
-  const nowCount = buildNow(chats, hub).length;
+  const nowCount = buildNow(chats, hub).length + useNeeds().needs.length;
   const tab = (value: FleetSidebarView, label: ReactNode) => (
     <button
       type="button"
@@ -155,6 +156,7 @@ export function FleetSidebarList({
 }) {
   const { chats, byKey } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
+  const { needs } = useNeeds();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useLocalStorage<readonly string[], readonly string[]>(
     COLLAPSED_KEY,
@@ -179,6 +181,41 @@ export function FleetSidebarList({
 
   if (view === "now") {
     const entries = buildNow(chats, hub);
+    // #27: what agents raised to Rigo, from every chat, above the rest.
+    const raised = needs.flatMap((need) => {
+      const thread = [...byKey.values()].find(
+        (shell) => shell.environmentId === need.environmentId && shell.id === need.threadId,
+      );
+      return thread ? [{ need, thread }] : [];
+    });
+    const needsSection =
+      raised.length === 0 ? null : (
+        <section>
+          <Caption>Needs you ({raised.length})</Caption>
+          <ul className="flex flex-col gap-px">
+            {raised.map(({ need, thread }) => (
+              <li key={need.id}>
+                {renderThread(thread)}
+                <div
+                  className={cn(
+                    "-mt-0.5 truncate px-2 pb-1 text-2xs",
+                    need.urgent ? "text-destructive" : "text-warning",
+                  )}
+                >
+                  {need.deploy !== undefined ? "Deploy failed" : NEED_LABEL[need.kind]}
+                  {need.item ? ` · #${need.item.number}` : ""} · {need.text}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      );
+    if (entries.length === 0 && needsSection !== null)
+      return (
+        <div className="flex flex-col px-2" aria-label="Waiting on you">
+          {needsSection}
+        </div>
+      );
     if (entries.length === 0)
       return (
         <p className="px-2 py-8 text-center text-xs text-sidebar-muted-foreground">
@@ -194,6 +231,7 @@ export function FleetSidebarList({
     }
     return (
       <div className="flex flex-col px-2" aria-label="Waiting on you">
+        {needsSection}
         {sections.map((section) => (
           <section key={section.title}>
             <Caption>

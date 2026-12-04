@@ -32,6 +32,7 @@ import {
   dismissLine,
   placeComments,
 } from "./workPage.mjs";
+import { needsList } from "./needs.mjs";
 import { changeItems, itemsView, markAgentRead, planWake, wakeDue } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
@@ -1092,7 +1093,12 @@ async function handleDesk(pathname, req, res) {
     const jobs = Object.entries(notesDocument().workItems ?? {})
       .filter(([threadId, state]) => threads.has(threadId) && state?.wake)
       .filter(([, state]) => Date.now() - Date.parse(state.wake.at) < WAKE_KEEP_MS)
-      .map(([threadId, state]) => ({ id: state.wake.id, threadId, text: state.wake.text }));
+      .map(([threadId, state]) => ({
+        id: state.wake.id,
+        threadId,
+        text: state.wake.text,
+        mode: state.wake.mode === "steer" ? "steer" : "queue",
+      }));
     send(res, 200, { jobs });
     return true;
   }
@@ -1754,6 +1760,8 @@ async function handleWorkItems(pathname, req, res, login) {
       item: result.item,
       comment: result.comment ?? null,
       handed: result.handed ?? null,
+      // Deploy asked for: the message, for a window whose chat's machine doesn't collect wakes.
+      message: result.message ?? null,
     };
   };
   const preview = apply(notesDocument(), new Date().toISOString());
@@ -1771,6 +1779,18 @@ async function handleWorkItems(pathname, req, res, login) {
 async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages")) return handleWorkPages(pathname, req, res, login);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
+  if (pathname === "/fleet/needs" && req.method === "GET") {
+    const chats = new Map();
+    for (const report of chatReports.values())
+      for (const thread of report.threads)
+        if (thread?.id)
+          chats.set(thread.id, {
+            environmentId: report.environmentId,
+            title: thread.title ?? null,
+          });
+    send(res, 200, needsList(notesDocument().workItems, chats, Date.now()));
+    return true;
+  }
   if (pathname === "/fleet/sidebar" && req.method === "GET") {
     send(res, 200, sidebarView(notesDocument(), workStatus().chats));
     return true;
@@ -1880,7 +1900,8 @@ const server = NodeHttp.createServer(async (req, res) => {
     if (
       (pathname.startsWith("/fleet/desk") ||
         pathname === "/fleet/status" ||
-        pathname === "/fleet/chats") &&
+        pathname === "/fleet/chats" ||
+        pathname.startsWith("/fleet/wake")) &&
       (await handleDesk(pathname, req, res))
     )
       return;
@@ -1888,6 +1909,7 @@ const server = NodeHttp.createServer(async (req, res) => {
       (PAGES[pathname] ||
         pathname === "/fleet/nav" ||
         pathname === "/fleet/sidebar" ||
+        pathname === "/fleet/needs" ||
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages") ||
         pathname.startsWith("/fleet/workitems/") ||

@@ -1782,8 +1782,9 @@ async function items(sub, allArgs) {
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
   items progress <#n> planned|helper|building|merged "<one line: what's happening>"
-  items block <#n> stuck|approval|question "<what you need from Rigo>"   |   items unblock <#n>
+  items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"]   |   items unblock <#n>
   items brief <#n> [--worktree <path>] [--branch <name>]   # the helper's instructions, with its required check-ins
+  items deploy start ["<first step>"] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
   items remove <#n>`;
   const options = flags(allArgs ?? []);
   const positional = [];
@@ -1809,6 +1810,15 @@ async function items(sub, allArgs) {
         "Mode: LATER. Rigo saves feedback for later. Work only items marked HANDED OVER (he pressed Send, or the daily pickup ran): plan them, use background helpers, stop each at test, leave a summary note. Leave saved items alone.",
     };
     console.log(modes[answer.body.mode] ?? modes.handson);
+    const deploy = (answer.body.deploys ?? []).at(-1);
+    if (deploy?.status === "requested")
+      console.log(
+        `DEPLOY ASKED FOR (${deploy.urgency === "now" ? "now: pause at a safe point" : "when free"}): run \`items deploy start\`, the release steps with \`items deploy step\`, then \`items deploy done\`.`,
+      );
+    else if (deploy?.status === "running")
+      console.log(`Deploy #${deploy.number} running: ${deploy.steps.at(-1)?.text ?? "started"}`);
+    else if (deploy)
+      console.log(`Last deploy #${deploy.number}: ${deploy.status} ${deploy.finishedAt ?? ""}`);
     const order = ["agent", "added", "sorted", "test", "done"];
     for (const status of order) {
       const group = list.filter((item) => item.status === status && !item.stashed);
@@ -1854,6 +1864,27 @@ async function items(sub, allArgs) {
   }
 
   const ref = positional[0];
+  if (sub === "deploy") {
+    const action = positional[0];
+    const text = positional.slice(1).join(" ") || undefined;
+    const ops = {
+      start: "deploy-start",
+      step: "deploy-step",
+      done: "deploy-done",
+      failed: "deploy-failed",
+    };
+    if (!ops[action]) fail(usage);
+    const prs = (allArgs ?? []).flatMap((arg, index) =>
+      allArgs[index - 1] === "--pr" ? [arg] : [],
+    );
+    const answer = await call(path, {
+      method: "POST",
+      body: JSON.stringify({ op: ops[action], text, prs, by: "agent" }),
+    });
+    if (answer.status !== 200)
+      fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
+    return console.log(`deploy ${action} recorded.`);
+  }
   if (sub === "brief") {
     const answer = await call(`${path}?reader=agent`);
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
@@ -1954,6 +1985,7 @@ async function items(sub, allArgs) {
       item: ref,
       kind: positional[1],
       text: positional.slice(2).join(" "),
+      options: options.options ? options.options.split("|").map((o) => o.trim()) : undefined,
     }),
     unblock: () => ({ op: "block", item: ref, clear: true }),
     remove: () => ({ op: "remove", item: ref }),

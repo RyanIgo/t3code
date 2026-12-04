@@ -466,4 +466,70 @@ describe("work items", () => {
       expect(result.error).toMatch(/time zone/);
     });
   });
+
+  describe("deploys", () => {
+    const at = (time) => `2026-12-04T${time}.000Z`;
+    const step = (state, body, time, by = "Rigo") => {
+      const result = changeItems(state, body, { at: at(time), by, id: `d${time}` });
+      if (result.error) throw new Error(result.error);
+      return result;
+    };
+
+    it("Rigo asks, the agent is woken (steering when expedited), reports steps, and items ship", () => {
+      let { state } = step(emptyItems(), { op: "create", title: "Header" }, "20:00:00");
+      state = step(state, { op: "status", item: 1, status: "done" }, "20:00:01").state;
+      const asked = step(state, { op: "deploy-request", urgency: "wait" }, "20:00:02");
+      state = asked.state;
+      expect(asked.message).toContain("Deploy when free");
+      expect(asked.message).toContain("#1 Header");
+      expect(wakeDue(state, Date.parse(at("20:00:02")))).toBe("deploy");
+      expect(changeItems(state, { op: "deploy-request", urgency: "wait" }, ctx()).error).toMatch(
+        /already/,
+      );
+      state = step(state, { op: "deploy-request", urgency: "now" }, "20:00:03").state;
+      state = planWake(state, "t1", at("20:00:04"));
+      expect(state.wake).toMatchObject({ mode: "steer" });
+      expect(state.wake.text).toContain("Deploy now");
+      expect(wakeDue(state, Date.parse(at("20:01:00")))).toBeNull();
+      state = step(state, { op: "deploy-start" }, "20:01:00", "agent").state;
+      state = step(state, { op: "deploy-step", text: "hub deployed" }, "20:02:00", "agent").state;
+      state = step(
+        state,
+        { op: "deploy-done", text: "Header fix live", prs: ["https://github.com/x/y/pull/1"] },
+        "20:03:00",
+        "agent",
+      ).state;
+      const view = itemsView(state);
+      expect(view.deploys[0]).toMatchObject({
+        status: "done",
+        urgency: "now",
+        items: [1],
+        steps: [{ at: at("20:02:00"), text: "hub deployed" }],
+        prs: ["https://github.com/x/y/pull/1"],
+      });
+      expect(view.items[0].deployedAt).toBe(at("20:03:00"));
+    });
+
+    it("only Rigo asks or cancels; only the agent reports; a deploy the agent starts itself is recorded", () => {
+      const { state } = step(emptyItems(), { op: "create", title: "A" }, "21:00:00");
+      expect(
+        changeItems(state, { op: "deploy-request", urgency: "now" }, ctx("agent")).error,
+      ).toMatch(/Only Rigo/);
+      expect(changeItems(state, { op: "deploy-step", text: "x" }, ctx("agent")).error).toMatch(
+        /No deploy/,
+      );
+      expect(changeItems(state, { op: "deploy-start" }, ctx()).error).toMatch(/agent reports/);
+      const started = step(
+        state,
+        { op: "deploy-start", text: "pushing" },
+        "21:00:01",
+        "agent",
+      ).state;
+      expect(itemsView(started).deploys[0]).toMatchObject({
+        status: "running",
+        requestedBy: "chat",
+      });
+      expect(wakeDue(started, Date.parse(at("21:00:30")))).not.toBe("deploy");
+    });
+  });
 });

@@ -110,7 +110,11 @@ export function useWorkItems(threadId: string): {
 export async function changeWorkItems(
   threadId: string,
   body: Record<string, unknown>,
-): Promise<{ readonly item: { readonly id: string; readonly number: number } | null }> {
+): Promise<{
+  readonly item: { readonly id: string; readonly number: number } | null;
+  /** A deploy request's message for the agent, for windows that tell it themselves. */
+  readonly message: string | null;
+}> {
   const response = await fetch(pathOf(threadId), {
     method: "POST",
     credentials: "same-origin",
@@ -120,8 +124,9 @@ export async function changeWorkItems(
   const answer = (await response.json().catch(() => ({}))) as {
     error?: string;
     item?: { id: string; number: number };
+    message?: string | null;
   };
   if (!response.ok) throw new Error(answer.error ?? `The hub answered ${response.status}`);
   await load(threadId);
-  return { item: answer.item ?? null };
+  return { item: answer.item ?? null, message: answer.message ?? null };
 }

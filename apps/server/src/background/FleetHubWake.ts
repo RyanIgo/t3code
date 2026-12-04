@@ -18,7 +18,13 @@ import { hubOrigin } from "./FleetHubReporter.ts";
 
 const POLL = Duration.seconds(15);
 
-const WakeJob = Schema.Struct({ id: Schema.String, threadId: Schema.String, text: Schema.String });
+const WakeJob = Schema.Struct({
+  id: Schema.String,
+  threadId: Schema.String,
+  text: Schema.String,
+  /** "steer" puts an expedited deploy into the running turn; anything else waits its turn. */
+  mode: Schema.optional(Schema.String),
+});
 const WakeJobs = Schema.Struct({ jobs: Schema.Array(WakeJob) });
 const encodeAck = Schema.encodeSync(
   Schema.fromJsonString(Schema.Struct({ ids: Schema.Array(Schema.String) })),
@@ -50,7 +56,7 @@ export const layer = Layer.effectDiscard(
           messageId: MessageId.make(`${job.id}:message`),
           text: job.text,
           attachments: [],
-          mode: "queue",
+          mode: job.mode === "steer" ? "steer" : "queue",
           createdBy: "user",
           creationSource: "server",
         })

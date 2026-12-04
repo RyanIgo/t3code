@@ -76,13 +76,13 @@ describe("groupItems and testOutcomes", () => {
     const groups = groupItems(items);
     expect(groups[1].items.map((item) => item.id)).toEqual(["y"]);
     expect(groups[2].items.map((item) => item.id)).toEqual(["n2", "n1"]);
-    expect(groups[3].items.map((item) => item.id)).toEqual(["d"]);
+    expect(groups[4].items.map((item) => item.id)).toEqual(["d"]);
     expect(groups.map((group) => group.id)).toEqual([
       "pinned",
       "you",
       "new",
-      "done",
       "agent",
+      "done",
       "stashed",
     ]);
   });
@@ -100,8 +100,8 @@ describe("groupItems and testOutcomes", () => {
       ["pinned", ["p"]],
       ["you", []],
       ["new", ["n"]],
-      ["done", []],
       ["agent", []],
+      ["done", []],
       ["stashed", ["s"]],
     ]);
   });

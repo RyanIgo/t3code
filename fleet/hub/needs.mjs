@@ -1,0 +1,57 @@
+// The global Needs you list (#27): everything agents raised to Rigo across every chat (an
+// approval, a question, being stuck, an issue) and failed deploys, newest first. Normal
+// back-and-forth stays on each chat's Work Items and never shows here.
+
+const URGENT = new Set(["approval", "question", "stuck"]);
+
+/**
+ * `chats` maps a thread id to what the machines reported about it ({ environmentId, title }).
+ * Returns the alerts showing now and how many are snoozed.
+ */
+export function needsList(workItems, chats, nowMs) {
+  const needs = [];
+  let snoozed = 0;
+  for (const [threadId, state] of Object.entries(workItems ?? {})) {
+    const chat = chats.get(threadId) ?? null;
+    const where = {
+      threadId,
+      environmentId: chat?.environmentId ?? null,
+      chat: chat?.title ?? null,
+      app: state?.app ?? null,
+    };
+    for (const item of state?.items ?? []) {
+      const raised = item.blocked;
+      if (!raised || raised.answeredAt || item.stashed) continue;
+      if (raised.snoozedUntil && Date.parse(raised.snoozedUntil) > nowMs) {
+        snoozed += 1;
+        continue;
+      }
+      needs.push({
+        id: `${threadId}:${item.id}`,
+        ...where,
+        item: { id: item.id, number: item.number, title: item.title },
+        kind: raised.kind,
+        urgent: URGENT.has(raised.kind),
+        text: raised.text,
+        options: raised.options ?? [],
+        at: raised.at,
+      });
+    }
+    for (const deploy of state?.deploys ?? []) {
+      if (deploy.status !== "failed" || deploy.ackedAt) continue;
+      needs.push({
+        id: `${threadId}:deploy-${deploy.id}`,
+        ...where,
+        item: null,
+        deploy: deploy.id,
+        kind: "issue",
+        urgent: false,
+        text: `Deploy #${deploy.number} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
+        options: [],
+        at: deploy.finishedAt ?? deploy.requestedAt,
+      });
+    }
+  }
+  needs.sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.at.localeCompare(a.at));
+  return { needs, snoozed };
+}
