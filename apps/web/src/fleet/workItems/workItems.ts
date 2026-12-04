@@ -172,6 +172,23 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
  * The list's groups, in order: pinned, what needs Rigo, what an agent has, what's new, what's
  * done, and stashed (set aside; folded in the list).
  */
+/**
+ * The release flag key the code checks for this item: the item's own id. Items named by hand
+ * before ids were used keep that name.
+ */
+export const flagKey = (item: Pick<WorkItem, "id" | "flag">): string => item.flag?.name ?? item.id;
+
+/** A link shown without its scheme or trailing slash: host, then path. */
+export function cleanUrl(url: string): { readonly host: string; readonly rest: string } {
+  try {
+    const parsed = new URL(url);
+    const rest = `${parsed.pathname}${parsed.search}${parsed.hash}`.replace(/\/$/, "");
+    return { host: parsed.host, rest: rest === "/" ? "" : rest };
+  } catch {
+    return { host: url, rest: "" };
+  }
+}
+
 export function groupItems(items: ReadonlyArray<WorkItem>) {
   const byRecent = (a: WorkItem, b: WorkItem) => b.updatedAt.localeCompare(a.updatedAt);
   const active = items.filter((item) => !item.stashed);

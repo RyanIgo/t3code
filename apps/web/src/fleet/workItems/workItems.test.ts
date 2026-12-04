@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupItems, parseShorthand, parseWorkItems, testOutcomes } from "./workItems";
+import {
+  cleanUrl,
+  flagKey,
+  groupItems,
+  parseShorthand,
+  parseWorkItems,
+  testOutcomes,
+} from "./workItems";
 
 const raw = (over: Record<string, unknown>) => ({
   id: "a",
@@ -110,5 +117,22 @@ describe("groupItems and testOutcomes", () => {
       ["t1", "pass"],
       ["t2", null],
     ]);
+  });
+});
+
+describe("flagKey and cleanUrl", () => {
+  it("keys a flag by the item's id unless it was named by hand", () => {
+    expect(flagKey({ id: "3f9a1c2b4d5e", flag: null })).toBe("3f9a1c2b4d5e");
+    expect(flagKey({ id: "3f9a1c2b4d5e", flag: { name: "work-items", approved: "me" } })).toBe(
+      "work-items",
+    );
+  });
+  it("shows a link as host and path", () => {
+    expect(cleanUrl("https://bizdev.cfevans.com/#/markets")).toEqual({
+      host: "bizdev.cfevans.com",
+      rest: "/#/markets",
+    });
+    expect(cleanUrl("https://example.com/")).toEqual({ host: "example.com", rest: "" });
+    expect(cleanUrl("not a url")).toEqual({ host: "not a url", rest: "" });
   });
 });

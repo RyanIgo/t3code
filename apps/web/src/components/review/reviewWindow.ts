@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { isElectron } from "../../env";
-import { useReleaseFlag } from "../../fleet/releaseFlags";
+import { useReleaseFlag, WORK_ITEMS_FLAG } from "../../fleet/releaseFlags";
 
 /**
  * Fleet fork: a Review tab is a browser tab showing one chat with no sidebar and its pages,
@@ -113,7 +113,7 @@ export function toggleReviewPage(): void {
 
 /** Whether the Review tab shows the chat or the chat's Page. */
 export function useReviewView(): ReviewView {
-  const itemsOn = useReleaseFlag("work-items");
+  const itemsOn = useReleaseFlag(WORK_ITEMS_FLAG);
   const view = useSyncExternalStore<ReviewView>(
     (listener) => {
       viewListeners.add(listener);

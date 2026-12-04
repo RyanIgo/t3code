@@ -5,7 +5,7 @@ import {
   type ReviewView,
   useReviewView,
 } from "../../components/review/reviewWindow";
-import { useReleaseFlag } from "../releaseFlags";
+import { useFlagMark, useReleaseFlag, WORK_ITEMS_FLAG } from "../releaseFlags";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
 
 const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string }> = [
@@ -21,7 +21,9 @@ const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string 
 export function ReviewViewSwitch() {
   const view = useReviewView();
   const onHub = useHubSidebar() !== null;
-  const itemsOn = useReleaseFlag("work-items");
+  const itemsOn = useReleaseFlag(WORK_ITEMS_FLAG);
+  // Not yet released to everyone: a dashed outline says so (only those who see it get it).
+  const itemsMark = useFlagMark(WORK_ITEMS_FLAG);
   if (!onHub) return null;
   return (
     <div
@@ -42,6 +44,7 @@ export function ReviewViewSwitch() {
             view === value
               ? "bg-background text-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground",
+            value === "items" && itemsMark && "outline-1 outline-warning outline-dashed",
           )}
         >
           {label}

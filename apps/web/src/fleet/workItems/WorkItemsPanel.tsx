@@ -4,14 +4,18 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   CameraIcon,
+  CheckIcon,
   ChevronRightIcon,
   CodeIcon,
+  CopyIcon,
   FlagIcon,
   ExternalLinkIcon,
+  LinkIcon,
   ListIcon,
   MicIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
+  PencilIcon,
   PenToolIcon,
   PinIcon,
   PinOffIcon,
@@ -19,26 +23,36 @@ import {
   SendIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { setChatFolded, useChatFolded } from "../../components/review/reviewWindow";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
+import {
+  FLAG_STAGES,
+  type FlagStage,
+  RELEASE_FLAGS,
+  useFlagMark,
+  WORK_ITEMS_FLAG,
+} from "../releaseFlags";
 import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "../sidebar/fleetSidebarData";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
+import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { CreateItemForm } from "./CreateItemForm";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
 import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } from "./pictures";
 import {
+  cleanUrl,
+  flagKey,
   groupItems,
   imageUrl,
   ITEM_STEPS,
@@ -55,6 +69,16 @@ const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string
   fix: { tag: "bg-fuchsia-600/10 text-fuchsia-600", edge: "border-t-fuchsia-600" },
   feature: { tag: "bg-success/10 text-success", edge: "border-t-success" },
 };
+
+/** Hover text on a control (the project's tooltip, so it matches the rest of T3). */
+function Tip(props: { readonly tip: string; readonly children: ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={props.children} />
+      <TooltipPopup>{props.tip}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 function TypeTag(props: { readonly type: ItemType }) {
   return (
@@ -138,13 +162,16 @@ function WorkItemsOnHub(props: {
             <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               Work Items
             </span>
-            <Button
-              size="xs"
-              onClick={() => setCreating(true)}
-              aria-label="Create a work item (Alt+N)"
-            >
-              <PlusIcon /> Create
-            </Button>
+            <FlagMark id={WORK_ITEMS_FLAG} />
+            <Tip tip="Create a work item (Alt+N)">
+              <Button
+                size="xs"
+                onClick={() => setCreating(true)}
+                aria-label="Create a work item (Alt+N)"
+              >
+                <PlusIcon /> Create
+              </Button>
+            </Tip>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             {loaded && items.length === 0 ? (
@@ -305,7 +332,10 @@ function ListRow(props: {
         <TypeTag type={item.type} />
         <span className="text-2xs text-muted-foreground">#{item.number}</span>
         {item.pinned ? <PinIcon aria-label="Pinned" className="size-3 text-primary" /> : null}
-        {item.flag?.name ? <StagePill stage={item.flag.approved} /> : null}
+        {(() => {
+          const stage = item.flag?.approved ?? RELEASE_FLAGS.get(flagKey(item))?.stage;
+          return stage && stage !== "dev" ? <StagePill stage={stage} /> : null;
+        })()}
         {item.urgent ? (
           <span className="text-2xs font-semibold text-destructive">urgent</span>
         ) : null}
@@ -323,6 +353,15 @@ function ListRow(props: {
   );
 }
 
+/** The current step's colour: amber while the agent works, purple when it waits on Rigo. */
+const STEP_TONE: Record<WorkItem["status"], string> = {
+  added: "border-zinc-500 bg-zinc-500 text-white",
+  sorted: "border-zinc-700 bg-zinc-700 text-white",
+  agent: "border-warning bg-warning text-warning-foreground",
+  test: "border-fuchsia-600 bg-fuchsia-600 text-white",
+  done: "border-primary bg-primary text-primary-foreground",
+};
+
 function Steps(props: { readonly status: WorkItem["status"] }) {
   const at = ITEM_STEPS.findIndex((step) => step.id === props.status);
   return (
@@ -332,8 +371,8 @@ function Steps(props: { readonly status: WorkItem["status"] }) {
           key={step.id}
           className={cn(
             "-ml-px flex-1 border px-1 py-0.5 text-center first:ml-0 first:rounded-l-md last:rounded-r-md",
-            index < at && "bg-success/10 text-success",
-            index === at && "border-primary bg-primary font-semibold text-primary-foreground",
+            index < at && "bg-muted text-muted-foreground",
+            index === at && cn("font-semibold", STEP_TONE[props.status]),
             index > at && "bg-muted/50 text-muted-foreground",
           )}
         >
@@ -433,6 +472,9 @@ function ItemCard(props: {
             {item.stashed ? null : (
               <IconToggle
                 label={item.pinned ? "Unpin" : "Pin to the top"}
+                tip={
+                  item.pinned ? "Unpin: back to its group" : "Pin: keep it at the top of the list"
+                }
                 pressed={item.pinned}
                 onClick={() => {
                   props.onKeep();
@@ -444,6 +486,11 @@ function ItemCard(props: {
             )}
             <IconToggle
               label={item.stashed ? "Unstash" : "Stash: set aside, release back to Dev"}
+              tip={
+                item.stashed
+                  ? "Unstash: back into the list"
+                  : "Stash: set it aside; its release goes back to Dev"
+              }
               pressed={item.stashed}
               onClick={() => {
                 props.onKeep();
@@ -454,7 +501,8 @@ function ItemCard(props: {
             </IconToggle>
           </span>
         </div>
-        <div className="mt-1 mb-2 text-base leading-snug font-semibold">{item.title}</div>
+        <div className="mt-1 mb-1.5 text-base leading-snug font-semibold">{item.title}</div>
+        <LinkRow link={item.link} onSave={(link) => void change({ op: "update", link })} />
         <Steps status={item.status} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
@@ -469,16 +517,6 @@ function ItemCard(props: {
               <span className="text-muted-foreground">Right looks like: </span>
               {item.right}
             </p>
-          ) : null}
-          {item.link ? (
-            <button
-              type="button"
-              onClick={() => openInBrowser(item.link!)}
-              className="mt-1.5 inline-flex max-w-full cursor-pointer items-center gap-1 truncate text-primary hover:underline"
-            >
-              <ExternalLinkIcon className="size-3.5 shrink-0" />
-              <span className="truncate">{item.link}</span>
-            </button>
           ) : null}
           <Pictures ids={item.images} />
         </Section>
@@ -506,30 +544,33 @@ function ItemCard(props: {
 
 function IconToggle(props: {
   readonly label: string;
+  readonly tip: string;
   readonly pressed: boolean;
   readonly onClick: () => void;
   readonly children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={props.label}
-      aria-pressed={props.pressed}
-      onClick={props.onClick}
-      className={cn(
-        "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-4",
-        props.pressed && "text-primary",
-      )}
-    >
-      {props.children}
-    </button>
+    <Tip tip={props.tip}>
+      <button
+        type="button"
+        aria-label={props.label}
+        aria-pressed={props.pressed}
+        onClick={props.onClick}
+        className={cn(
+          "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-4",
+          props.pressed && "text-primary",
+        )}
+      >
+        {props.children}
+      </button>
+    </Tip>
   );
 }
 
 const STAGE_TONE: Record<FlagStage, string> = {
   dev: "bg-muted text-muted-foreground",
-  me: "bg-blue-500/10 text-blue-700",
-  everyone: "bg-success/10 text-success",
+  me: "bg-warning/10 text-warning",
+  everyone: "bg-info/10 text-info",
 };
 const stageIndex = (stage: FlagStage) => FLAG_STAGES.findIndex((entry) => entry.id === stage);
 const stageLabel = (stage: FlagStage) => FLAG_STAGES.find((entry) => entry.id === stage)?.label;
@@ -548,84 +589,204 @@ function StagePill(props: { readonly stage: FlagStage }) {
   );
 }
 
+/** Copies text and says so for a moment. */
+function useCopy() {
+  const [copied, setCopied] = useState(false);
+  return {
+    copied,
+    copy: (text: string) => {
+      void navigator.clipboard.writeText(text).then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      }, fail);
+    },
+  };
+}
+
 /**
- * The release flag this item ships behind and the stage Rigo approved. The code's stage
- * (release-flags.json) catches up with the next deploy; until then the row says so.
+ * The release flag this item ships behind: its own id, nothing to name. Rigo approves the stage;
+ * the code's stage (release-flags.json) catches up with the next deploy, and the row says so.
  */
 function Release(props: {
   readonly item: WorkItem;
-  readonly onChange: (body: { name?: string; stage?: FlagStage }) => void;
+  readonly onChange: (body: { stage: FlagStage }) => void;
 }) {
   const { item } = props;
-  const listId = useId();
-  const name = item.flag?.name ?? null;
-  const [draft, setDraft] = useState(name ?? "");
-  const approved = item.flag?.approved ?? "dev";
-  const inCode = name ? RELEASE_FLAGS.get(name) : undefined;
-  const saveName = () => {
-    const next = draft.trim();
-    if (next && next !== name) props.onChange({ name: next });
-  };
+  const key = flagKey(item);
+  const inCode = RELEASE_FLAGS.get(key);
+  // Until Rigo picks a stage on the card, the code's stage is the approved one.
+  const approved = item.flag?.approved ?? inCode?.stage ?? "dev";
+  const { copied, copy } = useCopy();
   return (
     <Section label="Release">
       <div className="flex flex-wrap items-center gap-2">
-        <Input
-          size="sm"
-          list={listId}
-          value={draft}
-          aria-label="Release flag"
-          placeholder="flag-name"
-          className="w-40"
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={saveName}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              saveName();
-            }
-          }}
-        />
-        <datalist id={listId}>
-          {[...RELEASE_FLAGS.keys()].map((flag) => (
-            <option key={flag} value={flag} />
-          ))}
-        </datalist>
+        <Tip tip="Copy the flag id: the code checks this id to show or hide the work">
+          <button
+            type="button"
+            onClick={() => copy(key)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md border bg-muted/40 px-1.5 py-0.5 font-mono text-xs hover:bg-muted"
+          >
+            <FlagIcon className="size-3" />#{key}
+            {copied ? <CheckIcon className="size-3 text-info" /> : <CopyIcon className="size-3" />}
+          </button>
+        </Tip>
         <div
           role="radiogroup"
           aria-label="Approved stage"
           className="inline-flex overflow-hidden rounded-md border text-xs"
         >
           {FLAG_STAGES.map((stage) => (
-            <button
-              key={stage.id}
-              type="button"
-              role="radio"
-              aria-checked={approved === stage.id}
-              disabled={!name || item.stashed}
-              onClick={() => props.onChange({ stage: stage.id })}
-              className={cn(
-                "cursor-pointer border-r px-2 py-0.5 last:border-r-0 disabled:cursor-not-allowed disabled:opacity-50",
-                approved === stage.id ? "bg-foreground text-background" : "bg-background",
-              )}
-            >
-              {stage.label}
-            </button>
+            <Tip key={stage.id} tip={STAGE_TIP[stage.id]}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={approved === stage.id}
+                disabled={item.stashed}
+                onClick={() => props.onChange({ stage: stage.id })}
+                className={cn(
+                  "cursor-pointer border-r px-2 py-0.5 last:border-r-0 disabled:cursor-not-allowed disabled:opacity-50",
+                  approved === stage.id ? "bg-foreground text-background" : "bg-background",
+                )}
+              >
+                {stage.label}
+              </button>
+            </Tip>
           ))}
         </div>
       </div>
       <p className="mt-1.5 text-xs text-muted-foreground">
-        {!name
-          ? "No flag yet. The agent names one when the work starts."
-          : !inCode
-            ? `${name} isn't in the code yet.`
-            : stageIndex(approved) > stageIndex(inCode.stage)
-              ? `In code: ${stageLabel(inCode.stage)}. ${stageLabel(approved)} ships with the next deploy.`
-              : stageIndex(approved) < stageIndex(inCode.stage)
-                ? `In code: ${stageLabel(inCode.stage)}. Goes back to ${stageLabel(approved)} with the next deploy.`
-                : `In code: ${stageLabel(inCode.stage)}.`}
+        {!inCode
+          ? "Not in the code yet: the agent puts the work behind this id when it starts."
+          : stageIndex(approved) > stageIndex(inCode.stage)
+            ? `In code: ${stageLabel(inCode.stage)}. ${stageLabel(approved)} ships with the next deploy.`
+            : stageIndex(approved) < stageIndex(inCode.stage)
+              ? `In code: ${stageLabel(inCode.stage)}. Goes back to ${stageLabel(approved)} with the next deploy.`
+              : `In code: ${stageLabel(inCode.stage)}.`}
         {item.stashed ? " Stashed items stay at Dev." : ""}
       </p>
     </Section>
+  );
+}
+
+const STAGE_TIP: Record<FlagStage, string> = {
+  dev: "Dev: only in dev builds",
+  me: "Me: live, for you only (marked with a dashed outline)",
+  everyone: "Everyone: released",
+};
+
+/** On a flagged screen that isn't released to everyone yet: which flag, and who sees it. */
+function FlagMark(props: { readonly id: string }) {
+  const stage = useFlagMark(props.id);
+  if (!stage) return null;
+  return (
+    <Tip
+      tip={
+        stage === "me"
+          ? `Behind flag #${props.id}: on for you only. Release it to Everyone on its item.`
+          : `Behind flag #${props.id}: dev builds only.`
+      }
+    >
+      <span className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-warning px-1.5 text-2xs text-warning">
+        <FlagIcon className="size-2.5" />
+        {stage === "me" ? "Me" : "Dev"}
+      </span>
+    </Tip>
+  );
+}
+
+/** The item's link: shown clean (host, then path), opened beside, copied, or edited in place. */
+function LinkRow(props: { readonly link: string | null; readonly onSave: (link: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const { copied, copy } = useCopy();
+  const startEdit = () => {
+    setDraft(props.link ?? "");
+    setEditing(true);
+  };
+  const save = () => {
+    setEditing(false);
+    const next = draft.trim();
+    if (next !== (props.link ?? "")) props.onSave(next);
+  };
+  if (editing)
+    return (
+      <div className="mb-2 flex items-center gap-1.5">
+        <LinkIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        <Input
+          size="sm"
+          autoFocus
+          value={draft}
+          aria-label="Link"
+          placeholder="https://…"
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={save}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              save();
+            }
+            if (event.key === "Escape") setEditing(false);
+          }}
+        />
+      </div>
+    );
+  if (!props.link)
+    return (
+      <button
+        type="button"
+        onClick={startEdit}
+        className="mb-2 inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+      >
+        <LinkIcon className="size-3.5" /> Add a link
+      </button>
+    );
+  const { host, rest } = cleanUrl(props.link);
+  const tool =
+    "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground";
+  return (
+    <div className="mb-2 flex min-w-0 items-center gap-1 rounded-md border bg-muted/30 py-0.5 pr-0.5 pl-2 text-xs">
+      <LinkIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      <Tip tip={`Open beside the item: ${props.link}`}>
+        <button
+          type="button"
+          onClick={() => openInBrowser(props.link!)}
+          className="min-w-0 flex-1 cursor-pointer truncate text-left hover:underline"
+        >
+          <span className="font-medium">{host}</span>
+          <span className="text-muted-foreground">{rest}</span>
+        </button>
+      </Tip>
+      <Tip tip={copied ? "Copied" : "Copy the link"}>
+        <button
+          type="button"
+          aria-label="Copy the link"
+          onClick={() => copy(props.link!)}
+          className={tool}
+        >
+          {copied ? (
+            <CheckIcon className="size-3.5 text-info" />
+          ) : (
+            <CopyIcon className="size-3.5" />
+          )}
+        </button>
+      </Tip>
+      <Tip tip="Open in a new tab">
+        <a
+          href={props.link}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Open in a new tab"
+          className={tool}
+        >
+          <ExternalLinkIcon className="size-3.5" />
+        </a>
+      </Tip>
+      <Tip tip="Edit the link">
+        <button type="button" aria-label="Edit the link" onClick={startEdit} className={tool}>
+          <PencilIcon className="size-3.5" />
+        </button>
+      </Tip>
+    </div>
   );
 }
 
@@ -784,11 +945,24 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
   const [pictures, setPictures] = useState<ReadonlyArray<string>>([]);
   const [busy, setBusy] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // T3's own voice input (the chat box's setup, Alt+V) when this machine has it; the browser's
+  // speech recognition otherwise.
+  const speech = useTextFieldSpeech({
+    environmentId: props.threadRef.environmentId,
+    ownerKey: JSON.stringify(["work-item", props.threadRef.threadId, props.item.id]),
+    text,
+    textareaRef,
+    onTextChange: setText,
+    disabled: busy,
+  });
   const dictation = useDictation((heard) =>
     setText((current) =>
       current && !current.endsWith(" ") ? `${current} ${heard}` : current + heard,
     ),
   );
+  const listening =
+    dictation.listening || (speech.state.phase !== "idle" && speech.state.phase !== "error");
   const textarea = () => boxRef.current?.querySelector("textarea") ?? null;
   const apply = (how: { wrap: string } | { line: string }) => {
     const box = textarea();
@@ -822,6 +996,7 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
     }
     setAskMarkup(false);
     dictation.stop();
+    if (speech.state.phase === "recording") await speech.stop();
     setBusy(true);
     try {
       const taken = markup === "attach" ? await takePendingMarkup(props.threadRef) : null;
@@ -847,15 +1022,29 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
     "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground";
   return (
     <div ref={boxRef} className="shrink-0 border-t bg-muted/20 px-3 py-2">
-      <div className="mb-1 flex items-center gap-1.5 text-2xs font-semibold text-primary">
-        <span className="size-1.5 rounded-full bg-primary" />
-        Your feedback goes to #{props.item.number}
+      <div
+        className={cn(
+          "mb-1 flex items-center gap-1.5 text-2xs font-semibold",
+          listening ? "text-destructive" : "text-primary",
+        )}
+      >
+        <span
+          className={cn(
+            "size-1.5 rounded-full",
+            listening ? "animate-pulse bg-destructive" : "bg-primary",
+          )}
+        />
+        {listening
+          ? `Listening: your words go into this note for #${props.item.number}`
+          : `Your feedback goes to #${props.item.number}`}
       </div>
       <Pictures
         ids={pictures}
         onRemove={(id) => setPictures((list) => list.filter((entry) => entry !== id))}
       />
       <Textarea
+        ref={textareaRef}
+        readOnly={speech.freezesEditor}
         value={text}
         onChange={(event) => setText(event.target.value)}
         onPaste={(event) => {
@@ -868,11 +1057,23 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
             event.preventDefault();
             void send();
           }
+          // Alt+V dictates; without T3's voice input here, the browser's does.
+          if (
+            !speech.available &&
+            dictation.supported &&
+            event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            event.code === "KeyV"
+          ) {
+            event.preventDefault();
+            dictation.toggle();
+          }
         }}
         placeholder={
-          dictation.listening
-            ? "Listening… speak, then press the mic again"
-            : "Note, or paste a screenshot… (Ctrl+Enter sends)"
+          listening
+            ? "Listening… speak, then press the mic (or Alt+V) again"
+            : "Note, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
         }
         rows={5}
         className="mt-1"
@@ -884,62 +1085,86 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
           onSkip={() => void send("skip")}
         />
       ) : null}
-      <div className="mt-1.5 flex items-center gap-0.5">
-        <button
-          type="button"
-          aria-label="Bold"
-          onClick={() => apply({ wrap: "**" })}
-          className={tool}
-        >
-          <BoldIcon className="size-3.5" />
-        </button>
-        <button
-          type="button"
-          aria-label="Bulleted list"
-          onClick={() => apply({ line: "- " })}
-          className={tool}
-        >
-          <ListIcon className="size-3.5" />
-        </button>
-        <button
-          type="button"
-          aria-label="Code"
-          onClick={() => apply({ wrap: "`" })}
-          className={tool}
-        >
-          <CodeIcon className="size-3.5" />
-        </button>
-        <span className="mx-1 h-4 w-px bg-border" />
-        {dictation.supported ? (
+      <div className="mt-1.5 flex flex-wrap items-center gap-0.5">
+        <Tip tip="Bold: wraps the selection in **">
           <button
             type="button"
-            aria-label={dictation.listening ? "Stop dictation" : "Dictate"}
-            aria-pressed={dictation.listening}
-            onClick={dictation.toggle}
-            className={cn(tool, dictation.listening && "bg-destructive/10 text-destructive")}
+            aria-label="Bold"
+            onClick={() => apply({ wrap: "**" })}
+            className={tool}
           >
-            <MicIcon className="size-3.5" />
+            <BoldIcon className="size-3.5" />
           </button>
+        </Tip>
+        <Tip tip="Bulleted list: starts the line with -">
+          <button
+            type="button"
+            aria-label="Bulleted list"
+            onClick={() => apply({ line: "- " })}
+            className={tool}
+          >
+            <ListIcon className="size-3.5" />
+          </button>
+        </Tip>
+        <Tip tip="Code: wraps the selection in `">
+          <button
+            type="button"
+            aria-label="Code"
+            onClick={() => apply({ wrap: "`" })}
+            className={tool}
+          >
+            <CodeIcon className="size-3.5" />
+          </button>
+        </Tip>
+        <span className="mx-1 h-4 w-px bg-border" />
+        {speech.available ? (
+          <TextFieldSpeechControls speech={speech} disabled={busy} />
+        ) : dictation.supported ? (
+          <Tip
+            tip={
+              dictation.listening
+                ? "Stop dictating (Alt+V)"
+                : `Dictate into this note for #${props.item.number} (Alt+V, the browser's speech; set up Voice in Settings for T3's)`
+            }
+          >
+            <button
+              type="button"
+              aria-label={dictation.listening ? "Stop dictation" : "Dictate"}
+              aria-pressed={dictation.listening}
+              onClick={dictation.toggle}
+              className={cn(tool, dictation.listening && "bg-destructive/10 text-destructive")}
+            >
+              <MicIcon className="size-3.5" />
+            </button>
+          </Tip>
         ) : null}
-        <button
-          type="button"
-          aria-label="Screenshot the browser"
-          onClick={screenshot}
-          className={tool}
+        <Tip tip="Screenshot the page in the browser on the right into this note">
+          <button
+            type="button"
+            aria-label="Screenshot the browser"
+            onClick={screenshot}
+            className={tool}
+          >
+            <CameraIcon className="size-3.5" />
+          </button>
+        </Tip>
+        <Tip
+          tip={`Mark up the browser page: draw arrows, boxes and text, then attach it to #${props.item.number}`}
         >
-          <CameraIcon className="size-3.5" />
-        </button>
-        <button
-          type="button"
-          aria-label="Mark up the browser"
-          onClick={markUp}
-          className={cn(tool, "flex items-center gap-1 text-xs")}
-        >
-          <PenToolIcon className="size-3.5" /> Mark up
-        </button>
-        <Button size="sm" className="ml-auto" onClick={() => void send()} disabled={busy}>
-          <SendIcon /> Send
-        </Button>
+          <button
+            type="button"
+            aria-label="Mark up the browser"
+            onClick={markUp}
+            className={cn(tool, "flex items-center gap-1 text-xs")}
+          >
+            <PenToolIcon className="size-3.5" /> Mark up
+          </button>
+        </Tip>
+        <Tip tip={`Send to #${props.item.number} (Ctrl+Enter)`}>
+          <Button size="sm" className="ml-auto" onClick={() => void send()} disabled={busy}>
+            <SendIcon /> Send
+          </Button>
+        </Tip>
       </div>
     </div>
   );
