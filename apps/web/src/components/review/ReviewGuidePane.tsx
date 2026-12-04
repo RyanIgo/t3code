@@ -28,7 +28,7 @@ import {
   type AppAction,
   appActionPhase,
   type AppOnline,
-  useAppOnline,
+  useAppLight,
 } from "~/fleet/review/useAppOnline";
 import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "~/fleet/sidebar/fleetSidebarData";
 
@@ -209,6 +209,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
       </header>
       <AppBar
         url={appUrl}
+        environmentId={props.threadRef.environmentId}
         onOpen={() => appUrl && void openInBrowser(appUrl)}
         onAsk={send}
         trailing={
@@ -432,7 +433,7 @@ export function useReviewApp(threadRef: ScopedThreadRef): {
 }
 
 const START_ASK =
-  "Start the app for review: serve it on this machine's Tailscale address (t3-app-review) and post the address.";
+  "Start the app for review on this machine (t3-app-review) and post its localhost address, e.g. http://localhost:<port>/<page>: it opens in my side browser, which runs on your machine. No Tailscale address unless I ask to share it.";
 const STOP_ASK = "Stop the app server you started for review, then confirm it is down.";
 
 const clock = (ms: number) => {
@@ -452,10 +453,14 @@ export function AppBar(props: {
   readonly trailing: ReactNode;
   /** Whether the chat's agent is working now, when known: an idle agent ends the wait sooner. */
   readonly agentWorking?: boolean;
+  /** The chat's machine: a localhost app's light comes from the ports listening there. */
+  readonly environmentId?: EnvironmentId;
 }) {
   const [action, setAction] = useState<AppAction | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const { state, recheck } = useAppOnline(props.url, { fast: action !== null });
+  const { state, recheck } = useAppLight(props.url, props.environmentId ?? null, {
+    fast: action !== null,
+  });
   const phase = action ? appActionPhase(action, state, now, { working: props.agentWorking }) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-second clock for the request's timer
   useEffect(() => {

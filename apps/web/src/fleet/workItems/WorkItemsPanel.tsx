@@ -442,6 +442,7 @@ function ItemsAppBar(props: {
     <div className="shrink-0 bg-background">
       <AppBar
         url={url}
+        environmentId={props.threadRef.environmentId}
         onOpen={open}
         onAsk={app.ask}
         trailing={null}

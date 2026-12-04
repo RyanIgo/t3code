@@ -22,11 +22,12 @@ describe("collectReviewLinks", () => {
     ).toEqual(["https://t3-hub.tail1.ts.net/a/abc"]);
   });
 
-  it("leaves out loopback addresses a reviewer on another machine can't open", () => {
-    const links = collectReviewLinks([
-      "Try http://localhost:2000, http://127.0.0.1:3000/x and http://0.0.0.0:8080.",
+  it("keeps localhost addresses: the side browser runs on the chat's machine and opens them", () => {
+    const links = collectReviewLinks(["Try http://localhost:2000 and http://127.0.0.1:3000/x."]);
+    expect(links.map((link) => [link.url, link.local, link.embeddable])).toEqual([
+      ["http://localhost:2000", true, true],
+      ["http://127.0.0.1:3000/x", true, true],
     ]);
-    expect(links).toEqual([]);
   });
 
   it("trims trailing punctuation and unopened brackets", () => {
@@ -63,7 +64,14 @@ describe("collectReviewLinks", () => {
       "New build at http://box.tail1.ts.net:5174/app and docs at https://example.com",
     ]);
     expect(reviewAppTarget(links)?.url).toBe("http://box.tail1.ts.net:5174/app");
-    expect(reviewAppTarget(collectReviewLinks(["http://localhost:3000"]))).toBeNull();
+  });
+
+  it("prefers the newest localhost page over a Tailscale address", () => {
+    const links = collectReviewLinks([
+      "Old at http://localhost:5173",
+      "Built: http://localhost:5174/bids, also http://box.tail1.ts.net:8447",
+    ]);
+    expect(reviewAppTarget(links)?.url).toBe("http://localhost:5174/bids");
   });
 
   it("never takes the hub or its artifacts for the app", () => {
