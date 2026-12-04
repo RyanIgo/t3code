@@ -105,33 +105,52 @@ function findTest(item, ref) {
 const hasResult = (item, test) =>
   item.comments.some((c) => c.kind === "result" && c.testId === test.id);
 
+// Rigo's "Back to agent" parks what was waiting on him then: untested checks and open questions
+// posted before it no longer count as his, until the agent posts something new.
+const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
+
 const openQuestions = (item) =>
-  item.comments.filter((c) => c.kind === "question" && !c.answer).length;
+  item.comments.filter((c) => c.kind === "question" && !c.answer && afterHandBack(item, c)).length;
+
+/** Untested checks still waiting on Rigo (not withdrawn, not parked by "Back to agent"). */
+function pendingTests(item) {
+  const results = testResults(item);
+  return item.comments.filter(
+    (c) => c.kind === "test" && results.get(c.id) === null && afterHandBack(item, c),
+  );
+}
 
 /** A short view of an item for lists: counts that say whether it needs Rigo. */
 export function itemSummary(item) {
   const results = [...testResults(item).values()];
+  const toTest = pendingTests(item).length;
+  const questions = openQuestions(item);
+  const blocked = item.blocked && !item.blocked.answeredAt ? item.blocked.kind : null;
   return {
     tests: results.length,
-    toTest: results.filter((r) => r === null).length,
+    toTest,
     failed: results.filter((r) => r === "fail").length,
-    questions: openQuestions(item),
-    blocked: item.blocked && !item.blocked.answeredAt ? item.blocked.kind : null,
-    needsYou:
-      item.status !== "done" &&
-      (results.some((r) => r === null) ||
-        openQuestions(item) > 0 ||
-        Boolean(item.blocked && !item.blocked.answeredAt)),
+    questions,
+    blocked,
+    needsYou: item.status !== "done" && (toTest > 0 || questions > 0 || Boolean(blocked)),
   };
 }
 
-// Status follows the cards: a new test card puts the item in Test, a fail sends it back to its
-// agent, and all tests passed with no open question makes it Done.
+// Status follows the cards: a new test card puts the item in Test (even after an older fail), a
+// fail with nothing newer sends it back to its agent, parked checks leave it with the agent, and
+// all tests passed with no open question makes it Done.
 function settleStatus(item) {
-  const results = [...testResults(item).values()];
-  if (results.length === 0) return;
-  if (results.some((r) => r === "fail")) item.status = "agent";
-  else if (results.some((r) => r === null)) item.status = "test";
+  const results = testResults(item);
+  if (results.size === 0) return;
+  const lastFailAt = item.comments
+    .filter((c) => c.kind === "result" && c.outcome === "fail" && results.get(c.testId) === "fail")
+    .reduce((latest, c) => (c.at > latest ? c.at : latest), "");
+  const pending = pendingTests(item);
+  const outcomes = [...results.values()];
+  if (lastFailAt && pending.some((c) => c.at > lastFailAt)) item.status = "test";
+  else if (outcomes.includes("fail")) item.status = "agent";
+  else if (pending.length > 0) item.status = "test";
+  else if (outcomes.includes(null)) item.status = "agent";
   else item.status = openQuestions(item) === 0 ? "done" : "test";
 }
 
@@ -424,6 +443,20 @@ export function changeItems(current, body, { at, by, id }) {
     touch(state, item, at, by);
     return { state, item, comment: test };
   }
+  if (op === "handback") {
+    // Rigo has nothing more on this item for now: it leaves Needs you and goes to the agent.
+    if (isAgent(by)) return { error: "Only Rigo hands an item back." };
+    item.handedBackAt = at;
+    if (item.status !== "done") item.status = "agent";
+    touch(
+      state,
+      item,
+      at,
+      by,
+      "back to you: Rigo is done reviewing this for now. Act on his results and notes; the checks he didn't test are parked, so post new or replaced cards when there's something for him to look at",
+    );
+    return { state, item };
+  }
   if (op === "seen") {
     // Rigo opened the item: the agent's replies so far are read. Not a change for the agent.
     if (isAgent(by)) return { error: "Only Rigo marks agent replies read." };
@@ -453,7 +486,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, replace-test or withdraw-test",
+      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, replace-test or withdraw-test",
   };
 }
 

@@ -57,6 +57,7 @@ node <skill>/desk.mjs items ask <#n> "<question>" "<choice>" "<choice>"
 ```
 
 - **Status follows the work.** Move an item to `agent` when you start it. A test card moves it to `test`. Rigo's fail sends it back to `agent`, and his passes (with no open questions) close it as `done`.
+- **"Back to agent"** means Rigo is done with the item for now: act on his results and notes. The checks he didn't test are parked (out of his count); post new or replaced cards when there's something new for him.
 - **Fix a card, don't repost it.** When a test card's link or steps change (a new port, Tailscale → localhost), `items test <#n> "<new text>" --replace <card id>` updates it in place; the old wording stays in its history. A card that no longer applies: `items withdraw <#n> <card id> "<why>"` (struck through, out of the count). Both work only until Rigo passes or fails it; after that, post a new card. `items show` lists every card's id.
 - **Your comments** are notes (what you did), test cards (one check each, with what passing looks like) and questions (with choices). Rigo's are notes, screenshots and voice. Only he passes or fails a check, answers a question, pins or stashes an item, or approves a release stage (Dev → Me → Everyone).
 - **Leave stashed items alone.** Never rewrite his titles or details unless he asks.
