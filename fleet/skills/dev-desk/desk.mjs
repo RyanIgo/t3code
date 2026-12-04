@@ -1780,7 +1780,6 @@ async function items(sub, allArgs) {
   items note <#n> "<text>"                      # what you did, with the link to look at
   items test <#n> "<what to check>" [--pass "<what passing looks like>"]
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
-  items flag <#n> <flag-name>                  # the release flag this work is behind
   items remove <#n>`;
   const options = flags(allArgs ?? []);
   const positional = [];
@@ -1806,7 +1805,7 @@ async function items(sub, allArgs) {
         const marks = [
           item.pinned ? "pinned" : "",
           item.urgent ? "urgent" : "",
-          item.flag?.name ? `flag ${item.flag.name}=${item.flag.approved}` : "",
+          `flag #${item.flag?.name ?? item.id}${item.flag?.approved ? `=${item.flag.approved}` : ""}`,
           item.summary.toTest ? `${item.summary.toTest} to test` : "",
           item.summary.failed ? `${item.summary.failed} failed` : "",
           item.summary.questions ? `${item.summary.questions} open question(s)` : "",

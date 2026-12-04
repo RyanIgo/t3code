@@ -54,13 +54,12 @@ node <skill>/desk.mjs items status <#n> agent|test|done            # added → s
 node <skill>/desk.mjs items note <#n> "Fixed in <sha>: <what to look at, link>"
 node <skill>/desk.mjs items test <#n> "<what to check>" --pass "<what passing looks like>"
 node <skill>/desk.mjs items ask <#n> "<question>" "<choice>" "<choice>"
-node <skill>/desk.mjs items flag <#n> <flag-name>                  # the release flag the work ships behind
 ```
 
 - **Status follows the work.** Move an item to `agent` when you start it. A test card moves it to `test`. Rigo's fail sends it back to `agent`, and his passes (with no open questions) close it as `done`.
 - **Your comments** are notes (what you did), test cards (one check each, with what passing looks like) and questions (with choices). Rigo's are notes, screenshots and voice. Only he passes or fails a check, answers a question, pins or stashes an item, or approves a release stage (Dev → Me → Everyone).
 - **Leave stashed items alone.** Never rewrite his titles or details unless he asks.
-- **Release flags:** user-visible work goes behind a flag from `release-flags.json`; name it on the item with `items flag`. Rigo approves its stage, and the stage ships with the next deploy.
+- **Release flags:** user-visible work goes behind its item's flag. The flag id is the item's own id (`items show` prints `flag #<id>`; the card shows Flag #<id>), so there is nothing to name. Add `"<id>": { "stage": "dev", "what": "…", "item": "<chat> #<n> <title>" }` to `release-flags.json` and gate the UI with `useReleaseFlag("<id>")`. Rigo approves the stage on the card (Dev → Me → Everyone). Copy his approved stage into `release-flags.json`; it ships with the next deploy. While a flag is at Me, the live screen shows him a dashed Flag mark.
 - **Tangents** go in as new items (`items add … --status added`), not chased.
 
 ## The Page (older; reference only)

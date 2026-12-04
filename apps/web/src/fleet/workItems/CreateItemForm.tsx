@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { CameraIcon, MicIcon, PenToolIcon, XIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
@@ -10,7 +10,9 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
+import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { useDictation } from "./dictation";
 import { MarkupPrompt } from "./MarkupPrompt";
@@ -46,6 +48,17 @@ export function CreateItemForm(props: {
     if (tab === "shorthand") setShorthand((current) => joinNote(current, heard));
     else setDraft((current) => ({ ...current, details: joinNote(current.details, heard) }));
   });
+  // T3's own voice input (Alt+V) into the box on show when this machine has it; else the browser's.
+  const dictateRef = useRef<HTMLTextAreaElement | null>(null);
+  const speech = useTextFieldSpeech({
+    environmentId: props.threadRef.environmentId,
+    ownerKey: JSON.stringify(["work-item-new", threadId]),
+    text: tab === "shorthand" ? shorthand : draft.details,
+    textareaRef: dictateRef,
+    onTextChange: (text) => (tab === "shorthand" ? setShorthand(text) : set("details", text)),
+    disabled: busy,
+  });
+  const target = tab === "shorthand" ? "the quick-way box" : "Details";
   const failed = (failure: unknown) =>
     setError(failure instanceof Error ? failure.message : "Upload failed");
 
@@ -76,6 +89,7 @@ export function CreateItemForm(props: {
     }
     setAskMarkup(false);
     dictation.stop();
+    if (speech.state.phase === "recording") await speech.stop();
     setBusy(true);
     setError(null);
     try {
@@ -117,19 +131,34 @@ export function CreateItemForm(props: {
       .catch(failed);
   };
 
-  const mic = dictation.supported ? (
-    <button
-      type="button"
-      aria-label={dictation.listening ? "Stop dictation" : "Dictate the details"}
-      aria-pressed={dictation.listening}
-      onClick={dictation.toggle}
-      className={cn(
-        "ml-auto cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground",
-        dictation.listening && "bg-destructive/10 text-destructive",
-      )}
-    >
-      <MicIcon className="size-3.5" />
-    </button>
+  const mic = speech.available ? (
+    <span className="ml-auto flex flex-wrap items-center gap-1">
+      <TextFieldSpeechControls speech={speech} disabled={busy} />
+    </span>
+  ) : dictation.supported ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={dictation.listening ? "Stop dictation" : `Dictate into ${target}`}
+            aria-pressed={dictation.listening}
+            onClick={dictation.toggle}
+            className={cn(
+              "ml-auto cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground",
+              dictation.listening && "bg-destructive/10 text-destructive",
+            )}
+          />
+        }
+      >
+        <MicIcon className="size-3.5" />
+      </TooltipTrigger>
+      <TooltipPopup>
+        {dictation.listening
+          ? "Stop dictating (Alt+V)"
+          : `Dictate into ${target} (Alt+V, the browser's speech; set up Voice in Settings for T3's)`}
+      </TooltipPopup>
+    </Tooltip>
   ) : null;
 
   return (
@@ -143,6 +172,17 @@ export function CreateItemForm(props: {
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape" && !busy) props.onClose();
+          if (
+            !speech.available &&
+            dictation.supported &&
+            event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            event.code === "KeyV"
+          ) {
+            event.preventDefault();
+            dictation.toggle();
+          }
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey || event.altKey)) {
             event.preventDefault();
             void submit(false);
@@ -193,6 +233,8 @@ export function CreateItemForm(props: {
                 {mic}
               </div>
               <Textarea
+                ref={dictateRef}
+                readOnly={speech.freezesEditor}
                 autoFocus
                 rows={6}
                 value={shorthand}
@@ -247,13 +289,15 @@ export function CreateItemForm(props: {
                   {mic}
                 </div>
                 <Textarea
+                  ref={dictateRef}
+                  readOnly={speech.freezesEditor}
                   id={`${id}-details`}
                   rows={3}
                   value={draft.details}
                   onChange={(event) => set("details", event.target.value)}
                   placeholder={
                     dictation.listening
-                      ? "Listening… press the mic again to stop"
+                      ? "Listening… press the mic (or Alt+V) again to stop"
                       : "- where it happens\n- what you saw"
                   }
                 />

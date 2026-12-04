@@ -23,3 +23,13 @@ it("counts any answer as online and a failed fetch as offline", async () => {
   });
   expect(down).toEqual({ online: false });
 });
+
+// regression: Tailscale serve answers 502 for an app that is not running; the bar said Online.
+it("counts a proxy's gateway error as offline", async () => {
+  for (const status of [502, 503, 504]) {
+    const result = await pingApp("https://x.ts.net:8471", {
+      fetchImpl: async () => new Response("", { status }),
+    });
+    expect(result).toEqual({ online: false, status });
+  }
+});
