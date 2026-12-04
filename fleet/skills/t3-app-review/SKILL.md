@@ -1,15 +1,17 @@
 ---
 name: t3-app-review
-description: Hand the user an app or UI change to review in T3 Code's Review window. Use whenever you ask the user to look at, test, try out, approve or give feedback on a running app, a UI change, or a feature you built. Serve the app on the machine's Tailscale address, then publish a fleet hub test sheet that carries the app's URL and the command to restart it.
+description: Hand the user an app or UI change to review in T3 Code's Review window. Use whenever you ask the user to look at, test, try out, approve or give feedback on a running app, a UI change, or a feature you built. Start the app on this machine and give its localhost address (the side browser runs here), then publish a fleet hub test sheet that carries the app's URL and the command to restart it. Tailscale only when he asks to share it.
 ---
 
 # App reviews in the Review window (T3 Code fleet fork)
 
 The user always reviews apps and UI changes in T3's Review window:
 
-- **Top left:** the test sheet, a fleet hub artifact (the `t3-artifacts` skill). Its `app` block always shows the app's Tailscale URL and the command to start it again, with a Copy button.
+- **Top left:** the test sheet, a fleet hub artifact (the `t3-artifacts` skill). Its `app` block always shows the app's URL and the command to start it again, with a Copy button.
 - **Bottom left:** this chat.
-- **Right:** T3's built-in browser showing the app at its **Tailscale address**. The window opens the newest Tailscale link you post there by itself.
+- **Right:** T3's built-in browser showing the app at its **localhost address**. That browser runs on _this_ machine (the chat's), so `http://localhost:<port>` opens directly, with no Tailscale in the way. The window opens the newest localhost link you post, and its app light goes green when that port is listening here.
+
+**Localhost first, Tailscale only to share.** Don't set up a Tailscale address (`tailscale serve`, a `.ts.net` link) unless Rigo asks to open it on his phone or share it with someone. Then add it as a second link, never instead of the localhost one.
 
 Rigo also tests from the Board's **Test page** (`https://<hub>/board#desk=test&sheet=<id>`): the
 sheet on the left half of his screen with this chat under it for feedback, and the app in its own
@@ -24,17 +26,17 @@ Set it up so the user only has to open the Review window (the two-panel icon in 
 
 ## Steps
 
-1. **Start the app on Tailscale, yourself.** Find this machine's name with `tailscale status --json | jq -r '.Self.DNSName' | sed 's/\.$//'`. Start the app bound to all interfaces (for example `--host 0.0.0.0`) on a free port, in the background, and keep its PID so you can stop it later. Vite needs `.ts.net` hosts allowed (`server.allowedHosts`). Check it answers: `curl -sI http://<name>:<port>`.
+1. **Start the app on this machine, yourself.** Use the repo's own dev command (its CLAUDE.md or package.json; the same one every time), from this chat's worktree, on a free port, in the background, and keep its PID so you can stop it later. Check it answers: `curl -sI http://localhost:<port>`. If something else already listens on the port, it isn't yours: pick another port, never stop it.
    - Never point a dev server at the user's live data, and never kill processes by name or pattern; stop only the PID you started.
-   - Write down the exact **start command**: one line the user can paste into a terminal on this machine, with the folder, the secret provider and the port, for example `cd ~/code/app/.t3/worktrees/fix-42 && doppler run -- npm run dev -- --host 0.0.0.0 --port 5190`. Background dev servers often stop before the user gets back to them, so they need it.
+   - Write down the exact **start command**: one line the user can paste into a terminal on this machine, with the folder, the secret provider and the port, for example `cd ~/code/app/.t3/worktrees/fix-42 && doppler run -- npm run dev -- --port 5190`. Background dev servers often stop before the user gets back to them, so they need it.
 2. **Publish the test sheet** with the `t3-artifacts` script (see that skill for the spec):
    - `title`: what is under review, e.g. `Review — PR cfe-drawings #94 sheet compare`.
-   - `app`, always: `url` (the Tailscale URL of the screen to review), `start` (the start command) and `machine`.
+   - `app`, always: `url` (the localhost URL of the screen to review), `start` (the start command) and `machine`.
    - `intro`: what changed, in a sentence or two; any login or seed data needed; "If the app is down, tell me 'restart the app'."
    - One row per thing to check, only what this change touched: `title` as the user would say it, `url` with the exact page to open (path and record id included), `links` for anything else to look at (the issue, the PR, a second page), and `detail` with the steps and what to expect.
    - **Every screen has its own address.** A row's `url` is the deepest route that lands on the thing to check (e.g. `https://bizdev.cfevans.com/#/pipeline/cbsa:16700/lead/TRC-SP2025-000513`), never the app's home page. If the screen, record, tab or modal to check has no address of its own, say so in the row's `detail` and propose making it routable (a URL the user can bookmark, share and open in a split view): routing is part of the product, and Rigo steers the app through these links.
 3. **Post in your reply**, each on its own line:
-   - the app link, `http://<name>.<tailnet>.ts.net:<port>/path` (this opens it on the right),
+   - the app link, `http://localhost:<port>/path` (this opens it on the right, on this machine),
    - the sheet's markdown link from the script (this shows the sheet),
    - `Test page: https://<hub>/board#desk=test&sheet=<id>` (the sheet with this chat under it),
    - `Start command (if the app stopped): <start command>` in a code span.

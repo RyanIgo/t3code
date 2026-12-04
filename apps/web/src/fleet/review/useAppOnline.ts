@@ -1,4 +1,8 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+import { isLoopbackHost } from "@t3tools/shared/preview";
 import { useEffect, useState } from "react";
+
+import { useDiscoveredPortsState } from "~/portDiscoveryState";
 
 export type AppOnline = "checking" | "online" | "offline" | "unknown";
 
@@ -35,6 +39,37 @@ export function appActionPhase(
   return "waiting";
 }
 
+/** The port of a localhost address, or null for any other address. */
+function loopbackPort(url: string | null): number | null {
+  if (url === null) return null;
+  try {
+    const parsed = new URL(url);
+    if (!isLoopbackHost(parsed.hostname)) return null;
+    return Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The app's light. A localhost app is up when its port is listening on the chat's machine (T3
+ * scans the ports there); any other address is asked through the hub.
+ */
+export function useAppLight(
+  url: string | null,
+  environmentId: EnvironmentId | null,
+  options: { readonly fast?: boolean } = {},
+): { readonly state: AppOnline; readonly recheck: () => void } {
+  const port = loopbackPort(url);
+  const ports = useDiscoveredPortsState(port === null ? null : environmentId);
+  const remote = useAppOnline(port === null ? url : null, options);
+  if (port === null || environmentId === null) return remote;
+  return {
+    state: ports.servers.some((server) => server.port === port) ? "online" : "offline",
+    recheck: () => undefined,
+  };
+}
+
 async function ping(url: string): Promise<AppOnline> {
   try {
     const response = await fetch(`/fleet/ping?url=${encodeURIComponent(url)}`, {
@@ -57,7 +92,7 @@ async function ping(url: string): Promise<AppOnline> {
  * Fleet fork: whether the app under review answers, asked through the hub (the browser can't
  * reach an http app from the https hub). "unknown" off the hub or for a non-tailnet address.
  */
-export function useAppOnline(
+function useAppOnline(
   url: string | null,
   options: { readonly fast?: boolean } = {},
 ): {

@@ -20,6 +20,8 @@ export interface ReviewLink {
   readonly embeddable: boolean;
   /** A Tailscale address: the app under review, reachable from every machine. */
   readonly tailscale: boolean;
+  /** A localhost address on the chat's machine: opens in the side browser, which runs there. */
+  readonly local: boolean;
 }
 
 export interface ReviewPullRequest {
@@ -186,12 +188,14 @@ export function collectReviewLinks(
         continue;
       }
       seen.add(url);
-      if (isLoopbackHost(parsed.hostname) || RETIRED_BOARD_PATH.test(parsed.pathname)) continue;
+      if (RETIRED_BOARD_PATH.test(parsed.pathname)) continue;
+      const local = isLoopbackHost(parsed.hostname);
       links.push({
         url,
         label: pickLabel(labels.get(url), parsed),
-        embeddable: isPrivateHost(parsed.hostname),
+        embeddable: local || isPrivateHost(parsed.hostname),
         tailscale: isTailscaleHost(parsed.hostname),
+        local,
       });
     }
   }
@@ -206,6 +210,10 @@ export function reviewAppTarget(
   links: ReadonlyArray<ReviewLink>,
   hubHost: string | null = null,
 ): ReviewLink | null {
+  // The newest localhost page the agent posted wins: it opens in the side browser on its machine
+  // with no Tailscale in the way. Otherwise the first Tailscale app address, as before.
+  const local = links.find((link) => link.local);
+  if (local) return local;
   return (
     links.find((link) => {
       if (!link.tailscale) return false;
