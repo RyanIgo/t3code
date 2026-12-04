@@ -157,7 +157,7 @@ describe("itemsChangedMessage", () => {
     const message = itemsChangedMessage(items, "async") ?? "";
     expect(message).toContain('- #4 Header: failed "Fits": overlaps');
     expect(message).not.toContain("#5");
-    expect(message).toContain("Async: Rigo is away");
+    expect(message).toContain("Async: Rigo keeps giving feedback");
     expect(itemsChangedMessage(items.slice(1), "interactive")).toBeNull();
   });
 

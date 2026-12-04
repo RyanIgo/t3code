@@ -133,7 +133,11 @@ function parseFlag(raw: unknown): ItemFlag | null {
   };
 }
 
-/** How the chat's agent works the list: Rigo watching, or on its own while he's away. */
+/**
+ * How the chat's agent works the list. Interactive: it does each item itself, in the chat.
+ * Async: it plans, hands items to background helpers and stays free for Rigo's next feedback;
+ * results come back on the items.
+ */
 export type WorkMode = "interactive" | "async";
 
 export interface ItemsMeta {
@@ -154,9 +158,9 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
 
 const MODE_ASK: Record<WorkMode, string> = {
   interactive:
-    "Interactive: Rigo is watching. Take the top item, work it in this chat, and wait for his answer when you ask.",
+    "Interactive: work the top item yourself, here in the chat, and wait for Rigo's answer when you ask.",
   async:
-    "Async: Rigo is away. Plan the whole list, hand independent items to helpers, skip items blocked on a question, stop each at Test (never production, never Done), and leave a summary note.",
+    "Async: Rigo keeps giving feedback while you work. Plan, post the plan on the items, hand each item (or group of related items) to a background helper in its own worktree, and reply in a line or two so you're free for his next message. Results come back on the items as test cards; stop each at Test (never production, never Done).",
 };
 
 /** The message that tells the chat's agent what Rigo changed in its Work Items. */

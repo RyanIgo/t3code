@@ -1799,8 +1799,8 @@ async function items(sub, allArgs) {
     const mode = answer.body.mode === "async" ? "async" : "interactive";
     console.log(
       mode === "async"
-        ? "Mode: ASYNC. Rigo is away: plan the whole list, hand independent items to helpers, skip blocked items, stop each at test. Never production, never done."
-        : "Mode: INTERACTIVE. Rigo is watching: one item at a time in this chat; wait for his answers.",
+        ? "Mode: ASYNC. Rigo keeps giving feedback: plan, hand items to background helpers, stay free for his next message; results come back as test cards. Stop each at test."
+        : "Mode: INTERACTIVE. Work each item yourself in this chat, one at a time; wait for his answers.",
     );
     const order = ["agent", "added", "sorted", "test", "done"];
     for (const status of order) {

@@ -367,12 +367,12 @@ const MODES = [
   {
     id: "interactive",
     label: "Interactive",
-    tip: "You're watching: the agent takes one item at a time in the chat and waits for your answers.",
+    tip: "The agent works each item itself, in the chat, one at a time, and waits for your answers.",
   },
   {
     id: "async",
     label: "Async",
-    tip: "You're away: the agent plans the list, hands independent items to helpers, skips blocked ones and stops each at Test.",
+    tip: "Keep giving feedback: the agent plans, hands items to background helpers and stays free for your next note. Results come back on the items as checks to test.",
   },
 ] as const;
 

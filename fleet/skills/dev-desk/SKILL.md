@@ -72,8 +72,15 @@ When Rigo changes Items and pauses, a message "Rigo updated this chat's Work Ite
 4. **Hand it back on the item.** One `items test` card per check, starting from the test build's exact page, with what passing looks like; the item moves to `test`. A decision goes on the item as `items ask` with choices, never only in chat.
 5. **Then the next item**, re-reading `items show` between items so his newest changes come first.
 
-**Interactive** (he's watching): one item at a time, in this chat; after an `items ask`, wait for his answer before going on with that item. Keep chat replies to a line or two; the item is the record.
-**Async** (he's away): work the whole plan; use helpers in parallel for independent items; an item blocked on a question waits while the rest go on. Stop every item at `test`: never mark done, never touch production, never answer for him. Finish with one note on the top item: what's at Test, what's blocked and on what.
+**Interactive:** you do each item yourself, in this chat, one at a time; after an `items ask`, wait for his answer before going on with that item. Keep chat replies short; the item is the record.
+
+**Async** is still a conversation, just not a blocking one: Rigo keeps adding feedback while the work happens. On each "Work Items changed" message:
+
+- Plan quickly and post the plan on the items. Hand each item, or a group of items that touch the same code, to a **background** helper in its own worktree (in T3: `delegate_task` with worktree isolation) with the item's text, screenshots, flag on/off and what passing looks like. Don't hand the same item to two helpers; a new note on an item a helper already has goes to that helper.
+- Reply in a line or two and end your turn, so his next message reaches you right away.
+- When a helper finishes: merge its branch to the dev branch after checks pass, keep the test build current, and post its `items test` cards. A helper's question goes on the item as `items ask`; the rest keep moving.
+- Stop every item at `test`: never mark done, never touch production, never answer for him.
+- With his tab closed nothing wakes you yet (coming: the hub will); when you next run, `items show` still shows everything he changed.
 
 ## The Page (older; reference only)
 
