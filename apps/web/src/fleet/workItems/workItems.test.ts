@@ -248,3 +248,17 @@ describe("item tracker", () => {
     expect(stalledMinutes(item!, new Date("2026-12-04T17:00:00Z"))).toBeNull();
   });
 });
+
+describe("item tracker on older items", () => {
+  it("an item already at Test with no recorded steps shows Ready to test, not Sent", () => {
+    const [item] = parseWorkItems({ items: [raw({ status: "test", summary: { toTest: 2 } })] });
+    expect(itemTrack(item!, "realtime").map((step) => step.state)).toEqual([
+      "done",
+      "done",
+      "done",
+      "done",
+      "current",
+      "todo",
+    ]);
+  });
+});

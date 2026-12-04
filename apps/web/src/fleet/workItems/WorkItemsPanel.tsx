@@ -25,7 +25,13 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
@@ -105,6 +111,57 @@ function TypeTag(props: { readonly type: ItemType }) {
 /** Opens a link in this chat's browser on the right (handled by usePageLinks). */
 function openInBrowser(url: string): void {
   window.postMessage({ type: "t3-fleet:open-link", url }, window.location.origin);
+}
+
+/**
+ * A plain click on a web link inside an item opens it in the browser beside the item, not a new
+ * tab; Ctrl/Cmd/middle-click still opens a tab. Used on the card, so markdown notes are covered.
+ */
+function openLinksBeside(event: ReactMouseEvent<HTMLElement>): void {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const anchor = (event.target as HTMLElement).closest("a[href]");
+  const href = anchor?.getAttribute("href") ?? "";
+  if (!/^https?:\/\//i.test(href)) return;
+  event.preventDefault();
+  openInBrowser(href);
+}
+
+const URL_IN_TEXT = /(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g;
+
+/** The text split into plain runs and links, each keyed by its position in the text. */
+function linkParts(text: string) {
+  const parts: { part: string; isLink: boolean; key: string }[] = [];
+  let offset = 0;
+  text.split(URL_IN_TEXT).forEach((part, index) => {
+    parts.push({ part, isLink: index % 2 === 1, key: `${offset}:${part.length}` });
+    offset += part.length;
+  });
+  return parts;
+}
+
+/** Text with its web addresses as links (opened beside the item by the card's click handler). */
+function Linked(props: { readonly text: string }) {
+  const parts = linkParts(props.text);
+  return (
+    <>
+      {parts.map(({ part, isLink, key }) =>
+        isLink ? (
+          <a
+            key={key}
+            href={part}
+            target="_blank"
+            rel="noreferrer"
+            className="break-all text-info underline-offset-2 hover:underline"
+          >
+            {part}
+          </a>
+        ) : (
+          <span key={key}>{part}</span>
+        ),
+      )}
+    </>
+  );
 }
 
 /** The browser's starting width in the Items view: everything but the list and one card. */
@@ -596,7 +653,7 @@ function ItemBanner(props: {
           </Tip>
         </div>
       ) : null}
-      <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+      <div onClick={openLinksBeside} className="rounded-lg border bg-background px-3 py-2 text-xs">
         <ol aria-label="Where this item is" className="flex flex-wrap items-center gap-1">
           {track.map((step, index) => (
             <li key={step.id} className="flex items-center gap-1">
@@ -621,7 +678,7 @@ function ItemBanner(props: {
         {lastAgent ? (
           <p className="mt-1.5 line-clamp-2 text-muted-foreground">
             <span className="font-medium text-foreground">Agent · {clock(lastAgent.at)}:</span>{" "}
-            {lastAgent.text}
+            <Linked text={lastAgent.text} />
           </p>
         ) : null}
         {needs.length > 0 ? (
@@ -838,6 +895,7 @@ function ItemCard(props: {
   );
   return (
     <div
+      onClick={openLinksBeside}
       className={cn(
         "flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-t-4 bg-background shadow-sm",
         TYPE_STYLE[item.type].edge,
@@ -1257,9 +1315,13 @@ function CommentCard(props: {
     return (
       <div className="mb-2 rounded-lg border border-l-4 border-l-success px-3 py-2">
         <Kicker>To test</Kicker>
-        <div className="font-semibold">{comment.text}</div>
+        <div className="font-semibold">
+          <Linked text={comment.text} />
+        </div>
         {comment.pass ? (
-          <div className="text-xs text-muted-foreground">Pass: {comment.pass}</div>
+          <div className="text-xs text-muted-foreground">
+            Pass: <Linked text={comment.pass} />
+          </div>
         ) : null}
         <Pictures ids={comment.images} />
         <div className="mt-1.5 flex gap-1.5">
@@ -1287,7 +1349,9 @@ function CommentCard(props: {
     return (
       <div className="mb-2 rounded-lg border border-l-4 border-l-warning px-3 py-2">
         <Kicker>Question</Kicker>
-        <div>{comment.text}</div>
+        <div>
+          <Linked text={comment.text} />
+        </div>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {comment.options.map((option) => (
             <Button
@@ -1310,7 +1374,9 @@ function CommentCard(props: {
     return (
       <div className="mb-2 rounded-lg border border-l-4 border-primary/30 border-l-primary bg-primary/5 px-3 py-2">
         <Kicker tone="text-primary">What I took from your review</Kicker>
-        <div className="whitespace-pre-wrap">{comment.text}</div>
+        <div className="whitespace-pre-wrap">
+          <Linked text={comment.text} />
+        </div>
       </div>
     );
   }
