@@ -23,6 +23,7 @@ import {
   PlusIcon,
   SendIcon,
   TriangleAlertIcon,
+  UndoIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -343,6 +344,12 @@ function WorkItemsOnHub(props: {
                 onSendNow={() =>
                   notifier.handOver(active.id).catch((error: unknown) => void fail(error))
                 }
+                onHandBack={() =>
+                  changeWorkItems(threadId, { op: "handback", item: active.id }).then(
+                    () => undefined,
+                    (error: unknown) => void fail(error),
+                  )
+                }
                 onSetTime={(time) =>
                   void changeWorkItems(threadId, { op: "later", time }).catch(fail)
                 }
@@ -575,9 +582,11 @@ function ItemBanner(props: {
   readonly onSendNow: () => Promise<void>;
   readonly onSetTime: (time: string) => void;
   readonly onAskStatus: () => Promise<void>;
+  readonly onHandBack: () => Promise<void>;
 }) {
   const { item } = props;
   const [sending, setSending] = useState(false);
+  const [handingBack, setHandingBack] = useState(false);
   const [asked, setAsked] = useState(false);
   const [now, setNow] = useState(() => new Date());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a minute clock for the stall warning
@@ -682,8 +691,26 @@ function ItemBanner(props: {
             <Linked text={lastAgent.text} />
           </p>
         ) : null}
-        {needs.length > 0 ? (
-          <p className="mt-1 font-medium text-warning">Needs you: {needs.join(" · ")}</p>
+        {s.needsYou ? (
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            {needs.length > 0 ? (
+              <span className="font-medium text-warning">Needs you: {needs.join(" · ")}</span>
+            ) : null}
+            <Tip tip="Nothing more from you for now: moves it to Agent on it and tells the agent. Checks you didn't test stay on the item; it comes back to you when the agent posts new ones.">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={handingBack}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setHandingBack(true);
+                  void props.onHandBack().finally(() => setHandingBack(false));
+                }}
+              >
+                <UndoIcon /> Back to agent
+              </Button>
+            </Tip>
+          </div>
         ) : null}
         {stalled !== null ? (
           <p className="mt-1.5 flex flex-wrap items-center gap-2 text-warning">

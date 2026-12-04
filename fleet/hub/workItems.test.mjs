@@ -372,4 +372,37 @@ describe("work items", () => {
       changeItems(state, { op: "withdraw-test", item: 1, test: kept.comment.id }, ctx()).error,
     ).toMatch(/Only the agent/);
   });
+
+  it("Back to agent parks Rigo's untested checks until the agent posts new ones", () => {
+    let minute = 0;
+    const step = (current, body, by = "Rigo") => {
+      minute += 1;
+      const at = `2099-01-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+      return changeItems(current, body, { at, by, id: `hb${minute}` });
+    };
+    let { state } = step(emptyItems(), { op: "create", title: "A" });
+    const failed = step(state, { op: "comment", item: 1, kind: "test", text: "One" }, "agent");
+    const untested = step(
+      failed.state,
+      { op: "comment", item: 1, kind: "test", text: "Two" },
+      "agent",
+    );
+    state = step(untested.state, {
+      op: "result",
+      item: 1,
+      test: failed.comment.id,
+      outcome: "fail",
+    }).state;
+    expect(state.items[0].status).toBe("agent");
+    expect(itemSummary(state.items[0]).needsYou).toBe(true);
+    const back = step(state, { op: "handback", item: 1 });
+    state = back.state;
+    expect(itemSummary(state.items[0])).toMatchObject({ toTest: 0, needsYou: false });
+    expect(state.items[0].status).toBe("agent");
+    expect(state.items[0].changes.at(-1).what).toMatch(/back to you/);
+    const fresh = step(state, { op: "comment", item: 1, kind: "test", text: "Three" }, "agent");
+    expect(fresh.state.items[0].status).toBe("test");
+    expect(itemSummary(fresh.state.items[0])).toMatchObject({ toTest: 1, needsYou: true });
+    expect(step(state, { op: "handback", item: 1 }, "agent").error).toMatch(/Only Rigo/);
+  });
 });
