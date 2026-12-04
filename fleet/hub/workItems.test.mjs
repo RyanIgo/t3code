@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { changeItems, emptyItems, itemSummary, itemsView, markAgentRead } from "./workItems.mjs";
+import {
+  changeItems,
+  emptyItems,
+  itemSummary,
+  itemsView,
+  markAgentRead,
+  pickupSlot,
+  planWake,
+  wakeDue,
+} from "./workItems.mjs";
 
 let n = 0;
 const ctx = (by = "rigo@example.com") => ({
@@ -404,5 +413,57 @@ describe("work items", () => {
     expect(fresh.state.items[0].status).toBe("test");
     expect(itemSummary(fresh.state.items[0])).toMatchObject({ toTest: 1, needsYou: true });
     expect(step(state, { op: "handback", item: 1 }, "agent").error).toMatch(/Only Rigo/);
+  });
+
+  describe("the hub wakes the agent", () => {
+    const at = (time) => `2026-12-04T${time}.000Z`;
+    const step = (state, body, time, by = "Rigo") => {
+      const result = changeItems(state, body, { at: at(time), by, id: `w${time}` });
+      if (result.error) throw new Error(result.error);
+      return result.state;
+    };
+
+    it("wakes once Rigo's changes sit still for 10 seconds, once per change", () => {
+      let state = step(emptyItems(), { op: "mode", mode: "realtime" }, "15:00:00");
+      state = step(state, { op: "create", title: "Fix header" }, "15:00:01");
+      expect(wakeDue(state, Date.parse(at("15:00:05")))).toBeNull();
+      expect(wakeDue(state, Date.parse(at("15:00:12")))).toBe("changes");
+      state = planWake(state, "t1", at("15:00:12"));
+      expect(state.wake).toMatchObject({ id: `fleet-wake:t1:${state.humanVersion}` });
+      expect(state.wake.text).toContain("- #1 Fix header: new item");
+      expect(state.wake.text).toContain("Realtime:");
+      expect(wakeDue(state, Date.parse(at("15:01:00")))).toBeNull();
+    });
+
+    it("doesn't wake when a window already told the agent", () => {
+      let state = step(emptyItems(), { op: "create", title: "A" }, "15:00:00");
+      state = step(state, { op: "told", version: state.humanVersion }, "15:00:02");
+      expect(wakeDue(state, Date.parse(at("15:05:00")))).toBeNull();
+    });
+
+    it("runs Later's pickup at Rigo's time in his zone, handing over what was saved", () => {
+      let state = step(emptyItems(), { op: "mode", mode: "later" }, "15:00:00");
+      state = step(state, { op: "later", time: "19:00", zone: "America/New_York" }, "15:00:01");
+      state = step(state, { op: "create", title: "Saved one" }, "15:00:02");
+      // 19:00 in New York on Dec 4 is 00:00 UTC on Dec 5.
+      expect(pickupSlot("19:00", "America/New_York", Date.parse(at("15:00:00")))).toBe(
+        Date.parse("2026-12-05T00:00:00.000Z"),
+      );
+      expect(wakeDue(state, Date.parse(at("23:59:00")))).toBeNull();
+      const woken = planWake(state, "t2", "2026-12-05T00:00:30.000Z");
+      expect(woken.lastPickupAt).toBe("2026-12-05T00:00:30.000Z");
+      expect(woken.items[0].handedAt).toBe("2026-12-05T00:00:30.000Z");
+      expect(woken.wake.text).toContain("Later:");
+      expect(wakeDue(woken, Date.parse("2026-12-05T00:05:00.000Z"))).toBeNull();
+    });
+
+    it("refuses a made-up time zone", () => {
+      const result = changeItems(
+        emptyItems(),
+        { op: "later", time: "19:00", zone: "Mars/Olympus" },
+        { at: at("15:00:00"), by: "Rigo", id: "z" },
+      );
+      expect(result.error).toMatch(/time zone/);
+    });
   });
 });

@@ -28,7 +28,11 @@ export function useItemsNotifier(
   const send = useAppMessageSender(key);
   const later = meta.mode === "later";
   // The change to tell about, or null when the agent is up to date; a new change restarts the wait.
-  const waitingFor = !later && meta.humanVersion > meta.agentSeen ? meta.humanVersion : null;
+  // When the chat's machine collects the hub's wakes, the hub tells the agent instead.
+  const waitingFor =
+    !later && !meta.hubWakes && meta.humanVersion > Math.max(meta.agentSeen, meta.toldVersion)
+      ? meta.humanVersion
+      : null;
   const saved = later ? items.filter((item) => item.unread.length > 0 && !item.handedAt) : [];
   const [now, setNow] = useState(() => new Date());
   const pickupAt = nextPickup(meta.laterTime, meta.lastPickupAt, now);
@@ -39,13 +43,15 @@ export function useItemsNotifier(
     // stale tab never re-sends old changes or the wrong mode.
     const fresh = await freshWorkItems(threadRef.threadId);
     const version = fresh.meta.humanVersion;
-    if (fresh.meta.mode === "later" || fresh.meta.agentSeen >= version) return;
+    const covered = Math.max(fresh.meta.agentSeen, fresh.meta.toldVersion);
+    if (fresh.meta.mode === "later" || fresh.meta.hubWakes || covered >= version) return;
     if ((told.get(key) ?? 0) >= version) return;
     const message = itemsChangedMessage(fresh.items, fresh.meta.mode);
     if (message === null) return;
     told.set(key, version);
     try {
       await send(message);
+      await changeWorkItems(threadRef.threadId, { op: "told", version }).catch(() => undefined);
     } catch {
       told.delete(key);
     }
@@ -69,7 +75,11 @@ export function useItemsNotifier(
   const checkPickup = useEffectEvent(() => {
     const at = new Date();
     setNow(at);
-    if (saved.length > 0 && nextPickup(meta.laterTime, meta.lastPickupAt, at) <= at)
+    if (
+      !meta.hubWakes &&
+      saved.length > 0 &&
+      nextPickup(meta.laterTime, meta.lastPickupAt, at) <= at
+    )
       void handOver().catch(() => undefined);
   });
 

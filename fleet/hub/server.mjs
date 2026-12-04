@@ -32,7 +32,7 @@ import {
   dismissLine,
   placeComments,
 } from "./workPage.mjs";
-import { changeItems, itemsView, markAgentRead } from "./workItems.mjs";
+import { changeItems, itemsView, markAgentRead, planWake, wakeDue } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
@@ -1039,7 +1039,75 @@ function workStatus() {
   return value;
 }
 
+// Hub wakes (#23): each machine's T3 (background/FleetHubWake.ts) collects its chats' pending
+// wakes; the hub only plans wakes for chats whose machine collects, so older machines keep the
+// browser's way of telling the agent.
+const wakeCollectors = new Map();
+const WAKE_COLLECTOR_MS = 60_000;
+const WAKE_KEEP_MS = 24 * 60 * 60_000;
+function machineOfThread(threadId) {
+  for (const report of chatReports.values())
+    if (report.threads.some((thread) => thread?.id === threadId)) return report.environmentId;
+  return null;
+}
+function hubWakes(threadId) {
+  const environmentId = machineOfThread(threadId);
+  return (
+    environmentId !== null &&
+    Date.now() - (wakeCollectors.get(environmentId) ?? 0) < WAKE_COLLECTOR_MS
+  );
+}
+function planWakes() {
+  const now = Date.now();
+  const due = Object.entries(notesDocument().workItems ?? {}).filter(
+    ([threadId, state]) => hubWakes(threadId) && wakeDue(state, now) !== null,
+  );
+  if (due.length === 0) return;
+  notes.change((doc, at) => {
+    for (const [threadId] of due) {
+      const next = planWake(doc.workItems?.[threadId], threadId, at);
+      if (next) doc.workItems[threadId] = next;
+    }
+  }, "hub");
+}
+setInterval(() => {
+  try {
+    planWakes();
+  } catch (error) {
+    log("wake planning failed", { error: String(error) });
+  }
+}, 5000);
+
 async function handleDesk(pathname, req, res) {
+  if (pathname === "/fleet/wake" && req.method === "GET") {
+    const environmentId = text(
+      new URL(req.url, "http://hub").searchParams.get("environmentId"),
+      120,
+    );
+    if (!environmentId) return (send(res, 400, { error: "environmentId" }), true);
+    wakeCollectors.set(environmentId, Date.now());
+    const threads = new Set(
+      (chatReports.get(environmentId)?.threads ?? []).map((thread) => thread?.id),
+    );
+    const jobs = Object.entries(notesDocument().workItems ?? {})
+      .filter(([threadId, state]) => threads.has(threadId) && state?.wake)
+      .filter(([, state]) => Date.now() - Date.parse(state.wake.at) < WAKE_KEEP_MS)
+      .map(([threadId, state]) => ({ id: state.wake.id, threadId, text: state.wake.text }));
+    send(res, 200, { jobs });
+    return true;
+  }
+  if (pathname === "/fleet/wake/ack" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const ids = new Set(
+      Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === "string") : [],
+    );
+    notes.change((doc) => {
+      for (const state of Object.values(doc.workItems ?? {}))
+        if (state?.wake && ids.has(state.wake.id)) delete state.wake;
+    }, "hub");
+    send(res, 200, { ok: true });
+    return true;
+  }
   if (pathname === "/fleet/chats" && req.method === "POST") {
     // A busy machine's two weeks of chats can pass the artifact cap; titles and states only.
     const body = JSON.parse(await readBody(req, 8 * 1024 * 1024));
@@ -1662,6 +1730,7 @@ async function handleWorkItems(pathname, req, res, login) {
       threadId,
       app: chatAppFor(doc, threadId),
       ...itemsView(doc.workItems?.[threadId]),
+      hubWakes: hubWakes(threadId),
     });
     if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId]) {
       notes.change((current) => {

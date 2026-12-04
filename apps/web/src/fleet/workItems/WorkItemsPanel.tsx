@@ -359,7 +359,11 @@ function WorkItemsOnHub(props: {
                   )
                 }
                 onSetTime={(time) =>
-                  void changeWorkItems(threadId, { op: "later", time }).catch(fail)
+                  void changeWorkItems(threadId, {
+                    op: "later",
+                    time,
+                    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                  }).catch(fail)
                 }
               />
               <ItemCard
