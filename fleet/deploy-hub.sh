@@ -96,19 +96,11 @@ else
   )
 fi
 if [[ "$hub_only" == 1 ]]; then printf '%s\n' "${web_commit:-unknown}" > "$out_dir/web-commit"; else printf '%s\n' "$head_commit" > "$out_dir/web-commit"; fi
-cp "$repo_root/fleet/hub/server.mjs" "$out_dir/server.mjs"
-cp "$repo_root/fleet/hub/desk.mjs" "$out_dir/desk.mjs"
-cp "$repo_root/fleet/hub/connector.mjs" "$out_dir/connector.mjs"
-cp "$repo_root/fleet/hub/connectorTools.mjs" "$out_dir/connectorTools.mjs"
-cp "$repo_root/fleet/hub/audit.mjs" "$out_dir/audit.mjs"
-cp "$repo_root/fleet/hub/chatSummary.mjs" "$out_dir/chatSummary.mjs"
-cp "$repo_root/fleet/hub/sidebarView.mjs" "$out_dir/sidebarView.mjs"
-cp "$repo_root/fleet/hub/appPing.mjs" "$out_dir/appPing.mjs"
-cp "$repo_root/fleet/hub/workPage.mjs" "$out_dir/workPage.mjs"
-cp "$repo_root/fleet/hub/workItems.mjs" "$out_dir/workItems.mjs"
-cp "$repo_root/fleet/hub/liveCheck.mjs" "$out_dir/liveCheck.mjs"
-cp "$repo_root/fleet/hub/notesDb.mjs" "$out_dir/notesDb.mjs"
-cp "$repo_root/fleet/hub/projects.mjs" "$out_dir/projects.mjs"
+# Every hub module (not tests), so a new one can't be left behind.
+for module in "$repo_root"/fleet/hub/*.mjs; do
+  case "$module" in *.test.mjs) continue ;; esac
+  cp "$module" "$out_dir/$(basename "$module")"
+done
 cp "$repo_root/fleet/hub/project.html" "$out_dir/project.html"
 cp "$repo_root/fleet/hub/workpage.html" "$out_dir/workpage.html"
 cp "$repo_root/fleet/hub/repos.html" "$out_dir/repos.html"
