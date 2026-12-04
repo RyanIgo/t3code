@@ -206,6 +206,13 @@ function WorkItemsOnHub(props: {
     items.find((item) => item.id === selected) ??
     groups.find((group) => !FOLDED_GROUPS.has(group.id) && group.items.length > 0)?.items[0] ??
     null;
+  // Where "next" goes: the next item that needs Rigo, else the next open item in the list.
+  const others = groups
+    .filter((group) => !FOLDED_GROUPS.has(group.id))
+    .flatMap((group) => group.items)
+    .filter((item) => item.id !== active?.id && item.status !== "done");
+  const next = others.find((item) => item.summary.needsYou) ?? others[0] ?? null;
+  const goNext = () => setSelected(next?.id ?? null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Alt+N opens Create wherever focus is in this window
   useEffect(() => {
@@ -346,7 +353,7 @@ function WorkItemsOnHub(props: {
                 }
                 onHandBack={() =>
                   changeWorkItems(threadId, { op: "handback", item: active.id }).then(
-                    () => undefined,
+                    goNext,
                     (error: unknown) => void fail(error),
                   )
                 }
@@ -359,6 +366,8 @@ function WorkItemsOnHub(props: {
                 threadRef={props.threadRef}
                 item={active}
                 onKeep={() => setSelected(active.id)}
+                next={next}
+                onNext={goNext}
               />
             </div>
           ) : (
@@ -696,7 +705,7 @@ function ItemBanner(props: {
             {needs.length > 0 ? (
               <span className="font-medium text-warning">Needs you: {needs.join(" · ")}</span>
             ) : null}
-            <Tip tip="Nothing more from you for now: moves it to Agent on it and tells the agent. Checks you didn't test stay on the item; it comes back to you when the agent posts new ones.">
+            <Tip tip="Nothing more from you for now: moves it to Agent on it, tells the agent and opens the next item. Checks you didn't test stay on the item; it comes back to you when the agent posts new ones.">
               <Button
                 size="xs"
                 variant="outline"
@@ -707,7 +716,7 @@ function ItemBanner(props: {
                   void props.onHandBack().finally(() => setHandingBack(false));
                 }}
               >
-                <UndoIcon /> Back to agent
+                <UndoIcon /> Back to agent · next
               </Button>
             </Tip>
           </div>
@@ -886,6 +895,9 @@ function ItemCard(props: {
   readonly item: WorkItem;
   /** Keeps this card open when pinning or stashing moves it in the list. */
   readonly onKeep: () => void;
+  /** The item "Send & next" opens after this one, if any. */
+  readonly next: WorkItem | null;
+  readonly onNext: () => void;
 }) {
   const { item } = props;
   const threadId = props.threadRef.threadId;
@@ -1013,7 +1025,12 @@ function ItemCard(props: {
           ))}
         </Section>
       </div>
-      <FeedbackBox threadRef={props.threadRef} item={item} />
+      <FeedbackBox
+        threadRef={props.threadRef}
+        item={item}
+        next={props.next}
+        onNext={props.onNext}
+      />
     </div>
   );
 }
@@ -1492,7 +1509,12 @@ function format(box: HTMLTextAreaElement, how: { wrap: string } | { line: string
  * The feedback box pinned to the card: a note (light markdown, or dictated), pasted pictures, a
  * screenshot of the browser, or Mark up on it; everything goes to this item.
  */
-function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item: WorkItem }) {
+function FeedbackBox(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly item: WorkItem;
+  readonly next: WorkItem | null;
+  readonly onNext: () => void;
+}) {
   const [text, setText] = useState("");
   const [pictures, setPictures] = useState<ReadonlyArray<string>>([]);
   const [busy, setBusy] = useState(false);
@@ -1541,11 +1563,15 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
     );
   };
   const [askMarkup, setAskMarkup] = useState(false);
-  const send = async (markup?: "attach" | "skip") => {
+  // Whether the send waiting on the mark-up question was "Send & next".
+  const [thenNext, setThenNext] = useState(false);
+  const send = async (markup?: "attach" | "skip", andNext = thenNext) => {
     if (markup === undefined && pendingMarkup(props.threadRef)) {
+      setThenNext(andNext);
       setAskMarkup(true);
       return;
     }
+    setThenNext(false);
     setAskMarkup(false);
     dictation.stop();
     if (speech.state.phase === "recording") await speech.stop();
@@ -1554,16 +1580,22 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
       const taken = markup === "attach" ? await takePendingMarkup(props.threadRef) : null;
       const images = taken ? [...pictures, taken.id] : pictures;
       const note = [text.trim(), taken?.note ?? ""].filter(Boolean).join("\n\n");
-      if (!note && images.length === 0) return;
-      await changeWorkItems(props.threadRef.threadId, {
-        op: "comment",
-        item: props.item.id,
-        kind: images.length > 0 ? "shot" : "note",
-        text: note,
-        images,
-      });
-      setText("");
-      setPictures([]);
+      if (!note && images.length === 0 && !andNext) return;
+      if (note || images.length > 0) {
+        await changeWorkItems(props.threadRef.threadId, {
+          op: "comment",
+          item: props.item.id,
+          kind: images.length > 0 ? "shot" : "note",
+          text: note,
+          images,
+        });
+        setText("");
+        setPictures([]);
+      }
+      // Moving on means he's done here for now: hand it back so it leaves Needs you.
+      if (andNext && props.item.summary.needsYou)
+        await changeWorkItems(props.threadRef.threadId, { op: "handback", item: props.item.id });
+      if (andNext) props.onNext();
     } catch (error) {
       fail(error);
     } finally {
@@ -1607,7 +1639,7 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
-            void send();
+            void send(undefined, event.shiftKey);
           }
           // Alt+V dictates; without T3's voice input here, the browser's does.
           if (
@@ -1713,8 +1745,24 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
           </button>
         </Tip>
         <Tip tip={`Send to #${props.item.number} (Ctrl+Enter)`}>
-          <Button size="sm" className="ml-auto" onClick={() => void send()} disabled={busy}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            onClick={() => void send(undefined, false)}
+            disabled={busy || (!text.trim() && pictures.length === 0)}
+          >
             <SendIcon /> Send
+          </Button>
+        </Tip>
+        <Tip
+          tip={`${text.trim() || pictures.length > 0 ? "Send this, then" : "Nothing to add:"} ${
+            props.item.summary.needsYou ? `hand #${props.item.number} back to the agent and ` : ""
+          }${props.next ? `open #${props.next.number} ${props.next.title}` : "close it (nothing else is waiting)"} (Ctrl+Shift+Enter)`}
+        >
+          <Button size="sm" onClick={() => void send(undefined, true)} disabled={busy}>
+            {text.trim() || pictures.length > 0 ? "Send & next" : "Done · next"}
+            <ChevronRightIcon />
           </Button>
         </Tip>
       </div>
