@@ -301,6 +301,7 @@ import {
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
+import { isReviewWindow, openReviewWindow, supportsReviewWindow } from "./review/reviewWindow";
 
 function sameSidebarProviderEntries(
   left: ReadonlyMap<string, SidebarProviderEntry>,
@@ -3157,6 +3158,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const fleetListView =
     !isSearchingThreads && fleetSidebar.view !== "all" ? fleetSidebar.view : null;
   const fleetQuietKeys = new Set([...settledThreadKeys, ...snoozedThreadKeys]);
+  // On the web, Now and By repo open each chat in its own Review tab (the dedicated window);
+  // phones and the desktop app stay in place. A blocked pop-up falls back to opening it here.
+  const openFleetThread = (threadRef: ScopedThreadRef) => {
+    if (!isMobile && supportsReviewWindow() && !isReviewWindow()) {
+      const path = `/${encodeURIComponent(threadRef.environmentId)}/${encodeURIComponent(threadRef.threadId)}`;
+      const href = router.history.createHref(path);
+      if (openReviewWindow(href)) return;
+    }
+    void navigateToThread(threadRef);
+  };
   const renderFleetThread = (thread: EnvironmentThreadShell) => {
     const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
     const projectKey = `${thread.environmentId}:${thread.projectId}` as const;
@@ -3177,7 +3188,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         searchMatch={null}
         searchQuery=""
         onHighlight={() => undefined}
-        onSelect={() => navigateToThread(scopeThreadRef(thread.environmentId, thread.id))}
+        onSelect={() => openFleetThread(scopeThreadRef(thread.environmentId, thread.id))}
         onContextMenu={handleSearchResultContextMenu}
         onFileDropThreads={handleThreadFileDrop}
       />

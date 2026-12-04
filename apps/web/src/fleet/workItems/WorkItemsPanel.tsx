@@ -55,6 +55,7 @@ import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } fro
 import {
   cleanUrl,
   flagKey,
+  FOLDED_GROUPS,
   groupItems,
   imageUrl,
   ITEM_STEPS,
@@ -131,11 +132,11 @@ function WorkItemsOnHub(props: {
   const { items, loaded, app } = useWorkItems(threadId);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [showStashed, setShowStashed] = useState(false);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const groups = groupItems(items);
   const active =
     items.find((item) => item.id === selected) ??
-    groups.find((group) => group.id !== "stashed" && group.items.length > 0)?.items[0] ??
+    groups.find((group) => !FOLDED_GROUPS.has(group.id) && group.items.length > 0)?.items[0] ??
     null;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Alt+N opens Create wherever focus is in this window
@@ -189,15 +190,24 @@ function WorkItemsOnHub(props: {
             {groups.map((group) =>
               group.items.length === 0 ? null : (
                 <div key={group.id}>
-                  {group.id === "stashed" ? (
+                  {FOLDED_GROUPS.has(group.id) ? (
                     <button
                       type="button"
-                      aria-expanded={showStashed}
-                      onClick={() => setShowStashed(!showStashed)}
+                      aria-expanded={unfolded.has(group.id)}
+                      onClick={() =>
+                        setUnfolded((open) => {
+                          const next = new Set(open);
+                          if (!next.delete(group.id)) next.add(group.id);
+                          return next;
+                        })
+                      }
                       className="mt-2 mb-1.5 flex cursor-pointer items-center gap-1 px-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
                     >
                       <ChevronRightIcon
-                        className={cn("size-3.5 transition-transform", showStashed && "rotate-90")}
+                        className={cn(
+                          "size-3.5 transition-transform",
+                          unfolded.has(group.id) && "rotate-90",
+                        )}
                       />
                       {group.label} · {group.items.length}
                     </button>
@@ -206,8 +216,8 @@ function WorkItemsOnHub(props: {
                       {group.label} · {group.items.length}
                     </div>
                   )}
-                  {(group.id !== "stashed" ||
-                  showStashed ||
+                  {(!FOLDED_GROUPS.has(group.id) ||
+                  unfolded.has(group.id) ||
                   group.items.some((item) => item.id === active?.id)
                     ? group.items
                     : []
