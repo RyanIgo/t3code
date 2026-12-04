@@ -226,10 +226,10 @@ describe("work items", () => {
     expect(itemsView(state).items[0].unread).toEqual(['failed "Header fits": still overlaps']);
   });
 
-  it("features ship flagged by default; only Rigo switches the flag or the mode", () => {
+  it("items ship unflagged by default (#22); only Rigo switches the flag or the mode", () => {
     let { state } = apply(emptyItems(), { op: "create", title: "A", type: "feature" });
     state = apply(state, { op: "create", title: "B", type: "bug" }).state;
-    expect(itemsView(state).items.map((item) => item.flagged)).toEqual([true, false]);
+    expect(itemsView(state).items.map((item) => item.flagged)).toEqual([false, false]);
     state = apply(state, { op: "flag", item: 2, flagged: true }).state;
     expect(itemsView(state).items[1].flagged).toBe(true);
     expect(changeItems(state, { op: "flag", item: 2, flagged: false }, ctx("agent")).error).toMatch(

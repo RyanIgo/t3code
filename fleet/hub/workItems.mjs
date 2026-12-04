@@ -213,7 +213,8 @@ export function changeItems(current, body, { at, by, id }) {
       images: images(body.images),
       urgent: body.urgent === true,
       // Features ship behind their release flag by default; Rigo switches it per item.
-      flagged: typeof body.flagged === "boolean" ? body.flagged : type === "feature",
+      // #22: the dev branch is the gate; a flag is opted into, for big multi-week work only.
+      flagged: body.flagged === true,
       status: "added",
       createdAt: at,
       createdBy: by,
@@ -683,7 +684,7 @@ export function itemsView(state) {
       return {
         ...rest,
         handedAt: item.handedAt ?? null,
-        flagged: typeof item.flagged === "boolean" ? item.flagged : item.type === "feature",
+        flagged: item.flagged === true,
         summary: itemSummary(item),
         unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),
       };

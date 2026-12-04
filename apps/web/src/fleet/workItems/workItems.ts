@@ -396,7 +396,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         pinned: entry.pinned === true,
         stashed: entry.stashed === true,
         flag: parseFlag(entry.flag),
-        flagged: typeof entry.flagged === "boolean" ? entry.flagged : entry.type === "feature",
+        flagged: entry.flagged === true,
         handedAt: strOrNull(entry.handedAt),
         lastHumanAt: strOrNull(entry.lastHumanAt),
         pickedUpAt: strOrNull(entry.pickedUpAt),
