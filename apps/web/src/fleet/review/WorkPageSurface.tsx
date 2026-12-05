@@ -1,21 +1,14 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 
-import { isReviewWindow, useReviewView } from "../../components/review/reviewWindow";
+import { useReviewView } from "../../components/review/reviewWindow";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
 import { setMarkupReviewThread } from "../markup/markupImage";
-import { closePageOnRight, showPageOnRight } from "./pageSurface";
+import { closePageOnRight } from "./pageSurface";
 import { usePageLinks } from "./usePageLinks";
 import { usePageNotifier } from "./usePageNotifier";
 import { useReviewViewKeys } from "./useReviewViewKeys";
 import { WorkPageFrame } from "./WorkPageFrame";
-
-/** Fleet fork: the surface menu's "Page" action, only in the hub's Review tab. */
-export function usePageSurfaceOpener(threadRef: ScopedThreadRef | null): (() => void) | undefined {
-  const onHub = useHubSidebar() !== null;
-  if (!onHub || threadRef === null || !isReviewWindow()) return undefined;
-  return () => showPageOnRight(threadRef);
-}
 
 /**
  * Fleet fork: in the Review tab, the chat's Page takes the chat's place when "Page" is picked.

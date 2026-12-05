@@ -729,14 +729,6 @@ function MarkupEditor(props: {
           size="xs"
           variant="outline"
           disabled={!picture || status.kind === "busy"}
-          onClick={() => void deliver("page")}
-        >
-          Add to Page
-        </Button>
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={!picture || status.kind === "busy"}
           onClick={() => void deliver("copy")}
         >
           Copy

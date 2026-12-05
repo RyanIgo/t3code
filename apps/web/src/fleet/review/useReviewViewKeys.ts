@@ -1,11 +1,10 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 
-import { toggleReviewPage } from "../../components/review/reviewWindow";
+import { toggleReviewItems } from "../../components/review/reviewWindow";
 import { captureBrowser, openMarkup } from "../markup/markupImage";
-import { showPageOnRight } from "./pageSurface";
 
-/** Alt+T flips the left panel between chat and Page, Alt+Shift+T opens the Page as a right-panel surface. Ctrl+T works where the browser lets a page have it (an installed app window); a normal tab keeps it for "new tab". */
+/** Alt+T flips the left panel between the chat and its Work Items (the old Page and its Alt+Shift+T are retired, #5). Ctrl+T works where the browser lets a page have it (an installed app window); a normal tab keeps it for "new tab". */
 function matchView(event: {
   readonly key: string;
   readonly altKey: boolean;
@@ -19,9 +18,8 @@ function matchView(event: {
   return null;
 }
 
-function apply(which: "page" | "side", threadRef: ScopedThreadRef) {
-  if (which === "side") showPageOnRight(threadRef);
-  else toggleReviewPage();
+function apply(which: "page" | "side") {
+  if (which === "page") toggleReviewItems();
 }
 
 /** Fleet fork: the view shortcuts, from anywhere in the page and from inside the Page frame. */
@@ -33,7 +31,7 @@ export function useReviewViewKeys(enabled: boolean, threadRef: ScopedThreadRef):
       const which = matchView(event);
       if (which === null) return;
       event.preventDefault();
-      apply(which, threadRef);
+      apply(which);
     };
     // The Page editor is an iframe, so it reports its shortcuts here.
     const onMessage = (event: MessageEvent) => {
@@ -66,7 +64,7 @@ export function useReviewViewKeys(enabled: boolean, threadRef: ScopedThreadRef):
       }
       if (type !== "t3-fleet:view-key") return;
       const which = (data as { which?: unknown }).which;
-      if (which === "page" || which === "side") apply(which, threadRef);
+      if (which === "page" || which === "side") apply(which);
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("message", onMessage);

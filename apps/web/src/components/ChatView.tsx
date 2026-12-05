@@ -149,7 +149,7 @@ import {
 } from "react";
 import { ReviewGuidePane } from "./review/ReviewGuidePane";
 import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
-import { usePageSurfaceOpener, WorkPageSurface } from "../fleet/review/WorkPageSurface";
+import { WorkPageSurface } from "../fleet/review/WorkPageSurface";
 import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { useTabAttention } from "../fleet/review/useTabAttention";
@@ -1636,9 +1636,6 @@ export default function ChatView(props: ChatViewProps) {
     isCompacting,
     runlessWorkStartedAt,
   });
-  const openPageSurface = usePageSurfaceOpener(
-    isServerThread && !embedded ? activeThreadRef : null,
-  );
   useTabAttention({
     enabled: !embedded && !isElectron && isServerThread,
     working: isWorking,
@@ -4433,7 +4430,6 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
-          onAddPage={openPageSurface}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}

@@ -90,7 +90,8 @@ try {
   const stored =
     typeof window !== "undefined" ? window.localStorage.getItem(REVIEW_VIEW_KEY) : null;
   // "side" (Page beside the chat) is retired; it falls back to the chat.
-  if (stored === "page" || stored === "items") reviewView = stored;
+  // "page" is retired too (#5): Work Items replaced it.
+  if (stored === "page" || stored === "items") reviewView = "items";
 } catch {
   // Storage is blocked; the chat shows.
 }
@@ -106,9 +107,9 @@ export function setReviewView(next: ReviewView): void {
   for (const listener of viewListeners) listener();
 }
 
-/** Ctrl/Alt+T: flip the left panel between the chat and the Page. */
-export function toggleReviewPage(): void {
-  setReviewView(reviewView === "page" ? "chat" : "page");
+/** Ctrl/Alt+T: flip the left panel between the chat and its Work Items. */
+export function toggleReviewItems(): void {
+  setReviewView(reviewView === "chat" ? "items" : "chat");
 }
 
 /** Whether the Review tab shows the chat or the chat's Page. */
@@ -123,7 +124,9 @@ export function useReviewView(): ReviewView {
     () => "chat",
   );
   // Behind its release flag, the Items view falls back to the chat.
-  return view === "items" && !itemsOn ? "chat" : view;
+  // The old Page is retired (#5); anything still asking for it gets the Items.
+  const shown = view === "page" ? "items" : view;
+  return shown === "items" && !itemsOn ? "chat" : shown;
 }
 
 /** In the Work Items view, the chat can fold away to a thin rail. */
