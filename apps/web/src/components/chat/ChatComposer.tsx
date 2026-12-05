@@ -3993,6 +3993,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
+                {speechInput.available ? (
+                  <ComposerSpeechButton
+                    state={speechInput.state}
+                    shortcutLabel={dictationShortcutLabel}
+                    disabled={dictationDisabled}
+                    onStart={() => {
+                      expandMobileComposerStable();
+                      void speechInput.start();
+                    }}
+                  />
+                ) : null}
                 <CollapsedComposerStopAction
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
                   canOperateThread={canOperateThread}

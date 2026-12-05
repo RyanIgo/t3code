@@ -2760,3 +2760,7 @@ code {
 html[data-fleet-tabbar] [data-slot="sidebar-wrapper"] .h-dvh {
   height: calc(100dvh - var(--fleet-tabbar-height));
 }
+/* The chat's main column is h-svh on phones (md:h-dvh only from tablet width up). */
+html[data-fleet-tabbar] [data-slot="sidebar-wrapper"] .h-svh {
+  height: calc(100svh - var(--fleet-tabbar-height));
+}
