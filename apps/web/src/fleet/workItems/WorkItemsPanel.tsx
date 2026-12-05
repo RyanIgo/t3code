@@ -38,6 +38,7 @@ import {
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import {
+  linkedItemNumber,
   openReviewWindow,
   setChatFolded,
   useChatFolded,
@@ -208,11 +209,16 @@ function WorkItemsOnHub(props: {
   const { items, loaded, app, meta } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta);
   const [selected, setSelected] = useState<string | null>(null);
+  // A link from the home screen (?item=<n>) opens on that item until another is picked.
+  const [linked] = useState(linkedItemNumber);
   const [creating, setCreating] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const groups = groupItems(items);
   const active =
     items.find((item) => item.id === selected) ??
+    (selected === null && linked !== null
+      ? items.find((item) => item.number === linked)
+      : undefined) ??
     groups.find((group) => !FOLDED_GROUPS.has(group.id) && group.items.length > 0)?.items[0] ??
     null;
   // Where "next" goes: the next item that needs Rigo, else the next open item in the list.
@@ -240,7 +246,7 @@ function WorkItemsOnHub(props: {
       fail(new Error("That chat's machine hasn't reported in; open it from the sidebar."));
       return;
     }
-    const path = `/${encodeURIComponent(need.environmentId)}/${encodeURIComponent(need.threadId)}`;
+    const path = `/${encodeURIComponent(need.environmentId)}/${encodeURIComponent(need.threadId)}${need.item ? `?item=${need.item.number}` : ""}`;
     if (!openReviewWindow(router.history.createHref(path)))
       fail(new Error("The browser blocked the Review tab; allow pop-ups for this site."));
   };

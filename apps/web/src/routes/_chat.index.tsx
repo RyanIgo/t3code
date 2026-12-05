@@ -12,6 +12,7 @@ import { Button } from "../components/ui/button";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset, useSidebarMobile } from "../components/ui/sidebar";
+import { useItemsHome } from "../fleet/home/itemsHomeData";
 import { lastOpenedChat } from "../fleet/opening/lastOpenedChat";
 import { useFleetSidebarView } from "../fleet/sidebar/FleetSidebar";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -54,6 +55,9 @@ function IndexDraftLanding() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const { setView } = useFleetSidebarView();
   const [waited, setWaited] = useState(false);
+  // On the hub's web app (not the phone), T3 opens on the home screen: where you stand (#16).
+  const hubHome = useItemsHome();
+  const onHubHome = !isMobile && hubHome !== null;
 
   // Fleet fork: give the chat list a moment to load before falling back to a new draft.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-shot timer held until unmount that ends the wait for the chat list
@@ -64,7 +68,13 @@ function IndexDraftLanding() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fleet fork: open the last chat (and the Now list on a phone) instead of a new draft
   useEffect(() => {
-    if (lastChat === null || !isStillOnIndex()) return;
+    if (!isStillOnIndex()) return;
+    if (onHubHome) {
+      void navigate({ to: "/hub/$page", params: { page: "overview" }, replace: true });
+      return;
+    }
+    // On a desktop, give the hub a moment to answer before falling back to the last chat.
+    if (lastChat === null || (!isMobile && !waited)) return;
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(scopeThreadRef(lastChat.environmentId, lastChat.id)),
@@ -75,7 +85,7 @@ function IndexDraftLanding() {
       setView("now");
       setOpenMobile(true);
     });
-  }, [isMobile, lastChat, navigate, setOpenMobile, setView]);
+  }, [isMobile, lastChat, navigate, onHubHome, setOpenMobile, setView, waited]);
 
   const mostRecentProject =
     sortScopedProjectsForSidebar(
@@ -89,6 +99,7 @@ function IndexDraftLanding() {
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
     if (
+      onHubHome ||
       lastChat !== null ||
       (!bootstrapped && !waited) ||
       mostRecentProject === null ||
@@ -111,7 +122,7 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, bootstrapped, handleNewThread, lastChat, mostRecentProject, waited]);
+  }, [attempt, bootstrapped, handleNewThread, lastChat, mostRecentProject, onHubHome, waited]);
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

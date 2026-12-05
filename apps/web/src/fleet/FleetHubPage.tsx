@@ -14,6 +14,7 @@ import { useFleetNavItem } from "./fleetNavData";
 import { SettingsScopeProvider } from "../components/settings/SettingsScopeContext";
 import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
+import { ItemsHome } from "./home/ItemsHome";
 import { MachinesPage } from "./machines/MachineHealth";
 
 /** Scheduled tasks with the settings page's project and machine pickers, kept on this page. */
@@ -28,11 +29,12 @@ function ScheduledHubPage() {
 
 /** Hub pages T3 draws itself; the rest are the hub's own html in a frame. */
 function NativeHubPage({ page }: { page: string }) {
+  if (page === "overview") return <ItemsHome />;
   if (page === "machines") return <MachinesPage />;
   if (page === "scheduled") return <ScheduledHubPage />;
   return null;
 }
-const NATIVE = new Set(["machines", "scheduled"]);
+const NATIVE = new Set(["overview", "machines", "scheduled"]);
 
 /** `?path=` opens a deeper hub page (a repo page) under that sidebar item; only /fleet/ paths. */
 export function fleetHubSearch(search: Record<string, unknown>): { path?: string } {

@@ -84,6 +84,13 @@ export function useAppMessageSender(threadKey: string | null): AppMessageSender 
 export type ReviewView = "chat" | "page" | "items";
 
 const REVIEW_VIEW_KEY = "t3-fleet:review-view";
+
+/** The item a link asked for (`?item=<n>`, from the home screen), or null. */
+export function linkedItemNumber(): number | null {
+  if (typeof window === "undefined") return null;
+  const value = Number(new URL(window.location.href).searchParams.get("item"));
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
 const viewListeners = new Set<() => void>();
 let reviewView: ReviewView = "chat";
 try {
@@ -91,7 +98,7 @@ try {
     typeof window !== "undefined" ? window.localStorage.getItem(REVIEW_VIEW_KEY) : null;
   // "side" (Page beside the chat) is retired; it falls back to the chat.
   // "page" is retired too (#5): Work Items replaced it.
-  if (stored === "page" || stored === "items") reviewView = "items";
+  if (stored === "page" || stored === "items" || linkedItemNumber() !== null) reviewView = "items";
 } catch {
   // Storage is blocked; the chat shows.
 }
