@@ -7,6 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { stopHookDecision, turnStartedAt } from "./asksHook.mjs";
 import { doFormProblems, ONLY_YOU } from "./doForm.mjs";
 
 function fail(message) {
@@ -1334,6 +1335,59 @@ async function report(options) {
   });
 }
 
+/**
+ * `asks`: what this chat still has in Rigo's court (raised blocks, open questions, its "waiting"
+ * line, tickets waiting on him), each with the command that clears it. `asks --hook` is the Stop
+ * hook install-client.sh adds (#6): nothing open, it is silent; otherwise it asks the agent once
+ * per turn to clear what the turn settled. One hub call, a short timeout; never fails the turn.
+ */
+async function asks(options) {
+  const hook = options.includes("--hook");
+  const threadId = process.env.T3CODE_THREAD_ID;
+  if (hook) {
+    if (!threadId) return;
+    let input = {};
+    try {
+      input = JSON.parse(NodeFS.readFileSync(0, "utf8") || "{}");
+    } catch {}
+    if (input.stop_hook_active) return;
+    let hub = process.env.T3_FLEET_HUB_URL?.trim();
+    if (!hub)
+      hub = NodeFS.readFileSync(
+        NodePath.join(NodeOS.homedir(), ".config", "t3-fleet", "hub-url"),
+        "utf8",
+      ).trim();
+    const response = await fetch(
+      `${new URL(hub).origin}/fleet/asks/${encodeURIComponent(threadId)}`,
+      { signal: AbortSignal.timeout(4_000) },
+    );
+    if (!response.ok) return;
+    const { asks: open } = await response.json();
+    if (!Array.isArray(open) || open.length === 0) return;
+    let transcript = "";
+    try {
+      transcript = NodeFS.readFileSync(input.transcript_path, "utf8").slice(-400_000);
+    } catch {}
+    const decision = stopHookDecision({
+      input,
+      threadId,
+      asks: open,
+      startedAt: turnStartedAt(transcript),
+    });
+    if (decision) process.stdout.write(`${JSON.stringify(decision)}\n`);
+    return;
+  }
+  const chat = flags(options).chat || thisThread();
+  const answer = await call(`/fleet/asks/${encodeURIComponent(chat)}`);
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  const open = answer.body.asks ?? [];
+  if (open.length === 0) return console.log("Nothing in Rigo's court from this chat.");
+  for (const ask of open)
+    console.log(
+      `- ${ask.label}: ${ask.text}\n    clear: ${ask.clear}\n    rewrite: ${ask.rewrite}`,
+    );
+}
+
 // Repo pages (hub /fleet/projects): About, Objectives, backlog and the three repo agents.
 
 const LANE_NAMES = ["now", "next", "later", "parked", "done"];
@@ -1491,7 +1545,7 @@ async function backlog(sub, rest) {
 
 const TICKET_TYPES = ["hotfix", "question", "issue", "request", "reconcile"];
 const TICKET_USAGE =
-  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request|reconcile> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | draft <id> "<reply for Rigo to send>" | heard <id> "<their reply>" | sent <id> | waiting <id> you|them "<what for>" | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
+  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request|reconcile> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | draft <id> "<reply for Rigo to send>" | heard <id> "<their reply>" | sent <id> | waiting <id> you|them "<what for>" | waiting <id> working (no longer on Rigo) | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
 
 const ticketLine = (t) =>
   `- [${t.id}] ${t.type} · ${t.app} · ${t.title} — ${t.state}${t.waitingFor ? ` (${t.waitingFor})` : ""}${t.who ? ` · from ${t.who}` : ""}`;
@@ -1559,9 +1613,11 @@ async function ticket(sub, rest) {
     link: () => text && { link: text },
     close: () => text && { close: text },
     waiting: () =>
-      ["you", "them"].includes(words[0]) && words[1]
-        ? { state: words[0], waitingFor: words.slice(1).join(" ") }
-        : null,
+      words[0] === "working"
+        ? { state: "working" }
+        : ["you", "them"].includes(words[0]) && words[1]
+          ? { state: words[0], waitingFor: words.slice(1).join(" ") }
+          : null,
   };
   const body = bodies[sub]?.();
   if (!body) fail(TICKET_USAGE);
@@ -1801,6 +1857,7 @@ async function items(sub, allArgs) {
   items test <#n> "<what to check>" [--pass "<what passing looks like>"] [--replace <card id>]
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
+  items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
   items progress <#n> planned|helper|building|merged "<one line: what's happening>"
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
   items brief <#n> [--worktree <path>] [--branch <name>]   # the helper's instructions, with its required check-ins
@@ -1870,6 +1927,10 @@ async function items(sub, allArgs) {
           const state = card.withdrawnAt ? "withdrawn" : (result?.outcome ?? "not tested");
           console.log(`      test card ${card.id.slice(0, 8)} (${state}): ${card.text}`);
         }
+        for (const card of item.comments.filter(
+          (c) => c.kind === "question" && !c.answer && !c.withdrawnAt,
+        ))
+          console.log(`      open question ${card.id.slice(0, 8)}: ${card.text}`);
         for (const comment of item.comments.filter((c) => c.kind !== "test").slice(-3)) {
           const what = comment.kind === "result" ? `${comment.outcome}` : comment.kind;
           console.log(
@@ -1993,6 +2054,12 @@ async function items(sub, allArgs) {
       text: positional[1],
       options: positional.slice(2),
     }),
+    unask: () => ({
+      op: "withdraw-question",
+      item: ref,
+      question: positional[1],
+      reason: positional.slice(2).join(" ") || undefined,
+    }),
     flag: () => ({ op: "flag", item: ref, name: positional[1] ?? null }),
     progress: () => ({
       op: "progress",
@@ -2057,8 +2124,13 @@ else if (command === "audit") await audit(first);
 else if (command === "propose") await propose(first, rest[0], rest.slice(1));
 else if (command === "capture") await capture(first, rest);
 else if (command === "report" && first === "--hook") await reportHook().catch(() => {});
+else if (command === "asks")
+  await asks([first, ...rest].filter(Boolean)).catch((error) => {
+    // The hook never fails a turn; a person running it sees why.
+    if (first !== "--hook") fail(String(error?.message ?? error));
+  });
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | page [show|set …] | chatpage [show|list|add|move|mark|remove …] | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | chatpage [show|list|add|move|mark|remove …] | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | asks [--hook] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

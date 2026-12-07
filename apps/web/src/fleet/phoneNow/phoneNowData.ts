@@ -24,6 +24,8 @@ const Ask = Schema.Struct({
   text: Schema.String,
   options: Schema.Array(Schema.String),
   at: Schema.String,
+  /** The chat moved on since this was asked (#6); older hubs leave it out. */
+  maybeSettled: Schema.optional(Schema.Boolean),
 });
 const SnoozedNeed = Schema.Struct({
   id: Schema.String,

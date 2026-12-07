@@ -114,7 +114,9 @@ const hasResult = (item, test) =>
 const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
 
 const openQuestions = (item) =>
-  item.comments.filter((c) => c.kind === "question" && !c.answer && afterHandBack(item, c)).length;
+  item.comments.filter(
+    (c) => c.kind === "question" && !c.answer && !c.withdrawnAt && afterHandBack(item, c),
+  ).length;
 
 /** Untested checks still waiting on Rigo (not withdrawn, not parked by "Back to agent"). */
 function pendingTests(item) {
@@ -370,11 +372,40 @@ export function changeItems(current, body, { at, by, id }) {
   if (op === "answer") {
     const question = item.comments.find((c) => c.id === body.question && c.kind === "question");
     if (!question) return { error: "No such question on this item." };
+    if (question.withdrawnAt) return { error: "The agent withdrew that question." };
     const answer = clip(body.answer, MAX.field);
     if (!answer) return { error: "An answer needs text." };
     question.answer = { text: answer, by, at };
     settleStatus(item);
     touch(state, item, at, by, `answered "${firstLine(question.text)}": ${answer}`);
+    return { state, item, comment: question };
+  }
+  if (op === "withdraw-question") {
+    // The agent takes back a question the chat settled (#6, stale asks), until Rigo answers it.
+    // The card stays, marked withdrawn, out of the open count.
+    if (!isAgent(by)) return { error: "Only the agent takes back its questions." };
+    const key = String(body.question ?? "").trim();
+    const open = item.comments.filter((c) => c.kind === "question");
+    const exact = open.find((c) => c.id === key);
+    const matches = exact
+      ? [exact]
+      : key.length >= 4
+        ? open.filter((c) => c.id.startsWith(key))
+        : [];
+    if (matches.length !== 1)
+      return {
+        error:
+          matches.length > 1
+            ? `More than one question starts with ${key}.`
+            : "No such question on this item.",
+      };
+    const [question] = matches;
+    if (question.answer) return { error: "Rigo already answered that question." };
+    if (question.withdrawnAt) return { error: "That question was already withdrawn." };
+    question.withdrawnAt = at;
+    question.withdrawReason = optional(body.reason, MAX.field);
+    settleStatus(item);
+    touch(state, item, at, by);
     return { state, item, comment: question };
   }
   if (op === "flag") {
@@ -568,7 +599,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test or withdraw-test",
+      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question",
   };
 }
 

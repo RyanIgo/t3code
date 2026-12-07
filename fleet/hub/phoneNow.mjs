@@ -53,7 +53,8 @@ export function phoneNow(workItems, chats, tickets, nowMs) {
           });
       }
       for (const card of item.comments ?? []) {
-        if (card.kind !== "question" || card.answer || card.notPhoneAt) continue;
+        if (card.kind !== "question" || card.answer || card.notPhoneAt || card.withdrawnAt)
+          continue;
         if (!afterHandBack(item, card)) continue;
         asks.push({
           id: `${threadId}:${item.id}:${card.id}`,

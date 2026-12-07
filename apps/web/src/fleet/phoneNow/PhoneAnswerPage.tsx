@@ -5,6 +5,7 @@ import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 
+import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { refreshNeeds } from "../needs/needsData";
 import { useDictation } from "../workItems/dictation";
 import { changeWorkItems } from "../workItems/workItemsStore";
@@ -159,8 +160,11 @@ function AnswerRun(props: {
       ) : (
         <>
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-            <p className="text-xs font-medium text-muted-foreground">
-              Work Item #{ask.item.number} · {ask.item.title}
+            <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <span className="min-w-0 truncate">
+                Work Item #{ask.item.number} · {ask.item.title}
+              </span>
+              {ask.maybeSettled ? <MaybeSettledTag /> : null}
             </p>
             <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>
             {ask.options.length > 0 ? (

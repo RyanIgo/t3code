@@ -35,6 +35,7 @@ import {
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
 import { phoneNow } from "./phoneNow.mjs";
+import { chatAsks, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
 import { changeItems, itemsView, markAgentRead, planWake, wakeDue } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
@@ -1070,14 +1071,22 @@ function hubWakes(threadId) {
 }
 function planWakes() {
   const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const threads = reportedThreads();
   const due = Object.entries(notesDocument().workItems ?? {}).filter(
-    ([threadId, state]) => hubWakes(threadId) && wakeDue(state, now) !== null,
+    ([threadId, state]) =>
+      hubWakes(threadId) &&
+      (wakeDue(state, now) !== null ||
+        // #6: an ask whose chat moved on since; its agent is asked once to confirm or clear it.
+        planSettleWake(state, threadId, threads.get(threadId), nowIso) !== null),
   );
   if (due.length === 0) return;
   notes.change((doc, at) => {
     for (const [threadId] of due) {
       const next = planWake(doc.workItems?.[threadId], threadId, at);
       if (next) doc.workItems[threadId] = next;
+      const settle = planSettleWake(doc.workItems?.[threadId], threadId, threads.get(threadId), at);
+      if (settle) doc.workItems[threadId] = settle;
     }
   }, "hub");
 }
@@ -1810,6 +1819,14 @@ async function handleWorkItems(pathname, req, res, login) {
   return true;
 }
 
+/** Thread id → the thread as its machine last reported it (online or not). */
+function reportedThreads() {
+  const threads = new Map();
+  for (const report of chatReports.values())
+    for (const thread of report.threads) if (thread?.id) threads.set(thread.id, thread);
+  return threads;
+}
+
 /** Thread id → { environmentId, title }, from what the machines last reported. */
 function reportedChats() {
   const chats = new Map();
@@ -1826,12 +1843,28 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages")) return handleWorkPages(pathname, req, res, login);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
   if (pathname === "/fleet/needs" && req.method === "GET") {
-    send(res, 200, needsList(notesDocument().workItems, reportedChats(), Date.now()));
+    const list = needsList(notesDocument().workItems, reportedChats(), Date.now());
+    // #6: "may be settled" when the chat moved on since the ask.
+    send(res, 200, { ...list, needs: tagMaybeSettled(list.needs, reportedThreads()) });
     return true;
   }
   if (pathname === "/fleet/phone-now" && req.method === "GET") {
     const doc = notesDocument();
-    send(res, 200, phoneNow(doc.workItems, reportedChats(), ticketList(doc), Date.now()));
+    const now = phoneNow(doc.workItems, reportedChats(), ticketList(doc), Date.now());
+    const threads = reportedThreads();
+    send(res, 200, {
+      ...now,
+      needs: tagMaybeSettled(now.needs, threads),
+      asks: tagMaybeSettled(now.asks, threads),
+    });
+    return true;
+  }
+  const asksMatch = /^\/fleet\/asks\/([\w:.%-]{1,300})$/.exec(pathname);
+  if (asksMatch && req.method === "GET") {
+    // #6: what this chat has in Rigo's court, for its agent's end-of-turn hook.
+    const doc = notesDocument();
+    const threadId = decodeURIComponent(asksMatch[1]);
+    send(res, 200, { threadId, asks: chatAsks(doc, ticketList(doc), threadId) });
     return true;
   }
   if (pathname === "/fleet/items-home" && req.method === "GET") {
@@ -1984,6 +2017,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/needs" ||
         pathname === "/fleet/phone-now" ||
         pathname === "/fleet/items-home" ||
+        pathname.startsWith("/fleet/asks/") ||
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages") ||
         pathname.startsWith("/fleet/workitems/") ||
