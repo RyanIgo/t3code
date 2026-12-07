@@ -35,9 +35,10 @@ import {
   type Hotfix,
   needWhere,
   refreshPhoneNow,
+  shortLinks,
   usePhoneNow,
 } from "./phoneNowData";
-import { failToast, useOpenChat, WhereTag } from "./phoneParts";
+import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "./phoneParts";
 
 const NO_QUIET: ReadonlySet<string> = new Set();
 
@@ -98,15 +99,25 @@ function RowCard(props: {
       type="button"
       onClick={props.onClick}
       className={cn(
-        "flex w-full cursor-pointer flex-col gap-1 rounded-xl border border-l-4 bg-card px-3 py-2.5 text-left active:bg-muted",
+        "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl border border-l-4 bg-card py-2.5 ps-3 pe-2 text-left active:bg-muted",
         props.tone === "red" && "border-l-destructive",
         props.tone === "amber" && "border-l-warning",
         props.tone === "purple" && "border-l-guest",
         props.tone === "plain" && "border-l-border",
       )}
     >
-      {props.children}
+      <span className="flex min-w-0 flex-1 flex-col gap-1">{props.children}</span>
+      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
     </button>
+  );
+}
+
+/** The kind of a row ("Hot fix", "Approval"): always one line; the repo beside it truncates. */
+function RowKind(props: { readonly className?: string; readonly children: ReactNode }) {
+  return (
+    <span className={cn("shrink-0 font-semibold whitespace-nowrap", props.className)}>
+      {props.children}
+    </span>
   );
 }
 
@@ -220,9 +231,9 @@ export function PhoneNowPage() {
         <li key={need.id}>
           <RowCard tone={row.red ? "red" : "amber"} onClick={() => setOpen(need)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
-              <span className={cn("font-semibold", row.red ? "text-destructive" : "text-warning")}>
+              <RowKind className={row.red ? "text-destructive" : "text-warning"}>
                 {needLabel(need)}
-              </span>
+              </RowKind>
               <span className="min-w-0 truncate text-muted-foreground">
                 {[need.chat ?? need.app, need.item ? `#${need.item.number}` : null]
                   .filter(Boolean)
@@ -235,16 +246,19 @@ export function PhoneNowPage() {
             <span className="line-clamp-1 text-sm font-semibold">
               {need.item?.title ?? need.text}
             </span>
-            <span className="line-clamp-2 text-sm text-muted-foreground">{need.text}</span>
+            <span className="line-clamp-2 text-sm text-muted-foreground">
+              {shortLinks(need.text)}
+            </span>
             <span className="flex w-full items-center gap-1.5 text-xs text-muted-foreground">
               {where === "computer" ? (
-                <span className="inline-flex items-center gap-1 opacity-60">
-                  <MonitorIcon className="size-3" /> Actions at a computer · Snooze or Dismiss here
+                <span className="inline-flex min-w-0 items-center gap-1 opacity-60">
+                  <MonitorIcon className="size-3 shrink-0" />
+                  <span className="truncate">Actions at a computer · Snooze or Dismiss here</span>
                 </span>
               ) : need.options.length > 0 ? (
                 <span className="truncate">{need.options.join(" · ")}</span>
               ) : null}
-              <span className="ms-auto shrink-0">{timeAgo(need.at, now)} ›</span>
+              <span className="ms-auto shrink-0">{timeAgo(need.at, now)}</span>
             </span>
           </RowCard>
         </li>
@@ -272,7 +286,7 @@ export function PhoneNowPage() {
                 <span className="block truncate text-sm font-semibold">
                   {count} question{count === 1 ? "" : "s"} · {row.chat.chat ?? row.chat.app}
                 </span>
-                <span className="block text-xs text-muted-foreground">
+                <span className="block truncate text-xs text-muted-foreground">
                   The agent is waiting on your answers
                 </span>
               </span>
@@ -287,20 +301,19 @@ export function PhoneNowPage() {
         <li key={`chat:${row.key}`}>
           <RowCard tone="red" onClick={() => openChat(row.threadId, row.environmentId)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
-              <span className="font-semibold text-destructive">
+              <RowKind className="text-destructive">
                 {row.reason === "approval" ? "Approval" : "Question"}
-              </span>
+              </RowKind>
               <span className="min-w-0 truncate text-muted-foreground">{row.app}</span>
               <span className="ms-auto">
                 <WhereTag where="phone" />
               </span>
             </span>
             <span className="line-clamp-1 text-sm font-semibold">{row.title}</span>
-            <span className="flex w-full text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {row.reason === "approval"
                 ? "The chat is waiting for your approval"
                 : "The chat asked you something"}
-              <span className="ms-auto">Open ›</span>
             </span>
           </RowCard>
         </li>
@@ -321,7 +334,7 @@ export function PhoneNowPage() {
           }
         >
           <span className="flex w-full items-center gap-1.5 text-xs">
-            <span className="font-semibold text-destructive">Hot fix</span>
+            <RowKind className="text-destructive">Hot fix</RowKind>
             <span className="min-w-0 truncate text-muted-foreground">
               {[ticket.app, ticket.who].filter(Boolean).join(" · ")}
             </span>
@@ -330,9 +343,12 @@ export function PhoneNowPage() {
             </span>
           </span>
           <span className="line-clamp-1 text-sm font-semibold">{ticket.title}</span>
-          <span className="flex w-full text-xs text-muted-foreground">
-            {ticket.waitingFor ?? (ticket.state === "working" ? "Its agent is on it" : "Open")}
-            <span className="ms-auto">Open ›</span>
+          <span className="line-clamp-2 text-sm text-muted-foreground">
+            {ticket.waitingFor
+              ? shortLinks(ticket.waitingFor)
+              : ticket.state === "working"
+                ? "Its agent is on it"
+                : "Open"}
           </span>
         </RowCard>
       </li>
@@ -340,22 +356,18 @@ export function PhoneNowPage() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
-      <div className="flex flex-col gap-5 px-4 pt-4 pb-32">
-        <header className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-bold">Now</h1>
-            <p className="text-xs text-muted-foreground">
-              {working.length} chat{working.length === 1 ? "" : "s"} working
-            </p>
-          </div>
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
+      <PhoneTopBar
+        title={<h1>Now</h1>}
+        detail={`${working.length} chat${working.length === 1 ? "" : "s"} working`}
+        end={
           <Menu>
             <MenuTrigger
               render={
                 <button
                   type="button"
                   aria-label="More"
-                  className="flex size-10 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+                  className="flex size-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
                 />
               }
             >
@@ -363,15 +375,17 @@ export function PhoneNowPage() {
             </MenuTrigger>
             <MenuPopup align="end">
               {more.map((item) => (
-                <MenuItem key={item.label} density="touch" onClick={item.open}>
+                <MenuItem key={item.label} density="touch" className="min-h-11" onClick={item.open}>
                   {item.icon}
                   {item.label}
                 </MenuItem>
               ))}
             </MenuPopup>
           </Menu>
-        </header>
-
+        }
+      />
+      {/* Room at the end so the last row clears the New ticket button. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-2 pb-24 *:shrink-0">
         <Section
           title="Urgent"
           tone="red"

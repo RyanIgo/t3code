@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type Ask, asksByChat, phoneSnoozeTimes, titleFromSaid } from "./phoneNowData";
+import { type Ask, asksByChat, phoneSnoozeTimes, shortLinks, titleFromSaid } from "./phoneNowData";
 
 const ask = (id: string, threadId: string): Ask => ({
   id,
@@ -41,5 +41,19 @@ describe("phone Now", () => {
     ).toBe("The safety report for Lexington didn't come through this morning");
     expect(titleFromSaid("Map is blank. Since Monday.")).toBe("Map is blank");
     expect(titleFromSaid("   ")).toBe("");
+  });
+
+  it("shows links in a row as short labels, not raw URLs", () => {
+    expect(
+      shortLinks(
+        "Merge PR #308 (https://github.com/cfevans/cfe-data-warehouse/pull/308), then close",
+      ),
+    ).toBe("Merge PR #308, then close");
+    expect(shortLinks("See https://github.com/cfevans/t3code/issues/12 first")).toBe(
+      "See Issue #12 first",
+    );
+    expect(shortLinks("Merge it (https://github.com/a/b/pull/7)")).toBe("Merge it (PR #7)");
+    expect(shortLinks("Docs at https://www.example.com/a/b?c=1.")).toBe("Docs at example.com.");
+    expect(shortLinks("No links here")).toBe("No links here");
   });
 });

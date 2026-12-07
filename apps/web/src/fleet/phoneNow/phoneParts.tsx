@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { MicIcon, MonitorIcon, SendIcon, SmartphoneIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
@@ -21,13 +21,43 @@ export function WhereTag(props: {
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-2xs font-semibold",
+        "inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-2xs font-semibold whitespace-nowrap",
         phone ? "bg-success/15 text-success-foreground" : "bg-muted text-muted-foreground",
       )}
     >
       {phone ? <SmartphoneIcon className="size-3" /> : <MonitorIcon className="size-3" />}
       {phone ? "Phone" : props.short ? "Computer" : "Needs a computer"}
     </span>
+  );
+}
+
+/**
+ * A phone page's top bar. The sidebar button floats at the top left of every page, so the
+ * title starts to its right, and the bar stays put while the page scrolls under it.
+ */
+export function PhoneTopBar(props: {
+  readonly title: ReactNode;
+  readonly detail?: ReactNode;
+  readonly start?: ReactNode;
+  readonly end?: ReactNode;
+  readonly bordered?: boolean;
+}) {
+  return (
+    <header
+      className={cn(
+        "flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 bg-background ps-(--workspace-titlebar-content-left) pe-2",
+        props.bordered && "border-b",
+      )}
+    >
+      {props.start}
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className="min-w-0 truncate text-xl font-bold">{props.title}</span>
+        {props.detail ? (
+          <span className="shrink-0 text-xs text-muted-foreground">{props.detail}</span>
+        ) : null}
+      </span>
+      {props.end}
+    </header>
   );
 }
 

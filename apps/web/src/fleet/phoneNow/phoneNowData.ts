@@ -135,3 +135,41 @@ export const urgentCount = (data: PhoneNow): number =>
   data.needs.filter(
     (need) => need.urgent && !(need.kind === "question" && needWhere(need) === "phone"),
   ).length + data.hotfixes.length;
+
+const URL_PATTERN = /https?:\/\/[^\s)\]>]+/g;
+
+/** A short label for a link: "PR #n" or "Issue #n" for GitHub, otherwise the site's name. */
+function linkLabel(url: string): string {
+  const github = /github\.com\/[^/]+\/[^/]+\/(pull|issues)\/(\d+)/.exec(url);
+  if (github) return `${github[1] === "pull" ? "PR" : "Issue"} #${github[2]}`;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "link";
+  }
+}
+
+/**
+ * A row's text without raw URLs: a link in brackets after the label it repeats is dropped, and any
+ * other link becomes its short label. The sheet keeps the full text.
+ */
+export function shortLinks(text: string): string {
+  return (
+    text
+      // A bracketed link right after its own label adds nothing on a phone row.
+      .replace(
+        /\s*\((https?:\/\/[^\s)]+)\)/g,
+        (_whole, url: string, offset: number, all: string) => {
+          const label = linkLabel(url);
+          return all.slice(0, offset).trimEnd().endsWith(label) ? "" : ` (${label})`;
+        },
+      )
+      .replace(URL_PATTERN, (url) => {
+        // A sentence's own full stop or comma isn't part of the link.
+        const end = /[.,;:!?]+$/.exec(url)?.[0] ?? "";
+        return linkLabel(url.slice(0, url.length - end.length)) + end;
+      })
+      .replace(/\s{2,}/g, " ")
+      .trim()
+  );
+}
