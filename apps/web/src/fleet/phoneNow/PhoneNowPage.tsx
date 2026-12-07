@@ -26,6 +26,7 @@ import { refreshNeeds } from "../needs/needsData";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import { buildNow } from "../sidebar/fleetSidebar.logic";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { ItemStatusSheet, type StatusTarget, StatusChip } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { NeedSheet, needLabel } from "./NeedSheet";
@@ -125,6 +126,8 @@ export function PhoneNowPage() {
   const [open, setOpen] = useState<UrgentRow | null>(null);
   const [newTicket, setNewTicket] = useState(false);
   const [elseOpen, setElseOpen] = useState(false);
+  const [statusOf, setStatusOf] = useState<StatusTarget | null>(null);
+  const held = data.held ?? [];
   const now = new Date(useNowMinute());
 
   const askChats = asksByChat(data.asks);
@@ -395,15 +398,29 @@ export function PhoneNowPage() {
           >
             <ul className="flex flex-col gap-1.5">
               {data.toTest.map((row) => (
-                <li key={row.id}>
-                  <RowCard tone="plain" onClick={() => openChat(row.threadId, row.environmentId)}>
-                    <span className="line-clamp-1 text-sm font-medium">
-                      #{row.item.number} {row.item.title}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"} left
-                    </span>
-                  </RowCard>
+                <li key={row.id} className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <RowCard tone="plain" onClick={() => openChat(row.threadId, row.environmentId)}>
+                      <span className="line-clamp-1 text-sm font-medium">
+                        #{row.item.number} {row.item.title}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"} left
+                      </span>
+                    </RowCard>
+                  </div>
+                  <StatusButton
+                    label={`#${row.item.number}`}
+                    move="you"
+                    onClick={() =>
+                      setStatusOf({
+                        threadId: row.threadId,
+                        item: row.item,
+                        status: "test",
+                        move: "you",
+                      })
+                    }
+                  />
                 </li>
               ))}
             </ul>
@@ -422,6 +439,7 @@ export function PhoneNowPage() {
               <span className="block text-xs text-muted-foreground">
                 Working {working.length} · Finished {finished.length} · Waiting on you{" "}
                 {waiting.length}
+                {held.length > 0 ? ` · On hold ${held.length}` : ""}
                 {snoozedCount > 0 ? ` · Snoozed ${snoozedCount}` : ""}
               </span>
             </span>
@@ -465,6 +483,41 @@ export function PhoneNowPage() {
                       />
                     ),
                   )}
+                </ElseGroup>
+              ) : null}
+              {held.length > 0 ? (
+                <ElseGroup title={`On hold: waiting or parked (${held.length})`}>
+                  {held.map((row) => (
+                    <li key={row.id} className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openChat(row.threadId, row.environmentId)}
+                        className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center rounded-md py-2 text-left active:bg-muted"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm">
+                            #{row.item.number} {row.item.title}
+                          </span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {[row.chat ?? row.app, row.reason].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                      </button>
+                      <StatusButton
+                        label={`#${row.item.number}`}
+                        move={row.status}
+                        onClick={() =>
+                          setStatusOf({
+                            threadId: row.threadId,
+                            item: row.item,
+                            status: row.status,
+                            move: row.status,
+                            hold: row.reason,
+                          })
+                        }
+                      />
+                    </li>
+                  ))}
                 </ElseGroup>
               ) : null}
               <ElseGroup title={`Working (${working.length})`}>
@@ -552,8 +605,31 @@ export function PhoneNowPage() {
       </div>
 
       <NeedSheet row={open} now={now} onClose={() => setOpen(null)} />
+      <ItemStatusSheet
+        target={statusOf}
+        onClose={() => setStatusOf(null)}
+        onSaved={() => void Promise.all([refreshPhoneNow(), refreshNeeds()]).catch(failToast)}
+      />
       {newTicket ? <PhoneNewTicket onClose={() => setNewTicket(false)} /> : null}
     </div>
+  );
+}
+
+/** A row's status chip (#7): opens the picker to move the item. 44 px tall. */
+function StatusButton(props: {
+  readonly label: string;
+  readonly move: StatusTarget["move"];
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      aria-label={`Change the status of ${props.label}`}
+      className="shrink-0 cursor-pointer rounded-full active:opacity-70"
+    >
+      <StatusChip move={props.move} size="touch" />
+    </button>
   );
 }
 

@@ -5,20 +5,22 @@
 
 import { needsList, whereFor } from "./needs.mjs";
 import { ticketSnoozed } from "./projects.mjs";
-import { itemSummary } from "./workItems.mjs";
+import { HOLD_STATUSES, itemSummary } from "./workItems.mjs";
 
 const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
 
 /**
  * `chats` maps a thread id to { environmentId, title }; `tickets` is the ticket list (open and
  * recently closed); `rowSnoozes` is the document's phoneSnoozes. Returns { needs, snoozed,
- * snoozedNeeds, asks, hotfixes, snoozedTickets, rowSnoozes, toTest }.
+ * snoozedNeeds, asks, hotfixes, snoozedTickets, rowSnoozes, toTest, held }. `held` is what
+ * waits on someone else or is parked (#7), with its reason, for Everything else.
  */
 export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
   const { needs, snoozed } = needsList(workItems, chats, nowMs);
   const asks = [];
   const toTest = [];
   const snoozedNeeds = [];
+  const held = [];
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const chat = chats.get(threadId) ?? null;
     const where = {
@@ -30,6 +32,17 @@ export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
     for (const item of state?.items ?? []) {
       if (item.stashed || item.status === "done") continue;
       const ref = { id: item.id, number: item.number, title: item.title };
+      if (HOLD_STATUSES.includes(item.status)) {
+        held.push({
+          id: `${threadId}:${item.id}`,
+          ...where,
+          item: ref,
+          status: item.status,
+          reason: item.hold?.reason ?? null,
+          at: item.hold?.at ?? item.updatedAt ?? "",
+        });
+        continue;
+      }
       const raised = item.blocked;
       if (raised && !raised.answeredAt) {
         const until = raised.snoozedUntil ? Date.parse(raised.snoozedUntil) : 0;
@@ -70,12 +83,19 @@ export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
       }
       const summary = itemSummary(item);
       if (summary.toTest > 0)
-        toTest.push({ id: `${threadId}:${item.id}`, ...where, item: ref, toTest: summary.toTest });
+        toTest.push({
+          id: `${threadId}:${item.id}`,
+          ...where,
+          item: ref,
+          toTest: summary.toTest,
+          status: item.status,
+        });
     }
   }
   // A chat's questions stay together, oldest first, so the Answer tab walks them in order.
   asks.sort((a, b) => a.threadId.localeCompare(b.threadId) || a.at.localeCompare(b.at));
   snoozedNeeds.sort((a, b) => a.until.localeCompare(b.until));
+  held.sort((a, b) => b.at.localeCompare(a.at));
   const hotfixRow = (ticket) => ({
     id: ticket.id,
     app: ticket.app,
@@ -103,6 +123,7 @@ export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
     snoozedTickets,
     rowSnoozes: activeRowSnoozes(rowSnoozes, nowMs),
     toTest,
+    held,
   };
 }
 

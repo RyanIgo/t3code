@@ -24,15 +24,27 @@ export function itemsHome(workItems, chats, nowMs = Date.now()) {
     const items = (state?.items ?? []).filter((item) => !item.stashed);
     if (items.length === 0 && (state?.deploys ?? []).length === 0) continue;
     const chat = chats.get(threadId) ?? null;
-    const counts = { needsYou: 0, test: 0, agent: 0, added: 0, done: 0, toDeploy: 0 };
+    const counts = {
+      needsYou: 0,
+      test: 0,
+      agent: 0,
+      added: 0,
+      waiting: 0,
+      parked: 0,
+      done: 0,
+      toDeploy: 0,
+    };
     const needsYou = [];
     let lastAt = state?.lastHumanAt ?? "";
     for (const item of items) {
       const summary = itemSummary(item);
-      if (item.status === "test") counts.test += 1;
-      else if (item.status === "agent") counts.agent += 1;
-      else if (item.status === "done") counts.done += 1;
-      else counts.added += 1;
+      // "In test" counts only what is Rigo's move; Test with nothing open is the agent's (#7).
+      if (item.status === "done") counts.done += 1;
+      else if (item.status === "waiting") counts.waiting += 1;
+      else if (item.status === "parked") counts.parked += 1;
+      else if (item.status === "test" && summary.move === "you") counts.test += 1;
+      else if (item.status === "added" || item.status === "sorted") counts.added += 1;
+      else counts.agent += 1;
       const at = item.comments?.at(-1)?.at ?? item.createdAt ?? "";
       if (at > lastAt) lastAt = at;
       const snoozed = item.blocked?.snoozedUntil && Date.parse(item.blocked.snoozedUntil) > nowMs;

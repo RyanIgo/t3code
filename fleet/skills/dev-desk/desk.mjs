@@ -1851,7 +1851,8 @@ async function chatpage(sub, allArgs) {
 async function items(sub, allArgs) {
   const usage = `Usage: node desk.mjs items [show] [--chat <thread id>]
   items add bug|fix|feature "<title>" [--details "<text>"] [--status added|sorted|agent|test|done] [--area <name>] [--link <url>]
-  items status <#n> added|sorted|agent|test|done
+  items status <#n> added|sorted|agent|test|done ["<note>"]
+  items status <#n> waiting|parked "<reason>"   # Waiting: on whom/what. Parked: when to pick it up.
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
   items note <#n> "<text>"                      # what you did, with the link to look at
   items test <#n> "<what to check>" [--pass "<what passing looks like>"] [--replace <card id>]
@@ -1898,13 +1899,17 @@ async function items(sub, allArgs) {
       console.log(`Deploy #${deploy.number} running: ${deploy.steps.at(-1)?.text ?? "started"}`);
     else if (deploy)
       console.log(`Last deploy #${deploy.number}: ${deploy.status} ${deploy.finishedAt ?? ""}`);
-    const order = ["agent", "added", "sorted", "test", "done"];
+    const order = ["agent", "added", "sorted", "test", "waiting", "parked", "done"];
     for (const status of order) {
       const group = list.filter((item) => item.status === status && !item.stashed);
       if (group.length === 0) continue;
       console.log(`\n${status}`);
       for (const item of group) {
         const marks = [
+          item.summary?.hold ? `${item.status}: ${item.summary.hold}` : "",
+          item.status === "test" && item.summary?.move === "agent"
+            ? "nothing open for Rigo: post a check or move it"
+            : "",
           item.summary?.blocked ? `RAISED TO RIGO (${item.summary.blocked})` : "",
           item.progress ? `progress ${item.progress.stage} ${item.progress.at.slice(11, 16)}Z` : "",
           item.pinned ? "pinned" : "",
@@ -2028,7 +2033,12 @@ async function items(sub, allArgs) {
       area: options.area,
       link: options.link,
     }),
-    status: () => ({ op: "status", item: ref, status: positional[1] }),
+    status: () => ({
+      op: "status",
+      item: ref,
+      status: positional[1],
+      reason: positional.slice(2).join(" ") || undefined,
+    }),
     update: () => {
       const body = { op: "update", item: ref };
       for (const key of ["title", "type", "details", "link", "area"])

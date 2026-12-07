@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   cleanUrl,
+  currentChoice,
   flagKey,
   groupItems,
   itemsChangedMessage,
@@ -76,12 +77,14 @@ describe("groupItems and testOutcomes", () => {
     const groups = groupItems(items);
     expect(groups[1].items.map((item) => item.id)).toEqual(["y"]);
     expect(groups[2].items.map((item) => item.id)).toEqual(["n2", "n1"]);
-    expect(groups[4].items.map((item) => item.id)).toEqual(["d"]);
+    expect(groups[6].items.map((item) => item.id)).toEqual(["d"]);
     expect(groups.map((group) => group.id)).toEqual([
       "pinned",
       "you",
       "new",
       "agent",
+      "waiting",
+      "parked",
       "done",
       "stashed",
     ]);
@@ -101,6 +104,8 @@ describe("groupItems and testOutcomes", () => {
       ["you", []],
       ["new", ["n"]],
       ["agent", []],
+      ["waiting", []],
+      ["parked", []],
       ["done", []],
       ["stashed", ["s"]],
     ]);
@@ -152,6 +157,46 @@ describe("groupItems and testOutcomes", () => {
     expect(item!.comments[1]!.history).toEqual([
       { at: "2026-12-04T09:00:00Z", text: "http://box.ts.net:8447", pass: null },
     ]);
+  });
+});
+
+describe("whose move (#7)", () => {
+  it("reads the hub's move and hold, and derives the move for an older hub", () => {
+    const [held, bare, mine] = parseWorkItems({
+      items: [
+        raw({ id: "h", status: "parked", summary: { move: "parked", hold: "after January" } }),
+        raw({ id: "b", status: "test", summary: { needsYou: false } }),
+        raw({ id: "m", status: "test", summary: { needsYou: true } }),
+      ],
+    });
+    expect(held!.status).toBe("parked");
+    expect(held!.summary).toMatchObject({ move: "parked", hold: "after January" });
+    // At Test with nothing open for Rigo: the agent's move.
+    expect(bare!.summary.move).toBe("agent");
+    expect(mine!.summary.move).toBe("you");
+  });
+
+  it("folds waiting and parked into their own groups, out of Needs you", () => {
+    const items = parseWorkItems({
+      items: [
+        raw({ id: "w", status: "waiting", summary: { move: "waiting", hold: "Maddy" } }),
+        raw({ id: "p", status: "parked", summary: { move: "parked", hold: "later" } }),
+      ],
+    });
+    const groups = groupItems(items);
+    const ids = (id: string) => groups.find((group) => group.id === id)!.items.map((i) => i.id);
+    expect(ids("waiting")).toEqual(["w"]);
+    expect(ids("parked")).toEqual(["p"]);
+    expect(ids("you")).toEqual([]);
+    expect(ids("agent")).toEqual([]);
+  });
+
+  it("marks the picker's current choice", () => {
+    expect(currentChoice("test", "you")).toBe("test");
+    expect(currentChoice("test", "agent")).toBe("agent");
+    expect(currentChoice("agent", "you")).toBe("test");
+    expect(currentChoice("parked", "parked")).toBe("parked");
+    expect(currentChoice("added", "new")).toBeNull();
   });
 });
 

@@ -67,6 +67,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { CreateItemForm } from "./CreateItemForm";
+import { ItemStatusPopover } from "./ItemStatusPicker";
 import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
@@ -832,27 +833,32 @@ function ListRow(props: {
   const { item } = props;
   const s = item.summary;
   const stage = item.progress?.stage;
-  const pill = s.blocked
-    ? { text: BLOCK_LABEL[s.blocked].toLowerCase(), tone: "bg-destructive/15 text-destructive" }
-    : s.toTest > 0
-      ? { text: `${s.toTest} to test`, tone: "bg-warning/15 text-warning" }
-      : s.questions > 0
-        ? { text: "question", tone: "bg-warning/15 text-warning" }
-        : item.status === "done" && item.deployedAt === null
-          ? { text: "on dev", tone: "bg-warning/15 text-warning" }
-          : item.status === "agent"
-            ? {
-                text:
-                  stage === "helper"
-                    ? "with a helper"
-                    : stage === "planned"
-                      ? "planned"
-                      : stage === "merged"
-                        ? "merged"
-                        : "working",
-                tone: "bg-info/10 text-info",
-              }
-            : null;
+  const held = item.status === "waiting" || item.status === "parked";
+  const pill = held
+    ? { text: item.status, tone: "bg-muted text-muted-foreground" }
+    : s.blocked
+      ? { text: BLOCK_LABEL[s.blocked].toLowerCase(), tone: "bg-destructive/15 text-destructive" }
+      : s.toTest > 0
+        ? { text: `${s.toTest} to test`, tone: "bg-warning/15 text-warning" }
+        : s.questions > 0
+          ? { text: "question", tone: "bg-warning/15 text-warning" }
+          : item.status === "test"
+            ? { text: "needs the agent", tone: "bg-info/10 text-info" }
+            : item.status === "done" && item.deployedAt === null
+              ? { text: "on dev", tone: "bg-warning/15 text-warning" }
+              : item.status === "agent"
+                ? {
+                    text:
+                      stage === "helper"
+                        ? "with a helper"
+                        : stage === "planned"
+                          ? "planned"
+                          : stage === "merged"
+                            ? "merged"
+                            : "working",
+                    tone: "bg-info/10 text-info",
+                  }
+                : null;
   const replies = props.active ? 0 : newAgentReplies(item);
   return (
     <button
@@ -912,7 +918,7 @@ function ListRow(props: {
 }
 
 /** The current step's colour: amber while the agent works, purple when it waits on Rigo. */
-const STEP_TONE: Record<WorkItem["status"], string> = {
+const STEP_TONE: Record<(typeof ITEM_STEPS)[number]["id"], string> = {
   added: "border-zinc-500 bg-zinc-500 text-white",
   sorted: "border-zinc-700 bg-zinc-700 text-white",
   agent: "border-warning bg-warning text-warning-foreground",
@@ -921,7 +927,15 @@ const STEP_TONE: Record<WorkItem["status"], string> = {
 };
 
 function Steps(props: { readonly status: WorkItem["status"] }) {
-  const at = ITEM_STEPS.findIndex((step) => step.id === props.status);
+  // Waiting and Parked sit beside the track (the chip says which and why).
+  if (props.status === "waiting" || props.status === "parked")
+    return (
+      <div className="rounded-md border border-dashed px-1 py-0.5 text-center text-2xs text-muted-foreground">
+        On hold
+      </div>
+    );
+  const status = props.status;
+  const at = ITEM_STEPS.findIndex((step) => step.id === status);
   return (
     <div className="flex text-2xs">
       {ITEM_STEPS.map((step, index) => (
@@ -930,7 +944,7 @@ function Steps(props: { readonly status: WorkItem["status"] }) {
           className={cn(
             "-ml-px flex-1 border px-1 py-0.5 text-center first:ml-0 first:rounded-l-md last:rounded-r-md",
             index < at && "bg-muted text-muted-foreground",
-            index === at && cn("font-semibold", STEP_TONE[props.status]),
+            index === at && cn("font-semibold", STEP_TONE[status]),
             index > at && "bg-muted/50 text-muted-foreground",
           )}
         >
@@ -1075,7 +1089,25 @@ function ItemCard(props: {
         </div>
         <div className="mt-1 mb-1.5 text-base leading-snug font-semibold">{item.title}</div>
         <LinkRow link={item.link} onSave={(link) => void change({ op: "update", link })} />
-        <Steps status={item.status} />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <Steps status={item.status} />
+          </div>
+          <ItemStatusPopover
+            target={{
+              threadId,
+              item,
+              status: item.status,
+              move: item.summary.move,
+              hold: item.summary.hold,
+            }}
+          />
+        </div>
+        {item.summary.hold ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {item.status === "waiting" ? "Waiting on" : "Parked"}: {item.summary.hold}
+          </p>
+        ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
         <Section label="Details">

@@ -55,7 +55,23 @@ const RowSnooze = Schema.Struct({
   title: Schema.String,
   detail: Schema.String,
 });
-const ToTest = Schema.Struct({ id: Schema.String, ...Where, item: ItemRef, toTest: Schema.Number });
+const ToTest = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  toTest: Schema.Number,
+  /** The item's status (#7); older hubs leave it out. */
+  status: Schema.optional(Schema.String),
+});
+/** An item waiting on someone else or parked (#7), with its reason. */
+const Held = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  status: Schema.Literals(["waiting", "parked"]),
+  reason: Schema.NullOr(Schema.String),
+  at: Schema.String,
+});
 const PhoneNow = Schema.Struct({
   needs: Schema.Array(NeedSchema),
   snoozed: Schema.Number,
@@ -66,6 +82,8 @@ const PhoneNow = Schema.Struct({
   snoozedTickets: Schema.optional(Schema.Array(SnoozedTicket)),
   rowSnoozes: Schema.optional(Schema.Array(RowSnooze)),
   toTest: Schema.Array(ToTest),
+  /** Older hubs leave it out. */
+  held: Schema.optional(Schema.Array(Held)),
 });
 export type PhoneNow = typeof PhoneNow.Type;
 export type Ask = typeof Ask.Type;
@@ -73,6 +91,7 @@ export type SnoozedNeed = typeof SnoozedNeed.Type;
 export type Hotfix = typeof Hotfix.Type;
 export type SnoozedTicket = typeof SnoozedTicket.Type;
 export type RowSnooze = typeof RowSnooze.Type;
+export type HeldItem = typeof Held.Type;
 
 const EMPTY: PhoneNow = {
   needs: [],
@@ -83,6 +102,7 @@ const EMPTY: PhoneNow = {
   snoozedTickets: [],
   rowSnoozes: [],
   toTest: [],
+  held: [],
 };
 const decode = Schema.decodeUnknownOption(PhoneNow);
 const resource = createHubResource(

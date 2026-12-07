@@ -3,7 +3,14 @@
 // a change before saving it, like workPage.mjs.
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
-export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "done"];
+export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "waiting", "parked", "done"];
+// #7: an item on hold. Waiting names who or what it waits on; Parked says when to pick it up. Both
+// carry a one-line reason (item.hold) and fold away from Now, Needs you and Ready to test.
+export const HOLD_STATUSES = ["waiting", "parked"];
+const isHeld = (item) => HOLD_STATUSES.includes(item.status);
+// Whose move an item is (#7), derived: Rigo's (a check to test, a question, something raised),
+// the agent's (working, or at Test with nothing left for Rigo), someone else's, parked, new, done.
+export const ITEM_MOVES = ["you", "agent", "waiting", "parked", "new", "done"];
 // Release stages of an item's code flag (the flag itself lives in the code and changes with a
 // deploy): Dev builds only, then live for the hub owner only, then everyone.
 export const FLAG_STAGES = ["dev", "me", "everyone"];
@@ -126,26 +133,58 @@ function pendingTests(item) {
   );
 }
 
+/** What each status reads as on a note (#7). */
+const STATUS_LABEL = {
+  added: "Added",
+  sorted: "Sorted",
+  agent: "Agent working",
+  test: "Your move",
+  waiting: "Waiting",
+  parked: "Parked",
+  done: "Done",
+};
+
+function unhold(item, status) {
+  item.status = status;
+  delete item.hold;
+}
+
 /** A short view of an item for lists: counts that say whether it needs Rigo. */
 export function itemSummary(item) {
   const results = [...testResults(item).values()];
   const toTest = pendingTests(item).length;
   const questions = openQuestions(item);
   const blocked = item.blocked && !item.blocked.answeredAt ? item.blocked.kind : null;
+  const needsYou =
+    item.status !== "done" && !isHeld(item) && (toTest > 0 || questions > 0 || Boolean(blocked));
   return {
     tests: results.length,
     toTest,
     failed: results.filter((r) => r === "fail").length,
     questions,
     blocked,
-    needsYou: item.status !== "done" && (toTest > 0 || questions > 0 || Boolean(blocked)),
+    needsYou,
+    move: itemMove(item, needsYou),
+    hold: isHeld(item) ? (item.hold?.reason ?? null) : null,
   };
+}
+
+/** Whose move the item is (ITEM_MOVES); `needsYou` from itemSummary when already known. */
+export function itemMove(item, needsYou = itemSummary(item).needsYou) {
+  if (item.status === "done") return "done";
+  if (isHeld(item)) return item.status;
+  if (needsYou) return "you";
+  if (item.status === "added" || item.status === "sorted") return "new";
+  // Includes Test with no open check and no open question: nothing for Rigo, so the agent's (#7).
+  return "agent";
 }
 
 // Status follows the cards: a new test card puts the item in Test (even after an older fail), a
 // fail with nothing newer sends it back to its agent, parked checks leave it with the agent, and
 // all tests passed with no open question makes it Done.
 function settleStatus(item) {
+  // Waiting and Parked are set by hand (#7); the cards don't move an item off hold.
+  if (isHeld(item)) return;
   const results = testResults(item);
   if (results.size === 0) return;
   const lastFailAt = item.comments
@@ -303,10 +342,38 @@ export function changeItems(current, body, { at, by, id }) {
     return { state, item };
   }
   if (op === "status") {
+    // Rigo or the agent moves an item to any status (#7). Waiting and Parked need a reason;
+    // elsewhere a reason is optional and goes on the item as a note.
     if (!ITEM_STATUSES.includes(body.status))
       return { error: `status is one of ${ITEM_STATUSES.join(", ")}` };
+    const reason = clip(body.reason, MAX.field);
+    const held = HOLD_STATUSES.includes(body.status);
+    if (held && !reason)
+      return {
+        error:
+          body.status === "waiting"
+            ? "Say who or what it's waiting on."
+            : "Say when to pick it up again.",
+      };
     item.status = body.status;
-    touch(state, item, at, by, `moved to ${body.status}`);
+    if (held) item.hold = { reason, by, at };
+    else delete item.hold;
+    if (!isAgent(by)) {
+      // Rigo sends it to the agent: what was waiting on him is parked, like "Back to agent".
+      if (body.status === "agent") item.handedBackAt = at;
+      // Rigo puts it back on his own plate: the checks parked by an earlier hand-back count again.
+      if (body.status === "test") delete item.handedBackAt;
+    }
+    if (reason)
+      item.comments.push({
+        id,
+        kind: "note",
+        by,
+        at,
+        text: `${STATUS_LABEL[body.status]}: ${reason}`,
+        images: [],
+      });
+    touch(state, item, at, by, `moved to ${body.status}${reason ? `: ${reason}` : ""}`);
     return { state, item };
   }
   if (op === "remove") {
@@ -336,6 +403,9 @@ export function changeItems(current, body, { at, by, id }) {
     }
     if (kind === "test" && !text) return { error: "A test card needs what to check." };
     if (kind === "test") comment.pass = optional(body.pass, MAX.field);
+    // A new check or question is Rigo's move again: it takes the item off hold.
+    if (isHeld(item) && isAgent(by) && (kind === "test" || kind === "question"))
+      unhold(item, "test");
     item.comments.push(comment);
     settleStatus(item);
     touch(state, item, at, by, `${kind}: ${firstLine(text) || "a picture"}`);
@@ -445,7 +515,7 @@ export function changeItems(current, body, { at, by, id }) {
       return { error: `stage is one of ${PROGRESS_STAGES.join(", ")}` };
     const text = clip(body.text, MAX.field);
     item.progress = { stage: body.stage, text, at };
-    if (item.status === "added" || item.status === "sorted") item.status = "agent";
+    if (item.status === "added" || item.status === "sorted" || isHeld(item)) unhold(item, "agent");
     if (text)
       item.comments.push({ id, kind: "note", by, at, text: `${body.stage}: ${text}`, images: [] });
     touch(state, item, at, by);
@@ -473,6 +543,7 @@ export function changeItems(current, body, { at, by, id }) {
       return { error: `where is one of ${BLOCK_WHERE.join(", ")}` };
     item.blocked = { kind: body.kind, text, at, answeredAt: null, options };
     if (body.where) item.blocked.where = body.where;
+    if (isHeld(item)) unhold(item, "agent");
     item.comments.push({ id, kind: "note", by, at, text: `${body.kind}: ${text}`, images: [] });
     touch(state, item, at, by);
     return { state, item };
@@ -560,7 +631,7 @@ export function changeItems(current, body, { at, by, id }) {
     // Rigo has nothing more on this item for now: it leaves Needs you and goes to the agent.
     if (isAgent(by)) return { error: "Only Rigo hands an item back." };
     item.handedBackAt = at;
-    if (item.status !== "done") item.status = "agent";
+    if (item.status !== "done") unhold(item, "agent");
     touch(
       state,
       item,
