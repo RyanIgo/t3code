@@ -1443,7 +1443,7 @@ function CommentCard(props: {
   readonly onAnswer: (answer: string) => void;
 }) {
   const { comment } = props;
-  if (comment.kind === "test" && comment.withdrawnAt) {
+  if ((comment.kind === "test" || comment.kind === "question") && comment.withdrawnAt) {
     return (
       <div className="mb-2 rounded-lg border border-dashed px-3 py-2 text-muted-foreground">
         <Kicker>Withdrawn by the agent</Kicker>

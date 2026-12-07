@@ -23,6 +23,8 @@ const Need = Schema.Struct({
   text: Schema.String,
   options: Schema.Array(Schema.String),
   at: Schema.String,
+  /** The chat moved on since this was raised (#6); older hubs leave it out. */
+  maybeSettled: Schema.optional(Schema.Boolean),
 });
 const Needs = Schema.Struct({ needs: Schema.Array(Need), snoozed: Schema.Number });
 export type Need = typeof Need.Type;

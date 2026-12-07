@@ -21,6 +21,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
+import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { refreshNeeds } from "../needs/needsData";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import { buildNow } from "../sidebar/fleetSidebar.logic";
@@ -240,6 +241,7 @@ export function PhoneNowPage() {
                   .filter(Boolean)
                   .join(" · ")}
               </span>
+              {need.maybeSettled ? <MaybeSettledTag /> : null}
               <span className="ms-auto">
                 <WhereTag where={where} />
               </span>
@@ -281,6 +283,7 @@ export function PhoneNowPage() {
                 <span className="block truncate text-xs text-muted-foreground">
                   The agent is waiting on your answers
                 </span>
+                {row.chat.asks.some((ask) => ask.maybeSettled) ? <MaybeSettledTag /> : null}
               </span>
               <WhereTag where="phone" />
             </span>

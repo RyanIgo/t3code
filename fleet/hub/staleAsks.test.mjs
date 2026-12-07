@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { phoneNow } from "./phoneNow.mjs";
+import {
+  chatAsks,
+  movedOn,
+  planSettleWake,
+  SETTLE_WAKE_IDLE_MS,
+  tagMaybeSettled,
+} from "./staleAsks.mjs";
+import { changeItems, emptyItems, itemSummary } from "./workItems.mjs";
+
+const step = (state, body, at, by = "agent") => {
+  const result = changeItems(state, body, { at, by, id: `c${Date.parse(at)}` });
+  if (result.error) throw new Error(result.error);
+  return result;
+};
+
+/** A chat with item #1 raising a question block at 10:01 and a question card at 10:02. */
+function chatWithAsks() {
+  let state = step(
+    emptyItems(),
+    { op: "create", title: "Bid split" },
+    "2026-12-04T10:00:00Z",
+    "Rigo",
+  ).state;
+  state = step(
+    state,
+    { op: "block", item: 1, kind: "approval", text: "OK to drop the old column?" },
+    "2026-12-04T10:01:00Z",
+  ).state;
+  const asked = step(
+    state,
+    { op: "comment", item: 1, kind: "question", text: "Trade or %?", options: ["Trade", "%"] },
+    "2026-12-04T10:02:00Z",
+  );
+  return { state: asked.state, questionId: asked.comment.id };
+}
+
+const idleThread = (spoke, completed) => ({
+  id: "t1",
+  status: "idle",
+  pendingRuntimeRequest: null,
+  latestUserAuthoredMessageAt: spoke,
+  latestRunCompletedAt: completed,
+});
+
+describe("what a chat has in Rigo's court", () => {
+  it("lists raised blocks, open questions, the waiting line and tickets waiting on him", () => {
+    const { state } = chatWithAsks();
+    const doc = {
+      workItems: { t1: state },
+      work: { t1: { waitingOnRigo: "Merge PR #12", updatedAt: "2026-12-04T09:00:00Z" } },
+    };
+    const tickets = [
+      {
+        id: "k1",
+        agent: "t1",
+        state: "you",
+        title: "Fix login",
+        waitingFor: "Send the reply",
+        updatedAt: "2026-12-04T09:30:00Z",
+      },
+      { id: "k2", agent: "t1", state: "working", title: "Other" },
+      { id: "k3", agent: "t2", state: "you", title: "Not this chat" },
+    ];
+    const asks = chatAsks(doc, tickets, "t1");
+    expect(asks.map((ask) => ask.kind)).toEqual(["waiting", "ticket", "block", "question"]);
+    expect(asks.find((ask) => ask.kind === "block").clear).toMatch(/items unblock #1$/);
+    expect(asks.find((ask) => ask.kind === "question").clear).toMatch(/items unask #1 \w{8}$/);
+    expect(asks.find((ask) => ask.kind === "waiting").clear).toMatch(/waiting off$/);
+    expect(asks.find((ask) => ask.kind === "ticket").clear).toMatch(/ticket waiting k1 working$/);
+  });
+
+  it("drops what was answered, cleared or withdrawn", () => {
+    let { state, questionId } = chatWithAsks();
+    state = step(state, { op: "block", item: 1, clear: true }, "2026-12-04T10:05:00Z").state;
+    state = step(
+      state,
+      { op: "withdraw-question", item: 1, question: questionId.slice(0, 6) },
+      "2026-12-04T10:06:00Z",
+    ).state;
+    expect(chatAsks({ workItems: { t1: state } }, [], "t1")).toEqual([]);
+    expect(itemSummary(state.items[0]).questions).toBe(0);
+    // The phone's Answer tab no longer offers it, and Rigo can't answer a withdrawn question.
+    const now = phoneNow({ t1: state }, new Map(), [], Date.parse("2026-12-04T11:00:00Z"));
+    expect(now.asks).toEqual([]);
+    expect(
+      changeItems(
+        state,
+        { op: "answer", item: 1, question: questionId, answer: "Trade" },
+        { at: "2026-12-04T10:07:00Z", by: "Rigo", id: "x" },
+      ).error,
+    ).toMatch(/withdrew/);
+  });
+
+  it("only lets the agent withdraw, and not once Rigo answered", () => {
+    let { state, questionId } = chatWithAsks();
+    const ctx = { at: "2026-12-04T10:05:00Z", id: "x" };
+    expect(
+      changeItems(
+        state,
+        { op: "withdraw-question", item: 1, question: questionId },
+        {
+          ...ctx,
+          by: "Rigo",
+        },
+      ).error,
+    ).toMatch(/Only the agent/);
+    state = step(
+      state,
+      { op: "answer", item: 1, question: questionId, answer: "Trade" },
+      "2026-12-04T10:04:00Z",
+      "Rigo",
+    ).state;
+    expect(
+      changeItems(
+        state,
+        { op: "withdraw-question", item: 1, question: questionId },
+        {
+          ...ctx,
+          by: "agent",
+        },
+      ).error,
+    ).toMatch(/already answered/);
+  });
+});
+
+describe("may be settled", () => {
+  it("tags an ask when Rigo wrote in the chat after it, never a failed deploy", () => {
+    const threads = new Map([["t1", idleThread("2026-12-04T10:10:00Z", null)]]);
+    const tagged = tagMaybeSettled(
+      [
+        { threadId: "t1", item: { id: "a" }, at: "2026-12-04T10:00:00Z" },
+        { threadId: "t1", item: { id: "b" }, at: "2026-12-04T10:20:00Z" },
+        { threadId: "t1", item: null, at: "2026-12-04T10:00:00Z" },
+        { threadId: "t9", item: { id: "c" }, at: "2026-12-04T10:00:00Z" },
+      ],
+      threads,
+    );
+    expect(tagged.map((entry) => entry.maybeSettled)).toEqual([true, false, false, false]);
+  });
+
+  it("reads latestUserMessageAt from older machines", () => {
+    expect(movedOn({ latestUserMessageAt: "2026-12-04T10:10:00Z" }, "2026-12-04T10:00:00Z")).toBe(
+      true,
+    );
+    // The authored field wins when present, even null (only wakes since).
+    expect(
+      movedOn(
+        { latestUserAuthoredMessageAt: null, latestUserMessageAt: "2026-12-04T10:10:00Z" },
+        "2026-12-04T10:00:00Z",
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("the backstop wake", () => {
+  const spoke = "2026-12-04T10:30:00Z";
+  const done = "2026-12-04T10:31:00Z";
+  const later = new Date(Date.parse(done) + SETTLE_WAKE_IDLE_MS).toISOString();
+
+  it("wakes the agent once per ask after the chat moved on and went idle", () => {
+    const { state } = chatWithAsks();
+    const thread = idleThread(spoke, done);
+    const woken = planSettleWake(state, "t1", thread, later);
+    expect(woken.wake.text).toMatch(/approval on #1/);
+    expect(woken.wake.text).toMatch(/question on #1/);
+    expect(woken.wake.mode).toBe("queue");
+    expect(Object.keys(woken.settleWoken)).toHaveLength(2);
+    // The machine collected the wake; the same asks never wake it again.
+    delete woken.wake;
+    expect(
+      planSettleWake(
+        woken,
+        "t1",
+        idleThread("2026-12-04T11:00:00Z", "2026-12-04T11:01:00Z"),
+        "2026-12-04T12:00:00Z",
+      ),
+    ).toBeNull();
+  });
+
+  it("waits while the chat works, right after its turn, or with another wake pending", () => {
+    const { state } = chatWithAsks();
+    expect(
+      planSettleWake(state, "t1", { ...idleThread(spoke, done), status: "running" }, later),
+    ).toBeNull();
+    expect(planSettleWake(state, "t1", idleThread(spoke, done), done)).toBeNull();
+    // The run that answered Rigo hasn't finished yet.
+    expect(
+      planSettleWake(state, "t1", idleThread(spoke, "2026-12-04T10:29:00Z"), later),
+    ).toBeNull();
+    expect(
+      planSettleWake({ ...state, wake: { id: "w" } }, "t1", idleThread(spoke, done), later),
+    ).toBeNull();
+  });
+
+  it("leaves asks Rigo hasn't written since", () => {
+    const { state } = chatWithAsks();
+    const thread = idleThread("2026-12-04T09:00:00Z", "2026-12-04T10:03:00Z");
+    expect(planSettleWake(state, "t1", thread, "2026-12-04T12:00:00Z")).toBeNull();
+  });
+});

@@ -9,6 +9,7 @@ import { cn } from "~/lib/utils";
 
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
+import { MaybeSettledTag } from "./MaybeSettledTag";
 import { NEED_LABEL, type Need, refreshNeeds, useNeeds } from "./needsData";
 
 function Tip(props: { readonly tip: string; readonly children: ReactElement }) {
@@ -79,6 +80,7 @@ function NeedRow(props: {
         >
           {need.deploy !== undefined ? "Deploy failed" : NEED_LABEL[need.kind]}
         </span>
+        {need.maybeSettled ? <MaybeSettledTag /> : null}
         <span className="ms-auto text-2xs text-muted-foreground">
           {timeAgo(need.at, props.now)}
         </span>
