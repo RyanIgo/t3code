@@ -21,7 +21,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
-import { type Need, refreshNeeds } from "../needs/needsData";
+import { refreshNeeds } from "../needs/needsData";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import { buildNow } from "../sidebar/fleetSidebar.logic";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
@@ -31,31 +31,18 @@ import { NeedSheet, needLabel } from "./NeedSheet";
 import { PhoneNewTicket } from "./PhoneNewTicket";
 import {
   asksByChat,
-  type AskChat,
-  type Hotfix,
   needWhere,
   refreshPhoneNow,
   shortLinks,
+  snoozeRow,
+  snoozeTicket,
+  type UrgentRow,
   usePhoneNow,
+  withoutSnoozedRows,
 } from "./phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "./phoneParts";
 
 const NO_QUIET: ReadonlySet<string> = new Set();
-
-type UrgentRow =
-  | { readonly kind: "need"; readonly need: Need; readonly red: boolean; readonly at: string }
-  | {
-      readonly kind: "chat";
-      readonly key: string;
-      readonly threadId: string;
-      readonly environmentId: string;
-      readonly title: string;
-      readonly reason: "approval" | "question";
-      readonly app: string | null;
-      readonly at: string;
-    }
-  | { readonly kind: "asks"; readonly chat: AskChat; readonly at: string }
-  | { readonly kind: "hotfix"; readonly ticket: Hotfix; readonly at: string };
 
 const isRed = (row: UrgentRow) => (row.kind === "need" ? row.red : true);
 
@@ -134,14 +121,14 @@ export function PhoneNowPage() {
   const openChat = useOpenChat();
   const pullRequests = usePullRequestsSupported();
   const issues = useIssuesSupported();
-  const [open, setOpen] = useState<Need | null>(null);
+  const [open, setOpen] = useState<UrgentRow | null>(null);
   const [newTicket, setNewTicket] = useState(false);
   const [elseOpen, setElseOpen] = useState(false);
   const now = new Date(useNowMinute());
 
   const askChats = asksByChat(data.asks);
   const nowEntries = buildNow(chats, hub);
-  const urgent: UrgentRow[] = [
+  const allUrgent: UrgentRow[] = [
     // Questions the phone can answer go to the Answer tab, one row per chat here.
     ...data.needs
       .filter((need) => !(need.kind === "question" && needWhere(need) === "phone"))
@@ -170,6 +157,12 @@ export function PhoneNowPage() {
     }),
     ...data.hotfixes.map((ticket): UrgentRow => ({ kind: "hotfix", ticket, at: ticket.at })),
   ].toSorted((a, b) => Number(isRed(b)) - Number(isRed(a)) || b.at.localeCompare(a.at));
+  const { shown: urgent, hidden: snoozedRows } = withoutSnoozedRows(
+    allUrgent,
+    data.rowSnoozes ?? [],
+  );
+  const snoozedTickets = data.snoozedTickets ?? [];
+  const snoozedCount = data.snoozedNeeds.length + snoozedTickets.length + snoozedRows.length;
 
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
   const waiting = nowEntries.filter(
@@ -184,10 +177,18 @@ export function PhoneNowPage() {
   );
   const titleOf = (key: string) => byKey.get(key)?.title ?? "A chat";
 
+  const afterUnsnooze = (change: Promise<unknown>) =>
+    void change.then(() => Promise.all([refreshPhoneNow(), refreshNeeds()])).catch(failToast);
   const unsnooze = (threadId: string, item: string) =>
-    void changeWorkItems(threadId, { op: "snooze", item, until: new Date().toISOString() })
-      .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))
-      .catch(failToast);
+    afterUnsnooze(
+      changeWorkItems(threadId, { op: "snooze", item, until: new Date().toISOString() }),
+    );
+  const backAt = (until: string) =>
+    `Back ${new Date(until).toLocaleString(undefined, {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    })} · tap to un-snooze`;
 
   const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
     ...(pullRequests
@@ -229,7 +230,7 @@ export function PhoneNowPage() {
       const where = needWhere(need);
       return (
         <li key={need.id}>
-          <RowCard tone={row.red ? "red" : "amber"} onClick={() => setOpen(need)}>
+          <RowCard tone={row.red ? "red" : "amber"} onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
               <RowKind className={row.red ? "text-destructive" : "text-warning"}>
                 {needLabel(need)}
@@ -268,16 +269,7 @@ export function PhoneNowPage() {
       const count = row.chat.asks.length;
       return (
         <li key={`asks:${row.chat.threadId}`}>
-          <RowCard
-            tone="purple"
-            onClick={() =>
-              void navigate({
-                to: "/hub/$page",
-                params: { page: "answer" },
-                search: {},
-              })
-            }
-          >
+          <RowCard tone="purple" onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-2">
               <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-guest text-sm font-bold text-white">
                 ?
@@ -299,7 +291,7 @@ export function PhoneNowPage() {
     if (row.kind === "chat")
       return (
         <li key={`chat:${row.key}`}>
-          <RowCard tone="red" onClick={() => openChat(row.threadId, row.environmentId)}>
+          <RowCard tone="red" onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
               <RowKind className="text-destructive">
                 {row.reason === "approval" ? "Approval" : "Question"}
@@ -321,18 +313,7 @@ export function PhoneNowPage() {
     const { ticket } = row;
     return (
       <li key={`hotfix:${ticket.id}`}>
-        <RowCard
-          tone="red"
-          onClick={() =>
-            void navigate({
-              to: "/hub/$page",
-              params: { page: "repos" },
-              search: {
-                path: `/fleet/project?app=${encodeURIComponent(ticket.app)}#ticket-${ticket.id}`,
-              },
-            })
-          }
-        >
+        <RowCard tone="red" onClick={() => setOpen(row)}>
           <span className="flex w-full items-center gap-1.5 text-xs">
             <RowKind className="text-destructive">Hot fix</RowKind>
             <span className="min-w-0 truncate text-muted-foreground">
@@ -438,7 +419,7 @@ export function PhoneNowPage() {
               <span className="block text-xs text-muted-foreground">
                 Working {working.length} · Finished {finished.length} · Waiting on you{" "}
                 {waiting.length}
-                {data.snoozedNeeds.length > 0 ? ` · Snoozed ${data.snoozedNeeds.length}` : ""}
+                {snoozedCount > 0 ? ` · Snoozed ${snoozedCount}` : ""}
               </span>
             </span>
             {elseOpen ? (
@@ -509,18 +490,40 @@ export function PhoneNowPage() {
                   )}
                 </ElseGroup>
               ) : null}
-              {data.snoozedNeeds.length > 0 ? (
-                <ElseGroup title={`Snoozed (${data.snoozedNeeds.length})`}>
+              {snoozedCount > 0 ? (
+                <ElseGroup title={`Snoozed (${snoozedCount})`}>
                   {data.snoozedNeeds.map((need) => (
                     <ElseRow
                       key={need.id}
                       title={need.item.title}
-                      detail={`Back at ${new Date(need.until).toLocaleString(undefined, {
-                        weekday: "short",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })} · tap to un-snooze`}
+                      detail={backAt(need.until)}
                       onClick={() => unsnooze(need.threadId, need.item.id)}
+                    />
+                  ))}
+                  {snoozedTickets.map((ticket) => (
+                    <ElseRow
+                      key={`t:${ticket.id}`}
+                      title={`Hot fix · ${ticket.title}`}
+                      detail={backAt(ticket.until)}
+                      onClick={() => afterUnsnooze(snoozeTicket(ticket, null))}
+                    />
+                  ))}
+                  {snoozedRows.map((snooze) => (
+                    <ElseRow
+                      key={snooze.key}
+                      title={`${snooze.detail} · ${snooze.title}`}
+                      detail={backAt(snooze.until)}
+                      onClick={() =>
+                        afterUnsnooze(
+                          snoozeRow({
+                            key: snooze.key,
+                            until: null,
+                            rowAt: snooze.rowAt,
+                            title: snooze.title,
+                            detail: snooze.detail,
+                          }),
+                        )
+                      }
                     />
                   ))}
                 </ElseGroup>
@@ -545,7 +548,7 @@ export function PhoneNowPage() {
         </button>
       </div>
 
-      <NeedSheet need={open} now={now} onClose={() => setOpen(null)} />
+      <NeedSheet row={open} now={now} onClose={() => setOpen(null)} />
       {newTicket ? <PhoneNewTicket onClose={() => setNewTicket(false)} /> : null}
     </div>
   );

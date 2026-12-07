@@ -396,6 +396,7 @@ export function updateTicket(doc, id, change, at, newId) {
   if (!existing) return { error: "no such ticket" };
   if (existing.state === "closed" && change?.reopen !== true)
     return { error: "ticket is closed; send reopen: true first" };
+  if (change?.snooze !== undefined) return snoozeTicket(doc, existing, change);
   const ticket = {
     ...existing,
     steps: [...existing.steps],
@@ -479,9 +480,33 @@ export function updateTicket(doc, id, change, at, newId) {
     ticket.closedAt = at;
     ticket.backlogId = filed.item?.id ?? null;
   }
+  // A snooze lasts until the ticket moves on: any change of state brings it back.
+  if (ticket.state !== existing.state) ticket.snoozedUntil = null;
   doc.tickets[id] = ticket;
   return { ticket };
 }
+
+/**
+ * Snoozes a ticket off the phone's Urgent (#2) until a time; `snooze: null` (or a time already
+ * past) un-snoozes it. Rigo's alone: an agent can't hide a ticket from him. It isn't a change to
+ * the ticket, so its updated time and order stay.
+ */
+function snoozeTicket(doc, existing, change) {
+  if (change.by === "agent") return { error: "Only Rigo snoozes a ticket." };
+  let snoozedUntil = null;
+  if (change.snooze !== null) {
+    const until = Date.parse(String(change.snooze));
+    if (!Number.isFinite(until)) return { error: "snooze is a date and time, or null" };
+    snoozedUntil = new Date(until).toISOString();
+  }
+  const ticket = { ...existing, snoozedUntil };
+  doc.tickets[existing.id] = ticket;
+  return { ticket };
+}
+
+/** Whether a ticket is snoozed at `nowMs`. */
+export const ticketSnoozed = (ticket, nowMs) =>
+  Boolean(ticket.snoozedUntil) && Date.parse(ticket.snoozedUntil) > nowMs;
 
 const TICKET_ORDER = { you: 0, working: 1, open: 2, them: 3, closed: 4 };
 

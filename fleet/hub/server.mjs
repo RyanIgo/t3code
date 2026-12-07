@@ -34,7 +34,7 @@ import {
 } from "./workPage.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
-import { phoneNow } from "./phoneNow.mjs";
+import { phoneNow, snoozeRow } from "./phoneNow.mjs";
 import { changeItems, itemsView, markAgentRead, planWake, wakeDue } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
@@ -1831,7 +1831,19 @@ async function handleProjects(pathname, req, res, login) {
   }
   if (pathname === "/fleet/phone-now" && req.method === "GET") {
     const doc = notesDocument();
-    send(res, 200, phoneNow(doc.workItems, reportedChats(), ticketList(doc), Date.now()));
+    send(
+      res,
+      200,
+      phoneNow(doc.workItems, reportedChats(), ticketList(doc), Date.now(), doc.phoneSnoozes),
+    );
+    return true;
+  }
+  // Snooze or un-snooze one Urgent row the hub keeps no record of (#2): a chat's approval or
+  // questions, a failed deploy. Tickets and Work Item blocks snooze on their own records.
+  if (pathname === "/fleet/phone-now" && req.method === "POST") {
+    const body = JSON.parse((await readBody(req, 8 * 1024)) || "{}");
+    const result = changeProjects(login, (doc, at) => snoozeRow(doc, body, at));
+    send(res, result?.error ? 400 : 200, result);
     return true;
   }
   if (pathname === "/fleet/items-home" && req.method === "GET") {

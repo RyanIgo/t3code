@@ -675,7 +675,7 @@
           .join("");
         return `<details class="ticket ${esc(t.state)}" id="ticket-${esc(t.id)}" data-tid="${esc(t.id)}" ${openTickets.has(t.id) ? "open" : ""}>
     <summary><div class="row"><span class="tag ${esc(t.type)}">${TYPE_NAMES[t.type]}</span><b>${esc(t.title)}</b></div>
-      <div class="meta muted" style="font-size: 12.5px; margin-top: 3px">${STATE_NAMES[t.state]}${t.waitingFor ? `: ${esc(t.waitingFor)}` : ""}${t.who ? ` · ${who}` : ""}</div></summary>
+      <div class="meta muted" style="font-size: 12.5px; margin-top: 3px">${STATE_NAMES[t.state]}${t.waitingFor ? `: ${esc(t.waitingFor)}` : ""}${t.who ? ` · ${who}` : ""}${t.state !== "closed" && t.snoozedUntil && Date.parse(t.snoozedUntil) > Date.now() ? ` · <span title="Snoozed on the phone">snoozed until ${esc(new Date(t.snoozedUntil).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}</span>` : ""}</div></summary>
     <div class="body">
       ${t.state !== "closed" && !t.agent ? `<div class="row">${newChat(startPrompt(t)) ? `<a class="start primary" href="${esc(newChat(startPrompt(t)))}" target="_blank" rel="noopener">Start its agent in T3 ↗</a>` : ""}<button data-copy="${esc(startPrompt(t))}">Copy start line</button></div>` : ""}
       ${t.branch || t.link ? `<div class="muted">${t.branch ? `Branch ${esc(t.branch)}` : ""} ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">link</a>` : ""}</div>` : ""}

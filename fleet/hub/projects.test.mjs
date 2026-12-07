@@ -420,3 +420,22 @@ it("flags a repo found off its home machine, twice on one machine, or missing fr
   );
   expect(machineCheck("Precon", "igo-dell", places.slice(0, 1), []).warnings).toEqual([]);
 });
+
+it("snoozes a ticket for Rigo only, keeps its order, and wakes it when its state moves", () => {
+  const doc = {};
+  addTicket(doc, { app: "Precon", type: "hotfix", title: "Export broken" }, at, "k1");
+  const later = "2026-12-01T13:00:00.000Z";
+  const snoozed = updateTicket(doc, "k1", { snooze: "2026-12-01T15:00:00Z" }, later).ticket;
+  expect(snoozed).toMatchObject({ snoozedUntil: "2026-12-01T15:00:00.000Z", updatedAt: at });
+  expect(
+    updateTicket(doc, "k1", { snooze: "2026-12-01T15:00:00Z", by: "agent" }, at).error,
+  ).toMatch(/Only Rigo/);
+  expect(updateTicket(doc, "k1", { snooze: "soon" }, at).error).toMatch(/date/);
+  expect(updateTicket(doc, "k1", { snooze: null }, later).ticket.snoozedUntil).toBeNull();
+  updateTicket(doc, "k1", { snooze: "2026-12-01T15:00:00Z" }, later);
+  // A step isn't a move; taking it (open -> working) is.
+  expect(updateTicket(doc, "k1", { step: "Looked" }, later).ticket.snoozedUntil).toBe(
+    "2026-12-01T15:00:00.000Z",
+  );
+  expect(updateTicket(doc, "k1", { agent: "thread-1" }, later).ticket.snoozedUntil).toBeNull();
+});
