@@ -71,7 +71,7 @@ export function PhoneMarkup(props: {
   };
 
   return (
-    <div className="fixed inset-0 z-70 flex flex-col bg-black">
+    <div data-keyboard-avoid className="fixed inset-0 z-70 flex flex-col bg-black">
       <div className="pt-safe">
         <div className="flex items-center gap-2 p-2 text-white">
           <Button size="icon-xl" variant="ghost" aria-label="Cancel" onClick={props.onCancel}>

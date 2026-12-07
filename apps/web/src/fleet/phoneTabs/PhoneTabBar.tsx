@@ -4,6 +4,7 @@ import { BellIcon, CircleHelpIcon, FolderGit2Icon, MessageSquareIcon } from "luc
 import { type ReactNode, useEffect, useState } from "react";
 
 import { useSidebar } from "~/components/ui/sidebar";
+import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -51,7 +52,9 @@ export function PhoneTabBar() {
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const phone = usePhoneNow();
   const typing = useTyping();
-  const shown = isMobile && onHub && !typing;
+  // Focus inside a hub page's frame never reaches this document; the keyboard itself does (#5).
+  const keyboardOpen = useSoftwareKeyboardOpen();
+  const shown = isMobile && onHub && !typing && !keyboardOpen;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the page CSS to leave room for the bar while it shows
   useEffect(() => {

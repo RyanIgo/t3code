@@ -160,7 +160,7 @@ export function PhoneNewTicket(props: { readonly onClose: () => void }) {
   );
 
   return (
-    <div className="fixed inset-0 z-60 flex flex-col bg-background">
+    <div data-keyboard-avoid className="fixed inset-0 z-60 flex flex-col bg-background">
       <div className="border-b pt-safe">
         <header className="flex items-center gap-2 px-2 py-2">
           <Button size="icon-xl" variant="ghost" aria-label="Close" onClick={props.onClose}>
@@ -429,7 +429,7 @@ function RepoPicker(props: {
     </li>
   );
   return (
-    <div className="fixed inset-0 z-60 flex flex-col bg-background">
+    <div data-keyboard-avoid className="fixed inset-0 z-60 flex flex-col bg-background">
       <div className="border-b pt-safe">
         <header className="flex items-center gap-2 px-2 py-2">
           <Button size="icon-xl" variant="ghost" aria-label="Back" onClick={props.onBack}>

@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
     <title>Page</title>
     <style>
       :root {
@@ -1993,6 +1996,49 @@
       document.addEventListener("visibilitychange", poll);
       setInterval(poll, 4000);
       load();
+    </script>
+    <script>
+      // Fleet fork (#5): on a phone, keep the field being typed in and the button that sends it
+      // above the on-screen keyboard. The page shrinks when the keyboard opens (the app sizes this
+      // frame to the visible area); once it has, scroll the field's send button into view, then
+      // the field. The send button is the first primary button after the field in its nearest
+      // block that has one.
+      (() => {
+        const FIELD =
+          "textarea, input:not([type=checkbox], [type=radio], [type=file], [type=button], [type=submit])";
+        const SEND = "button[type=submit], button.primary, button.go, #save-next";
+        const sendFor = (field) => {
+          for (
+            let box = field.parentElement;
+            box && box !== document.body;
+            box = box.parentElement
+          ) {
+            const after = [...box.querySelectorAll(SEND)].find(
+              (b) => field.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING,
+            );
+            if (after) return after;
+          }
+          return null;
+        };
+        const room = document.createElement("style");
+        room.textContent = `:is(${FIELD}):focus { scroll-margin-block: 12px; }`;
+        document.head.append(room);
+        let timer;
+        const reveal = (delay) => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            const field = document.activeElement;
+            if (!field?.matches?.(FIELD)) return;
+            sendFor(field)?.scrollIntoView({ block: "nearest" });
+            field.scrollIntoView({ block: "nearest" });
+          }, delay);
+        };
+        document.addEventListener("focusin", (event) => {
+          if (event.target?.matches?.(FIELD)) reveal(350);
+        });
+        addEventListener("resize", () => reveal(50));
+        visualViewport?.addEventListener("resize", () => reveal(50));
+      })();
     </script>
   </body>
 </html>
