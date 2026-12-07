@@ -1,30 +1,16 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import {
-  BellIcon,
-  CalendarClockIcon,
-  CircleDotIcon,
-  EllipsisIcon,
-  FolderGit2Icon,
-  GaugeIcon,
-  MessageSquareIcon,
-  ServerIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { BellIcon, CircleHelpIcon, FolderGit2Icon, MessageSquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
-import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { useSidebar } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
-import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
 import { lastOpenedChat } from "../opening/lastOpenedChat";
+import { urgentCount, usePhoneNow } from "../phoneNow/phoneNowData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { phoneTab } from "./phoneTabs";
 
@@ -52,8 +38,9 @@ function useTyping(): boolean {
 }
 
 /**
- * Fleet fork: on a phone, a bottom bar with Now · Repos · Chat · More, so pages and chats are one
- * tap apart without the slide-in menu (which stays for the full chat list).
+ * Fleet fork: on a phone, a bottom bar with Now · Answer · Repos · Chat, so pages and chats are one
+ * tap apart without the slide-in menu (which stays for the full chat list). Now and Answer are the
+ * phone's own pages (#2); Machines, pull requests and settings open from Now's menu.
  */
 export function PhoneTabBar() {
   const { isMobile, openMobile, setOpenMobile } = useSidebar();
@@ -62,8 +49,7 @@ export function PhoneTabBar() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const threads = useVisibleThreadShells();
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const pullRequests = usePullRequestsSupported();
-  const issues = useIssuesSupported();
+  const phone = usePhoneNow();
   const typing = useTyping();
   const shown = isMobile && onHub && !typing;
 
@@ -81,7 +67,13 @@ export function PhoneTabBar() {
     to();
   };
   const lastChat = lastOpenedChat(threads, visits);
-  const tab = (id: string, label: string, icon: ReactNode, onClick: () => void) => (
+  const tab = (
+    id: string,
+    label: string,
+    icon: ReactNode,
+    onClick: () => void,
+    badge: { readonly count: number; readonly className: string } | null = null,
+  ) => (
     <button
       key={id}
       type="button"
@@ -92,52 +84,41 @@ export function PhoneTabBar() {
         active === id ? "text-primary" : "text-muted-foreground",
       )}
     >
-      {icon}
+      <span className="relative">
+        {icon}
+        {badge && badge.count > 0 ? (
+          <span
+            className={cn(
+              "absolute -top-1.5 -right-2.5 min-w-4 rounded-full px-1 text-3xs leading-4 font-semibold text-white",
+              badge.className,
+            )}
+          >
+            {badge.count}
+          </span>
+        ) : null}
+      </span>
       {label}
     </button>
   );
-  const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
-    ...(pullRequests
-      ? [
-          {
-            label: "Pull requests",
-            icon: <PullRequestGlyph.pullRequest />,
-            open: () =>
-              void navigate({ to: "/pull-requests", search: readPullRequestListPreferences() }),
-          },
-        ]
-      : []),
-    ...(issues
-      ? [
-          {
-            label: "Issues",
-            icon: <CircleDotIcon />,
-            open: () => void navigate({ to: "/issues", search: readIssueListPreferences() }),
-          },
-        ]
-      : []),
-    {
-      label: "Machines",
-      icon: <ServerIcon />,
-      open: () => void navigate({ to: "/hub/$page", params: { page: "machines" } }),
-    },
-    {
-      label: "Scheduled tasks",
-      icon: <CalendarClockIcon />,
-      open: () => void navigate({ to: "/hub/$page", params: { page: "scheduled" } }),
-    },
-    { label: "Usage", icon: <GaugeIcon />, open: () => void navigate({ to: "/usage" }) },
-    { label: "Settings", icon: <SettingsIcon />, open: () => void navigate({ to: "/settings" }) },
-  ];
   return (
     <nav
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-40 flex h-(--fleet-tabbar-height) border-t bg-background pb-safe"
     >
-      {tab("now", "Now", <BellIcon />, () => {
-        setView("now");
-        setOpenMobile(!(openMobile && view === "now"));
-      })}
+      {tab(
+        "now",
+        "Now",
+        <BellIcon />,
+        go(() => void navigate({ to: "/hub/$page", params: { page: "now" } })),
+        { count: urgentCount(phone), className: "bg-destructive" },
+      )}
+      {tab(
+        "answer",
+        "Answer",
+        <CircleHelpIcon />,
+        go(() => void navigate({ to: "/hub/$page", params: { page: "answer" } })),
+        { count: phone.asks.length, className: "bg-[var(--chart-4)]" },
+      )}
       {tab(
         "repos",
         "Repos",
@@ -160,31 +141,6 @@ export function PhoneTabBar() {
           }
         }),
       )}
-      <Menu>
-        <MenuTrigger
-          render={
-            <button
-              type="button"
-              aria-current={active === "more" ? "page" : undefined}
-              className={cn(
-                "flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 text-2xs font-medium [&_svg]:size-5",
-                active === "more" ? "text-primary" : "text-muted-foreground",
-              )}
-            />
-          }
-        >
-          <EllipsisIcon />
-          More
-        </MenuTrigger>
-        <MenuPopup side="top" align="end">
-          {more.map((item) => (
-            <MenuItem key={item.label} density="touch" onClick={go(item.open)}>
-              {item.icon}
-              {item.label}
-            </MenuItem>
-          ))}
-        </MenuPopup>
-      </Menu>
     </nav>
   );
 }

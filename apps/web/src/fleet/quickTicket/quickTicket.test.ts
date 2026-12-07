@@ -29,4 +29,18 @@ describe("quick ticket", () => {
       'Ticket ab12 on BizDev Leads (Hot fix): Map is blank. Take it with `node ~/.claude/skills/dev-desk/desk.mjs ticket take ab12`, then follow "Tickets" in the dev-desk skill.',
     );
   });
+  it("links the pictures sent with a ticket in its start line", () => {
+    expect(
+      ticketStartLine({
+        id: "ab12",
+        app: "Precon",
+        type: "issue",
+        title: "Report missing",
+        images: ["0123456789abcdef01234567.jpg"],
+        origin: "https://hub.example",
+      }),
+    ).toMatch(
+      /\nPictures sent with it: https:\/\/hub\.example\/fleet\/workpages\/images\/0123456789abcdef01234567\.jpg$/,
+    );
+  });
 });

@@ -3,6 +3,14 @@
 // back-and-forth stays on each chat's Work Items and never shows here.
 
 const URGENT = new Set(["approval", "question", "stuck"]);
+const PHONE = new Set(["approval", "question"]);
+
+/** Whether Rigo can act on what was raised from his phone (#2): the agent's say, else derived. */
+export function whereFor(raised) {
+  if (raised.notPhoneAt) return "computer";
+  if (raised.where === "phone" || raised.where === "computer") return raised.where;
+  return PHONE.has(raised.kind) ? "phone" : "computer";
+}
 
 /**
  * `chats` maps a thread id to what the machines reported about it ({ environmentId, title }).
@@ -32,6 +40,7 @@ export function needsList(workItems, chats, nowMs) {
         item: { id: item.id, number: item.number, title: item.title },
         kind: raised.kind,
         urgent: URGENT.has(raised.kind),
+        where: whereFor(raised),
         text: raised.text,
         options: raised.options ?? [],
         at: raised.at,
@@ -46,6 +55,7 @@ export function needsList(workItems, chats, nowMs) {
         deploy: deploy.id,
         kind: "issue",
         urgent: false,
+        where: "computer",
         text: `Deploy #${deploy.number} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
         options: [],
         at: deploy.finishedAt ?? deploy.requestedAt,

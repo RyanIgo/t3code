@@ -6,10 +6,12 @@ describe("phoneTab", () => {
   it("marks the tab a screen belongs to", () => {
     expect(phoneTab("/env-1/thread-1", false)).toBe("chat");
     expect(phoneTab("/env-1/thread-1", true)).toBe("now");
+    expect(phoneTab("/hub/now", false)).toBe("now");
+    expect(phoneTab("/hub/answer", false)).toBe("answer");
     expect(phoneTab("/hub/repos", false)).toBe("repos");
-    expect(phoneTab("/hub/machines", false)).toBe("more");
-    expect(phoneTab("/pull-requests", false)).toBe("more");
-    expect(phoneTab("/settings/general", false)).toBe("more");
+    // Machines, pull requests and settings open from Now's menu; no tab claims them.
+    expect(phoneTab("/hub/machines", false)).toBeNull();
+    expect(phoneTab("/settings/general", false)).toBeNull();
     expect(phoneTab("/draft/abc", false)).toBeNull();
     expect(phoneTab("/", false)).toBeNull();
   });

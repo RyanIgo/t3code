@@ -34,6 +34,7 @@ import {
 } from "./workPage.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
+import { phoneNow } from "./phoneNow.mjs";
 import { changeItems, itemsView, markAgentRead, planWake, wakeDue } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
@@ -1796,6 +1797,11 @@ async function handleProjects(pathname, req, res, login) {
     send(res, 200, needsList(notesDocument().workItems, reportedChats(), Date.now()));
     return true;
   }
+  if (pathname === "/fleet/phone-now" && req.method === "GET") {
+    const doc = notesDocument();
+    send(res, 200, phoneNow(doc.workItems, reportedChats(), ticketList(doc), Date.now()));
+    return true;
+  }
   if (pathname === "/fleet/items-home" && req.method === "GET") {
     send(res, 200, itemsHome(notesDocument().workItems, reportedChats(), Date.now()));
     return true;
@@ -1919,6 +1925,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/nav" ||
         pathname === "/fleet/sidebar" ||
         pathname === "/fleet/needs" ||
+        pathname === "/fleet/phone-now" ||
         pathname === "/fleet/items-home" ||
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages") ||

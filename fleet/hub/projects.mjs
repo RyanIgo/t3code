@@ -7,6 +7,7 @@ const LANES = ["now", "next", "later", "parked", "done"];
 const KINDS = ["error", "update", "feedback", "idea"];
 const OBJECTIVE_LANES = ["now", "next", "later"];
 const AGENT_ROLES = ["frontend", "developer", "maintenance"];
+const TICKET_IMAGE = /^[a-f0-9]{24}\.(png|jpg|gif|webp)$/;
 const TICKET_TYPES = ["hotfix", "question", "issue", "request", "reconcile"];
 const CHANNELS = ["teams", "email", "app", "phone", "in person"];
 // open: no agent yet · working · you: waiting on Rigo · them: waiting on the person · closed
@@ -261,6 +262,10 @@ export function addTicket(doc, input, at, newId) {
   if (!TICKET_TYPES.includes(input?.type))
     return { error: `type must be one of ${TICKET_TYPES.join(", ")}` };
   const said = line(input?.said, 2000);
+  // Pictures sent with it (#2: a photo, screenshot or mark-up from the phone), by hub image id.
+  const pictures = Array.isArray(input?.images)
+    ? [...new Set(input.images.map(String).filter((id) => TICKET_IMAGE.test(id)))].slice(0, 12)
+    : [];
   const ticket = {
     id: newId,
     app,
@@ -275,6 +280,7 @@ export function addTicket(doc, input, at, newId) {
     link: null,
     steps: [],
     messages: said ? [{ from: "them", text: said, at }] : [],
+    images: pictures,
     outcome: null,
     backlogId: null,
     createdAt: at,

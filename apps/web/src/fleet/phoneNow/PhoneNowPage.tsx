@@ -1,0 +1,571 @@
+import { useNavigate } from "@tanstack/react-router";
+import {
+  CalendarClockIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CircleDotIcon,
+  EllipsisIcon,
+  GaugeIcon,
+  MonitorIcon,
+  PlusIcon,
+  ServerIcon,
+  SettingsIcon,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
+import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { cn } from "~/lib/utils";
+import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
+
+import { type Need, refreshNeeds } from "../needs/needsData";
+import { useFleetChats } from "../sidebar/FleetSidebar";
+import { buildNow } from "../sidebar/fleetSidebar.logic";
+import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { timeAgo } from "../workItems/workItems";
+import { changeWorkItems } from "../workItems/workItemsStore";
+import { NeedSheet, needLabel } from "./NeedSheet";
+import { PhoneNewTicket } from "./PhoneNewTicket";
+import {
+  asksByChat,
+  type AskChat,
+  type Hotfix,
+  needWhere,
+  refreshPhoneNow,
+  usePhoneNow,
+} from "./phoneNowData";
+import { failToast, useOpenChat, WhereTag } from "./phoneParts";
+
+const NO_QUIET: ReadonlySet<string> = new Set();
+
+type UrgentRow =
+  | { readonly kind: "need"; readonly need: Need; readonly red: boolean; readonly at: string }
+  | {
+      readonly kind: "chat";
+      readonly key: string;
+      readonly threadId: string;
+      readonly environmentId: string;
+      readonly title: string;
+      readonly reason: "approval" | "question";
+      readonly app: string | null;
+      readonly at: string;
+    }
+  | { readonly kind: "asks"; readonly chat: AskChat; readonly at: string }
+  | { readonly kind: "hotfix"; readonly ticket: Hotfix; readonly at: string };
+
+const isRed = (row: UrgentRow) => (row.kind === "need" ? row.red : true);
+
+function Section(props: {
+  readonly title: string;
+  readonly count: number;
+  readonly hint: ReactNode;
+  readonly badge?: ReactNode;
+  readonly tone: "red" | "muted";
+  readonly children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <div>
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          {props.title}
+          <span
+            className={cn(
+              "rounded-full px-2 text-xs leading-5",
+              props.tone === "red" ? "bg-destructive text-white" : "bg-muted text-muted-foreground",
+            )}
+          >
+            {props.count}
+          </span>
+          {props.badge ? <span className="ms-auto">{props.badge}</span> : null}
+        </h2>
+        <p className="text-xs text-muted-foreground">{props.hint}</p>
+      </div>
+      {props.children}
+    </section>
+  );
+}
+
+function RowCard(props: {
+  readonly tone: "red" | "amber" | "purple" | "plain";
+  readonly onClick: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      className={cn(
+        "flex w-full cursor-pointer flex-col gap-1 rounded-xl border border-l-4 bg-card px-3 py-2.5 text-left active:bg-muted",
+        props.tone === "red" && "border-l-destructive",
+        props.tone === "amber" && "border-l-warning",
+        props.tone === "purple" && "border-l-guest",
+        props.tone === "plain" && "border-l-border",
+      )}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+/**
+ * Fleet fork (#2): the phone's own Now. Urgent first (each row says whether the phone can do it),
+ * then Ready to test (computer work), then everything else folded. "+ New ticket" sits above the
+ * tab bar. The web's Now is unchanged.
+ */
+export function PhoneNowPage() {
+  const data = usePhoneNow();
+  const hub = useHubSidebar();
+  const { chats, byKey } = useFleetChats(NO_QUIET);
+  const navigate = useNavigate();
+  const openChat = useOpenChat();
+  const pullRequests = usePullRequestsSupported();
+  const issues = useIssuesSupported();
+  const [open, setOpen] = useState<Need | null>(null);
+  const [newTicket, setNewTicket] = useState(false);
+  const [elseOpen, setElseOpen] = useState(false);
+  const now = new Date(useNowMinute());
+
+  const askChats = asksByChat(data.asks);
+  const nowEntries = buildNow(chats, hub);
+  const urgent: UrgentRow[] = [
+    // Questions the phone can answer go to the Answer tab, one row per chat here.
+    ...data.needs
+      .filter((need) => !(need.kind === "question" && needWhere(need) === "phone"))
+      .map((need): UrgentRow => ({ kind: "need", need, red: need.urgent, at: need.at })),
+    ...askChats.map((chat): UrgentRow => ({
+      kind: "asks",
+      chat,
+      at: chat.asks.reduce((max, ask) => (ask.at > max ? ask.at : max), ""),
+    })),
+    ...nowEntries.flatMap((entry): UrgentRow[] => {
+      if (entry.kind !== "chat") return [];
+      if (entry.reason !== "approval" && entry.reason !== "question") return [];
+      const thread = byKey.get(entry.chat.key);
+      return [
+        {
+          kind: "chat",
+          key: entry.chat.key,
+          threadId: entry.chat.threadId,
+          environmentId: entry.chat.environmentId,
+          title: thread?.title ?? "A chat",
+          reason: entry.reason,
+          app: entry.app,
+          at: entry.chat.at,
+        },
+      ];
+    }),
+    ...data.hotfixes.map((ticket): UrgentRow => ({ kind: "hotfix", ticket, at: ticket.at })),
+  ].toSorted((a, b) => Number(isRed(b)) - Number(isRed(a)) || b.at.localeCompare(a.at));
+
+  const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
+  const waiting = nowEntries.filter(
+    (entry) =>
+      entry.kind === "ticket" ||
+      entry.reason === "waiting" ||
+      entry.reason === "ticket" ||
+      entry.reason === "failed",
+  );
+  const finished = nowEntries.filter(
+    (entry) => entry.kind === "chat" && entry.reason === "finished",
+  );
+  const titleOf = (key: string) => byKey.get(key)?.title ?? "A chat";
+
+  const unsnooze = (threadId: string, item: string) =>
+    void changeWorkItems(threadId, { op: "snooze", item, until: new Date().toISOString() })
+      .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))
+      .catch(failToast);
+
+  const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
+    ...(pullRequests
+      ? [
+          {
+            label: "Pull requests",
+            icon: <PullRequestGlyph.pullRequest />,
+            open: () =>
+              void navigate({ to: "/pull-requests", search: readPullRequestListPreferences() }),
+          },
+        ]
+      : []),
+    ...(issues
+      ? [
+          {
+            label: "Issues",
+            icon: <CircleDotIcon />,
+            open: () => void navigate({ to: "/issues", search: readIssueListPreferences() }),
+          },
+        ]
+      : []),
+    {
+      label: "Machines",
+      icon: <ServerIcon />,
+      open: () => void navigate({ to: "/hub/$page", params: { page: "machines" } }),
+    },
+    {
+      label: "Scheduled tasks",
+      icon: <CalendarClockIcon />,
+      open: () => void navigate({ to: "/hub/$page", params: { page: "scheduled" } }),
+    },
+    { label: "Usage", icon: <GaugeIcon />, open: () => void navigate({ to: "/usage" }) },
+    { label: "Settings", icon: <SettingsIcon />, open: () => void navigate({ to: "/settings" }) },
+  ];
+
+  const urgentRow = (row: UrgentRow) => {
+    if (row.kind === "need") {
+      const { need } = row;
+      const where = needWhere(need);
+      return (
+        <li key={need.id}>
+          <RowCard tone={row.red ? "red" : "amber"} onClick={() => setOpen(need)}>
+            <span className="flex w-full items-center gap-1.5 text-xs">
+              <span className={cn("font-semibold", row.red ? "text-destructive" : "text-warning")}>
+                {needLabel(need)}
+              </span>
+              <span className="min-w-0 truncate text-muted-foreground">
+                {[need.chat ?? need.app, need.item ? `#${need.item.number}` : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              <span className="ms-auto">
+                <WhereTag where={where} />
+              </span>
+            </span>
+            <span className="line-clamp-1 text-sm font-semibold">
+              {need.item?.title ?? need.text}
+            </span>
+            <span className="line-clamp-2 text-sm text-muted-foreground">{need.text}</span>
+            <span className="flex w-full items-center gap-1.5 text-xs text-muted-foreground">
+              {where === "computer" ? (
+                <span className="inline-flex items-center gap-1 opacity-60">
+                  <MonitorIcon className="size-3" /> Actions at a computer · Snooze or Dismiss here
+                </span>
+              ) : need.options.length > 0 ? (
+                <span className="truncate">{need.options.join(" · ")}</span>
+              ) : null}
+              <span className="ms-auto shrink-0">{timeAgo(need.at, now)} ›</span>
+            </span>
+          </RowCard>
+        </li>
+      );
+    }
+    if (row.kind === "asks") {
+      const count = row.chat.asks.length;
+      return (
+        <li key={`asks:${row.chat.threadId}`}>
+          <RowCard
+            tone="purple"
+            onClick={() =>
+              void navigate({
+                to: "/hub/$page",
+                params: { page: "answer" },
+                search: {},
+              })
+            }
+          >
+            <span className="flex w-full items-center gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-guest text-sm font-bold text-white">
+                ?
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">
+                  {count} question{count === 1 ? "" : "s"} · {row.chat.chat ?? row.chat.app}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  The agent is waiting on your answers
+                </span>
+              </span>
+              <WhereTag where="phone" />
+            </span>
+          </RowCard>
+        </li>
+      );
+    }
+    if (row.kind === "chat")
+      return (
+        <li key={`chat:${row.key}`}>
+          <RowCard tone="red" onClick={() => openChat(row.threadId, row.environmentId)}>
+            <span className="flex w-full items-center gap-1.5 text-xs">
+              <span className="font-semibold text-destructive">
+                {row.reason === "approval" ? "Approval" : "Question"}
+              </span>
+              <span className="min-w-0 truncate text-muted-foreground">{row.app}</span>
+              <span className="ms-auto">
+                <WhereTag where="phone" />
+              </span>
+            </span>
+            <span className="line-clamp-1 text-sm font-semibold">{row.title}</span>
+            <span className="flex w-full text-xs text-muted-foreground">
+              {row.reason === "approval"
+                ? "The chat is waiting for your approval"
+                : "The chat asked you something"}
+              <span className="ms-auto">Open ›</span>
+            </span>
+          </RowCard>
+        </li>
+      );
+    const { ticket } = row;
+    return (
+      <li key={`hotfix:${ticket.id}`}>
+        <RowCard
+          tone="red"
+          onClick={() =>
+            void navigate({
+              to: "/hub/$page",
+              params: { page: "repos" },
+              search: {
+                path: `/fleet/project?app=${encodeURIComponent(ticket.app)}#ticket-${ticket.id}`,
+              },
+            })
+          }
+        >
+          <span className="flex w-full items-center gap-1.5 text-xs">
+            <span className="font-semibold text-destructive">Hot fix</span>
+            <span className="min-w-0 truncate text-muted-foreground">
+              {[ticket.app, ticket.who].filter(Boolean).join(" · ")}
+            </span>
+            <span className="ms-auto">
+              <WhereTag where="phone" />
+            </span>
+          </span>
+          <span className="line-clamp-1 text-sm font-semibold">{ticket.title}</span>
+          <span className="flex w-full text-xs text-muted-foreground">
+            {ticket.waitingFor ?? (ticket.state === "working" ? "Its agent is on it" : "Open")}
+            <span className="ms-auto">Open ›</span>
+          </span>
+        </RowCard>
+      </li>
+    );
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background">
+      <div className="flex flex-col gap-5 px-4 pt-4 pb-32">
+        <header className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl font-bold">Now</h1>
+            <p className="text-xs text-muted-foreground">
+              {working.length} chat{working.length === 1 ? "" : "s"} working
+            </p>
+          </div>
+          <Menu>
+            <MenuTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="More"
+                  className="flex size-10 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+                />
+              }
+            >
+              <EllipsisIcon className="size-5" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {more.map((item) => (
+                <MenuItem key={item.label} density="touch" onClick={item.open}>
+                  {item.icon}
+                  {item.label}
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        </header>
+
+        <Section
+          title="Urgent"
+          tone="red"
+          count={urgent.length}
+          hint="Only you can unblock these. Each row says if you can do it from here."
+        >
+          {urgent.length === 0 ? (
+            <p className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">
+              Nothing urgent.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-2">{urgent.map(urgentRow)}</ul>
+          )}
+        </Section>
+
+        {data.toTest.length > 0 ? (
+          <Section
+            title="Ready to test"
+            tone="muted"
+            count={data.toTest.length}
+            badge={<WhereTag where="computer" short />}
+            hint="For when you're back at a computer."
+          >
+            <ul className="flex flex-col gap-1.5">
+              {data.toTest.map((row) => (
+                <li key={row.id}>
+                  <RowCard tone="plain" onClick={() => openChat(row.threadId, row.environmentId)}>
+                    <span className="line-clamp-1 text-sm font-medium">
+                      #{row.item.number} {row.item.title}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"} left
+                    </span>
+                  </RowCard>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+
+        <section className="rounded-xl border bg-card">
+          <button
+            type="button"
+            aria-expanded={elseOpen}
+            onClick={() => setElseOpen(!elseOpen)}
+            className="flex w-full cursor-pointer items-center gap-2 px-3 py-3 text-left"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-semibold">Everything else</span>
+              <span className="block text-xs text-muted-foreground">
+                Working {working.length} · Finished {finished.length} · Waiting on you{" "}
+                {waiting.length}
+                {data.snoozedNeeds.length > 0 ? ` · Snoozed ${data.snoozedNeeds.length}` : ""}
+              </span>
+            </span>
+            {elseOpen ? (
+              <ChevronDownIcon className="size-5 text-muted-foreground" />
+            ) : (
+              <ChevronRightIcon className="size-5 text-muted-foreground" />
+            )}
+          </button>
+          {elseOpen ? (
+            <div className="flex flex-col gap-4 border-t px-3 py-3">
+              {waiting.length > 0 ? (
+                <ElseGroup title={`Waiting on you (${waiting.length})`}>
+                  {waiting.map((entry) =>
+                    entry.kind === "ticket" ? (
+                      <ElseRow
+                        key={`t:${entry.ticket.id}`}
+                        title={entry.ticket.title}
+                        detail={`${entry.ticket.app} · ${entry.ticket.waitingFor}`}
+                        onClick={() =>
+                          void navigate({
+                            to: "/hub/$page",
+                            params: { page: "repos" },
+                            search: {
+                              path: `/fleet/project?app=${encodeURIComponent(entry.ticket.app)}#ticket-${entry.ticket.id}`,
+                            },
+                          })
+                        }
+                      />
+                    ) : (
+                      <ElseRow
+                        key={entry.chat.key}
+                        title={titleOf(entry.chat.key)}
+                        detail={[
+                          entry.app,
+                          entry.detail ?? (entry.reason === "failed" ? "Failed" : null),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        onClick={() => openChat(entry.chat.threadId, entry.chat.environmentId)}
+                      />
+                    ),
+                  )}
+                </ElseGroup>
+              ) : null}
+              <ElseGroup title={`Working (${working.length})`}>
+                {working.map((chat) => (
+                  <ElseRow
+                    key={chat.key}
+                    title={titleOf(chat.key)}
+                    detail={timeAgo(chat.at, now)}
+                    onClick={() => openChat(chat.threadId, chat.environmentId)}
+                  />
+                ))}
+              </ElseGroup>
+              {finished.length > 0 ? (
+                <ElseGroup title={`Finished, not opened (${finished.length})`}>
+                  {finished.map((entry) =>
+                    entry.kind === "chat" ? (
+                      <ElseRow
+                        key={entry.chat.key}
+                        title={titleOf(entry.chat.key)}
+                        detail={[entry.app, timeAgo(entry.chat.at, now)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        onClick={() => openChat(entry.chat.threadId, entry.chat.environmentId)}
+                      />
+                    ) : null,
+                  )}
+                </ElseGroup>
+              ) : null}
+              {data.snoozedNeeds.length > 0 ? (
+                <ElseGroup title={`Snoozed (${data.snoozedNeeds.length})`}>
+                  {data.snoozedNeeds.map((need) => (
+                    <ElseRow
+                      key={need.id}
+                      title={need.item.title}
+                      detail={`Back at ${new Date(need.until).toLocaleString(undefined, {
+                        weekday: "short",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })} · tap to un-snooze`}
+                      onClick={() => unsnooze(need.threadId, need.item.id)}
+                    />
+                  ))}
+                </ElseGroup>
+              ) : null}
+              <ElseRow
+                title="Machines"
+                detail="Health and updates"
+                onClick={() => void navigate({ to: "/hub/$page", params: { page: "machines" } })}
+              />
+            </div>
+          ) : null}
+        </section>
+      </div>
+
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--fleet-tabbar-height)+0.75rem)] z-30 flex justify-center px-4">
+        <button
+          type="button"
+          onClick={() => setNewTicket(true)}
+          className="pointer-events-auto flex h-12 w-full max-w-md cursor-pointer items-center justify-center gap-2 rounded-full bg-primary text-base font-semibold text-primary-foreground shadow-lg active:scale-[0.98]"
+        >
+          <PlusIcon className="size-5" /> New ticket
+        </button>
+      </div>
+
+      <NeedSheet need={open} now={now} onClose={() => setOpen(null)} />
+      {newTicket ? <PhoneNewTicket onClose={() => setNewTicket(false)} /> : null}
+    </div>
+  );
+}
+
+function ElseGroup(props: { readonly title: string; readonly children: ReactNode }) {
+  return (
+    <div>
+      <h3 className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        {props.title}
+      </h3>
+      <ul className="flex flex-col">{props.children}</ul>
+    </div>
+  );
+}
+
+function ElseRow(props: {
+  readonly title: string;
+  readonly detail: string;
+  readonly onClick: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={props.onClick}
+        className="flex w-full cursor-pointer items-center gap-2 rounded-md py-2 text-left active:bg-muted"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm">{props.title}</span>
+          <span className="block truncate text-xs text-muted-foreground">{props.detail}</span>
+        </span>
+        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+    </li>
+  );
+}

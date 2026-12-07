@@ -18,6 +18,9 @@ export const PROGRESS_STAGES = ["planned", "helper", "building", "merged"];
 // What the agent (or its helper) raises to Rigo when it can't go on alone.
 // "issue" (#27) is awareness: something wrong or in conflict that Rigo should know about.
 export const BLOCK_KINDS = ["stuck", "approval", "question", "issue"];
+// Where Rigo can act on what was raised (#2, phone Now): an agent may say; otherwise it is derived
+// (approvals and questions from the phone, being stuck or an issue at a computer).
+export const BLOCK_WHERE = ["phone", "computer"];
 const LATER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
@@ -435,7 +438,10 @@ export function changeItems(current, body, { at, by, id }) {
           .filter(Boolean)
           .slice(0, 6)
       : [];
+    if (body.where !== undefined && body.where !== null && !BLOCK_WHERE.includes(body.where))
+      return { error: `where is one of ${BLOCK_WHERE.join(", ")}` };
     item.blocked = { kind: body.kind, text, at, answeredAt: null, options };
+    if (body.where) item.blocked.where = body.where;
     item.comments.push({ id, kind: "note", by, at, text: `${body.kind}: ${text}`, images: [] });
     touch(state, item, at, by);
     return { state, item };
@@ -469,6 +475,26 @@ export function changeItems(current, body, { at, by, id }) {
       by,
       `answered what you raised ("${firstLine(item.blocked.text)}"): ${answer}`,
     );
+    return { state, item };
+  }
+  if (op === "not-phone") {
+    // Rigo can't do this from his phone (#2): it leaves the phone's Answer tab and waits for him at
+    // a computer. On what was raised, or on one question card (`question`). `on: false` undoes it.
+    // Not news for the agent: it keeps waiting either way.
+    if (isAgent(by)) return { error: "Only Rigo says what he can't do from his phone." };
+    const on = body.on !== false;
+    if (body.question !== undefined) {
+      const question = item.comments.find((c) => c.id === body.question && c.kind === "question");
+      if (!question) return { error: "No such question on this item." };
+      if (on) question.notPhoneAt = at;
+      else delete question.notPhoneAt;
+      return { state, item, comment: question };
+    }
+    if (!item.blocked || item.blocked.answeredAt)
+      return { error: "Nothing is raised on that item." };
+    item.blocked = { ...item.blocked };
+    if (on) item.blocked.notPhoneAt = at;
+    else delete item.blocked.notPhoneAt;
     return { state, item };
   }
   if (op === "replace-test" || op === "withdraw-test") {
@@ -542,7 +568,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, replace-test or withdraw-test",
+      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test or withdraw-test",
   };
 }
 

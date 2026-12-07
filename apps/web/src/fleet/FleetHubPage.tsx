@@ -16,6 +16,8 @@ import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
 import { ItemsHome } from "./home/ItemsHome";
 import { MachinesPage } from "./machines/MachineHealth";
+import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
+import { PhoneNowPage } from "./phoneNow/PhoneNowPage";
 
 /** Scheduled tasks with the settings page's project and machine pickers, kept on this page. */
 function ScheduledHubPage() {
@@ -45,6 +47,16 @@ export function fleetHubSearch(search: Record<string, unknown>): { path?: string
 /** Fleet fork: one of the hub's admin pages, full width beside the sidebar. */
 export function FleetHubPage({ page, path }: { page: string; path?: string | undefined }) {
   const item = useFleetNavItem(page);
+  // #2: the phone's own Now and Answer tabs; the bottom bar is their navigation, so no header.
+  if (page === "now" || page === "answer")
+    return (
+      <SidebarInset
+        {...workspaceAreaProps("fleet-hub", 1)}
+        className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+      >
+        {page === "now" ? <PhoneNowPage /> : <PhoneAnswerPage />}
+      </SidebarInset>
+    );
   const src = path ?? item?.path;
   return (
     <SidebarInset
