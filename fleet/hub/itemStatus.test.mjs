@@ -172,3 +172,57 @@ describe("Rigo moves items himself", () => {
     );
   });
 });
+
+describe("closing (#7 round 2)", () => {
+  it("closes as Done, or as Won't do with a reason that labels it in Done", () => {
+    const done = step(created(), { op: "status", item: 1, status: "done", outcome: "done" });
+    expect(itemSummary(done.items[0])).toMatchObject({ move: "done", wontDo: null });
+    expect(
+      attempt(created(), { op: "status", item: 1, status: "done", outcome: "wontdo" }).error,
+    ).toMatch(/won't be done/);
+    expect(
+      attempt(created(), { op: "status", item: 1, status: "agent", outcome: "wontdo", reason: "x" })
+        .error,
+    ).toMatch(/status done/);
+    expect(
+      attempt(created(), { op: "status", item: 1, status: "done", outcome: "nah" }).error,
+    ).toMatch(/outcome/);
+    const wont = step(created(), {
+      op: "status",
+      item: 1,
+      status: "done",
+      outcome: "wontdo",
+      reason: "Procore does this now",
+    });
+    expect(wont.items[0].status).toBe("done");
+    expect(itemSummary(wont.items[0])).toMatchObject({
+      move: "done",
+      wontDo: "Procore does this now",
+    });
+    expect(wont.items[0].comments.at(-1).text).toBe("Won't do: Procore does this now");
+  });
+
+  it("drops the Won't do label when the item is reopened or the agent posts a new check", () => {
+    const wont = () =>
+      step(withCheck(), {
+        op: "status",
+        item: 1,
+        status: "done",
+        outcome: "wontdo",
+        reason: "not needed",
+      });
+    const reopened = step(wont(), { op: "status", item: 1, status: "test" });
+    expect(reopened.items[0].wontDo).toBeUndefined();
+    expect(itemSummary(reopened.items[0]).wontDo).toBeNull();
+    const checked = step(
+      wont(),
+      { op: "comment", item: 1, kind: "test", text: "Try again" },
+      "agent",
+    );
+    expect(checked.items[0].status).toBe("test");
+    expect(itemSummary(checked.items[0]).wontDo).toBeNull();
+    // Closing as plain Done afterwards doesn't bring the old label back.
+    const redone = step(reopened, { op: "status", item: 1, status: "done" });
+    expect(itemSummary(redone.items[0]).wontDo).toBeNull();
+  });
+});

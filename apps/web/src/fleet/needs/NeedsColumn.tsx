@@ -7,6 +7,7 @@ import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
+import { ItemClosePopover } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { MaybeSettledTag } from "./MaybeSettledTag";
@@ -114,6 +115,12 @@ function NeedRow(props: {
         <Button size="xs" variant="ghost" disabled={busy} onClick={() => setSnoozing(!snoozing)}>
           <BellOffIcon /> Snooze
         </Button>
+        {need.item ? (
+          <ItemClosePopover
+            target={{ threadId: need.threadId, item: need.item }}
+            onClosed={() => void refreshNeeds()}
+          />
+        ) : null}
         <Tip tip="Open the item and its chat">
           <Button size="xs" variant="ghost" onClick={() => props.onMoreInfo(need)}>
             <InfoIcon /> More info

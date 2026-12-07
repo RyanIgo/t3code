@@ -26,7 +26,7 @@ import { refreshNeeds } from "../needs/needsData";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import { buildNow } from "../sidebar/fleetSidebar.logic";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
-import { ItemStatusSheet, type StatusTarget, StatusChip } from "../workItems/ItemStatusPicker";
+import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { NeedSheet, needLabel } from "./NeedSheet";
@@ -628,7 +628,7 @@ function StatusButton(props: {
       aria-label={`Change the status of ${props.label}`}
       className="shrink-0 cursor-pointer rounded-full active:opacity-70"
     >
-      <StatusChip move={props.move} size="touch" />
+      <StatusPill move={props.move} size="touch" />
     </button>
   );
 }

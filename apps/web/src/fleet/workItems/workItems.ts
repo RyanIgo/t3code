@@ -82,7 +82,7 @@ export const STATUS_CHOICES: ReadonlyArray<{
 ];
 
 /** The short label of whose move it is, for a status chip. */
-export const MOVE_LABEL: Record<ItemMove, string> = {
+const MOVE_LABEL: Record<ItemMove, string> = {
   you: "Your move",
   agent: "Agent working",
   waiting: "Waiting",
@@ -90,6 +90,24 @@ export const MOVE_LABEL: Record<ItemMove, string> = {
   new: "New",
   done: "Done",
 };
+
+/** The pill's label: whose move, or "Won't do" for an item closed that way. */
+export function pillLabel(move: ItemMove, wontDo?: string | null): string {
+  return move === "done" && wontDo ? "Won't do" : MOVE_LABEL[move];
+}
+
+/** One-tap endings for a ticket's "how it ended" (#7); free text works too. */
+export const TICKET_ENDINGS: ReadonlyArray<string> = ["Fixed", "Answered", "Won't do", "Duplicate"];
+
+/** What still waits on Rigo in an item, for a list row's meta line; null when nothing does. */
+export function openWork(summary: ItemSummary): string | null {
+  const parts: string[] = [];
+  if (summary.toTest > 0)
+    parts.push(`${summary.toTest} check${summary.toTest === 1 ? "" : "s"} open`);
+  if (summary.questions > 0)
+    parts.push(`${summary.questions} question${summary.questions === 1 ? "" : "s"}`);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
 
 /** The status choice that matches an item now, so the picker can mark it. */
 export function currentChoice(status: ItemStatus, move: ItemMove): ItemStatus | null {
@@ -146,6 +164,8 @@ export interface ItemSummary {
   readonly move: ItemMove;
   /** Waiting or Parked: the reason given. */
   readonly hold: string | null;
+  /** Closed as "Won't do" (#7): the reason; null when open or plain Done. */
+  readonly wontDo: string | null;
 }
 
 export interface ItemFlag {
@@ -589,6 +609,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
             ) || null,
           move: oneOf<ItemMove | "">(summary.move, MOVE_IDS, "") || fallbackMove(entry, summary),
           hold: strOrNull(summary.hold),
+          wontDo: strOrNull(summary.wontDo),
         },
       },
     ];

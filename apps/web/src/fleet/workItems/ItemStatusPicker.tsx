@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { BanIcon, CheckIcon, ChevronDownIcon, CircleCheckBigIcon } from "lucide-react";
 import { type ReactElement, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -12,7 +12,7 @@ import {
   currentChoice,
   type ItemMove,
   type ItemStatus,
-  MOVE_LABEL,
+  pillLabel,
   STATUS_CHOICES,
 } from "./workItems";
 import { changeWorkItems } from "./workItemsStore";
@@ -28,34 +28,57 @@ export interface StatusTarget {
   readonly status: ItemStatus;
   readonly move: ItemMove;
   readonly hold?: string | null;
+  readonly wontDo?: string | null;
 }
 
+/**
+ * One colour per whose-move (#7 round 2), the same on the item list, the item card, Needs you and
+ * the phone. Light mode: solid tints with dark text so each reads at a glance.
+ */
 const MOVE_TONE: Record<ItemMove, string> = {
-  you: "bg-fuchsia-600/12 text-fuchsia-700 border-fuchsia-600/30",
-  agent: "bg-info/10 text-info border-info/30",
-  waiting: "bg-warning/15 text-warning-foreground border-warning/40",
-  parked: "bg-muted text-muted-foreground border-border",
-  new: "bg-muted text-foreground border-border",
-  done: "bg-primary/10 text-primary border-primary/30",
+  you: "bg-fuchsia-100 text-fuchsia-800 border-fuchsia-300",
+  agent: "bg-sky-100 text-sky-800 border-sky-300",
+  waiting: "bg-amber-100 text-amber-900 border-amber-300",
+  parked: "bg-slate-100 text-slate-700 border-slate-300",
+  new: "bg-white text-zinc-700 border-zinc-300",
+  done: "bg-emerald-100 text-emerald-800 border-emerald-300",
+};
+const DOT_TONE: Record<ItemMove, string> = {
+  you: "bg-fuchsia-600",
+  agent: "bg-sky-600",
+  waiting: "bg-amber-500",
+  parked: "bg-slate-400",
+  new: "bg-zinc-400",
+  done: "bg-emerald-600",
 };
 
-/** The chip: whose move it is. `size="touch"` on the phone (44 px tall). */
-export function StatusChip(props: {
+/**
+ * The status pill: whose move it is, or "Won't do". `size="touch"` on the phone (44 px tall).
+ * `changeable` adds the chevron that says a tap opens the picker.
+ */
+export function StatusPill(props: {
   readonly move: ItemMove;
+  readonly wontDo?: string | null;
   readonly size?: "compact" | "touch";
+  readonly changeable?: boolean;
   readonly className?: string;
 }) {
+  const wont = props.move === "done" && Boolean(props.wontDo);
   return (
     <span
       className={cn(
         "inline-flex shrink-0 items-center gap-1 rounded-full border font-semibold whitespace-nowrap",
         props.size === "touch" ? "min-h-11 px-3 text-xs" : "px-2 py-0.5 text-2xs",
-        MOVE_TONE[props.move],
+        wont ? "border-border bg-muted text-muted-foreground" : MOVE_TONE[props.move],
         props.className,
       )}
     >
-      {MOVE_LABEL[props.move]}
-      <ChevronDownIcon className="size-3 opacity-70" />
+      <span
+        aria-hidden
+        className={cn("size-1.5 rounded-full", wont ? "bg-muted-foreground" : DOT_TONE[props.move])}
+      />
+      {pillLabel(props.move, props.wontDo)}
+      {props.changeable === false ? null : <ChevronDownIcon className="size-3 opacity-70" />}
     </span>
   );
 }
@@ -165,13 +188,111 @@ function StatusChoices(props: {
   );
 }
 
+/**
+ * Close an item (#7 round 2): Done, or Won't do with a short reason (it stays in Done with that
+ * label). One form for the item card, Needs you and the phone.
+ */
+export function CloseItemForm(props: {
+  readonly target: Pick<StatusTarget, "threadId" | "item">;
+  readonly touch: boolean;
+  readonly onDone: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const close = async (outcome: "done" | "wontdo") => {
+    if (outcome === "wontdo" && !reason.trim()) return;
+    setBusy(true);
+    try {
+      await changeWorkItems(props.target.threadId, {
+        op: "status",
+        item: props.target.item.id,
+        status: "done",
+        outcome,
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
+      });
+      toastManager.add({
+        type: "success",
+        title: `#${props.target.item.number} closed${outcome === "wontdo" ? " as won't do" : ""}`,
+      });
+      props.onDone();
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: "Couldn't close it",
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const size = props.touch ? "xl" : "sm";
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm font-medium">Close #{props.target.item.number}</p>
+      <Textarea
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="How it ended (needed for Won't do)"
+        aria-label="How it ended"
+        maxLength={1000}
+        className={props.touch ? "min-h-11" : undefined}
+      />
+      <div className="grid grid-cols-2 gap-1.5">
+        <Button size={size} disabled={busy} onClick={() => void close("done")}>
+          <CheckIcon /> Done
+        </Button>
+        <Button
+          size={size}
+          variant="outline"
+          disabled={busy || !reason.trim()}
+          onClick={() => void close("wontdo")}
+        >
+          <BanIcon /> Won't do
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** A "Close" button opening the close form in a popover (web). */
+export function ItemClosePopover(props: {
+  readonly target: Pick<StatusTarget, "threadId" | "item">;
+  readonly size?: "xs" | "sm";
+  readonly onClosed?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button size={props.size ?? "xs"} variant="outline">
+            <CircleCheckBigIcon /> Close
+          </Button>
+        }
+      />
+      <PopoverPopup align="end" width="md" padding="compact">
+        {open ? (
+          <CloseItemForm
+            target={props.target}
+            touch={false}
+            onDone={() => {
+              setOpen(false);
+              props.onClosed?.();
+            }}
+          />
+        ) : null}
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 /** The item card's chip, opening the picker in a popover. */
 export function ItemStatusPopover(props: { readonly target: StatusTarget }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={`Status: ${MOVE_LABEL[props.target.move]}. Change it`}
+        aria-label={`Status: ${pillLabel(props.target.move, props.target.wontDo)}. Change it`}
         render={
           <button
             type="button"
@@ -179,7 +300,7 @@ export function ItemStatusPopover(props: { readonly target: StatusTarget }) {
           />
         }
       >
-        <StatusChip move={props.target.move} />
+        <StatusPill move={props.target.move} wontDo={props.target.wontDo ?? null} />
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="compact">
         {open ? (
@@ -195,26 +316,48 @@ export function ItemStatusSheet(props: {
   readonly target: StatusTarget | null;
   readonly onClose: () => void;
   readonly onSaved?: () => void;
+  /** Open straight on the close form. */
+  readonly closing?: boolean;
 }): ReactElement {
   const { target } = props;
+  const [closing, setClosing] = useState(false);
+  const done = () => {
+    props.onSaved?.();
+    props.onClose();
+  };
+  const showClose = (closing || props.closing === true) && target?.move !== "done";
   return (
-    <Sheet open={target !== null} onOpenChange={(open) => !open && props.onClose()}>
+    <Sheet
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (open) return;
+        setClosing(false);
+        props.onClose();
+      }}
+    >
       <SheetPopup side="bottom" showCloseButton={false} className="max-h-[88dvh]">
         {target ? (
           <div className="flex min-h-0 flex-col overflow-y-auto pb-safe scrollbar-gutter-both">
             <div className="flex flex-col gap-3 p-4">
               <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/30" />
-              <SheetTitle>
-                #{target.item.number} {target.item.title}
-              </SheetTitle>
-              <StatusChoices
-                target={target}
-                touch
-                onDone={() => {
-                  props.onSaved?.();
-                  props.onClose();
-                }}
-              />
+              <div className="flex items-start gap-2">
+                <SheetTitle className="min-w-0 flex-1">
+                  #{target.item.number} {target.item.title}
+                </SheetTitle>
+                <StatusPill move={target.move} wontDo={target.wontDo ?? null} changeable={false} />
+              </div>
+              {showClose ? (
+                <CloseItemForm target={target} touch onDone={done} />
+              ) : (
+                <>
+                  <StatusChoices target={target} touch onDone={done} />
+                  {target.move === "done" ? null : (
+                    <Button variant="outline" size="xl" onClick={() => setClosing(true)}>
+                      <CircleCheckBigIcon /> Close it: Done or Won't do
+                    </Button>
+                  )}
+                </>
+              )}
             </div>
           </div>
         ) : null}

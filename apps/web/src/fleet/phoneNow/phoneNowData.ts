@@ -149,6 +149,13 @@ export const snoozeTicket = (ticket: { app: string; id: string }, until: Date | 
     { snooze: until ? until.toISOString() : null },
   );
 
+/** Closes a ticket with how it ended (#7 round 2); the hub files it on the backlog. */
+export const closeTicket = (ticket: { app: string; id: string }, outcome: string) =>
+  postHub(
+    `/fleet/projects/${encodeURIComponent(ticket.app)}/tickets/${encodeURIComponent(ticket.id)}`,
+    { close: outcome },
+  );
+
 /** Snoozes an Urgent row the hub keeps no record of; until null un-snoozes it. */
 export const snoozeRow = (row: {
   key: string;

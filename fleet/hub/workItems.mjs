@@ -166,6 +166,8 @@ export function itemSummary(item) {
     needsYou,
     move: itemMove(item, needsYou),
     hold: isHeld(item) ? (item.hold?.reason ?? null) : null,
+    // #7 round 2: closed as "Won't do" — still Done, with the reason as its label.
+    wontDo: item.status === "done" ? (item.wontDo?.reason ?? null) : null,
   };
 }
 
@@ -210,6 +212,8 @@ function touch(state, item, at, by, what) {
   if (item) {
     item.updatedAt = at;
     item.updatedBy = by;
+    // An item that leaves Done (reopened, or a new check from the agent) is no longer "Won't do".
+    if (item.status !== "done") delete item.wontDo;
     if (!isAgent(by) && what) {
       item.lastHumanAt = at;
       // Rigo answered on the item: whatever was raised to him is his to have seen.
@@ -355,9 +359,17 @@ export function changeItems(current, body, { at, by, id }) {
             ? "Say who or what it's waiting on."
             : "Say when to pick it up again.",
       };
+    // Close as "Won't do" (#7 round 2): Done, with a short reason that labels it in Done.
+    const wontDo = body.outcome === "wontdo";
+    if (body.outcome !== undefined && body.outcome !== "done" && !wontDo)
+      return { error: "outcome is done or wontdo" };
+    if (wontDo && body.status !== "done") return { error: "Won't do closes the item: status done" };
+    if (wontDo && !reason) return { error: "Say why it won't be done." };
     item.status = body.status;
     if (held) item.hold = { reason, by, at };
     else delete item.hold;
+    if (wontDo) item.wontDo = { reason, by, at };
+    else delete item.wontDo;
     if (!isAgent(by)) {
       // Rigo sends it to the agent: what was waiting on him is parked, like "Back to agent".
       if (body.status === "agent") item.handedBackAt = at;
@@ -370,10 +382,18 @@ export function changeItems(current, body, { at, by, id }) {
         kind: "note",
         by,
         at,
-        text: `${STATUS_LABEL[body.status]}: ${reason}`,
+        text: `${wontDo ? "Won't do" : STATUS_LABEL[body.status]}: ${reason}`,
         images: [],
       });
-    touch(state, item, at, by, `moved to ${body.status}${reason ? `: ${reason}` : ""}`);
+    touch(
+      state,
+      item,
+      at,
+      by,
+      wontDo
+        ? `closed as won't do: ${reason}`
+        : `moved to ${body.status}${reason ? `: ${reason}` : ""}`,
+    );
     return { state, item };
   }
   if (op === "remove") {

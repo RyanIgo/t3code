@@ -9,7 +9,9 @@ import {
   itemTrack,
   stalledMinutes,
   nextPickup,
+  openWork,
   pickupLabel,
+  pillLabel,
   parseShorthand,
   parseWorkItems,
   testOutcomes,
@@ -197,6 +199,39 @@ describe("whose move (#7)", () => {
     expect(currentChoice("agent", "you")).toBe("test");
     expect(currentChoice("parked", "parked")).toBe("parked");
     expect(currentChoice("added", "new")).toBeNull();
+  });
+});
+
+describe("status pill and closing (#7 round 2)", () => {
+  it("labels an item closed as Won't do, and reads the reason", () => {
+    const [wont, done] = parseWorkItems({
+      items: [
+        raw({ id: "x", status: "done", summary: { move: "done", wontDo: "not needed" } }),
+        raw({ id: "d", status: "done", summary: { move: "done" } }),
+      ],
+    });
+    expect(wont!.summary.wontDo).toBe("not needed");
+    expect(pillLabel(wont!.summary.move, wont!.summary.wontDo)).toBe("Won't do");
+    expect(done!.summary.wontDo).toBeNull();
+    expect(pillLabel(done!.summary.move, done!.summary.wontDo)).toBe("Done");
+    expect(pillLabel("you")).toBe("Your move");
+    // Still in Done.
+    const groups = groupItems([wont!, done!]);
+    expect(
+      groups
+        .find((group) => group.id === "done")!
+        .items.map((i) => i.id)
+        .toSorted(),
+    ).toEqual(["d", "x"]);
+  });
+
+  it("says what is open for Rigo on a list row", () => {
+    const [item] = parseWorkItems({
+      items: [raw({ summary: { toTest: 2, questions: 1, needsYou: true } })],
+    });
+    expect(openWork(item!.summary)).toBe("2 checks open · 1 question");
+    const [none] = parseWorkItems({ items: [raw({})] });
+    expect(openWork(none!.summary)).toBeNull();
   });
 });
 

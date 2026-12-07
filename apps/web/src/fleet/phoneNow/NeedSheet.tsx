@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { AlarmClockIcon, MonitorIcon, XIcon } from "lucide-react";
+import { AlarmClockIcon, CircleCheckBigIcon, MonitorIcon, XIcon } from "lucide-react";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -7,7 +7,8 @@ import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { cn } from "~/lib/utils";
 
 import { NEED_LABEL, type Need, refreshNeeds } from "../needs/needsData";
-import { timeAgo } from "../workItems/workItems";
+import { CloseItemForm } from "../workItems/ItemStatusPicker";
+import { TICKET_ENDINGS, timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import {
   needWhere,
@@ -16,6 +17,7 @@ import {
   rowSnoozeKey,
   shortLinks,
   snoozeRow,
+  closeTicket,
   snoozeTicket,
   type UrgentRow,
 } from "./phoneNowData";
@@ -226,6 +228,19 @@ function RowSheetBody({
       <p className="text-sm whitespace-pre-wrap">{view.text}</p>
       <p className="text-xs text-muted-foreground">{timeAgo(row.at, props.now)}</p>
       <SnoozeButtons now={props.now} busy={busy} onSnooze={snooze} />
+      {row.kind === "hotfix" ? (
+        <TicketClose
+          busy={busy}
+          onClose={(outcome) => {
+            setBusy(true);
+            void closeTicket(row.ticket, outcome)
+              .then(() => refreshPhoneNow())
+              .then(props.onClose)
+              .catch(failToast)
+              .finally(() => setBusy(false));
+          }}
+        />
+      ) : null}
       <Button
         size="lg"
         className="h-11"
@@ -263,6 +278,7 @@ function NeedSheetBody({
       .catch(failToast)
       .finally(() => setBusy(false));
   };
+  const [closing, setClosing] = useState(false);
   const answer = (text: string) => act({ op: "block-answer", item: need.item?.id, answer: text });
   const dismiss = () =>
     need.deploy !== undefined
@@ -330,6 +346,30 @@ function NeedSheetBody({
           <MonitorIcon /> Not doable from my phone
         </Button>
       ) : null}
+      {need.item ? (
+        closing ? (
+          <div className="rounded-lg border p-3">
+            <CloseItemForm
+              target={{ threadId: need.threadId, item: need.item }}
+              touch
+              onDone={() => {
+                void Promise.all([refreshPhoneNow(), refreshNeeds()]).catch(failToast);
+                props.onClose();
+              }}
+            />
+          </div>
+        ) : (
+          <Button
+            variant="outline"
+            size="lg"
+            className="h-11"
+            disabled={busy}
+            onClick={() => setClosing(true)}
+          >
+            <CircleCheckBigIcon /> Close item #{need.item.number}: Done or Won't do
+          </Button>
+        )
+      ) : null}
       <div className="grid grid-cols-2 gap-1.5">
         <Button variant="outline" size="lg" className="h-11" disabled={busy} onClick={dismiss}>
           <XIcon /> Dismiss
@@ -347,5 +387,39 @@ function NeedSheetBody({
         </Button>
       </div>
     </SheetFrame>
+  );
+}
+
+/** Close a ticket (#7 round 2): one tap on how it ended, or say it in your own words. */
+function TicketClose(props: {
+  readonly busy: boolean;
+  readonly onClose: (outcome: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+        <CircleCheckBigIcon className="size-3.5" /> Close it: how did it end?
+      </span>
+      <div className="grid grid-cols-2 gap-1.5">
+        {TICKET_ENDINGS.map((ending) => (
+          <Button
+            key={ending}
+            variant="outline"
+            size="lg"
+            className="h-11"
+            disabled={props.busy}
+            onClick={() => props.onClose(ending)}
+          >
+            {ending}
+          </Button>
+        ))}
+      </div>
+      <ReplyBox
+        busy={props.busy}
+        sendLabel="Close the ticket"
+        onSend={props.onClose}
+        placeholder="Or say how it ended…"
+      />
+    </div>
   );
 }

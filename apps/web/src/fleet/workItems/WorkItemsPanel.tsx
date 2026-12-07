@@ -67,7 +67,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { CreateItemForm } from "./CreateItemForm";
-import { ItemStatusPopover } from "./ItemStatusPicker";
+import { ItemClosePopover, ItemStatusPopover } from "./ItemStatusPicker";
 import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
@@ -85,9 +85,11 @@ import {
   type BlockKind,
   itemTrack,
   newAgentReplies,
+  openWork,
   pickupLabel,
   stalledMinutes,
   testOutcomes,
+  timeAgo,
   type WorkItem,
   type WorkMode,
 } from "./workItems";
@@ -380,6 +382,8 @@ function WorkItemsOnHub(props: {
                     <ListRow
                       key={item.id}
                       item={item}
+                      threadId={props.threadRef.threadId}
+                      now={now}
                       active={!creating && item.id === active?.id}
                       onSelect={() => {
                         setCreating(false);
@@ -825,105 +829,137 @@ function ItemBanner(props: {
   );
 }
 
+/**
+ * One item in the list (#7 round 2): its whose-move pill (tap to change), the title, then what is
+ * open for Rigo and when it last changed. The row opens the item; the pill opens the picker.
+ */
 function ListRow(props: {
   readonly item: WorkItem;
+  readonly threadId: string;
   readonly active: boolean;
+  readonly now: Date;
   readonly onSelect: () => void;
 }) {
   const { item } = props;
   const s = item.summary;
   const stage = item.progress?.stage;
-  const held = item.status === "waiting" || item.status === "parked";
-  const pill = held
-    ? { text: item.status, tone: "bg-muted text-muted-foreground" }
-    : s.blocked
-      ? { text: BLOCK_LABEL[s.blocked].toLowerCase(), tone: "bg-destructive/15 text-destructive" }
-      : s.toTest > 0
-        ? { text: `${s.toTest} to test`, tone: "bg-warning/15 text-warning" }
-        : s.questions > 0
-          ? { text: "question", tone: "bg-warning/15 text-warning" }
-          : item.status === "test"
-            ? { text: "needs the agent", tone: "bg-info/10 text-info" }
-            : item.status === "done" && item.deployedAt === null
-              ? { text: "on dev", tone: "bg-warning/15 text-warning" }
-              : item.status === "agent"
-                ? {
-                    text:
-                      stage === "helper"
-                        ? "with a helper"
-                        : stage === "planned"
-                          ? "planned"
-                          : stage === "merged"
-                            ? "merged"
-                            : "working",
-                    tone: "bg-info/10 text-info",
-                  }
-                : null;
+  // What sits under the title: what is open for Rigo first, else where the work is.
+  const detail = s.blocked
+    ? { text: BLOCK_LABEL[s.blocked], tone: "font-semibold text-destructive" }
+    : openWork(s)
+      ? { text: openWork(s)!, tone: "font-medium text-fuchsia-800" }
+      : s.hold
+        ? { text: s.hold, tone: "text-muted-foreground" }
+        : s.wontDo
+          ? { text: s.wontDo, tone: "text-muted-foreground" }
+          : item.status === "done" && item.deployedAt === null
+            ? { text: "on dev, not deployed", tone: "text-amber-800" }
+            : item.status === "agent" && stage
+              ? {
+                  text:
+                    stage === "helper"
+                      ? "with a helper"
+                      : stage === "planned"
+                        ? "planned"
+                        : stage === "merged"
+                          ? "merged"
+                          : "building",
+                  tone: "text-muted-foreground",
+                }
+              : null;
   const replies = props.active ? 0 : newAgentReplies(item);
   return (
-    <button
-      type="button"
-      onClick={props.onSelect}
-      aria-current={props.active}
+    <div
       className={cn(
-        "relative mb-1.5 block w-full cursor-pointer rounded-lg border bg-background px-2.5 py-2 text-left hover:border-foreground/25",
+        "relative mb-1.5 rounded-lg border bg-background hover:border-foreground/25",
         props.active && "border-primary bg-primary/5 ring-2 ring-primary/15",
+        item.status === "done" && !props.active && "opacity-80",
       )}
     >
-      <span className="flex flex-wrap items-center gap-1.5">
-        <TypeTag type={item.type} />
-        <span className="text-2xs text-muted-foreground">#{item.number}</span>
-        {item.unread.length > 0 ? (
-          <Tip
-            tip={`The agent hasn't read ${item.unread.length === 1 ? "your change" : `${item.unread.length} changes`} yet: ${item.unread.join("; ")}`}
-          >
-            <span
-              role="img"
-              aria-label="Not read by the agent yet"
-              className="size-2 rounded-full bg-info"
-            />
-          </Tip>
-        ) : null}
-        {replies > 0 ? (
-          <Tip tip={`${replies} new from the agent since you last opened this item`}>
-            <span
-              role="img"
-              aria-label="New from the agent"
-              className="rounded-full bg-primary px-1 text-2xs font-semibold text-primary-foreground"
+      <div className="absolute top-1.5 right-1.5 z-10">
+        <ItemStatusPopover
+          target={{
+            threadId: props.threadId,
+            item,
+            status: item.status,
+            move: s.move,
+            hold: s.hold,
+            wontDo: s.wontDo,
+          }}
+        />
+      </div>
+      <button
+        type="button"
+        onClick={props.onSelect}
+        aria-current={props.active}
+        className="block w-full cursor-pointer px-2.5 py-2 text-left"
+      >
+        <span className="flex flex-wrap items-center gap-1.5 pr-24">
+          <TypeTag type={item.type} />
+          <span className="text-2xs text-muted-foreground">#{item.number}</span>
+          {item.unread.length > 0 ? (
+            <Tip
+              tip={`The agent hasn't read ${item.unread.length === 1 ? "your change" : `${item.unread.length} changes`} yet: ${item.unread.join("; ")}`}
             >
-              {replies}
-            </span>
-          </Tip>
-        ) : null}
-        {item.pinned ? <PinIcon aria-label="Pinned" className="size-3 text-primary" /> : null}
-        {(() => {
-          const stage = item.flag?.approved ?? RELEASE_FLAGS.get(flagKey(item))?.stage;
-          return stage && stage !== "dev" ? <StagePill stage={stage} /> : null;
-        })()}
-        {item.urgent ? (
-          <span className="text-2xs font-semibold text-destructive">urgent</span>
-        ) : null}
-        {pill ? (
-          <span className={cn("rounded-full px-1.5 text-2xs", pill.tone)}>{pill.text}</span>
-        ) : null}
-      </span>
-      <span className="mt-1 line-clamp-2 block text-sm leading-snug font-semibold">
-        {item.title}
-      </span>
+              <span
+                role="img"
+                aria-label="Not read by the agent yet"
+                className="size-2 rounded-full bg-info"
+              />
+            </Tip>
+          ) : null}
+          {replies > 0 ? (
+            <Tip tip={`${replies} new from the agent since you last opened this item`}>
+              <span
+                role="img"
+                aria-label="New from the agent"
+                className="rounded-full bg-primary px-1 text-2xs font-semibold text-primary-foreground"
+              >
+                {replies}
+              </span>
+            </Tip>
+          ) : null}
+          {item.pinned ? <PinIcon aria-label="Pinned" className="size-3 text-primary" /> : null}
+          {(() => {
+            const stage = item.flag?.approved ?? RELEASE_FLAGS.get(flagKey(item))?.stage;
+            return stage && stage !== "dev" ? <StagePill stage={stage} /> : null;
+          })()}
+          {item.urgent ? (
+            <span className="text-2xs font-semibold text-destructive">urgent</span>
+          ) : null}
+        </span>
+        <span
+          className={cn(
+            "mt-1 line-clamp-2 block text-sm leading-snug font-semibold",
+            s.wontDo && "text-muted-foreground line-through decoration-1",
+          )}
+        >
+          {item.title}
+        </span>
+        <span className="mt-0.5 flex items-center gap-1 text-2xs">
+          {detail ? (
+            <span className={cn("min-w-0 truncate", detail.tone)}>{detail.text}</span>
+          ) : null}
+          {detail ? <span className="text-muted-foreground">·</span> : null}
+          <span className="shrink-0 text-muted-foreground">
+            {timeAgo(item.updatedAt, props.now)}
+          </span>
+        </span>
+      </button>
       {props.active ? (
         <span aria-hidden className="absolute top-1/2 -right-[13px] h-0.5 w-3 bg-primary" />
       ) : null}
-    </button>
+    </div>
   );
 }
 
-/** The current step's colour: amber while the agent works, purple when it waits on Rigo. */
+/** The current step's colour, matching the status pill: blue while the agent works, purple when it waits on Rigo, green when done. */
 const STEP_TONE: Record<(typeof ITEM_STEPS)[number]["id"], string> = {
   added: "border-zinc-500 bg-zinc-500 text-white",
   sorted: "border-zinc-700 bg-zinc-700 text-white",
-  agent: "border-warning bg-warning text-warning-foreground",
+  agent: "border-sky-600 bg-sky-600 text-white",
   test: "border-fuchsia-600 bg-fuchsia-600 text-white",
-  done: "border-primary bg-primary text-primary-foreground",
+  done: "border-emerald-600 bg-emerald-600 text-white",
 };
 
 function Steps(props: { readonly status: WorkItem["status"] }) {
@@ -1040,6 +1076,39 @@ function ItemCard(props: {
       )}
     >
       <div className="shrink-0 border-b px-3.5 py-2.5">
+        <div className="mb-2 flex items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5">
+          <span className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+            Status
+          </span>
+          <ItemStatusPopover
+            target={{
+              threadId,
+              item,
+              status: item.status,
+              move: item.summary.move,
+              hold: item.summary.hold,
+              wontDo: item.summary.wontDo,
+            }}
+          />
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {item.summary.hold
+              ? `${item.status === "waiting" ? "Waiting on" : "Parked"}: ${item.summary.hold}`
+              : item.summary.wontDo
+                ? `Won't do: ${item.summary.wontDo}`
+                : (openWork(item.summary) ?? "")}
+          </span>
+          {item.status === "done" ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => void change({ op: "status", status: "test" })}
+            >
+              Reopen
+            </Button>
+          ) : (
+            <ItemClosePopover target={{ threadId, item }} />
+          )}
+        </div>
         <div className="flex items-center gap-1.5">
           <TypeTag type={item.type} />
           <span className="text-xs text-muted-foreground">
@@ -1089,25 +1158,7 @@ function ItemCard(props: {
         </div>
         <div className="mt-1 mb-1.5 text-base leading-snug font-semibold">{item.title}</div>
         <LinkRow link={item.link} onSave={(link) => void change({ op: "update", link })} />
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <Steps status={item.status} />
-          </div>
-          <ItemStatusPopover
-            target={{
-              threadId,
-              item,
-              status: item.status,
-              move: item.summary.move,
-              hold: item.summary.hold,
-            }}
-          />
-        </div>
-        {item.summary.hold ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            {item.status === "waiting" ? "Waiting on" : "Parked"}: {item.summary.hold}
-          </p>
-        ) : null}
+        <Steps status={item.status} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
         <Section label="Details">

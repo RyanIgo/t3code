@@ -335,6 +335,66 @@
         display: grid;
         gap: 10px;
       }
+      /* #7 round 2: the ticket's state as a coloured pill, and Close one tap away. */
+      .ticket > summary .row {
+        align-items: center;
+      }
+      .state {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 1px solid;
+        border-radius: 999px;
+        padding: 1px 9px;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .state::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .state.you {
+        background: #fae8ff;
+        color: #86198f;
+        border-color: #f0abfc;
+      }
+      .state.working {
+        background: #e0f2fe;
+        color: #075985;
+        border-color: #7dd3fc;
+      }
+      .state.them {
+        background: #fef3c7;
+        color: #78350f;
+        border-color: #fcd34d;
+      }
+      .state.open {
+        background: #fff;
+        color: #3f3f46;
+        border-color: #d4d4d8;
+      }
+      .state.closed {
+        background: #d1fae5;
+        color: #065f46;
+        border-color: #6ee7b7;
+      }
+      .ticket > summary .close-open {
+        margin-left: auto;
+      }
+      .closing {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 10px;
+        display: grid;
+        gap: 6px;
+      }
+      .closing .row button[data-ending] {
+        min-width: 84px;
+      }
       .tag.hotfix {
         color: var(--bad);
         font-weight: 600;
@@ -637,6 +697,8 @@
         request: "Request",
         reconcile: "Reconcile chats",
       };
+      // One-tap endings for "how it ended" (#7 round 2); the same list as the phone's.
+      const TICKET_ENDINGS = ["Fixed", "Answered", "Won't do", "Duplicate"];
       const STATE_NAMES = {
         open: "No agent yet",
         working: "Agent working",
@@ -674,8 +736,8 @@
           )
           .join("");
         return `<details class="ticket ${esc(t.state)}" id="ticket-${esc(t.id)}" data-tid="${esc(t.id)}" ${openTickets.has(t.id) ? "open" : ""}>
-    <summary><div class="row"><span class="tag ${esc(t.type)}">${TYPE_NAMES[t.type]}</span><b>${esc(t.title)}</b></div>
-      <div class="meta muted" style="font-size: 12.5px; margin-top: 3px">${STATE_NAMES[t.state]}${t.waitingFor ? `: ${esc(t.waitingFor)}` : ""}${t.who ? ` · ${who}` : ""}${t.state !== "closed" && t.snoozedUntil && Date.parse(t.snoozedUntil) > Date.now() ? ` · <span title="Snoozed on the phone">snoozed until ${esc(new Date(t.snoozedUntil).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}</span>` : ""}</div></summary>
+    <summary><div class="row"><span class="tag ${esc(t.type)}">${TYPE_NAMES[t.type]}</span><b>${esc(t.title)}</b><span class="state ${esc(t.state)}">${STATE_NAMES[t.state]}</span>${t.state === "closed" ? "" : `<button class="close-open" data-close-open="${esc(t.id)}" title="Close this ticket: say how it ended">Close</button>`}</div>
+      <div class="meta muted" style="font-size: 12.5px; margin-top: 3px">${[t.state === "closed" ? (t.outcome ? `Ended: ${esc(t.outcome)}` : "") : esc(t.waitingFor ?? ""), t.who ? who : "", t.state !== "closed" && t.snoozedUntil && Date.parse(t.snoozedUntil) > Date.now() ? `<span title="Snoozed on the phone">snoozed until ${esc(new Date(t.snoozedUntil).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}</span>` : ""].filter(Boolean).join(" · ")}</div></summary>
     <div class="body">
       ${t.state !== "closed" && !t.agent ? `<div class="row">${newChat(startPrompt(t)) ? `<a class="start primary" href="${esc(newChat(startPrompt(t)))}" target="_blank" rel="noopener">Start its agent in T3 ↗</a>` : ""}<button data-copy="${esc(startPrompt(t))}">Copy start line</button></div>` : ""}
       ${t.branch || t.link ? `<div class="muted">${t.branch ? `Branch ${esc(t.branch)}` : ""} ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">link</a>` : ""}</div>` : ""}
@@ -685,7 +747,9 @@
         t.state === "closed"
           ? `<div><b>Outcome:</b> ${esc(t.outcome)} <button data-ticket="${esc(t.id)}" data-act="reopen">Reopen</button></div>`
           : `<div class="row"><input placeholder="Their reply (paste it)" data-heard="${esc(t.id)}" /><button data-ticket="${esc(t.id)}" data-act="heard">Add</button></div>
-             <div class="row"><input placeholder="How it ended" data-close="${esc(t.id)}" /><button data-ticket="${esc(t.id)}" data-act="close">Close ticket</button></div>`
+             <div class="closing" id="closing-${esc(t.id)}"><label>Close it: how did it end?</label>
+               <div class="row">${TICKET_ENDINGS.map((ending) => `<button data-ticket="${esc(t.id)}" data-act="close" data-ending="${esc(ending)}">${esc(ending)}</button>`).join("")}</div>
+               <div class="row"><input placeholder="Or say how it ended" data-close="${esc(t.id)}" /><button class="primary" data-ticket="${esc(t.id)}" data-act="close">Close ticket</button></div></div>`
       }
     </div></details>`;
       }
@@ -1039,6 +1103,18 @@
         true,
       );
       document.addEventListener("click", (e) => {
+        const closeId = e.target.dataset?.closeOpen;
+        if (!closeId) return;
+        // A button in a <summary> would fold the ticket: open it and go to its close box instead.
+        e.preventDefault();
+        openTickets.add(closeId);
+        const box = document.getElementById(`ticket-${closeId}`);
+        if (box) box.open = true;
+        const closing = document.getElementById(`closing-${closeId}`);
+        closing?.scrollIntoView({ block: "center", behavior: "smooth" });
+        closing?.querySelector("input")?.focus({ preventScroll: true });
+      });
+      document.addEventListener("click", (e) => {
         const id = e.target.dataset?.ticket;
         if (!id) return;
         const act = e.target.dataset.act;
@@ -1050,7 +1126,9 @@
               ? { reopen: true }
               : act === "heard"
                 ? value("heard") && { heard: value("heard") }
-                : value("close") && { close: value("close") };
+                : (e.target.dataset.ending || value("close")) && {
+                    close: e.target.dataset.ending || value("close"),
+                  };
         if (!body) return flash(act === "close" ? "Say how it ended" : "Paste their reply first");
         api(`/tickets/${id}`, body)
           .then((r) => {
