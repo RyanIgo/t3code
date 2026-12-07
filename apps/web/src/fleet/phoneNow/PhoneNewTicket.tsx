@@ -160,13 +160,15 @@ export function PhoneNewTicket(props: { readonly onClose: () => void }) {
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-background">
-      <header className="flex items-center gap-2 border-b px-2 py-2 pt-safe">
-        <Button size="icon-lg" variant="ghost" aria-label="Close" onClick={props.onClose}>
-          <XIcon />
-        </Button>
-        <h1 className="flex-1 text-base font-semibold">New ticket</h1>
-      </header>
+    <div className="fixed inset-0 z-60 flex flex-col bg-background">
+      <div className="border-b pt-safe">
+        <header className="flex items-center gap-2 px-2 py-2">
+          <Button size="icon-xl" variant="ghost" aria-label="Close" onClick={props.onClose}>
+            <XIcon />
+          </Button>
+          <h1 className="flex-1 text-base font-semibold">New ticket</h1>
+        </header>
+      </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         <Field label="Repo">
           <button
@@ -311,20 +313,22 @@ export function PhoneNewTicket(props: { readonly onClose: () => void }) {
         ) : null}
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
       </div>
-      <footer className="border-t p-3 pb-safe">
-        <Button
-          size="lg"
-          className="h-12 w-full"
-          disabled={busy || uploading || !repo}
-          onClick={() => void submit()}
-        >
-          {busy ? <LoaderIcon className="animate-spin" /> : null}
-          {uploading
-            ? "Uploading pictures…"
-            : repo && cantStart
-              ? "File it"
-              : "File and start agent"}
-        </Button>
+      <footer className="border-t pb-safe">
+        <div className="p-3">
+          <Button
+            size="lg"
+            className="h-12 w-full"
+            disabled={busy || uploading || !repo}
+            onClick={() => void submit()}
+          >
+            {busy ? <LoaderIcon className="animate-spin" /> : null}
+            {uploading
+              ? "Uploading pictures…"
+              : repo && cantStart
+                ? "File it"
+                : "File and start agent"}
+          </Button>
+        </div>
       </footer>
       {marking ? (
         <PhoneMarkup
@@ -425,13 +429,15 @@ function RepoPicker(props: {
     </li>
   );
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-background">
-      <header className="flex items-center gap-2 border-b px-2 py-2 pt-safe">
-        <Button size="icon-lg" variant="ghost" aria-label="Back" onClick={props.onBack}>
-          <ChevronLeftIcon />
-        </Button>
-        <h1 className="flex-1 text-base font-semibold">Choose a repo</h1>
-      </header>
+    <div className="fixed inset-0 z-60 flex flex-col bg-background">
+      <div className="border-b pt-safe">
+        <header className="flex items-center gap-2 px-2 py-2">
+          <Button size="icon-xl" variant="ghost" aria-label="Back" onClick={props.onBack}>
+            <ChevronLeftIcon />
+          </Button>
+          <h1 className="flex-1 text-base font-semibold">Choose a repo</h1>
+        </header>
+      </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
         <Input
           value={query}

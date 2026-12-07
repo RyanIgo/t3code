@@ -71,15 +71,15 @@ export function PhoneMarkup(props: {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-black">
+    <div className="fixed inset-0 z-70 flex flex-col bg-black">
       <div className="pt-safe">
         <div className="flex items-center gap-2 p-2 text-white">
-          <Button size="icon-lg" variant="ghost" aria-label="Cancel" onClick={props.onCancel}>
+          <Button size="icon-xl" variant="ghost" aria-label="Cancel" onClick={props.onCancel}>
             <XIcon className="text-white" />
           </Button>
           <span className="flex-1 text-sm">Draw on the picture</span>
           <Button
-            size="icon-lg"
+            size="icon-xl"
             variant="ghost"
             aria-label="Undo"
             disabled={strokes.length === 0}
