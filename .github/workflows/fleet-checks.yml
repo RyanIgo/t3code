@@ -1,0 +1,43 @@
+# The fleet fork's own checks, on GitHub's free runners. The upstream workflows need
+# T3's paid Blacksmith runners, so they are switched off on this fork (Actions settings);
+# this file is the fork's only required check and never conflicts with an upstream merge.
+name: Fleet checks
+
+on:
+  pull_request:
+    branches:
+      - "fleet/**"
+      - feat/fleet-board
+  push:
+    branches:
+      - fleet/main
+      - fleet/dev
+      - feat/fleet-board
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fleet-checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Fleet checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Format (fleet files)
+        run: vp fmt --check fleet apps/web/src/fleet apps/web/src/components/board
+
+      - name: Typecheck
+        run: vp run typecheck
+
+      - name: Fleet tests (hub, desk skill, fleet UI, board)
+        run: vp test run fleet apps/web/src/fleet apps/web/src/components/board
