@@ -119,7 +119,8 @@ export function createTools({ readNotes, changeNotes }) {
       const open = v.tickets.filter((t) => t.state !== "closed");
       if (open.length) out.push("\nTickets:", ...open.map(ticketLine));
       out.push(
-        `\nAgents: ${v.roster.map((a) => `${a.name} ${a.state}${a.on ? ` (on ${a.on})` : ""}`).join(" · ")}`,
+        `\nAgents: ${v.roster.map((a) => `${a.name} ${a.state}${a.chats.length > 1 ? ` (${a.chats.length} chats)` : ""}${a.on ? ` (on ${a.on})` : ""}`).join(" · ")}`,
+        `Home machine: ${v.machine ?? "(not set)"}`,
       );
       return out.join("\n");
     },

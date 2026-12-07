@@ -270,7 +270,7 @@
       };
 
       const agentCell = (a) => `<div>
-        <div class="label">${esc(a.name)}</div>
+        <div class="label">${esc(a.name)}${a.chats?.length > 1 ? ` · ${a.chats.length} chats` : ""}</div>
         <div><span class="dot ${esc(a.state)}"></span><b>${AGENT_STATES[a.state]}</b></div>
         ${a.state === "waiting" && a.waitingFor ? `<div>${esc(a.waitingFor)}</div>` : ""}
         ${a.on ? `<div class="muted">On: ${esc(a.on)}</div>` : ""}
@@ -304,6 +304,8 @@
           <div><a class="name" href="${repoLink(r.app)}">${esc(r.app)}</a>
             ${r.now ? `<div class="muted">Now: ${esc(r.now)}</div>` : ""}
             <div class="muted" style="font-size: 12px; margin-top: 6px">${r.open} open · ${r.inNow} in Now</div>
+            <div class="muted" style="font-size: 12px; margin-top: 4px">Home: ${r.machine ? esc(r.machine) : "not set"}${r.foundOn?.length ? ` · on ${r.foundOn.map(esc).join(", ")}` : ""}</div>
+            ${r.machineWarnings?.length ? `<a href="${repoLink(r.app)}" style="display: block; font-size: 12px; margin-top: 4px; color: #b26b00">${r.machineWarnings.length} machine ${r.machineWarnings.length === 1 ? "problem" : "problems"} to clean up</a>` : ""}
             ${r.olderChats ? `<a href="${repoLink(r.app)}" class="muted" style="display: block; font-size: 12px; margin-top: 4px">${r.olderChats} older ${r.olderChats === 1 ? "chat" : "chats"} to reconcile</a>` : ""}</div>
           <div class="tickets"><div class="label">Active tickets</div>
             ${r.tickets.map((t) => ticketCard(r.app, t)).join("") || `<div class="muted">No open tickets</div>`}

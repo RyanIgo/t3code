@@ -44,10 +44,12 @@ import {
   addBacklogItem,
   addTicket,
   homeView,
+  machineCheck,
   olderChats,
   projectList,
   projectView,
   reconcileChat,
+  setAgentRole,
   ticketList,
   updateBacklogItem,
   updateProject,
@@ -1037,7 +1039,13 @@ function workStatus() {
     nowMs: Date.now(),
   });
   // `rows` were the Board's; kept empty so older readers of /fleet/status still parse it.
-  const value = { at: summary.at, rows: [], chats: summary.chats, machines: summary.machines };
+  const value = {
+    at: summary.at,
+    rows: [],
+    chats: summary.chats,
+    machines: summary.machines,
+    places: summary.places,
+  };
   statusCache = { at: Date.now(), value };
   return value;
 }
@@ -1457,11 +1465,35 @@ function appRepo(app) {
 }
 /** The repo page, with its GitHub repo; a page without one takes the Desk's once and keeps it. */
 function pageOf(app) {
-  const view = projectView(notesDocument(), app);
+  const view = withMachines(projectView(notesDocument(), app));
   if (view.repo) return view;
   const repo = appRepo(app);
   if (repo) changeProjects("hub", (doc, at) => updateProject(doc, app, { repo }, at));
   return { ...view, repo };
+}
+/** Where the repo lives (its home machine against the machines reporting it), and the choices. */
+function withMachines(view) {
+  const status = workStatus();
+  const open = new Map(status.chats.map((chat) => [chat.threadId, chat]));
+  // Each agent chat's title and machine, from what its machine last reported.
+  const roster = view.roster.map((agent) => ({
+    ...agent,
+    chats: agent.chats.map((chat) => {
+      const seen = open.get(chat.threadId);
+      return {
+        ...chat,
+        title: seen?.title ?? null,
+        machine: seen?.machine ?? null,
+        environmentId: seen?.environmentId ?? null,
+      };
+    }),
+  }));
+  return {
+    ...view,
+    roster,
+    machines: machineCheck(view.app, view.machine, status.places, status.chats),
+    knownMachines: [...new Set(status.machines.map((m) => m.machine))].sort(),
+  };
 }
 
 // A chat's Page (workPage.mjs): GET|PUT /fleet/workpages/<thread id> (the editor), POST
@@ -1832,7 +1864,32 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/home" && req.method === "GET") {
-    send(res, 200, homeView(notesDocument(), Date.now(), workStatus().chats));
+    const status = workStatus();
+    const home = homeView(notesDocument(), Date.now(), status.chats);
+    // Each repo's machine check, so the list can flag a repo that needs cleanup.
+    for (const repo of home.repos) {
+      const check = machineCheck(repo.app, repo.machine, status.places, status.chats);
+      repo.foundOn = check.foundOn.map((row) => row.machine);
+      repo.machineWarnings = check.warnings;
+    }
+    send(res, 200, home);
+    return true;
+  }
+  // A chat's agent type on this repo: POST { role: frontend|developer|maintenance|null }.
+  const agentMatch = pathname.match(/^\/fleet\/projects\/([^/]+)\/agents\/([^/]{1,300})$/);
+  if (agentMatch) {
+    if (req.method !== "POST") {
+      send(res, 405, { error: "method-not-allowed" }, { allow: "POST" });
+      return true;
+    }
+    const app = decodeURIComponent(agentMatch[1]);
+    const threadId = decodeURIComponent(agentMatch[2]);
+    const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
+    const role = body?.role ?? null;
+    const result = changeProjects(login, (doc, at) => setAgentRole(doc, app, threadId, role, at));
+    if (result?.error) return (send(res, /^no such/.test(result.error) ? 404 : 400, result), true);
+    statusChanged();
+    send(res, 200, { ...result, page: pageOf(app) });
     return true;
   }
   const chatsMatch = pathname.match(/^\/fleet\/projects\/([^/]+)\/chats(?:\/([^/]{1,300}))?$/);

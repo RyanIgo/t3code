@@ -4,8 +4,10 @@ import {
   addBacklogItem,
   addTicket,
   homeView,
+  machineCheck,
   olderChats,
   reconcileChat,
+  setAgentRole,
   projectList,
   projectView,
   ticketList,
@@ -332,4 +334,89 @@ it("keeps the pictures sent with a new ticket, and only hub picture ids", () => 
   expect(
     addTicket(doc, { app: "A", type: "issue", title: "No pictures" }, at, "k3").ticket.images,
   ).toEqual([]);
+});
+
+it("shows every chat of an agent type, newest first, not only the newest", () => {
+  const doc = {
+    work: {
+      a: { role: "developer", app: "Precon", updatedAt: "2026-12-01T10:00:00.000Z", on: "old" },
+      b: { role: "developer", app: "Precon", updatedAt: "2026-12-01T11:00:00.000Z", on: "new" },
+      c: { role: "developer", app: "Other", updatedAt: at },
+    },
+  };
+  const dev = projectView(doc, "Precon", Date.parse(at)).roster.find((r) => r.role === "developer");
+  expect(dev.chats.map((c) => c.threadId)).toEqual(["b", "a"]);
+  expect(dev).toMatchObject({ threadId: "b", on: "new" });
+});
+
+it("lists every waiting agent chat on the home, not only each type's newest", () => {
+  const doc = {
+    projects: { Precon: {} },
+    work: {
+      a: { role: "developer", app: "Precon", updatedAt: at, waitingOnRigo: "merge A" },
+      b: { role: "developer", app: "Precon", updatedAt: at, waitingOnRigo: "merge B" },
+    },
+  };
+  const waiting = homeView(doc, Date.parse(at)).waiting.map((w) => w.what);
+  expect(waiting.sort()).toEqual(["merge A", "merge B"]);
+});
+
+it("sets, changes and clears one chat's agent type without touching the others", () => {
+  const doc = {
+    work: {
+      a: { role: "developer", app: "Precon", items: [], next: "x" },
+      b: { role: "developer", app: "Precon", items: [], next: null },
+      old: { role: "planner", app: "Precon", reconciled: { at, note: "n" }, parent: "p" },
+    },
+  };
+  expect(setAgentRole(doc, "Precon", "a", "maintenance", at)).toEqual({
+    agent: { threadId: "a", role: "maintenance" },
+  });
+  expect(doc.work.a).toMatchObject({ role: "maintenance", next: "x" });
+  expect(doc.work.b.role).toBe("developer");
+  setAgentRole(doc, "Precon", "old", "frontend", at);
+  expect(doc.work.old.reconciled).toBeUndefined();
+  expect(doc.work.old.parent).toBeUndefined();
+  setAgentRole(doc, "Precon", "new", "developer", at);
+  expect(doc.work.new).toMatchObject({ role: "developer", app: "Precon", items: [] });
+  setAgentRole(doc, "Precon", "a", null, at);
+  expect(doc.work.a.role).toBeUndefined();
+  expect(olderChats(doc, "Precon", [{ app: "Precon", threadId: "a" }])).toHaveLength(1);
+  expect(setAgentRole(doc, "Precon", "a", "boss", at).error).toMatch(/type must be/);
+  expect(setAgentRole(doc, "Precon", "a", null, at).error).toBe("no such agent");
+});
+
+it("keeps a repo's home machine and clears it with null", () => {
+  const doc = {};
+  updateProject(doc, "Precon", { machine: " igo-dell " }, at);
+  expect(projectView(doc, "Precon").machine).toBe("igo-dell");
+  updateProject(doc, "Precon", { vision: "v" }, at);
+  expect(projectView(doc, "Precon").machine).toBe("igo-dell");
+  updateProject(doc, "Precon", { machine: null }, at);
+  expect(projectView(doc, "Precon").machine).toBeNull();
+});
+
+it("flags a repo found off its home machine, twice on one machine, or missing from home", () => {
+  const places = [
+    { machine: "igo-dell", online: true, project: "cfe-precon", app: "Precon" },
+    { machine: "mm-small", online: false, project: "cfe-precon", app: "Precon" },
+    { machine: "mm-small", online: false, project: "cfevans/cfe-precon", app: "Precon" },
+    { machine: "mm-small", online: false, project: "other", app: "Other" },
+  ];
+  const chats = [{ machine: "mm-small", app: "Precon" }];
+  const check = machineCheck("Precon", "igo-dell", places, chats);
+  expect(check.foundOn.map((r) => r.machine)).toEqual(["igo-dell", "mm-small"]);
+  expect(check.foundOn[1]).toMatchObject({
+    chats: 1,
+    projects: ["cfe-precon", "cfevans/cfe-precon"],
+  });
+  expect(check.warnings).toEqual([
+    "Also on mm-small with 1 open chat: not its home machine.",
+    "mm-small has it as 2 projects (cfe-precon, cfevans/cfe-precon): keep one.",
+  ]);
+  expect(machineCheck("Precon", null, places, []).warnings[0]).toMatch(/no home machine set/);
+  expect(machineCheck("Precon", "hp-igo", places.slice(0, 1), []).warnings[0]).toMatch(
+    /Not found on hp-igo/,
+  );
+  expect(machineCheck("Precon", "igo-dell", places.slice(0, 1), []).warnings).toEqual([]);
 });
