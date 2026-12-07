@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   arrowHead,
   isMeaningful,
-  markupPageLine,
   movedShape,
   regripped,
   shapeAt,
@@ -46,14 +45,7 @@ describe("markup shapes", () => {
   });
 });
 
-describe("markup Page line", () => {
-  it("uses the note as the caption, or Markup when there is none", () => {
-    expect(markupPageLine("  Button\n too far left ", "abc.png")).toBe(
-      "Button too far left ![markup](img:abc.png)",
-    );
-    expect(markupPageLine("", "abc.png")).toBe("Markup ![markup](img:abc.png)");
-  });
-
+describe("markup text", () => {
   const measure = {
     font: "",
     save() {},

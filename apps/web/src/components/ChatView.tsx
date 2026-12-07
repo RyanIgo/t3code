@@ -149,7 +149,7 @@ import {
 } from "react";
 import { ReviewGuidePane } from "./review/ReviewGuidePane";
 import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
-import { WorkPageSurface } from "../fleet/review/WorkPageSurface";
+import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
 import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { useTabAttention } from "../fleet/review/useTabAttention";
@@ -3644,10 +3644,6 @@ export default function ChatView(props: ChatViewProps) {
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
-          // Fleet fork: the Page replaces the chat in the Review tab (the chat stays mounted). The
-          // header stays on top, so its Chat | Page switch can bring the chat back (no Alt+T on a phone).
-          "data-[review-view=page]:[&>:not([data-review-keep]):not([data-chat-header])]:hidden",
-          "data-[review-view=page]:[&>[data-chat-header]]:order-first",
           // Fleet fork: Work Items sit beside the chat, which narrows (and can fold away; on a
           // phone the items take the whole width).
           "data-[review-view=items]:w-[min(380px,34%)] data-[review-view=items]:flex-none max-md:data-[review-view=items]:hidden data-[chat-folded=true]:hidden",
@@ -3669,7 +3665,7 @@ export default function ChatView(props: ChatViewProps) {
         {isReviewWindow() && isServerThread && activeThreadRef ? (
           <>
             <ReviewGuidePane key={activeThreadKey} threadRef={activeThreadRef} />
-            <WorkPageSurface threadRef={activeThreadRef} />
+            <ReviewWindowHooks threadRef={activeThreadRef} />
           </>
         ) : null}
         {embedded ? null : (

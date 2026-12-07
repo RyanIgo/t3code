@@ -2,7 +2,6 @@ import { ChatAttachmentId, type ScopedThreadRef } from "@t3tools/contracts";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { randomUUID } from "../../lib/utils";
-import { markupPageLine } from "./markupShapes";
 
 /** Flattens the canvas into a file; PNG unless that is too big for the hub's 8 MB image limit. */
 export async function canvasFile(canvas: HTMLCanvasElement, name: string): Promise<File> {
@@ -58,25 +57,6 @@ function base64Of(file: File): Promise<string> {
   });
 }
 
-/** Saves the picture with its note as a comment on one Page line; the agent is told as for a Page edit. */
-export async function addMarkupToComment(
-  threadId: string,
-  file: File,
-  note: string,
-  line: string,
-): Promise<void> {
-  const id = await uploadPicture(file);
-  const text = `${note.trim()}\n![markup](img:${id})`.trim();
-  const saved = await fetch(`/fleet/workpages/${encodeURIComponent(threadId)}/comments`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    // "capture": the hub picks the type captures start as (COMMENT_TYPES, fleet/hub/workPage.mjs).
-    body: JSON.stringify({ op: "new", anchor: line, text, type: "capture", by: "Rigo" }),
-  });
-  if (!saved.ok) throw new Error(`Saving the comment failed (${saved.status})`);
-  window.postMessage({ type: "t3-fleet:page-edited", threadId }, window.location.origin);
-}
-
 export async function uploadPicture(file: File): Promise<string> {
   const upload = await fetch("/fleet/workpages/images", {
     method: "POST",
@@ -87,16 +67,4 @@ export async function uploadPicture(file: File): Promise<string> {
   const { id } = (await upload.json()) as { id?: unknown };
   if (typeof id !== "string") throw new Error("Image upload gave no id");
   return id;
-}
-
-/** Adds the picture with its note under Feedback on the chat's Page; the agent is told as for any Page edit. */
-export async function addMarkupToPage(threadId: string, file: File, note: string): Promise<void> {
-  const id = await uploadPicture(file);
-  const added = await fetch(`/fleet/workpages/${encodeURIComponent(threadId)}/ops`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ op: "add", section: "Feedback", text: markupPageLine(note, id) }),
-  });
-  if (!added.ok) throw new Error(`Adding to the Page failed (${added.status})`);
-  window.postMessage({ type: "t3-fleet:page-edited", threadId }, window.location.origin);
 }
