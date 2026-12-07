@@ -5,7 +5,7 @@ description: Repo pages on the T3 fleet hub - each repo's About, Objectives, bac
 
 # Repo pages (T3 Code fleet fork)
 
-Each repo has one page on the fleet hub (`https://<hub>/fleet/project?app=<app>`, all repos at `/fleet/repos`): About, Objectives, one backlog (Now, Next, Later, Parked, Done), tickets, and three agents. Agents read and change it with `node ~/.claude/skills/dev-desk/desk.mjs` (the commands below). The hub never contacts anyone outside: Rigo sends every message to a user and approves every deploy.
+Each repo has one page on the fleet hub (`https://<hub>/fleet/project?app=<app>`, all repos at `/fleet/repos`): About, Objectives, one backlog (Now, Next, Later, Parked, Done), tickets, and three agents. Agents read and change it with `node ~/.claude/skills/dev-desk/desk.mjs` (the commands below). The hub never contacts anyone outside: Rigo sends every message to a user and starts every deploy.
 
 **Older chats** started as a planner, story lead, work chat or helper follow `OLD-FLOW.md` in this folder (the GitHub-project Desk). New work never starts that way.
 
@@ -62,6 +62,14 @@ node <skill>/desk.mjs items ask <#n> "<question>" "<choice>" "<choice>"
 - **Anything in Rigo's court is one short line (decided 2026-12-07).** Every ask that lands on his Needs you list or phone (`items block`, `items ask`, `waiting`, `ticket waiting … you`) reads as one plain instruction of about 80 characters or less: what to do, and where ("Merge PR #308, then a short walkthrough of the Raw setting", "Datto sync is 32 h behind: restart the Datto Workplace client on the PC"). No links, logs, file paths or reasoning in it: name a PR as "PR #308", and put the details in an `items note` beside it. When an older ask of yours no longer reads that way, rewrite it.
 - **Clear your own stale asks (#6).** At the end of each turn a hook lists what this chat still has in Rigo's court (`desk.mjs asks` shows the same), each with its clear command: `items unblock <#n>`, `items unask <#n> <question id>`, `waiting off`, `ticket waiting <id> working`. Clear every one the chat or your own work already settled, rewrite any that changed in one short line, and leave the rest; the hook asks once per turn. When Rigo has written in a chat since an ask, Needs you and the phone tag it "may be settled" and the hub wakes the chat once to confirm or clear it: do just that, then stop.
 - **Deploys go through the Work Items page (#26).** Every production push (Rigo pressed Deploy, or said push in the chat) is recorded: `items deploy start` first, `items deploy step "<what just happened>"` after each release step, then `items deploy done "<what went out>" --pr <url>` (it marks the waiting Done items as deployed) or `items deploy failed "<why>"`. **Deploy when free**: finish your current step, then deploy before anything new. **Deploy now**: pause at the next safe point, deploy, then resume.
+- **Deploy without waiting on Rigo (decided 2026-12-07, #3).** When he says deploy (or presses Deploy), that is his go-ahead for the whole release, even where this repo's CLAUDE.md says agents never merge (that rule still holds until he says deploy for that change): open the release PR, let it merge itself once every check passes (`gh pr merge --auto`, or merge it yourself when the checks are green), deploy, confirm the app came up (health check, a page load), then `items deploy done` and one line that it's live. No separate go-ahead step. **Stop for his one-tap go-ahead only when the change is critical**, by the diff, not by guess:
+  1. a database migration, or anything that changes or deletes production data;
+  2. login, permissions or security;
+  3. secrets, hosting or cost settings (app spec, instance sizes, Doppler, DNS, paid services);
+  4. a failing or skipped check.
+
+  Then `items deploy wait "<which of the four, in a few words>" --item <#n>`: it records the wait on the deploy and raises an approval on that item that shows red on his phone. Carry on only after he answers (`items deploy step "go-ahead given; …"`); a no ends it with `items deploy failed "held: <why>"`. **If the app doesn't come up**, put the last good release back (redeploy the previous build or revert the merge), check it's up, then `items deploy rollback "<what failed; what you put back>"`, which ends the deploy and tells him on Needs you. Never retry a failed critical change without a new go-ahead.
+
 - **Fix a card, don't repost it.** When a test card's link or steps change (a new port, Tailscale → localhost), `items test <#n> "<new text>" --replace <card id>` updates it in place; the old wording stays in its history. A card that no longer applies: `items withdraw <#n> <card id> "<why>"` (struck through, out of the count). Both work only until Rigo passes or fails it; after that, post a new card. `items show` lists every card's id.
 - **Your comments** are notes (what you did), test cards (one check each, with what passing looks like) and questions (with choices). Rigo's are notes, screenshots and voice. Only he passes or fails a check, answers a question, pins or stashes an item, or approves a release stage (Dev → Me → Everyone).
 - **Leave stashed items alone.** Never rewrite his titles or details unless he asks.
@@ -139,7 +147,7 @@ Rigo opens a ticket on a repo page (Hot fix, Question, Issue, Request) when some
 
 1. `node <skill>/desk.mjs ticket take <id>`, then `ticket show <id>` to read what the person said.
 2. Work it by type:
-   - **Hot fix**: broken in production. Work in your own worktree off the default branch (`git worktree add`), never in the main checkout, where Rigo may be live with the front-end developer. Reproduce, fix, run the tests and db-change-reviewer, open a PR. Never merge or deploy: `ticket waiting <id> you "Ship it: <PR link>"`.
+   - **Hot fix**: broken in production. Work in your own worktree off the default branch (`git worktree add`), never in the main checkout, where Rigo may be live with the front-end developer. Reproduce, fix, run the tests and db-change-reviewer, open a PR. Never merge or deploy on your own: `ticket waiting <id> you "Ship it: <PR link>"`; once he says deploy, the deploy rule above (Work Items) runs it.
    - **Question**: answer from the code, the app and its data. Change nothing.
    - **Issue**: reproduce it. A small fix goes the hot-fix way; anything bigger goes on the backlog (`backlog add … --kind error --source "Ticket <id>"`) and the reply says so.
    - **Request**: do it if it is small and safe; otherwise put it on the backlog and say when it is likely.
@@ -148,7 +156,7 @@ Rigo opens a ticket on a repo page (Hot fix, Question, Issue, Request) when some
 5. When you need Rigo for anything else: `ticket waiting <id> you "<what, in one line>"`. Waiting on the person: `ticket waiting <id> them "<what>"`.
 6. When it is done and Rigo has sent the last reply: `ticket close <id> "<how it ended>"`. Closing files it on the repo's backlog as done; the same problem again raises that item's count.
 
-Every deploy and every message to a user goes through Rigo. Tickets are opened only by Rigo.
+Every deploy starts with Rigo (he says deploy; then the deploy rule above runs it to live) and every message to a user goes through him. Tickets are opened only by Rigo.
 
 ## Reconcile: fold a repo's older chats into its page
 

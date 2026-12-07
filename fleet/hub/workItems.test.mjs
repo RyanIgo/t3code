@@ -531,5 +531,58 @@ describe("work items", () => {
       });
       expect(wakeDue(started, Date.parse(at("21:00:30")))).not.toBe("deploy");
     });
+
+    it("a critical deploy waits for Rigo's go-ahead on his phone; a failed one rolls back (#3)", () => {
+      let { state } = step(emptyItems(), { op: "create", title: "Migrate jobs" }, "22:00:00");
+      state = step(state, { op: "deploy-start" }, "22:00:01", "agent").state;
+      expect(
+        changeItems(state, { op: "deploy-wait", text: "adds a migration", item: 9 }, ctx("agent"))
+          .error,
+      ).toMatch(/Name the item/);
+      expect(changeItems(state, { op: "deploy-wait", item: 1 }, ctx("agent")).error).toMatch(/why/);
+      state = step(
+        state,
+        { op: "deploy-wait", text: "adds a database migration", item: 1 },
+        "22:00:02",
+        "agent",
+      ).state;
+      let view = itemsView(state);
+      expect(view.deploys[0]).toMatchObject({
+        status: "running",
+        waitingFor: { text: "adds a database migration", item: 1 },
+      });
+      expect(view.deploys[0].steps.at(-1).text).toBe(
+        "Waiting for Rigo's go-ahead: adds a database migration",
+      );
+      expect(view.items[0].blocked).toMatchObject({
+        kind: "approval",
+        where: "phone",
+        text: "Go-ahead to deploy: adds a database migration",
+      });
+      state = step(
+        state,
+        { op: "deploy-step", text: "go-ahead given; merged" },
+        "22:05:00",
+        "agent",
+      ).state;
+      expect(itemsView(state).deploys[0].waitingFor).toBeUndefined();
+      expect(changeItems(state, { op: "deploy-rollback" }, ctx("agent")).error).toMatch(/Say what/);
+      state = step(
+        state,
+        { op: "deploy-rollback", text: "health check failed; back on v41" },
+        "22:10:00",
+        "agent",
+      ).state;
+      view = itemsView(state);
+      expect(view.deploys[0]).toMatchObject({
+        status: "failed",
+        rolledBack: true,
+        summary: "rolled back to the last good release: health check failed; back on v41",
+      });
+      expect(view.items[0].deployedAt).toBeUndefined();
+      expect(changeItems(state, { op: "deploy-step", text: "x" }, ctx("agent")).error).toMatch(
+        /No deploy/,
+      );
+    });
   });
 });

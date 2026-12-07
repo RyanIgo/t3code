@@ -1862,6 +1862,8 @@ async function items(sub, allArgs) {
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
   items brief <#n> [--worktree <path>] [--branch <name>]   # the helper's instructions, with its required check-ins
   items deploy start ["<first step>"] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
+  items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
+  items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
   items remove <#n>`;
   const options = flags(allArgs ?? []);
   const positional = [];
@@ -1951,6 +1953,8 @@ async function items(sub, allArgs) {
     const ops = {
       start: "deploy-start",
       step: "deploy-step",
+      wait: "deploy-wait",
+      rollback: "deploy-rollback",
       done: "deploy-done",
       failed: "deploy-failed",
     };
@@ -1958,9 +1962,10 @@ async function items(sub, allArgs) {
     const prs = (allArgs ?? []).flatMap((arg, index) =>
       allArgs[index - 1] === "--pr" ? [arg] : [],
     );
+    const item = options.item ? Number(options.item.replace(/^#/, "")) : undefined;
     const answer = await call(path, {
       method: "POST",
-      body: JSON.stringify({ op: ops[action], text, prs, by: "agent" }),
+      body: JSON.stringify({ op: ops[action], text, prs, item, by: "agent" }),
     });
     if (answer.status !== 200)
       fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);

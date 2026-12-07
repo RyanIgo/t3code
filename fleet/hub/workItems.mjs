@@ -810,6 +810,9 @@ export function deployMessage(state, deploy) {
     "2. Follow this repo's release steps (its CLAUDE.md / your notes). After each step: " +
       `\`${desk} step "<what just happened>"\`.`,
     `3. When it's live: \`${desk} done "<one line: what went out>" [--pr <url>]...\` (marks the waiting items as deployed). If it fails: \`${desk} failed "<why>"\` and say what you need.`,
+    "Pressing Deploy is Rigo's go-ahead: merge once checks pass and go live without asking again. " +
+      `Only a critical change (a migration or production data; login, permissions or security; secrets, hosting or cost; a failing or skipped check) waits: \`${desk} wait "<why>" --item <#n>\`. ` +
+      `If the app doesn't come up, put the last good release back, then \`${desk} rollback "<what happened>"\`.`,
   ].join("\n");
 }
 
@@ -902,6 +905,46 @@ function changeDeploys(state, body, { at, by, id }) {
   if (op === "deploy-step") {
     if (!text) return { error: "A step needs text." };
     current.steps = [...current.steps, { at, text }].slice(-MAX_DEPLOY_STEPS);
+    // Any step after a wait means the go-ahead came (or the wait is over).
+    delete current.waitingFor;
+    touch(state, null, at, by);
+    return { state, deploy: current };
+  }
+  if (op === "deploy-wait") {
+    // A critical change (#3): the deploy holds for Rigo's one-tap go-ahead, raised as an
+    // approval on the item so it shows red on his phone, and answered like any approval.
+    if (!text) return { error: "Say why this deploy needs Rigo's go-ahead." };
+    const item = (state.items ?? []).find((entry) => entry.number === Number(body.item));
+    if (!item) return { error: "Name the item the go-ahead is for (--item <#n>)." };
+    const ask = `Go-ahead to deploy: ${text}`;
+    current.waitingFor = { at, text, item: item.number };
+    current.steps = [...current.steps, { at, text: `Waiting for Rigo's go-ahead: ${text}` }].slice(
+      -MAX_DEPLOY_STEPS,
+    );
+    item.blocked = {
+      kind: "approval",
+      text: ask,
+      at,
+      answeredAt: null,
+      options: [],
+      where: "phone",
+    };
+    item.comments.push({ id, kind: "note", by, at, text: `approval: ${ask}`, images: [] });
+    touch(state, item, at, by);
+    return { state, deploy: current, item };
+  }
+  if (op === "deploy-rollback") {
+    // The app didn't come up: the agent put the last good release back. Ends the deploy as
+    // failed, so it shows on Needs you with what happened.
+    if (!text) return { error: "Say what didn't come up and what you rolled back to." };
+    current.steps = [...current.steps, { at, text: `Rolled back: ${text}` }].slice(
+      -MAX_DEPLOY_STEPS,
+    );
+    current.status = "failed";
+    current.rolledBack = true;
+    current.finishedAt = at;
+    current.summary = `rolled back to the last good release: ${text}`;
+    delete current.waitingFor;
     touch(state, null, at, by);
     return { state, deploy: current };
   }
@@ -909,6 +952,7 @@ function changeDeploys(state, body, { at, by, id }) {
     current.status = op === "deploy-done" ? "done" : "failed";
     current.finishedAt = at;
     current.summary = text;
+    delete current.waitingFor;
     const prs = Array.isArray(body.prs) ? body.prs.filter((pr) => typeof pr === "string") : [];
     current.prs = [...new Set([...current.prs, ...prs])].slice(0, 10);
     if (op === "deploy-done") {
@@ -921,7 +965,7 @@ function changeDeploys(state, body, { at, by, id }) {
   }
   return {
     error:
-      "deploy op is deploy-request, deploy-cancel, deploy-start, deploy-step, deploy-done or deploy-failed",
+      "deploy op is deploy-request, deploy-cancel, deploy-start, deploy-step, deploy-wait, deploy-rollback, deploy-done or deploy-failed",
   };
 }
 
