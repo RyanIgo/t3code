@@ -140,6 +140,22 @@
       .dot.waiting {
         background: var(--warn);
       }
+      .agent .chat {
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+        margin-top: 8px;
+        display: grid;
+        gap: 3px;
+      }
+      .agent select {
+        font-size: 12px;
+      }
+      .warnings {
+        margin: 8px 0 0;
+        padding-left: 18px;
+        color: var(--warn);
+        font-size: 13px;
+      }
       .dot.none {
         background: transparent;
         border: 1px solid var(--quiet);
@@ -402,6 +418,17 @@
 
       <section>
         <div class="row" style="justify-content: space-between">
+          <h2 style="margin: 0">Where it lives</h2>
+          <label class="row" style="margin: 0"
+            >Home machine
+            <select id="home-machine" aria-label="Home machine"></select
+          ></label>
+        </div>
+        <div id="machines" style="margin-top: 8px"></div>
+      </section>
+
+      <section>
+        <div class="row" style="justify-content: space-between">
           <h2 style="margin: 0">Tickets</h2>
           <div class="row">
             <button id="open-archive">Archive</button
@@ -650,6 +677,43 @@
     </div></details>`;
       }
 
+      const ROLE_OPTIONS = [
+        ["frontend", "Front-end"],
+        ["developer", "Developer"],
+        ["maintenance", "Maintenance"],
+        ["", "Not an agent"],
+      ];
+
+      // Home machine and where the repo was found: the cleanup list for machine setup.
+      function renderMachines() {
+        const m = view.machines ?? { foundOn: [], warnings: [] };
+        const choices = [
+          ...new Set([...(view.knownMachines ?? []), ...(view.machine ? [view.machine] : [])]),
+        ];
+        $("home-machine").innerHTML =
+          `<option value="">Not set</option>` +
+          choices
+            .map(
+              (name) => `<option ${name === view.machine ? "selected" : ""}>${esc(name)}</option>`,
+            )
+            .join("");
+        const rows = m.foundOn
+          .map(
+            (r) =>
+              `<li><b>${esc(r.machine)}</b>${r.machine === view.machine ? " (home)" : ""} <span class="muted">· ${r.online ? "online" : "offline"}${r.projects.length ? ` · project ${r.projects.map(esc).join(", ")}` : " · no project"}${r.chats ? ` · ${r.chats} open chat${r.chats === 1 ? "" : "s"}` : ""}</span></li>`,
+          )
+          .join("");
+        $("machines").innerHTML =
+          (rows
+            ? `<label>Found on</label><ul style="margin: 0; padding-left: 18px; font-size: 13.5px">${rows}</ul>`
+            : `<div class="muted">No machine has reported this repo.</div>`) +
+          (m.warnings.length
+            ? `<ul class="warnings">${m.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`
+            : m.foundOn.length
+              ? `<div class="muted" style="margin-top: 6px">No problems found.</div>`
+              : "");
+      }
+
       function render() {
         document.title = `${view.app} · repo page`;
         $("title").textContent = view.app;
@@ -666,18 +730,36 @@
           (closedWeek.length
             ? `<details ${openTickets.size && closedWeek.some((t) => openTickets.has(t.id)) ? "open" : ""}><summary>Closed in the last 7 days (${closedWeek.length})</summary>${closedWeek.map(ticketHtml).join("")}</details>`
             : "");
+        // Every chat of each agent type, newest first; its type can be changed on the row.
+        const stateName = (st) =>
+          st === "none"
+            ? "No chat yet"
+            : st === "waiting"
+              ? "Waiting on you"
+              : st[0].toUpperCase() + st.slice(1);
+        const typeSelect = (threadId, role) =>
+          `<select data-agent-type="${esc(threadId)}" aria-label="Agent type">${ROLE_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === role ? "selected" : ""}>${l}</option>`).join("")}</select>`;
         $("roster").innerHTML = view.roster
           .map(
             (a) => `<div class="agent">
-    <b><span class="dot ${a.state}"></span>${esc(a.name)}</b>
-    <div class="muted">${a.state === "none" ? "No chat yet" : esc(a.state === "waiting" ? "Waiting on you" : a.state[0].toUpperCase() + a.state.slice(1))}</div>
-    ${a.on ? `<div>On: ${esc(a.on)}</div>` : ""}
-    ${a.next ? `<div class="muted">Next: ${esc(a.next)}</div>` : ""}
-    ${a.ask ? `<div class="ask"><code>${esc(a.ask)}</code><button data-copy="${esc(a.ask)}">Copy</button></div>` : ""}
-    ${a.state === "none" && newChat(agentPrompt(a)) ? `<div style="margin-top: 8px"><a class="start" href="${esc(newChat(agentPrompt(a)))}" target="_blank" rel="noopener">Start chat ↗</a></div>` : ""}
+    <b><span class="dot ${a.state}"></span>${esc(a.name)}${a.chats.length > 1 ? ` <span class="muted">· ${a.chats.length} chats</span>` : ""}</b>
+    ${a.chats.length ? "" : `<div class="muted">No chat yet</div>`}
+    ${a.chats
+      .map(
+        (c) => `<div class="chat">
+      <div class="row" style="justify-content: space-between"><span><span class="dot ${c.state}"></span>${c.environmentId ? `<a href="${chatLink(c)}" target="_blank" rel="noopener">${esc(c.title || c.threadId.slice(0, 8))}</a>` : esc(c.title || c.threadId.slice(0, 8))}</span>${typeSelect(c.threadId, a.role)}</div>
+      <div class="muted" style="font-size: 12.5px">${esc(stateName(c.state))}${c.machine ? ` · ${esc(c.machine)}` : " · not open on any machine"}</div>
+      ${c.on ? `<div>On: ${esc(c.on)}</div>` : ""}
+      ${c.next ? `<div class="muted">Next: ${esc(c.next)}</div>` : ""}
+      ${c.ask ? `<div class="ask"><code>${esc(c.ask)}</code><button data-copy="${esc(c.ask)}">Copy</button></div>` : ""}
+    </div>`,
+      )
+      .join("")}
+    ${newChat(agentPrompt(a)) ? `<div style="margin-top: 8px"><a class="start" href="${esc(newChat(agentPrompt(a)))}" target="_blank" rel="noopener">${a.chats.length ? "Add another" : "Start chat"} ↗</a></div>` : ""}
   </div>`,
           )
           .join("");
+        renderMachines();
         // One work list: Now and Next open; Later, Parked and Done folded below them.
         const laneHtml = ([k, l]) =>
           `<div class="lane" data-lane="${k}"><h3>${l}<span class="muted">${view.backlog[k].length}</span></h3>${view.backlog[k].map(itemHtml).join("") || `<div class="muted">Nothing here.</div>`}</div>`;
@@ -771,7 +853,13 @@
                 <select id="w-kind" aria-label="Kind">${["idea", "error", "update", "feedback"].map((k) => `<option ${k === g.kind ? "selected" : ""}>${k}</option>`).join("")}</select></div>
               ${c.next ? `<label style="display: flex; gap: 6px; margin-top: 8px; color: var(--ink)"><input type="checkbox" id="w-next" ${g.useNext ? "checked" : ""} /> Make its next step the page's next step</label>` : ""}
             </div>
-            <div class="row" style="margin-top: 10px"><button class="primary" data-walk="carry">Add to backlog</button><button data-walk="nothing">Nothing to carry</button><button data-walk="skip">Skip for now</button></div></div>`;
+            <div class="row" style="margin-top: 10px"><button class="primary" data-walk="carry">Add to backlog</button><button data-walk="nothing">Nothing to carry</button><button data-walk="skip">Skip for now</button></div>
+            <div class="row" style="margin-top: 8px"><span class="muted">Or keep it as an agent:</span><select id="w-role" aria-label="Agent type">${ROLE_OPTIONS.slice(
+              0,
+              3,
+            )
+              .map(([v, l]) => `<option value="${v}">${l}</option>`)
+              .join("")}</select><button data-walk="agent">Make it an agent</button></div></div>`;
           return;
         }
         const carried = walk.done.filter((d) => d.where.startsWith("Backlog"));
@@ -839,6 +927,12 @@
           } else if (act === "skip") {
             walk.skipped += 1;
             walk.at += 1;
+          } else if (act === "agent") {
+            const c = walk.queue[walk.at];
+            const role = $("w-role").value;
+            view = (await api(`/agents/${encodeURIComponent(c.threadId)}`, { role })).page;
+            walk.done.push({ chat: c, where: `Agent: ${role}` });
+            walk.at += 1;
           } else if (act === "close") {
             walk = null;
             editing = false;
@@ -877,7 +971,26 @@
 
       document.addEventListener("change", (e) => {
         if (e.target.dataset.move) move(e.target.dataset.move, e.target.value);
+        const threadId = e.target.dataset.agentType;
+        if (threadId)
+          api(`/agents/${encodeURIComponent(threadId)}`, { role: e.target.value || null })
+            .then((r) => {
+              view = r.page;
+              render();
+              loadOlder();
+              flash(e.target.value ? "Type changed" : "No longer an agent");
+            })
+            .catch((err) => flash(err.message));
       });
+      $("home-machine").addEventListener("change", (e) =>
+        api("", { machine: e.target.value || null })
+          .then((r) => {
+            view = r.page;
+            render();
+            flash("Home machine saved");
+          })
+          .catch((err) => flash(err.message)),
+      );
       document.addEventListener("click", (e) => {
         const text = e.target.dataset?.copy;
         if (text) navigator.clipboard?.writeText(text).then(() => flash("Copied"));
