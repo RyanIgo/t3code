@@ -33,7 +33,6 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
-  "page",
   "markup",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
@@ -92,7 +91,6 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   /** Fleet fork: the chat's Page (hub notes for this chat), one per thread. */
-  | { id: "page"; kind: "page" }
   /** Fleet fork: draw on a picture (a browser screenshot, a chat or Page image), one per thread. */
   | { id: "markup"; kind: "markup" }
   /**
@@ -341,8 +339,6 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
-    case "page":
-      return { id: "page", kind };
     case "markup":
       return { id: "markup", kind };
   }

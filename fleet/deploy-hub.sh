@@ -96,8 +96,11 @@ else
   )
 fi
 if [[ "$hub_only" == 1 ]]; then printf '%s\n' "${web_commit:-unknown}" > "$out_dir/web-commit"; else printf '%s\n' "$head_commit" > "$out_dir/web-commit"; fi
-# Every hub module except tests, so a new module can't be left out of a release.
-find "$repo_root/fleet/hub" -maxdepth 1 -name '*.mjs' ! -name '*.test.mjs' -exec cp {} "$out_dir/" \;
+# Every hub module (not tests), so a new one can't be left behind.
+for module in "$repo_root"/fleet/hub/*.mjs; do
+  case "$module" in *.test.mjs) continue ;; esac
+  cp "$module" "$out_dir/$(basename "$module")"
+done
 cp "$repo_root/fleet/hub/project.html" "$out_dir/project.html"
 cp "$repo_root/fleet/hub/workpage.html" "$out_dir/workpage.html"
 cp "$repo_root/fleet/hub/repos.html" "$out_dir/repos.html"

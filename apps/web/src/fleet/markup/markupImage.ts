@@ -10,8 +10,6 @@ export interface MarkupImage {
   readonly name: string;
   /** Changes every time a picture is opened, so the editor starts clean. */
   readonly key: number;
-  /** Captured for a Page line: the editor offers "Add to comment" on that line. */
-  readonly commentLine?: string;
 }
 
 const images = new Map<string, MarkupImage>();
@@ -24,10 +22,7 @@ function emit() {
 }
 
 /** Opens `src` in the thread's Markup surface on the right, replacing any picture there. */
-export function openMarkup(
-  threadRef: ScopedThreadRef,
-  image: { src: string; name: string; commentLine?: string },
-): void {
+export function openMarkup(threadRef: ScopedThreadRef, image: { src: string; name: string }): void {
   const key = scopedThreadKey(threadRef);
   const previous = images.get(key);
   if (previous?.src.startsWith("blob:") && previous.src !== image.src) {

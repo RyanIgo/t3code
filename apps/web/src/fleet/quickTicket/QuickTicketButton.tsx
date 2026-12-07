@@ -49,7 +49,7 @@ import {
   ticketStartLine,
 } from "./quickTicket";
 
-const hubRepos = createHubResource("/fleet/projects", parseHubRepos, [], 5 * 60_000);
+export const hubRepos = createHubResource("/fleet/projects", parseHubRepos, [], 5 * 60_000);
 
 /** The T3 project for a hub repo: the most recently used clone of its GitHub repo. */
 function projectFor(repo: HubRepo, projects: ReadonlyArray<EnvironmentProject>) {
@@ -69,6 +69,127 @@ function templateChat(
     );
   const onMachine = threads.filter((thread) => thread.environmentId === project.environmentId);
   return newest(onMachine.filter((thread) => thread.projectId === project.id)) ?? newest(onMachine);
+}
+
+/** The T3 project and template chat a hub repo's ticket agent would start in, or why it can't. */
+export function useTicketTarget(repo: HubRepo | null) {
+  const threads = useVisibleThreadShells();
+  const projects = sortScopedProjectsForSidebar(
+    useProjects().filter((project) => project.isScratch !== true),
+    threads,
+    "updated_at",
+  );
+  const project = repo ? projectFor(repo, projects) : null;
+  const template = project ? templateChat(project, threads) : null;
+  const cantStart = !repo
+    ? "Choose a repo first."
+    : !repo.repo
+      ? "Its repo page has no GitHub repo yet, so there's no project to start an agent in."
+      : !project
+        ? `${repo.repo} isn't added to T3 on any linked machine.`
+        : !template
+          ? "Open one chat in that project first, so the agent knows which model to use."
+          : null;
+  return { project, template, cantStart };
+}
+
+/**
+ * Files a ticket on its repo page and, given a project and template chat, starts its agent with
+ * the start line already sent. Toasts what happened; throws when the hub refuses it.
+ */
+export function useFileTicket() {
+  const navigate = useNavigate();
+  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  return async (input: {
+    readonly repo: HubRepo;
+    readonly project: EnvironmentProject | null;
+    readonly template: EnvironmentThreadShell | null;
+    readonly type: TicketType;
+    readonly title: string;
+    readonly who: string;
+    readonly channel: Channel | null;
+    readonly said: string;
+    readonly images: ReadonlyArray<string>;
+  }): Promise<void> => {
+    const { app } = input.repo;
+    const response = await fetch(`/fleet/projects/${encodeURIComponent(app)}/tickets`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: input.type,
+        title: input.title,
+        who: input.who,
+        channel: input.channel,
+        said: input.said,
+        images: input.images,
+      }),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      ticket?: { id: string };
+      error?: string;
+    };
+    if (!response.ok || !body.ticket)
+      throw new Error(body.error ?? `hub answered ${response.status}`);
+    const ticket = {
+      id: body.ticket.id,
+      app,
+      type: input.type,
+      title: input.title,
+      images: input.images,
+      origin: window.location.origin,
+    };
+    const { project, template } = input;
+    if (!project || !template) {
+      toastManager.add({ type: "success", title: `Ticket ${ticket.id} opened on ${app}` });
+      return;
+    }
+    const threadId = newThreadId();
+    const chatTitle = `Ticket: ${ticket.title}`.slice(0, 80);
+    const result = await startTurn({
+      environmentId: project.environmentId,
+      input: {
+        threadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: ticketStartLine(ticket),
+          attachments: [],
+        },
+        modelSelection: template.modelSelection,
+        runtimeMode: template.runtimeMode,
+        interactionMode: DEFAULT_INTERACTION_MODE,
+        bootstrap: {
+          createThread: {
+            projectId: project.id,
+            title: chatTitle,
+            modelSelection: template.modelSelection,
+            runtimeMode: template.runtimeMode,
+            interactionMode: DEFAULT_INTERACTION_MODE,
+            branch: null,
+            worktreePath: null,
+            createdAt: new Date().toISOString(),
+          },
+        },
+      },
+    });
+    if (result._tag === "Failure") {
+      const failure = squashAtomCommandFailure(result);
+      throw new Error(
+        `Ticket ${ticket.id} is open, but its agent didn't start: ${failure instanceof Error ? failure.message : String(failure)}`,
+      );
+    }
+    const ref = scopeThreadRef(project.environmentId, threadId);
+    toastManager.add({
+      type: "success",
+      title: `Ticket ${ticket.id} opened; its agent is on it`,
+      actionProps: {
+        children: "Open chat",
+        onClick: () =>
+          void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
+      },
+    });
+  };
 }
 
 /** Fleet fork: "+ Ticket" in the sidebar's top bar. Files a ticket, and can start its agent. */
@@ -102,7 +223,6 @@ function QuickTicketDialog(props: {
   readonly onClose: () => void;
 }) {
   const id = useId();
-  const navigate = useNavigate();
   const params = useParams({ strict: false });
   const current = useThreadShell(resolveThreadRouteRef(params));
   const threads = useVisibleThreadShells();
@@ -111,7 +231,6 @@ function QuickTicketDialog(props: {
     threads,
     "updated_at",
   );
-  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
 
   // Default to the repo of the chat you're in, when it has a page.
   const [app, setApp] = useState(() => {
@@ -133,16 +252,9 @@ function QuickTicketDialog(props: {
   const [error, setError] = useState<string | null>(null);
 
   const repo = props.repos.find((entry) => entry.app === app) ?? null;
-  const project = repo ? projectFor(repo, projects) : null;
-  const template = project ? templateChat(project, threads) : null;
-  const cantStart = !repo?.repo
-    ? "Its repo page has no GitHub repo yet, so there's no project to start an agent in."
-    : !project
-      ? `${repo.repo} isn't added to T3 on any linked machine.`
-      : !template
-        ? "Open one chat in that project first, so the agent knows which model to use."
-        : null;
+  const { project, template, cantStart } = useTicketTarget(repo);
 
+  const fileTicket = useFileTicket();
   const submit = async (start: boolean) => {
     if (!title.trim()) {
       setError("Give it a short title.");
@@ -151,68 +263,16 @@ function QuickTicketDialog(props: {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(`/fleet/projects/${encodeURIComponent(app)}/tickets`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ type, title: title.trim(), who, channel, said }),
-      });
-      const body = (await response.json().catch(() => ({}))) as {
-        ticket?: { id: string };
-        error?: string;
-      };
-      if (!response.ok || !body.ticket)
-        throw new Error(body.error ?? `hub answered ${response.status}`);
-      const ticket = { id: body.ticket.id, app, type, title: title.trim() };
-      if (!start || !project || !template) {
-        toastManager.add({ type: "success", title: `Ticket ${ticket.id} opened on ${app}` });
-        props.onClose();
-        return;
-      }
-      const threadId = newThreadId();
-      const chatTitle = `Ticket: ${ticket.title}`.slice(0, 80);
-      const result = await startTurn({
-        environmentId: project.environmentId,
-        input: {
-          threadId,
-          message: {
-            messageId: newMessageId(),
-            role: "user",
-            text: ticketStartLine(ticket),
-            attachments: [],
-          },
-          modelSelection: template.modelSelection,
-          runtimeMode: template.runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
-          bootstrap: {
-            createThread: {
-              projectId: project.id,
-              title: chatTitle,
-              modelSelection: template.modelSelection,
-              runtimeMode: template.runtimeMode,
-              interactionMode: DEFAULT_INTERACTION_MODE,
-              branch: null,
-              worktreePath: null,
-              createdAt: new Date().toISOString(),
-            },
-          },
-        },
-      });
-      if (result._tag === "Failure") {
-        const failure = squashAtomCommandFailure(result);
-        throw new Error(
-          `Ticket ${ticket.id} is open, but its agent didn't start: ${failure instanceof Error ? failure.message : String(failure)}`,
-        );
-      }
-      const ref = scopeThreadRef(project.environmentId, threadId);
-      toastManager.add({
-        type: "success",
-        title: `Ticket ${ticket.id} opened; its agent is on it`,
-        actionProps: {
-          children: "Open chat",
-          onClick: () =>
-            void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
-        },
+      await fileTicket({
+        repo: repo!,
+        project: start ? project : null,
+        template: start ? template : null,
+        type,
+        title: title.trim(),
+        who,
+        channel,
+        said,
+        images: [],
       });
       props.onClose();
     } catch (cause) {

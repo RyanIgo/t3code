@@ -69,7 +69,11 @@ if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
   mkdir -p "$state/data" && chmod 700 "$state/data"
   rsync -rlpt --delete --exclude github-token "$from:t3-fleet-hub/data/" "$state/data/"
 fi
-login="$(ssh "$from" "systemctl --user show t3-fleet-hub -p Environment" | tr ' ' '\n' \
+# The hub owner's login: ask the hub who this machine's user is (no SSH, so no Tailscale SSH
+# check); fall back to reading the hub service's settings over SSH.
+login="$(curl -fsS --max-time 10 "${T3_FLEET_HUB_URL:-$(cat "$HOME/.config/t3-fleet/hub-url" 2>/dev/null || echo https://t3-hub.tail0392d7.ts.net)}/fleet/whoami" 2>/dev/null \
+  | jq -r 'select(.owner == true) | .login // empty' 2>/dev/null || true)"
+[[ -n "$login" ]] || login="$(ssh "$from" "systemctl --user show t3-fleet-hub -p Environment" | tr ' ' '\n' \
   | sed -n 's/^HUB_OWNERS=\([^,]*\).*/\1/p')"
 [[ -n "$login" ]] || { echo "Could not read the hub owner's login from $from." >&2; exit 1; }
 token="$(gh auth token 2>/dev/null || true)"

@@ -28,7 +28,6 @@ import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel";
-import { WorkPageFrame } from "../../fleet/review/WorkPageFrame";
 import { MarkupPanel } from "../../fleet/markup/MarkupPanel";
 
 const PreviewPanel = lazy(() =>
@@ -234,8 +233,6 @@ export function RightPanelSurfaceContent(props: {
       );
     case "pull-requests":
       return <ThreadPullRequestsPanel threadRef={threadRef} />;
-    case "page":
-      return <WorkPageFrame threadRef={threadRef} />;
     case "markup":
       return <MarkupPanel threadRef={threadRef} />;
     case "thread":

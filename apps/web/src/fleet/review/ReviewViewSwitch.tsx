@@ -10,13 +10,12 @@ import { useHubSidebar } from "../sidebar/fleetSidebarData";
 
 const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string }> = [
   { value: "chat", label: "Chat" },
-  { value: "page", label: "Page" },
   { value: "items", label: "Items" },
 ];
 
 /**
- * Fleet fork: Chat | Page switch for the left panel, in the Review tab's chat header. The Page
- * also opens on the right as a surface (Alt+Shift+T, or "Page" in the surface menu).
+ * Fleet fork: Chat | Items switch for the left panel, in the Review tab's chat header (#5: Work
+ * Items replaced the old Page).
  */
 export function ReviewViewSwitch() {
   const view = useReviewView();
@@ -24,11 +23,11 @@ export function ReviewViewSwitch() {
   const itemsOn = useReleaseFlag(WORK_ITEMS_FLAG);
   // Not yet released to everyone: a dashed outline says so (only those who see it get it).
   const itemsMark = useFlagMark(WORK_ITEMS_FLAG);
-  if (!onHub) return null;
+  if (!onHub || !itemsOn) return null;
   return (
     <div
       role="tablist"
-      aria-label="Chat or Page (Alt+T)"
+      aria-label="Chat or Items (Alt+T)"
       className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5 [-webkit-app-region:no-drag]"
     >
       {VIEWS.filter(({ value }) => value !== "items" || itemsOn).map(({ value, label }) => (

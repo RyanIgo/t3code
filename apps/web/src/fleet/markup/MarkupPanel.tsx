@@ -30,13 +30,7 @@ import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { openMarkup, registerPendingMarkup, useMarkupImage, useMarkupTarget } from "./markupImage";
-import {
-  addMarkupToComment,
-  addMarkupToPage,
-  canvasFile,
-  copyMarkup,
-  sendMarkupToChat,
-} from "./markupOutput";
+import { canvasFile, copyMarkup, sendMarkupToChat } from "./markupOutput";
 import {
   isMeaningful,
   labelInk,
@@ -90,7 +84,7 @@ const TOOL_KEYS: Record<string, MarkupTool> = {
 
 type Status = { kind: "idle" } | { kind: "busy" } | { kind: "done" | "error"; text: string };
 
-/** Fleet fork: the Markup surface — draw on a picture, then send it to the chat or the Page. */
+/** Fleet fork: the Markup surface — draw on a picture, then send it to the chat or a Work Item. */
 export function MarkupPanel(props: { readonly threadRef: ScopedThreadRef }) {
   const image = useMarkupImage(props.threadRef);
   const takeFile = (file: File | null | undefined) => {
@@ -121,13 +115,12 @@ export function MarkupPanel(props: { readonly threadRef: ScopedThreadRef }) {
           threadRef={props.threadRef}
           src={image.src}
           name={image.name}
-          commentLine={image.commentLine}
         />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
           <p className="max-w-80">
             Nothing to mark up yet. Use <b>Mark up</b> in the browser toolbar, on a picture in the
-            chat or on the Page, or paste or drop an image here.
+            chat, or paste or drop an image here.
           </p>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent">
             <ImageUpIcon className="size-3.5" aria-hidden />
@@ -149,7 +142,6 @@ function MarkupEditor(props: {
   readonly threadRef: ScopedThreadRef;
   readonly src: string;
   readonly name: string;
-  readonly commentLine?: string | undefined;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -495,7 +487,7 @@ function MarkupEditor(props: {
     });
   }, [picture, sent, props.threadRef, flatten, currentNote, markSent]);
 
-  const deliver = async (to: "chat" | "page" | "copy" | "comment" | "item") => {
+  const deliver = async (to: "chat" | "copy" | "item") => {
     commitText();
     setSelected(null);
     const canvas = canvasRef.current;
@@ -516,18 +508,10 @@ function MarkupEditor(props: {
         await workItem.deliver(file, note);
         toastManager.add({ type: "success", title: `Added to ${workItem.label}` });
         finish();
-      } else if (to === "comment" && props.commentLine !== undefined) {
-        await addMarkupToComment(props.threadRef.threadId, file, note, props.commentLine);
-        setStatus({ kind: "done", text: "Saved as a comment on that Page line" });
-        setSent(true);
       } else if (to === "chat") {
         if (!sendMarkupToChat(props.threadRef, file))
           throw new Error("The chat did not take the picture");
         setStatus({ kind: "done", text: "Attached to your next message" });
-        setSent(true);
-      } else {
-        await addMarkupToPage(props.threadRef.threadId, file, note);
-        setStatus({ kind: "done", text: "Added under Feedback on the Page" });
         setSent(true);
       }
     } catch (error) {
@@ -682,21 +666,10 @@ function MarkupEditor(props: {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-t px-2 py-1.5">
-        {props.commentLine !== undefined ? (
-          <div className="w-full truncate text-xs text-muted-foreground">
-            For the Page line: <span className="text-foreground">{props.commentLine}</span>
-          </div>
-        ) : null}
         <input
           value={note}
           onChange={(event) => setNote(event.target.value)}
-          placeholder={
-            props.commentLine !== undefined
-              ? "What's wrong or what to change"
-              : workItem
-                ? `Note for ${workItem.label} (optional)`
-                : "Note for the Page (optional)"
-          }
+          placeholder={workItem ? `Note for ${workItem.label} (optional)` : "Note (optional)"}
           className="h-7 min-w-40 flex-1 rounded-md border bg-background px-2 text-sm"
         />
         {workItem ? (
@@ -708,30 +681,13 @@ function MarkupEditor(props: {
             Add to {workItem.label}
           </Button>
         ) : null}
-        {props.commentLine !== undefined ? (
-          <Button
-            size="xs"
-            disabled={!picture || status.kind === "busy"}
-            onClick={() => void deliver("comment")}
-          >
-            Add to comment
-          </Button>
-        ) : null}
         <Button
           size="xs"
-          variant={props.commentLine !== undefined || workItem ? "outline" : "default"}
+          variant={workItem ? "outline" : "default"}
           disabled={!picture || status.kind === "busy"}
           onClick={() => void deliver("chat")}
         >
           Send to chat
-        </Button>
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={!picture || status.kind === "busy"}
-          onClick={() => void deliver("page")}
-        >
-          Add to Page
         </Button>
         <Button
           size="xs"

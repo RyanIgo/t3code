@@ -56,7 +56,7 @@ export function useFleetSidebarView() {
   return { view: onHub ? view : "all", setView, onHub } as const;
 }
 
-function useFleetChats(quietKeys: ReadonlySet<string>): {
+export function useFleetChats(quietKeys: ReadonlySet<string>): {
   chats: FleetChat[];
   byKey: Map<string, EnvironmentThreadShell>;
 } {

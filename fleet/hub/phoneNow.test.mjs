@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { needsList } from "./needs.mjs";
+import { phoneNow } from "./phoneNow.mjs";
+import { changeItems, emptyItems } from "./workItems.mjs";
+
+const step = (state, body, at, by = "Rigo") => {
+  const result = changeItems(state, body, { at, by, id: `n${at}` });
+  if (result.error) throw new Error(result.error);
+  return result.state;
+};
+const chats = new Map([["a", { environmentId: "e1", title: "Precon" }]]);
+const now = Date.parse("2026-12-07T10:10:00Z");
+
+function raised(kind, extra = {}) {
+  const s = step(emptyItems(), { op: "create", title: "Datto sync" }, "2026-12-07T10:00:00Z");
+  return step(
+    s,
+    { op: "block", item: 1, kind, text: "Needs a reboot", ...extra },
+    "2026-12-07T10:01:00Z",
+    "agent",
+  );
+}
+
+describe("phone or computer", () => {
+  it("derives it from the kind: approvals and questions on the phone, stuck and issues at a computer", () => {
+    const where = (kind) => needsList({ a: raised(kind) }, chats, now).needs[0].where;
+    expect(where("approval")).toBe("phone");
+    expect(where("question")).toBe("phone");
+    expect(where("stuck")).toBe("computer");
+    expect(where("issue")).toBe("computer");
+  });
+
+  it("takes the agent's say over the derived one, and rejects anything else", () => {
+    expect(needsList({ a: raised("stuck", { where: "phone" }) }, chats, now).needs[0].where).toBe(
+      "phone",
+    );
+    const bad = changeItems(
+      step(emptyItems(), { op: "create", title: "x" }, "2026-12-07T10:00:00Z"),
+      { op: "block", item: 1, kind: "stuck", text: "y", where: "tablet" },
+      { at: "2026-12-07T10:01:00Z", by: "agent", id: "z" },
+    );
+    expect(bad.error).toMatch(/where/);
+  });
+
+  it("'Not doable from my phone' moves a question to the computer and out of Answer, and back", () => {
+    const asked = raised("question", { options: ["A", "B"] });
+    expect(phoneNow({ a: asked }, chats, [], now).asks).toHaveLength(1);
+    const parked = step(asked, { op: "not-phone", item: 1 }, "2026-12-07T10:02:00Z");
+    expect(parked.items[0].blocked.answeredAt).toBeNull();
+    expect(parked.items[0].changes).toEqual(asked.items[0].changes);
+    const view = phoneNow({ a: parked }, chats, [], now);
+    expect(view.asks).toEqual([]);
+    expect(view.needs[0].where).toBe("computer");
+    const back = step(parked, { op: "not-phone", item: 1, on: false }, "2026-12-07T10:03:00Z");
+    expect(phoneNow({ a: back }, chats, [], now).asks).toHaveLength(1);
+    expect(
+      changeItems(asked, { op: "not-phone", item: 1 }, { at: "x", by: "agent", id: "q" }).error,
+    ).toMatch(/Only Rigo/);
+  });
+});
+
+describe("the phone's Now", () => {
+  it("lines up a chat's question cards for the Answer tab, oldest first, and parks one on request", () => {
+    let s = step(emptyItems(), { op: "create", title: "Alternates" }, "2026-12-07T10:00:00Z");
+    s = step(
+      s,
+      { op: "comment", item: 1, kind: "question", text: "Which round?", options: ["March", "May"] },
+      "2026-12-07T10:01:00Z",
+      "agent",
+    );
+    s = step(
+      s,
+      { op: "comment", item: 1, kind: "question", text: "Own column?", options: ["Yes", "No"] },
+      "2026-12-07T10:02:00Z",
+      "agent",
+    );
+    const { asks } = phoneNow({ a: s }, chats, [], now);
+    expect(asks.map((ask) => [ask.text, ask.chat, ask.item.number])).toEqual([
+      ["Which round?", "Precon", 1],
+      ["Own column?", "Precon", 1],
+    ]);
+    const first = asks[0].question;
+    const parked = step(s, { op: "not-phone", item: 1, question: first }, "2026-12-07T10:03:00Z");
+    expect(phoneNow({ a: parked }, chats, [], now).asks.map((ask) => ask.text)).toEqual([
+      "Own column?",
+    ]);
+    const answered = step(
+      parked,
+      { op: "answer", item: 1, question: asks[1].question, answer: "Yes" },
+      "2026-12-07T10:04:00Z",
+    );
+    expect(phoneNow({ a: answered }, chats, [], now).asks).toEqual([]);
+  });
+
+  it("lists snoozed alerts with when they come back, and un-snoozing brings them back", () => {
+    const snoozed = step(
+      raised("stuck"),
+      { op: "snooze", item: 1, until: "2026-12-07T13:00:00Z" },
+      "2026-12-07T10:05:00Z",
+    );
+    const view = phoneNow({ a: snoozed }, chats, [], now);
+    expect(view.needs).toEqual([]);
+    expect(view.snoozedNeeds).toMatchObject([
+      { text: "Needs a reboot", where: "computer", until: "2026-12-07T13:00:00.000Z" },
+    ]);
+    const back = step(
+      snoozed,
+      { op: "snooze", item: 1, until: "2026-12-07T10:06:00Z" },
+      "2026-12-07T10:06:00Z",
+    );
+    expect(phoneNow({ a: back }, chats, [], now).needs).toHaveLength(1);
+  });
+
+  it("shows open hot fix tickets and items with checks to test", () => {
+    let s = step(emptyItems(), { op: "create", title: "Review page" }, "2026-12-07T10:00:00Z");
+    s = step(
+      s,
+      { op: "comment", item: 1, kind: "test", text: "Opens on Items" },
+      "2026-12-07T10:01:00Z",
+      "agent",
+    );
+    const tickets = [
+      { id: "t1", app: "Precon", type: "hotfix", title: "Export broken", state: "working" },
+      { id: "t2", app: "Precon", type: "hotfix", title: "Old", state: "closed" },
+      { id: "t3", app: "Precon", type: "request", title: "Small", state: "open" },
+    ];
+    const view = phoneNow({ a: s }, chats, tickets, now);
+    expect(view.hotfixes.map((t) => t.id)).toEqual(["t1"]);
+    expect(view.toTest).toMatchObject([{ chat: "Precon", item: { number: 1 }, toTest: 1 }]);
+  });
+});

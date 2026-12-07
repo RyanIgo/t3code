@@ -47,7 +47,14 @@ export function ticketStartLine(ticket: {
   readonly app: string;
   readonly type: TicketType;
   readonly title: string;
+  /** Hub picture ids sent with it (#2), and the hub's origin to link them from. */
+  readonly images?: ReadonlyArray<string>;
+  readonly origin?: string;
 }): string {
   const type = TICKET_TYPES.find((entry) => entry.id === ticket.type)?.label ?? ticket.type;
-  return `Ticket ${ticket.id} on ${ticket.app} (${type}): ${ticket.title}. Take it with \`node ~/.claude/skills/dev-desk/desk.mjs ticket take ${ticket.id}\`, then follow "Tickets" in the dev-desk skill.`;
+  const line = `Ticket ${ticket.id} on ${ticket.app} (${type}): ${ticket.title}. Take it with \`node ~/.claude/skills/dev-desk/desk.mjs ticket take ${ticket.id}\`, then follow "Tickets" in the dev-desk skill.`;
+  const images = ticket.images ?? [];
+  if (images.length === 0) return line;
+  const base = ticket.origin ?? "";
+  return `${line}\nPictures sent with it: ${images.map((id) => `${base}/fleet/workpages/images/${id}`).join(" ")}`;
 }

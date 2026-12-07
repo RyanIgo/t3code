@@ -317,6 +317,25 @@ it("lists a repo's older chats and drops them once reconciled", () => {
   expect(doc.backlog.b9).toBeUndefined();
 });
 
+it("keeps the pictures sent with a new ticket, and only hub picture ids", () => {
+  const doc = {};
+  const { ticket } = addTicket(
+    doc,
+    {
+      app: "A",
+      type: "issue",
+      title: "Safety report missing",
+      images: ["0123456789abcdef01234567.png", "../etc/passwd", "0123456789abcdef01234567.png"],
+    },
+    at,
+    "k2",
+  );
+  expect(ticket.images).toEqual(["0123456789abcdef01234567.png"]);
+  expect(
+    addTicket(doc, { app: "A", type: "issue", title: "No pictures" }, at, "k3").ticket.images,
+  ).toEqual([]);
+});
+
 it("shows every chat of an agent type, newest first, not only the newest", () => {
   const doc = {
     work: {

@@ -2760,3 +2760,37 @@ code {
 html[data-fleet-tabbar] [data-slot="sidebar-wrapper"] .h-dvh {
   height: calc(100dvh - var(--fleet-tabbar-height));
 }
+
+/* Fleet fork (#5): iOS Safari ignores interactive-widget=resizes-content, so with the keyboard up
+   the layout viewport stays full height and the keyboard covers send buttons pinned to the bottom.
+   lib/keyboardInset.ts sets these while that happens; size every full-height screen to the
+   visible area and lift fixed bottom layers above the keyboard. In the utilities layer so the
+   !important beats utilities such as `h-dvh!` (layered !important outranks unlayered). */
+@layer utilities {
+  html[data-keyboard-overlay],
+  html[data-keyboard-overlay] body {
+    height: var(--keyboard-viewport-height) !important;
+    min-height: 0 !important;
+    overflow: hidden;
+  }
+  html[data-keyboard-overlay] .h-dvh,
+  html[data-keyboard-overlay] .h-svh {
+    height: var(--keyboard-viewport-height) !important;
+  }
+  html[data-keyboard-overlay] .min-h-svh {
+    min-height: var(--keyboard-viewport-height) !important;
+  }
+  html[data-keyboard-overlay] [data-slot="sheet-viewport"],
+  html[data-keyboard-overlay] [data-slot="dialog-viewport"],
+  html[data-keyboard-overlay] [data-keyboard-avoid] {
+    bottom: var(--keyboard-inset) !important;
+  }
+  /* Leave a little room around a field scrolled into view above the keyboard. */
+  :is(input, textarea, [contenteditable="true"]):focus {
+    scroll-margin-block: 0.75rem;
+  }
+  /* A bottom sheet's own cap (e.g. 88dvh) is measured on the full screen; cap it at what shows. */
+  html[data-keyboard-overlay] [data-slot="sheet-popup"] {
+    max-height: 100% !important;
+  }
+}

@@ -1802,7 +1802,7 @@ async function items(sub, allArgs) {
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
   items progress <#n> planned|helper|building|merged "<one line: what's happening>"
-  items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"]   |   items unblock <#n>
+  items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
   items brief <#n> [--worktree <path>] [--branch <name>]   # the helper's instructions, with its required check-ins
   items deploy start ["<first step>"] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
   items remove <#n>`;
@@ -2006,6 +2006,7 @@ async function items(sub, allArgs) {
       kind: positional[1],
       text: positional.slice(2).join(" "),
       options: options.options ? options.options.split("|").map((o) => o.trim()) : undefined,
+      where: options.where || undefined,
     }),
     unblock: () => ({ op: "block", item: ref, clear: true }),
     remove: () => ({ op: "remove", item: ref }),

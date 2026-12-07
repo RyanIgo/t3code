@@ -78,21 +78,34 @@ export function useAppMessageSender(threadKey: string | null): AppMessageSender 
 }
 
 /**
- * The left panel shows the chat ("chat") or the chat's Page ("page"); the Page also opens as a
- * right-panel surface. "items" keeps the chat (narrow, foldable) and puts its Work Items beside it.
+ * The left panel shows the chat alone ("chat"), or the chat (narrow, foldable) with its Work
+ * Items beside it ("items", the default). The old Page is gone (#5, Work Items #1).
  */
-export type ReviewView = "chat" | "page" | "items";
+export type ReviewView = "chat" | "items";
 
 const REVIEW_VIEW_KEY = "t3-fleet:review-view";
+
+/** The item a link asked for (`?item=<n>`, from the home screen), or null. */
+export function linkedItemNumber(): number | null {
+  if (typeof window === "undefined") return null;
+  const value = Number(new URL(window.location.href).searchParams.get("item"));
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
 const viewListeners = new Set<() => void>();
-let reviewView: ReviewView = "chat";
+/**
+ * The view a Review tab opens on: the Items, unless the chat alone was picked last. A link to an
+ * item always opens the Items; older stored views ("page", "side") were retired and do too.
+ */
+export function initialReviewView(stored: string | null, linkedItem: number | null): ReviewView {
+  return stored === "chat" && linkedItem === null ? "chat" : "items";
+}
+let reviewView: ReviewView = "items";
 try {
   const stored =
     typeof window !== "undefined" ? window.localStorage.getItem(REVIEW_VIEW_KEY) : null;
-  // "side" (Page beside the chat) is retired; it falls back to the chat.
-  if (stored === "page" || stored === "items") reviewView = stored;
+  reviewView = initialReviewView(stored, linkedItemNumber());
 } catch {
-  // Storage is blocked; the chat shows.
+  // Storage is blocked; the Items show.
 }
 
 export function setReviewView(next: ReviewView): void {
@@ -106,12 +119,12 @@ export function setReviewView(next: ReviewView): void {
   for (const listener of viewListeners) listener();
 }
 
-/** Ctrl/Alt+T: flip the left panel between the chat and the Page. */
-export function toggleReviewPage(): void {
-  setReviewView(reviewView === "page" ? "chat" : "page");
+/** Ctrl/Alt+T: flip the left panel between the chat and its Work Items. */
+export function toggleReviewItems(): void {
+  setReviewView(reviewView === "chat" ? "items" : "chat");
 }
 
-/** Whether the Review tab shows the chat or the chat's Page. */
+/** Whether the Review tab shows the chat alone or with its Work Items. */
 export function useReviewView(): ReviewView {
   const itemsOn = useReleaseFlag(WORK_ITEMS_FLAG);
   const view = useSyncExternalStore<ReviewView>(

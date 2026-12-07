@@ -57,7 +57,7 @@ import {
   type ReviewPage,
   type ReviewPullRequest,
 } from "./reviewItems.logic";
-import { leaveReviewWindow, useAppMessageSender, useReviewView } from "./reviewWindow";
+import { leaveReviewWindow, useAppMessageSender } from "./reviewWindow";
 
 const GUIDE_HEIGHT_KEY = "t3-fleet:review-guide-height";
 const MIN_GUIDE = 160;
@@ -153,13 +153,11 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
     openAppInBrowser(appUrl);
   }, [appUrl, threadKey]);
 
-  // Published pages (test sheets and the like) stay closed until picked; the chat's own Page has
-  // its own Chat | Page switch in the header.
-  const reviewView = useReviewView();
+  // Published pages (test sheets and the like) stay closed until picked.
   const [chosen, setChosen] = useState<string | null>(null);
   const [showAllLinks, setShowAllLinks] = useState(false);
   const [showLinks, setShowLinks] = useState(false);
-  const page = reviewView !== "page" ? pages.find((p) => p.id === chosen) : undefined;
+  const page = pages.find((p) => p.id === chosen);
 
   const [storedHeight, setStoredHeight] = useLocalStorage(GUIDE_HEIGHT_KEY, 0, Schema.Number);
   const [dragTop, setDragTop] = useState<{ readonly top: number; readonly height: number } | null>(

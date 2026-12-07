@@ -55,7 +55,6 @@ import {
   Files,
   Globe2,
   MessagesSquare,
-  NotebookPen,
   PenTool,
   Plus,
   TerminalSquare,
@@ -180,8 +179,6 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
-  /** Fleet fork: opens the chat's Page as a surface; absent off the hub's Review tab. */
-  onAddPage?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -366,8 +363,6 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
-  /** Fleet fork: opens the chat's Page as a surface; absent off the hub's Review tab. */
-  onAddPage?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -451,18 +446,6 @@ function RightPanelEmptyState(props: {
             disabledReason:
               props.sideChatDisabledReason ?? messages(SURFACE_UNAVAILABLE_HINTS.sideChat),
             onClick: props.onAddSideChat,
-          },
-        ]
-      : []),
-    ...(props.onAddPage
-      ? [
-          {
-            label: msg("Page"),
-            icon: NotebookPen,
-            shortcut: "G",
-            available: true,
-            disabledReason: "",
-            onClick: props.onAddPage,
           },
         ]
       : []),
@@ -655,8 +638,6 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
-    case "page":
-      return resolve(msg("Page"));
     case "markup":
       return resolve(msg("Mark up"));
     case "issue":
@@ -762,8 +743,6 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
-    case "page":
-      return <NotebookPen className="size-3 shrink-0" />;
     case "markup":
       return <PenTool className="size-3 shrink-0" />;
     case "issue":
@@ -1383,18 +1362,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
-    ...(props.onAddPage
-      ? [
-          {
-            label: msg("Page"),
-            icon: NotebookPen,
-            shortcut: "G",
-            available: true,
-            disabledReason: "",
-            onClick: props.onAddPage,
-          },
-        ]
-      : []),
   ] as const;
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
@@ -1898,7 +1865,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSideChat={props.onAddSideChat}
-            onAddPage={props.onAddPage}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}

@@ -364,9 +364,3 @@ export function paintShape(
   }
   ctx.restore();
 }
-
-/** The Page line for a markup: the note (or "Markup") and the picture, as an open item. */
-export function markupPageLine(note: string, imageId: string): string {
-  const caption = note.replace(/\s+/g, " ").trim() || "Markup";
-  return `${caption} ![markup](img:${imageId})`;
-}

@@ -18,12 +18,15 @@ const Need = Schema.Struct({
   deploy: Schema.optional(Schema.String),
   kind: Schema.Literals(["stuck", "approval", "question", "issue"]),
   urgent: Schema.Boolean,
+  /** Whether Rigo can act on it from his phone (#2); older hubs leave it out. */
+  where: Schema.optional(Schema.Literals(["phone", "computer"])),
   text: Schema.String,
   options: Schema.Array(Schema.String),
   at: Schema.String,
 });
 const Needs = Schema.Struct({ needs: Schema.Array(Need), snoozed: Schema.Number });
 export type Need = typeof Need.Type;
+export { Need as NeedSchema };
 export type NeedsList = typeof Needs.Type;
 
 const EMPTY: NeedsList = { needs: [], snoozed: 0 };

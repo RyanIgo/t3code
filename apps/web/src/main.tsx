@@ -11,9 +11,16 @@ import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
+import { installKeyboardInset } from "./lib/keyboardInset";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
+
+// Fleet fork (#5): keep send buttons above a phone's on-screen keyboard (lib/keyboardInset).
+if (!isElectron) {
+  const stopKeyboardInset = installKeyboardInset(window);
+  import.meta.hot?.dispose(stopKeyboardInset);
+}
 
 const router = startAppServices();
 
