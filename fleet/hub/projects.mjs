@@ -1,5 +1,5 @@
 // Repo pages on the hub: each app's About, Objectives (Now / Next / Later), backlog and the three
-// agents working on it. Stored as two sections of the desk notes — `projects` (one entry per app)
+// agents working on it (any number of chats per agent type). Stored as two sections of the desk notes — `projects` (one entry per app)
 // and `backlog` (one entry per item) — so they share its versioning, history and nightly backup.
 // Every function here is pure: it edits the document it is given and returns what changed.
 
@@ -158,6 +158,8 @@ export function updateProject(doc, appName, change, at) {
     if (repo && !GITHUB_REPO.test(repo)) return { error: "repo must look like owner/name" };
     page.repo = repo || null;
   }
+  // The machine this repo lives on (its hostname as the machine reports it); null clears it.
+  if (change?.machine !== undefined) page.machine = line(change.machine, 80);
   if (change?.objectives && typeof change.objectives === "object") {
     for (const lane of OBJECTIVE_LANES) {
       if (change.objectives[lane] !== undefined)
@@ -203,6 +205,93 @@ function agentState(work, nowMs) {
   return nowMs - at < 10 * 60 * 1000 ? "working" : "idle";
 }
 
+function agentChat(threadId, work, nowMs) {
+  return {
+    threadId,
+    state: agentState(work, nowMs),
+    waitingFor: work.waitingOnRigo ?? null,
+    on: work.on ?? null,
+    next: work.next ?? null,
+    ask: work.ask ?? null,
+    updatedAt: work.updatedAt ?? null,
+  };
+}
+
+/**
+ * Sets one chat's agent type for an app (frontend, developer, maintenance), or clears it with
+ * null so the chat is a plain chat again. Other chats of the same type keep theirs.
+ */
+export function setAgentRole(doc, appName, threadId, role, at) {
+  const app = appKey(appName);
+  if (!app) return { error: "app required" };
+  if (typeof threadId !== "string" || !threadId.trim()) return { error: "chat required" };
+  if (role !== null && !AGENT_ROLES.includes(role))
+    return { error: `type must be one of ${AGENT_ROLES.join(", ")} or null` };
+  doc.work ??= {};
+  const existing = doc.work[threadId];
+  if (role === null) {
+    if (!existing || existing.app !== app || !AGENT_ROLES.includes(existing.role))
+      return { error: "no such agent" };
+    const { role: _dropped, ...rest } = existing;
+    doc.work[threadId] = { ...rest, updatedAt: at };
+    return { agent: { threadId, role: null } };
+  }
+  doc.work[threadId] = {
+    items: [],
+    next: null,
+    ...existing,
+    role,
+    app,
+    updatedAt: at,
+  };
+  // A chat made an agent no longer waits to be reconciled, and no longer helps a planner.
+  delete doc.work[threadId].reconciled;
+  delete doc.work[threadId].parent;
+  return { agent: { threadId, role } };
+}
+
+/**
+ * Where a repo lives: its home machine (set on the page) against the machines whose T3 has a
+ * project for it or a chat in it. `places` is chatSummary's `places` ({ machine, online, app,
+ * project }) and `chats` its chats. Warnings are the cleanup list: the repo on a machine that
+ * isn't its home, twice on one machine, or missing from its home.
+ */
+export function machineCheck(app, home, places = [], chats = []) {
+  const byMachine = new Map();
+  const at = (machine, online) => {
+    if (!byMachine.has(machine))
+      byMachine.set(machine, { machine, online: false, projects: [], chats: 0 });
+    const row = byMachine.get(machine);
+    row.online ||= online === true;
+    return row;
+  };
+  for (const place of places) {
+    if (place.app !== app) continue;
+    const row = at(place.machine, place.online);
+    if (!row.projects.includes(place.project)) row.projects.push(place.project);
+  }
+  for (const chat of chats) if (chat.app === app) at(chat.machine, true).chats += 1;
+  const foundOn = [...byMachine.values()].sort(
+    (a, b) => (b.machine === home) - (a.machine === home) || a.machine.localeCompare(b.machine),
+  );
+  const warnings = [];
+  if (!home && foundOn.length > 1)
+    warnings.push(`On ${foundOn.length} machines and no home machine set: pick one.`);
+  if (home && !byMachine.has(home))
+    warnings.push(`Not found on ${home}, its home machine (or ${home} hasn't reported).`);
+  for (const row of foundOn) {
+    if (home && row.machine !== home)
+      warnings.push(
+        `Also on ${row.machine}${row.chats ? ` with ${row.chats} open chat${row.chats === 1 ? "" : "s"}` : ""}: not its home machine.`,
+      );
+    if (row.projects.length > 1)
+      warnings.push(
+        `${row.machine} has it as ${row.projects.length} projects (${row.projects.join(", ")}): keep one.`,
+      );
+  }
+  return { home: home ?? null, foundOn, warnings };
+}
+
 /** One app's whole page: About, Objectives, backlog by lane, the iteration board, the roster. */
 export function projectView(doc, appName, nowMs = Date.now()) {
   ensure(doc);
@@ -216,20 +305,24 @@ export function projectView(doc, appName, nowMs = Date.now()) {
     );
   const backlog = Object.fromEntries(LANES.map((lane) => [lane, []]));
   for (const item of items) backlog[item.lane]?.push(item);
+  // Every chat carries its own agent type; a type can have any number of chats, newest first.
+  // The type's top-level fields are its newest chat's, for readers that show one per type.
   const roster = AGENT_ROLES.map((role) => {
     const chats = Object.entries(doc.work ?? {})
       .filter(([, work]) => work?.app === app && work?.role === role)
-      .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    const [threadId, work] = chats[0] ?? [];
+      .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      .map(([threadId, work]) => agentChat(threadId, work, nowMs));
+    const newest = chats[0];
     return {
       role,
       name: ROLE_NAMES[role],
-      threadId: threadId ?? null,
-      state: work ? agentState(work, nowMs) : "none",
-      waitingFor: work?.waitingOnRigo ?? null,
-      on: work?.on ?? null,
-      next: work?.next ?? null,
-      ask: work?.ask ?? null,
+      threadId: newest?.threadId ?? null,
+      state: newest?.state ?? "none",
+      waitingFor: newest?.waitingFor ?? null,
+      on: newest?.on ?? null,
+      next: newest?.next ?? null,
+      ask: newest?.ask ?? null,
+      chats,
       items: items.filter((item) => item.agent === role && item.lane !== "done").map((i) => i.id),
     };
   });
@@ -239,6 +332,7 @@ export function projectView(doc, appName, nowMs = Date.now()) {
     goals: page.goals ?? null,
     nextStep: page.nextStep ?? null,
     repo: page.repo ?? null,
+    machine: page.machine ?? null,
     objectives: { now: [], next: [], later: [], ...page.objectives },
     backlog,
     board: { now: backlog.now, parked: backlog.parked, nextStep: page.nextStep ?? null },
@@ -423,6 +517,7 @@ export function homeView(doc, nowMs = Date.now(), openChats = []) {
       return {
         app,
         now: view.objectives.now[0] ?? null,
+        machine: view.machine,
         open,
         inNow: view.backlog.now.length,
         roster: view.roster,
@@ -448,16 +543,18 @@ export function homeView(doc, nowMs = Date.now(), openChats = []) {
       )
       .sort(hotfixFirst),
     ...repos.flatMap((repo) =>
-      repo.roster
-        .filter((agent) => agent.state === "waiting")
-        .map((agent) => ({
-          app: repo.app,
-          kind: "agent",
-          role: agent.role,
-          name: agent.name,
-          threadId: agent.threadId,
-          what: agent.waitingFor ?? agent.on,
-        })),
+      repo.roster.flatMap((agent) =>
+        agent.chats
+          .filter((chat) => chat.state === "waiting")
+          .map((chat) => ({
+            app: repo.app,
+            kind: "agent",
+            role: agent.role,
+            name: agent.name,
+            threadId: chat.threadId,
+            what: chat.waitingFor ?? chat.on,
+          })),
+      ),
     ),
   ];
   return { repos, waiting };

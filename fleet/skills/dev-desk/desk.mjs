@@ -1388,23 +1388,43 @@ async function page(sub, rest) {
       out.push(...view.backlog[lane].slice(0, 15).map(itemLine));
     }
     out.push(`\nAgents:`);
-    for (const agent of view.roster)
-      out.push(`- ${agent.name}: ${agent.state}${agent.on ? `, on ${agent.on}` : ""}`);
+    for (const agent of view.roster) {
+      const chats = agent.chats ?? [];
+      if (chats.length <= 1)
+        out.push(`- ${agent.name}: ${agent.state}${agent.on ? `, on ${agent.on}` : ""}`);
+      else {
+        out.push(`- ${agent.name}: ${chats.length} chats`);
+        for (const chat of chats)
+          out.push(
+            `  - ${chat.title ?? chat.threadId.slice(0, 8)}${chat.machine ? ` (${chat.machine})` : ""}: ${chat.state}${chat.on ? `, on ${chat.on}` : ""}`,
+          );
+      }
+    }
+    out.push(`\nHome machine: ${view.machine ?? "(not set)"}`);
+    const found = view.machines?.foundOn ?? [];
+    if (found.length) out.push(`Found on: ${found.map((row) => row.machine).join(", ")}`);
+    for (const warning of view.machines?.warnings ?? []) out.push(`! ${warning}`);
     console.log(out.join("\n"));
     return;
   }
   if (sub !== "set")
     fail(
-      'Usage: node desk.mjs page [show] | page set <vision|goals|next> "<text>" | page set repo <owner/name> | page set <now|later|next-objectives> "<line>" …',
+      'Usage: node desk.mjs page [show] | page set <vision|goals|next> "<text>" | page set repo <owner/name> | page set machine <name> | page set <now|later|next-objectives> "<line>" …',
     );
   const [field, ...values] = positional;
-  const fields = { vision: "vision", goals: "goals", next: "nextStep", repo: "repo" };
+  const fields = {
+    vision: "vision",
+    goals: "goals",
+    next: "nextStep",
+    repo: "repo",
+    machine: "machine",
+  };
   const lanes = { now: "now", "next-objectives": "next", later: "later" };
   if (fields[field]) await projectCall(app, "", { [fields[field]]: values.join(" ") });
   else if (lanes[field]) await projectCall(app, "", { objectives: { [lanes[field]]: values } });
   else
     fail(
-      "page set takes vision, goals, next (the long-lead step), repo (owner/name), now, next-objectives or later.",
+      "page set takes vision, goals, next (the long-lead step), repo (owner/name), machine (its home machine), now, next-objectives or later.",
     );
   console.log(`${app}: ${field} saved.`);
 }

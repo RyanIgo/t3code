@@ -80,10 +80,22 @@ export function chatSummary({ reports, items, pages = [], nowMs }) {
   for (const page of pages) if (page.repo) apps.set(page.repo.split("/").pop(), page.app);
   const chats = [];
   const machines = [];
+  // Every T3 project each machine has, with the app it maps to: where each repo lives.
+  const places = [];
   for (const report of reports) {
     const online = nowMs - (time(report.at) ?? 0) <= OFFLINE_MS;
     const threads = Array.isArray(report.threads) ? report.threads : [];
     const projects = new Map((report.projects ?? []).map((p) => [p.id, p.title]));
+    for (const title of projects.values()) {
+      const repo = typeof title === "string" ? title.split("/").pop() : null;
+      if (repo)
+        places.push({
+          machine: report.machine,
+          online,
+          project: title,
+          app: apps.get(repo) ?? repo,
+        });
+    }
     let read = 0;
     let shown = 0;
     for (const thread of online ? threads : []) {
@@ -114,5 +126,5 @@ export function chatSummary({ reports, items, pages = [], nowMs }) {
       chats: { sent: threads.length, read, listed: shown },
     });
   }
-  return { at: new Date(nowMs).toISOString(), chats, machines };
+  return { at: new Date(nowMs).toISOString(), chats, machines, places };
 }
