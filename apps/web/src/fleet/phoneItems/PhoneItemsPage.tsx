@@ -346,6 +346,9 @@ function ItemView(props: {
         >
           <StatusPill move={item.summary.move} wontDo={item.summary.wontDo} size="touch" />
         </button>
+        {item.summary.wontDo ? (
+          <p className="text-sm text-muted-foreground">Won't do: {item.summary.wontDo}</p>
+        ) : null}
         {item.block ? (
           <p className="rounded-lg bg-warning/12 p-2 text-sm">Raised: {item.block.text}</p>
         ) : item.progress ? (
@@ -425,14 +428,25 @@ function ItemView(props: {
         >
           <Undo2Icon /> Back to agent
         </Button>
-        <Button
-          size="xl"
-          variant="outline"
-          disabled={item.summary.move === "done"}
-          onClick={() => props.onStatus(true)}
-        >
-          <CircleCheckBigIcon /> Close
-        </Button>
+        {item.status === "done" ? (
+          <Button
+            size="xl"
+            variant="outline"
+            onClick={() =>
+              void changeWorkItems(threadId, { op: "status", item: item.id, status: "test" })
+                .then(() => {
+                  toastManager.add({ type: "success", title: `#${item.number} reopened` });
+                })
+                .catch(failToast)
+            }
+          >
+            <Undo2Icon /> Reopen
+          </Button>
+        ) : (
+          <Button size="xl" variant="outline" onClick={() => props.onStatus(true)}>
+            <CircleCheckBigIcon /> Close
+          </Button>
+        )}
       </div>
     </div>
   );
