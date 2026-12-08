@@ -792,53 +792,78 @@ function ReadyToTest(props: {
   const machineOf = useMachineOf();
   const chatOf = useChatOf();
   return (
-    <ul className="flex flex-col gap-2">
-      {toTestByChat(props.toTest).map((group) => (
-        <li key={group.threadId} className="flex flex-col rounded-lg border bg-card">
-          <div className="flex items-center gap-2 border-b px-2.5 py-1.5">
-            <RepoBadge app={group.app ?? "?"} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-xs font-semibold">
-                {group.chat ?? chatOf(group.threadId)?.title ?? "A chat"}
+    <ul className="flex flex-col">
+      {toTestByChat(props.toTest).map((group, index) => {
+        const keys = group.rows.map((row) => testKey(row.threadId, row.item.number));
+        const active = props.openKey !== null && keys.includes(props.openKey);
+        const first = keys[0];
+        return (
+          <li
+            key={group.threadId}
+            className={cn("flex flex-col py-1.5", index > 0 && "border-t border-border/60")}
+          >
+            {/* The chat's header opens its first item (#14). */}
+            <button
+              type="button"
+              onClick={() => first && props.onOpen(first)}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted/70",
+                active && "bg-accent/60",
+              )}
+            >
+              <RepoBadge app={group.app ?? "?"} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-semibold">
+                  {group.chat ?? chatOf(group.threadId)?.title ?? "A chat"}
+                </span>
+                <span className="block truncate text-2xs text-muted-foreground">
+                  {[
+                    group.app,
+                    onMachine(machineOf(group.environmentId, group.machine, group.threadId)),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
               </span>
-              <span className="block truncate text-2xs text-muted-foreground">
-                {[
-                  group.app,
-                  onMachine(machineOf(group.environmentId, group.machine, group.threadId)),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+              <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+                {group.rows.length}
               </span>
-            </span>
-          </div>
-          <ul className="flex flex-col p-1">
-            {group.rows.map((row) => {
-              const key = testKey(row.threadId, row.item.number);
-              return (
-                <li key={row.id}>
-                  <button
-                    type="button"
-                    aria-current={props.openKey === key ? "true" : undefined}
-                    onClick={() => props.onOpen(key)}
-                    className={cn(
-                      "flex w-full cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-1.5 py-1 text-left hover:bg-muted/60",
-                      props.openKey === key && SELECTED,
-                    )}
-                  >
-                    <TypeBadge type="test" className="size-5" />
-                    <span className="min-w-0 flex-1 truncate text-sm">
-                      #{row.item.number} {row.item.title}
-                    </span>
-                    <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-                      {row.toTest} check{row.toTest === 1 ? "" : "s"}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </li>
-      ))}
+            </button>
+            <ul
+              className={cn(
+                "ms-4 mt-0.5 flex flex-col border-s-2 ps-1.5 transition-colors",
+                active ? "border-primary" : "border-border",
+              )}
+            >
+              {group.rows.map((row) => {
+                const key = testKey(row.threadId, row.item.number);
+                const selected = props.openKey === key;
+                return (
+                  <li key={row.id}>
+                    <button
+                      type="button"
+                      aria-current={selected ? "true" : undefined}
+                      onClick={() => props.onOpen(key)}
+                      className={cn(
+                        "flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted/70 active:bg-muted",
+                        selected && "bg-primary/10 font-medium text-foreground hover:bg-primary/15",
+                      )}
+                    >
+                      <TypeBadge type="test" className="size-5" />
+                      <span className="min-w-0 flex-1 truncate text-sm">
+                        #{row.item.number} {row.item.title}
+                      </span>
+                      <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+                        {row.toTest} check{row.toTest === 1 ? "" : "s"}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        );
+      })}
     </ul>
   );
 }
