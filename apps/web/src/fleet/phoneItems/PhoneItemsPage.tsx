@@ -27,7 +27,12 @@ import { MessageAgentSheet, type MessageTarget } from "../phoneRepos/MessageAgen
 import { SteerButton } from "../phoneRepos/PhoneReposPage";
 import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
 import { useDictation } from "../workItems/dictation";
-import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/ItemStatusPicker";
+import {
+  ItemStatusSheet,
+  sendItemStatus,
+  type StatusTarget,
+  StatusPill,
+} from "../workItems/ItemStatusPicker";
 import {
   FOLDED_GROUPS,
   groupItems,
@@ -433,11 +438,11 @@ function ItemView(props: {
             size="xl"
             variant="outline"
             onClick={() =>
-              void changeWorkItems(threadId, { op: "status", item: item.id, status: "test" })
-                .then(() => {
-                  toastManager.add({ type: "success", title: `#${item.number} reopened` });
-                })
-                .catch(failToast)
+              void sendItemStatus(
+                { threadId, item },
+                { status: "test" },
+                `#${item.number} reopened`,
+              )
             }
           >
             <Undo2Icon /> Reopen

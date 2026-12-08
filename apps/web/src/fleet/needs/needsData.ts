@@ -60,6 +60,7 @@ const resource = createHubResource(
   (body) => Option.getOrElse(decode(body), () => EMPTY),
   EMPTY,
   15_000,
+  { live: true },
 );
 
 /** The Needs you list; empty off the hub. Refreshes every 15 s. */

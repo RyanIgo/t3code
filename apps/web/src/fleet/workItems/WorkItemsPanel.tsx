@@ -24,6 +24,7 @@ import {
   PlusIcon,
   SendIcon,
   TriangleAlertIcon,
+  Undo2Icon,
   UndoIcon,
   XIcon,
 } from "lucide-react";
@@ -67,7 +68,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { CreateItemForm } from "./CreateItemForm";
-import { ItemClosePopover, ItemStatusPopover } from "./ItemStatusPicker";
+import { ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
@@ -886,6 +887,8 @@ function ListRow(props: {
             hold: s.hold,
             wontDo: s.wontDo,
           }}
+          // The open item stays open when its new status moves it to another group (#7).
+          onChanged={props.active ? props.onSelect : undefined}
         />
       </div>
       <button
@@ -1089,6 +1092,7 @@ function ItemCard(props: {
               hold: item.summary.hold,
               wontDo: item.summary.wontDo,
             }}
+            onChanged={props.onKeep}
           />
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
             {item.summary.hold
@@ -1100,13 +1104,21 @@ function ItemCard(props: {
           {item.status === "done" ? (
             <Button
               size="xs"
-              variant="ghost"
-              onClick={() => void change({ op: "status", status: "test" })}
+              variant="outline"
+              onClick={() => {
+                // The card stays on this item while it moves out of Done (#7).
+                props.onKeep();
+                void sendItemStatus(
+                  { threadId, item },
+                  { status: "test" },
+                  `#${item.number} reopened`,
+                );
+              }}
             >
-              Reopen
+              <Undo2Icon /> Reopen
             </Button>
           ) : (
-            <ItemClosePopover target={{ threadId, item }} />
+            <ItemClosePopover target={{ threadId, item }} onClosed={props.onKeep} />
           )}
         </div>
         <div className="flex items-center gap-1.5">

@@ -109,6 +109,50 @@ export function openWork(summary: ItemSummary): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+/**
+ * #7: the item list as it will be once the hub takes a status change made here, so the tap shows
+ * at once (the hub's answer replaces it a moment later; a refusal puts the old list back). Mirrors
+ * fleet/hub/workItems.mjs `status`: Rigo's Test is his move, Done can carry a Won't do reason,
+ * Waiting and Parked carry theirs. Null for any other change, or an item not in the list.
+ */
+export function optimisticItems(
+  items: ReadonlyArray<WorkItem>,
+  body: Readonly<Record<string, unknown>>,
+  at: string,
+): ReadonlyArray<WorkItem> | null {
+  if (body.op !== "status" || typeof body.item !== "string") return null;
+  const status = STATUS_IDS.find((id) => id === body.status);
+  const index = items.findIndex((item) => item.id === body.item);
+  const item = items[index];
+  if (status === undefined || item === undefined) return null;
+  const reason = typeof body.reason === "string" && body.reason.trim() ? body.reason.trim() : null;
+  const held = status === "waiting" || status === "parked";
+  const open = status !== "done" && !held;
+  const move: ItemMove =
+    status === "done"
+      ? "done"
+      : held
+        ? status
+        : status === "test"
+          ? "you"
+          : status === "agent"
+            ? "agent"
+            : "new";
+  const next: WorkItem = {
+    ...item,
+    status,
+    updatedAt: at,
+    summary: {
+      ...item.summary,
+      move,
+      needsYou: move === "you" || (open && status !== "agent" && item.summary.needsYou),
+      hold: held ? reason : null,
+      wontDo: status === "done" && body.outcome === "wontdo" ? reason : null,
+    },
+  };
+  return items.map((entry, position) => (position === index ? next : entry));
+}
+
 /** The status choice that matches an item now, so the picker can mark it. */
 export function currentChoice(status: ItemStatus, move: ItemMove): ItemStatus | null {
   if (status === "waiting" || status === "parked" || status === "done") return status;

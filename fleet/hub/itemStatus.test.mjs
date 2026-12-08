@@ -225,4 +225,34 @@ describe("closing (#7 round 2)", () => {
     const redone = step(reopened, { op: "status", item: 1, status: "done" });
     expect(itemSummary(redone.items[0]).wontDo).toBeNull();
   });
+
+  // Regression (#7): Reopen and the picker's "Your move" both send status test; with nothing open
+  // the item came back as "Agent working", though nobody had told the agent anything.
+  it("reopens as Rigo's move, even with nothing open, until he or the agent moves it on", () => {
+    const closed = step(created(), {
+      op: "status",
+      item: 1,
+      status: "done",
+      outcome: "wontdo",
+      reason: "Not needed",
+    });
+    const reopened = step(closed, { op: "status", item: 1, status: "test" });
+    expect(itemSummary(reopened.items[0])).toMatchObject({
+      move: "you",
+      needsYou: true,
+      wontDo: null,
+    });
+    expect(reopened.items[0].changes.at(-1).what).toBe("reopened, moved to test");
+    expect(itemsHome({ a: reopened }, chats, now).totals).toMatchObject({ needsYou: 1, test: 1 });
+    // Rigo hands it to the agent: the agent's again.
+    const handed = step(reopened, { op: "status", item: 1, status: "agent" });
+    expect(itemSummary(handed.items[0]).move).toBe("agent");
+    expect(
+      itemSummary(step(handed, { op: "status", item: 1, status: "test" }, "agent").items[0]),
+    ).toMatchObject({ move: "agent", needsYou: false });
+    // The agent moving it to Test itself doesn't make it Rigo's.
+    expect(
+      itemSummary(step(reopened, { op: "status", item: 1, status: "test" }, "agent").items[0]).move,
+    ).toBe("agent");
+  });
 });

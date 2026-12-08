@@ -10,6 +10,7 @@ import {
   stalledMinutes,
   nextPickup,
   openWork,
+  optimisticItems,
   pickupLabel,
   pillLabel,
   parseShorthand,
@@ -362,5 +363,53 @@ describe("item tracker on older items", () => {
       "current",
       "todo",
     ]);
+  });
+});
+
+// #7: a status change shows where it was tapped before the hub answers.
+describe("optimisticItems", () => {
+  const items = parseWorkItems({
+    items: [
+      raw({ id: "a", number: 1, status: "test", summary: { move: "agent", needsYou: false } }),
+      raw({ id: "b", number: 2 }),
+    ],
+  });
+  const at = "2026-12-08T12:00:00Z";
+
+  it("closes as Won't do with its reason, and reopens as Rigo's move without it", () => {
+    const closed = optimisticItems(
+      items,
+      { op: "status", item: "a", status: "done", outcome: "wontdo", reason: " Not needed " },
+      at,
+    )!;
+    expect(closed[0]).toMatchObject({ status: "done", updatedAt: at });
+    expect(closed[0]!.summary).toMatchObject({ move: "done", wontDo: "Not needed" });
+    expect(pillLabel(closed[0]!.summary.move, closed[0]!.summary.wontDo)).toBe("Won't do");
+    expect(
+      groupItems(closed)
+        .find((group) => group.id === "done")
+        ?.items.map((i) => i.id),
+    ).toEqual(["a"]);
+    const reopened = optimisticItems(closed, { op: "status", item: "a", status: "test" }, at)!;
+    expect(reopened[0]!.summary).toMatchObject({ move: "you", needsYou: true, wontDo: null });
+    expect(
+      groupItems(reopened)
+        .find((group) => group.id === "you")
+        ?.items.map((i) => i.id),
+    ).toEqual(["a"]);
+    // The other item is untouched.
+    expect(reopened[1]).toBe(items[1]);
+  });
+
+  it("holds with the reason, and leaves anything but a status change to the hub", () => {
+    const parked = optimisticItems(
+      items,
+      { op: "status", item: "b", status: "parked", reason: "after the release" },
+      at,
+    )!;
+    expect(parked[1]!.summary).toMatchObject({ move: "parked", hold: "after the release" });
+    expect(optimisticItems(items, { op: "comment", item: "a", text: "x" }, at)).toBeNull();
+    expect(optimisticItems(items, { op: "status", item: "zz", status: "done" }, at)).toBeNull();
+    expect(optimisticItems(items, { op: "status", item: "a", status: "bogus" }, at)).toBeNull();
   });
 });

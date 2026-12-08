@@ -158,8 +158,12 @@ export function itemSummary(item) {
   const toTest = pendingTests(item).length;
   const questions = openQuestions(item);
   const blocked = item.blocked && !item.blocked.answeredAt ? item.blocked.kind : null;
+  // #7: Rigo put it on his own plate ("Your move", or Reopen) — his until he moves it on.
+  const mine = item.status === "test" && Boolean(item.yourMoveAt);
   const needsYou =
-    item.status !== "done" && !isHeld(item) && (toTest > 0 || questions > 0 || Boolean(blocked));
+    item.status !== "done" &&
+    !isHeld(item) &&
+    (toTest > 0 || questions > 0 || Boolean(blocked) || mine);
   return {
     tests: results.length,
     toTest,
@@ -217,6 +221,8 @@ function touch(state, item, at, by, what) {
     item.updatedBy = by;
     // An item that leaves Done (reopened, or a new check from the agent) is no longer "Won't do".
     if (item.status !== "done") delete item.wontDo;
+    // "Your move" set by hand lasts while the item stays at Test.
+    if (item.status !== "test") delete item.yourMoveAt;
     if (!isAgent(by) && what) {
       item.lastHumanAt = at;
       // Rigo answered on the item: whatever was raised to him is his to have seen.
@@ -392,6 +398,7 @@ export function changeItems(current, body, { at, by, id }) {
       return { error: "outcome is done or wontdo" };
     if (wontDo && body.status !== "done") return { error: "Won't do closes the item: status done" };
     if (wontDo && !reason) return { error: "Say why it won't be done." };
+    const reopened = item.status === "done" && body.status !== "done";
     item.status = body.status;
     if (held) item.hold = { reason, by, at };
     else delete item.hold;
@@ -400,9 +407,13 @@ export function changeItems(current, body, { at, by, id }) {
     if (!isAgent(by)) {
       // Rigo sends it to the agent: what was waiting on him is parked, like "Back to agent".
       if (body.status === "agent") item.handedBackAt = at;
-      // Rigo puts it back on his own plate: the checks parked by an earlier hand-back count again.
-      if (body.status === "test") delete item.handedBackAt;
-    }
+      // Rigo puts it back on his own plate: the checks parked by an earlier hand-back count again,
+      // and it reads "Your move" even with nothing open (a reopened item, a decision to make).
+      if (body.status === "test") {
+        delete item.handedBackAt;
+        item.yourMoveAt = at;
+      }
+    } else delete item.yourMoveAt;
     if (reason)
       item.comments.push({
         id,
@@ -419,7 +430,7 @@ export function changeItems(current, body, { at, by, id }) {
       by,
       wontDo
         ? `closed as won't do: ${reason}`
-        : `moved to ${body.status}${reason ? `: ${reason}` : ""}`,
+        : `${reopened ? "reopened, " : ""}moved to ${body.status}${reason ? `: ${reason}` : ""}`,
     );
     return { state, item };
   }

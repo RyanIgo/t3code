@@ -38,7 +38,9 @@ function parseHubSidebar(body: unknown): HubSidebar | null {
   return Option.getOrNull(decode(body));
 }
 
-const sidebar = createHubResource("/fleet/sidebar", parseHubSidebar, null, 30_000);
+const sidebar = createHubResource("/fleet/sidebar", parseHubSidebar, null, 30_000, {
+  live: true,
+});
 
 /** The hub's sidebar data, or null when T3 isn't open from the hub. Refreshes every 30s. */
 export const useHubSidebar = sidebar.useValue;

@@ -162,7 +162,9 @@ function broadcast(topic, data = {}) {
 function handleEvents(req, res) {
   res.writeHead(200, {
     "content-type": "text/event-stream",
-    "cache-control": "no-store",
+    // no-transform: a compressing proxy (the dev server's, #7) would hold events back to fill
+    // its buffer; this tells it, and any other, to pass the stream through untouched.
+    "cache-control": "no-store, no-transform",
     // Proxies must pass each event on as it's written.
     "x-accel-buffering": "no",
   });

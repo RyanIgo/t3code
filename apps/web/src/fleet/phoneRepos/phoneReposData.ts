@@ -125,6 +125,7 @@ const home = createHubResource(
   (body) => Option.getOrElse(decodeHome(body), () => EMPTY_HOME),
   EMPTY_HOME,
   20_000,
+  { live: true },
 );
 export const useHubHome = home.useValue;
 
@@ -138,6 +139,7 @@ const pageResource = (app: string) => {
       (body) => Option.getOrNull(decodePage(body)),
       null,
       10_000,
+      { live: true },
     );
     pages.set(app, resource);
   }

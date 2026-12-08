@@ -113,6 +113,7 @@ const resource = createHubResource(
   (body) => Option.getOrElse(decode(body), () => EMPTY),
   EMPTY,
   15_000,
+  { live: true },
 );
 
 /** The phone's Now; empty off the hub. Refreshes every 15 s. */

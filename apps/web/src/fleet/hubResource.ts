@@ -1,18 +1,25 @@
 import { useSyncExternalStore } from "react";
 
+import { onHubChange } from "./hubEvents";
+
 /**
  * Fleet fork: a value read from the fleet hub (same origin), shared by every component that uses
  * it. Off the hub the request fails or answers HTML, and the value stays `empty`.
+ *
+ * `live` (#7): also re-read whenever the hub's notes change (hubEvents), for views of Work Items,
+ * needs and counts; `refreshMs` polling stays on as the fallback.
  */
 export function createHubResource<T>(
   path: string,
   parse: (body: unknown) => T,
   empty: T,
   refreshMs?: number,
+  options: { readonly live?: boolean } = {},
 ) {
   let value = empty;
   let started = false;
   const listeners = new Set<() => void>();
+  let stopLive: (() => void) | null = null;
 
   async function load() {
     try {
@@ -32,6 +39,7 @@ export function createHubResource<T>(
 
   function subscribe(listener: () => void) {
     listeners.add(listener);
+    if (options.live === true && stopLive === null) stopLive = onHubChange(() => void load());
     if (!started) {
       started = true;
       void load();
@@ -44,7 +52,13 @@ export function createHubResource<T>(
         });
       }
     }
-    return () => listeners.delete(listener);
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0 && stopLive !== null) {
+        stopLive();
+        stopLive = null;
+      }
+    };
   }
 
   return {
