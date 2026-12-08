@@ -53,6 +53,7 @@ import {
   setAgentRole,
   ticketList,
   updateBacklogItem,
+  orderBacklog,
   updateProject,
   updateTicket,
 } from "./projects.mjs";
@@ -1109,15 +1110,20 @@ async function handleDesk(pathname, req, res) {
     const threads = new Set(
       (chatReports.get(environmentId)?.threads ?? []).map((thread) => thread?.id),
     );
+    // The hub's change wake and the phone's messages (#8), oldest first.
     const jobs = Object.entries(notesDocument().workItems ?? {})
-      .filter(([threadId, state]) => threads.has(threadId) && state?.wake)
-      .filter(([, state]) => Date.now() - Date.parse(state.wake.at) < WAKE_KEEP_MS)
-      .map(([threadId, state]) => ({
-        id: state.wake.id,
-        threadId,
-        text: state.wake.text,
-        mode: state.wake.mode === "steer" ? "steer" : "queue",
-      }));
+      .filter(([threadId]) => threads.has(threadId))
+      .flatMap(([threadId, state]) =>
+        [...(state?.phoneWakes ?? []), ...(state?.wake ? [state.wake] : [])]
+          .filter((wake) => Date.now() - Date.parse(wake.at) < WAKE_KEEP_MS)
+          .toSorted((a, b) => String(a.at).localeCompare(String(b.at)))
+          .map((wake) => ({
+            id: wake.id,
+            threadId,
+            text: wake.text,
+            mode: wake.mode === "steer" ? "steer" : "queue",
+          })),
+      );
     send(res, 200, { jobs });
     return true;
   }
@@ -1128,7 +1134,11 @@ async function handleDesk(pathname, req, res) {
     );
     notes.change((doc) => {
       for (const state of Object.values(doc.workItems ?? {}))
+      {
         if (state?.wake && ids.has(state.wake.id)) delete state.wake;
+        if (state?.phoneWakes?.some((wake) => ids.has(wake.id)))
+          state.phoneWakes = state.phoneWakes.filter((wake) => !ids.has(wake.id));
+      }
     }, "hub");
     send(res, 200, { ok: true });
     return true;
@@ -1990,7 +2000,9 @@ async function handleProjects(pathname, req, res, login) {
     page: (doc, at) => updateProject(doc, app, body, at),
     backlog: itemId
       ? (doc, at) => updateBacklogItem(doc, itemId, body, at)
-      : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
+      : Array.isArray(body?.order)
+        ? (doc, at) => orderBacklog(doc, app, body.lane, body.order, at)
+        : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
     tickets: itemId
       ? (doc, at) => updateTicket(doc, itemId, body, at, newId)
       : (doc, at) => addTicket(doc, { ...body, app }, at, newId),

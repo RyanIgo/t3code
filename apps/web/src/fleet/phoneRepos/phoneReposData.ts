@@ -1,0 +1,343 @@
+import { Option, Schema } from "effect";
+
+import { createHubResource } from "../hubResource";
+import type { PhoneNow } from "../phoneNow/phoneNowData";
+import { changeWorkItems } from "../workItems/workItemsStore";
+
+/**
+ * Fleet fork (#8): the phone's Repos tab and repo page, read from the hub's GET /fleet/home and
+ * GET /fleet/projects/<app> (fleet/hub/projects.mjs). Only the fields the phone shows.
+ */
+const AgentChat = Schema.Struct({
+  threadId: Schema.String,
+  state: Schema.String,
+  waitingFor: Schema.NullOr(Schema.String),
+  on: Schema.NullOr(Schema.String),
+  next: Schema.NullOr(Schema.String),
+  ask: Schema.NullOr(Schema.String),
+  /** On the repo page only: what its machine last reported. */
+  title: Schema.optional(Schema.NullOr(Schema.String)),
+  machine: Schema.optional(Schema.NullOr(Schema.String)),
+  environmentId: Schema.optional(Schema.NullOr(Schema.String)),
+});
+const Agent = Schema.Struct({
+  role: Schema.Literals(["frontend", "developer", "maintenance"]),
+  name: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+  state: Schema.String,
+  waitingFor: Schema.NullOr(Schema.String),
+  on: Schema.NullOr(Schema.String),
+  next: Schema.NullOr(Schema.String),
+  ask: Schema.NullOr(Schema.String),
+  chats: Schema.Array(AgentChat),
+});
+const Ticket = Schema.Struct({
+  id: Schema.String,
+  app: Schema.String,
+  type: Schema.String,
+  title: Schema.String,
+  who: Schema.NullOr(Schema.String),
+  state: Schema.String,
+  waitingFor: Schema.NullOr(Schema.String),
+  agent: Schema.NullOr(Schema.String),
+  outcome: Schema.optional(Schema.NullOr(Schema.String)),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+const HomeRepo = Schema.Struct({
+  app: Schema.String,
+  now: Schema.NullOr(Schema.String),
+  open: Schema.Number,
+  inNow: Schema.Number,
+  roster: Schema.Array(Agent),
+  tickets: Schema.Array(Ticket),
+});
+const Waiting = Schema.Struct({
+  app: Schema.String,
+  kind: Schema.String,
+  type: Schema.optional(Schema.String),
+  who: Schema.optional(Schema.NullOr(Schema.String)),
+  what: Schema.optional(Schema.NullOr(Schema.String)),
+});
+const Home = Schema.Struct({ repos: Schema.Array(HomeRepo), waiting: Schema.Array(Waiting) });
+
+const Lane = Schema.Literals(["now", "next", "later", "parked", "done"]);
+const BacklogItem = Schema.Struct({
+  id: Schema.String,
+  app: Schema.String,
+  title: Schema.String,
+  kind: Schema.String,
+  lane: Lane,
+  source: Schema.NullOr(Schema.String),
+  link: Schema.NullOr(Schema.String),
+  agent: Schema.NullOr(Schema.String),
+  count: Schema.Number,
+});
+const RepoPage = Schema.Struct({
+  app: Schema.String,
+  vision: Schema.NullOr(Schema.String),
+  goals: Schema.NullOr(Schema.String),
+  nextStep: Schema.NullOr(Schema.String),
+  repo: Schema.NullOr(Schema.String),
+  machine: Schema.NullOr(Schema.String),
+  objectives: Schema.Struct({
+    now: Schema.Array(Schema.String),
+    next: Schema.Array(Schema.String),
+    later: Schema.Array(Schema.String),
+  }),
+  backlog: Schema.Struct({
+    now: Schema.Array(BacklogItem),
+    next: Schema.Array(BacklogItem),
+    later: Schema.Array(BacklogItem),
+    parked: Schema.Array(BacklogItem),
+    done: Schema.Array(BacklogItem),
+  }),
+  roster: Schema.Array(Agent),
+  tickets: Schema.Array(Ticket),
+});
+
+export type AgentChat = typeof AgentChat.Type;
+export type Agent = typeof Agent.Type;
+export type AgentRole = Agent["role"];
+export type RepoTicket = typeof Ticket.Type;
+export type HomeRepo = typeof HomeRepo.Type;
+export type BacklogLane = typeof Lane.Type;
+export type BacklogItem = typeof BacklogItem.Type;
+export type RepoPage = typeof RepoPage.Type;
+
+export const LANES: ReadonlyArray<{ readonly id: BacklogLane; readonly label: string }> = [
+  { id: "now", label: "Now" },
+  { id: "next", label: "Next" },
+  { id: "later", label: "Later" },
+  { id: "parked", label: "Parked" },
+  { id: "done", label: "Done" },
+];
+
+export const ROLE_SHORT: Record<AgentRole, string> = {
+  frontend: "Front-end",
+  developer: "Developer",
+  maintenance: "Maintenance",
+};
+
+const EMPTY_HOME: typeof Home.Type = { repos: [], waiting: [] };
+const decodeHome = Schema.decodeUnknownOption(Home);
+const home = createHubResource(
+  "/fleet/home",
+  (body) => Option.getOrElse(decodeHome(body), () => EMPTY_HOME),
+  EMPTY_HOME,
+  20_000,
+);
+export const useHubHome = home.useValue;
+export const refreshHubHome = home.refresh;
+
+const decodePage = Schema.decodeUnknownOption(RepoPage);
+const pages = new Map<string, ReturnType<typeof createHubResource<RepoPage | null>>>();
+const pageResource = (app: string) => {
+  let resource = pages.get(app);
+  if (!resource) {
+    resource = createHubResource(
+      `/fleet/projects/${encodeURIComponent(app)}`,
+      (body) => Option.getOrNull(decodePage(body)),
+      null,
+      10_000,
+    );
+    pages.set(app, resource);
+  }
+  return resource;
+};
+/** One repo's page; null until it loads (or off the hub). Refreshes every 10 s. */
+export const useRepoPage = (app: string): RepoPage | null => pageResource(app).useValue();
+export const refreshRepoPage = (app: string) => pageResource(app).refresh();
+
+async function postHub(path: string, body: Record<string, unknown>): Promise<unknown> {
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const answer = (await response.json().catch(() => ({}))) as { error?: string };
+  if (!response.ok) throw new Error(answer.error ?? `The hub answered ${response.status}`);
+  return answer;
+}
+
+const backlogPath = (app: string, id?: string) =>
+  `/fleet/projects/${encodeURIComponent(app)}/backlog${id ? `/${encodeURIComponent(id)}` : ""}`;
+
+/** Moves a backlog item to a lane, at its top or bottom (#8). */
+export const moveBacklogItem = (
+  app: string,
+  id: string,
+  change: { readonly lane?: BacklogLane; readonly position?: "top" | "bottom" },
+) => postHub(backlogPath(app, id), change).then(() => refreshRepoPage(app));
+
+/** Hands a backlog item to an agent type (it moves to Now), or lets it go with null. */
+export const assignBacklogItem = (app: string, id: string, agent: AgentRole | null) =>
+  postHub(backlogPath(app, id), { agent }).then(() => refreshRepoPage(app));
+
+/** Puts a lane in this order (drag to reorder, and its Undo). */
+export const orderLane = (app: string, lane: BacklogLane, ids: ReadonlyArray<string>) =>
+  postHub(backlogPath(app), { lane, order: ids }).then(() => refreshRepoPage(app));
+
+export const addBacklog = (
+  app: string,
+  item: { readonly title: string; readonly kind?: string; readonly lane?: BacklogLane },
+) =>
+  postHub(backlogPath(app), { kind: "idea", source: "Rigo (phone)", ...item }).then(() =>
+    refreshRepoPage(app),
+  );
+
+/** How a message to an agent lands (#8). */
+export type Delivery = "next" | "now" | "backlog";
+
+/**
+ * Sends Rigo's words to an agent's chat: as a Work Item it's told about straight away ("next"
+ * after what it's on, "now" interrupting), or onto the repo's backlog (nothing sent).
+ */
+export async function messageAgent(input: {
+  readonly app: string;
+  readonly threadId: string | null;
+  readonly text: string;
+  readonly delivery: Delivery;
+  readonly images?: ReadonlyArray<string>;
+}): Promise<void> {
+  const title = shortTitle(input.text);
+  if (input.delivery === "backlog" || input.threadId === null) {
+    await addBacklog(input.app, { title, lane: "next" });
+    return;
+  }
+  await changeWorkItems(input.threadId, {
+    op: "create",
+    type: "feature",
+    title,
+    details: input.text,
+    images: input.images ?? [],
+    tell: input.delivery,
+  });
+}
+
+/** A word to an agent with no item: an answer, or a note Steer couldn't place. */
+export const tellAgent = (threadId: string, text: string, tell: "next" | "now" = "next") =>
+  changeWorkItems(threadId, { op: "message", text, tell });
+
+/** A short title from what was said: its first sentence, cut to a line. */
+export function shortTitle(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  const sentence = /^(.+?[.?!])(\s|$)/.exec(clean)?.[1]?.replace(/[.?!]+$/, "") ?? clean;
+  if (sentence.length <= 80) return sentence;
+  const cut = sentence.slice(0, 80);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40))}…`;
+}
+
+/** The agent chat to message: the type's newest chat, if it has one. */
+export const agentChat = (agent: Agent): AgentChat | null => agent.chats[0] ?? null;
+
+export type AgentLook = "waiting" | "working" | "idle" | "none";
+export const agentLook = (agent: Agent): AgentLook =>
+  agent.state === "waiting" || agent.state === "working" || agent.state === "idle"
+    ? agent.state
+    : "none";
+
+/** "Waiting on you", "On: alternates export", "Idle", "No chat yet". */
+export function agentLine(agent: Agent): string {
+  const look = agentLook(agent);
+  if (look === "none") return "No chat yet";
+  if (look === "waiting") return "Waiting on you";
+  if (agent.on) return `On: ${agent.on}`;
+  return look === "working" ? "Working" : "Idle";
+}
+
+export interface WaitingChip {
+  readonly label: string;
+  readonly tone: "red" | "amber" | "purple";
+}
+
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/**
+ * What waits on Rigo in one repo, as chips for its card: raised needs by kind, questions to
+ * answer, checks to test and tickets waiting on him. `total` sorts the cards.
+ */
+export function waitingFor(
+  app: string,
+  phone: PhoneNow,
+  repo: Pick<HomeRepo, "tickets" | "roster"> | undefined,
+): { readonly chips: ReadonlyArray<WaitingChip>; readonly total: number; readonly red: number } {
+  const chips: WaitingChip[] = [];
+  let total = 0;
+  let red = 0;
+  const add = (count: number, label: string, tone: WaitingChip["tone"]) => {
+    if (count === 0) return;
+    chips.push({ label, tone });
+    total += count;
+    if (tone === "red") red += count;
+  };
+  const needs = phone.needs.filter((need) => need.app === app);
+  const deploys = needs.filter((need) => need.deploy !== undefined).length;
+  const approvals = needs.filter((need) => need.deploy === undefined && need.kind === "approval");
+  const stuck = needs.filter(
+    (need) => need.deploy === undefined && (need.kind === "stuck" || need.kind === "issue"),
+  ).length;
+  add(deploys, plural(deploys, "failed deploy"), "red");
+  add(approvals.length, plural(approvals.length, "approval"), "red");
+  add(stuck, `${stuck} stuck`, "red");
+  const questions =
+    phone.asks.filter((ask) => ask.app === app).length +
+    needs.filter(
+      (need) => need.deploy === undefined && need.kind === "question" && need.where === "computer",
+    ).length;
+  add(questions, plural(questions, "question"), "purple");
+  const checks = phone.toTest
+    .filter((row) => row.app === app)
+    .reduce((sum, row) => sum + row.toTest, 0);
+  add(checks, plural(checks, "check to test", "checks to test"), "amber");
+  const tickets = (repo?.tickets ?? []).filter((ticket) => ticket.state === "you");
+  for (const ticket of tickets)
+    add(1, ticket.who ? `1 ticket: ${ticket.who}` : "1 ticket", ticket.type === "hotfix" ? "red" : "amber");
+  const agentsWaiting = (repo?.roster ?? []).filter((agent) => agent.state === "waiting").length;
+  add(agentsWaiting, `${plural(agentsWaiting, "agent")} waiting`, "amber");
+  return { chips, total, red };
+}
+
+/** Repo cards in the order the phone shows them: red first, then most waiting, then by name. */
+export function sortRepos<T extends { readonly app: string }>(
+  repos: ReadonlyArray<T>,
+  waiting: (repo: T) => { readonly total: number; readonly red: number },
+): ReadonlyArray<T> {
+  return repos.toSorted((a, b) => {
+    const wa = waiting(a);
+    const wb = waiting(b);
+    return wb.red - wa.red || wb.total - wa.total || a.app.localeCompare(b.app);
+  });
+}
+
+/** A lane with one item moved from `from` to `to` (drag to reorder). */
+export function moved<T>(list: ReadonlyArray<T>, from: number, to: number): ReadonlyArray<T> {
+  if (from === to || from < 0 || from >= list.length) return list;
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, item as T);
+  return next;
+}
+
+/** The T3 link that starts an agent of this type on the repo (same words as the hub's page). */
+export function startAgentLink(page: Pick<RepoPage, "app" | "repo">, agent: Agent): string | null {
+  if (!page.repo) return null;
+  const desk = "node ~/.claude/skills/dev-desk/desk.mjs";
+  const ask = {
+    frontend: "I'll lead you live on the UI",
+    developer: "take ready items from Now and Next and test them",
+    maintenance: "keep the repo healthy: errors, dependencies, checks",
+  }[agent.role];
+  const name = agent.name.toLowerCase().replace(" agent", "");
+  const prompt = `You're the ${name} agent for ${page.app}: ${ask}. First run \`${desk} role ${agent.role} --app "${page.app}"\` and \`${desk} page show\`${agent.role === "frontend" ? ", then set up your workspace (dev-desk: chat, board, app) and" : ", then"} tell me in two lines where things stand.`;
+  return `/new?repo=${encodeURIComponent(page.repo)}&prompt=${encodeURIComponent(prompt)}`;
+}
+
+/** The repo page app from a hub path ("/fleet/project?app=Precon#ticket-x"), or null. */
+export function appFromPath(path: string | undefined): string | null {
+  if (!path?.startsWith("/fleet/project?")) return null;
+  const query = path.slice("/fleet/project?".length).split("#")[0] ?? "";
+  return new URLSearchParams(query).get("app");
+}

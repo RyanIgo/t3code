@@ -29,6 +29,9 @@ export const BLOCK_KINDS = ["stuck", "approval", "question", "issue"];
 // (approvals and questions from the phone, being stuck or an issue at a computer).
 export const BLOCK_WHERE = ["phone", "computer"];
 const LATER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** #8: how a message from the phone lands: after what the agent is on, or right away. */
+export const TELL_MODES = ["next", "now"];
+const MAX_PHONE_WAKES = 10;
 const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
@@ -271,10 +274,33 @@ export function changeItems(current, body, { at, by, id }) {
       updatedBy: by,
       comments: [],
     };
+    if (body.tell !== undefined && !TELL_MODES.includes(body.tell))
+      return { error: `tell is ${TELL_MODES.join(" or ")}` };
+    if (body.tell !== undefined && isAgent(by)) return { error: "Only Rigo sends an item to the agent." };
     state.nextNumber += 1;
     state.items.push(item);
     touch(state, item, at, by, "new item");
+    if (body.tell) {
+      // #8: sent from the phone as "Do it next" or "Stop and do this now": the agent is told
+      // straight away, whatever the chat's mode, and the hub's usual wake doesn't repeat it.
+      tellAgent(state, phoneMessage(body.tell, item.details ?? item.title, item), body.tell, {
+        at,
+        id,
+      });
+      item.handedAt = at;
+      state.toldVersion = state.humanVersion;
+    }
     return { state, item };
+  }
+  if (op === "message") {
+    // #8: a word to the chat's agent from the phone, with no item: an answer, or a steer note.
+    if (isAgent(by)) return { error: "Only Rigo messages the agent." };
+    const text = clip(body.text, MAX.text);
+    if (!text) return { error: "A message needs text." };
+    const tell = body.tell ?? "next";
+    if (!TELL_MODES.includes(tell)) return { error: `tell is ${TELL_MODES.join(" or ")}` };
+    tellAgent(state, phoneMessage(tell, text, null), tell, { at, id });
+    return { state };
   }
 
   if (op === "later") {
@@ -423,6 +449,8 @@ export function changeItems(current, body, { at, by, id }) {
     }
     if (kind === "test" && !text) return { error: "A test card needs what to check." };
     if (kind === "test") comment.pass = optional(body.pass, MAX.field);
+    // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
+    if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
     // A new check or question is Rigo's move again: it takes the item off hold.
     if (isHeld(item) && isAgent(by) && (kind === "test" || kind === "question"))
       unhold(item, "test");
@@ -599,6 +627,15 @@ export function changeItems(current, body, { at, by, id }) {
     );
     return { state, item };
   }
+  if (op === "not-phone" && body.test !== undefined) {
+    // #8: "Remind me at my computer" on a check that needs one; it stays in Ready to test.
+    if (isAgent(by)) return { error: "Only Rigo says what he can't do from his phone." };
+    const found = findTest(item, body.test);
+    if (found.error) return { error: found.error };
+    if (body.on !== false) found.test.notPhoneAt = at;
+    else delete found.test.notPhoneAt;
+    return { state, item, comment: found.test };
+  }
   if (op === "not-phone") {
     // Rigo can't do this from his phone (#2): it leaves the phone's Answer tab and waits for him at
     // a computer. On what was raised, or on one question card (`question`). `on: false` undoes it.
@@ -690,7 +727,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question",
   };
 }
 
@@ -831,6 +868,36 @@ export function wakeDue(state, nowMs) {
   if (!state.lastHumanAt) return null;
   const quietFor = nowMs - Date.parse(state.lastHumanAt);
   return quietFor >= WAKE_QUIET_MS ? "changes" : null;
+}
+
+/** What the agent is told when Rigo sends something from the phone (#8). */
+export function phoneMessage(tell, text, item) {
+  const lead =
+    tell === "now"
+      ? "Rigo, from his phone: stop at the next safe point (don't leave a half-done edit), do this now, then pick your work back up."
+      : "Rigo, from his phone: do this next, after what you're on now.";
+  return [
+    lead,
+    "",
+    text,
+    ...(item
+      ? [
+          "",
+          `It's Work Item #${item.number} on this chat. Read it with \`node ~/.claude/skills/dev-desk/desk.mjs items show\` and follow the Work Items loop in the dev-desk skill.`,
+        ]
+      : []),
+  ].join("\n");
+}
+
+/**
+ * Queues a message for the chat's machine to collect (GET /fleet/wake). Phone messages keep
+ * their own list, apart from the hub's single change wake, so neither replaces the other.
+ */
+function tellAgent(state, text, tell, { at, id }) {
+  state.phoneWakes = [
+    ...(state.phoneWakes ?? []),
+    { id: `fleet-wake:phone-${id}`, text, at, mode: tell === "now" ? "steer" : "queue" },
+  ].slice(-MAX_PHONE_WAKES);
 }
 
 /**

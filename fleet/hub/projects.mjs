@@ -104,16 +104,63 @@ export function addBacklogItem(doc, input, at, newId) {
 }
 
 /**
- * Changes one item: `lane` (move it), `agent` (who has it; null lets it go), `title`, `link`.
- * Returns `{ item }` or `{ error }`.
+ * A lane's order: items Rigo placed by hand (`rank`) first, then repeats (higher count) and the
+ * most recently changed.
+ */
+function byLaneOrder(a, b) {
+  const ranked = (item) => (Number.isFinite(item.rank) ? item.rank : Number.POSITIVE_INFINITY);
+  return (
+    ranked(a) - ranked(b) ||
+    (b.count ?? 1) - (a.count ?? 1) ||
+    String(b.updatedAt).localeCompare(String(a.updatedAt))
+  );
+}
+
+const laneItems = (doc, app, lane) =>
+  Object.values(doc.backlog)
+    .filter((item) => item.app === app && item.lane === lane)
+    .sort(byLaneOrder);
+
+/** Numbers a lane's items in the order given, so it stays as Rigo left it. */
+function rankLane(doc, list) {
+  list.forEach((item, rank) => {
+    doc.backlog[item.id] = { ...doc.backlog[item.id], rank };
+  });
+}
+
+/**
+ * Puts a lane in the order of `ids` (#8: drag to reorder on the phone, and its Undo). Items of
+ * the lane left out keep their order after the ones given. Returns `{ lane, ids }` or `{ error }`.
+ */
+export function orderBacklog(doc, appName, lane, ids, at) {
+  ensure(doc);
+  const app = appKey(appName);
+  if (!app) return { error: "app required" };
+  if (!LANES.includes(lane)) return { error: `lane must be one of ${LANES.join(", ")}` };
+  if (!Array.isArray(ids) || ids.length === 0) return { error: "order is a list of item ids" };
+  const current = laneItems(doc, app, lane);
+  const given = ids.map((id) => current.find((item) => item.id === id));
+  if (given.some((item) => !item)) return { error: `every id must be a ${lane} item of ${app}` };
+  const rest = current.filter((item) => !ids.includes(item.id));
+  rankLane(doc, [...new Set(given), ...rest]);
+  for (const item of given) doc.backlog[item.id].updatedAt = at;
+  return { lane, ids: laneItems(doc, app, lane).map((item) => item.id) };
+}
+
+/**
+ * Changes one item: `lane` (move it), `position` (top or bottom of its lane, #8), `agent` (who
+ * has it; null lets it go), `title`, `link`. Returns `{ item }` or `{ error }`.
  */
 export function updateBacklogItem(doc, id, change, at) {
   ensure(doc);
   const existing = doc.backlog[id];
   if (!existing) return { error: "no such item" };
   const item = { ...existing, updatedAt: at };
+  if (change?.position !== undefined && !["top", "bottom"].includes(change.position))
+    return { error: "position is top or bottom" };
   if (change?.lane !== undefined) {
     if (!LANES.includes(change.lane)) return { error: `lane must be one of ${LANES.join(", ")}` };
+    if (change.lane !== existing.lane) delete item.rank;
     item.lane = change.lane;
     if (change.lane === "done") item.agent = null;
   }
@@ -130,7 +177,11 @@ export function updateBacklogItem(doc, id, change, at) {
   }
   if (change?.link !== undefined) item.link = line(change.link, 500);
   doc.backlog[id] = item;
-  return { item };
+  if (change?.position !== undefined) {
+    const others = laneItems(doc, item.app, item.lane).filter((other) => other.id !== id);
+    rankLane(doc, change.position === "top" ? [item, ...others] : [...others, item]);
+  }
+  return { item: doc.backlog[id] };
 }
 
 /**
@@ -300,10 +351,7 @@ export function projectView(doc, appName, nowMs = Date.now()) {
   const page = doc.projects[app] ?? {};
   const items = Object.values(doc.backlog)
     .filter((item) => item.app === app)
-    .sort(
-      (a, b) =>
-        (b.count ?? 1) - (a.count ?? 1) || String(b.updatedAt).localeCompare(String(a.updatedAt)),
-    );
+    .sort(byLaneOrder);
   const backlog = Object.fromEntries(LANES.map((lane) => [lane, []]));
   for (const item of items) backlog[item.lane]?.push(item);
   // Every chat carries its own agent type; a type can have any number of chats, newest first.
