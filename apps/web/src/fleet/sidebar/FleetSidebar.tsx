@@ -2,7 +2,13 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  MonitorIcon,
+  XIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -23,7 +29,7 @@ import {
   type NowReason,
 } from "./fleetSidebar.logic";
 import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
-import { NEED_LABEL, useNeeds } from "../needs/needsData";
+import { clearReminder, NEED_LABEL, useNeeds } from "../needs/needsData";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
@@ -96,7 +102,9 @@ export function FleetSidebarTabs({
 }) {
   const { chats } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
-  const nowCount = buildNow(chats, hub).length + useNeeds().needs.length;
+  const needsList = useNeeds();
+  const nowCount =
+    buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
   const tab = (value: FleetSidebarView, label: ReactNode) => (
     <button
       type="button"
@@ -156,7 +164,7 @@ export function FleetSidebarList({
 }) {
   const { chats, byKey } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
-  const { needs } = useNeeds();
+  const { needs, reminders = [] } = useNeeds();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useLocalStorage<readonly string[], readonly string[]>(
     COLLAPSED_KEY,
@@ -210,10 +218,52 @@ export function FleetSidebarList({
           </ul>
         </section>
       );
-    if (entries.length === 0 && needsSection !== null)
+    // #8: what Rigo asked his phone to remind him of once he's at a computer.
+    const remindersSection =
+      reminders.length === 0 ? null : (
+        <section>
+          <Caption>
+            <span className="inline-flex items-center gap-1">
+              <MonitorIcon className="size-3" /> At your computer ({reminders.length})
+            </span>
+          </Caption>
+          <ul className="flex flex-col gap-px">
+            {reminders.map((reminder) => {
+              const thread = [...byKey.values()].find(
+                (shell) =>
+                  shell.id === reminder.threadId &&
+                  (reminder.environmentId === null ||
+                    shell.environmentId === reminder.environmentId),
+              );
+              return (
+                <li key={reminder.key}>
+                  {thread ? renderThread(thread) : null}
+                  <div className="-mt-0.5 flex items-center gap-1 px-2 pb-1 text-2xs text-info-foreground">
+                    <span className="min-w-0 flex-1 truncate">
+                      {reminder.kind === "check" ? "Check" : "Raised"}
+                      {reminder.number !== null ? ` · #${reminder.number}` : ""} · {reminder.text}
+                      {thread ? "" : ` · ${reminder.chat ?? reminder.app ?? reminder.title}`}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Clear this reminder"
+                      onClick={() => void clearReminder(reminder.key).catch(() => undefined)}
+                      className="shrink-0 cursor-pointer rounded p-0.5 text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground"
+                    >
+                      <XIcon className="size-3" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      );
+    if (entries.length === 0 && (needsSection !== null || remindersSection !== null))
       return (
         <div className="flex flex-col px-2" aria-label="Waiting on you">
           {needsSection}
+          {remindersSection}
         </div>
       );
     if (entries.length === 0)
@@ -266,6 +316,7 @@ export function FleetSidebarList({
             </ul>
           </section>
         ))}
+        {remindersSection}
       </div>
     );
   }

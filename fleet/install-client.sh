@@ -198,6 +198,34 @@ console.log("Removed the retired turn-report Stop hook from ~/.claude/settings.j
 NODE
 }
 
+# The end-of-turn check (#6, stale asks): a Claude Stop hook that, in a T3 chat with something
+# still in Rigo's court, asks the agent once to clear what the turn settled. Silent otherwise.
+# Added once; every other hook and setting stays as it is.
+install_asks_hook() {
+  [[ -d "$HOME/.claude" ]] || return 0
+  local settings="$HOME/.claude/settings.json"
+  node - "$settings" <<'NODE'
+const fs = require("node:fs");
+const file = process.argv[2];
+let settings = {};
+if (fs.existsSync(file)) {
+  try { settings = JSON.parse(fs.readFileSync(file, "utf8")); } catch { console.log("~/.claude/settings.json isn't valid JSON: skipped the end-of-turn asks hook."); process.exit(0); }
+}
+const isAsks = (hook) => /dev-desk\/desk\.mjs"? asks --hook/.test(String(hook.command ?? ""));
+settings.hooks ??= {};
+const groups = Array.isArray(settings.hooks.Stop) ? settings.hooks.Stop : [];
+if (groups.some((group) => (group.hooks ?? []).some(isAsks))) process.exit(0);
+groups.push({
+  hooks: [
+    { type: "command", command: 'node "$HOME/.claude/skills/dev-desk/desk.mjs" asks --hook', timeout: 10 },
+  ],
+});
+settings.hooks.Stop = groups;
+fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+console.log("Added the end-of-turn asks hook to ~/.claude/settings.json.");
+NODE
+}
+
 # Runs fleet/updater.mjs every 2 minutes: a systemd user timer on Linux and WSL, launchd on a Mac.
 install_updater() {
   local node updater="$repo_root/fleet/updater.mjs"
@@ -352,6 +380,7 @@ fi
 if [[ "$skills_only" == 1 ]]; then
   install_agent_skills
   remove_retired
+  install_asks_hook
   exit 0
 fi
 
@@ -435,6 +464,7 @@ fi
 
 install_agent_skills
 remove_retired
+install_asks_hook
 # Run by the updater itself (the Board's Install): re-registering it would stop this very run.
 if [[ -n "${T3_FLEET_FROM_UPDATER:-}" ]]; then
   echo "Fleet updater: left as it is (this install was started by it)."

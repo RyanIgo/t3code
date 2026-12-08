@@ -5,6 +5,7 @@ import {
   addTicket,
   homeView,
   machineCheck,
+  orderBacklog,
   olderChats,
   reconcileChat,
   setAgentRole,
@@ -419,4 +420,62 @@ it("flags a repo found off its home machine, twice on one machine, or missing fr
     /Not found on hp-igo/,
   );
   expect(machineCheck("Precon", "igo-dell", places.slice(0, 1), []).warnings).toEqual([]);
+});
+
+it("snoozes a ticket for Rigo only, keeps its order, and wakes it when its state moves", () => {
+  const doc = {};
+  addTicket(doc, { app: "Precon", type: "hotfix", title: "Export broken" }, at, "k1");
+  const later = "2026-12-01T13:00:00.000Z";
+  const snoozed = updateTicket(doc, "k1", { snooze: "2026-12-01T15:00:00Z" }, later).ticket;
+  expect(snoozed).toMatchObject({ snoozedUntil: "2026-12-01T15:00:00.000Z", updatedAt: at });
+  expect(
+    updateTicket(doc, "k1", { snooze: "2026-12-01T15:00:00Z", by: "agent" }, at).error,
+  ).toMatch(/Only Rigo/);
+  expect(updateTicket(doc, "k1", { snooze: "soon" }, at).error).toMatch(/date/);
+  expect(updateTicket(doc, "k1", { snooze: null }, later).ticket.snoozedUntil).toBeNull();
+  updateTicket(doc, "k1", { snooze: "2026-12-01T15:00:00Z" }, later);
+  // A step isn't a move; taking it (open -> working) is.
+  expect(updateTicket(doc, "k1", { step: "Looked" }, later).ticket.snoozedUntil).toBe(
+    "2026-12-01T15:00:00.000Z",
+  );
+  expect(updateTicket(doc, "k1", { agent: "thread-1" }, later).ticket.snoozedUntil).toBeNull();
+});
+
+it("keeps a lane in the order Rigo drags it to, and Undo puts it back (#8)", () => {
+  const doc = {};
+  for (const [id, title] of [
+    ["a", "First"],
+    ["b", "Second"],
+    ["c", "Third"],
+  ])
+    addBacklogItem(
+      doc,
+      { app: "Precon", title, lane: "now" },
+      `2026-12-01T12:00:0${id === "a" ? 3 : id === "b" ? 2 : 1}.000Z`,
+      id,
+    );
+  const lane = () => projectView(doc, "Precon").backlog.now.map((item) => item.id);
+  expect(lane()).toEqual(["a", "b", "c"]);
+  expect(orderBacklog(doc, "Precon", "now", ["c", "a"], at)).toEqual({
+    lane: "now",
+    ids: ["c", "a", "b"],
+  });
+  expect(lane()).toEqual(["c", "a", "b"]);
+  orderBacklog(doc, "Precon", "now", ["a", "b", "c"], at);
+  expect(lane()).toEqual(["a", "b", "c"]);
+  expect(orderBacklog(doc, "Precon", "now", ["zzz"], at).error).toMatch(/every id/);
+  expect(orderBacklog(doc, "Precon", "sideways", ["a"], at).error).toMatch(/lane/);
+});
+
+it("moves an item to the top or bottom of another lane (#8)", () => {
+  const doc = {};
+  addBacklogItem(doc, { app: "Precon", title: "In now", lane: "now" }, at, "n1");
+  addBacklogItem(doc, { app: "Precon", title: "Also now", lane: "now" }, at, "n2");
+  addBacklogItem(doc, { app: "Precon", title: "Vendor history", lane: "next" }, at, "x");
+  orderBacklog(doc, "Precon", "now", ["n1", "n2"], at);
+  updateBacklogItem(doc, "x", { lane: "now", position: "top" }, at);
+  expect(projectView(doc, "Precon").backlog.now.map((item) => item.id)).toEqual(["x", "n1", "n2"]);
+  updateBacklogItem(doc, "x", { position: "bottom" }, at);
+  expect(projectView(doc, "Precon").backlog.now.map((item) => item.id)).toEqual(["n1", "n2", "x"]);
+  expect(updateBacklogItem(doc, "x", { position: "middle" }, at).error).toMatch(/top or bottom/);
 });

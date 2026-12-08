@@ -10,6 +10,8 @@ import {
   PlusIcon,
   ServerIcon,
   SettingsIcon,
+  BellRingIcon,
+  XIcon,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -21,41 +23,30 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
-import { type Need, refreshNeeds } from "../needs/needsData";
+import { MaybeSettledTag } from "../needs/MaybeSettledTag";
+import { clearReminder, refreshNeeds } from "../needs/needsData";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import { buildNow } from "../sidebar/fleetSidebar.logic";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { NeedSheet, needLabel } from "./NeedSheet";
 import { PhoneNewTicket } from "./PhoneNewTicket";
 import {
   asksByChat,
-  type AskChat,
-  type Hotfix,
   needWhere,
   refreshPhoneNow,
   shortLinks,
+  snoozeRow,
+  snoozeTicket,
+  type UrgentRow,
   usePhoneNow,
+  withoutSnoozedRows,
 } from "./phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "./phoneParts";
 
 const NO_QUIET: ReadonlySet<string> = new Set();
-
-type UrgentRow =
-  | { readonly kind: "need"; readonly need: Need; readonly red: boolean; readonly at: string }
-  | {
-      readonly kind: "chat";
-      readonly key: string;
-      readonly threadId: string;
-      readonly environmentId: string;
-      readonly title: string;
-      readonly reason: "approval" | "question";
-      readonly app: string | null;
-      readonly at: string;
-    }
-  | { readonly kind: "asks"; readonly chat: AskChat; readonly at: string }
-  | { readonly kind: "hotfix"; readonly ticket: Hotfix; readonly at: string };
 
 const isRed = (row: UrgentRow) => (row.kind === "need" ? row.red : true);
 
@@ -134,14 +125,16 @@ export function PhoneNowPage() {
   const openChat = useOpenChat();
   const pullRequests = usePullRequestsSupported();
   const issues = useIssuesSupported();
-  const [open, setOpen] = useState<Need | null>(null);
+  const [open, setOpen] = useState<UrgentRow | null>(null);
   const [newTicket, setNewTicket] = useState(false);
   const [elseOpen, setElseOpen] = useState(false);
+  const [statusOf, setStatusOf] = useState<StatusTarget | null>(null);
+  const held = data.held ?? [];
   const now = new Date(useNowMinute());
 
   const askChats = asksByChat(data.asks);
   const nowEntries = buildNow(chats, hub);
-  const urgent: UrgentRow[] = [
+  const allUrgent: UrgentRow[] = [
     // Questions the phone can answer go to the Answer tab, one row per chat here.
     ...data.needs
       .filter((need) => !(need.kind === "question" && needWhere(need) === "phone"))
@@ -170,6 +163,12 @@ export function PhoneNowPage() {
     }),
     ...data.hotfixes.map((ticket): UrgentRow => ({ kind: "hotfix", ticket, at: ticket.at })),
   ].toSorted((a, b) => Number(isRed(b)) - Number(isRed(a)) || b.at.localeCompare(a.at));
+  const { shown: urgent, hidden: snoozedRows } = withoutSnoozedRows(
+    allUrgent,
+    data.rowSnoozes ?? [],
+  );
+  const snoozedTickets = data.snoozedTickets ?? [];
+  const snoozedCount = data.snoozedNeeds.length + snoozedTickets.length + snoozedRows.length;
 
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
   const waiting = nowEntries.filter(
@@ -184,10 +183,18 @@ export function PhoneNowPage() {
   );
   const titleOf = (key: string) => byKey.get(key)?.title ?? "A chat";
 
+  const afterUnsnooze = (change: Promise<unknown>) =>
+    void change.then(() => Promise.all([refreshPhoneNow(), refreshNeeds()])).catch(failToast);
   const unsnooze = (threadId: string, item: string) =>
-    void changeWorkItems(threadId, { op: "snooze", item, until: new Date().toISOString() })
-      .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))
-      .catch(failToast);
+    afterUnsnooze(
+      changeWorkItems(threadId, { op: "snooze", item, until: new Date().toISOString() }),
+    );
+  const backAt = (until: string) =>
+    `Back ${new Date(until).toLocaleString(undefined, {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    })} · tap to un-snooze`;
 
   const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
     ...(pullRequests
@@ -229,7 +236,7 @@ export function PhoneNowPage() {
       const where = needWhere(need);
       return (
         <li key={need.id}>
-          <RowCard tone={row.red ? "red" : "amber"} onClick={() => setOpen(need)}>
+          <RowCard tone={row.red ? "red" : "amber"} onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
               <RowKind className={row.red ? "text-destructive" : "text-warning"}>
                 {needLabel(need)}
@@ -239,6 +246,7 @@ export function PhoneNowPage() {
                   .filter(Boolean)
                   .join(" · ")}
               </span>
+              {need.maybeSettled ? <MaybeSettledTag /> : null}
               <span className="ms-auto">
                 <WhereTag where={where} />
               </span>
@@ -268,16 +276,7 @@ export function PhoneNowPage() {
       const count = row.chat.asks.length;
       return (
         <li key={`asks:${row.chat.threadId}`}>
-          <RowCard
-            tone="purple"
-            onClick={() =>
-              void navigate({
-                to: "/hub/$page",
-                params: { page: "answer" },
-                search: {},
-              })
-            }
-          >
+          <RowCard tone="purple" onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-2">
               <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-guest text-sm font-bold text-white">
                 ?
@@ -289,6 +288,7 @@ export function PhoneNowPage() {
                 <span className="block truncate text-xs text-muted-foreground">
                   The agent is waiting on your answers
                 </span>
+                {row.chat.asks.some((ask) => ask.maybeSettled) ? <MaybeSettledTag /> : null}
               </span>
               <WhereTag where="phone" />
             </span>
@@ -299,7 +299,7 @@ export function PhoneNowPage() {
     if (row.kind === "chat")
       return (
         <li key={`chat:${row.key}`}>
-          <RowCard tone="red" onClick={() => openChat(row.threadId, row.environmentId)}>
+          <RowCard tone="red" onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
               <RowKind className="text-destructive">
                 {row.reason === "approval" ? "Approval" : "Question"}
@@ -321,18 +321,7 @@ export function PhoneNowPage() {
     const { ticket } = row;
     return (
       <li key={`hotfix:${ticket.id}`}>
-        <RowCard
-          tone="red"
-          onClick={() =>
-            void navigate({
-              to: "/hub/$page",
-              params: { page: "repos" },
-              search: {
-                path: `/fleet/project?app=${encodeURIComponent(ticket.app)}#ticket-${ticket.id}`,
-              },
-            })
-          }
-        >
+        <RowCard tone="red" onClick={() => setOpen(row)}>
           <span className="flex w-full items-center gap-1.5 text-xs">
             <RowKind className="text-destructive">Hot fix</RowKind>
             <span className="min-w-0 truncate text-muted-foreground">
@@ -411,15 +400,84 @@ export function PhoneNowPage() {
           >
             <ul className="flex flex-col gap-1.5">
               {data.toTest.map((row) => (
-                <li key={row.id}>
-                  <RowCard tone="plain" onClick={() => openChat(row.threadId, row.environmentId)}>
-                    <span className="line-clamp-1 text-sm font-medium">
-                      #{row.item.number} {row.item.title}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"} left
-                    </span>
-                  </RowCard>
+                <li key={row.id} className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <RowCard tone="plain" onClick={() => openChat(row.threadId, row.environmentId)}>
+                      <span className="line-clamp-1 text-sm font-medium">
+                        #{row.item.number} {row.item.title}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"} left
+                      </span>
+                    </RowCard>
+                  </div>
+                  <StatusButton
+                    label={`#${row.item.number}`}
+                    move="you"
+                    onClick={() =>
+                      setStatusOf({
+                        threadId: row.threadId,
+                        item: row.item,
+                        status: "test",
+                        move: "you",
+                      })
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+
+        {(data.reminders ?? []).length > 0 ? (
+          <Section
+            title="At your computer"
+            tone="muted"
+            count={(data.reminders ?? []).length}
+            badge={<WhereTag where="computer" short />}
+            hint="What you asked your phone to remind you of. It leaves once it's done, or clear it."
+          >
+            <ul className="flex flex-col gap-1.5">
+              {(data.reminders ?? []).map((reminder) => (
+                <li key={reminder.key} className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <RowCard
+                      tone="plain"
+                      onClick={() =>
+                        reminder.threadId
+                          ? openChat(reminder.threadId, reminder.environmentId)
+                          : undefined
+                      }
+                    >
+                      <span className="flex items-center gap-1.5 text-sm font-medium">
+                        <BellRingIcon aria-hidden className="size-3.5 shrink-0" />
+                        <span className="line-clamp-2">{reminder.text}</span>
+                      </span>
+                      <span className="line-clamp-1 text-xs text-muted-foreground">
+                        {reminder.kind === "check" ? "Check" : "Raised"} ·{" "}
+                        {[
+                          reminder.chat ?? reminder.app,
+                          reminder.number !== null
+                            ? `#${reminder.number} ${reminder.title}`
+                            : reminder.title,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </RowCard>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Clear this reminder"
+                    onClick={() =>
+                      void clearReminder(reminder.key)
+                        .then(() => refreshPhoneNow())
+                        .catch(failToast)
+                    }
+                    className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                  >
+                    <XIcon className="size-4" />
+                  </button>
                 </li>
               ))}
             </ul>
@@ -438,7 +496,8 @@ export function PhoneNowPage() {
               <span className="block text-xs text-muted-foreground">
                 Working {working.length} · Finished {finished.length} · Waiting on you{" "}
                 {waiting.length}
-                {data.snoozedNeeds.length > 0 ? ` · Snoozed ${data.snoozedNeeds.length}` : ""}
+                {held.length > 0 ? ` · On hold ${held.length}` : ""}
+                {snoozedCount > 0 ? ` · Snoozed ${snoozedCount}` : ""}
               </span>
             </span>
             {elseOpen ? (
@@ -483,6 +542,41 @@ export function PhoneNowPage() {
                   )}
                 </ElseGroup>
               ) : null}
+              {held.length > 0 ? (
+                <ElseGroup title={`On hold: waiting or parked (${held.length})`}>
+                  {held.map((row) => (
+                    <li key={row.id} className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openChat(row.threadId, row.environmentId)}
+                        className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center rounded-md py-2 text-left active:bg-muted"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm">
+                            #{row.item.number} {row.item.title}
+                          </span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {[row.chat ?? row.app, row.reason].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                      </button>
+                      <StatusButton
+                        label={`#${row.item.number}`}
+                        move={row.status}
+                        onClick={() =>
+                          setStatusOf({
+                            threadId: row.threadId,
+                            item: row.item,
+                            status: row.status,
+                            move: row.status,
+                            hold: row.reason,
+                          })
+                        }
+                      />
+                    </li>
+                  ))}
+                </ElseGroup>
+              ) : null}
               <ElseGroup title={`Working (${working.length})`}>
                 {working.map((chat) => (
                   <ElseRow
@@ -509,18 +603,40 @@ export function PhoneNowPage() {
                   )}
                 </ElseGroup>
               ) : null}
-              {data.snoozedNeeds.length > 0 ? (
-                <ElseGroup title={`Snoozed (${data.snoozedNeeds.length})`}>
+              {snoozedCount > 0 ? (
+                <ElseGroup title={`Snoozed (${snoozedCount})`}>
                   {data.snoozedNeeds.map((need) => (
                     <ElseRow
                       key={need.id}
                       title={need.item.title}
-                      detail={`Back at ${new Date(need.until).toLocaleString(undefined, {
-                        weekday: "short",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })} · tap to un-snooze`}
+                      detail={backAt(need.until)}
                       onClick={() => unsnooze(need.threadId, need.item.id)}
+                    />
+                  ))}
+                  {snoozedTickets.map((ticket) => (
+                    <ElseRow
+                      key={`t:${ticket.id}`}
+                      title={`Hot fix · ${ticket.title}`}
+                      detail={backAt(ticket.until)}
+                      onClick={() => afterUnsnooze(snoozeTicket(ticket, null))}
+                    />
+                  ))}
+                  {snoozedRows.map((snooze) => (
+                    <ElseRow
+                      key={snooze.key}
+                      title={`${snooze.detail} · ${snooze.title}`}
+                      detail={backAt(snooze.until)}
+                      onClick={() =>
+                        afterUnsnooze(
+                          snoozeRow({
+                            key: snooze.key,
+                            until: null,
+                            rowAt: snooze.rowAt,
+                            title: snooze.title,
+                            detail: snooze.detail,
+                          }),
+                        )
+                      }
                     />
                   ))}
                 </ElseGroup>
@@ -545,9 +661,32 @@ export function PhoneNowPage() {
         </button>
       </div>
 
-      <NeedSheet need={open} now={now} onClose={() => setOpen(null)} />
+      <NeedSheet row={open} now={now} onClose={() => setOpen(null)} />
+      <ItemStatusSheet
+        target={statusOf}
+        onClose={() => setStatusOf(null)}
+        onSaved={() => void Promise.all([refreshPhoneNow(), refreshNeeds()]).catch(failToast)}
+      />
       {newTicket ? <PhoneNewTicket onClose={() => setNewTicket(false)} /> : null}
     </div>
+  );
+}
+
+/** A row's status chip (#7): opens the picker to move the item. 44 px tall. */
+function StatusButton(props: {
+  readonly label: string;
+  readonly move: StatusTarget["move"];
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      aria-label={`Change the status of ${props.label}`}
+      className="shrink-0 cursor-pointer rounded-full active:opacity-70"
+    >
+      <StatusPill move={props.move} size="touch" />
+    </button>
   );
 }
 

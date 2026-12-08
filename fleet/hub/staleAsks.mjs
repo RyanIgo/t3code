@@ -1,0 +1,178 @@
+// Stale asks (#6): what a chat still has in Rigo's court (GET /fleet/asks/<thread id>, read by
+// desk.mjs `asks --hook` at each turn's end), and the hub's backstop: an ask whose chat moved on
+// is tagged "may be settled" and its agent woken once to confirm or clear it.
+
+const DESK = "node ~/.claude/skills/dev-desk/desk.mjs";
+// How long a chat sits idle after Rigo spoke before the hub wakes it about an ask: its own
+// end-of-turn hook has the first go.
+export const SETTLE_WAKE_IDLE_MS = 2 * 60_000;
+const WORKING = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+
+const time = (value) => {
+  const ms = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(ms) ? null : ms;
+};
+const oneLine = (text, max = 140) => {
+  const line = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+};
+const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
+
+/** The item asks still open on a chat's Work Items: raised blocks and question cards. */
+export function itemAsks(state) {
+  const asks = [];
+  for (const item of state?.items ?? []) {
+    if (item.stashed || item.status === "done") continue;
+    const n = `#${item.number}`;
+    const raised = item.blocked;
+    if (raised && !raised.answeredAt)
+      asks.push({
+        key: `block:${item.id}:${raised.at}`,
+        kind: "block",
+        item: { id: item.id, number: item.number, title: item.title },
+        text: raised.text,
+        at: raised.at,
+        clear: `${DESK} items unblock ${n}`,
+        rewrite: `${DESK} items block ${n} ${raised.kind} "<new line>"`,
+        label: `${raised.kind} on ${n}`,
+      });
+    for (const card of item.comments ?? []) {
+      if (card.kind !== "question" || card.answer || card.withdrawnAt) continue;
+      if (!afterHandBack(item, card)) continue;
+      asks.push({
+        key: `question:${item.id}:${card.id}`,
+        kind: "question",
+        item: { id: item.id, number: item.number, title: item.title },
+        text: card.text,
+        at: card.at,
+        clear: `${DESK} items unask ${n} ${card.id.slice(0, 8)}`,
+        rewrite: `${DESK} items unask ${n} ${card.id.slice(0, 8)}, then items ask ${n} "<new question>" "<choice>" "<choice>"`,
+        label: `question on ${n}`,
+      });
+    }
+  }
+  return asks;
+}
+
+/**
+ * Everything one chat has in Rigo's court: its Work Items' raised blocks and open questions, its
+ * roster "waiting" line (doc.work[thread].waitingOnRigo), and tickets it is the agent of that wait
+ * on him. `tickets` is the ticket list (projects.mjs ticketList). Oldest first.
+ */
+export function chatAsks(doc, tickets, threadId) {
+  const asks = itemAsks(doc?.workItems?.[threadId]);
+  const work = doc?.work?.[threadId];
+  if (work?.waitingOnRigo)
+    asks.push({
+      key: "waiting",
+      kind: "waiting",
+      item: null,
+      text: work.waitingOnRigo,
+      at: work.updatedAt ?? "",
+      clear: `${DESK} waiting off`,
+      rewrite: `${DESK} waiting "<new line>"`,
+      label: "waiting on Rigo",
+    });
+  for (const ticket of tickets ?? []) {
+    if (ticket.agent !== threadId || ticket.state !== "you") continue;
+    asks.push({
+      key: `ticket:${ticket.id}`,
+      kind: "ticket",
+      item: null,
+      text: ticket.waitingFor ? `${ticket.title}: ${ticket.waitingFor}` : ticket.title,
+      at: ticket.updatedAt ?? "",
+      clear: `${DESK} ticket waiting ${ticket.id} working`,
+      rewrite: `${DESK} ticket waiting ${ticket.id} you "<new line>"`,
+      label: `ticket ${ticket.id}`,
+    });
+  }
+  return asks.toSorted((a, b) => a.at.localeCompare(b.at));
+}
+
+/** One line per ask, with the command that clears it: for the hook and the hub's wake. */
+export function askLines(asks) {
+  return asks.map(
+    (ask) =>
+      `- ${ask.label}: "${oneLine(ask.text)}" → clear: \`${ask.clear}\` · rewrite: \`${ask.rewrite}\``,
+  );
+}
+
+/** When Rigo last wrote in the chat, as its machine reported it (wakes and agent turns excluded). */
+export function rigoSpokeAt(thread) {
+  if (!thread) return null;
+  // Older servers lack the authored field; their latestUserMessageAt includes wakes, still a hint.
+  return time(
+    thread.latestUserAuthoredMessageAt !== undefined
+      ? thread.latestUserAuthoredMessageAt
+      : thread.latestUserMessageAt,
+  );
+}
+
+/** The chat moved on since the ask: Rigo wrote in it afterwards. */
+export function movedOn(thread, askAt) {
+  const spoke = rigoSpokeAt(thread);
+  const asked = time(askAt);
+  return spoke !== null && asked !== null && spoke > asked;
+}
+
+/**
+ * Adds `maybeSettled` to Needs you / phone entries ({ threadId, item, at }): the chat moved on
+ * since the ask. Failed deploys (no item) are never tagged. `threads` maps a thread id to what
+ * its machine reported.
+ */
+export function tagMaybeSettled(entries, threads) {
+  return entries.map((entry) => ({
+    ...entry,
+    maybeSettled: entry.item != null && movedOn(threads.get(entry.threadId), entry.at),
+  }));
+}
+
+function idle(thread) {
+  if (thread.pendingRuntimeRequest) return false;
+  const status = thread.activityRunStatus ?? thread.status;
+  return !WORKING.has(status);
+}
+
+/** The message that asks a chat's agent to confirm or clear asks Rigo may have settled. */
+export function settleWakeMessage(asks) {
+  return [
+    `[Hub check] You still have ${asks.length === 1 ? "this" : "these"} in Rigo's court, and he has written in this chat since:`,
+    ...askLines(asks),
+    "",
+    "If the chat settled one, clear it with its command. If it changed, rewrite it in one short line. If it still stands, leave it. Then stop; reply in one line or not at all.",
+  ].join("\n");
+}
+
+/**
+ * The backstop wake: when the chat moved on since an open item ask, has sat idle a while after
+ * Rigo last wrote, and the hub hasn't woken it about that ask before, writes one pending wake
+ * (state.wake, collected by the chat's machine) listing those asks. Never over another pending
+ * wake. Returns the new state, or null when nothing is due.
+ */
+export function planSettleWake(state, threadId, thread, at) {
+  if (!state || !thread || state.wake) return null;
+  const nowMs = Date.parse(at);
+  const spoke = rigoSpokeAt(thread);
+  if (spoke === null || !idle(thread)) return null;
+  const completed = time(thread.latestRunCompletedAt);
+  if (completed === null || completed < spoke || nowMs - completed < SETTLE_WAKE_IDLE_MS)
+    return null;
+  const open = itemAsks(state);
+  const woken = state.settleWoken ?? {};
+  const due = open.filter((ask) => !woken[ask.key] && movedOn(thread, ask.at));
+  if (due.length === 0) return null;
+  const next = structuredClone(state);
+  // Remember only asks still open, so the record doesn't grow forever.
+  const keep = new Set(open.map((ask) => ask.key));
+  next.settleWoken = Object.fromEntries(Object.entries(woken).filter(([key]) => keep.has(key)));
+  for (const ask of due) next.settleWoken[ask.key] = at;
+  next.wake = {
+    id: `fleet-wake:${threadId}:settle-${nowMs}`,
+    text: settleWakeMessage(due),
+    at,
+    mode: "queue",
+  };
+  return next;
+}

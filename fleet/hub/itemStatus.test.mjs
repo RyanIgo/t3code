@@ -1,0 +1,228 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { itemsHome } from "./itemsHome.mjs";
+import { needsList } from "./needs.mjs";
+import { phoneNow } from "./phoneNow.mjs";
+import { changeItems, emptyItems, itemMove, itemSummary } from "./workItems.mjs";
+
+// #7: whose move an item is, and Rigo (or the agent) moving it by hand.
+let n = 0;
+const step = (state, body, by = "Rigo") => {
+  n += 1;
+  const at = `2026-12-07T10:${String(n).padStart(2, "0")}:00Z`;
+  const result = changeItems(state, body, { at, by, id: `id${n}` });
+  if (result.error) throw new Error(result.error);
+  return result.state;
+};
+const attempt = (state, body, by = "Rigo") =>
+  changeItems(state, body, { at: "2026-12-07T11:00:00Z", by, id: "x" });
+const chats = new Map([["a", { environmentId: "e1", title: "Precon" }]]);
+const now = Date.parse("2026-12-07T12:00:00Z");
+const created = () => step(emptyItems(), { op: "create", title: "Export drops alternates" });
+const withCheck = () =>
+  step(created(), { op: "comment", item: 1, kind: "test", text: "Export a bid" }, "agent");
+
+describe("whose move", () => {
+  it("is Rigo's with an open check, and the agent's at Test with nothing open", () => {
+    const testing = withCheck();
+    expect(testing.items[0].status).toBe("test");
+    expect(itemMove(testing.items[0])).toBe("you");
+    // The case Rigo hit: at Test, but no open check and no open question.
+    const bare = step(created(), { op: "status", item: 1, status: "test" }, "agent");
+    expect(itemSummary(bare.items[0])).toMatchObject({ needsYou: false, move: "agent" });
+    expect(phoneNow({ a: bare }, chats, [], now).toTest).toEqual([]);
+    const home = itemsHome({ a: bare }, chats, now);
+    expect(home.totals).toMatchObject({ needsYou: 0, test: 0, agent: 1 });
+  });
+
+  it("is new before anyone picks it up, and done when done", () => {
+    expect(itemMove(created().items[0])).toBe("new");
+    expect(itemMove(step(created(), { op: "status", item: 1, status: "done" }).items[0])).toBe(
+      "done",
+    );
+  });
+});
+
+describe("waiting and parked", () => {
+  it("need a reason", () => {
+    expect(attempt(created(), { op: "status", item: 1, status: "waiting" }).error).toMatch(
+      /waiting on/,
+    );
+    expect(
+      attempt(created(), { op: "status", item: 1, status: "parked", reason: " " }).error,
+    ).toMatch(/pick it up/);
+  });
+
+  it("fold the item out of Now, Ready to test and Needs you, with their reason", () => {
+    let state = withCheck();
+    state = step(state, { op: "block", item: 1, kind: "question", text: "Which export?" }, "agent");
+    expect(needsList({ a: state }, chats, now).needs).toHaveLength(1);
+    state = step(state, {
+      op: "status",
+      item: 1,
+      status: "waiting",
+      reason: "Waiting on Maddy's sample file",
+    });
+    const item = state.items[0];
+    expect(item.hold).toMatchObject({ reason: "Waiting on Maddy's sample file", by: "Rigo" });
+    expect(itemSummary(item)).toMatchObject({
+      needsYou: false,
+      move: "waiting",
+      hold: "Waiting on Maddy's sample file",
+    });
+    expect(item.comments.at(-1).text).toBe("Waiting: Waiting on Maddy's sample file");
+    const phone = phoneNow({ a: state }, chats, [], now);
+    expect(phone.toTest).toEqual([]);
+    expect(phone.asks).toEqual([]);
+    expect(phone.needs).toEqual([]);
+    expect(phone.held).toEqual([
+      expect.objectContaining({
+        status: "waiting",
+        reason: "Waiting on Maddy's sample file",
+        item: { id: item.id, number: 1, title: "Export drops alternates" },
+      }),
+    ]);
+    const home = itemsHome({ a: state }, chats, now);
+    expect(home.repos[0].chats[0].counts).toMatchObject({ needsYou: 0, waiting: 1, test: 0 });
+  });
+
+  it("tell the agent what changed and why", () => {
+    const state = step(created(), {
+      op: "status",
+      item: 1,
+      status: "parked",
+      reason: "after the January release",
+    });
+    expect(state.items[0].changes.at(-1).what).toBe("moved to parked: after the January release");
+  });
+
+  it("stay put when Rigo passes a check, and lift when the agent posts a new check", () => {
+    let state = withCheck();
+    state = step(state, { op: "status", item: 1, status: "parked", reason: "next week" });
+    const check = state.items[0].comments.find((c) => c.kind === "test");
+    state = step(state, { op: "result", item: 1, test: check.id, outcome: "pass" });
+    expect(state.items[0].status).toBe("parked");
+    state = step(state, { op: "comment", item: 1, kind: "test", text: "Try again" }, "agent");
+    expect(state.items[0].status).toBe("test");
+    expect(state.items[0].hold).toBeUndefined();
+    expect(itemMove(state.items[0])).toBe("you");
+  });
+
+  it("lift when the agent reports progress or raises something", () => {
+    const parked = step(created(), {
+      op: "status",
+      item: 1,
+      status: "waiting",
+      reason: "the vendor",
+    });
+    const working = step(
+      parked,
+      { op: "progress", item: 1, stage: "building", text: "vendor replied" },
+      "agent",
+    );
+    expect(working.items[0]).toMatchObject({ status: "agent" });
+    const raised = step(
+      parked,
+      { op: "block", item: 1, kind: "approval", text: "Spend $20?" },
+      "agent",
+    );
+    expect(raised.items[0].status).toBe("agent");
+    expect(itemMove(raised.items[0])).toBe("you");
+  });
+
+  it("can be set by the agent too", () => {
+    const state = step(
+      created(),
+      { op: "status", item: 1, status: "waiting", reason: "Ryan to send the login" },
+      "agent",
+    );
+    expect(state.items[0].hold.by).toBe("agent");
+    expect(state.items[0].comments.at(-1)).toMatchObject({ by: "agent", kind: "note" });
+  });
+});
+
+describe("Rigo moves items himself", () => {
+  it("to the agent: his open checks are parked, so it leaves Ready to test", () => {
+    const state = step(withCheck(), {
+      op: "status",
+      item: 1,
+      status: "agent",
+      reason: "Do X next",
+    });
+    expect(itemSummary(state.items[0])).toMatchObject({ toTest: 0, move: "agent" });
+    expect(state.items[0].comments.at(-1).text).toBe("Agent working: Do X next");
+  });
+
+  it("back to his own move: checks parked by an earlier hand-back count again", () => {
+    let state = step(withCheck(), { op: "handback", item: 1 });
+    expect(itemMove(state.items[0])).toBe("agent");
+    state = step(state, { op: "status", item: 1, status: "test" });
+    expect(itemSummary(state.items[0])).toMatchObject({ toTest: 1, move: "you" });
+  });
+
+  it("to done, from anywhere", () => {
+    const state = step(withCheck(), { op: "status", item: 1, status: "done" });
+    expect(itemMove(state.items[0])).toBe("done");
+    expect(state.items[0].hold).toBeUndefined();
+  });
+
+  it("rejects an unknown status", () => {
+    expect(attempt(created(), { op: "status", item: 1, status: "later" }).error).toMatch(
+      /waiting, parked/,
+    );
+  });
+});
+
+describe("closing (#7 round 2)", () => {
+  it("closes as Done, or as Won't do with a reason that labels it in Done", () => {
+    const done = step(created(), { op: "status", item: 1, status: "done", outcome: "done" });
+    expect(itemSummary(done.items[0])).toMatchObject({ move: "done", wontDo: null });
+    expect(
+      attempt(created(), { op: "status", item: 1, status: "done", outcome: "wontdo" }).error,
+    ).toMatch(/won't be done/);
+    expect(
+      attempt(created(), { op: "status", item: 1, status: "agent", outcome: "wontdo", reason: "x" })
+        .error,
+    ).toMatch(/status done/);
+    expect(
+      attempt(created(), { op: "status", item: 1, status: "done", outcome: "nah" }).error,
+    ).toMatch(/outcome/);
+    const wont = step(created(), {
+      op: "status",
+      item: 1,
+      status: "done",
+      outcome: "wontdo",
+      reason: "Procore does this now",
+    });
+    expect(wont.items[0].status).toBe("done");
+    expect(itemSummary(wont.items[0])).toMatchObject({
+      move: "done",
+      wontDo: "Procore does this now",
+    });
+    expect(wont.items[0].comments.at(-1).text).toBe("Won't do: Procore does this now");
+  });
+
+  it("drops the Won't do label when the item is reopened or the agent posts a new check", () => {
+    const wont = () =>
+      step(withCheck(), {
+        op: "status",
+        item: 1,
+        status: "done",
+        outcome: "wontdo",
+        reason: "not needed",
+      });
+    const reopened = step(wont(), { op: "status", item: 1, status: "test" });
+    expect(reopened.items[0].wontDo).toBeUndefined();
+    expect(itemSummary(reopened.items[0]).wontDo).toBeNull();
+    const checked = step(
+      wont(),
+      { op: "comment", item: 1, kind: "test", text: "Try again" },
+      "agent",
+    );
+    expect(checked.items[0].status).toBe("test");
+    expect(itemSummary(checked.items[0]).wontDo).toBeNull();
+    // Closing as plain Done afterwards doesn't bring the old label back.
+    const redone = step(reopened, { op: "status", item: 1, status: "done" });
+    expect(itemSummary(redone.items[0]).wontDo).toBeNull();
+  });
+});

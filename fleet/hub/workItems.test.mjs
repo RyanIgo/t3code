@@ -531,5 +531,125 @@ describe("work items", () => {
       });
       expect(wakeDue(started, Date.parse(at("21:00:30")))).not.toBe("deploy");
     });
+
+    it("a critical deploy waits for Rigo's go-ahead on his phone; a failed one rolls back (#3)", () => {
+      let { state } = step(emptyItems(), { op: "create", title: "Migrate jobs" }, "22:00:00");
+      state = step(state, { op: "deploy-start" }, "22:00:01", "agent").state;
+      expect(
+        changeItems(state, { op: "deploy-wait", text: "adds a migration", item: 9 }, ctx("agent"))
+          .error,
+      ).toMatch(/Name the item/);
+      expect(changeItems(state, { op: "deploy-wait", item: 1 }, ctx("agent")).error).toMatch(/why/);
+      state = step(
+        state,
+        { op: "deploy-wait", text: "adds a database migration", item: 1 },
+        "22:00:02",
+        "agent",
+      ).state;
+      let view = itemsView(state);
+      expect(view.deploys[0]).toMatchObject({
+        status: "running",
+        waitingFor: { text: "adds a database migration", item: 1 },
+      });
+      expect(view.deploys[0].steps.at(-1).text).toBe(
+        "Waiting for Rigo's go-ahead: adds a database migration",
+      );
+      expect(view.items[0].blocked).toMatchObject({
+        kind: "approval",
+        where: "phone",
+        text: "Go-ahead to deploy: adds a database migration",
+      });
+      state = step(
+        state,
+        { op: "deploy-step", text: "go-ahead given; merged" },
+        "22:05:00",
+        "agent",
+      ).state;
+      expect(itemsView(state).deploys[0].waitingFor).toBeUndefined();
+      expect(changeItems(state, { op: "deploy-rollback" }, ctx("agent")).error).toMatch(/Say what/);
+      state = step(
+        state,
+        { op: "deploy-rollback", text: "health check failed; back on v41" },
+        "22:10:00",
+        "agent",
+      ).state;
+      view = itemsView(state);
+      expect(view.deploys[0]).toMatchObject({
+        status: "failed",
+        rolledBack: true,
+        summary: "rolled back to the last good release: health check failed; back on v41",
+      });
+      expect(view.items[0].deployedAt).toBeUndefined();
+      expect(changeItems(state, { op: "deploy-step", text: "x" }, ctx("agent")).error).toMatch(
+        /No deploy/,
+      );
+    });
+  });
+});
+
+describe("messages from the phone (#8)", () => {
+  const rigo = { at: "2026-12-07T10:00:00.000Z", by: "Rigo", id: "p1" };
+  it("Do it next files an item and queues it for the agent at once, once", () => {
+    const { state, item } = changeItems(
+      null,
+      { op: "create", title: "Vendor history tab", details: "Vendor history next.", tell: "next" },
+      rigo,
+    );
+    expect(item.handedAt).toBe(rigo.at);
+    expect(state.phoneWakes).toHaveLength(1);
+    expect(state.phoneWakes[0]).toMatchObject({ id: "fleet-wake:phone-p1", mode: "queue" });
+    expect(state.phoneWakes[0].text).toMatch(/do this next/);
+    expect(state.phoneWakes[0].text).toMatch(/Vendor history next\./);
+    expect(state.phoneWakes[0].text).toMatch(/Work Item #1/);
+    // The hub's change wake doesn't tell it again.
+    expect(wakeDue(state, Date.parse(rigo.at) + 60_000)).toBeNull();
+  });
+  it("Stop and do this now steers the running turn", () => {
+    const { state } = changeItems(null, { op: "create", title: "Fix it", tell: "now" }, rigo);
+    expect(state.phoneWakes[0].mode).toBe("steer");
+    expect(state.phoneWakes[0].text).toMatch(/stop at the next safe point/);
+  });
+  it("a message without an item queues alongside earlier ones; only Rigo sends", () => {
+    let { state } = changeItems(null, { op: "message", text: "Colour key is fine" }, rigo);
+    ({ state } = changeItems(
+      state,
+      { op: "message", text: "Ship it", tell: "now" },
+      {
+        ...rigo,
+        id: "p2",
+      },
+    ));
+    expect(state.phoneWakes.map((wake) => wake.mode)).toEqual(["queue", "steer"]);
+    expect(state.items).toHaveLength(0);
+    expect(
+      changeItems(state, { op: "message", text: "x" }, { ...rigo, by: "agent" }).error,
+    ).toMatch(/Only Rigo/);
+    expect(changeItems(state, { op: "message", text: "  " }, rigo).error).toMatch(/needs text/);
+    expect(changeItems(state, { op: "message", text: "x", tell: "later" }, rigo).error).toMatch(
+      /tell is/,
+    );
+  });
+  it("a check can say it needs a computer, and Rigo can set a reminder on it", () => {
+    let { state, item } = changeItems(null, { op: "create", title: "Export" }, rigo);
+    ({ state } = changeItems(
+      state,
+      {
+        op: "comment",
+        item: item.id,
+        kind: "test",
+        text: "Open the Excel file",
+        where: "computer",
+      },
+      { ...rigo, by: "agent", id: "t1" },
+    ));
+    expect(state.items[0].comments[0].where).toBe("computer");
+    ({ state } = changeItems(state, { op: "not-phone", item: item.id, test: "t1" }, rigo));
+    expect(state.items[0].comments[0].notPhoneAt).toBe(rigo.at);
+    ({ state } = changeItems(
+      state,
+      { op: "not-phone", item: item.id, test: "t1", on: false },
+      rigo,
+    ));
+    expect(state.items[0].comments[0].notPhoneAt).toBeUndefined();
   });
 });

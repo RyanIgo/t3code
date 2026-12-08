@@ -1,0 +1,615 @@
+import { useRouter } from "@tanstack/react-router";
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CircleCheckBigIcon,
+  MessageSquareIcon,
+  MicIcon,
+  SendIcon,
+  Undo2Icon,
+  XIcon,
+} from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { Button } from "~/components/ui/button";
+import { Textarea } from "~/components/ui/textarea";
+import { toastManager } from "~/components/ui/toast";
+import { cn } from "~/lib/utils";
+import { useVisibleThreadShells } from "~/state/entities";
+
+import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "../phoneNow/phoneParts";
+import { usePhonePictures } from "../phoneNow/phonePictures";
+import { RemindAtComputer } from "../phoneNow/RemindAtComputer";
+import { reminderKey } from "../needs/needsData";
+import { MessageAgentSheet, type MessageTarget } from "../phoneRepos/MessageAgentSheet";
+import { SteerButton } from "../phoneRepos/PhoneReposPage";
+import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
+import { useDictation } from "../workItems/dictation";
+import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/ItemStatusPicker";
+import {
+  FOLDED_GROUPS,
+  groupItems,
+  imageUrl,
+  type WorkItem,
+  type WorkMode,
+} from "../workItems/workItems";
+import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
+import { itemChecks, type PhoneCheck, rowLine } from "./phoneItemsData";
+
+const MODES: ReadonlyArray<{
+  readonly id: WorkMode;
+  readonly label: string;
+  readonly hint: string;
+}> = [
+  {
+    id: "handson",
+    label: "Hands-on",
+    hint: "The agent works each item in the chat, one at a time.",
+  },
+  {
+    id: "realtime",
+    label: "Realtime",
+    hint: "The agent hands items to helpers and stays free for your next note.",
+  },
+  { id: "later", label: "Later", hint: "Your notes wait until you send them or the daily pickup." },
+];
+
+const statusTarget = (threadId: string, item: WorkItem): StatusTarget => ({
+  threadId,
+  item,
+  status: item.status,
+  move: item.summary.move,
+  hold: item.summary.hold,
+  wontDo: item.summary.wontDo,
+});
+
+/** A long press (half a second, finger still) runs `onLong`; a tap runs `onTap`. */
+function useLongPress(onLong: () => void, onTap: () => void) {
+  const timer = useRef<number | null>(null);
+  const fired = useRef(false);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const cancel = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return {
+    onPointerDown: (event: React.PointerEvent) => {
+      fired.current = false;
+      start.current = { x: event.clientX, y: event.clientY };
+      timer.current = window.setTimeout(() => {
+        fired.current = true;
+        navigator.vibrate?.(15);
+        onLong();
+      }, 500);
+    },
+    onPointerMove: (event: React.PointerEvent) => {
+      const from = start.current;
+      if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > 10) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    onContextMenu: (event: React.MouseEvent) => event.preventDefault(),
+    onClick: () => {
+      if (!fired.current) onTap();
+    },
+  };
+}
+
+function ItemRow(props: {
+  readonly item: WorkItem;
+  readonly onOpen: () => void;
+  readonly onPark: () => void;
+}) {
+  const press = useLongPress(props.onPark, props.onOpen);
+  const line = rowLine(props.item);
+  return (
+    <button
+      type="button"
+      {...press}
+      className={cn(
+        "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl border bg-card py-2 ps-3 pe-2 text-left select-none active:bg-muted",
+        props.item.summary.needsYou && "border-l-4 border-l-guest",
+      )}
+    >
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-sm">
+          <span className="text-muted-foreground">#{props.item.number}</span> {props.item.title}
+        </span>
+        {line ? <span className="line-clamp-2 text-xs text-muted-foreground">{line}</span> : null}
+      </span>
+      <StatusPill
+        move={props.item.summary.move}
+        wontDo={props.item.summary.wontDo}
+        changeable={false}
+      />
+      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
+/** A note with dictation and pictures; `onSend` gets the text and the uploaded picture ids. */
+function NoteBox(props: {
+  readonly placeholder: string;
+  readonly sendLabel: string;
+  readonly required?: boolean;
+  readonly onSend: (text: string, images: ReadonlyArray<string>) => Promise<void>;
+  readonly onCancel?: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pictures = usePhonePictures();
+  const dictation = useDictation((spoken) =>
+    setText((current) => (current ? `${current} ${spoken}` : spoken)),
+  );
+  const empty = !text.trim() && pictures.ids.length === 0;
+  const send = async () => {
+    if (pictures.uploading || (props.required !== false && empty)) return;
+    dictation.stop();
+    setBusy(true);
+    try {
+      await props.onSend(text.trim(), pictures.ids);
+      setText("");
+      pictures.clear();
+    } catch (error) {
+      failToast(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-end gap-1.5">
+        <Textarea
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder={props.placeholder}
+          aria-label={props.placeholder}
+          className="min-h-11 flex-1"
+        />
+        {dictation.supported ? (
+          <Button
+            type="button"
+            size="icon-xl"
+            variant={dictation.listening ? "destructive" : "outline"}
+            aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+            onClick={dictation.toggle}
+          >
+            <MicIcon />
+          </Button>
+        ) : null}
+      </div>
+      {pictures.buttons}
+      {pictures.thumbnails}
+      {pictures.markup ? createPortal(pictures.markup, document.body) : null}
+      <div className="flex gap-2">
+        {props.onCancel ? (
+          <Button size="xl" variant="outline" className="flex-1" onClick={props.onCancel}>
+            Cancel
+          </Button>
+        ) : null}
+        <Button
+          size="xl"
+          className="flex-1"
+          disabled={busy || pictures.uploading || (props.required !== false && empty)}
+          onClick={() => void send()}
+        >
+          <SendIcon /> {props.sendLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function CheckCard(props: {
+  readonly threadId: string;
+  readonly item: WorkItem;
+  readonly app: string | null;
+  readonly check: PhoneCheck;
+}) {
+  const { check } = props;
+  const [failing, setFailing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const result = async (
+    outcome: "pass" | "fail",
+    text = "",
+    images: ReadonlyArray<string> = [],
+  ) => {
+    setBusy(true);
+    try {
+      await changeWorkItems(props.threadId, {
+        op: "result",
+        test: check.test.id,
+        outcome,
+        ...(text ? { text } : {}),
+        ...(images.length > 0 ? { images } : {}),
+      });
+      setFailing(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const computer = check.where === "computer";
+  return (
+    <li
+      className={cn(
+        "flex flex-col gap-2 rounded-xl border bg-card p-3",
+        computer && check.outcome === null && "bg-muted/50",
+      )}
+    >
+      <div className="flex items-start gap-2">
+        <span className={cn("min-w-0 flex-1 text-sm", computer && "text-muted-foreground")}>
+          {check.test.text}
+          {check.test.pass ? (
+            <span className="mt-1 block text-xs text-muted-foreground">
+              Passing: {check.test.pass}
+            </span>
+          ) : null}
+        </span>
+        <WhereTag where={check.where} short />
+      </div>
+      {check.outcome ? (
+        <span
+          className={cn(
+            "self-start rounded-full px-2 text-xs leading-6 font-semibold",
+            check.outcome === "pass"
+              ? "bg-success/15 text-success-foreground"
+              : "bg-destructive/12 text-destructive",
+          )}
+        >
+          {check.outcome === "pass" ? "Passed" : "Failed"}
+        </span>
+      ) : failing ? (
+        <NoteBox
+          placeholder="What went wrong?"
+          sendLabel="Fail it"
+          onSend={(text, images) => result("fail", text, images)}
+          onCancel={() => setFailing(false)}
+        />
+      ) : (
+        <>
+          {computer ? (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Needs the app on a computer. You can still pass or fail it if you already know.
+              </p>
+              <RemindAtComputer
+                reminder={{
+                  key: reminderKey.check(props.threadId, props.item.id, check.test.id),
+                  kind: "check",
+                  threadId: props.threadId,
+                  itemId: props.item.id,
+                  testId: check.test.id,
+                  number: props.item.number,
+                  title: props.item.title,
+                  text: check.test.text,
+                  app: props.app,
+                  chat: null,
+                  environmentId: null,
+                }}
+              />
+            </>
+          ) : null}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              size="xl"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void result("pass").catch(failToast)}
+            >
+              <CheckIcon /> Pass
+            </Button>
+            <Button
+              size="xl"
+              variant="destructive-outline"
+              disabled={busy}
+              onClick={() => setFailing(true)}
+            >
+              <XIcon /> Fail
+            </Button>
+          </div>
+        </>
+      )}
+    </li>
+  );
+}
+
+function ItemView(props: {
+  readonly threadId: string;
+  readonly item: WorkItem;
+  readonly app: string | null;
+  readonly onStatus: (closing: boolean) => void;
+  readonly onBack: () => void;
+}) {
+  const { item, threadId } = props;
+  const checks = itemChecks(item);
+  // Opening the item reads the agent's replies, as on the computer.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the agent's replies read when the item opens
+  useEffect(() => {
+    void changeWorkItems(threadId, { op: "seen", item: item.id }).catch(() => undefined);
+  }, [threadId, item.id]);
+  const notes = item.comments.filter(
+    (comment) => comment.kind !== "test" && comment.kind !== "result" && comment.text,
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <h2 className="text-lg font-semibold">
+          <span className="text-muted-foreground">#{item.number}</span> {item.title}
+        </h2>
+        <button
+          type="button"
+          aria-label="Change its status"
+          onClick={() => props.onStatus(false)}
+          className="cursor-pointer self-start rounded-full"
+        >
+          <StatusPill move={item.summary.move} wontDo={item.summary.wontDo} size="touch" />
+        </button>
+        {item.block ? (
+          <p className="rounded-lg bg-warning/12 p-2 text-sm">Raised: {item.block.text}</p>
+        ) : item.progress ? (
+          <p className="text-sm text-muted-foreground">{item.progress.text}</p>
+        ) : null}
+        {item.details ? <p className="text-sm whitespace-pre-wrap">{item.details}</p> : null}
+        {item.images.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {item.images.map((id) => (
+              <a key={id} href={imageUrl(id)} target="_blank" rel="noreferrer">
+                <img src={imageUrl(id)} alt="" className="size-20 rounded-lg border object-cover" />
+              </a>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {checks.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold text-muted-foreground uppercase">Checks</h3>
+          <ul className="flex flex-col gap-2">
+            {checks.map((check) => (
+              <CheckCard
+                key={check.test.id}
+                threadId={threadId}
+                item={item}
+                app={props.app}
+                check={check}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {notes.length > 0 ? (
+        <section className="flex flex-col gap-1.5">
+          <h3 className="text-sm font-semibold text-muted-foreground uppercase">Notes</h3>
+          {notes.slice(-6).map((comment) => (
+            <p key={comment.id} className="rounded-lg border bg-card p-2 text-sm">
+              <span className="text-xs text-muted-foreground">
+                {comment.by === "Rigo" ? "You" : "Agent"}:{" "}
+              </span>
+              {comment.text}
+            </p>
+          ))}
+        </section>
+      ) : null}
+      <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold text-muted-foreground uppercase">Add a note</h3>
+        <NoteBox
+          placeholder="Say, type, or add a screenshot"
+          sendLabel="Add note"
+          onSend={async (text, images) => {
+            await changeWorkItems(threadId, {
+              op: "comment",
+              item: item.id,
+              kind: images.length > 0 ? "shot" : "note",
+              text,
+              images,
+            });
+          }}
+        />
+      </section>
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          size="xl"
+          variant="outline"
+          onClick={() =>
+            void changeWorkItems(threadId, { op: "handback", item: item.id })
+              .then(() => {
+                toastManager.add({
+                  type: "success",
+                  title: `#${item.number} is back with the agent`,
+                });
+                props.onBack();
+              })
+              .catch(failToast)
+          }
+        >
+          <Undo2Icon /> Back to agent
+        </Button>
+        <Button
+          size="xl"
+          variant="outline"
+          disabled={item.summary.move === "done"}
+          onClick={() => props.onStatus(true)}
+        >
+          <CircleCheckBigIcon /> Close
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Group(props: {
+  readonly label: string;
+  readonly count: number;
+  readonly folded: boolean;
+  readonly children: ReactNode;
+}) {
+  const [open, setOpen] = useState(!props.folded);
+  return (
+    <section className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-muted-foreground"
+      >
+        <ChevronRightIcon className={cn("size-4 transition-transform", open && "rotate-90")} />
+        {props.label} · {props.count}
+      </button>
+      {open ? <ul className="flex flex-col gap-1.5">{props.children}</ul> : null}
+    </section>
+  );
+}
+
+/**
+ * Fleet fork (#8): a chat's Work Items on the phone. The list with each item's status pill and
+ * the Hands-on / Realtime / Later switch; long-press an item to park it. An item opens on its
+ * card: checks to pass or fail (each marked 📱 or 💻), a note by voice, photo, screenshot or
+ * mark-up, Back to agent, its status and Close.
+ */
+export function PhoneItemsPage(props: {
+  readonly threadId: string;
+  readonly environmentId: string | null;
+}) {
+  const { threadId } = props;
+  const { items, loaded, app, meta } = useWorkItems(threadId);
+  const threads = useVisibleThreadShells();
+  const title = threads.find((thread) => thread.id === threadId)?.title ?? "Work Items";
+  const router = useRouter();
+  const openChat = useOpenChat();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ target: StatusTarget; closing: boolean } | null>(null);
+  const [message, setMessage] = useState<MessageTarget | null>(null);
+  const [steer, setSteer] = useState<SteerTarget | null>(null);
+  const open = items.find((item) => item.id === openId) ?? null;
+  const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
+
+  const back = (
+    <Button
+      size="icon-lg"
+      variant="ghost"
+      aria-label={open ? "All items" : "Back"}
+      onClick={() => (open ? setOpenId(null) : router.history.back())}
+    >
+      <ChevronLeftIcon />
+    </Button>
+  );
+  const chatButton = (
+    <span className="flex items-center gap-1">
+      {app ? (
+        <SteerButton compact onClick={() => setSteer({ app, chat: { threadId, name: title } })} />
+      ) : null}
+      <Button
+        size="icon-lg"
+        variant="ghost"
+        aria-label="Open the chat"
+        onClick={() => openChat(threadId, props.environmentId)}
+      >
+        <MessageSquareIcon />
+      </Button>
+    </span>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PhoneTopBar
+        title={open ? `#${open.number}` : title}
+        detail={open || (app && title.startsWith(app)) ? null : app}
+        start={back}
+        end={chatButton}
+        bordered
+      />
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-24">
+        {open ? (
+          <ItemView
+            key={open.id}
+            threadId={threadId}
+            item={open}
+            app={app}
+            onBack={() => setOpenId(null)}
+            onStatus={(closing) => setStatus({ target: statusTarget(threadId, open), closing })}
+          />
+        ) : (
+          <>
+            <div className="flex flex-col gap-1">
+              <div
+                role="radiogroup"
+                aria-label="How the agent works this list"
+                className="grid grid-cols-3 overflow-hidden rounded-xl border text-sm"
+              >
+                {MODES.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={meta.mode === entry.id}
+                    onClick={() =>
+                      meta.mode !== entry.id &&
+                      void changeWorkItems(threadId, { op: "mode", mode: entry.id }).catch(
+                        failToast,
+                      )
+                    }
+                    className={cn(
+                      "min-h-11 cursor-pointer border-r font-medium last:border-r-0",
+                      meta.mode === entry.id
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-card text-muted-foreground",
+                    )}
+                  >
+                    {entry.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">{mode.hint}</p>
+            </div>
+            <Button
+              size="xl"
+              onClick={() => setMessage({ app: app ?? "", name: title, threadId })}
+              disabled={!app}
+            >
+              <SendIcon /> Message the agent
+            </Button>
+            {loaded && items.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No Work Items on this chat yet.</p>
+            ) : null}
+            {!loaded ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+            {groupItems(items).map((group) =>
+              group.items.length === 0 ? null : (
+                <Group
+                  key={group.id}
+                  label={group.label}
+                  count={group.items.length}
+                  folded={FOLDED_GROUPS.has(group.id)}
+                >
+                  {group.items.map((item) => (
+                    <li key={item.id}>
+                      <ItemRow
+                        item={item}
+                        onOpen={() => setOpenId(item.id)}
+                        onPark={() =>
+                          setStatus({ target: statusTarget(threadId, item), closing: false })
+                        }
+                      />
+                    </li>
+                  ))}
+                </Group>
+              ),
+            )}
+            {items.length > 0 ? (
+              <p className="text-center text-xs text-muted-foreground">
+                Press and hold an item to park it or change its status.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+      <ItemStatusSheet
+        target={status?.target ?? null}
+        closing={status?.closing ?? false}
+        onClose={() => setStatus(null)}
+      />
+      <MessageAgentSheet target={message} onClose={() => setMessage(null)} />
+      <SteerSheet target={steer} onClose={() => setSteer(null)} />
+    </div>
+  );
+}

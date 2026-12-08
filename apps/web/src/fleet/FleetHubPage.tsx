@@ -3,7 +3,7 @@ import { useState } from "react";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
-import { SidebarInset } from "../components/ui/sidebar";
+import { SidebarInset, useSidebar } from "../components/ui/sidebar";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -18,6 +18,9 @@ import { ItemsHome } from "./home/ItemsHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
 import { PhoneNowPage } from "./phoneNow/PhoneNowPage";
+import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
+import { appFromPath } from "./phoneRepos/phoneReposData";
+import { PhoneRepoPage, PhoneReposList } from "./phoneRepos/PhoneReposPage";
 
 /** Scheduled tasks with the settings page's project and machine pickers, kept on this page. */
 function ScheduledHubPage() {
@@ -38,23 +41,58 @@ function NativeHubPage({ page }: { page: string }) {
 }
 const NATIVE = new Set(["overview", "machines", "scheduled"]);
 
-/** `?path=` opens a deeper hub page (a repo page) under that sidebar item; only /fleet/ paths. */
-export function fleetHubSearch(search: Record<string, unknown>): { path?: string } {
-  const path = search.path;
-  return typeof path === "string" && path.startsWith("/fleet/") ? { path } : {};
+export interface FleetHubSearch {
+  readonly path?: string;
+  /** The phone's Work Items page (#8): the chat, and its machine when known. */
+  readonly thread?: string;
+  readonly env?: string;
+}
+
+/**
+ * `?path=` opens a deeper hub page (a repo page) under that sidebar item; only /fleet/ paths.
+ * `?thread=&env=` name the chat whose Work Items the phone's items page shows.
+ */
+export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch {
+  const text = (value: unknown) =>
+    typeof value === "string" && value.length > 0 && value.length < 200 ? value : undefined;
+  const path = text(search.path);
+  const thread = text(search.thread);
+  const env = text(search.env);
+  return {
+    ...(path?.startsWith("/fleet/") ? { path } : {}),
+    ...(thread ? { thread } : {}),
+    ...(env ? { env } : {}),
+  };
+}
+
+/** The phone's own pages (#2, #8); null for a page the phone shows as on the computer. */
+function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
+  if (page === "now") return <PhoneNowPage />;
+  if (page === "answer") return <PhoneAnswerPage />;
+  if (page === "items" && search.thread)
+    return <PhoneItemsPage threadId={search.thread} environmentId={search.env ?? null} />;
+  if (page === "repos" && isMobile) {
+    const app = appFromPath(search.path);
+    return app ? <PhoneRepoPage key={app} app={app} /> : <PhoneReposList />;
+  }
+  return null;
 }
 
 /** Fleet fork: one of the hub's admin pages, full width beside the sidebar. */
-export function FleetHubPage({ page, path }: { page: string; path?: string | undefined }) {
+export function FleetHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
   const item = useFleetNavItem(page);
-  // #2: the phone's own Now and Answer tabs; the bottom bar is their navigation, so no header.
-  if (page === "now" || page === "answer")
+  const { isMobile } = useSidebar();
+  const path = search.path;
+  // #2, #8: the phone's own Now, Answer, Repos and Work Items; the bottom bar is their
+  // navigation, so no header. Repos on a computer stays the hub's page.
+  const phone = phonePage(page, search, isMobile);
+  if (phone)
     return (
       <SidebarInset
         {...workspaceAreaProps("fleet-hub", 1)}
         className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
       >
-        {page === "now" ? <PhoneNowPage /> : <PhoneAnswerPage />}
+        {phone}
       </SidebarInset>
     );
   const src = path ?? item?.path;

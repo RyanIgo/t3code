@@ -23,13 +23,37 @@ const Need = Schema.Struct({
   text: Schema.String,
   options: Schema.Array(Schema.String),
   at: Schema.String,
+  /** The chat moved on since this was raised (#6); older hubs leave it out. */
+  maybeSettled: Schema.optional(Schema.Boolean),
 });
-const Needs = Schema.Struct({ needs: Schema.Array(Need), snoozed: Schema.Number });
+/** "Remind me at my computer" (#8): a check or need saved on the hub until Rigo is at one. */
+const Reminder = Schema.Struct({
+  key: Schema.String,
+  kind: Schema.Literals(["check", "need"]),
+  threadId: Schema.NullOr(Schema.String),
+  itemId: Schema.NullOr(Schema.String),
+  testId: Schema.NullOr(Schema.String),
+  number: Schema.NullOr(Schema.Number),
+  title: Schema.String,
+  text: Schema.String,
+  app: Schema.NullOr(Schema.String),
+  chat: Schema.NullOr(Schema.String),
+  environmentId: Schema.NullOr(Schema.String),
+  at: Schema.String,
+});
+const Needs = Schema.Struct({
+  needs: Schema.Array(Need),
+  snoozed: Schema.Number,
+  /** Older hubs leave it out. */
+  reminders: Schema.optional(Schema.Array(Reminder)),
+});
 export type Need = typeof Need.Type;
+export type Reminder = typeof Reminder.Type;
+export { Reminder as ReminderSchema };
 export { Need as NeedSchema };
 export type NeedsList = typeof Needs.Type;
 
-const EMPTY: NeedsList = { needs: [], snoozed: 0 };
+const EMPTY: NeedsList = { needs: [], snoozed: 0, reminders: [] };
 const decode = Schema.decodeUnknownOption(Needs);
 const resource = createHubResource(
   "/fleet/needs",
@@ -47,4 +71,34 @@ export const NEED_LABEL: Record<Need["kind"], string> = {
   question: "Question",
   stuck: "Stuck",
   issue: "Issue",
+};
+
+/** What a reminder needs to be saved: everything but when (the hub stamps it). */
+export type ReminderInput = Omit<Reminder, "at">;
+
+async function postReminder(body: Record<string, unknown>): Promise<void> {
+  const response = await fetch("/fleet/reminders", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (response.ok) return;
+  const answer = (await response.json().catch(() => ({}))) as { error?: string };
+  throw new Error(answer.error ?? `The hub answered ${response.status}`);
+}
+
+/** Saves "Remind me at my computer" on the hub (#8). */
+export const saveReminder = (reminder: ReminderInput) =>
+  postReminder({ ...reminder }).then(() => refreshNeeds());
+
+/** Clears one reminder by hand. */
+export const clearReminder = (key: string) =>
+  postReminder({ key, clear: true }).then(() => refreshNeeds());
+
+/** The reminder key for a check, or for what was raised on an item. */
+export const reminderKey = {
+  check: (threadId: string, itemId: string, testId: string) =>
+    `check:${threadId}:${itemId}:${testId}`,
+  need: (needId: string) => `need:${needId}`,
 };

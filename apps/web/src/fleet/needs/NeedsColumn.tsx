@@ -1,4 +1,4 @@
-import { BellIcon, BellOffIcon, CheckIcon, InfoIcon } from "lucide-react";
+import { BellIcon, BellOffIcon, CheckIcon, InfoIcon, MonitorIcon, XIcon } from "lucide-react";
 import { type ReactElement, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -7,9 +7,18 @@ import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
+import { ItemClosePopover } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
-import { NEED_LABEL, type Need, refreshNeeds, useNeeds } from "./needsData";
+import { MaybeSettledTag } from "./MaybeSettledTag";
+import {
+  clearReminder,
+  NEED_LABEL,
+  type Need,
+  type Reminder,
+  refreshNeeds,
+  useNeeds,
+} from "./needsData";
 
 function Tip(props: { readonly tip: string; readonly children: ReactElement }) {
   return (
@@ -79,6 +88,7 @@ function NeedRow(props: {
         >
           {need.deploy !== undefined ? "Deploy failed" : NEED_LABEL[need.kind]}
         </span>
+        {need.maybeSettled ? <MaybeSettledTag /> : null}
         <span className="ms-auto text-2xs text-muted-foreground">
           {timeAgo(need.at, props.now)}
         </span>
@@ -112,6 +122,12 @@ function NeedRow(props: {
         <Button size="xs" variant="ghost" disabled={busy} onClick={() => setSnoozing(!snoozing)}>
           <BellOffIcon /> Snooze
         </Button>
+        {need.item ? (
+          <ItemClosePopover
+            target={{ threadId: need.threadId, item: need.item }}
+            onClosed={() => void refreshNeeds()}
+          />
+        ) : null}
         <Tip tip="Open the item and its chat">
           <Button size="xs" variant="ghost" onClick={() => props.onMoreInfo(need)}>
             <InfoIcon /> More info
@@ -163,6 +179,76 @@ function NeedRow(props: {
   );
 }
 
+/** A reminder as the Need its More info opens (the item and its chat). */
+const reminderNeed = (reminder: Reminder): Need | null =>
+  reminder.threadId && reminder.itemId
+    ? {
+        id: reminder.key,
+        threadId: reminder.threadId,
+        environmentId: reminder.environmentId,
+        chat: reminder.chat,
+        app: reminder.app,
+        item: { id: reminder.itemId, number: reminder.number ?? 0, title: reminder.title },
+        kind: "issue",
+        urgent: false,
+        text: reminder.text,
+        options: [],
+        at: reminder.at,
+      }
+    : null;
+
+/** "Remind me at my computer" from the phone (#8): one row, with More info and Clear. */
+function ReminderRow(props: {
+  readonly reminder: Reminder;
+  readonly now: Date;
+  readonly onMoreInfo: (need: Need) => void;
+}) {
+  const { reminder } = props;
+  const [busy, setBusy] = useState(false);
+  const need = reminderNeed(reminder);
+  return (
+    <li className="rounded-lg border border-l-4 border-l-info bg-background px-2.5 py-2 text-xs">
+      <div className="flex items-center gap-1.5">
+        <span className="rounded-full bg-info/15 px-1.5 text-2xs font-semibold text-info-foreground">
+          {reminder.kind === "check" ? "Check" : "Raised"}
+        </span>
+        <span className="ms-auto text-2xs text-muted-foreground">
+          {timeAgo(reminder.at, props.now)}
+        </span>
+      </div>
+      <p className="mt-1 text-sm leading-snug font-medium">{reminder.text}</p>
+      <p className="mt-0.5 truncate text-2xs text-muted-foreground">
+        {[
+          reminder.chat ?? reminder.app,
+          reminder.number !== null ? `#${reminder.number} ${reminder.title}` : reminder.title,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <div className="mt-1.5 flex flex-wrap gap-1">
+        {need ? (
+          <Button size="xs" variant="outline" onClick={() => props.onMoreInfo(need)}>
+            <InfoIcon /> Open
+          </Button>
+        ) : null}
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void clearReminder(reminder.key)
+              .catch(fail)
+              .finally(() => setBusy(false));
+          }}
+        >
+          <XIcon /> Clear
+        </Button>
+      </div>
+    </li>
+  );
+}
+
 /**
  * The global Needs you list in the Review window, left of the chat's Work Items: what agents in
  * every chat raised to Rigo, with its answers, Snooze and More info. Folds to a bell when clear.
@@ -171,15 +257,16 @@ export function NeedsColumn(props: {
   readonly now: Date;
   readonly onMoreInfo: (need: Need) => void;
 }) {
-  const { needs, snoozed } = useNeeds();
+  const { needs, snoozed, reminders = [] } = useNeeds();
   const [open, setOpen] = useState(true);
-  if (!open || needs.length === 0) {
+  if (!open || needs.length + reminders.length === 0) {
     return (
       <Tip
         tip={
-          needs.length === 0
+          (needs.length === 0
             ? `Nothing needs you${snoozed > 0 ? ` (${snoozed} snoozed)` : ""}`
-            : `${needs.length} need you: show them`
+            : `${needs.length} need you: show them`) +
+          (reminders.length > 0 ? ` · ${reminders.length} at your computer` : "")
         }
       >
         <button
@@ -215,6 +302,19 @@ export function NeedsColumn(props: {
       <ul className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2 pb-3">
         {needs.map((need) => (
           <NeedRow key={need.id} need={need} now={props.now} onMoreInfo={props.onMoreInfo} />
+        ))}
+        {reminders.length > 0 ? (
+          <li className="mt-2 flex items-center gap-1.5 px-0.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <MonitorIcon className="size-3.5" /> At your computer · {reminders.length}
+          </li>
+        ) : null}
+        {reminders.map((reminder) => (
+          <ReminderRow
+            key={reminder.key}
+            reminder={reminder}
+            now={props.now}
+            onMoreInfo={props.onMoreInfo}
+          />
         ))}
       </ul>
     </div>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { needsList } from "./needs.mjs";
-import { phoneNow } from "./phoneNow.mjs";
+import { phoneNow, snoozeRow } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
 const step = (state, body, at, by = "Rigo") => {
@@ -128,5 +128,59 @@ describe("the phone's Now", () => {
     const view = phoneNow({ a: s }, chats, tickets, now);
     expect(view.hotfixes.map((t) => t.id)).toEqual(["t1"]);
     expect(view.toTest).toMatchObject([{ chat: "Precon", item: { number: 1 }, toTest: 1 }]);
+  });
+
+  it("moves a snoozed hot fix from Urgent to Snoozed, and back when it's due", () => {
+    const tickets = [
+      {
+        id: "t1",
+        app: "Precon",
+        type: "hotfix",
+        title: "Export broken",
+        state: "working",
+        snoozedUntil: "2026-12-07T11:10:00.000Z",
+      },
+      {
+        id: "t2",
+        app: "Precon",
+        type: "hotfix",
+        title: "Due",
+        state: "open",
+        snoozedUntil: "2026-12-07T10:00:00.000Z",
+      },
+    ];
+    const view = phoneNow({}, chats, tickets, now);
+    expect(view.hotfixes.map((t) => t.id)).toEqual(["t2"]);
+    expect(view.snoozedTickets).toMatchObject([
+      { id: "t1", title: "Export broken", until: "2026-12-07T11:10:00.000Z" },
+    ]);
+  });
+
+  it("snoozes a row the hub has no record of, and un-snoozes it", () => {
+    const doc = {};
+    const at = "2026-12-07T10:05:00.000Z";
+    const body = {
+      key: "chat:e1:a",
+      until: "2026-12-07T11:05:00Z",
+      rowAt: "2026-12-07T10:00:00Z",
+      title: "Precon",
+      detail: "Approval",
+    };
+    expect(snoozeRow(doc, body, at).snoozes).toMatchObject([{ key: "chat:e1:a", title: "Precon" }]);
+    expect(phoneNow({}, chats, [], now, doc.phoneSnoozes).rowSnoozes).toMatchObject([
+      { key: "chat:e1:a", until: "2026-12-07T11:05:00.000Z", rowAt: "2026-12-07T10:00:00Z" },
+    ]);
+    // Past its time it is gone from the feed, and the next change drops it.
+    expect(
+      phoneNow({}, chats, [], Date.parse("2026-12-07T12:00:00Z"), doc.phoneSnoozes).rowSnoozes,
+    ).toEqual([]);
+    expect(
+      snoozeRow(doc, { key: "asks:a", until: null }, "2026-12-07T12:00:00.000Z").snoozes,
+    ).toEqual([]);
+    expect(doc.phoneSnoozes).toEqual({});
+    snoozeRow(doc, body, at);
+    expect(snoozeRow(doc, { key: "chat:e1:a", until: null }, at).snoozes).toEqual([]);
+    expect(snoozeRow(doc, { ...body, by: "agent" }, at).error).toMatch(/Only Rigo/);
+    expect(snoozeRow(doc, { ...body, key: "nope" }, at).error).toMatch(/key/);
   });
 });

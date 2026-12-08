@@ -1,7 +1,7 @@
 import { Option, Schema } from "effect";
 
 import { createHubResource } from "../hubResource";
-import { type Need, NeedSchema } from "../needs/needsData";
+import { type Need, NeedSchema, ReminderSchema } from "../needs/needsData";
 
 /**
  * Fleet fork (#2): the hub's GET /fleet/phone-now (fleet/hub/phoneNow.mjs) — the Needs you list
@@ -24,6 +24,8 @@ const Ask = Schema.Struct({
   text: Schema.String,
   options: Schema.Array(Schema.String),
   at: Schema.String,
+  /** The chat moved on since this was asked (#6); older hubs leave it out. */
+  maybeSettled: Schema.optional(Schema.Boolean),
 });
 const SnoozedNeed = Schema.Struct({
   id: Schema.String,
@@ -43,19 +45,55 @@ const Hotfix = Schema.Struct({
   waitingFor: Schema.NullOr(Schema.String),
   at: Schema.String,
 });
-const ToTest = Schema.Struct({ id: Schema.String, ...Where, item: ItemRef, toTest: Schema.Number });
+const SnoozedTicket = Schema.Struct({ ...Hotfix.fields, until: Schema.String });
+/** A snoozed row the hub keeps no record of: a chat's approval or questions, a failed deploy. */
+const RowSnooze = Schema.Struct({
+  key: Schema.String,
+  until: Schema.String,
+  /** The row's time when snoozed; a row that has moved on since shows again. */
+  rowAt: Schema.String,
+  title: Schema.String,
+  detail: Schema.String,
+});
+const ToTest = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  toTest: Schema.Number,
+  /** The item's status (#7); older hubs leave it out. */
+  status: Schema.optional(Schema.String),
+});
+/** An item waiting on someone else or parked (#7), with its reason. */
+const Held = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  status: Schema.Literals(["waiting", "parked"]),
+  reason: Schema.NullOr(Schema.String),
+  at: Schema.String,
+});
 const PhoneNow = Schema.Struct({
   needs: Schema.Array(NeedSchema),
   snoozed: Schema.Number,
   snoozedNeeds: Schema.Array(SnoozedNeed),
   asks: Schema.Array(Ask),
   hotfixes: Schema.Array(Hotfix),
+  /** Older hubs leave these two out. */
+  snoozedTickets: Schema.optional(Schema.Array(SnoozedTicket)),
+  rowSnoozes: Schema.optional(Schema.Array(RowSnooze)),
   toTest: Schema.Array(ToTest),
+  /** Older hubs leave it out. */
+  held: Schema.optional(Schema.Array(Held)),
+  /** "Remind me at my computer" (#8); older hubs leave it out. */
+  reminders: Schema.optional(Schema.Array(ReminderSchema)),
 });
 export type PhoneNow = typeof PhoneNow.Type;
 export type Ask = typeof Ask.Type;
 export type SnoozedNeed = typeof SnoozedNeed.Type;
 export type Hotfix = typeof Hotfix.Type;
+export type SnoozedTicket = typeof SnoozedTicket.Type;
+export type RowSnooze = typeof RowSnooze.Type;
+export type HeldItem = typeof Held.Type;
 
 const EMPTY: PhoneNow = {
   needs: [],
@@ -63,7 +101,11 @@ const EMPTY: PhoneNow = {
   snoozedNeeds: [],
   asks: [],
   hotfixes: [],
+  snoozedTickets: [],
+  rowSnoozes: [],
   toTest: [],
+  held: [],
+  reminders: [],
 };
 const decode = Schema.decodeUnknownOption(PhoneNow);
 const resource = createHubResource(
@@ -90,6 +132,45 @@ export function phoneSnoozeTimes(
     { label: "Tomorrow 7 am", until: tomorrow },
   ];
 }
+
+async function postHub(path: string, body: Record<string, unknown>): Promise<void> {
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (response.ok) return;
+  const answer = (await response.json().catch(() => ({}))) as { error?: string };
+  throw new Error(answer.error ?? `The hub answered ${response.status}`);
+}
+
+/** Snoozes a ticket off Urgent until a time; null un-snoozes it. */
+export const snoozeTicket = (ticket: { app: string; id: string }, until: Date | null) =>
+  postHub(
+    `/fleet/projects/${encodeURIComponent(ticket.app)}/tickets/${encodeURIComponent(ticket.id)}`,
+    { snooze: until ? until.toISOString() : null },
+  );
+
+/** Closes a ticket with how it ended (#7 round 2); the hub files it on the backlog. */
+export const closeTicket = (ticket: { app: string; id: string }, outcome: string) =>
+  postHub(
+    `/fleet/projects/${encodeURIComponent(ticket.app)}/tickets/${encodeURIComponent(ticket.id)}`,
+    { close: outcome },
+  );
+
+/** Snoozes an Urgent row the hub keeps no record of; until null un-snoozes it. */
+export const snoozeRow = (row: {
+  key: string;
+  until: Date | null;
+  rowAt: string;
+  title: string;
+  detail: string;
+}) =>
+  postHub("/fleet/phone-now", {
+    ...row,
+    until: row.until ? row.until.toISOString() : null,
+  });
 
 export interface AskChat {
   readonly threadId: string;
@@ -124,6 +205,53 @@ export function titleFromSaid(said: string): string {
   if (clause.length >= 20 && clause.length <= 70) return clause;
   const cut = clean.slice(0, 70);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40))}…`;
+}
+
+/** One row of the phone's Urgent; each opens the same sheet (NeedSheet). */
+export type UrgentRow =
+  | { readonly kind: "need"; readonly need: Need; readonly red: boolean; readonly at: string }
+  | {
+      readonly kind: "chat";
+      readonly key: string;
+      readonly threadId: string;
+      readonly environmentId: string;
+      readonly title: string;
+      readonly reason: "approval" | "question";
+      readonly app: string | null;
+      readonly at: string;
+    }
+  | { readonly kind: "asks"; readonly chat: AskChat; readonly at: string }
+  | { readonly kind: "hotfix"; readonly ticket: Hotfix; readonly at: string };
+
+/**
+ * The phone snooze key of a row the hub keeps no record of; null for a row snoozed on its own
+ * record (a Work Item block, a ticket).
+ */
+export function rowSnoozeKey(row: UrgentRow): string | null {
+  if (row.kind === "chat") return `chat:${row.key}`;
+  if (row.kind === "asks") return `asks:${row.chat.threadId}`;
+  if (row.kind === "need" && !row.need.item) return `need:${row.need.id}`;
+  return null;
+}
+
+/**
+ * Urgent rows less the ones snoozed by row key (a snooze counts only while the row hasn't moved
+ * on), and those snoozes that are hiding a row now, for Everything else > Snoozed.
+ */
+export function withoutSnoozedRows(
+  rows: ReadonlyArray<UrgentRow>,
+  snoozes: ReadonlyArray<RowSnooze>,
+): { readonly shown: UrgentRow[]; readonly hidden: RowSnooze[] } {
+  const byKey = new Map(snoozes.map((snooze) => [snooze.key, snooze]));
+  const shown: UrgentRow[] = [];
+  const hidden: RowSnooze[] = [];
+  for (const row of rows) {
+    const key = rowSnoozeKey(row);
+    const snooze = key ? byKey.get(key) : undefined;
+    if (snooze && snooze.rowAt === row.at) hidden.push(snooze);
+    else shown.push(row);
+  }
+  return { shown, hidden };
 }
 
 /** Whether the phone can act on a need; derived like the hub does when an older hub leaves it out. */

@@ -18,7 +18,104 @@ export const ITEM_STEPS = [
   { id: "test", label: "Test" },
   { id: "done", label: "Done" },
 ] as const;
-export type ItemStatus = (typeof ITEM_STEPS)[number]["id"];
+export type ItemStatus = (typeof ITEM_STEPS)[number]["id"] | "waiting" | "parked";
+const STATUS_IDS: ReadonlyArray<ItemStatus> = [
+  "added",
+  "sorted",
+  "agent",
+  "test",
+  "waiting",
+  "parked",
+  "done",
+];
+
+/** Whose move an item is (#7), derived on the hub (fleet/hub/workItems.mjs itemMove). */
+export type ItemMove = "you" | "agent" | "waiting" | "parked" | "new" | "done";
+const MOVE_IDS: ReadonlyArray<ItemMove> = ["you", "agent", "waiting", "parked", "new", "done"];
+
+/**
+ * The statuses Rigo picks from (#7), as whose move it is. Waiting and Parked need a reason.
+ * "Your move" puts the item at Test: its checks count again even after a hand-back.
+ */
+export const STATUS_CHOICES: ReadonlyArray<{
+  readonly status: ItemStatus;
+  readonly label: string;
+  readonly hint: string;
+  readonly needsReason: boolean;
+  readonly placeholder: string;
+}> = [
+  {
+    status: "test",
+    label: "Your move",
+    hint: "Something for you to test, decide or answer",
+    needsReason: false,
+    placeholder: "Optional note",
+  },
+  {
+    status: "agent",
+    label: "Agent working",
+    hint: "Back to the agent; your open checks are parked",
+    needsReason: false,
+    placeholder: "Optional: what the agent should do next",
+  },
+  {
+    status: "waiting",
+    label: "Waiting on someone else",
+    hint: "Folds away from Now with who or what it waits on",
+    needsReason: true,
+    placeholder: "Who or what is it waiting on?",
+  },
+  {
+    status: "parked",
+    label: "Parked",
+    hint: "Set aside on purpose; folds away from Now",
+    needsReason: true,
+    placeholder: "When should it be picked up?",
+  },
+  {
+    status: "done",
+    label: "Done",
+    hint: "Nothing left to do",
+    needsReason: false,
+    placeholder: "Optional note",
+  },
+];
+
+/** The short label of whose move it is, for a status chip. */
+const MOVE_LABEL: Record<ItemMove, string> = {
+  you: "Your move",
+  agent: "Agent working",
+  waiting: "Waiting",
+  parked: "Parked",
+  new: "New",
+  done: "Done",
+};
+
+/** The pill's label: whose move, or "Won't do" for an item closed that way. */
+export function pillLabel(move: ItemMove, wontDo?: string | null): string {
+  return move === "done" && wontDo ? "Won't do" : MOVE_LABEL[move];
+}
+
+/** One-tap endings for a ticket's "how it ended" (#7); free text works too. */
+export const TICKET_ENDINGS: ReadonlyArray<string> = ["Fixed", "Answered", "Won't do", "Duplicate"];
+
+/** What still waits on Rigo in an item, for a list row's meta line; null when nothing does. */
+export function openWork(summary: ItemSummary): string | null {
+  const parts: string[] = [];
+  if (summary.toTest > 0)
+    parts.push(`${summary.toTest} check${summary.toTest === 1 ? "" : "s"} open`);
+  if (summary.questions > 0)
+    parts.push(`${summary.questions} question${summary.questions === 1 ? "" : "s"}`);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/** The status choice that matches an item now, so the picker can mark it. */
+export function currentChoice(status: ItemStatus, move: ItemMove): ItemStatus | null {
+  if (status === "waiting" || status === "parked" || status === "done") return status;
+  if (move === "you") return "test";
+  if (move === "agent") return "agent";
+  return null;
+}
 
 export type CommentKind =
   | "note"
@@ -38,6 +135,8 @@ export interface ItemComment {
   readonly images: ReadonlyArray<string>;
   /** test: what passing looks like */
   readonly pass: string | null;
+  /** test (#8): whether it can be checked on the phone; null when the agent didn't say. */
+  readonly where: "phone" | "computer" | null;
   /** question: the choices, and the answer once given */
   readonly options: ReadonlyArray<string>;
   readonly answer: { readonly text: string; readonly by: string } | null;
@@ -63,6 +162,12 @@ export interface ItemSummary {
   readonly needsYou: boolean;
   /** What the agent raised to Rigo and he hasn't answered yet. */
   readonly blocked: BlockKind | null;
+  /** Whose move it is (#7); older hubs leave it out and it is derived here. */
+  readonly move: ItemMove;
+  /** Waiting or Parked: the reason given. */
+  readonly hold: string | null;
+  /** Closed as "Won't do" (#7): the reason; null when open or plain Done. */
+  readonly wontDo: string | null;
 }
 
 export interface ItemFlag {
@@ -152,6 +257,7 @@ function parseComment(raw: unknown): ItemComment | null {
     text: str(entry.text),
     images: strings(entry.images),
     pass: strOrNull(entry.pass),
+    where: entry.where === "phone" || entry.where === "computer" ? entry.where : null,
     options: strings(entry.options),
     answer:
       answer && typeof answer.text === "string" ? { text: answer.text, by: str(answer.by) } : null,
@@ -447,6 +553,15 @@ export function itemTrack(item: WorkItem, mode: WorkMode): ReadonlyArray<TrackSt
   }));
 }
 
+/** Whose move, for a hub from before #7 that doesn't say. */
+function fallbackMove(entry: Record<string, unknown>, summary: Record<string, unknown>): ItemMove {
+  const status = oneOf(entry.status, STATUS_IDS, "added");
+  if (status === "done") return "done";
+  if (status === "waiting" || status === "parked") return status;
+  if (summary.needsYou === true) return "you";
+  return status === "added" || status === "sorted" ? "new" : "agent";
+}
+
 export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
   const items = (body as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return [];
@@ -478,7 +593,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         progress: parseProgress(entry.progress),
         block: parseBlock(entry.blocked),
         unread: strings(entry.unread),
-        status: oneOf(entry.status, ["added", "sorted", "agent", "test", "done"], "added"),
+        status: oneOf(entry.status, STATUS_IDS, "added"),
         updatedAt: str(entry.updatedAt),
         comments: Array.isArray(entry.comments)
           ? entry.comments.flatMap((comment) => parseComment(comment) ?? [])
@@ -495,6 +610,9 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
               ["stuck", "approval", "question", "issue"],
               "",
             ) || null,
+          move: oneOf<ItemMove | "">(summary.move, MOVE_IDS, "") || fallbackMove(entry, summary),
+          hold: strOrNull(summary.hold),
+          wontDo: strOrNull(summary.wontDo),
         },
       },
     ];
@@ -523,7 +641,13 @@ export function cleanUrl(url: string): { readonly host: string; readonly rest: s
 }
 
 /** Groups that start folded; an item open in one still shows. "Agent on it" sits at the bottom. */
-export const FOLDED_GROUPS: ReadonlySet<string> = new Set(["agent", "done", "stashed"]);
+export const FOLDED_GROUPS: ReadonlySet<string> = new Set([
+  "agent",
+  "waiting",
+  "parked",
+  "done",
+  "stashed",
+]);
 
 export function groupItems(items: ReadonlyArray<WorkItem>) {
   const byRecent = (a: WorkItem, b: WorkItem) => b.updatedAt.localeCompare(a.updatedAt);
@@ -548,6 +672,16 @@ export function groupItems(items: ReadonlyArray<WorkItem>) {
       items: rest
         .filter((item) => item.status === "agent" || item.status === "test")
         .toSorted(byRecent),
+    },
+    {
+      id: "waiting",
+      label: "Waiting on someone else",
+      items: rest.filter((item) => item.status === "waiting").toSorted(byRecent),
+    },
+    {
+      id: "parked",
+      label: "Parked",
+      items: rest.filter((item) => item.status === "parked").toSorted(byRecent),
     },
     {
       id: "done",

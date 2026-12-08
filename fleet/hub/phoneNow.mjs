@@ -4,19 +4,23 @@
 // web's Now and Needs you are unchanged.
 
 import { needsList, whereFor } from "./needs.mjs";
-import { itemSummary } from "./workItems.mjs";
+import { ticketSnoozed } from "./projects.mjs";
+import { HOLD_STATUSES, itemSummary } from "./workItems.mjs";
 
 const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
 
 /**
  * `chats` maps a thread id to { environmentId, title }; `tickets` is the ticket list (open and
- * recently closed). Returns { needs, snoozed, snoozedNeeds, asks, hotfixes, toTest }.
+ * recently closed); `rowSnoozes` is the document's phoneSnoozes. Returns { needs, snoozed,
+ * snoozedNeeds, asks, hotfixes, snoozedTickets, rowSnoozes, toTest, held }. `held` is what
+ * waits on someone else or is parked (#7), with its reason, for Everything else.
  */
-export function phoneNow(workItems, chats, tickets, nowMs) {
+export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
   const { needs, snoozed } = needsList(workItems, chats, nowMs);
   const asks = [];
   const toTest = [];
   const snoozedNeeds = [];
+  const held = [];
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const chat = chats.get(threadId) ?? null;
     const where = {
@@ -28,6 +32,17 @@ export function phoneNow(workItems, chats, tickets, nowMs) {
     for (const item of state?.items ?? []) {
       if (item.stashed || item.status === "done") continue;
       const ref = { id: item.id, number: item.number, title: item.title };
+      if (HOLD_STATUSES.includes(item.status)) {
+        held.push({
+          id: `${threadId}:${item.id}`,
+          ...where,
+          item: ref,
+          status: item.status,
+          reason: item.hold?.reason ?? null,
+          at: item.hold?.at ?? item.updatedAt ?? "",
+        });
+        continue;
+      }
       const raised = item.blocked;
       if (raised && !raised.answeredAt) {
         const until = raised.snoozedUntil ? Date.parse(raised.snoozedUntil) : 0;
@@ -53,7 +68,8 @@ export function phoneNow(workItems, chats, tickets, nowMs) {
           });
       }
       for (const card of item.comments ?? []) {
-        if (card.kind !== "question" || card.answer || card.notPhoneAt) continue;
+        if (card.kind !== "question" || card.answer || card.notPhoneAt || card.withdrawnAt)
+          continue;
         if (!afterHandBack(item, card)) continue;
         asks.push({
           id: `${threadId}:${item.id}:${card.id}`,
@@ -67,22 +83,91 @@ export function phoneNow(workItems, chats, tickets, nowMs) {
       }
       const summary = itemSummary(item);
       if (summary.toTest > 0)
-        toTest.push({ id: `${threadId}:${item.id}`, ...where, item: ref, toTest: summary.toTest });
+        toTest.push({
+          id: `${threadId}:${item.id}`,
+          ...where,
+          item: ref,
+          toTest: summary.toTest,
+          status: item.status,
+        });
     }
   }
   // A chat's questions stay together, oldest first, so the Answer tab walks them in order.
   asks.sort((a, b) => a.threadId.localeCompare(b.threadId) || a.at.localeCompare(b.at));
   snoozedNeeds.sort((a, b) => a.until.localeCompare(b.until));
-  const hotfixes = (tickets ?? [])
-    .filter((ticket) => ticket.type === "hotfix" && ticket.state !== "closed")
-    .map((ticket) => ({
-      id: ticket.id,
-      app: ticket.app,
-      title: ticket.title,
-      who: ticket.who ?? null,
-      state: ticket.state,
-      waitingFor: ticket.waitingFor ?? null,
-      at: ticket.updatedAt ?? ticket.createdAt ?? "",
-    }));
-  return { needs, snoozed, snoozedNeeds, asks, hotfixes, toTest };
+  held.sort((a, b) => b.at.localeCompare(a.at));
+  const hotfixRow = (ticket) => ({
+    id: ticket.id,
+    app: ticket.app,
+    title: ticket.title,
+    who: ticket.who ?? null,
+    state: ticket.state,
+    waitingFor: ticket.waitingFor ?? null,
+    at: ticket.updatedAt ?? ticket.createdAt ?? "",
+  });
+  const openHotfixes = (tickets ?? []).filter(
+    (ticket) => ticket.type === "hotfix" && ticket.state !== "closed",
+  );
+  // A snoozed hot fix leaves Urgent for Everything else > Snoozed until its time or its next move.
+  const hotfixes = openHotfixes.filter((ticket) => !ticketSnoozed(ticket, nowMs)).map(hotfixRow);
+  const snoozedTickets = openHotfixes
+    .filter((ticket) => ticketSnoozed(ticket, nowMs))
+    .map((ticket) => ({ ...hotfixRow(ticket), until: ticket.snoozedUntil }))
+    .sort((a, b) => a.until.localeCompare(b.until));
+  return {
+    needs,
+    snoozed,
+    snoozedNeeds,
+    asks,
+    hotfixes,
+    snoozedTickets,
+    rowSnoozes: activeRowSnoozes(rowSnoozes, nowMs),
+    toTest,
+    held,
+  };
+}
+
+/**
+ * The phone's snoozes of Urgent rows the hub has no record of its own for (#2): a chat waiting on
+ * an approval or a question, a chat's group of questions, a failed deploy. Keyed by the row
+ * ("chat:<env>:<thread>", "asks:<thread>", "need:<id>"); each holds the row's time when snoozed,
+ * so a row that changes after (a new question, a new approval) comes back by itself.
+ */
+export function activeRowSnoozes(rowSnoozes, nowMs) {
+  return Object.entries(rowSnoozes ?? {})
+    .filter(([, snooze]) => Date.parse(snooze.until) > nowMs)
+    .map(([key, snooze]) => ({ key, ...snooze }))
+    .sort((a, b) => a.until.localeCompare(b.until));
+}
+
+const ROW_KEY = /^(chat|asks|need):[\w:.-]{1,200}$/;
+
+/**
+ * Snoozes (or, with `until` null or past, un-snoozes) one Urgent row on the phone. Body: { key,
+ * until, rowAt, title, detail }. Rigo's alone. Expired snoozes are dropped on every change.
+ */
+export function snoozeRow(doc, body, at) {
+  if (body?.by === "agent") return { error: "Only Rigo snoozes." };
+  const key = String(body?.key ?? "");
+  if (!ROW_KEY.test(key)) return { error: "key is chat:…, asks:… or need:…" };
+  const nowMs = Date.parse(at);
+  const kept = Object.fromEntries(
+    Object.entries(doc.phoneSnoozes ?? {}).filter(
+      ([other, snooze]) => other !== key && Date.parse(snooze.until) > nowMs,
+    ),
+  );
+  if (body.until !== null && body.until !== undefined) {
+    const until = Date.parse(String(body.until));
+    if (!Number.isFinite(until)) return { error: "until is a date and time, or null" };
+    if (until > nowMs)
+      kept[key] = {
+        until: new Date(until).toISOString(),
+        rowAt: String(body.rowAt ?? "").slice(0, 40),
+        title: String(body.title ?? "").slice(0, 200),
+        detail: String(body.detail ?? "").slice(0, 200),
+        at,
+      };
+  }
+  doc.phoneSnoozes = kept;
+  return { snoozes: activeRowSnoozes(kept, nowMs) };
 }

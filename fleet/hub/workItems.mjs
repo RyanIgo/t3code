@@ -3,7 +3,14 @@
 // a change before saving it, like workPage.mjs.
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
-export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "done"];
+export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "waiting", "parked", "done"];
+// #7: an item on hold. Waiting names who or what it waits on; Parked says when to pick it up. Both
+// carry a one-line reason (item.hold) and fold away from Now, Needs you and Ready to test.
+export const HOLD_STATUSES = ["waiting", "parked"];
+const isHeld = (item) => HOLD_STATUSES.includes(item.status);
+// Whose move an item is (#7), derived: Rigo's (a check to test, a question, something raised),
+// the agent's (working, or at Test with nothing left for Rigo), someone else's, parked, new, done.
+export const ITEM_MOVES = ["you", "agent", "waiting", "parked", "new", "done"];
 // Release stages of an item's code flag (the flag itself lives in the code and changes with a
 // deploy): Dev builds only, then live for the hub owner only, then everyone.
 export const FLAG_STAGES = ["dev", "me", "everyone"];
@@ -22,6 +29,9 @@ export const BLOCK_KINDS = ["stuck", "approval", "question", "issue"];
 // (approvals and questions from the phone, being stuck or an issue at a computer).
 export const BLOCK_WHERE = ["phone", "computer"];
 const LATER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** #8: how a message from the phone lands: after what the agent is on, or right away. */
+export const TELL_MODES = ["next", "now"];
+const MAX_PHONE_WAKES = 10;
 const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
@@ -114,7 +124,9 @@ const hasResult = (item, test) =>
 const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
 
 const openQuestions = (item) =>
-  item.comments.filter((c) => c.kind === "question" && !c.answer && afterHandBack(item, c)).length;
+  item.comments.filter(
+    (c) => c.kind === "question" && !c.answer && !c.withdrawnAt && afterHandBack(item, c),
+  ).length;
 
 /** Untested checks still waiting on Rigo (not withdrawn, not parked by "Back to agent"). */
 function pendingTests(item) {
@@ -124,26 +136,60 @@ function pendingTests(item) {
   );
 }
 
+/** What each status reads as on a note (#7). */
+const STATUS_LABEL = {
+  added: "Added",
+  sorted: "Sorted",
+  agent: "Agent working",
+  test: "Your move",
+  waiting: "Waiting",
+  parked: "Parked",
+  done: "Done",
+};
+
+function unhold(item, status) {
+  item.status = status;
+  delete item.hold;
+}
+
 /** A short view of an item for lists: counts that say whether it needs Rigo. */
 export function itemSummary(item) {
   const results = [...testResults(item).values()];
   const toTest = pendingTests(item).length;
   const questions = openQuestions(item);
   const blocked = item.blocked && !item.blocked.answeredAt ? item.blocked.kind : null;
+  const needsYou =
+    item.status !== "done" && !isHeld(item) && (toTest > 0 || questions > 0 || Boolean(blocked));
   return {
     tests: results.length,
     toTest,
     failed: results.filter((r) => r === "fail").length,
     questions,
     blocked,
-    needsYou: item.status !== "done" && (toTest > 0 || questions > 0 || Boolean(blocked)),
+    needsYou,
+    move: itemMove(item, needsYou),
+    hold: isHeld(item) ? (item.hold?.reason ?? null) : null,
+    // #7 round 2: closed as "Won't do" — still Done, with the reason as its label.
+    wontDo: item.status === "done" ? (item.wontDo?.reason ?? null) : null,
   };
+}
+
+/** Whose move the item is (ITEM_MOVES); `needsYou` from itemSummary when already known. */
+export function itemMove(item, needsYou = itemSummary(item).needsYou) {
+  if (item.status === "done") return "done";
+  if (isHeld(item)) return item.status;
+  if (needsYou) return "you";
+  if (item.status === "added" || item.status === "sorted") return "new";
+  // Includes Test with no open check and no open question: nothing for Rigo, so the agent's (#7).
+  return "agent";
 }
 
 // Status follows the cards: a new test card puts the item in Test (even after an older fail), a
 // fail with nothing newer sends it back to its agent, parked checks leave it with the agent, and
 // all tests passed with no open question makes it Done.
 function settleStatus(item) {
+  // Waiting and Parked are set by hand (#7); the cards don't move an item off hold.
+  if (isHeld(item)) return;
   const results = testResults(item);
   if (results.size === 0) return;
   const lastFailAt = item.comments
@@ -169,6 +215,8 @@ function touch(state, item, at, by, what) {
   if (item) {
     item.updatedAt = at;
     item.updatedBy = by;
+    // An item that leaves Done (reopened, or a new check from the agent) is no longer "Won't do".
+    if (item.status !== "done") delete item.wontDo;
     if (!isAgent(by) && what) {
       item.lastHumanAt = at;
       // Rigo answered on the item: whatever was raised to him is his to have seen.
@@ -226,10 +274,34 @@ export function changeItems(current, body, { at, by, id }) {
       updatedBy: by,
       comments: [],
     };
+    if (body.tell !== undefined && !TELL_MODES.includes(body.tell))
+      return { error: `tell is ${TELL_MODES.join(" or ")}` };
+    if (body.tell !== undefined && isAgent(by))
+      return { error: "Only Rigo sends an item to the agent." };
     state.nextNumber += 1;
     state.items.push(item);
     touch(state, item, at, by, "new item");
+    if (body.tell) {
+      // #8: sent from the phone as "Do it next" or "Stop and do this now": the agent is told
+      // straight away, whatever the chat's mode, and the hub's usual wake doesn't repeat it.
+      tellAgent(state, phoneMessage(body.tell, item.details ?? item.title, item), body.tell, {
+        at,
+        id,
+      });
+      item.handedAt = at;
+      state.toldVersion = state.humanVersion;
+    }
     return { state, item };
+  }
+  if (op === "message") {
+    // #8: a word to the chat's agent from the phone, with no item: an answer, or a steer note.
+    if (isAgent(by)) return { error: "Only Rigo messages the agent." };
+    const text = clip(body.text, MAX.text);
+    if (!text) return { error: "A message needs text." };
+    const tell = body.tell ?? "next";
+    if (!TELL_MODES.includes(tell)) return { error: `tell is ${TELL_MODES.join(" or ")}` };
+    tellAgent(state, phoneMessage(tell, text, null), tell, { at, id });
+    return { state };
   }
 
   if (op === "later") {
@@ -301,10 +373,54 @@ export function changeItems(current, body, { at, by, id }) {
     return { state, item };
   }
   if (op === "status") {
+    // Rigo or the agent moves an item to any status (#7). Waiting and Parked need a reason;
+    // elsewhere a reason is optional and goes on the item as a note.
     if (!ITEM_STATUSES.includes(body.status))
       return { error: `status is one of ${ITEM_STATUSES.join(", ")}` };
+    const reason = clip(body.reason, MAX.field);
+    const held = HOLD_STATUSES.includes(body.status);
+    if (held && !reason)
+      return {
+        error:
+          body.status === "waiting"
+            ? "Say who or what it's waiting on."
+            : "Say when to pick it up again.",
+      };
+    // Close as "Won't do" (#7 round 2): Done, with a short reason that labels it in Done.
+    const wontDo = body.outcome === "wontdo";
+    if (body.outcome !== undefined && body.outcome !== "done" && !wontDo)
+      return { error: "outcome is done or wontdo" };
+    if (wontDo && body.status !== "done") return { error: "Won't do closes the item: status done" };
+    if (wontDo && !reason) return { error: "Say why it won't be done." };
     item.status = body.status;
-    touch(state, item, at, by, `moved to ${body.status}`);
+    if (held) item.hold = { reason, by, at };
+    else delete item.hold;
+    if (wontDo) item.wontDo = { reason, by, at };
+    else delete item.wontDo;
+    if (!isAgent(by)) {
+      // Rigo sends it to the agent: what was waiting on him is parked, like "Back to agent".
+      if (body.status === "agent") item.handedBackAt = at;
+      // Rigo puts it back on his own plate: the checks parked by an earlier hand-back count again.
+      if (body.status === "test") delete item.handedBackAt;
+    }
+    if (reason)
+      item.comments.push({
+        id,
+        kind: "note",
+        by,
+        at,
+        text: `${wontDo ? "Won't do" : STATUS_LABEL[body.status]}: ${reason}`,
+        images: [],
+      });
+    touch(
+      state,
+      item,
+      at,
+      by,
+      wontDo
+        ? `closed as won't do: ${reason}`
+        : `moved to ${body.status}${reason ? `: ${reason}` : ""}`,
+    );
     return { state, item };
   }
   if (op === "remove") {
@@ -334,6 +450,11 @@ export function changeItems(current, body, { at, by, id }) {
     }
     if (kind === "test" && !text) return { error: "A test card needs what to check." };
     if (kind === "test") comment.pass = optional(body.pass, MAX.field);
+    // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
+    if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
+    // A new check or question is Rigo's move again: it takes the item off hold.
+    if (isHeld(item) && isAgent(by) && (kind === "test" || kind === "question"))
+      unhold(item, "test");
     item.comments.push(comment);
     settleStatus(item);
     touch(state, item, at, by, `${kind}: ${firstLine(text) || "a picture"}`);
@@ -370,11 +491,40 @@ export function changeItems(current, body, { at, by, id }) {
   if (op === "answer") {
     const question = item.comments.find((c) => c.id === body.question && c.kind === "question");
     if (!question) return { error: "No such question on this item." };
+    if (question.withdrawnAt) return { error: "The agent withdrew that question." };
     const answer = clip(body.answer, MAX.field);
     if (!answer) return { error: "An answer needs text." };
     question.answer = { text: answer, by, at };
     settleStatus(item);
     touch(state, item, at, by, `answered "${firstLine(question.text)}": ${answer}`);
+    return { state, item, comment: question };
+  }
+  if (op === "withdraw-question") {
+    // The agent takes back a question the chat settled (#6, stale asks), until Rigo answers it.
+    // The card stays, marked withdrawn, out of the open count.
+    if (!isAgent(by)) return { error: "Only the agent takes back its questions." };
+    const key = String(body.question ?? "").trim();
+    const open = item.comments.filter((c) => c.kind === "question");
+    const exact = open.find((c) => c.id === key);
+    const matches = exact
+      ? [exact]
+      : key.length >= 4
+        ? open.filter((c) => c.id.startsWith(key))
+        : [];
+    if (matches.length !== 1)
+      return {
+        error:
+          matches.length > 1
+            ? `More than one question starts with ${key}.`
+            : "No such question on this item.",
+      };
+    const [question] = matches;
+    if (question.answer) return { error: "Rigo already answered that question." };
+    if (question.withdrawnAt) return { error: "That question was already withdrawn." };
+    question.withdrawnAt = at;
+    question.withdrawReason = optional(body.reason, MAX.field);
+    settleStatus(item);
+    touch(state, item, at, by);
     return { state, item, comment: question };
   }
   if (op === "flag") {
@@ -414,7 +564,7 @@ export function changeItems(current, body, { at, by, id }) {
       return { error: `stage is one of ${PROGRESS_STAGES.join(", ")}` };
     const text = clip(body.text, MAX.field);
     item.progress = { stage: body.stage, text, at };
-    if (item.status === "added" || item.status === "sorted") item.status = "agent";
+    if (item.status === "added" || item.status === "sorted" || isHeld(item)) unhold(item, "agent");
     if (text)
       item.comments.push({ id, kind: "note", by, at, text: `${body.stage}: ${text}`, images: [] });
     touch(state, item, at, by);
@@ -442,6 +592,7 @@ export function changeItems(current, body, { at, by, id }) {
       return { error: `where is one of ${BLOCK_WHERE.join(", ")}` };
     item.blocked = { kind: body.kind, text, at, answeredAt: null, options };
     if (body.where) item.blocked.where = body.where;
+    if (isHeld(item)) unhold(item, "agent");
     item.comments.push({ id, kind: "note", by, at, text: `${body.kind}: ${text}`, images: [] });
     touch(state, item, at, by);
     return { state, item };
@@ -476,6 +627,15 @@ export function changeItems(current, body, { at, by, id }) {
       `answered what you raised ("${firstLine(item.blocked.text)}"): ${answer}`,
     );
     return { state, item };
+  }
+  if (op === "not-phone" && body.test !== undefined) {
+    // #8: "Remind me at my computer" on a check that needs one; it stays in Ready to test.
+    if (isAgent(by)) return { error: "Only Rigo says what he can't do from his phone." };
+    const found = findTest(item, body.test);
+    if (found.error) return { error: found.error };
+    if (body.on !== false) found.test.notPhoneAt = at;
+    else delete found.test.notPhoneAt;
+    return { state, item, comment: found.test };
   }
   if (op === "not-phone") {
     // Rigo can't do this from his phone (#2): it leaves the phone's Answer tab and waits for him at
@@ -529,7 +689,7 @@ export function changeItems(current, body, { at, by, id }) {
     // Rigo has nothing more on this item for now: it leaves Needs you and goes to the agent.
     if (isAgent(by)) return { error: "Only Rigo hands an item back." };
     item.handedBackAt = at;
-    if (item.status !== "done") item.status = "agent";
+    if (item.status !== "done") unhold(item, "agent");
     touch(
       state,
       item,
@@ -568,7 +728,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test or withdraw-test",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question",
   };
 }
 
@@ -711,6 +871,36 @@ export function wakeDue(state, nowMs) {
   return quietFor >= WAKE_QUIET_MS ? "changes" : null;
 }
 
+/** What the agent is told when Rigo sends something from the phone (#8). */
+export function phoneMessage(tell, text, item) {
+  const lead =
+    tell === "now"
+      ? "Rigo, from his phone: stop at the next safe point (don't leave a half-done edit), do this now, then pick your work back up."
+      : "Rigo, from his phone: do this next, after what you're on now.";
+  return [
+    lead,
+    "",
+    text,
+    ...(item
+      ? [
+          "",
+          `It's Work Item #${item.number} on this chat. Read it with \`node ~/.claude/skills/dev-desk/desk.mjs items show\` and follow the Work Items loop in the dev-desk skill.`,
+        ]
+      : []),
+  ].join("\n");
+}
+
+/**
+ * Queues a message for the chat's machine to collect (GET /fleet/wake). Phone messages keep
+ * their own list, apart from the hub's single change wake, so neither replaces the other.
+ */
+function tellAgent(state, text, tell, { at, id }) {
+  state.phoneWakes = [
+    ...(state.phoneWakes ?? []),
+    { id: `fleet-wake:phone-${id}`, text, at, mode: tell === "now" ? "steer" : "queue" },
+  ].slice(-MAX_PHONE_WAKES);
+}
+
 /**
  * Does the wake on the chat's state: hands saved Later feedback over, writes the message as a
  * pending wake (`state.wake`, collected by the chat's machine) and records what the agent was
@@ -779,6 +969,9 @@ export function deployMessage(state, deploy) {
     "2. Follow this repo's release steps (its CLAUDE.md / your notes). After each step: " +
       `\`${desk} step "<what just happened>"\`.`,
     `3. When it's live: \`${desk} done "<one line: what went out>" [--pr <url>]...\` (marks the waiting items as deployed). If it fails: \`${desk} failed "<why>"\` and say what you need.`,
+    "Pressing Deploy is Rigo's go-ahead: merge once checks pass and go live without asking again. " +
+      `Only a critical change (a migration or production data; login, permissions or security; secrets, hosting or cost; a failing or skipped check) waits: \`${desk} wait "<why>" --item <#n>\`. ` +
+      `If the app doesn't come up, put the last good release back, then \`${desk} rollback "<what happened>"\`.`,
   ].join("\n");
 }
 
@@ -871,6 +1064,46 @@ function changeDeploys(state, body, { at, by, id }) {
   if (op === "deploy-step") {
     if (!text) return { error: "A step needs text." };
     current.steps = [...current.steps, { at, text }].slice(-MAX_DEPLOY_STEPS);
+    // Any step after a wait means the go-ahead came (or the wait is over).
+    delete current.waitingFor;
+    touch(state, null, at, by);
+    return { state, deploy: current };
+  }
+  if (op === "deploy-wait") {
+    // A critical change (#3): the deploy holds for Rigo's one-tap go-ahead, raised as an
+    // approval on the item so it shows red on his phone, and answered like any approval.
+    if (!text) return { error: "Say why this deploy needs Rigo's go-ahead." };
+    const item = (state.items ?? []).find((entry) => entry.number === Number(body.item));
+    if (!item) return { error: "Name the item the go-ahead is for (--item <#n>)." };
+    const ask = `Go-ahead to deploy: ${text}`;
+    current.waitingFor = { at, text, item: item.number };
+    current.steps = [...current.steps, { at, text: `Waiting for Rigo's go-ahead: ${text}` }].slice(
+      -MAX_DEPLOY_STEPS,
+    );
+    item.blocked = {
+      kind: "approval",
+      text: ask,
+      at,
+      answeredAt: null,
+      options: [],
+      where: "phone",
+    };
+    item.comments.push({ id, kind: "note", by, at, text: `approval: ${ask}`, images: [] });
+    touch(state, item, at, by);
+    return { state, deploy: current, item };
+  }
+  if (op === "deploy-rollback") {
+    // The app didn't come up: the agent put the last good release back. Ends the deploy as
+    // failed, so it shows on Needs you with what happened.
+    if (!text) return { error: "Say what didn't come up and what you rolled back to." };
+    current.steps = [...current.steps, { at, text: `Rolled back: ${text}` }].slice(
+      -MAX_DEPLOY_STEPS,
+    );
+    current.status = "failed";
+    current.rolledBack = true;
+    current.finishedAt = at;
+    current.summary = `rolled back to the last good release: ${text}`;
+    delete current.waitingFor;
     touch(state, null, at, by);
     return { state, deploy: current };
   }
@@ -878,6 +1111,7 @@ function changeDeploys(state, body, { at, by, id }) {
     current.status = op === "deploy-done" ? "done" : "failed";
     current.finishedAt = at;
     current.summary = text;
+    delete current.waitingFor;
     const prs = Array.isArray(body.prs) ? body.prs.filter((pr) => typeof pr === "string") : [];
     current.prs = [...new Set([...current.prs, ...prs])].slice(0, 10);
     if (op === "deploy-done") {
@@ -890,7 +1124,7 @@ function changeDeploys(state, body, { at, by, id }) {
   }
   return {
     error:
-      "deploy op is deploy-request, deploy-cancel, deploy-start, deploy-step, deploy-done or deploy-failed",
+      "deploy op is deploy-request, deploy-cancel, deploy-start, deploy-step, deploy-wait, deploy-rollback, deploy-done or deploy-failed",
   };
 }
 

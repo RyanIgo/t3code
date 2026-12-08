@@ -34,7 +34,9 @@ import {
 } from "./workPage.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
-import { phoneNow } from "./phoneNow.mjs";
+import { phoneNow, snoozeRow } from "./phoneNow.mjs";
+import { activeReminders, changeReminder } from "./reminders.mjs";
+import { chatAsks, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
 import { changeItems, itemsView, markAgentRead, planWake, wakeDue } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
@@ -52,6 +54,7 @@ import {
   setAgentRole,
   ticketList,
   updateBacklogItem,
+  orderBacklog,
   updateProject,
   updateTicket,
 } from "./projects.mjs";
@@ -1070,14 +1073,22 @@ function hubWakes(threadId) {
 }
 function planWakes() {
   const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const threads = reportedThreads();
   const due = Object.entries(notesDocument().workItems ?? {}).filter(
-    ([threadId, state]) => hubWakes(threadId) && wakeDue(state, now) !== null,
+    ([threadId, state]) =>
+      hubWakes(threadId) &&
+      (wakeDue(state, now) !== null ||
+        // #6: an ask whose chat moved on since; its agent is asked once to confirm or clear it.
+        planSettleWake(state, threadId, threads.get(threadId), nowIso) !== null),
   );
   if (due.length === 0) return;
   notes.change((doc, at) => {
     for (const [threadId] of due) {
       const next = planWake(doc.workItems?.[threadId], threadId, at);
       if (next) doc.workItems[threadId] = next;
+      const settle = planSettleWake(doc.workItems?.[threadId], threadId, threads.get(threadId), at);
+      if (settle) doc.workItems[threadId] = settle;
     }
   }, "hub");
 }
@@ -1100,15 +1111,20 @@ async function handleDesk(pathname, req, res) {
     const threads = new Set(
       (chatReports.get(environmentId)?.threads ?? []).map((thread) => thread?.id),
     );
+    // The hub's change wake and the phone's messages (#8), oldest first.
     const jobs = Object.entries(notesDocument().workItems ?? {})
-      .filter(([threadId, state]) => threads.has(threadId) && state?.wake)
-      .filter(([, state]) => Date.now() - Date.parse(state.wake.at) < WAKE_KEEP_MS)
-      .map(([threadId, state]) => ({
-        id: state.wake.id,
-        threadId,
-        text: state.wake.text,
-        mode: state.wake.mode === "steer" ? "steer" : "queue",
-      }));
+      .filter(([threadId]) => threads.has(threadId))
+      .flatMap(([threadId, state]) =>
+        [...(state?.phoneWakes ?? []), ...(state?.wake ? [state.wake] : [])]
+          .filter((wake) => Date.now() - Date.parse(wake.at) < WAKE_KEEP_MS)
+          .toSorted((a, b) => String(a.at).localeCompare(String(b.at)))
+          .map((wake) => ({
+            id: wake.id,
+            threadId,
+            text: wake.text,
+            mode: wake.mode === "steer" ? "steer" : "queue",
+          })),
+      );
     send(res, 200, { jobs });
     return true;
   }
@@ -1118,8 +1134,11 @@ async function handleDesk(pathname, req, res) {
       Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === "string") : [],
     );
     notes.change((doc) => {
-      for (const state of Object.values(doc.workItems ?? {}))
+      for (const state of Object.values(doc.workItems ?? {})) {
         if (state?.wake && ids.has(state.wake.id)) delete state.wake;
+        if (state?.phoneWakes?.some((wake) => ids.has(wake.id)))
+          state.phoneWakes = state.phoneWakes.filter((wake) => !ids.has(wake.id));
+      }
     }, "hub");
     send(res, 200, { ok: true });
     return true;
@@ -1810,6 +1829,14 @@ async function handleWorkItems(pathname, req, res, login) {
   return true;
 }
 
+/** Thread id → the thread as its machine last reported it (online or not). */
+function reportedThreads() {
+  const threads = new Map();
+  for (const report of chatReports.values())
+    for (const thread of report.threads) if (thread?.id) threads.set(thread.id, thread);
+  return threads;
+}
+
 /** Thread id → { environmentId, title }, from what the machines last reported. */
 function reportedChats() {
   const chats = new Map();
@@ -1826,12 +1853,56 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages")) return handleWorkPages(pathname, req, res, login);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
   if (pathname === "/fleet/needs" && req.method === "GET") {
-    send(res, 200, needsList(notesDocument().workItems, reportedChats(), Date.now()));
+    const doc = notesDocument();
+    const chats = reportedChats();
+    const list = needsList(doc.workItems, chats, Date.now());
+    // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
+    send(res, 200, {
+      ...list,
+      needs: tagMaybeSettled(list.needs, reportedThreads()),
+      reminders: activeReminders(doc, chats),
+    });
     return true;
   }
   if (pathname === "/fleet/phone-now" && req.method === "GET") {
     const doc = notesDocument();
-    send(res, 200, phoneNow(doc.workItems, reportedChats(), ticketList(doc), Date.now()));
+    const now = phoneNow(
+      doc.workItems,
+      reportedChats(),
+      ticketList(doc),
+      Date.now(),
+      doc.phoneSnoozes,
+    );
+    const threads = reportedThreads();
+    send(res, 200, {
+      ...now,
+      needs: tagMaybeSettled(now.needs, threads),
+      asks: tagMaybeSettled(now.asks, threads),
+      reminders: activeReminders(doc),
+    });
+    return true;
+  }
+  // #8: "Remind me at my computer": save or clear one reminder ({ key, clear: true }).
+  if (pathname === "/fleet/reminders" && req.method === "POST") {
+    const body = JSON.parse((await readBody(req, 8 * 1024)) || "{}");
+    const result = changeProjects(login, (doc, at) => changeReminder(doc, body, at));
+    send(res, result?.error ? 400 : 200, result);
+    return true;
+  }
+  // Snooze or un-snooze one Urgent row the hub keeps no record of (#2): a chat's approval or
+  // questions, a failed deploy. Tickets and Work Item blocks snooze on their own records.
+  if (pathname === "/fleet/phone-now" && req.method === "POST") {
+    const body = JSON.parse((await readBody(req, 8 * 1024)) || "{}");
+    const result = changeProjects(login, (doc, at) => snoozeRow(doc, body, at));
+    send(res, result?.error ? 400 : 200, result);
+    return true;
+  }
+  const asksMatch = /^\/fleet\/asks\/([\w:.%-]{1,300})$/.exec(pathname);
+  if (asksMatch && req.method === "GET") {
+    // #6: what this chat has in Rigo's court, for its agent's end-of-turn hook.
+    const doc = notesDocument();
+    const threadId = decodeURIComponent(asksMatch[1]);
+    send(res, 200, { threadId, asks: chatAsks(doc, ticketList(doc), threadId) });
     return true;
   }
   if (pathname === "/fleet/items-home" && req.method === "GET") {
@@ -1943,7 +2014,9 @@ async function handleProjects(pathname, req, res, login) {
     page: (doc, at) => updateProject(doc, app, body, at),
     backlog: itemId
       ? (doc, at) => updateBacklogItem(doc, itemId, body, at)
-      : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
+      : Array.isArray(body?.order)
+        ? (doc, at) => orderBacklog(doc, app, body.lane, body.order, at)
+        : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
     tickets: itemId
       ? (doc, at) => updateTicket(doc, itemId, body, at, newId)
       : (doc, at) => addTicket(doc, { ...body, app }, at, newId),
@@ -1983,7 +2056,9 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/sidebar" ||
         pathname === "/fleet/needs" ||
         pathname === "/fleet/phone-now" ||
+        pathname === "/fleet/reminders" ||
         pathname === "/fleet/items-home" ||
+        pathname.startsWith("/fleet/asks/") ||
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages") ||
         pathname.startsWith("/fleet/workitems/") ||

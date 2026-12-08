@@ -2,6 +2,8 @@
 // approval, a question, being stuck, an issue) and failed deploys, newest first. Normal
 // back-and-forth stays on each chat's Work Items and never shows here.
 
+import { HOLD_STATUSES } from "./workItems.mjs";
+
 const URGENT = new Set(["approval", "question", "stuck"]);
 const PHONE = new Set(["approval", "question"]);
 
@@ -29,7 +31,9 @@ export function needsList(workItems, chats, nowMs) {
     };
     for (const item of state?.items ?? []) {
       const raised = item.blocked;
-      if (!raised || raised.answeredAt || item.stashed) continue;
+      // Waiting and Parked fold away with their reason (#7); what was raised before waits too.
+      if (!raised || raised.answeredAt || item.stashed || HOLD_STATUSES.includes(item.status))
+        continue;
       if (raised.snoozedUntil && Date.parse(raised.snoozedUntil) > nowMs) {
         snoozed += 1;
         continue;
