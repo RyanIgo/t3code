@@ -717,8 +717,8 @@ async function plan(action, rest) {
 }
 
 /**
- * `audit [app]`: what's off on the Desk against these rules (the hub's checks, also on the
- * Board's Health tab): items, planners, Rigo's to-dos, story leads, helpers and decisions.
+ * `audit [app]`: what's off across the fleet (the hub's checks): chats with no agent type, old-flow
+ * chats still open, agents with no home machine, nightly chats piling up, quiet Work Items.
  */
 async function audit(given, { quiet = false } = {}) {
   const result = (await call("/fleet/desk/audit")).body ?? {};
@@ -729,9 +729,7 @@ async function audit(given, { quiet = false } = {}) {
     if (!quiet) console.log(app ? `Audit: nothing off on ${app}.` : "Audit: nothing off.");
     return;
   }
-  console.log(
-    `Audit${app ? ` of ${app}` : ""}: ${findings.length} to fix (also on the Board's Health tab).`,
-  );
+  console.log(`Audit${app ? ` of ${app}` : ""}: ${findings.length} to fix.`);
   const byKind = new Map();
   for (const entry of findings) byKind.set(entry.kind, [...(byKind.get(entry.kind) ?? []), entry]);
   for (const [kind, entries] of byKind) {
@@ -1760,171 +1758,16 @@ async function rosterField(field, text) {
   console.log(value ? `${field}: ${value}` : `${field} cleared.`);
 }
 
-/**
- * `chatpage show|list|add|move|mark|remove …`: a chat's Page, the markdown Rigo edits in the
- * Review tab (sections of task lines). Defaults to this chat; `--chat <thread id>` reaches another
- * chat's Page, and `move … --to <thread id>` hands a line to another chat.
- */
-async function chatpage(sub, allArgs) {
-  const top = allArgs.includes("--top");
-  const rest = allArgs.filter((value) => value !== "--top");
-  const options = flags(rest);
-  const positional = rest.filter((value, index) => {
-    if (value.startsWith("--")) return false;
-    return !rest[index - 1]?.startsWith("--");
-  });
-  const chat = options.chat || process.env.T3CODE_THREAD_ID;
-  const pagePath = (id, tail = "") => `/fleet/workpages/${encodeURIComponent(id)}${tail}`;
-  const usage =
-    'Usage: node desk.mjs chatpage show [--chat <id>] | list [--app "<app>"] | add <section> "<text>" [--top] [--chat <id>] | move "<line text or number>" <section> [--to <chat id>] [--top] [--chat <id>] | mark "<line>" open|done|failed|doing [--chat <id>] | remove "<line>" [--chat <id>] | dismiss "<line>" (with its sub-items) | comment "<line>" "<text>" | reply <comment id> "<text>" | resolve|reopen <comment id> | upload <image file> <section> ["caption"] | image <id> <file to save to>';
-  if (sub === "list") {
-    const query = options.app ? `?app=${encodeURIComponent(options.app)}` : "";
-    const { pages } = (await call(`/fleet/workpages${query}`)).body;
-    if (pages.length === 0) return console.log("No chats with a Page yet.");
-    for (const page of pages) {
-      const open = page.sections.reduce((sum, section) => sum + section.open, 0);
-      console.log(
-        `- ${page.threadId}  ${page.title ?? "(chat not open)"}${page.app ? ` · ${page.app}` : ""} · ${open} open${page.updatedAt ? ` · edited ${page.updatedAt.slice(0, 16).replace("T", " ")} by ${page.updatedBy}` : " · no Page yet"}`,
-      );
-    }
-    return;
-  }
-  if (!chat) fail("Run this inside a T3 chat, or pass --chat <thread id>.");
-  if (sub === "image") {
-    const [id, outFile] = positional;
-    if (!id || !outFile)
-      fail("Usage: node desk.mjs chatpage image <image id, e.g. 0a1b…c3.png> <file to save to>");
-    const response = await fetch(
-      `${hubUrl()}/fleet/workpages/images/${encodeURIComponent(id.replace(/^img:/, ""))}`,
-    ).catch(() => null);
-    if (!response?.ok) fail("That image isn't on the hub.");
-    NodeFS.writeFileSync(outFile, Buffer.from(await response.arrayBuffer()));
-    return console.log(`Saved ${outFile}. Look at it with the Read tool.`);
-  }
-  if (sub === "upload") {
-    const [file, section, ...caption] = positional;
-    if (!file || !section)
-      fail('Usage: node desk.mjs chatpage upload <image file> <section> ["caption"] [--chat <id>]');
-    const bytes = NodeFS.readFileSync(file);
-    const stored = await call("/fleet/workpages/images", {
-      method: "POST",
-      body: JSON.stringify({ name: NodePath.basename(file), data: bytes.toString("base64") }),
-    });
-    if (stored.status !== 200) fail(stored.body?.error ?? `The hub answered ${stored.status}.`);
-    const name =
-      NodePath.basename(file)
-        .replace(/\.[^.]+$/, "")
-        .replace(/[[\]()]/g, "")
-        .slice(0, 24) || "image";
-    const text = `${caption.join(" ")} ![${name}](img:${stored.body.id})`.trim();
-    const answer = await call(pagePath(chat, "/ops"), {
-      method: "POST",
-      body: JSON.stringify({ op: "add", section, text, by: "agent" }),
-    });
-    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
-    return console.log(`Added to ${section}: ${text}`);
-  }
-  if (sub === "show" || sub === undefined) {
-    // Reading your own Page marks Rigo's edits as read, so the Review tab stops nudging you.
-    const own = chat === process.env.T3CODE_THREAD_ID;
-    const answer = await call(`${pagePath(chat)}${own ? "?reader=agent" : ""}`);
-    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
-    const lines = answer.body.text.split("\n");
-    console.log(
-      `Page for chat ${chat}${answer.body.app ? ` (${answer.body.app})` : ""}, version ${answer.body.version}:\n${lines.map((line, index) => `${String(index + 1).padStart(3)}  ${line}`).join("\n")}`,
-    );
-    // Typed comments come first, in the order the hub's type list gives (bugs first).
-    const types = answer.body.commentTypes ?? [];
-    const rank = (thread) => types.find((type) => type.id === thread.type)?.order ?? 99;
-    const open = (answer.body.comments ?? [])
-      .filter((thread) => !thread.resolved)
-      .sort((a, b) => rank(a) - rank(b));
-    if (open.length > 0) {
-      console.log(
-        `\nOpen comments, most urgent first (answer with chatpage reply <id> "<text>", close with chatpage resolve <id>):`,
-      );
-      for (const thread of open) {
-        const where = thread.lineNumber ? `line ${thread.lineNumber}` : "line removed";
-        const type = types.find((entry) => entry.id === thread.type);
-        console.log(
-          `- [${thread.id}]${type ? ` ${type.label.toUpperCase()}` : ""} on ${where}: "${thread.line ?? thread.anchor}"`,
-        );
-        // A person's comment is new (starts the thread) or a response to you.
-        thread.items.forEach((item, index) =>
-          console.log(
-            `    ${item.by === "agent" ? "you" : `${item.by} (${item.kind ?? (index === 0 ? "new" : "response")})`}: ${item.text.replace(/\n/g, "\n      ")}`,
-          ),
-        );
-      }
-    }
-    return;
-  }
-  if (sub === "comment" || sub === "reply" || sub === "resolve" || sub === "reopen") {
-    const [target, ...words] = positional;
-    const text = words.join(" ");
-    if (!target || ((sub === "comment" || sub === "reply") && !text))
-      fail(
-        'Usage: node desk.mjs chatpage comment "<line text or number>" "<text>" | reply <comment id> "<text>" | resolve <comment id> | reopen <comment id> [--chat <id>]',
-      );
-    let body;
-    if (sub === "comment") {
-      const page = await call(pagePath(chat));
-      if (page.status !== 200) fail(page.body?.error ?? `The hub answered ${page.status}.`);
-      const pageLines = page.body.text.split("\n");
-      const wanted = target.trim().toLowerCase();
-      const hits = /^\d+$/.test(wanted)
-        ? [pageLines[Number(wanted) - 1]].filter((line) => line?.trim())
-        : pageLines.filter((line) => line.toLowerCase().includes(wanted));
-      if (hits.length !== 1)
-        fail(
-          hits.length === 0
-            ? `No line matches "${target}".`
-            : `${hits.length} lines match; be more specific.`,
-        );
-      body = { op: "new", anchor: hits[0], text };
-    } else if (sub === "reply") body = { op: "reply", thread: target, text };
-    else body = { op: "resolve", thread: target, resolved: sub === "resolve" };
-    const answer = await call(pagePath(chat, "/comments"), {
-      method: "POST",
-      body: JSON.stringify({ ...body, by: "agent" }),
-    });
-    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
-    return console.log(
-      sub === "resolve"
-        ? `Resolved ${target}.`
-        : sub === "reopen"
-          ? `Reopened ${target}.`
-          : `Comment saved (${answer.body.thread?.id ?? target}).`,
-    );
-  }
-  const bodies = {
-    add: () => ({
-      op: "add",
-      section: positional[0],
-      text: positional.slice(1).join(" "),
-      top,
-    }),
-    move: () => ({
-      op: "move",
-      match: positional[0],
-      section: positional[1],
-      to: options.to,
-      top,
-    }),
-    mark: () => ({ op: "mark", match: positional[0], state: positional[1] }),
-    remove: () => ({ op: "remove", match: positional[0] }),
-    dismiss: () => ({ op: "dismiss", match: positional[0] }),
-  };
-  if (!bodies[sub]) fail(usage);
-  const answer = await call(pagePath(chat, "/ops"), {
-    method: "POST",
-    body: JSON.stringify({ ...bodies[sub](), by: "agent" }),
-  });
-  if (answer.status !== 200)
-    fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
-  console.log(
-    `${sub} done${answer.body.line ? `: ${answer.body.line.trim()}` : ""}${answer.body.chat !== chat ? ` (now on chat ${answer.body.chat})` : ""}.`,
-  );
+/** `image <id> <file>`: save a picture Rigo pasted on a Work Item, so you can Read it. */
+async function saveImage([id, outFile]) {
+  if (!id || !outFile)
+    fail("Usage: node desk.mjs image <image id, e.g. 0a1b…c3.png> <file to save to>");
+  const response = await fetch(
+    `${hubUrl()}/fleet/workpages/images/${encodeURIComponent(id.replace(/^img:/, ""))}`,
+  ).catch(() => null);
+  if (!response?.ok) fail("That image isn't on the hub.");
+  NodeFS.writeFileSync(outFile, Buffer.from(await response.arrayBuffer()));
+  console.log(`Saved ${outFile}. Look at it with the Read tool.`);
 }
 
 /**
@@ -2094,7 +1937,7 @@ async function items(sub, allArgs) {
           ? `Rigo's latest feedback:\n${rigo.map((c) => `- ${c.kind === "result" ? `${c.outcome}: ` : ""}${c.text}`).join("\n")}`
           : "",
         images.length
-          ? `Screenshots (save one with: node ~/.claude/skills/dev-desk/desk.mjs chatpage image <id> <file>, then read it): ${images.join(", ")}`
+          ? `Screenshots (save one with: node ~/.claude/skills/dev-desk/desk.mjs image <id> <file>, then read it): ${images.join(", ")}`
           : "",
         item.flagged === false
           ? "Release flag: OFF. Ship the change as is."
@@ -2222,7 +2065,7 @@ if (command === "context") await context(first);
 else if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
 else if (command === "records") await records(first, rest);
-else if (command === "chatpage") await chatpage(first, rest);
+else if (command === "image") await saveImage([first, ...rest]);
 else if (command === "items") await items(first, rest);
 else if (command === "ticket") await ticket(first, rest);
 else if (command === "chats") await olderChats(first, rest);
@@ -2255,5 +2098,5 @@ else if (command === "asks")
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | page [show|set …] | records [show|set <mode> …] | chatpage [show|list|add|move|mark|remove …] | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

@@ -14,24 +14,7 @@ import { auditDesk, tidyChanges } from "./audit.mjs";
 import { chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
-import {
-  addLine,
-  defaultPage,
-  MAX_PAGE_CHARS,
-  IMAGE_ID,
-  IMAGE_MIME,
-  MAX_IMAGE_BYTES,
-  markLine,
-  mergeText,
-  moveLine,
-  removeLine,
-  sectionCounts,
-  sniffImage,
-  changeComments,
-  COMMENT_TYPES,
-  dismissLine,
-  placeComments,
-} from "./workPage.mjs";
+import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
@@ -1245,7 +1228,11 @@ async function handleDesk(pathname, req, res) {
     const view = desk.view();
     send(res, 200, {
       syncedAt: view.syncedAt,
-      findings: auditDesk(view, await readNotesDocument()),
+      findings: auditDesk(
+        await readNotesDocument(),
+        workStatus().chats,
+        chatPresence(chatReports.values()),
+      ),
       tidy: lastTidy,
       measures: (await readMeasures()).days,
     });
@@ -1474,7 +1461,6 @@ const HUB_PAGES = [
   // Drawn by T3 itself (apps/web/src/fleet/FleetHubPage.tsx): no hub file, only the nav entry.
   { path: "/fleet/scheduled", nav: { label: "Scheduled tasks", icon: "scheduled" } },
   { path: "/fleet/project", file: "project.html" },
-  { path: "/fleet/workpage", file: "workpage.html" },
 ];
 const PAGES = Object.fromEntries(
   HUB_PAGES.filter((page) => page.file).map((page) => [
@@ -1566,11 +1552,6 @@ function withMachines(view) {
   };
 }
 
-// A chat's Page (workPage.mjs): GET|PUT /fleet/workpages/<thread id> (the editor), POST
-// /fleet/workpages/<thread id>/ops (agents: add, move, mark, remove, also across chats) and
-// GET /fleet/workpages[?app=] (every chat's Page for a repo, so agents can rescope).
-const WORK_PAGES = /^\/fleet\/workpages(?:\/([\w:.%-]{1,300})(?:\/(ops|comments))?)?$/;
-
 function chatAppFor(doc, threadId) {
   return (
     doc.work?.[threadId]?.app ??
@@ -1579,40 +1560,11 @@ function chatAppFor(doc, threadId) {
   );
 }
 
-function savePageText(doc, threadId, text, at, by) {
-  doc.pages ??= {};
-  const previous = doc.pages[threadId];
-  const version = (previous?.version ?? 0) + 1;
-  doc.pages[threadId] = {
-    text,
-    app: previous?.app ?? chatAppFor(doc, threadId),
-    version,
-    updatedAt: at,
-    updatedBy: by,
-    // The last version someone other than an agent wrote, and the version the chat's own agent
-    // has read: the editor tells the agent when the first is ahead of the second.
-    humanVersion: by === "agent" ? (previous?.humanVersion ?? 0) : version,
-    agentSeen: previous?.agentSeen ?? 0,
-  };
-}
-
-// A comment from Rigo counts as an edit the chat's agent has not read yet, so the Review tab
-// tells the agent; the text is unchanged.
-function touchPageForAgent(doc, threadId, at, by) {
-  const page = doc.pages?.[threadId];
-  if (!page) return savePageText(doc, threadId, pageTextOf(doc, threadId), at, by);
-  page.version = (page.version ?? 0) + 1;
-  page.humanVersion = page.version;
-  page.updatedAt = at;
-  page.updatedBy = by;
-}
-
-const pageTextOf = (doc, threadId) => doc.pages?.[threadId]?.text ?? defaultPage();
 const cleanBy = (by, login) => String(by ?? login ?? "hub").slice(0, 40);
 
 const PAGE_IMAGE_DIR = NodePath.join(DATA_ROOT, "pageimages");
 
-// Pictures pasted into a Page: POST { name, data: <base64> } stores one by content hash and
+// Pictures pasted into Work Items, markup and quick tickets: POST { name, data: <base64> } stores one by content hash and
 // answers { id, url }; GET <id> serves it. Pictures only (sniffed), never run as a page.
 async function handlePageImages(pathname, req, res) {
   const match = /^\/fleet\/workpages\/images(?:\/([\w.]+))?$/.exec(pathname);
@@ -1646,184 +1598,6 @@ async function handlePageImages(pathname, req, res) {
     return true;
   }
   return (send(res, 405, { error: "method-not-allowed" }), true);
-}
-
-async function handleWorkPages(pathname, req, res, login) {
-  if (await handlePageImages(pathname, req, res)) return true;
-  const match = WORK_PAGES.exec(pathname);
-  if (!match) return false;
-  const [, rawId, action] = match;
-  const url = new URL(req.url, "http://hub");
-  if (!rawId) {
-    if (req.method !== "GET") return (send(res, 405, { error: "method-not-allowed" }), true);
-    const doc = notesDocument();
-    const app = url.searchParams.get("app");
-    const chats = workStatus().chats;
-    const pages = Object.entries(doc.pages ?? {}).map(([threadId, page]) => {
-      const chat = chats.find((c) => c.threadId === threadId);
-      return {
-        threadId,
-        title: chat?.title ?? null,
-        app: page.app ?? chat?.app ?? null,
-        open: chat !== undefined,
-        updatedAt: page.updatedAt ?? null,
-        updatedBy: page.updatedBy ?? null,
-        unread: (page.humanVersion ?? 0) > (page.agentSeen ?? 0),
-        sections: sectionCounts(page.text),
-      };
-    });
-    const without = chats
-      .filter((chat) => !(chat.threadId in (doc.pages ?? {})))
-      .map((chat) => ({
-        threadId: chat.threadId,
-        title: chat.title,
-        app: chat.app ?? null,
-        open: true,
-        updatedAt: null,
-        updatedBy: null,
-        unread: false,
-        sections: [],
-      }));
-    send(res, 200, {
-      pages: [...pages, ...without].filter((page) => app === null || page.app === app),
-    });
-    return true;
-  }
-  const threadId = decodeURIComponent(rawId);
-  if (!action && req.method === "GET") {
-    const doc = notesDocument();
-    const stored = doc.pages?.[threadId];
-    send(res, 200, {
-      threadId,
-      app: stored?.app ?? chatAppFor(doc, threadId),
-      text: pageTextOf(doc, threadId),
-      version: stored?.version ?? 0,
-      updatedAt: stored?.updatedAt ?? null,
-      updatedBy: stored?.updatedBy ?? null,
-      humanVersion: stored?.humanVersion ?? 0,
-      agentSeen: stored?.agentSeen ?? 0,
-      comments: placeComments(pageTextOf(doc, threadId), doc.pageComments?.[threadId]),
-      commentTypes: COMMENT_TYPES,
-    });
-    // The chat's own agent reading its Page (desk.mjs chatpage show) marks it read.
-    if (url.searchParams.get("reader") === "agent" && stored) {
-      notes.change((current) => {
-        const page = current.pages?.[threadId];
-        if (page && (page.humanVersion ?? 0) > (page.agentSeen ?? 0)) page.agentSeen = page.version;
-      }, login);
-    }
-    return true;
-  }
-  if (req.method !== (action ? "POST" : "PUT"))
-    return (send(res, 405, { error: "method-not-allowed" }), true);
-  const body = await readJsonBody(req);
-  const by = cleanBy(body?.by, login);
-  if (action === "comments") {
-    const id = NodeCrypto.randomBytes(6).toString("hex");
-    const apply = (doc, at) => {
-      const result = changeComments(doc.pageComments?.[threadId], body, { at, by, id });
-      if (result.error) return result;
-      doc.pageComments ??= {};
-      doc.pageComments[threadId] = result.threads;
-      // "Looks good" (a ticking type) ticks the line it's on.
-      const type = COMMENT_TYPES.find((t) => t.id === result.thread?.type);
-      if (type?.ticks && (body?.op === "new" || body?.op === "type" || body?.type)) {
-        const text = pageTextOf(doc, threadId);
-        const [placed] = placeComments(text, [result.thread]);
-        const ticked = placed?.lineNumber
-          ? markLine(text, String(placed.lineNumber), "done")
-          : null;
-        if (ticked && !ticked.error) savePageText(doc, threadId, ticked.text, at, by);
-      }
-      if (by !== "agent") touchPageForAgent(doc, threadId, at, by);
-      return { ok: true, thread: result.thread };
-    };
-    const preview = apply(notesDocument(), new Date().toISOString());
-    if (preview.error) return (send(res, 400, preview), true);
-    let outcome = preview;
-    notes.change((doc, at) => {
-      outcome = apply(doc, at);
-    }, login);
-    send(res, outcome.error ? 400 : 200, outcome);
-    return true;
-  }
-  if (!action) {
-    if (typeof body?.text !== "string" || body.text.length > MAX_PAGE_CHARS)
-      return (send(res, 400, { error: "expected { text, base? } under 200,000 characters" }), true);
-    let merged = body.text;
-    let version = 0;
-    notes.change((doc, at) => {
-      const current = pageTextOf(doc, threadId);
-      merged = mergeText(typeof body.base === "string" ? body.base : current, body.text, current);
-      version = doc.pages?.[threadId]?.version ?? 0;
-      if (merged === current && doc.pages?.[threadId]) return;
-      savePageText(doc, threadId, merged, at, by);
-      version = doc.pages[threadId].version;
-    }, login);
-    send(res, 200, { text: merged, version, merged: merged !== body.text });
-    return true;
-  }
-  const edit = (doc, at) => {
-    const section = String(body?.section ?? "").trim();
-    const current = pageTextOf(doc, threadId);
-    let result;
-    if (body?.op === "add") {
-      if (!section || typeof body.text !== "string" || body.text.trim() === "")
-        return { error: "add needs { section, text }" };
-      const text = addLine(current, section, body.text, { top: body.top === true });
-      savePageText(doc, threadId, text, at, by);
-      return { ok: true, chat: threadId };
-    }
-    if (body?.op === "mark") {
-      result = markLine(current, String(body.match ?? ""), String(body.state ?? ""));
-    } else if (body?.op === "remove") {
-      result = removeLine(current, String(body.match ?? ""));
-    } else if (body?.op === "dismiss") {
-      // A line and its sub-items go, and their comment threads are resolved.
-      result = dismissLine(current, String(body.match ?? ""));
-      if (!result.error) {
-        let threads = doc.pageComments?.[threadId];
-        for (const line of result.removed)
-          threads = changeComments(
-            threads,
-            { op: "resolveLine", anchor: line },
-            { at, by },
-          ).threads;
-        if (threads) (doc.pageComments ??= {})[threadId] = threads;
-      }
-    } else if (body?.op === "move") {
-      if (!section) return { error: "move needs { match, section }, and to for another chat" };
-      const to = typeof body.to === "string" && body.to !== threadId ? body.to : null;
-      if (to === null) {
-        result = moveLine(current, String(body.match ?? ""), section, { top: body.top === true });
-      } else {
-        const removed = removeLine(current, String(body.match ?? ""));
-        if (removed.error) return removed;
-        savePageText(doc, threadId, removed.text, at, by);
-        savePageText(
-          doc,
-          to,
-          addLine(pageTextOf(doc, to), section, removed.line, { top: body.top === true }),
-          at,
-          by,
-        );
-        return { ok: true, line: removed.line, chat: to };
-      }
-    } else {
-      return { error: "op must be add, move, mark, remove or dismiss" };
-    }
-    if (result.error) return result;
-    savePageText(doc, threadId, result.text, at, by);
-    return { ok: true, line: result.line, chat: threadId };
-  };
-  const preview = edit(notesDocument(), new Date().toISOString());
-  if (preview.error) return (send(res, 400, preview), true);
-  let outcome = preview;
-  notes.change((doc, at) => {
-    outcome = edit(doc, at);
-  }, login);
-  send(res, outcome.error ? 400 : 200, outcome);
-  return true;
 }
 
 // A chat's Work Items (workItems.mjs): GET /fleet/workitems/<thread id> lists them (an agent
@@ -1927,7 +1701,7 @@ function reportedChats() {
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
 // /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
 async function handleProjects(pathname, req, res, login) {
-  if (pathname.startsWith("/fleet/workpages")) return handleWorkPages(pathname, req, res, login);
+  if (pathname.startsWith("/fleet/workpages/images")) return handlePageImages(pathname, req, res);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
   if (pathname === "/fleet/needs" && req.method === "GET") {
     const doc = notesDocument();
@@ -2171,7 +1945,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/items-home" ||
         pathname.startsWith("/fleet/asks/") ||
         pathname === "/fleet/ping" ||
-        pathname.startsWith("/fleet/workpages") ||
+        pathname.startsWith("/fleet/workpages/images") ||
         pathname.startsWith("/fleet/workitems/") ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||

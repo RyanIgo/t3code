@@ -507,6 +507,7 @@
 
       <section>
         <h2>Agents</h2>
+        <div class="muted" id="roster-gaps" hidden></div>
         <div class="grid roster" id="roster"></div>
       </section>
 
@@ -874,6 +875,12 @@
               : st[0].toUpperCase() + st.slice(1);
         const typeSelect = (threadId, role, plain = "Not an agent") =>
           `<select data-agent-type="${esc(threadId)}" aria-label="Agent type">${ROLE_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === role ? "selected" : ""}>${v ? l : plain}</option>`).join("")}</select>`;
+        // Audit #31: name the agents this repo doesn't have yet; nothing starts on its own.
+        const missing = view.roster.filter((a) => !a.chats.some((c) => !c.archived));
+        $("roster-gaps").hidden = missing.length === 0;
+        $("roster-gaps").textContent = missing.length
+          ? `Not running: ${missing.map((a) => a.name).join(", ")}. Start one below when you need it.`
+          : "";
         $("roster").innerHTML = view.roster
           .map(
             (a) => `<div class="agent">

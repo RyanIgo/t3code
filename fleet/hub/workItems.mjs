@@ -1,6 +1,6 @@
 // Work Items: a chat's bugs, fixes and features, each with its own comments; beside the Page.
 // Stored as doc.workItems[threadId]. Pure (state, op, context) -> result, so the hub previews
-// a change before saving it, like workPage.mjs.
+// a change before saving it.
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
 export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "waiting", "parked", "done"];
