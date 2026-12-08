@@ -5,7 +5,9 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleCheckBigIcon,
+  ClockIcon,
   EllipsisIcon,
+  GripVerticalIcon,
   ListChecksIcon,
   MenuIcon,
   MessageSquareIcon,
@@ -15,11 +17,19 @@ import {
   SendIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type DragEvent, type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { toastManager } from "~/components/ui/toast";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
@@ -47,6 +57,7 @@ import {
   LANES,
   moveBacklogItem,
   orderLane,
+  queueBacklogItem,
   type RepoPage,
   type RepoTicket,
   refreshRepoPage,
@@ -57,8 +68,16 @@ import {
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
-import { type RepoItemRow, MOVABLE_LANES, nudged, repoWorkItems } from "./desktopRepoData";
-import { LOOK_DOT, PaneHeader, RepoBadge, useOpenItem } from "./desktopParts";
+import {
+  agentQueue,
+  droppedOrder,
+  queuedAgentName,
+  type RepoItemRow,
+  MOVABLE_LANES,
+  nudged,
+  repoWorkItems,
+} from "./desktopRepoData";
+import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
@@ -85,25 +104,25 @@ const TICKET_STATE: Record<string, string> = {
  */
 export function DesktopRepoPage(props: {
   readonly app: string;
-  /** #11 pass 3: drawn in the desktop home's right-hand area; Home closes it there. */
+  /** Opened from the desktop home (#11 pass 3, full width since #15): Back to home closes it. */
   readonly onClose?: () => void;
 }) {
   const page = useRepoPage(props.app);
   const navigate = useNavigate();
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
+  // #15: the backlog item being dragged, so the agents and lanes light up as drop targets.
+  const [dragging, setDragging] = useState<BacklogItem | null>(null);
   const home =
     props.onClose ?? (() => void navigate({ to: "/hub/$page", params: { page: "overview" } }));
-  const Header = props.onClose ? PaneHeader : WorkspacePageHeader;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-muted/30">
-      <Header electron={isElectron} className="border-b bg-background">
-        {props.onClose ? null : (
-          <Button size="sm" variant="ghost" onClick={home}>
-            <ChevronLeftIcon /> Home
-          </Button>
-        )}
+      {/* #15: the repo has the whole window; Back to home returns to For you. */}
+      <WorkspacePageHeader electron={isElectron} className="border-b bg-background">
+        <Button size="sm" variant="ghost" onClick={home}>
+          <ChevronLeftIcon /> Back to home
+        </Button>
         <RepoBadge app={props.app} large />
         <div className="flex min-w-0 flex-1 flex-col">
           <h1 className="truncate text-base leading-tight font-semibold">{props.app}</h1>
@@ -117,23 +136,24 @@ export function DesktopRepoPage(props: {
           <MicIcon /> Steer {props.app}
         </Button>
         <RepoMenu app={props.app} />
-        {props.onClose ? (
-          <Button size="icon" variant="ghost" aria-label="Close" onClick={home}>
-            <XIcon />
-          </Button>
-        ) : null}
-      </Header>
+      </WorkspacePageHeader>
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
             <NextStep page={page} />
             <div className="grid gap-3 md:grid-cols-3">
               {page.roster.map((agent) => (
-                <AgentCard key={agent.role} page={page} agent={agent} onMessage={setMessage} />
+                <AgentCard
+                  key={agent.role}
+                  page={page}
+                  agent={agent}
+                  dragging={dragging}
+                  onMessage={setMessage}
+                />
               ))}
             </div>
             <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr_1fr]">
-              <BacklogColumn page={page} />
+              <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
               <WorkItemsColumn app={page.app} />
               <TicketsColumn page={page} />
             </div>
@@ -274,6 +294,7 @@ function NextStep(props: { readonly page: RepoPage }) {
 function AgentCard(props: {
   readonly page: RepoPage;
   readonly agent: Agent;
+  readonly dragging: BacklogItem | null;
   readonly onMessage: (target: MessageTarget) => void;
 }) {
   const { agent, page } = props;
@@ -286,11 +307,25 @@ function AgentCard(props: {
   const router = useRouter();
   const start = startAgentLink(page, agent);
   const asks = look === "waiting" ? (chat?.ask ?? chat?.waitingFor ?? null) : null;
+  const queued = agentQueue(agent);
+  // #15: drop a backlog item here to queue it on this agent's live chat for its downtime.
+  const canTake =
+    props.dragging !== null &&
+    chat !== null &&
+    props.dragging.queuedFor?.threadId !== chat.threadId;
+  const drop = useDropTarget(canTake, page, (item) => {
+    if (chat) void queueItem(page, item, chat.threadId, agent.name);
+  });
   return (
     <div
+      {...drop.props}
+      aria-dropeffect={canTake ? "move" : undefined}
       className={cn(
-        "flex flex-col gap-1.5 rounded-xl border bg-card p-3",
+        "flex flex-col gap-1.5 rounded-xl border bg-card p-3 transition-shadow",
         look === "waiting" && "border-warning/60",
+        canTake && "border-dashed border-primary/60",
+        drop.over && "ring-2 ring-primary",
+        props.dragging !== null && chat === null && "opacity-60",
       )}
     >
       <div className="flex items-center gap-2">
@@ -325,6 +360,35 @@ function AgentCard(props: {
       <p className="truncate text-2xs text-muted-foreground">
         {where ? `Chat: ${where}` : "Messages go to the backlog until you start a chat"}
       </p>
+      {canTake ? (
+        <p className="rounded-md bg-primary/8 px-2 py-1 text-xs font-medium text-primary">
+          Drop to queue for {agent.name}: handed over when its chat is idle
+        </p>
+      ) : props.dragging !== null && chat === null ? (
+        <p className="text-xs text-muted-foreground">No live chat to queue on: start one first</p>
+      ) : null}
+      {queued.length > 0 ? (
+        <div className="rounded-md border border-dashed px-2 py-1">
+          <p className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+            <ClockIcon className="size-3" /> Queued: {queued.length}
+          </p>
+          <ul className="flex flex-col">
+            {queued.map((entry) => (
+              <li key={entry.id} className="flex items-center gap-1 text-xs">
+                <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                <button
+                  type="button"
+                  aria-label={`Pull back ${entry.title}`}
+                  className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                  onClick={() => void pullBack(page, entry.id, entry.title, entry.threadId)}
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
         <Button
           size="sm"
@@ -370,29 +434,116 @@ function AgentCard(props: {
 
 const LANE_PREVIEW = 6;
 
-/** Now and Next with move, reorder and Undo; Later, Parked and Done counted; an add box. */
-function BacklogColumn(props: { readonly page: RepoPage }) {
+/** #15: what a dragged backlog row carries (its id); anything else dropped is ignored. */
+const DRAG_TYPE = "application/x-fleet-backlog";
+
+const undoable = (title: string, description: string, undo: () => Promise<unknown>) =>
+  toastManager.add({
+    type: "success",
+    title,
+    description,
+    actionProps: { children: "Undo", onClick: () => void undo().catch(failToast) },
+  });
+
+/**
+ * #15: queues an item on an agent chat, with Undo. Queueing a parked item brings it to Next, so
+ * its Undo parks it again (which also clears the queue).
+ */
+async function queueItem(page: RepoPage, item: BacklogItem, threadId: string, name: string) {
+  const before = item.queuedFor?.threadId ?? null;
+  try {
+    await queueBacklogItem(page.app, item.id, threadId);
+    undoable(`Queued for ${name}`, `${item.title}: handed over when its chat is idle`, () =>
+      item.lane === "parked"
+        ? moveBacklogItem(page.app, item.id, { lane: "parked" })
+        : queueBacklogItem(page.app, item.id, before),
+    );
+  } catch (error) {
+    failToast(error);
+  }
+}
+
+/** #15: pulls a queued item back to the backlog, with Undo. */
+async function pullBack(page: RepoPage, id: string, title: string, threadId: string) {
+  try {
+    await queueBacklogItem(page.app, id, null);
+    undoable("Pulled back", title, () => queueBacklogItem(page.app, id, threadId));
+  } catch (error) {
+    failToast(error);
+  }
+}
+
+/** A backlog item of the page by id, in any lane. */
+const itemById = (page: RepoPage, id: string): BacklogItem | null =>
+  LANES.flatMap((lane) => page.backlog[lane.id]).find((item) => item.id === id) ?? null;
+
+/**
+ * #15: a native HTML5 drop target for a dragged backlog row: highlighted while one hovers it,
+ * inert when `enabled` is false. `onDrop` gets the dragged item, looked up on `page`.
+ */
+function useDropTarget(enabled: boolean, page: RepoPage, onDrop: (item: BacklogItem) => void) {
+  const [over, setOver] = useState(false);
+  const accepts = (event: DragEvent) => enabled && event.dataTransfer.types.includes(DRAG_TYPE);
+  return {
+    over: enabled && over,
+    props: {
+      onDragOver: (event: DragEvent<HTMLElement>) => {
+        if (!accepts(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "move";
+        if (!over) setOver(true);
+      },
+      onDragLeave: (event: DragEvent<HTMLElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);
+      },
+      onDrop: (event: DragEvent<HTMLElement>) => {
+        setOver(false);
+        if (!accepts(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const item = itemById(page, event.dataTransfer.getData(DRAG_TYPE));
+        if (item) onDrop(item);
+      },
+    },
+  };
+}
+
+/**
+ * Now and Next with drag to reorder or move, the menu as the keyboard way (move, reorder, assign
+ * to an agent), and Undo; Later and Parked take drops; an add box.
+ */
+function BacklogColumn(props: {
+  readonly page: RepoPage;
+  readonly dragging: BacklogItem | null;
+  readonly onDragging: (item: BacklogItem | null) => void;
+}) {
   const { page } = props;
   const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
+  const nowMs = Date.parse(useNowMinute());
+  const targets = page.roster.flatMap((agent) => {
+    const chat = agentChat(agent, nowMs);
+    return chat ? [{ name: agent.name, threadId: chat.threadId }] : [];
+  });
 
-  const undoable = (title: string, description: string, undo: () => Promise<unknown>) =>
-    toastManager.add({
-      type: "success",
-      title,
-      description,
-      actionProps: { children: "Undo", onClick: () => void undo().catch(failToast) },
-    });
-
-  const move = async (item: BacklogItem, lane: BacklogLane) => {
-    if (lane === item.lane) return;
-    // Undo puts it back where it was: its old lane, in its old place.
-    const before = page.backlog[item.lane].map((entry) => entry.id);
+  /** Puts an item in `lane`, before `before` (null: the end, or the top from another lane). */
+  const place = async (item: BacklogItem, lane: BacklogLane, before: string | null) => {
+    const from = page.backlog[item.lane].map((entry) => entry.id);
+    const to = page.backlog[lane].map((entry) => entry.id);
+    const crossing = lane !== item.lane;
+    const order =
+      crossing && before === null ? null : droppedOrder(page.backlog[lane], item.id, before);
+    if (!crossing && order === null) return;
     try {
-      await moveBacklogItem(page.app, item.id, { lane, position: "top" });
-      undoable(`Moved to ${laneLabel(lane)}`, item.title, () =>
-        moveBacklogItem(page.app, item.id, { lane: item.lane }).then(() =>
-          orderLane(page.app, item.lane, before),
-        ),
+      if (crossing) await moveBacklogItem(page.app, item.id, { lane, position: "top" });
+      if (order) await orderLane(page.app, lane, order);
+      // Undo puts it back where it was: its old lane, in its old place.
+      undoable(crossing ? `Moved to ${laneLabel(lane)}` : "Reordered", item.title, () =>
+        crossing
+          ? moveBacklogItem(page.app, item.id, { lane: item.lane }).then(() =>
+              orderLane(page.app, item.lane, from),
+            )
+          : orderLane(page.app, lane, to),
       );
     } catch (error) {
       failToast(error);
@@ -417,22 +568,43 @@ function BacklogColumn(props: { readonly page: RepoPage }) {
     const all = page.backlog[id];
     const shown = unfolded.has(id) ? all : all.slice(0, LANE_PREVIEW);
     return (
-      <div>
+      <LaneDrop
+        key={id}
+        page={page}
+        enabled={props.dragging !== null}
+        onDrop={(item) => void place(item, id, null)}
+      >
         <ColumnTitle title={id === "now" ? "Backlog · Now" : "Next"} count={all.length} />
         {all.length === 0 ? (
           <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
-            {id === "now" ? "Nothing in Now. Move one up from Next." : "Nothing in Next."}
+            {props.dragging
+              ? `Drop here to move to ${laneLabel(id)}`
+              : id === "now"
+                ? "Nothing in Now. Move one up from Next."
+                : "Nothing in Next."}
           </p>
         ) : (
           <ul className="flex flex-col gap-1.5">
             {shown.map((item, index) => (
               <li key={item.id}>
                 <BacklogRow
+                  page={page}
                   item={item}
+                  queuedOn={queuedAgentName(page.roster, item)}
                   first={index === 0}
                   last={index === all.length - 1}
-                  onMove={(to) => void move(item, to)}
+                  targets={targets}
+                  dragging={props.dragging}
+                  onDragStart={() => props.onDragging(item)}
+                  onDragEnd={() => props.onDragging(null)}
+                  onDropBefore={(dropped) => void place(dropped, id, item.id)}
+                  onMove={(to) => void place(item, to, null)}
                   onNudge={(by) => void nudge(item, by)}
+                  onQueue={(target) => void queueItem(page, item, target.threadId, target.name)}
+                  onPullBack={() =>
+                    item.queuedFor &&
+                    void pullBack(page, item.id, item.title, item.queuedFor.threadId)
+                  }
                 />
               </li>
             ))}
@@ -448,7 +620,7 @@ function BacklogColumn(props: { readonly page: RepoPage }) {
             Show all {all.length}
           </Button>
         ) : null}
-      </div>
+      </LaneDrop>
     );
   };
 
@@ -456,25 +628,110 @@ function BacklogColumn(props: { readonly page: RepoPage }) {
     <section className="flex flex-col gap-3">
       {lane("now")}
       {lane("next")}
-      <p className="text-xs text-muted-foreground">
-        Later {page.backlog.later.length} · Parked {page.backlog.parked.length} · Done{" "}
-        {page.backlog.done.length} <span className="text-muted-foreground/80">(under More)</span>
-      </p>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        {(["later", "parked"] as const).map((id) => (
+          <LaneChip
+            key={id}
+            page={page}
+            label={`${laneLabel(id)} ${page.backlog[id].length}`}
+            hint={id === "parked" ? "drop to hold it back from every chat" : "drop to move here"}
+            enabled={props.dragging !== null && props.dragging.lane !== id}
+            onDrop={(item) => void place(item, id, null)}
+          />
+        ))}
+        <span>
+          Done {page.backlog.done.length}{" "}
+          <span className="text-muted-foreground/80">(under More)</span>
+        </span>
+      </div>
       <AddBacklog app={page.app} />
     </section>
   );
 }
 
+/** A lane (Now, Next) as a drop target: dropped on its empty space, an item goes to its end. */
+function LaneDrop(props: {
+  readonly page: RepoPage;
+  readonly enabled: boolean;
+  readonly onDrop: (item: BacklogItem) => void;
+  readonly children: ReactNode;
+}) {
+  const drop = useDropTarget(props.enabled, props.page, props.onDrop);
+  return (
+    <div
+      {...drop.props}
+      className={cn(
+        "rounded-lg",
+        drop.over && "bg-primary/5 outline-2 outline-primary/40 outline-dashed",
+      )}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+/** Later and Parked: counted, and drop targets while a row is dragged. */
+function LaneChip(props: {
+  readonly page: RepoPage;
+  readonly label: string;
+  readonly hint: string;
+  readonly enabled: boolean;
+  readonly onDrop: (item: BacklogItem) => void;
+}) {
+  const drop = useDropTarget(props.enabled, props.page, props.onDrop);
+  return (
+    <span
+      {...drop.props}
+      className={cn(
+        "rounded-md border border-transparent px-1.5 py-0.5",
+        props.enabled && "border-dashed border-primary/50 text-foreground",
+        drop.over && "bg-primary/10 ring-2 ring-primary",
+      )}
+    >
+      {props.label}
+      {props.enabled ? ` · ${props.hint}` : ""}
+    </span>
+  );
+}
+
 function BacklogRow(props: {
+  readonly page: RepoPage;
   readonly item: BacklogItem;
+  /** The agent it is queued on, by name. */
+  readonly queuedOn: string | null;
   readonly first: boolean;
   readonly last: boolean;
+  readonly targets: ReadonlyArray<{ readonly name: string; readonly threadId: string }>;
+  readonly dragging: BacklogItem | null;
+  readonly onDragStart: () => void;
+  readonly onDragEnd: () => void;
+  readonly onDropBefore: (item: BacklogItem) => void;
   readonly onMove: (lane: BacklogLane) => void;
   readonly onNudge: (by: -1 | 1) => void;
+  readonly onQueue: (target: { readonly name: string; readonly threadId: string }) => void;
+  readonly onPullBack: () => void;
 }) {
   const { item } = props;
+  const self = props.dragging?.id === item.id;
+  const drop = useDropTarget(props.dragging !== null && !self, props.page, props.onDropBefore);
   return (
-    <div className="flex items-center gap-2 rounded-lg border bg-card py-1.5 ps-2.5 pe-1">
+    <div
+      {...drop.props}
+      draggable
+      onDragStart={(event) => {
+        event.dataTransfer.setData(DRAG_TYPE, item.id);
+        event.dataTransfer.setData("text/plain", item.title);
+        event.dataTransfer.effectAllowed = "move";
+        props.onDragStart();
+      }}
+      onDragEnd={props.onDragEnd}
+      className={cn(
+        "flex cursor-grab items-center gap-1.5 rounded-lg border bg-card py-1.5 ps-1 pe-1 active:cursor-grabbing",
+        self && "opacity-50",
+        drop.over && "border-t-2 border-t-primary",
+      )}
+    >
+      <GripVerticalIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/60" />
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">{item.title}</span>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -487,6 +744,11 @@ function BacklogRow(props: {
             {item.kind}
             {item.count > 1 ? ` ×${item.count}` : ""}
           </span>
+          {props.queuedOn ? (
+            <span className="flex shrink-0 items-center gap-0.5 rounded bg-primary/10 px-1 text-2xs font-semibold text-primary">
+              <ClockIcon className="size-3" /> Queued · {props.queuedOn}
+            </span>
+          ) : null}
           <span className="truncate">{[item.agent, item.source].filter(Boolean).join(" · ")}</span>
         </span>
       </span>
@@ -495,7 +757,7 @@ function BacklogRow(props: {
           render={
             <button
               type="button"
-              aria-label={`Move ${item.title}`}
+              aria-label={`Move or assign ${item.title}`}
               className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
             />
           }
@@ -515,6 +777,28 @@ function BacklogRow(props: {
               Move to {laneLabel(lane)}
             </MenuItem>
           ))}
+          <MenuSeparator />
+          <MenuGroup>
+            <MenuGroupLabel>Assign to… (for its downtime)</MenuGroupLabel>
+            {props.targets.length === 0 ? (
+              <MenuItem disabled>No agent has a live chat</MenuItem>
+            ) : (
+              props.targets.map((target) => (
+                <MenuItem
+                  key={target.threadId}
+                  disabled={item.queuedFor?.threadId === target.threadId}
+                  onClick={() => props.onQueue(target)}
+                >
+                  <ClockIcon /> {target.name}
+                </MenuItem>
+              ))
+            )}
+            {item.queuedFor ? (
+              <MenuItem onClick={props.onPullBack}>
+                <XIcon /> Pull back from the queue
+              </MenuItem>
+            ) : null}
+          </MenuGroup>
         </MenuPopup>
       </Menu>
     </div>

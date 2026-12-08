@@ -37,6 +37,7 @@ import { needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
 import { chatAsks, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
+import { handoversDue, planHandovers } from "./backlogQueue.mjs";
 import {
   changeItems,
   itemsView,
@@ -1091,8 +1092,20 @@ function planWakes() {
         // #6: an ask whose chat moved on since; its agent is asked once to confirm or clear it.
         planSettleWake(state, threadId, threads.get(threadId), nowIso) !== null),
   );
-  if (due.length === 0) return;
+  // #15: a backlog item queued on an agent chat is handed over once that chat goes idle.
+  const handovers = handoversDue(notesDocument(), threads, now, hubWakes).length > 0;
+  if (due.length === 0 && !handovers) return;
   notes.change((doc, at) => {
+    if (handovers) {
+      const handed = planHandovers(
+        doc,
+        threads,
+        at,
+        () => NodeCrypto.randomBytes(6).toString("hex"),
+        hubWakes,
+      );
+      if (handed.length > 0) log("handed over queued backlog items", { handed });
+    }
     for (const [threadId] of due) {
       const next = planWake(doc.workItems?.[threadId], threadId, at);
       if (next) doc.workItems[threadId] = next;

@@ -24,6 +24,10 @@ const AgentChat = Schema.Struct({
   seenAt: Schema.optional(Schema.NullOr(Schema.String)),
   archived: Schema.optional(Schema.Boolean),
   running: Schema.optional(Schema.Boolean),
+  /** #15: backlog items queued on this chat for its downtime, oldest first. */
+  queued: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, at: Schema.String })),
+  ),
 });
 const Agent = Schema.Struct({
   role: Schema.Literals(["frontend", "developer", "maintenance"]),
@@ -77,6 +81,10 @@ const BacklogItem = Schema.Struct({
   link: Schema.NullOr(Schema.String),
   agent: Schema.NullOr(Schema.String),
   count: Schema.Number,
+  /** #15: the agent chat it waits on, handed over when that chat goes idle. */
+  queuedFor: Schema.optional(
+    Schema.NullOr(Schema.Struct({ threadId: Schema.String, at: Schema.String })),
+  ),
 });
 const RepoPage = Schema.Struct({
   app: Schema.String,
@@ -170,6 +178,10 @@ export const moveBacklogItem = (
   id: string,
   change: { readonly lane?: BacklogLane; readonly position?: "top" | "bottom" },
 ) => postHub(backlogPath(app, id), change).then(() => refreshRepoPage(app));
+
+/** #15: queues an item on an agent chat for its downtime; null pulls it back. */
+export const queueBacklogItem = (app: string, id: string, threadId: string | null) =>
+  postHub(backlogPath(app, id), { queuedFor: threadId }).then(() => refreshRepoPage(app));
 
 /** Puts a lane in this order (drag to reorder, and its Undo). */
 export const orderLane = (app: string, lane: BacklogLane, ids: ReadonlyArray<string>) =>

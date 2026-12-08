@@ -163,6 +163,12 @@ export function updateBacklogItem(doc, id, change, at) {
     if (change.lane !== existing.lane) delete item.rank;
     item.lane = change.lane;
     if (change.lane === "done") item.agent = null;
+    // #15: Parked holds an item back from every chat, so it leaves any chat's queue; so does Done.
+    if (change.lane === "parked" || change.lane === "done") delete item.queuedFor;
+  }
+  if (change?.queuedFor !== undefined) {
+    const queued = queueFor(doc, item, change.queuedFor, at);
+    if (queued.error) return queued;
   }
   if (change?.agent !== undefined) {
     if (change.agent !== null && !AGENT_ROLES.includes(change.agent))
@@ -182,6 +188,44 @@ export function updateBacklogItem(doc, id, change, at) {
     rankLane(doc, change.position === "top" ? [item, ...others] : [...others, item]);
   }
   return { item: doc.backlog[id] };
+}
+
+/**
+ * #15: queues a backlog item on one of its repo's agent chats, for that chat's downtime: the hub
+ * hands it over once the chat goes idle (backlogQueue.mjs). `threadId` null pulls it back. A
+ * parked item leaves Parked for Next when queued; a Done item can't be queued.
+ */
+function queueFor(doc, item, threadId, at) {
+  if (threadId === null) {
+    delete item.queuedFor;
+    return {};
+  }
+  if (typeof threadId !== "string" || !threadId.trim())
+    return { error: "queuedFor is a chat id or null" };
+  const work = doc.work?.[threadId];
+  if (!work || work.app !== item.app || !AGENT_ROLES.includes(work.role))
+    return { error: `that chat isn't one of ${item.app}'s agents` };
+  if (item.lane === "done") return { error: "a done item can't be queued" };
+  if (item.lane === "parked") {
+    item.lane = "next";
+    delete item.rank;
+  }
+  if (item.queuedFor?.threadId !== threadId) item.queuedFor = { threadId, at };
+  return {};
+}
+
+/** #15: the items queued on a chat, oldest first (the order the hub hands them over in). */
+export function queuedOn(doc, threadId) {
+  return Object.values(doc.backlog ?? {})
+    .filter(
+      (item) =>
+        item.queuedFor?.threadId === threadId && item.lane !== "parked" && item.lane !== "done",
+    )
+    .sort(
+      (a, b) =>
+        String(a.queuedFor.at).localeCompare(String(b.queuedFor.at)) ||
+        String(a.id).localeCompare(String(b.id)),
+    );
 }
 
 /**
@@ -257,8 +301,9 @@ function agentState(work, nowMs) {
   return nowMs - at < 10 * 60 * 1000 ? "working" : "idle";
 }
 
-function agentChat(threadId, work, nowMs) {
+function agentChat(threadId, work, nowMs, queued = []) {
   return {
+    queued: queued.map((item) => ({ id: item.id, title: item.title, at: item.queuedFor.at })),
     threadId,
     state: agentState(work, nowMs),
     waitingFor: work.waitingOnRigo ?? null,
@@ -360,7 +405,7 @@ export function projectView(doc, appName, nowMs = Date.now()) {
     const chats = Object.entries(doc.work ?? {})
       .filter(([, work]) => work?.app === app && work?.role === role)
       .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-      .map(([threadId, work]) => agentChat(threadId, work, nowMs));
+      .map(([threadId, work]) => agentChat(threadId, work, nowMs, queuedOn(doc, threadId)));
     const newest = chats[0];
     return {
       role,

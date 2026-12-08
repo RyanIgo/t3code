@@ -200,6 +200,16 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
     };
   }, []);
 
+  // #15: a repo has the whole window, no For you column; its Back to home returns here.
+  if (open?.kind === "repo")
+    return (
+      <AtComputerProvider>
+        <div className="flex min-h-0 flex-1 flex-col bg-muted/30">
+          <DesktopRepoPage key={open.app} app={open.app} onClose={() => show(null)} />
+        </div>
+      </AtComputerProvider>
+    );
+
   return (
     <AtComputerProvider>
       <div className="flex min-h-0 flex-1 bg-muted/30">
@@ -226,7 +236,6 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
             <ReposList
               repos={home.repos}
               nowMs={nowMs}
-              openApp={open?.kind === "repo" ? open.app : null}
               onOpen={(app) => show({ kind: "repo", app })}
             />
             <AgentsAtWork repos={home.repos} nowMs={nowMs} now={now} />
@@ -365,8 +374,8 @@ function RightPane(props: {
         onFirst={props.onFirst}
       />
     );
-  if (open.kind === "repo")
-    return <DesktopRepoPage key={open.app} app={open.app} onClose={close} />;
+  // #15: a repo opens full width, in place of the whole home (DesktopHome).
+  if (open.kind === "repo") return null;
   if (open.kind === "ticket") return <PhoneNewTicket panel="inline" onClose={close} />;
   // #14: a chat's full Work Items page, the Review window's own, with the item open. A chat whose
   // machine hasn't reported (no environment) keeps the phone's item card.
@@ -1160,7 +1169,6 @@ function AnswerCard(props: {
 function ReposList(props: {
   readonly repos: ReadonlyArray<HomeRepo>;
   readonly nowMs: number;
-  readonly openApp: string | null;
   readonly onOpen: (app: string) => void;
 }) {
   const phone = useUrgentRows().data;
@@ -1189,7 +1197,6 @@ function ReposList(props: {
                 repo={repo}
                 chips={(waiting.get(repo.app) ?? empty).chips}
                 nowMs={props.nowMs}
-                selected={props.openApp === repo.app}
                 onOpen={() => props.onOpen(repo.app)}
               />
             </li>
@@ -1219,19 +1226,14 @@ function RepoRow(props: {
   readonly repo: HomeRepo;
   readonly chips: ReturnType<typeof waitingFor>["chips"];
   readonly nowMs: number;
-  readonly selected: boolean;
   readonly onOpen: () => void;
 }) {
   const { repo } = props;
   return (
     <button
       type="button"
-      aria-current={props.selected ? "true" : undefined}
       onClick={props.onOpen}
-      className={cn(
-        "flex w-full cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-muted/60",
-        props.selected && SELECTED,
-      )}
+      className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-muted/60"
     >
       <RepoBadge app={repo.app} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

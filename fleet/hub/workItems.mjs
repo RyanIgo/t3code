@@ -948,7 +948,7 @@ export function phoneMessage(tell, text, item) {
  * Queues a message for the chat's machine to collect (GET /fleet/wake). Phone messages keep
  * their own list, apart from the hub's single change wake, so neither replaces the other.
  */
-function tellAgent(state, text, tell, { at, id }) {
+export function tellAgent(state, text, tell, { at, id }) {
   state.phoneWakes = [
     ...(state.phoneWakes ?? []),
     { id: `fleet-wake:phone-${id}`, text, at, mode: tell === "now" ? "steer" : "queue" },
