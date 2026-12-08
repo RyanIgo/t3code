@@ -14,6 +14,7 @@ import { useFleetNavItem } from "./fleetNavData";
 import { SettingsScopeProvider } from "../components/settings/SettingsScopeContext";
 import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
+import { DesktopHome } from "./desktopHome/DesktopHome";
 import { ItemsHome } from "./home/ItemsHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
@@ -43,6 +44,8 @@ const NATIVE = new Set(["overview", "machines", "scheduled"]);
 
 export interface FleetHubSearch {
   readonly path?: string;
+  /** "classic": the home before #11 (Work Items by chat), kept in the new home's menu. */
+  readonly view?: "classic";
   /** The phone's Work Items page (#8): the chat, and its machine when known. */
   readonly thread?: string;
   readonly env?: string;
@@ -60,13 +63,19 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
   const env = text(search.env);
   return {
     ...(path?.startsWith("/fleet/") ? { path } : {}),
+    ...(search.view === "classic" ? { view: "classic" as const } : {}),
     ...(thread ? { thread } : {}),
     ...(env ? { env } : {}),
   };
 }
 
-/** The phone's own pages (#2, #8); null for a page the phone shows as on the computer. */
+/**
+ * Pages that draw their own top bar: the phone's own pages (#2, #8) and the desktop home (#11);
+ * null for a page with the usual header.
+ */
 function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
+  if (page === "overview" && !isMobile && !search.path && search.view !== "classic")
+    return <DesktopHome />;
   if (page === "now") return <PhoneNowPage />;
   if (page === "answer") return <PhoneAnswerPage />;
   if (page === "items" && search.thread)

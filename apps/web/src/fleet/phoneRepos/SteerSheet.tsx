@@ -47,6 +47,8 @@ import { type SteerMode, sendSteer } from "./steerSend";
 export interface SteerTarget {
   readonly app: string;
   readonly chat: { readonly threadId: string; readonly name: string } | null;
+  /** Words already said (the desktop home's Steer box, #11). */
+  readonly text?: string;
 }
 
 /**
@@ -58,15 +60,17 @@ export interface SteerTarget {
 export function SteerSheet(props: {
   readonly target: SteerTarget | null;
   readonly onClose: () => void;
+  /** The desktop home (#11) opens it as a side panel; the phone, from the bottom. */
+  readonly side?: "bottom" | "right";
 }) {
   const body = useRef<HTMLDivElement>(null);
   const { target } = props;
   return (
     <Sheet open={target !== null} onOpenChange={(open) => !open && props.onClose()}>
       <SheetPopup
-        side="bottom"
+        side={props.side ?? "bottom"}
         showCloseButton={false}
-        className="max-h-[92dvh]"
+        className={props.side === "right" ? "w-[30rem] max-w-[calc(100vw-3rem)]" : "max-h-[92dvh]"}
         initialFocus={body}
       >
         {target?.chat ? (
@@ -78,6 +82,7 @@ export function SteerSheet(props: {
             chat={null}
             items={[]}
             meta={null}
+            initialText={target.text ?? ""}
             onClose={props.onClose}
           />
         ) : null}
@@ -140,25 +145,42 @@ const otherName = (chip: SteerChip) =>
 /** Every chip that messages someone says which chat, in words. */
 const targetLabel = (chat: SteerChat) => `${shortName(chat.name)} · ${chatWhere(chat)}`;
 
+/** The sheet's own frame, or none inside another one (the desktop home's Steer panel). */
+function Frame({
+  ref,
+  bare,
+  children,
+}: {
+  readonly bare: boolean;
+  readonly ref?: Ref<HTMLDivElement> | undefined;
+  readonly children: ReactNode;
+}) {
+  if (bare) return <div className="flex flex-col gap-3">{children}</div>;
+  return <SheetFrame ref={ref}>{children}</SheetFrame>;
+}
+
 interface Kept {
   readonly chip: SteerChip;
   readonly on: boolean;
 }
 
-function SteerBody({
+export function SteerBody({
   ref,
   ...props
 }: {
-  readonly ref: Ref<HTMLDivElement>;
+  readonly ref?: Ref<HTMLDivElement>;
   readonly app: string;
   readonly chat: SteerTarget["chat"];
   readonly items: ReadonlyArray<WorkItem>;
   readonly meta: ItemsMeta | null;
+  readonly initialText?: string;
+  /** Drawn inside another frame (the desktop home's Steer panel): no frame of its own. */
+  readonly bare?: boolean;
   readonly onClose: () => void;
 }) {
   const page = useRepoPage(props.app);
   const phone = usePhoneNow();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(props.initialText ?? "");
   // Chips follow the words until Rigo edits one; then they're his until the words change again.
   const [edited, setEdited] = useState<ReadonlyArray<Kept> | null>(null);
   const [mode, setMode] = useState<SteerMode | null>(null);
@@ -244,7 +266,7 @@ function SteerBody({
     return page && agent ? startAgentLink(page, agent) : null;
   };
   return (
-    <SheetFrame ref={ref}>
+    <Frame bare={props.bare === true} ref={ref}>
       <SheetTitle>
         Steer {props.app}
         {props.chat ? (
@@ -339,7 +361,7 @@ function SteerBody({
           {chosen.length > 0 ? ` (${chosen.length})` : ""}
         </Button>
       </div>
-    </SheetFrame>
+    </Frame>
   );
 }
 

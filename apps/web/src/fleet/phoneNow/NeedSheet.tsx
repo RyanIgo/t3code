@@ -36,18 +36,24 @@ export function NeedSheet(props: {
   readonly row: UrgentRow | null;
   readonly now: Date;
   readonly onClose: () => void;
+  /** The desktop home (#11) opens it as a side panel; the phone, from the bottom. */
+  readonly side?: "bottom" | "right";
+  /** Drawn instead of the row's body (the desktop home's answer run for a chat's questions). */
+  readonly body?: ReactNode;
 }) {
   // Focus the sheet itself, not the reply box: on a phone that would pop the keyboard over it.
   const body = useRef<HTMLDivElement>(null);
   return (
     <Sheet open={props.row !== null} onOpenChange={(open) => !open && props.onClose()}>
       <SheetPopup
-        side="bottom"
+        side={props.side ?? "bottom"}
         showCloseButton={false}
-        className="max-h-[88dvh]"
+        className={props.side === "right" ? "w-[30rem] max-w-[calc(100vw-3rem)]" : "max-h-[88dvh]"}
         initialFocus={body}
       >
-        {props.row?.kind === "need" ? (
+        {props.body ? (
+          props.body
+        ) : props.row?.kind === "need" ? (
           <NeedSheetBody
             ref={body}
             row={props.row}
@@ -89,7 +95,7 @@ export function SheetFrame({
   ref,
   children,
 }: {
-  readonly ref: Ref<HTMLDivElement>;
+  readonly ref?: Ref<HTMLDivElement> | undefined;
   readonly children: ReactNode;
 }) {
   return (

@@ -25,30 +25,21 @@ import { useIssuesSupported, usePullRequestsSupported } from "~/state/environmen
 
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { clearReminder, refreshNeeds } from "../needs/needsData";
-import { useFleetChats } from "../sidebar/FleetSidebar";
-import { buildNow } from "../sidebar/fleetSidebar.logic";
-import { useHubSidebar } from "../sidebar/fleetSidebarData";
 import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { NeedSheet, needLabel } from "./NeedSheet";
 import { PhoneNewTicket } from "./PhoneNewTicket";
 import {
-  asksByChat,
   needWhere,
   refreshPhoneNow,
   shortLinks,
   snoozeRow,
   snoozeTicket,
   type UrgentRow,
-  usePhoneNow,
-  withoutSnoozedRows,
 } from "./phoneNowData";
+import { useUrgentRows } from "./urgentRows";
 import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "./phoneParts";
-
-const NO_QUIET: ReadonlySet<string> = new Set();
-
-const isRed = (row: UrgentRow) => (row.kind === "need" ? row.red : true);
 
 function Section(props: {
   readonly title: string;
@@ -118,9 +109,7 @@ function RowKind(props: { readonly className?: string; readonly children: ReactN
  * tab bar. The web's Now is unchanged.
  */
 export function PhoneNowPage() {
-  const data = usePhoneNow();
-  const hub = useHubSidebar();
-  const { chats, byKey } = useFleetChats(NO_QUIET);
+  const { data, urgent, snoozedRows, nowEntries, chats, byKey } = useUrgentRows();
   const navigate = useNavigate();
   const openChat = useOpenChat();
   const pullRequests = usePullRequestsSupported();
@@ -132,41 +121,6 @@ export function PhoneNowPage() {
   const held = data.held ?? [];
   const now = new Date(useNowMinute());
 
-  const askChats = asksByChat(data.asks);
-  const nowEntries = buildNow(chats, hub);
-  const allUrgent: UrgentRow[] = [
-    // Questions the phone can answer go to the Answer tab, one row per chat here.
-    ...data.needs
-      .filter((need) => !(need.kind === "question" && needWhere(need) === "phone"))
-      .map((need): UrgentRow => ({ kind: "need", need, red: need.urgent, at: need.at })),
-    ...askChats.map((chat): UrgentRow => ({
-      kind: "asks",
-      chat,
-      at: chat.asks.reduce((max, ask) => (ask.at > max ? ask.at : max), ""),
-    })),
-    ...nowEntries.flatMap((entry): UrgentRow[] => {
-      if (entry.kind !== "chat") return [];
-      if (entry.reason !== "approval" && entry.reason !== "question") return [];
-      const thread = byKey.get(entry.chat.key);
-      return [
-        {
-          kind: "chat",
-          key: entry.chat.key,
-          threadId: entry.chat.threadId,
-          environmentId: entry.chat.environmentId,
-          title: thread?.title ?? "A chat",
-          reason: entry.reason,
-          app: entry.app,
-          at: entry.chat.at,
-        },
-      ];
-    }),
-    ...data.hotfixes.map((ticket): UrgentRow => ({ kind: "hotfix", ticket, at: ticket.at })),
-  ].toSorted((a, b) => Number(isRed(b)) - Number(isRed(a)) || b.at.localeCompare(a.at));
-  const { shown: urgent, hidden: snoozedRows } = withoutSnoozedRows(
-    allUrgent,
-    data.rowSnoozes ?? [],
-  );
   const snoozedTickets = data.snoozedTickets ?? [];
   const snoozedCount = data.snoozedNeeds.length + snoozedTickets.length + snoozedRows.length;
 
