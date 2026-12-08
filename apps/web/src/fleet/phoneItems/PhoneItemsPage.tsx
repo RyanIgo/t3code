@@ -21,7 +21,11 @@ import { useVisibleThreadShells } from "~/state/entities";
 
 import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "../phoneNow/phoneParts";
 import { usePhonePictures } from "../phoneNow/phonePictures";
+import { RemindAtComputer } from "../phoneNow/RemindAtComputer";
+import { reminderKey } from "../needs/needsData";
 import { MessageAgentSheet, type MessageTarget } from "../phoneRepos/MessageAgentSheet";
+import { SteerButton } from "../phoneRepos/PhoneReposPage";
+import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
 import { useDictation } from "../workItems/dictation";
 import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/ItemStatusPicker";
 import {
@@ -198,7 +202,12 @@ function NoteBox(props: {
   );
 }
 
-function CheckCard(props: { readonly threadId: string; readonly check: PhoneCheck }) {
+function CheckCard(props: {
+  readonly threadId: string;
+  readonly item: WorkItem;
+  readonly app: string | null;
+  readonly check: PhoneCheck;
+}) {
   const { check } = props;
   const [failing, setFailing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -259,24 +268,48 @@ function CheckCard(props: { readonly threadId: string; readonly check: PhoneChec
           onCancel={() => setFailing(false)}
         />
       ) : (
-        <div className="grid grid-cols-2 gap-2">
-          <Button
-            size="xl"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void result("pass").catch(failToast)}
-          >
-            <CheckIcon /> Pass
-          </Button>
-          <Button
-            size="xl"
-            variant="destructive-outline"
-            disabled={busy}
-            onClick={() => setFailing(true)}
-          >
-            <XIcon /> Fail
-          </Button>
-        </div>
+        <>
+          {computer ? (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Needs the app on a computer. You can still pass or fail it if you already know.
+              </p>
+              <RemindAtComputer
+                reminder={{
+                  key: reminderKey.check(props.threadId, props.item.id, check.test.id),
+                  kind: "check",
+                  threadId: props.threadId,
+                  itemId: props.item.id,
+                  testId: check.test.id,
+                  number: props.item.number,
+                  title: props.item.title,
+                  text: check.test.text,
+                  app: props.app,
+                  chat: null,
+                  environmentId: null,
+                }}
+              />
+            </>
+          ) : null}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              size="xl"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void result("pass").catch(failToast)}
+            >
+              <CheckIcon /> Pass
+            </Button>
+            <Button
+              size="xl"
+              variant="destructive-outline"
+              disabled={busy}
+              onClick={() => setFailing(true)}
+            >
+              <XIcon /> Fail
+            </Button>
+          </div>
+        </>
       )}
     </li>
   );
@@ -285,6 +318,7 @@ function CheckCard(props: { readonly threadId: string; readonly check: PhoneChec
 function ItemView(props: {
   readonly threadId: string;
   readonly item: WorkItem;
+  readonly app: string | null;
   readonly onStatus: (closing: boolean) => void;
   readonly onBack: () => void;
 }) {
@@ -333,7 +367,13 @@ function ItemView(props: {
           <h3 className="text-sm font-semibold text-muted-foreground uppercase">Checks</h3>
           <ul className="flex flex-col gap-2">
             {checks.map((check) => (
-              <CheckCard key={check.test.id} threadId={threadId} check={check} />
+              <CheckCard
+                key={check.test.id}
+                threadId={threadId}
+                item={item}
+                app={props.app}
+                check={check}
+              />
             ))}
           </ul>
         </section>
@@ -440,6 +480,7 @@ export function PhoneItemsPage(props: {
   const [openId, setOpenId] = useState<string | null>(null);
   const [status, setStatus] = useState<{ target: StatusTarget; closing: boolean } | null>(null);
   const [message, setMessage] = useState<MessageTarget | null>(null);
+  const [steer, setSteer] = useState<SteerTarget | null>(null);
   const open = items.find((item) => item.id === openId) ?? null;
   const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
 
@@ -454,14 +495,19 @@ export function PhoneItemsPage(props: {
     </Button>
   );
   const chatButton = (
-    <Button
-      size="icon-lg"
-      variant="ghost"
-      aria-label="Open the chat"
-      onClick={() => openChat(threadId, props.environmentId)}
-    >
-      <MessageSquareIcon />
-    </Button>
+    <span className="flex items-center gap-1">
+      {app ? (
+        <SteerButton compact onClick={() => setSteer({ app, chat: { threadId, name: title } })} />
+      ) : null}
+      <Button
+        size="icon-lg"
+        variant="ghost"
+        aria-label="Open the chat"
+        onClick={() => openChat(threadId, props.environmentId)}
+      >
+        <MessageSquareIcon />
+      </Button>
+    </span>
   );
 
   return (
@@ -479,6 +525,7 @@ export function PhoneItemsPage(props: {
             key={open.id}
             threadId={threadId}
             item={open}
+            app={app}
             onBack={() => setOpenId(null)}
             onStatus={(closing) => setStatus({ target: statusTarget(threadId, open), closing })}
           />
@@ -562,6 +609,7 @@ export function PhoneItemsPage(props: {
         onClose={() => setStatus(null)}
       />
       <MessageAgentSheet target={message} onClose={() => setMessage(null)} />
+      <SteerSheet target={steer} onClose={() => setSteer(null)} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { Option, Schema } from "effect";
 
 import { createHubResource } from "../hubResource";
-import { type Need, NeedSchema } from "../needs/needsData";
+import { type Need, NeedSchema, ReminderSchema } from "../needs/needsData";
 
 /**
  * Fleet fork (#2): the hub's GET /fleet/phone-now (fleet/hub/phoneNow.mjs) — the Needs you list
@@ -84,6 +84,8 @@ const PhoneNow = Schema.Struct({
   toTest: Schema.Array(ToTest),
   /** Older hubs leave it out. */
   held: Schema.optional(Schema.Array(Held)),
+  /** "Remind me at my computer" (#8); older hubs leave it out. */
+  reminders: Schema.optional(Schema.Array(ReminderSchema)),
 });
 export type PhoneNow = typeof PhoneNow.Type;
 export type Ask = typeof Ask.Type;
@@ -103,6 +105,7 @@ const EMPTY: PhoneNow = {
   rowSnoozes: [],
   toTest: [],
   held: [],
+  reminders: [],
 };
 const decode = Schema.decodeUnknownOption(PhoneNow);
 const resource = createHubResource(

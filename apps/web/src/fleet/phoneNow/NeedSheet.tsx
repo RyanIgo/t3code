@@ -6,7 +6,7 @@ import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { cn } from "~/lib/utils";
 
-import { NEED_LABEL, type Need, refreshNeeds } from "../needs/needsData";
+import { NEED_LABEL, type Need, refreshNeeds, reminderKey } from "../needs/needsData";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
 import { TICKET_ENDINGS, timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
@@ -22,6 +22,7 @@ import {
   type UrgentRow,
 } from "./phoneNowData";
 import { failToast, ReplyBox, useOpenChat, WhereTag } from "./phoneParts";
+import { RemindAtComputer } from "./RemindAtComputer";
 
 export const needLabel = (need: Need) =>
   need.deploy !== undefined ? "Deploy failed" : NEED_LABEL[need.kind];
@@ -304,6 +305,23 @@ function NeedSheetBody({
           <MonitorIcon className="mt-0.5 size-4 shrink-0" />
           <span>Get to a computer for this one. Snooze it until then, or dismiss it.</span>
         </div>
+      ) : null}
+      {computer ? (
+        <RemindAtComputer
+          reminder={{
+            key: reminderKey.need(need.id),
+            kind: "need",
+            threadId: need.threadId,
+            itemId: need.item?.id ?? null,
+            testId: null,
+            number: need.item?.number ?? null,
+            title: need.item?.title ?? need.chat ?? "Needs you",
+            text: need.text,
+            app: need.app,
+            chat: need.chat,
+            environmentId: need.environmentId,
+          }}
+        />
       ) : null}
       {need.options.length > 0 ? (
         <div className="flex flex-col gap-2">

@@ -35,6 +35,7 @@ import {
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
+import { activeReminders, changeReminder } from "./reminders.mjs";
 import { chatAsks, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
 import { changeItems, itemsView, markAgentRead, planWake, wakeDue } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
@@ -1852,9 +1853,15 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages")) return handleWorkPages(pathname, req, res, login);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
   if (pathname === "/fleet/needs" && req.method === "GET") {
-    const list = needsList(notesDocument().workItems, reportedChats(), Date.now());
-    // #6: "may be settled" when the chat moved on since the ask.
-    send(res, 200, { ...list, needs: tagMaybeSettled(list.needs, reportedThreads()) });
+    const doc = notesDocument();
+    const chats = reportedChats();
+    const list = needsList(doc.workItems, chats, Date.now());
+    // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
+    send(res, 200, {
+      ...list,
+      needs: tagMaybeSettled(list.needs, reportedThreads()),
+      reminders: activeReminders(doc, chats),
+    });
     return true;
   }
   if (pathname === "/fleet/phone-now" && req.method === "GET") {
@@ -1871,7 +1878,15 @@ async function handleProjects(pathname, req, res, login) {
       ...now,
       needs: tagMaybeSettled(now.needs, threads),
       asks: tagMaybeSettled(now.asks, threads),
+      reminders: activeReminders(doc),
     });
+    return true;
+  }
+  // #8: "Remind me at my computer": save or clear one reminder ({ key, clear: true }).
+  if (pathname === "/fleet/reminders" && req.method === "POST") {
+    const body = JSON.parse((await readBody(req, 8 * 1024)) || "{}");
+    const result = changeProjects(login, (doc, at) => changeReminder(doc, body, at));
+    send(res, result?.error ? 400 : 200, result);
     return true;
   }
   // Snooze or un-snooze one Urgent row the hub keeps no record of (#2): a chat's approval or
@@ -2041,6 +2056,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/sidebar" ||
         pathname === "/fleet/needs" ||
         pathname === "/fleet/phone-now" ||
+        pathname === "/fleet/reminders" ||
         pathname === "/fleet/items-home" ||
         pathname.startsWith("/fleet/asks/") ||
         pathname === "/fleet/ping" ||

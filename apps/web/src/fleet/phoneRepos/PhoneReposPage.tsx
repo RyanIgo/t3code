@@ -6,6 +6,7 @@ import {
   CircleCheckBigIcon,
   ListChecksIcon,
   MessageSquareIcon,
+  MicIcon,
   PlusIcon,
   SendIcon,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import { SheetFrame, TicketClose } from "../phoneNow/NeedSheet";
 import { closeTicket, usePhoneNow } from "../phoneNow/phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat } from "../phoneNow/phoneParts";
 import { type MessageTarget, MessageAgentSheet } from "./MessageAgentSheet";
+import { SteerSheet, type SteerTarget } from "./SteerSheet";
 import {
   type Agent,
   agentChat,
@@ -33,6 +35,7 @@ import {
   type RepoPage,
   type RepoTicket,
   refreshRepoPage,
+  sortRepos,
   startAgentLink,
   useHubHome,
   useRepoPage,
@@ -53,67 +56,147 @@ const CHIP_TONE = {
   purple: "bg-guest/15 text-guest-foreground",
 } as const;
 
-/** Fleet fork (#8): the phone's Repos tab, one card per repo; a tap opens its page. */
+const LOOK_DOT = {
+  waiting: "bg-warning",
+  working: "bg-info",
+  idle: "bg-muted-foreground/50",
+  none: "bg-border",
+} as const;
+
+const AGENT_SHORT: Record<string, string> = {
+  frontend: "Front-end",
+  developer: "Developer",
+  maintenance: "Maintenance",
+};
+
+/** A 🎙 Steer button for a repo card or a page's top bar. */
+export function SteerButton(props: { readonly onClick: () => void; readonly compact?: boolean }) {
+  return (
+    <Button
+      size={props.compact ? "icon-xl" : "lg"}
+      variant="outline"
+      className={props.compact ? undefined : "h-11 shrink-0"}
+      aria-label="Steer"
+      onClick={props.onClick}
+    >
+      <MicIcon />
+      {props.compact ? null : "Steer"}
+    </Button>
+  );
+}
+
+/**
+ * Fleet fork (#8): the phone's Repos tab, one card per repo, sorted by what's waiting on Rigo
+ * (most first); a tap opens its page, 🎙 Steer gives the repo a direction without opening it.
+ */
 export function PhoneReposList() {
   const home = useHubHome();
   const phone = usePhoneNow();
   const navigate = useNavigate();
+  const [steer, setSteer] = useState<SteerTarget | null>(null);
+  const waiting = new Map(home.repos.map((repo) => [repo.app, waitingFor(repo.app, phone, repo)]));
+  const empty = { chips: [], total: 0, red: 0 };
+  const repos = sortRepos(home.repos, (repo) => waiting.get(repo.app) ?? empty);
+  const total = [...waiting.values()].reduce((sum, entry) => sum + entry.total, 0);
+  const busy = [...waiting.values()].filter((entry) => entry.total > 0).length;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PhoneTopBar title="Repos" detail={home.repos.length || null} bordered />
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-24">
         {home.repos.length === 0 ? (
           <p className="py-6 text-sm text-muted-foreground">Loading the repos…</p>
-        ) : null}
+        ) : (
+          <p className="pb-2 text-xs text-muted-foreground">
+            {total === 0
+              ? "Nothing waiting on you."
+              : `${total} thing${total === 1 ? "" : "s"} waiting on you across ${busy} repo${busy === 1 ? "" : "s"}`}
+          </p>
+        )}
         <ul className="flex flex-col gap-2">
-          {home.repos.map((repo) => {
-            const waiting = waitingFor(repo.app, phone, repo);
+          {repos.map((repo) => {
+            const chips = (waiting.get(repo.app) ?? empty).chips;
+            const open = () =>
+              void navigate({
+                to: "/hub/$page",
+                params: { page: "repos" },
+                search: { path: repoPath(repo.app) },
+              });
             return (
-              <li key={repo.app}>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void navigate({
-                      to: "/hub/$page",
-                      params: { page: "repos" },
-                      search: { path: repoPath(repo.app) },
-                    })
-                  }
-                  className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2.5 text-left active:bg-muted"
-                >
-                  <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="flex items-baseline gap-2">
-                      <span className="truncate font-semibold">{repo.app}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {repo.inNow} in Now · {repo.open} open
-                      </span>
+              <li key={repo.app} className="flex flex-col gap-1.5 rounded-xl border bg-card p-3">
+                <div className="flex items-start gap-2">
+                  <button
+                    type="button"
+                    onClick={open}
+                    className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center text-left"
+                  >
+                    <span className="line-clamp-2 font-semibold">{repo.app}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {repo.inNow} in Now · {repo.open} open
                     </span>
                     {repo.now ? (
-                      <span className="line-clamp-2 text-xs text-muted-foreground">{repo.now}</span>
-                    ) : null}
-                    {waiting.chips.length > 0 ? (
-                      <span className="flex flex-wrap gap-1">
-                        {waiting.chips.map((chip) => (
-                          <span
-                            key={chip.label}
-                            className={cn(
-                              "rounded-full px-1.5 text-2xs leading-5 font-semibold",
-                              CHIP_TONE[chip.tone],
-                            )}
-                          >
-                            {chip.label}
-                          </span>
-                        ))}
+                      <span className="line-clamp-2 text-xs text-muted-foreground">
+                        Now: {repo.now}
                       </span>
                     ) : null}
-                  </span>
-                  <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                  <SteerButton onClick={() => setSteer({ app: repo.app, chat: null })} />
+                </div>
+                <button
+                  type="button"
+                  onClick={open}
+                  className="flex cursor-pointer flex-col gap-1.5 text-left"
+                >
+                  {chips.length > 0 ? (
+                    <span className="flex flex-wrap gap-1">
+                      {chips.map((chip) => (
+                        <span
+                          key={chip.label}
+                          className={cn(
+                            "rounded-full px-1.5 text-2xs leading-5 font-semibold",
+                            CHIP_TONE[chip.tone],
+                          )}
+                        >
+                          {chip.label}
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">Nothing waiting on you</span>
+                  )}
+                  {repo.roster.length > 0 ? (
+                    <span className="flex flex-col gap-0.5 border-t pt-1.5">
+                      {repo.roster.map((agent) => (
+                        <span key={agent.role} className="flex items-center gap-2 text-xs">
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "size-2 shrink-0 rounded-full",
+                              LOOK_DOT[agentLook(agent)],
+                            )}
+                          />
+                          <span className="w-24 shrink-0 font-medium">
+                            {AGENT_SHORT[agent.role] ?? agent.name}
+                          </span>
+                          <span
+                            className={cn(
+                              "min-w-0 flex-1 truncate text-muted-foreground",
+                              agentLook(agent) === "waiting" && "text-warning-foreground",
+                            )}
+                          >
+                            {agentLine(agent)}
+                          </span>
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
+                  <span className="sr-only">Open {repo.app}</span>
                 </button>
               </li>
             );
           })}
         </ul>
       </div>
+      <SteerSheet target={steer} onClose={() => setSteer(null)} />
     </div>
   );
 }
@@ -137,13 +220,6 @@ function Section(props: {
     </section>
   );
 }
-
-const LOOK_DOT = {
-  waiting: "bg-warning",
-  working: "bg-info",
-  idle: "bg-muted-foreground/50",
-  none: "bg-border",
-} as const;
 
 function AgentCard(props: {
   readonly page: RepoPage;
@@ -232,11 +308,6 @@ function AgentCard(props: {
 }
 
 const LANE_PREVIEW = 5;
-const AGENT_SHORT: Record<string, string> = {
-  frontend: "Front-end",
-  developer: "Developer",
-  maintenance: "Maintenance",
-};
 
 /** Where an item can go from the phone; Done is the agent's (or a ticket's close). */
 const MOVE_LANES = LANES.filter((lane) => lane.id !== "done");
@@ -304,6 +375,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   const page = useRepoPage(props.app);
   const navigate = useNavigate();
   const [message, setMessage] = useState<MessageTarget | null>(null);
+  const [steer, setSteer] = useState<SteerTarget | null>(null);
   const [moving, setMoving] = useState<BacklogItem | null>(null);
   const [closing, setClosing] = useState<RepoTicket | null>(null);
   const [busy, setBusy] = useState(false);
@@ -408,7 +480,12 @@ export function PhoneRepoPage(props: { readonly app: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PhoneTopBar title={page.app} start={back} bordered />
+      <PhoneTopBar
+        title={page.app}
+        start={back}
+        end={<SteerButton onClick={() => setSteer({ app: page.app, chat: null })} />}
+        bordered
+      />
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-3 pb-24">
         <Section title="Agents">
           <div className="flex flex-col gap-2">
@@ -494,6 +571,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
       </div>
 
       <MessageAgentSheet target={message} onClose={() => setMessage(null)} />
+      <SteerSheet target={steer} onClose={() => setSteer(null)} />
       <PhoneSheet open={moving !== null} onClose={() => setMoving(null)}>
         {moving ? (
           <>

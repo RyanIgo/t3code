@@ -189,6 +189,8 @@ export async function messageAgent(input: {
   readonly text: string;
   readonly delivery: Delivery;
   readonly images?: ReadonlyArray<string>;
+  /** Steer's Later (#8 stage B): saved on the chat, not told; the daily pickup hands it over. */
+  readonly later?: boolean;
 }): Promise<void> {
   const title = shortTitle(input.text);
   if (input.delivery === "backlog" || input.threadId === null) {
@@ -201,7 +203,7 @@ export async function messageAgent(input: {
     title,
     details: input.text,
     images: input.images ?? [],
-    tell: input.delivery,
+    ...(input.later ? {} : { tell: input.delivery }),
   });
 }
 

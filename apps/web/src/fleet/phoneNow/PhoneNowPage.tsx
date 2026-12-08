@@ -10,6 +10,8 @@ import {
   PlusIcon,
   ServerIcon,
   SettingsIcon,
+  BellRingIcon,
+  XIcon,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -22,7 +24,7 @@ import { cn } from "~/lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { refreshNeeds } from "../needs/needsData";
+import { clearReminder, refreshNeeds } from "../needs/needsData";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import { buildNow } from "../sidebar/fleetSidebar.logic";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
@@ -421,6 +423,61 @@ export function PhoneNowPage() {
                       })
                     }
                   />
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+
+        {(data.reminders ?? []).length > 0 ? (
+          <Section
+            title="At your computer"
+            tone="muted"
+            count={(data.reminders ?? []).length}
+            badge={<WhereTag where="computer" short />}
+            hint="What you asked your phone to remind you of. It leaves once it's done, or clear it."
+          >
+            <ul className="flex flex-col gap-1.5">
+              {(data.reminders ?? []).map((reminder) => (
+                <li key={reminder.key} className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <RowCard
+                      tone="plain"
+                      onClick={() =>
+                        reminder.threadId
+                          ? openChat(reminder.threadId, reminder.environmentId)
+                          : undefined
+                      }
+                    >
+                      <span className="flex items-center gap-1.5 text-sm font-medium">
+                        <BellRingIcon aria-hidden className="size-3.5 shrink-0" />
+                        <span className="line-clamp-2">{reminder.text}</span>
+                      </span>
+                      <span className="line-clamp-1 text-xs text-muted-foreground">
+                        {reminder.kind === "check" ? "Check" : "Raised"} ·{" "}
+                        {[
+                          reminder.chat ?? reminder.app,
+                          reminder.number !== null
+                            ? `#${reminder.number} ${reminder.title}`
+                            : reminder.title,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </RowCard>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Clear this reminder"
+                    onClick={() =>
+                      void clearReminder(reminder.key)
+                        .then(() => refreshPhoneNow())
+                        .catch(failToast)
+                    }
+                    className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                  >
+                    <XIcon className="size-4" />
+                  </button>
                 </li>
               ))}
             </ul>
