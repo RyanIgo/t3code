@@ -6,9 +6,16 @@ import type { Agent } from "../phoneRepos/phoneReposData";
 import {
   agentsAtWork,
   forYouGroups,
+  type HomeOpen,
+  homeOpenKey,
+  homeOpenSearch,
+  nextAfter,
   orderRepos,
+  parseHomeOpen,
   repoInitials,
   splitSteer,
+  stepKey,
+  testKey,
 } from "./desktopHomeData";
 
 const NOW = Date.parse("2026-12-08T12:00:00.000Z");
@@ -158,5 +165,56 @@ describe("desktop home (#11)", () => {
     expect(splitSteer("Data warehouse: load it nightly", ["Data warehouse"], null)).toEqual([
       { app: "Data warehouse", text: "load it nightly." },
     ]);
+  });
+});
+
+describe("the home's address (#11 pass 3)", () => {
+  it("reads and writes every kind of open, and the summary", () => {
+    const opens: ReadonlyArray<HomeOpen> = [
+      { kind: "row", key: "need:n1" },
+      { kind: "row", key: "asks:thread-1" },
+      { kind: "items", threadId: "t1", environmentId: "env", item: 4 },
+      { kind: "items", threadId: "t1", environmentId: null, item: null },
+      { kind: "repo", app: "Precon v0" },
+      { kind: "steer", app: null },
+      { kind: "steer", app: "BizDev" },
+      { kind: "ticket" },
+    ];
+    for (const open of opens) expect(parseHomeOpen(homeOpenSearch(open))).toEqual(open);
+    expect(homeOpenSearch(null)).toEqual({});
+    expect(parseHomeOpen({})).toBeNull();
+  });
+
+  it("ignores an address it doesn't know", () => {
+    expect(parseHomeOpen({ open: "bogus:x" })).toBeNull();
+    expect(parseHomeOpen({ open: "repo:" })).toBeNull();
+    expect(parseHomeOpen({ open: "items" })).toBeNull();
+  });
+
+  it("marks a Ready-to-test item by its chat and number", () => {
+    expect(homeOpenKey({ kind: "items", threadId: "t1", environmentId: null, item: 4 })).toBe(
+      testKey("t1", 4),
+    );
+    expect(homeOpenKey({ kind: "repo", app: "x" })).toBeNull();
+  });
+});
+
+describe("stepping through For you", () => {
+  const keys = ["a", "b", "c"];
+  it("J and K move one and stop at the ends", () => {
+    expect(stepKey(keys, "b", 1)).toBe("c");
+    expect(stepKey(keys, "c", 1)).toBe("c");
+    expect(stepKey(keys, "a", -1)).toBe("a");
+  });
+  it("starts at the top with J and the bottom with K when nothing is open", () => {
+    expect(stepKey(keys, null, 1)).toBe("a");
+    expect(stepKey(keys, "repo", -1)).toBe("c");
+    expect(stepKey([], null, 1)).toBeNull();
+  });
+  it("goes on to the next row once one is dealt with", () => {
+    expect(nextAfter(keys, "a")).toBe("b");
+    expect(nextAfter(keys, "c")).toBe("b");
+    expect(nextAfter(["a"], "a")).toBeNull();
+    expect(nextAfter(keys, "gone")).toBeNull();
   });
 });

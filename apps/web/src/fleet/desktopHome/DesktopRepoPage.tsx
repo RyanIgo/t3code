@@ -13,6 +13,7 @@ import {
   PencilIcon,
   PlusIcon,
   SendIcon,
+  XIcon,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -55,7 +56,7 @@ import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
 import { type RepoItemRow, MOVABLE_LANES, nudged, repoWorkItems } from "./desktopRepoData";
-import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
+import { LOOK_DOT, PaneHeader, RepoBadge, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
@@ -86,19 +87,27 @@ const TICKET_STATE: Record<string, string> = {
  * next step, then Now / Next, open Work Items and tickets side by side; the rest under More. The
  * hub's own repo page stays in ☰.
  */
-export function DesktopRepoPage(props: { readonly app: string }) {
+export function DesktopRepoPage(props: {
+  readonly app: string;
+  /** #11 pass 3: drawn in the desktop home's right-hand area; Home closes it there. */
+  readonly onClose?: () => void;
+}) {
   const page = useRepoPage(props.app);
   const navigate = useNavigate();
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
-  const home = () => void navigate({ to: "/hub/$page", params: { page: "overview" } });
+  const home =
+    props.onClose ?? (() => void navigate({ to: "/hub/$page", params: { page: "overview" } }));
+  const Header = props.onClose ? PaneHeader : WorkspacePageHeader;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-muted/30">
-      <WorkspacePageHeader electron={isElectron} className="border-b bg-background">
-        <Button size="sm" variant="ghost" onClick={home}>
-          <ChevronLeftIcon /> Home
-        </Button>
+      <Header electron={isElectron} className="border-b bg-background">
+        {props.onClose ? null : (
+          <Button size="sm" variant="ghost" onClick={home}>
+            <ChevronLeftIcon /> Home
+          </Button>
+        )}
         <RepoBadge app={props.app} large />
         <div className="flex min-w-0 flex-1 flex-col">
           <h1 className="truncate text-base leading-tight font-semibold">{props.app}</h1>
@@ -112,7 +121,12 @@ export function DesktopRepoPage(props: { readonly app: string }) {
           <MicIcon /> Steer {props.app}
         </Button>
         <RepoMenu app={props.app} />
-      </WorkspacePageHeader>
+        {props.onClose ? (
+          <Button size="icon" variant="ghost" aria-label="Close" onClick={home}>
+            <XIcon />
+          </Button>
+        ) : null}
+      </Header>
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">

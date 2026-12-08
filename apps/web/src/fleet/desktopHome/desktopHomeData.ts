@@ -8,26 +8,110 @@ import { sentences } from "../phoneRepos/steer";
  * that can steer several repos at once.
  */
 
-/** Layout 1: For you | Repos | Agents at work. Layout 2: one reading column. */
-export type HomeLayout = "columns" | "single";
+/**
+ * What the desktop home shows on its right (#11 pass 3), kept in the address so a link opens it
+ * and Back steps out of it: a For-you row's sheet, a chat's Work Items (with an item open), a repo,
+ * Steer, or a new ticket. Nothing open is the calm summary.
+ */
+export type HomeOpen =
+  | { readonly kind: "row"; readonly key: string }
+  | {
+      readonly kind: "items";
+      readonly threadId: string;
+      readonly environmentId: string | null;
+      readonly item: number | null;
+    }
+  | { readonly kind: "repo"; readonly app: string }
+  | { readonly kind: "steer"; readonly app: string | null }
+  | { readonly kind: "ticket" };
 
-const LAYOUT_KEY = "fleet.desktopHome.layout";
+/** The address's part of the home: `open`, and for Work Items `thread`, `env`, `item`. */
+export interface HomeOpenSearch {
+  readonly open?: string;
+  readonly thread?: string;
+  readonly env?: string;
+  readonly item?: number;
+}
 
-/** This browser's layout (a per-viewer preference); columns when unset or unreadable. */
-export function readHomeLayout(): HomeLayout {
-  try {
-    return globalThis.localStorage?.getItem(LAYOUT_KEY) === "single" ? "single" : "columns";
-  } catch {
-    return "columns";
+const ROW_KINDS = ["need", "asks", "chat", "hotfix"];
+
+/** Reads what the address opens; null for the summary or an address it doesn't know. */
+export function parseHomeOpen(search: HomeOpenSearch): HomeOpen | null {
+  const open = search.open;
+  if (!open) return null;
+  if (open === "ticket") return { kind: "ticket" };
+  if (open === "steer") return { kind: "steer", app: null };
+  if (open === "items")
+    return search.thread
+      ? {
+          kind: "items",
+          threadId: search.thread,
+          environmentId: search.env ?? null,
+          item: search.item ?? null,
+        }
+      : null;
+  const colon = open.indexOf(":");
+  const kind = colon > 0 ? open.slice(0, colon) : "";
+  const rest = open.slice(colon + 1);
+  if (!rest) return null;
+  if (kind === "repo") return { kind: "repo", app: rest };
+  if (kind === "steer") return { kind: "steer", app: rest };
+  if (ROW_KINDS.includes(kind)) return { kind: "row", key: open };
+  return null;
+}
+
+/** The address for what the home shows; the summary has none. */
+export function homeOpenSearch(open: HomeOpen | null): HomeOpenSearch {
+  if (!open) return {};
+  switch (open.kind) {
+    case "row":
+      return { open: open.key };
+    case "items":
+      return {
+        open: "items",
+        thread: open.threadId,
+        ...(open.environmentId ? { env: open.environmentId } : {}),
+        ...(open.item === null ? {} : { item: open.item }),
+      };
+    case "repo":
+      return { open: `repo:${open.app}` };
+    case "steer":
+      return { open: open.app ? `steer:${open.app}` : "steer" };
+    case "ticket":
+      return { open: "ticket" };
   }
 }
 
-export function saveHomeLayout(layout: HomeLayout): void {
-  try {
-    globalThis.localStorage?.setItem(LAYOUT_KEY, layout);
-  } catch {
-    // Private window or blocked storage: the switch still works for this visit.
-  }
+/**
+ * The For-you key of what is open, to mark it in the left column and step from it with J / K: a
+ * row's own key, or a Ready-to-test item as `test:<chat>:<item number>`.
+ */
+export function homeOpenKey(open: HomeOpen | null): string | null {
+  if (open?.kind === "row") return open.key;
+  if (open?.kind === "items") return testKey(open.threadId, open.item);
+  return null;
+}
+
+/** A Ready-to-test row's key in the For-you list. */
+export const testKey = (threadId: string, item: number | null) => `test:${threadId}:${item ?? ""}`;
+
+/** The next key J (by 1) or K (by -1) moves to; the first one when nothing in the list is open. */
+export function stepKey(
+  keys: ReadonlyArray<string>,
+  current: string | null,
+  by: number,
+): string | null {
+  if (keys.length === 0) return null;
+  const at = current === null ? -1 : keys.indexOf(current);
+  if (at === -1) return by > 0 ? keys[0]! : keys[keys.length - 1]!;
+  return keys[Math.min(keys.length - 1, Math.max(0, at + by))]!;
+}
+
+/** Where to go once a row is dealt with: the row after it, else the one before, else nothing. */
+export function nextAfter(keys: ReadonlyArray<string>, done: string): string | null {
+  const at = keys.indexOf(done);
+  if (at === -1) return null;
+  return keys[at + 1] ?? keys[at - 1] ?? null;
 }
 
 /** A For-you row that a chat is waiting to hear back on: questions and approvals. */

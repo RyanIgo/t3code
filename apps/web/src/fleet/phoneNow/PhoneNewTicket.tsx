@@ -51,10 +51,22 @@ async function shrink(file: File): Promise<File> {
  * who asked and what they said (or say it), add a photo, screenshot, file or mark-up, and one
  * button files it and starts its agent. The title fills in from what they said.
  */
+/** Full screen on the phone, a panel over the desktop home, or inline in its right-hand area. */
+const frameClass = (panel: boolean | "inline" | undefined) =>
+  panel === "inline"
+    ? "flex min-h-0 flex-1 flex-col bg-background"
+    : cn(
+        "fixed z-60 flex flex-col bg-background",
+        panel ? "inset-y-0 end-0 w-[30rem] max-w-full border-s shadow-xl" : "inset-0",
+      );
+
 export function PhoneNewTicket(props: {
   readonly onClose: () => void;
-  /** The desktop home (#11): a panel on the right over the page, not the whole screen. */
-  readonly panel?: boolean;
+  /**
+   * The desktop home (#11): a panel on the right over the page, not the whole screen; "inline"
+   * (pass 3) fills the home's right-hand area instead.
+   */
+  readonly panel?: boolean | "inline";
 }) {
   const repos = hubRepos.useValue();
   const [repo, setRepo] = useState<HubRepo | null>(null);
@@ -140,7 +152,7 @@ export function PhoneNewTicket(props: {
     return (
       <RepoPicker
         repos={repos}
-        panel={props.panel === true}
+        panel={props.panel ?? false}
         onBack={() => setPicking(false)}
         onPick={(picked) => {
           setRepo(picked);
@@ -165,13 +177,7 @@ export function PhoneNewTicket(props: {
   );
 
   return (
-    <div
-      data-keyboard-avoid
-      className={cn(
-        "fixed z-60 flex flex-col bg-background",
-        props.panel ? "inset-y-0 end-0 w-[30rem] max-w-full border-s shadow-xl" : "inset-0",
-      )}
-    >
+    <div data-keyboard-avoid className={frameClass(props.panel)}>
       <div className="border-b pt-safe">
         <header className="flex items-center gap-2 px-2 py-2">
           <Button size="icon-xl" variant="ghost" aria-label="Close" onClick={props.onClose}>
@@ -394,7 +400,7 @@ const initials = (app: string) =>
 /** Choose a repo: search, the repos with the latest chats, then all. Nothing picked until a tap. */
 function RepoPicker(props: {
   readonly repos: ReadonlyArray<HubRepo>;
-  readonly panel: boolean;
+  readonly panel: boolean | "inline";
   readonly onBack: () => void;
   readonly onPick: (repo: HubRepo) => void;
 }) {
@@ -441,13 +447,7 @@ function RepoPicker(props: {
     </li>
   );
   return (
-    <div
-      data-keyboard-avoid
-      className={cn(
-        "fixed z-60 flex flex-col bg-background",
-        props.panel ? "inset-y-0 end-0 w-[30rem] max-w-full border-s shadow-xl" : "inset-0",
-      )}
-    >
+    <div data-keyboard-avoid className={frameClass(props.panel)}>
       <div className="border-b pt-safe">
         <header className="flex items-center gap-2 px-2 py-2">
           <Button size="icon-xl" variant="ghost" aria-label="Back" onClick={props.onBack}>

@@ -2,10 +2,11 @@ import { CheckIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
+import { Sheet, SheetPopup } from "~/components/ui/sheet";
 import { Textarea } from "~/components/ui/textarea";
 
 import { SheetFrame } from "../phoneNow/NeedSheet";
+import { InlinePanelProvider, PanelTitle } from "../phoneNow/panelTitle";
 import {
   Segmented,
   SteerBody,
@@ -47,6 +48,27 @@ export function SteerPanel(props: {
         ) : null}
       </SheetPopup>
     </Sheet>
+  );
+}
+
+/** The same Steer, drawn in the desktop home's right-hand area (#11 pass 3). */
+export function SteerInline(props: {
+  readonly target: { readonly app: string | null; readonly text: string };
+  readonly apps: ReadonlyArray<string>;
+  readonly onClose: () => void;
+}) {
+  return (
+    <InlinePanelProvider>
+      <SheetFrame>
+        <PanelBody
+          key={`${props.target.app ?? ""}:${props.target.text}`}
+          initialApp={props.target.app}
+          initialText={props.target.text}
+          apps={props.apps}
+          onClose={props.onClose}
+        />
+      </SheetFrame>
+    </InlinePanelProvider>
   );
 }
 
@@ -142,7 +164,7 @@ function PanelBody(props: {
 
   return (
     <>
-      <SheetTitle>Steer</SheetTitle>
+      <PanelTitle>Steer</PanelTitle>
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         Across all repos, or pick one:
         <RepoSelect

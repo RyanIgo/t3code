@@ -1,0 +1,51 @@
+import { useLocation } from "@tanstack/react-router";
+import { useSyncExternalStore } from "react";
+
+import { useMediaQuery } from "~/hooks/useMediaQuery";
+
+/**
+ * Fleet fork (#11 pass 3): the desktop home owns the left of the window (For you is its
+ * navigator), so T3's chat list is hidden there. "Chats" on the home brings it back for this
+ * visit; leaving the home and coming back hides it again.
+ */
+let chatsShown = false;
+const listeners = new Set<() => void>();
+
+export function showHomeChats(shown: boolean): void {
+  if (chatsShown === shown) return;
+  chatsShown = shown;
+  for (const listener of listeners) listener();
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+export const useHomeChatsShown = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => chatsShown,
+    () => false,
+  );
+
+/** The phone keeps its own home and the chat list behind ☰ (the sidebar's mobile width). */
+const PHONE_WIDTH = "(max-width: 767px)";
+
+/** The desktop home, not its classic view or a hub page under it. */
+const isDesktopHomeLocation = (pathname: string, search: Record<string, unknown>) =>
+  pathname === "/hub/overview" && !search.path && search.view !== "classic";
+
+/** Whether the app shell hides T3's chat list: on the desktop home, unless Chats was pressed. */
+export function useHomeHidesSidebar(): boolean {
+  const onHome = useLocation({
+    select: (location) =>
+      isDesktopHomeLocation(location.pathname, location.search as Record<string, unknown>),
+  });
+  const phone = useMediaQuery(PHONE_WIDTH);
+  const shown = useHomeChatsShown();
+  if (!onHome && chatsShown) showHomeChats(false);
+  return onHome && !phone && !shown;
+}

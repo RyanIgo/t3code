@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 
 import { openReviewWindow } from "~/components/review/reviewWindow";
@@ -53,4 +54,25 @@ export function useOpenItem() {
         description: "Allow pop-ups for this site.",
       });
   };
+}
+
+/**
+ * #11 pass 3: the bar on top of what the desktop home shows on its right. The window's own top
+ * bar is the left column's, so this one is plain (the `electron` prop matches the page header's).
+ */
+export function PaneHeader(props: {
+  readonly electron?: boolean;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <header
+      className={cn(
+        "flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-3 px-4",
+        props.className,
+      )}
+    >
+      {props.children}
+    </header>
+  );
 }

@@ -12,13 +12,14 @@ import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useSt
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
+import { Sheet, SheetPopup } from "~/components/ui/sheet";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { SheetFrame } from "../phoneNow/NeedSheet";
+import { PanelTitle } from "../phoneNow/panelTitle";
 import { type PhoneNow, usePhoneNow } from "../phoneNow/phoneNowData";
 import { useOpenChat } from "../phoneNow/phoneParts";
 import { useDictation } from "../workItems/dictation";
@@ -314,14 +315,14 @@ export function SteerBody({
   };
   return (
     <Frame bare={props.bare === true} ref={ref}>
-      <SheetTitle>
+      <PanelTitle>
         Steer {props.app}
         {props.chat ? (
           <span className="block truncate text-xs font-normal text-muted-foreground">
             {props.chat.name}
           </span>
         ) : null}
-      </SheetTitle>
+      </PanelTitle>
       <p className="text-xs text-muted-foreground">
         Moves backlog items and tells the repo's existing agents; it never creates an agent.
       </p>

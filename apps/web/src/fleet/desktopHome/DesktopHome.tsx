@@ -3,20 +3,19 @@ import {
   CalendarClockIcon,
   ChevronDownIcon,
   CircleDotIcon,
-  Columns3Icon,
   FolderGit2Icon,
   GaugeIcon,
-  LayoutListIcon,
   ListChecksIcon,
   MenuIcon,
   MessagesSquareIcon,
   MicIcon,
+  PanelLeftIcon,
   PlusIcon,
   ServerIcon,
   SettingsIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -39,12 +38,14 @@ import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
+import type { FleetHubSearch } from "../FleetHubPage";
 import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { refreshNeeds } from "../needs/needsData";
-import { NeedSheet, needLabel } from "../phoneNow/NeedSheet";
+import { NeedSheetContent, needLabel } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
+import { InlinePanelProvider } from "../phoneNow/panelTitle";
 import {
   needWhere,
   refreshPhoneNow,
@@ -55,30 +56,28 @@ import {
 } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat, WhereTag } from "../phoneNow/phoneParts";
 import { isRed, useUrgentRows } from "../phoneNow/urgentRows";
-import {
-  agentChat,
-  agentLine,
-  agentLook,
-  type HomeRepo,
-  useHubHome,
-  waitingFor,
-} from "../phoneRepos/phoneReposData";
+import { PhoneItemsPage } from "../phoneItems/PhoneItemsPage";
+import { agentLook, type HomeRepo, useHubHome, waitingFor } from "../phoneRepos/phoneReposData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import {
   agentsAtWork,
   forYouGroups,
-  type HomeLayout,
+  type HomeOpen,
+  homeOpenKey,
+  homeOpenSearch,
+  nextAfter,
   orderRepos,
-  readHomeLayout,
+  parseHomeOpen,
   roleShort,
-  saveHomeLayout,
+  stepKey,
+  testKey,
 } from "./desktopHomeData";
-import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
-import { SteerPanel } from "./SteerPanel";
-
-const repoPath = (app: string) => `/fleet/project?app=${encodeURIComponent(app)}`;
+import { DesktopRepoPage } from "./DesktopRepoPage";
+import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
+import { showHomeChats, useHomeChatsShown } from "./homeSidebar";
+import { SteerInline } from "./SteerPanel";
 
 const CHIP_TONE = {
   red: "bg-destructive/12 text-destructive",
@@ -93,11 +92,11 @@ const typingIn = (event: KeyboardEvent) =>
   event.altKey ||
   Boolean(
     (event.target as HTMLElement | null)?.closest?.(
-      "input, textarea, select, [contenteditable=true]",
+      "input, textarea, select, [contenteditable=true], [role=dialog]",
     ),
   );
 
-/** A row's key, to find it again for J / K. */
+/** A row's key, to find it again for J / K and in the address. */
 const rowKey = (row: UrgentRow) =>
   row.kind === "need"
     ? `need:${row.need.id}`
@@ -107,216 +106,414 @@ const rowKey = (row: UrgentRow) =>
         ? `chat:${row.key}`
         : `hotfix:${row.ticket.id}`;
 
+type TestRow = ReturnType<typeof useUrgentRows>["data"]["toTest"][number];
+
+const testOpen = (row: TestRow): HomeOpen => ({
+  kind: "items",
+  threadId: row.threadId,
+  environmentId: row.environmentId ?? null,
+  item: row.item.number,
+});
+
 /**
- * Fleet fork (#11): the desktop home, built like the phone. For you, Repos busiest first, Agents
- * at work; a row opens the phone's sheet as a side panel, one Steer box steers several repos, and
- * the rest is behind ☰. Three columns or one, remembered per browser.
+ * Fleet fork (#11 pass 3): the desktop home, with no T3 chat list. The left column navigates (For
+ * you with J / K, Repos, Agents at work); the pick opens on the right and lives in the address.
  */
-export function DesktopHome() {
+export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   const { data, urgent: rows, chats } = useUrgentRows();
   const home = useHubHome();
   const machines = useMachines();
+  const navigate = useNavigate();
   const now = new Date(useNowMinute());
   const nowMs = now.getTime();
-  const [layout, setLayout] = useState<HomeLayout>(readHomeLayout);
-  const [open, setOpen] = useState<UrgentRow | null>(null);
-  const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
-  const [newTicket, setNewTicket] = useState(false);
+  const open = parseHomeOpen(props.search);
+  const openKey = homeOpenKey(open);
+  // What was typed in the summary's Steer box; the address only says Steer is open.
+  const [steerText, setSteerText] = useState("");
 
   const groups = forYouGroups(rows);
-  const ordered = [...groups.urgent, ...groups.answers];
+  const listed = [...groups.urgent, ...groups.answers];
+  const keys = [
+    ...listed.map(rowKey),
+    ...data.toTest.map((row) => testKey(row.threadId, row.item.number)),
+  ];
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
+  const apps = home.repos.map((repo) => repo.app);
 
-  const switchLayout = (next: HomeLayout) => {
-    setLayout(next);
-    saveHomeLayout(next);
+  const show = (next: HomeOpen | null, replace = false) =>
+    void navigate({
+      to: "/hub/$page",
+      params: { page: "overview" },
+      search: homeOpenSearch(next),
+      replace,
+    });
+  const openByKey = (key: string | null, replace = false) => {
+    if (key === null) return show(null, replace);
+    const test = data.toTest.find((row) => testKey(row.threadId, row.item.number) === key);
+    show(test ? testOpen(test) : { kind: "row", key }, replace);
   };
+  // Once a row is dealt with, the next one opens (the summary after the last).
+  const onDone = (key: string) => openByKey(nextAfter(keys, key), true);
 
-  // J / K step through the For-you rows, opening each in the side panel.
-  const step = useEffectEvent((by: number) => {
-    if (ordered.length === 0) return;
-    const at = open ? ordered.findIndex((row) => rowKey(row) === rowKey(open)) : -1;
-    const next = ordered[Math.min(ordered.length - 1, Math.max(0, at + by))];
-    if (next) setOpen(next);
+  // J / K step through For you; "/" goes to Steer. J / K replace the address so Back leaves the
+  // home's walk-through in one step.
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (typingIn(event)) return;
+    if (event.key === "j" || event.key === "J") openByKey(stepKey(keys, openKey, 1), true);
+    else if (event.key === "k" || event.key === "K") openByKey(stepKey(keys, openKey, -1), true);
+    else if (event.key === "/") {
+      event.preventDefault();
+      if (open === null) document.getElementById(STEER_BOX_ID)?.focus();
+      else show({ kind: "steer", app: null });
+    }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window key listener for J / K, removed on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window key listener for J / K and "/", removed on unmount; leaving the home hides the chat list again next time
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (typingIn(event)) return;
-      if (event.key === "j" || event.key === "J") step(1);
-      else if (event.key === "k" || event.key === "K") step(-1);
+    const listener = (event: KeyboardEvent) => onKey(event);
+    window.addEventListener("keydown", listener);
+    return () => {
+      window.removeEventListener("keydown", listener);
+      showHomeChats(false);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const forYou = (
-    <ForYou groups={groups} layout={layout} now={now} toTest={data.toTest} onOpen={setOpen} />
-  );
-  const repos = (
-    <ReposColumn
-      repos={home.repos}
-      layout={layout}
-      nowMs={nowMs}
-      onSteer={(app) => setSteer({ app, text: "" })}
-    />
-  );
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-muted/30">
-      <TopBar
-        machines={machines.length}
-        working={working.length}
-        layout={layout}
-        onLayout={switchLayout}
-        onSteer={(text) => setSteer({ app: null, text })}
-        onNewTicket={() => setNewTicket(true)}
-        apps={home.repos.map((repo) => repo.app)}
-      />
-      {layout === "columns" ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)] xl:grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)_17rem]">
-          <div className="min-h-0 overflow-y-auto border-e bg-background p-4">{forYou}</div>
-          <div className="min-h-0 overflow-y-auto p-4">{repos}</div>
-          <div className="hidden min-h-0 overflow-y-auto border-s bg-background p-4 xl:block">
-            <AgentsAtWork repos={home.repos} nowMs={nowMs} now={now} />
-          </div>
+    <div className="flex min-h-0 flex-1 bg-muted/30">
+      <aside
+        aria-label="For you"
+        className="flex min-h-0 w-[22.5rem] shrink-0 flex-col border-e bg-background 2xl:w-[24rem]"
+      >
+        <LeftHeader
+          machines={machines.length}
+          working={working.length}
+          apps={apps}
+          onSteer={() => show({ kind: "steer", app: null })}
+          onNewTicket={() => show({ kind: "ticket" })}
+          onHome={() => show(null)}
+        />
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3 scrollbar-gutter-both">
+          <ForYou
+            groups={groups}
+            now={now}
+            toTest={data.toTest}
+            openKey={openKey}
+            onOpen={(key) => openByKey(key)}
+          />
+          <ReposList
+            repos={home.repos}
+            nowMs={nowMs}
+            openApp={open?.kind === "repo" ? open.app : null}
+            onOpen={(app) => show({ kind: "repo", app })}
+          />
+          <AgentsAtWork repos={home.repos} nowMs={nowMs} now={now} />
         </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
-          <div className="mx-auto flex max-w-[62.5rem] flex-col gap-6">
-            {forYou}
-            {repos}
-          </div>
-        </div>
-      )}
-
-      <NeedSheet
-        row={open}
-        now={now}
-        side="right"
-        onClose={() => setOpen(null)}
-        body={
-          open?.kind === "asks" ? (
-            <AnswerRun
-              key={open.chat.threadId}
-              title={open.chat.chat ?? open.chat.app ?? "A chat"}
-              asks={open.chat.asks}
-              onBack={null}
-              desktop
-              end={
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Close"
-                  onClick={() => setOpen(null)}
-                >
-                  <XIcon />
-                </Button>
-              }
-              onDone={() => {
-                const at = ordered.findIndex((row) => rowKey(row) === rowKey(open));
-                setOpen(ordered[at + 1] ?? null);
-              }}
-            />
-          ) : undefined
-        }
-      />
-      <SteerPanel
-        target={steer}
-        apps={home.repos.map((repo) => repo.app)}
-        onClose={() => setSteer(null)}
-      />
-      {newTicket ? <PhoneNewTicket panel onClose={() => setNewTicket(false)} /> : null}
+      </aside>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <RightPane
+          open={open}
+          rows={listed}
+          toTestCount={data.toTest.length}
+          groups={groups}
+          now={now}
+          apps={apps}
+          machines={machines.length}
+          working={working.length}
+          steerText={steerText}
+          onSteer={(text) => {
+            setSteerText(text);
+            show({ kind: "steer", app: null });
+          }}
+          onShow={show}
+          onFirst={(key) => openByKey(key)}
+          firstTest={
+            data.toTest[0] ? testKey(data.toTest[0].threadId, data.toTest[0].item.number) : null
+          }
+          onDone={onDone}
+        />
+      </main>
     </div>
   );
 }
 
-function TopBar(props: {
+const STEER_BOX_ID = "desktop-home-steer";
+
+/** The left column's top: Home, how many machines and chats, and the few things to start. */
+function LeftHeader(props: {
   readonly machines: number;
   readonly working: number;
-  readonly layout: HomeLayout;
-  readonly onLayout: (layout: HomeLayout) => void;
-  readonly onSteer: (text: string) => void;
-  readonly onNewTicket: () => void;
   readonly apps: ReadonlyArray<string>;
+  readonly onSteer: () => void;
+  readonly onNewTicket: () => void;
+  readonly onHome: () => void;
 }) {
-  const [text, setText] = useState("");
-  const steerBox = useRef<HTMLInputElement>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window key listener: "/" jumps to the Steer box, removed on unmount
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "/" || typingIn(event)) return;
-      event.preventDefault();
-      steerBox.current?.focus();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  const chats = useHomeChatsShown();
   return (
-    <WorkspacePageHeader electron={isElectron} className="border-b bg-background">
-      <div className="flex min-w-0 shrink-0 flex-col">
-        <h1 className="text-base leading-tight font-semibold">Home</h1>
-        <span className="text-xs text-muted-foreground">
+    <WorkspacePageHeader electron={isElectron} className="gap-2 border-b">
+      <button
+        type="button"
+        onClick={props.onHome}
+        className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
+      >
+        <span className="text-base leading-tight font-semibold">Home</span>
+        <span className="truncate text-xs text-muted-foreground">
           {props.machines} machine{props.machines === 1 ? "" : "s"} · {props.working} chat
           {props.working === 1 ? "" : "s"} working
         </span>
-      </div>
-      <form
-        className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border bg-muted/40 ps-3 pe-1 focus-within:border-ring"
-        onSubmit={(event) => {
-          event.preventDefault();
-          props.onSteer(text.trim());
-          setText("");
-        }}
+      </button>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Steer"
+        title="Steer (/)"
+        onClick={props.onSteer}
       >
-        <MicIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <input
-          ref={steerBox}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          aria-label="Steer anything"
-          placeholder={`Steer anything: "Precon: vendor history next, park drawing compare"`}
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-        />
-        <kbd className="hidden rounded border px-1.5 text-2xs text-muted-foreground md:inline">
-          /
-        </kbd>
-        <Button type="submit" size="sm" variant="ghost">
-          Steer
-        </Button>
-      </form>
-      <Button size="sm" onClick={props.onNewTicket}>
-        <PlusIcon /> New ticket
+        <MicIcon />
       </Button>
-      <div
-        role="radiogroup"
-        aria-label="Home layout"
-        className="flex shrink-0 rounded-md border p-0.5"
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="New ticket"
+        title="New ticket"
+        onClick={props.onNewTicket}
       >
-        {(
-          [
-            { id: "columns", label: "Three columns", icon: <Columns3Icon className="size-4" /> },
-            { id: "single", label: "One column", icon: <LayoutListIcon className="size-4" /> },
-          ] as const
-        ).map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            role="radio"
-            aria-checked={props.layout === option.id}
-            aria-label={option.label}
-            onClick={() => props.onLayout(option.id)}
-            className={cn(
-              "flex size-7 cursor-pointer items-center justify-center rounded text-muted-foreground",
-              props.layout === option.id && "bg-muted text-foreground",
-            )}
-          >
-            {option.icon}
-          </button>
-        ))}
-      </div>
+        <PlusIcon />
+      </Button>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={chats ? "Hide the chat list" : "Show the chat list"}
+        aria-pressed={chats}
+        title={chats ? "Hide T3's chat list" : "Chats: show T3's chat list"}
+        onClick={() => showHomeChats(!chats)}
+      >
+        <PanelLeftIcon />
+      </Button>
       <HomeMenu apps={props.apps} />
     </WorkspacePageHeader>
+  );
+}
+
+/** The right of the home: what is open, or the summary. */
+function RightPane(props: {
+  readonly open: HomeOpen | null;
+  readonly rows: ReadonlyArray<UrgentRow>;
+  readonly groups: ReturnType<typeof forYouGroups>;
+  readonly toTestCount: number;
+  readonly firstTest: string | null;
+  readonly now: Date;
+  readonly apps: ReadonlyArray<string>;
+  readonly machines: number;
+  readonly working: number;
+  readonly steerText: string;
+  readonly onSteer: (text: string) => void;
+  readonly onShow: (open: HomeOpen | null, replace?: boolean) => void;
+  readonly onFirst: (key: string) => void;
+  readonly onDone: (key: string) => void;
+}) {
+  const { open } = props;
+  const close = () => props.onShow(null);
+  const closeButton = (
+    <Button size="icon" variant="ghost" aria-label="Close" onClick={close}>
+      <XIcon />
+    </Button>
+  );
+  if (open === null)
+    return (
+      <HomeSummary
+        groups={props.groups}
+        toTestCount={props.toTestCount}
+        firstTest={props.firstTest}
+        machines={props.machines}
+        working={props.working}
+        onSteer={props.onSteer}
+        onNewTicket={() => props.onShow({ kind: "ticket" })}
+        onFirst={props.onFirst}
+      />
+    );
+  if (open.kind === "repo")
+    return <DesktopRepoPage key={open.app} app={open.app} onClose={close} />;
+  if (open.kind === "ticket") return <PhoneNewTicket panel="inline" onClose={close} />;
+  if (open.kind === "items")
+    return (
+      <PhoneItemsPage
+        key={open.threadId}
+        threadId={open.threadId}
+        environmentId={open.environmentId}
+        embedded={{
+          item: open.item,
+          onItem: (item) => props.onShow({ ...open, item }),
+          onClose: close,
+        }}
+      />
+    );
+  if (open.kind === "steer")
+    return (
+      <Pane title={null} end={closeButton}>
+        <div className="mx-auto w-full max-w-3xl">
+          <SteerInline
+            target={{ app: open.app, text: open.app ? "" : props.steerText }}
+            apps={open.app ? [open.app] : props.apps}
+            onClose={close}
+          />
+        </div>
+      </Pane>
+    );
+  const row = props.rows.find((entry) => rowKey(entry) === open.key);
+  if (!row)
+    return (
+      <Pane title="For you" end={closeButton}>
+        <p className="p-6 text-sm text-muted-foreground">
+          This one isn't waiting on you any more (answered, snoozed or still loading).
+        </p>
+      </Pane>
+    );
+  const done = () => props.onDone(open.key);
+  if (row.kind === "asks")
+    return (
+      <AnswerRun
+        key={row.chat.threadId}
+        title={row.chat.chat ?? row.chat.app ?? "A chat"}
+        asks={row.chat.asks}
+        onBack={null}
+        desktop
+        end={closeButton}
+        onDone={done}
+      />
+    );
+  return (
+    <Pane title={row.kind === "hotfix" ? "Hot fix" : "For you"} end={closeButton}>
+      <InlinePanelProvider>
+        <div className="mx-auto w-full max-w-3xl">
+          <NeedSheetContent key={open.key} row={row} now={props.now} onClose={done} />
+        </div>
+      </InlinePanelProvider>
+    </Pane>
+  );
+}
+
+/**
+ * A plain frame for what the right shows: a bar with its name (none when it names itself) and
+ * Close, then it, scrolling.
+ */
+function Pane(props: {
+  readonly title: string | null;
+  readonly end: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
+      <PaneHeader className="border-b">
+        <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{props.title ?? ""}</h2>
+        {props.end}
+      </PaneHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto">{props.children}</div>
+    </div>
+  );
+}
+
+/** Nothing picked: one Steer box, what is waiting by kind, and how to walk through it. */
+function HomeSummary(props: {
+  readonly groups: ReturnType<typeof forYouGroups>;
+  readonly toTestCount: number;
+  readonly firstTest: string | null;
+  readonly machines: number;
+  readonly working: number;
+  readonly onSteer: (text: string) => void;
+  readonly onNewTicket: () => void;
+  readonly onFirst: (key: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const { urgent, answers } = props.groups;
+  const tiles: ReadonlyArray<{
+    label: string;
+    count: number;
+    tone: string;
+    first: string | null;
+  }> = [
+    {
+      label: "Urgent",
+      count: urgent.length,
+      tone: "text-destructive",
+      first: urgent[0] ? rowKey(urgent[0]) : null,
+    },
+    {
+      label: "Answers",
+      count: answers.length,
+      tone: "text-guest-foreground",
+      first: answers[0] ? rowKey(answers[0]) : null,
+    },
+    {
+      label: "Ready to test",
+      count: props.toTestCount,
+      tone: "text-foreground",
+      first: props.firstTest,
+    },
+  ];
+  const waiting = urgent.length + answers.length + props.toTestCount;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-2xl font-semibold">
+            {waiting === 0 ? "Nothing is waiting on you" : `${waiting} waiting on you`}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {props.working} chat{props.working === 1 ? "" : "s"} working on {props.machines} machine
+            {props.machines === 1 ? "" : "s"}. Pick something on the left, or press J to start at
+            the top.
+          </p>
+        </div>
+        <form
+          className="flex h-11 items-center gap-2 rounded-full border bg-background ps-4 pe-1.5 shadow-xs focus-within:border-ring"
+          onSubmit={(event) => {
+            event.preventDefault();
+            props.onSteer(text.trim());
+          }}
+        >
+          <MicIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            id={STEER_BOX_ID}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            aria-label="Steer anything"
+            placeholder={`Steer anything: "Precon: vendor history next, park drawing compare"`}
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          />
+          <kbd className="rounded border px-1.5 text-2xs text-muted-foreground">/</kbd>
+          <Button type="submit" size="sm">
+            Steer
+          </Button>
+        </form>
+        <div className="grid grid-cols-3 gap-3">
+          {tiles.map((tile) => (
+            <button
+              key={tile.label}
+              type="button"
+              disabled={tile.first === null}
+              onClick={() => tile.first && props.onFirst(tile.first)}
+              className="flex cursor-pointer flex-col gap-1 rounded-xl border bg-card p-4 text-left hover:border-ring/50 disabled:cursor-default disabled:hover:border-border"
+            >
+              <span
+                className={cn("text-3xl font-semibold tabular-nums", tile.count > 0 && tile.tone)}
+              >
+                {tile.count}
+              </span>
+              <span className="text-sm text-muted-foreground">{tile.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          <Button size="sm" variant="outline" onClick={props.onNewTicket}>
+            <PlusIcon /> New ticket
+          </Button>
+          <span>
+            <kbd className="rounded border px-1">J</kbd> /{" "}
+            <kbd className="rounded border px-1">K</kbd> next and previous ·{" "}
+            <kbd className="rounded border px-1">/</kbd> Steer
+          </span>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -328,7 +525,7 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
   const { setView } = useFleetSidebarView();
   const hub = (page: string, search: Record<string, string> = {}) =>
     void navigate({ to: "/hub/$page", params: { page }, search });
-  const openRepo = (app: string) => hub("repos", { path: repoPath(app) });
+  const openRepo = (app: string) => hub("overview", { open: `repo:${app}` });
   const items: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void } | "-"> = [
     {
       label: "Machines",
@@ -346,7 +543,10 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
     {
       label: "All chats",
       icon: <MessagesSquareIcon />,
-      open: () => setView("all"),
+      open: () => {
+        setView("all");
+        showHomeChats(true);
+      },
     },
     {
       label: "Work Items by chat",
@@ -447,110 +647,106 @@ function GroupTitle(props: {
 
 function ForYou(props: {
   readonly groups: ReturnType<typeof forYouGroups>;
-  readonly layout: HomeLayout;
   readonly now: Date;
-  readonly toTest: ReturnType<typeof useUrgentRows>["data"]["toTest"];
-  readonly onOpen: (row: UrgentRow) => void;
+  readonly toTest: ReadonlyArray<TestRow>;
+  readonly openKey: string | null;
+  readonly onOpen: (key: string) => void;
 }) {
   const { groups, now } = props;
-  const openItem = useOpenItem();
   const total = groups.urgent.length + groups.answers.length + props.toTest.length;
-  const openTest = (row: (typeof props.toTest)[number]) => openItem(row, row.item.number);
-
-  const urgentList = (
-    <div>
-      <GroupTitle title="Urgent" count={groups.urgent.length} tone="red" />
-      {groups.urgent.length === 0 ? (
-        <Empty>Nothing urgent.</Empty>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {groups.urgent.map((row) => (
-            <li key={rowKey(row)}>
-              <UrgentCard row={row} now={now} onOpen={() => props.onOpen(row)} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-  const answersList = (
-    <div>
-      <GroupTitle title="Answers" count={groups.answers.length} tone="purple" />
-      {groups.answers.length === 0 ? (
-        <Empty>No questions waiting.</Empty>
-      ) : (
-        <ul className="flex flex-col gap-1.5">
-          {groups.answers.map((row) => (
-            <li key={rowKey(row)}>
-              <AnswerCard row={row} now={now} onOpen={() => props.onOpen(row)} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-  const testList =
-    props.toTest.length > 0 ? (
-      <div>
-        <GroupTitle
-          title="Ready to test"
-          count={props.toTest.length}
-          tone="muted"
-          end={<WhereTag where="computer" short />}
-        />
-        <ul className="flex flex-col gap-1.5">
-          {props.toTest.map((row) => (
-            <li key={row.id}>
-              <button
-                type="button"
-                onClick={() => openTest(row)}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 py-2 text-left hover:bg-muted/60"
-              >
-                <RepoBadge app={row.app ?? "?"} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">
-                    #{row.item.number} {row.item.title}
-                  </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"}
-                  </span>
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground">Open sheet ›</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    ) : null;
-
   return (
     <section className="flex flex-col gap-4">
       <h2 className="flex items-baseline gap-2 text-sm font-semibold">
         For you
         <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{total}</span>
         <span className="ms-auto text-xs font-normal text-muted-foreground">
-          oldest first in each group
+          <kbd className="rounded border px-1">J</kbd> <kbd className="rounded border px-1">K</kbd>{" "}
+          to step
         </span>
       </h2>
-      {props.layout === "single" ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {urgentList}
-          <div className="flex flex-col gap-4">
-            {answersList}
-            {testList}
-          </div>
+      <div>
+        <GroupTitle title="Urgent" count={groups.urgent.length} tone="red" />
+        {groups.urgent.length === 0 ? (
+          <Empty>Nothing urgent.</Empty>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {groups.urgent.map((row) => (
+              <li key={rowKey(row)}>
+                <UrgentCard
+                  row={row}
+                  now={now}
+                  selected={props.openKey === rowKey(row)}
+                  onOpen={() => props.onOpen(rowKey(row))}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div>
+        <GroupTitle title="Answers" count={groups.answers.length} tone="purple" />
+        {groups.answers.length === 0 ? (
+          <Empty>No questions waiting.</Empty>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {groups.answers.map((row) => (
+              <li key={rowKey(row)}>
+                <AnswerCard
+                  row={row}
+                  now={now}
+                  selected={props.openKey === rowKey(row)}
+                  onOpen={() => props.onOpen(rowKey(row))}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {props.toTest.length > 0 ? (
+        <div>
+          <GroupTitle
+            title="Ready to test"
+            count={props.toTest.length}
+            tone="muted"
+            end={<WhereTag where="computer" short />}
+          />
+          <ul className="flex flex-col gap-1.5">
+            {props.toTest.map((row) => {
+              const key = testKey(row.threadId, row.item.number);
+              return (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    aria-current={props.openKey === key ? "true" : undefined}
+                    onClick={() => props.onOpen(key)}
+                    className={cn(
+                      "flex w-full cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 py-2 text-left hover:bg-muted/60",
+                      props.openKey === key && SELECTED,
+                    )}
+                  >
+                    <RepoBadge app={row.app ?? "?"} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">
+                        #{row.item.number} {row.item.title}
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
-      ) : (
-        <>
-          {urgentList}
-          {answersList}
-          {testList}
-        </>
-      )}
+      ) : null}
       <EverythingElse now={now} />
     </section>
   );
 }
+
+/** The row open on the right. */
+const SELECTED = "border-ring bg-accent ring-1 ring-ring/40 hover:bg-accent";
 
 /**
  * #11 pass 2: Everything else at the foot of For you. Snoozed and Finished, not opened, each a
@@ -712,6 +908,7 @@ function Empty(props: { readonly children: ReactNode }) {
 function UrgentCard(props: {
   readonly row: UrgentRow;
   readonly now: Date;
+  readonly selected: boolean;
   readonly onOpen: () => void;
 }) {
   const { row, now } = props;
@@ -747,7 +944,7 @@ function UrgentCard(props: {
           }
         : null;
   if (!view) return null;
-  // Choices answer the item's block right from the card; anything else opens the panel.
+  // Choices answer the item's block right from the card; anything else opens on the right.
   const need = row.kind === "need" ? row.need : null;
   const choices = need?.item && need.deploy === undefined ? need.options : [];
   const choose = (option: string) => {
@@ -764,8 +961,10 @@ function UrgentCard(props: {
   };
   return (
     <div
+      aria-current={props.selected ? "true" : undefined}
       className={cn(
         "flex flex-col gap-1 rounded-lg border border-l-4 bg-card px-3 py-2",
+        props.selected && SELECTED,
         red ? "border-l-destructive" : "border-l-warning",
       )}
     >
@@ -808,13 +1007,6 @@ function UrgentCard(props: {
         ))}
         <span className="ms-auto flex items-center gap-2 text-xs text-muted-foreground">
           {timeAgo(row.at, now)}
-          <button
-            type="button"
-            onClick={props.onOpen}
-            className="cursor-pointer font-medium text-foreground hover:underline"
-          >
-            Open ›
-          </button>
         </span>
       </span>
     </div>
@@ -825,6 +1017,7 @@ function UrgentCard(props: {
 function AnswerCard(props: {
   readonly row: UrgentRow;
   readonly now: Date;
+  readonly selected: boolean;
   readonly onOpen: () => void;
 }) {
   const { row, now } = props;
@@ -852,8 +1045,12 @@ function AnswerCard(props: {
   return (
     <button
       type="button"
+      aria-current={props.selected ? "true" : undefined}
       onClick={props.onOpen}
-      className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-l-4 border-l-guest bg-card px-2.5 py-2 text-left hover:bg-muted/60"
+      className={cn(
+        "flex w-full cursor-pointer items-center gap-2 rounded-lg border border-l-4 border-l-guest bg-card px-2.5 py-2 text-left hover:bg-muted/60",
+        props.selected && SELECTED,
+      )}
     >
       <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-guest text-xs font-bold text-white">
         ?
@@ -863,16 +1060,16 @@ function AnswerCard(props: {
         <span className="block truncate text-xs text-muted-foreground">{view.detail}</span>
         {view.settled ? <MaybeSettledTag /> : null}
       </span>
-      <span className="shrink-0 text-xs font-medium">Answer ›</span>
     </button>
   );
 }
 
-function ReposColumn(props: {
+/** Repos busiest first, one line each; a repo opens its page on the right. */
+function ReposList(props: {
   readonly repos: ReadonlyArray<HomeRepo>;
-  readonly layout: HomeLayout;
   readonly nowMs: number;
-  readonly onSteer: (app: string) => void;
+  readonly openApp: string | null;
+  readonly onOpen: (app: string) => void;
 }) {
   const phone = useUrgentRows().data;
   const [showQuiet, setShowQuiet] = useState(false);
@@ -885,32 +1082,23 @@ function ReposColumn(props: {
   );
   const shown = showQuiet ? [...busy, ...quiet] : busy;
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-col gap-1.5">
       <h2 className="flex items-baseline gap-2 text-sm font-semibold">
         Repos
-        <span className="text-xs font-normal text-muted-foreground">
-          busiest first ·{" "}
-          {props.layout === "single"
-            ? "agents shown inside each card"
-            : `${busy.length} of ${props.repos.length}`}
-        </span>
+        <span className="text-xs font-normal text-muted-foreground">busiest first</span>
       </h2>
       {props.repos.length === 0 ? (
         <Empty>Loading the repos…</Empty>
       ) : (
-        <ul
-          className={cn(
-            "grid gap-3",
-            props.layout === "single" ? "md:grid-cols-2" : "2xl:grid-cols-2",
-          )}
-        >
+        <ul className="flex flex-col">
           {shown.map((repo) => (
             <li key={repo.app}>
-              <RepoCard
+              <RepoRow
                 repo={repo}
                 chips={(waiting.get(repo.app) ?? empty).chips}
                 nowMs={props.nowMs}
-                onSteer={() => props.onSteer(repo.app)}
+                selected={props.openApp === repo.app}
+                onOpen={() => props.onOpen(repo.app)}
               />
             </li>
           ))}
@@ -920,132 +1108,72 @@ function ReposColumn(props: {
         <button
           type="button"
           onClick={() => setShowQuiet(!showQuiet)}
-          className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-left text-xs text-muted-foreground hover:bg-muted/60"
+          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted/60"
         >
           <span className="min-w-0 flex-1 truncate">
-            Quiet: {quiet.map((repo) => repo.app).join(" · ")}
-            {props.layout === "columns" ? ": nothing waiting, no agent working" : ""}
+            {showQuiet ? "Hide quiet repos" : `Quiet: ${quiet.map((repo) => repo.app).join(" · ")}`}
           </span>
-          <span className="shrink-0 font-medium text-foreground">
-            {showQuiet ? "Hide" : "Show"}
-          </span>
+          <ChevronDownIcon
+            className={cn("size-3 shrink-0 transition-transform", showQuiet && "rotate-180")}
+          />
         </button>
       ) : null}
     </section>
   );
 }
 
-function RepoCard(props: {
+/** One repo: its name, what waits on Rigo there, and a dot per agent. */
+function RepoRow(props: {
   readonly repo: HomeRepo;
   readonly chips: ReturnType<typeof waitingFor>["chips"];
   readonly nowMs: number;
-  readonly onSteer: () => void;
+  readonly selected: boolean;
+  readonly onOpen: () => void;
 }) {
   const { repo } = props;
-  const navigate = useNavigate();
-  const openChat = useOpenChat();
-  const openRepo = () =>
-    void navigate({
-      to: "/hub/$page",
-      params: { page: "repos" },
-      search: { path: repoPath(repo.app) },
-    });
-  const machine = repo.roster
-    .flatMap((agent) => agent.chats.map((chat) => chat.machine))
-    .find((name) => Boolean(name));
   return (
-    <div
-      className="flex cursor-pointer flex-col gap-2 rounded-xl border bg-card p-3 hover:border-ring/50"
-      onClick={openRepo}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && event.target === event.currentTarget) openRepo();
-      }}
-      role="link"
-      tabIndex={0}
-      aria-label={`Open ${repo.app}`}
-    >
-      <div className="flex items-center gap-2">
-        <RepoBadge app={repo.app} large />
-        <span className="min-w-0 flex-1 truncate font-semibold">
-          {repo.app}
-          {machine ? (
-            <span className="ms-1.5 text-xs font-normal text-muted-foreground">· {machine}</span>
-          ) : null}
-        </span>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={(event) => {
-            event.stopPropagation();
-            props.onSteer();
-          }}
-        >
-          <MicIcon /> Steer
-        </Button>
-      </div>
-      {repo.now ? (
-        <p className="line-clamp-1 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Now:</span> {repo.now}
-        </p>
-      ) : null}
-      {props.chips.length > 0 ? (
-        <span className="flex flex-wrap gap-1">
-          {props.chips.map((chip) => (
-            <span
-              key={chip.label}
-              className={cn(
-                "rounded-full px-1.5 text-2xs leading-5 font-semibold",
-                CHIP_TONE[chip.tone],
-              )}
-            >
-              {chip.label}
-            </span>
-          ))}
-        </span>
-      ) : (
-        <span className="text-xs text-muted-foreground">Nothing waiting on you</span>
+    <button
+      type="button"
+      aria-current={props.selected ? "true" : undefined}
+      onClick={props.onOpen}
+      className={cn(
+        "flex w-full cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-muted/60",
+        props.selected && SELECTED,
       )}
-      {repo.roster.length > 0 ? (
-        <div className="grid grid-cols-3 gap-1.5">
-          {repo.roster.map((agent) => {
-            const look = agentLook(agent, props.nowMs);
-            const chat = agentChat(agent, props.nowMs);
-            return (
-              <button
+    >
+      <RepoBadge app={repo.app} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{repo.app}</span>
+          <span aria-hidden className="flex shrink-0 gap-0.5">
+            {repo.roster.map((agent) => (
+              <span
                 key={agent.role}
-                type="button"
-                aria-label={`${roleShort(agent.role)}: ${chat ? "open this agent's chat" : `open ${repo.app}`}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (chat) openChat(chat.threadId, chat.environmentId ?? null);
-                  else openRepo();
-                }}
+                className={cn("size-1.5 rounded-full", LOOK_DOT[agentLook(agent, props.nowMs)])}
+              />
+            ))}
+          </span>
+        </span>
+        {props.chips.length > 0 ? (
+          <span className="flex flex-wrap gap-1">
+            {props.chips.map((chip) => (
+              <span
+                key={chip.label}
                 className={cn(
-                  "flex min-w-0 cursor-pointer flex-col gap-0.5 rounded-lg border bg-background px-2 py-1.5 text-left hover:bg-muted/60",
-                  look === "waiting" && "border-warning/60",
+                  "rounded-full px-1.5 text-2xs leading-4 font-semibold",
+                  CHIP_TONE[chip.tone],
                 )}
               >
-                <span className="flex items-center gap-1.5 text-xs font-medium">
-                  <span
-                    aria-hidden
-                    className={cn("size-1.5 shrink-0 rounded-full", LOOK_DOT[look])}
-                  />
-                  {roleShort(agent.role)}
-                </span>
-                <span
-                  className={cn(
-                    "truncate text-2xs text-muted-foreground",
-                    look === "waiting" && "text-warning-foreground",
-                  )}
-                >
-                  {agentLine(agent, props.nowMs)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
+                {chip.label}
+              </span>
+            ))}
+          </span>
+        ) : null}
+        {repo.now ? (
+          <span className="truncate text-2xs text-muted-foreground">{repo.now}</span>
+        ) : null}
+      </span>
+    </button>
   );
 }
 

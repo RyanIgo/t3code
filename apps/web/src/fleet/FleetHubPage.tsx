@@ -53,6 +53,10 @@ export interface FleetHubSearch {
   /** The phone's Work Items page (#8): the chat, and its machine when known. */
   readonly thread?: string;
   readonly env?: string;
+  /** What the desktop home shows on its right (#11 pass 3); see parseHomeOpen. */
+  readonly open?: string;
+  /** The Work Item open there, by number. */
+  readonly item?: number;
 }
 
 /**
@@ -65,7 +69,11 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
   const path = text(search.path);
   const thread = text(search.thread);
   const env = text(search.env);
+  const open = text(search.open);
+  const item = Number(search.item);
   return {
+    ...(open ? { open } : {}),
+    ...(Number.isInteger(item) && item > 0 ? { item } : {}),
     ...(path?.startsWith("/fleet/") ? { path } : {}),
     ...(search.view === "classic" ? { view: "classic" as const } : {}),
     ...(thread ? { thread } : {}),
@@ -79,7 +87,7 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
  */
 function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
   if (page === "overview" && !isMobile && !search.path && search.view !== "classic")
-    return <DesktopHome />;
+    return <DesktopHome search={search} />;
   if (page === "now") return <PhoneNowPage />;
   if (page === "answer") return <PhoneAnswerPage />;
   if (page === "items" && search.thread)

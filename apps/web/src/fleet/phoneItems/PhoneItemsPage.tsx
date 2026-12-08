@@ -582,26 +582,44 @@ function Group(props: {
 export function PhoneItemsPage(props: {
   readonly threadId: string;
   readonly environmentId: string | null;
+  /**
+   * #11 pass 3: drawn in the desktop home's right-hand area. The open item is the home's (it is in
+   * the address), and Back closes the panel instead of leaving the page.
+   */
+  readonly embedded?: {
+    readonly item: number | null;
+    readonly onItem: (number: number | null) => void;
+    readonly onClose: () => void;
+  };
 }) {
-  const { threadId } = props;
+  const { threadId, embedded } = props;
   const { items, loaded, app, meta } = useWorkItems(threadId);
   const threads = useVisibleThreadShells();
   const title = threads.find((thread) => thread.id === threadId)?.title ?? "Work Items";
   const router = useRouter();
   const openChat = useOpenChat();
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [ownOpenId, setOwnOpenId] = useState<string | null>(null);
   const [status, setStatus] = useState<{ target: StatusTarget; closing: boolean } | null>(null);
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
-  const open = items.find((item) => item.id === openId) ?? null;
+  const open =
+    (embedded
+      ? items.find((item) => item.number === embedded.item)
+      : items.find((item) => item.id === ownOpenId)) ?? null;
+  const setOpenId = (id: string | null) => {
+    if (!embedded) return setOwnOpenId(id);
+    embedded.onItem(items.find((item) => item.id === id)?.number ?? null);
+  };
   const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
 
   const back = (
     <Button
       size="icon-lg"
       variant="ghost"
-      aria-label={open ? "All items" : "Back"}
-      onClick={() => (open ? setOpenId(null) : router.history.back())}
+      aria-label={open ? "All items" : embedded ? "Close" : "Back"}
+      onClick={() =>
+        open ? setOpenId(null) : embedded ? embedded.onClose() : router.history.back()
+      }
     >
       <ChevronLeftIcon />
     </Button>
@@ -631,7 +649,12 @@ export function PhoneItemsPage(props: {
         end={chatButton}
         bordered
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-24">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3",
+          embedded ? "pb-8 *:mx-auto *:w-full *:max-w-3xl" : "pb-24",
+        )}
+      >
         {open ? (
           <ItemView
             key={open.id}
