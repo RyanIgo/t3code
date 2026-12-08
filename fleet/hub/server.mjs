@@ -37,7 +37,14 @@ import { needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
 import { chatAsks, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
-import { changeItems, itemsView, markAgentRead, planWake, wakeDue } from "./workItems.mjs";
+import {
+  changeItems,
+  itemsView,
+  markAgentRead,
+  planWake,
+  resettleAll,
+  wakeDue,
+} from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
@@ -2113,6 +2120,15 @@ if (OWNERS.size === 0) {
 await NodeFSP.mkdir(DATA_ROOT, { recursive: true, mode: 0o700 });
 notes = openNotesDb(NodePath.join(DATA_ROOT, "hub.sqlite"));
 if (notes.importOnce(await readDocument("desknotes"))) log("desknotes imported into hub.sqlite");
+// Items whose checks were settled under an older status rule get the current one at start, so an
+// item whose newest checks all passed reads Done instead of sitting at Agent working.
+if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
+  let resettled = 0;
+  notes.change((doc) => {
+    resettled = resettleAll(doc.workItems);
+  }, "hub");
+  log("work items resettled", { resettled });
+}
 // desknotes.json stays a copy of the latest notes (a few seconds behind), so an older hub release
 // still starts with today's notes if this one is rolled back.
 let mirror = null;

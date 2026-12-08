@@ -9,6 +9,7 @@ import {
   pickupSlot,
   planWake,
   wakeDue,
+  resettleAll,
 } from "./workItems.mjs";
 
 let n = 0;
@@ -413,6 +414,99 @@ describe("work items", () => {
     expect(fresh.state.items[0].status).toBe("test");
     expect(itemSummary(fresh.state.items[0])).toMatchObject({ toTest: 1, needsYou: true });
     expect(step(state, { op: "handback", item: 1 }, "agent").error).toMatch(/Only Rigo/);
+  });
+
+  it("closes an item once its newest checks pass, past old fails and parked checks", () => {
+    const at = (time) => `2026-12-08T${time}.000Z`;
+    let n = 0;
+    const step = (state, body, time, by = "Rigo") => {
+      const result = changeItems(state, body, { at: at(time), by, id: `p${(n += 1)}` });
+      if (result.error) throw new Error(result.error);
+      return result;
+    };
+    let state = step(undefined, { op: "create", type: "bug", title: "Reopen" }, "10:00:00").state;
+    const first = step(
+      state,
+      { op: "comment", item: 1, kind: "test", text: "Reopen works" },
+      "10:01:00",
+      "agent",
+    );
+    state = step(
+      first.state,
+      { op: "result", item: 1, test: first.comment.id, outcome: "fail" },
+      "10:02:00",
+    ).state;
+    expect(state.items[0].status).toBe("agent");
+    // A check Rigo never ran, then he hands the item back: it's parked.
+    state = step(
+      state,
+      { op: "comment", item: 1, kind: "test", text: "Old check" },
+      "10:03:00",
+      "agent",
+    ).state;
+    state = step(state, { op: "handback", item: 1 }, "10:04:00").state;
+    // The fix: a new check, which he passes.
+    const fixed = step(
+      state,
+      { op: "comment", item: 1, kind: "test", text: "Reopen works now" },
+      "10:05:00",
+      "agent",
+    );
+    state = step(
+      fixed.state,
+      { op: "result", item: 1, test: fixed.comment.id, outcome: "pass" },
+      "10:06:00",
+    ).state;
+    expect(state.items[0].status).toBe("done");
+  });
+
+  it("still sends an item back when the newest check fails", () => {
+    const at = (time) => `2026-12-08T${time}.000Z`;
+    let n = 0;
+    const step = (state, body, time, by = "Rigo") => {
+      const result = changeItems(state, body, { at: at(time), by, id: `q${(n += 1)}` });
+      if (result.error) throw new Error(result.error);
+      return result;
+    };
+    let state = step(undefined, { op: "create", type: "bug", title: "X" }, "11:00:00").state;
+    const a = step(state, { op: "comment", item: 1, kind: "test", text: "A" }, "11:01:00", "agent");
+    state = step(
+      a.state,
+      { op: "result", item: 1, test: a.comment.id, outcome: "pass" },
+      "11:02:00",
+    ).state;
+    const b = step(state, { op: "comment", item: 1, kind: "test", text: "B" }, "11:03:00", "agent");
+    state = step(
+      b.state,
+      { op: "result", item: 1, test: b.comment.id, outcome: "fail" },
+      "11:04:00",
+    ).state;
+    expect(state.items[0].status).toBe("agent");
+  });
+
+  it("wakes the agent for unread changes saved before the hub kept their time", () => {
+    const state = {
+      mode: "realtime",
+      humanVersion: 24,
+      agentSeen: 0,
+      toldVersion: null,
+      lastHumanAt: null,
+      items: [],
+    };
+    expect(wakeDue(state, Date.parse("2026-12-08T12:00:00.000Z"))).toBe("changes");
+  });
+
+  it("resettles open items to the current status rule", () => {
+    const item = {
+      number: 1,
+      status: "agent",
+      comments: [
+        { kind: "test", id: "t1", at: "2026-12-08T10:01:00.000Z", text: "A" },
+        { kind: "result", testId: "t1", outcome: "pass", at: "2026-12-08T10:02:00.000Z" },
+      ],
+    };
+    expect(resettleAll({ chat: { items: [item] } })).toBe(1);
+    expect(item.status).toBe("done");
   });
 
   describe("the hub wakes the agent", () => {

@@ -200,9 +200,20 @@ function settleStatus(item) {
     .filter((c) => c.kind === "result" && c.outcome === "fail" && results.get(c.testId) === "fail")
     .reduce((latest, c) => (c.at > latest ? c.at : latest), "");
   const pending = pendingTests(item);
-  const outcomes = [...results.values()];
+  // Checks that still count: untested checks parked by a hand-back don't, so an item whose
+  // newer checks all passed isn't held back by ones Rigo never ran.
+  const counted = item.comments.filter(
+    (c) =>
+      c.kind === "test" &&
+      results.has(c.id) &&
+      (results.get(c.id) !== null || afterHandBack(item, c)),
+  );
+  const outcomes = counted.map((c) => results.get(c.id));
+  // A fail is settled once a check posted after it has passed (the fix was tested).
+  const failSettled =
+    Boolean(lastFailAt) && counted.some((c) => c.at > lastFailAt && results.get(c.id) === "pass");
   if (lastFailAt && pending.some((c) => c.at > lastFailAt)) item.status = "test";
-  else if (outcomes.includes("fail")) item.status = "agent";
+  else if (outcomes.includes("fail") && !failSettled) item.status = "agent";
   else if (pending.length > 0) item.status = "test";
   else if (outcomes.includes(null)) item.status = "agent";
   else item.status = openQuestions(item) === 0 ? "done" : "test";
@@ -891,10 +902,27 @@ export function wakeDue(state, nowMs) {
   }
   const told = Math.max(state.agentSeen ?? 0, state.toldVersion ?? 0);
   if ((state.humanVersion ?? 0) <= told) return null;
-  // Only changes made since the hub started keeping time; older unread changes wait for a window.
-  if (!state.lastHumanAt) return null;
+  // Changes saved before the hub kept their time have waited long enough: wake for them now.
+  if (!state.lastHumanAt) return "changes";
   const quietFor = nowMs - Date.parse(state.lastHumanAt);
   return quietFor >= WAKE_QUIET_MS ? "changes" : null;
+}
+
+/**
+ * Re-applies the status rule to every open item (an item at Agent working or Your move whose
+ * checks were settled under an older rule). Returns how many changed; the caller saves.
+ */
+export function resettleAll(workItems) {
+  let changed = 0;
+  for (const state of Object.values(workItems ?? {})) {
+    for (const item of state?.items ?? []) {
+      if (item.status !== "agent" && item.status !== "test") continue;
+      const before = item.status;
+      settleStatus(item);
+      if (item.status !== before) changed += 1;
+    }
+  }
+  return changed;
 }
 
 /** What the agent is told when Rigo sends something from the phone (#8). */
