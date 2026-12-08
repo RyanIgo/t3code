@@ -135,12 +135,16 @@ function snoozeFor(row: UrgentRow, until: Date): Promise<unknown> {
 
 export function SheetFrame({
   ref,
+  handle,
   children,
 }: {
   readonly ref?: Ref<HTMLDivElement> | undefined;
+  /** The grab handle on top; a bottom sheet's, so off inline and in a right-hand panel. */
+  readonly handle?: boolean;
   readonly children: ReactNode;
 }) {
   const inline = useInlinePanel();
+  const showHandle = handle ?? !inline;
   return (
     <div
       ref={ref}
@@ -148,7 +152,9 @@ export function SheetFrame({
       className="flex min-h-0 flex-col overflow-y-auto pb-safe scrollbar-gutter-both outline-none"
     >
       <div className="flex flex-col gap-3 p-4">
-        {inline ? null : <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/30" />}
+        {showHandle ? (
+          <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/30" />
+        ) : null}
         {children}
       </div>
     </div>
@@ -176,7 +182,7 @@ function SheetHead(props: {
   );
 }
 
-function SnoozeButtons(props: {
+export function SnoozeButtons(props: {
   readonly now: Date;
   readonly busy: boolean;
   readonly onSnooze: (until: Date) => void;
@@ -317,7 +323,8 @@ function TicketSheetBody({
       to: "/hub/$page",
       params: { page: "repos" },
       search: {
-        path: `/fleet/project?app=${encodeURIComponent(ticket.app)}#ticket-${ticket.id}`,
+        path: `/fleet/project?app=${encodeURIComponent(ticket.app)}`,
+        ticket: ticket.id,
       },
     });
   return (
