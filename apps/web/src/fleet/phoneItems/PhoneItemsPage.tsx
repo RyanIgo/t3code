@@ -30,6 +30,7 @@ import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
 import { useDictation } from "../workItems/dictation";
 import { ForYouBox } from "../workItems/ForYouBox";
 import {
+  AgentDot,
   ItemStatusSheet,
   sendItemStatus,
   type StatusTarget,
@@ -38,6 +39,8 @@ import {
 import {
   FOLDED_GROUPS,
   groupItems,
+  MUTED_GROUPS,
+  nothingForYou,
   imageUrl,
   type WorkItem,
   type WorkMode,
@@ -106,6 +109,8 @@ function useLongPress(onLong: () => void, onTap: () => void) {
 
 function ItemRow(props: {
   readonly item: WorkItem;
+  /** #10: the agent's item, greyed like disabled; still opens. */
+  readonly muted?: boolean;
   readonly onOpen: () => void;
   readonly onPark: () => void;
 }) {
@@ -116,6 +121,7 @@ function ItemRow(props: {
       className={cn(
         "flex min-h-11 w-full items-center gap-1 rounded-xl border bg-card ps-3 pe-1",
         props.item.summary.needsYou && "border-l-4 border-l-guest",
+        props.muted && "opacity-55 grayscale",
       )}
     >
       <button
@@ -537,6 +543,7 @@ function Group(props: {
   readonly label: string;
   readonly count: number;
   readonly folded: boolean;
+  readonly muted?: boolean;
   readonly children: ReactNode;
 }) {
   const [open, setOpen] = useState(!props.folded);
@@ -549,6 +556,7 @@ function Group(props: {
         className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-muted-foreground"
       >
         <ChevronRightIcon className={cn("size-4 transition-transform", open && "rotate-90")} />
+        {props.muted ? <AgentDot /> : null}
         {props.label} · {props.count}
       </button>
       {open ? <ul className="flex flex-col gap-1.5">{props.children}</ul> : null}
@@ -668,6 +676,9 @@ export function PhoneItemsPage(props: {
               <p className="text-sm text-muted-foreground">No Work Items on this chat yet.</p>
             ) : null}
             {!loaded ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+            {loaded && nothingForYou(items) ? (
+              <p className="text-sm text-muted-foreground">{nothingForYou(items)}</p>
+            ) : null}
             {groupItems(items).map((group) =>
               group.items.length === 0 ? null : (
                 <Group
@@ -675,11 +686,13 @@ export function PhoneItemsPage(props: {
                   label={group.label}
                   count={group.items.length}
                   folded={FOLDED_GROUPS.has(group.id)}
+                  muted={MUTED_GROUPS.has(group.id)}
                 >
                   {group.items.map((item) => (
                     <li key={item.id}>
                       <ItemRow
                         item={item}
+                        muted={MUTED_GROUPS.has(group.id)}
                         onOpen={() => setOpenId(item.id)}
                         onPark={() =>
                           setStatus({ target: statusTarget(threadId, item), closing: false })

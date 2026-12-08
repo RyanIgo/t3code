@@ -4,7 +4,10 @@ import {
   cleanUrl,
   currentChoice,
   flagKey,
+  FOLDED_GROUPS,
   groupItems,
+  MUTED_GROUPS,
+  nothingForYou,
   itemsChangedMessage,
   itemTrack,
   stalledMinutes,
@@ -114,6 +117,54 @@ describe("groupItems and testOutcomes", () => {
       ["done", []],
       ["stashed", ["s"]],
     ]);
+  });
+
+  it("#10: lists the agent's items open but muted, after what is Rigo's", () => {
+    const items = parseWorkItems({
+      items: [
+        raw({ id: "a", status: "agent" }),
+        raw({ id: "t", status: "test" }),
+        raw({ id: "n" }),
+      ],
+    });
+    const groups = groupItems(items);
+    expect(groups.map((group) => [group.id, group.items.map((item) => item.id)])).toEqual([
+      ["pinned", []],
+      ["you", []],
+      ["new", ["n"]],
+      ["agent", ["a", "t"]],
+      ["waiting", []],
+      ["parked", []],
+      ["done", []],
+      ["stashed", []],
+    ]);
+    expect(FOLDED_GROUPS.has("agent")).toBe(false);
+    expect(MUTED_GROUPS.has("agent")).toBe(true);
+    expect(["waiting", "parked", "done", "stashed"].every((id) => FOLDED_GROUPS.has(id))).toBe(
+      true,
+    );
+  });
+
+  it("#10: says when nothing is Rigo's move, with how many the agent has", () => {
+    const agent = (id: string) => raw({ id, status: "agent", summary: { move: "agent" } });
+    expect(nothingForYou(parseWorkItems({ items: [agent("a"), agent("b")] }))).toBe(
+      "Nothing for you right now: 2 items with the agent",
+    );
+    expect(nothingForYou(parseWorkItems({ items: [agent("a"), raw({ id: "n" })] }))).toBe(
+      "Nothing for you right now: 1 item with the agent",
+    );
+    expect(nothingForYou(parseWorkItems({ items: [raw({ id: "d", status: "done" })] }))).toBe(
+      "Nothing for you right now",
+    );
+    expect(
+      nothingForYou(
+        parseWorkItems({
+          items: [agent("a"), raw({ id: "y", status: "test", summary: { needsYou: true } })],
+        }),
+      ),
+    ).toBeNull();
+    expect(nothingForYou([])).toBeNull();
+    expect(nothingForYou(parseWorkItems({ items: [raw({ id: "s", stashed: true })] }))).toBeNull();
   });
 
   it("reads an item's flag, Dev when the stage is unknown", () => {

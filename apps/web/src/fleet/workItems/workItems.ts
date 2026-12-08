@@ -748,14 +748,27 @@ export function cleanUrl(url: string): { readonly host: string; readonly rest: s
   }
 }
 
-/** Groups that start folded; an item open in one still shows. "Agent on it" sits at the bottom. */
-export const FOLDED_GROUPS: ReadonlySet<string> = new Set([
-  "agent",
-  "waiting",
-  "parked",
-  "done",
-  "stashed",
-]);
+/** Groups that start folded; an item open in one still shows. */
+export const FOLDED_GROUPS: ReadonlySet<string> = new Set(["waiting", "parked", "done", "stashed"]);
+
+/**
+ * #10: groups shown muted (greyed, like disabled, still clickable): the agent's work, listed after
+ * what is Rigo's so the top of the list is only his.
+ */
+export const MUTED_GROUPS: ReadonlySet<string> = new Set(["agent"]);
+
+/**
+ * #10: the calm line at the top when nothing is Rigo's move ("Needs you" is empty); null when
+ * something is, or the list is empty.
+ */
+export function nothingForYou(items: ReadonlyArray<WorkItem>): string | null {
+  const active = items.filter((item) => !item.stashed);
+  if (active.length === 0 || active.some((item) => item.summary.needsYou)) return null;
+  const withAgent = active.filter((item) => item.summary.move === "agent").length;
+  return withAgent === 0
+    ? "Nothing for you right now"
+    : `Nothing for you right now: ${withAgent} item${withAgent === 1 ? "" : "s"} with the agent`;
+}
 
 export function groupItems(items: ReadonlyArray<WorkItem>) {
   const byRecent = (a: WorkItem, b: WorkItem) => b.updatedAt.localeCompare(a.updatedAt);

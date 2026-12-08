@@ -377,3 +377,20 @@ export function ItemStatusSheet(props: {
     </Sheet>
   );
 }
+
+/**
+ * #10: the "Agent on it" mark: the agent has these, nothing for Rigo to do. It pulses while the
+ * chat is working, when the screen knows (the Review window does; the phone list shows it still).
+ */
+export function AgentDot(props: { readonly working?: boolean }) {
+  return (
+    <span
+      role="img"
+      aria-label={props.working ? "The agent is working now" : "The agent is on these"}
+      className={cn(
+        "size-1.5 shrink-0 rounded-full",
+        props.working ? "animate-pulse bg-info" : "bg-muted-foreground/70",
+      )}
+    />
+  );
+}

@@ -69,7 +69,7 @@ import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFie
 
 import { CreateItemForm } from "./CreateItemForm";
 import { ForYouBox } from "./ForYouBox";
-import { ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
+import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
@@ -79,6 +79,8 @@ import {
   flagKey,
   FOLDED_GROUPS,
   groupItems,
+  MUTED_GROUPS,
+  nothingForYou,
   imageUrl,
   ITEM_STEPS,
   ITEM_TYPES,
@@ -229,7 +231,7 @@ function WorkItemsOnHub(props: {
     null;
   // Where "next" goes: the next item that needs Rigo, else the next open item in the list.
   const others = groups
-    .filter((group) => !FOLDED_GROUPS.has(group.id))
+    .filter((group) => !FOLDED_GROUPS.has(group.id) && !MUTED_GROUPS.has(group.id))
     .flatMap((group) => group.items)
     .filter((item) => item.id !== active?.id && item.status !== "done");
   const next = others.find((item) => item.summary.needsYou) ?? others[0] ?? null;
@@ -342,6 +344,9 @@ function WorkItemsOnHub(props: {
                 }}
               />
             ) : null}
+            {loaded && nothingForYou(items) ? (
+              <p className="mt-2 px-1 text-sm text-muted-foreground">{nothingForYou(items)}</p>
+            ) : null}
             {loaded && items.length === 0 ? (
               <p className="px-1 py-4 text-sm text-muted-foreground">
                 No items yet. Create one (Alt+N); a screenshot can start it.
@@ -372,7 +377,8 @@ function WorkItemsOnHub(props: {
                       {group.label} · {group.items.length}
                     </button>
                   ) : (
-                    <div className="mt-2 mb-1.5 px-1 text-xs font-semibold text-muted-foreground">
+                    <div className="mt-2 mb-1.5 flex items-center gap-1.5 px-1 text-xs font-semibold text-muted-foreground">
+                      {MUTED_GROUPS.has(group.id) ? <AgentDot working={props.working} /> : null}
                       {group.label} · {group.items.length}
                     </div>
                   )}
@@ -388,6 +394,7 @@ function WorkItemsOnHub(props: {
                       threadId={props.threadRef.threadId}
                       now={now}
                       active={!creating && item.id === active?.id}
+                      muted={MUTED_GROUPS.has(group.id)}
                       onSelect={() => {
                         setCreating(false);
                         setSelected(item.id);
@@ -841,6 +848,8 @@ function ListRow(props: {
   readonly threadId: string;
   readonly active: boolean;
   readonly now: Date;
+  /** #10: the agent's item, greyed like disabled; still opens. */
+  readonly muted?: boolean;
   readonly onSelect: () => void;
 }) {
   const { item } = props;
@@ -877,6 +886,9 @@ function ListRow(props: {
         "relative mb-1.5 rounded-lg border bg-background hover:border-foreground/25",
         props.active && "border-primary bg-primary/5 ring-2 ring-primary/15",
         item.status === "done" && !props.active && "opacity-80",
+        props.muted &&
+          !props.active &&
+          "opacity-55 grayscale transition-opacity hover:opacity-90 focus-within:opacity-90",
       )}
     >
       <div className="absolute top-1.5 right-1.5 z-10">
