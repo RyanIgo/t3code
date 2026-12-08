@@ -69,6 +69,7 @@ import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFie
 
 import { CreateItemForm } from "./CreateItemForm";
 import { ForYouBox } from "./ForYouBox";
+import { Linked } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
@@ -144,43 +145,6 @@ function openLinksBeside(event: ReactMouseEvent<HTMLElement>): void {
   if (!/^https?:\/\//i.test(href)) return;
   event.preventDefault();
   openInBrowser(href);
-}
-
-const URL_IN_TEXT = /(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g;
-
-/** The text split into plain runs and links, each keyed by its position in the text. */
-function linkParts(text: string) {
-  const parts: { part: string; isLink: boolean; key: string }[] = [];
-  let offset = 0;
-  text.split(URL_IN_TEXT).forEach((part, index) => {
-    parts.push({ part, isLink: index % 2 === 1, key: `${offset}:${part.length}` });
-    offset += part.length;
-  });
-  return parts;
-}
-
-/** Text with its web addresses as links (opened beside the item by the card's click handler). */
-function Linked(props: { readonly text: string }) {
-  const parts = linkParts(props.text);
-  return (
-    <>
-      {parts.map(({ part, isLink, key }) =>
-        isLink ? (
-          <a
-            key={key}
-            href={part}
-            target="_blank"
-            rel="noreferrer"
-            className="break-all text-info underline-offset-2 hover:underline"
-          >
-            {part}
-          </a>
-        ) : (
-          <span key={key}>{part}</span>
-        ),
-      )}
-    </>
-  );
 }
 
 /** The browser's starting width in the Items view: everything but the list and one card. */

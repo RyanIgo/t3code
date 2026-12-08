@@ -3,6 +3,7 @@ import { useState } from "react";
 import { cn } from "~/lib/utils";
 
 import { type ItemComment, type WorkItem, unopenedPosts } from "./workItems";
+import { Linked } from "./LinkedText";
 
 const KIND_LABEL: Partial<Record<ItemComment["kind"], string>> = {
   test: "New check",
@@ -47,7 +48,9 @@ export function ForYouBox(props: { readonly item: WorkItem; readonly touch?: boo
           <div className="text-xs text-muted-foreground">
             {box.answerFrom === "note" ? "Agent's reply to your note" : "Answer"}
           </div>
-          <p className={cn(text, "whitespace-pre-wrap")}>{box.answer}</p>
+          <p className={cn(text, "whitespace-pre-wrap")}>
+            <Linked text={box.answer} />
+          </p>
         </div>
       ) : null}
       {unopened.length > 0 ? (
@@ -69,7 +72,7 @@ export function ForYouBox(props: { readonly item: WorkItem; readonly touch?: boo
         <div className="text-xs text-muted-foreground">What you do next</div>
         {box.next ? (
           <p className={cn(text, "font-semibold", box.stale && "text-muted-foreground")}>
-            {box.next}
+            <Linked text={box.next} />
           </p>
         ) : (
           <p className={cn(text, "text-muted-foreground")}>

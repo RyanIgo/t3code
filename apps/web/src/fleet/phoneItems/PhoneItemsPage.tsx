@@ -29,6 +29,7 @@ import { SteerButton } from "../phoneRepos/PhoneReposPage";
 import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
 import { useDictation } from "../workItems/dictation";
 import { ForYouBox } from "../workItems/ForYouBox";
+import { Linked } from "../workItems/LinkedText";
 import {
   AgentDot,
   ItemStatusSheet,
@@ -263,10 +264,10 @@ function CheckCard(props: {
     >
       <div className="flex items-start gap-2">
         <span className={cn("min-w-0 flex-1 text-sm", computer && "text-muted-foreground")}>
-          {check.test.text}
+          <Linked text={check.test.text} />
           {check.test.pass ? (
             <span className="mt-1 block text-xs text-muted-foreground">
-              Passing: {check.test.pass}
+              Passing: <Linked text={check.test.pass} />
             </span>
           ) : null}
         </span>
@@ -409,12 +410,20 @@ function ItemView(props: {
           <p className="text-sm text-muted-foreground">Won't do: {item.summary.wontDo}</p>
         ) : null}
         {item.block ? (
-          <p className="rounded-lg bg-warning/12 p-2 text-sm">Raised: {item.block.text}</p>
+          <p className="rounded-lg bg-warning/12 p-2 text-sm">
+            Raised: <Linked text={item.block.text} />
+          </p>
         ) : item.progress ? (
-          <p className="text-sm text-muted-foreground">{item.progress.text}</p>
+          <p className="text-sm text-muted-foreground">
+            <Linked text={item.progress.text} />
+          </p>
         ) : null}
         <ForYouBox key={item.id} item={item} touch />
-        {item.details ? <p className="text-sm whitespace-pre-wrap">{item.details}</p> : null}
+        {item.details ? (
+          <p className="text-sm whitespace-pre-wrap">
+            <Linked text={item.details} />
+          </p>
+        ) : null}
         {item.images.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {item.images.map((id) => (
@@ -474,7 +483,7 @@ function ItemView(props: {
                   <span className="text-xs text-muted-foreground">
                     {comment.by === "agent" ? "Agent" : "You"}:{" "}
                   </span>
-                  {comment.text}
+                  <Linked text={comment.text} />
                 </p>
               ))}
             </>
