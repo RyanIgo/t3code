@@ -72,6 +72,7 @@ import { CreateItemForm } from "./CreateItemForm";
 import { ForYouBox } from "./ForYouBox";
 import { Linked } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
+import { ChatArchiveDelete, ItemDeletePopover } from "./DeleteControls";
 import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
@@ -432,6 +433,7 @@ function WorkItemsOnHub(props: {
                 onKeep={() => setSelected(active.id)}
                 next={next}
                 onNext={goNext}
+                onDeleted={() => setSelected(next?.id ?? null)}
               />
             </div>
           ) : (
@@ -491,6 +493,8 @@ function ChatHeader(props: {
               selectClassName="h-5"
             />
           ) : null}
+          {/* #29: archive or delete this chat, beside its role. */}
+          <ChatArchiveDelete threadRef={props.threadRef} title={props.title || "This chat"} />
         </span>
       </div>
       <ReviewViewSwitch />
@@ -1026,6 +1030,8 @@ function ItemCard(props: {
   /** The item "Send & next" opens after this one, if any. */
   readonly next: WorkItem | null;
   readonly onNext: () => void;
+  /** After Delete (#29): the card closes. */
+  readonly onDeleted: () => void;
 }) {
   const { item } = props;
   const threadId = props.threadRef.threadId;
@@ -1113,6 +1119,7 @@ function ItemCard(props: {
           ) : (
             <ItemClosePopover target={{ threadId, item }} onClosed={props.onKeep} />
           )}
+          <ItemDeletePopover threadId={threadId} item={item} onDeleted={props.onDeleted} />
         </div>
         <div className="flex items-center gap-1.5">
           <TypeTag type={item.type} />
