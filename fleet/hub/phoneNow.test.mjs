@@ -184,3 +184,60 @@ describe("the phone's Now", () => {
     expect(snoozeRow(doc, { ...body, key: "nope" }, at).error).toMatch(/key/);
   });
 });
+
+describe("a ticket opened from the panel (#13)", () => {
+  const onMachine = new Map([
+    ["agent-1", { environmentId: "e2", title: "Ticket: AP access", machine: "igo-dell" }],
+  ]);
+  const ticket = {
+    id: "t1",
+    app: "Data warehouse",
+    type: "hotfix",
+    title: "AP company 004 access",
+    who: "Kmikes",
+    state: "you",
+    waitingFor: "Send the reply",
+    agent: "agent-1",
+    branch: "fix/ap-004",
+    link: "https://github.com/cfevans/dw/pull/9",
+    steps: [{ text: "Granted the role", at: "2026-12-07T10:02:00Z" }],
+    messages: [
+      { from: "them", text: "I can't see company 004", at: "2026-12-07T10:00:00Z" },
+      { from: "draft", text: "You have access now.", at: "2026-12-07T10:03:00Z" },
+    ],
+    updatedAt: "2026-12-07T10:03:00Z",
+  };
+
+  it("carries what was said, the steps, branch, link and the agent chat with its machine", () => {
+    const [row] = phoneNow({}, onMachine, [ticket], now).hotfixes;
+    expect(row).toMatchObject({
+      waitingFor: "Send the reply",
+      branch: "fix/ap-004",
+      link: "https://github.com/cfevans/dw/pull/9",
+      steps: [{ text: "Granted the role" }],
+      messages: [{ from: "them" }, { from: "draft", text: "You have access now." }],
+      agent: {
+        threadId: "agent-1",
+        environmentId: "e2",
+        chat: "Ticket: AP access",
+        machine: "igo-dell",
+      },
+    });
+  });
+
+  it("keeps the agent chat when its machine hasn't reported, and has none without an agent", () => {
+    expect(phoneNow({}, new Map(), [ticket], now).hotfixes[0].agent).toEqual({
+      threadId: "agent-1",
+      environmentId: null,
+      chat: null,
+      machine: null,
+    });
+    expect(phoneNow({}, onMachine, [{ ...ticket, agent: null }], now).hotfixes[0].agent).toBe(null);
+  });
+
+  it("names the machine of every chat row", () => {
+    const mapped = new Map([["a", { environmentId: "e1", title: "Precon", machine: "hp-igo" }]]);
+    expect(needsList({ a: raised("stuck") }, mapped, now).needs[0].machine).toBe("hp-igo");
+    expect(needsList({ a: raised("stuck") }, chats, now).needs[0].machine).toBe(null);
+  });
+});

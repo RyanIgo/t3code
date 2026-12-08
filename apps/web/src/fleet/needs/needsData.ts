@@ -12,6 +12,8 @@ const Need = Schema.Struct({
   environmentId: Schema.NullOr(Schema.String),
   chat: Schema.NullOr(Schema.String),
   app: Schema.NullOr(Schema.String),
+  /** The machine the chat runs on (#13); older hubs leave it out. */
+  machine: Schema.optional(Schema.NullOr(Schema.String)),
   item: Schema.NullOr(
     Schema.Struct({ id: Schema.String, number: Schema.Number, title: Schema.String }),
   ),

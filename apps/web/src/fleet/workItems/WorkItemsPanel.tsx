@@ -167,6 +167,8 @@ export function WorkItemsPanel(props: {
   readonly threadRef: ScopedThreadRef;
   readonly title: string;
   readonly working: boolean;
+  /** The item to open first (the desktop home's Ready to test, #14); else the address's ?item=. */
+  readonly item?: number | null;
 }) {
   const onHub = useHubSidebar() !== null;
   return onHub ? <WorkItemsOnHub {...props} /> : null;
@@ -176,13 +178,14 @@ function WorkItemsOnHub(props: {
   readonly threadRef: ScopedThreadRef;
   readonly title: string;
   readonly working: boolean;
+  readonly item?: number | null;
 }) {
   const threadId = props.threadRef.threadId;
   const { items, loaded, app, meta } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta);
   const [selected, setSelected] = useState<string | null>(null);
   // A link from the home screen (?item=<n>) opens on that item until another is picked.
-  const [linked] = useState(linkedItemNumber);
+  const [linked] = useState(() => props.item ?? linkedItemNumber());
   const [creating, setCreating] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const groups = groupItems(items);

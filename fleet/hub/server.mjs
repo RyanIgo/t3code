@@ -1834,13 +1834,17 @@ function reportedThreads() {
   return threads;
 }
 
-/** Thread id → { environmentId, title }, from what the machines last reported. */
+/** Thread id → { environmentId, title, machine }, from what the machines last reported. */
 function reportedChats() {
   const chats = new Map();
   for (const report of chatReports.values())
     for (const thread of report.threads)
       if (thread?.id)
-        chats.set(thread.id, { environmentId: report.environmentId, title: thread.title ?? null });
+        chats.set(thread.id, {
+          environmentId: report.environmentId,
+          title: thread.title ?? null,
+          machine: report.machine ?? null,
+        });
   return chats;
 }
 

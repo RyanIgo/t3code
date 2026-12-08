@@ -10,7 +10,33 @@ import { HOLD_STATUSES, itemSummary } from "./workItems.mjs";
 const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
 
 /**
- * `chats` maps a thread id to { environmentId, title }; `tickets` is the ticket list (open and
+ * What a ticket opened from the panel shows (#13): what was said (theirs, the draft, what was
+ * sent; the newest few), the agent's steps, its branch and link, and its agent chat with the
+ * machine that chat runs on.
+ */
+export function ticketDetail(ticket, chats) {
+  const agentId = typeof ticket.agent === "string" && ticket.agent ? ticket.agent : null;
+  const chat = agentId ? (chats.get(agentId) ?? null) : null;
+  return {
+    branch: ticket.branch ?? null,
+    link: ticket.link ?? null,
+    steps: (ticket.steps ?? []).slice(-12).map((step) => ({ text: step.text, at: step.at })),
+    messages: (ticket.messages ?? [])
+      .slice(-8)
+      .map((message) => ({ from: message.from, text: message.text, at: message.at })),
+    agent: agentId
+      ? {
+          threadId: agentId,
+          environmentId: chat?.environmentId ?? null,
+          chat: chat?.title ?? null,
+          machine: chat?.machine ?? null,
+        }
+      : null,
+  };
+}
+
+/**
+ * `chats` maps a thread id to { environmentId, title, machine }; `tickets` is the ticket list (open and
  * recently closed); `rowSnoozes` is the document's phoneSnoozes. Returns { needs, snoozed,
  * snoozedNeeds, asks, hotfixes, snoozedTickets, rowSnoozes, toTest, held }. `held` is what
  * waits on someone else or is parked (#7), with its reason, for Everything else.
@@ -28,6 +54,7 @@ export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
       environmentId: chat?.environmentId ?? null,
       chat: chat?.title ?? null,
       app: state?.app ?? null,
+      machine: chat?.machine ?? null,
     };
     for (const item of state?.items ?? []) {
       if (item.stashed || item.status === "done") continue;
@@ -104,6 +131,7 @@ export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
     state: ticket.state,
     waitingFor: ticket.waitingFor ?? null,
     at: ticket.updatedAt ?? ticket.createdAt ?? "",
+    ...ticketDetail(ticket, chats),
   });
   const openHotfixes = (tickets ?? []).filter(
     (ticket) => ticket.type === "hotfix" && ticket.state !== "closed",

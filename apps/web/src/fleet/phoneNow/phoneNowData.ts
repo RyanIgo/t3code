@@ -14,6 +14,8 @@ const Where = {
   environmentId: Schema.NullOr(Schema.String),
   chat: Schema.NullOr(Schema.String),
   app: Schema.NullOr(Schema.String),
+  /** The machine the chat runs on (#13); older hubs leave it out. */
+  machine: Schema.optional(Schema.NullOr(Schema.String)),
 };
 const Ask = Schema.Struct({
   id: Schema.String,
@@ -44,6 +46,23 @@ const Hotfix = Schema.Struct({
   state: Schema.String,
   waitingFor: Schema.NullOr(Schema.String),
   at: Schema.String,
+  /** The ticket's details (#13); older hubs leave them out. */
+  branch: Schema.optional(Schema.NullOr(Schema.String)),
+  link: Schema.optional(Schema.NullOr(Schema.String)),
+  steps: Schema.optional(Schema.Array(Schema.Struct({ text: Schema.String, at: Schema.String }))),
+  messages: Schema.optional(
+    Schema.Array(Schema.Struct({ from: Schema.String, text: Schema.String, at: Schema.String })),
+  ),
+  agent: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        threadId: Schema.String,
+        environmentId: Schema.NullOr(Schema.String),
+        chat: Schema.NullOr(Schema.String),
+        machine: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
 });
 const SnoozedTicket = Schema.Struct({ ...Hotfix.fields, until: Schema.String });
 /** A snoozed row the hub keeps no record of: a chat's approval or questions, a failed deploy. */
@@ -94,6 +113,7 @@ export type Hotfix = typeof Hotfix.Type;
 export type SnoozedTicket = typeof SnoozedTicket.Type;
 export type RowSnooze = typeof RowSnooze.Type;
 export type HeldItem = typeof Held.Type;
+export type ToTestRow = typeof ToTest.Type;
 
 const EMPTY: PhoneNow = {
   needs: [],
@@ -301,4 +321,68 @@ export function shortLinks(text: string): string {
       .replace(/\s{2,}/g, " ")
       .trim()
   );
+}
+
+/** "on igo-dell", or that the machine isn't known yet: every chat link names its machine (#13). */
+export const onMachine = (machine: string | null | undefined): string =>
+  machine ? `on ${machine}` : "machine not reported";
+
+/**
+ * A ticket opened from the panel (#13): the one thing it waits on Rigo for, the draft reply to
+ * send, and who asked what. Built from the hub's ticket row; older hubs give only the first line.
+ */
+export function ticketNext(ticket: Hotfix): {
+  readonly next: string;
+  readonly onYou: boolean;
+  readonly draft: string | null;
+  readonly said: ReadonlyArray<{ readonly text: string; readonly at: string }>;
+  readonly sent: ReadonlyArray<{ readonly text: string; readonly at: string }>;
+} {
+  const messages = ticket.messages ?? [];
+  const draft = messages.findLast((message) => message.from === "draft")?.text ?? null;
+  const said = messages.filter((message) => message.from === "them");
+  const sent = messages.filter((message) => message.from === "sent");
+  const who = ticket.who ?? "them";
+  const next = ticket.waitingFor
+    ? ticket.waitingFor
+    : draft
+      ? "Send the reply"
+      : ticket.state === "them"
+        ? `Nothing for you: waiting to hear back from ${who}`
+        : ticket.state === "working"
+          ? "Nothing for you yet: its agent is on it"
+          : "Nothing for you yet: no agent on it";
+  const onYou = Boolean(ticket.waitingFor || draft || ticket.state === "you");
+  return { next, onYou, draft, said, sent };
+}
+
+export interface TestChat {
+  readonly threadId: string;
+  readonly environmentId: string | null;
+  readonly chat: string | null;
+  readonly app: string | null;
+  readonly machine: string | null;
+  readonly rows: ReadonlyArray<ToTestRow>;
+}
+
+/**
+ * Ready to test grouped by where it came from (#14): one group per chat, in the order the chats
+ * first appear, its items in the hub's order under it.
+ */
+export function toTestByChat(rows: ReadonlyArray<ToTestRow>): ReadonlyArray<TestChat> {
+  const groups = new Map<string, TestChat & { rows: ToTestRow[] }>();
+  for (const row of rows) {
+    const group = groups.get(row.threadId);
+    if (group) group.rows.push(row);
+    else
+      groups.set(row.threadId, {
+        threadId: row.threadId,
+        environmentId: row.environmentId,
+        chat: row.chat,
+        app: row.app,
+        machine: row.machine ?? null,
+        rows: [row],
+      });
+  }
+  return [...groups.values()];
 }

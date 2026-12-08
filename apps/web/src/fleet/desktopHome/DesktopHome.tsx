@@ -15,6 +15,7 @@ import {
   SettingsIcon,
   XIcon,
 } from "lucide-react";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
@@ -47,13 +48,22 @@ import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { InlinePanelProvider } from "../phoneNow/panelTitle";
 import {
+  onMachine,
   refreshPhoneNow,
   shortLinks,
   snoozeRow,
   snoozeTicket,
+  ticketNext,
+  toTestByChat,
   type UrgentRow,
 } from "../phoneNow/phoneNowData";
-import { AtComputerProvider, failToast, useOpenChat } from "../phoneNow/phoneParts";
+import {
+  AtComputerProvider,
+  failToast,
+  useChatOf,
+  useMachineOf,
+  useOpenChat,
+} from "../phoneNow/phoneParts";
 import { isRed, useUrgentRows } from "../phoneNow/urgentRows";
 import { urgentRowType } from "../rowTypes/rowTypes";
 import { TypeBadge, TypeChip } from "../rowTypes/TypeChip";
@@ -61,6 +71,7 @@ import { PhoneItemsPage } from "../phoneItems/PhoneItemsPage";
 import { agentLook, type HomeRepo, useHubHome, waitingFor } from "../phoneRepos/phoneReposData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { timeAgo } from "../workItems/workItems";
+import { WorkItemsPanel } from "../workItems/WorkItemsPanel";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import {
   agentsAtWork,
@@ -134,11 +145,14 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
 
   const groups = forYouGroups(rows);
   const listed = [...groups.urgent, ...groups.answers];
+  // Ready to test walks chat by chat, as the left column groups it (#14).
+  const testsInOrder = toTestByChat(data.toTest).flatMap((group) => group.rows);
   const keys = [
     ...listed.map(rowKey),
-    ...data.toTest.map((row) => testKey(row.threadId, row.item.number)),
+    ...testsInOrder.map((row) => testKey(row.threadId, row.item.number)),
   ];
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
+  const chatOf = useChatOf();
   const apps = home.repos.map((repo) => repo.app);
 
   const show = (next: HomeOpen | null, replace = false) =>
@@ -151,7 +165,15 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   const openByKey = (key: string | null, replace = false) => {
     if (key === null) return show(null, replace);
     const test = data.toTest.find((row) => testKey(row.threadId, row.item.number) === key);
-    show(test ? testOpen(test) : { kind: "row", key }, replace);
+    show(
+      test
+        ? testOpen({
+            ...test,
+            environmentId: test.environmentId ?? chatOf(test.threadId)?.environmentId ?? null,
+          })
+        : { kind: "row", key },
+      replace,
+    );
   };
   // Once a row is dealt with, the next one opens (the summary after the last).
   const onDone = (key: string) => openByKey(nextAfter(keys, key), true);
@@ -220,6 +242,12 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
             apps={apps}
             machines={machines.length}
             working={working.length}
+            workingThreads={working.map((chat) => chat.threadId)}
+            chatTitle={(threadId) =>
+              data.toTest.find((row) => row.threadId === threadId)?.chat ??
+              chatOf(threadId)?.title ??
+              null
+            }
             steerText={steerText}
             onSteer={(text) => {
               setSteerText(text);
@@ -228,7 +256,9 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
             onShow={show}
             onFirst={(key) => openByKey(key)}
             firstTest={
-              data.toTest[0] ? testKey(data.toTest[0].threadId, data.toTest[0].item.number) : null
+              testsInOrder[0]
+                ? testKey(testsInOrder[0].threadId, testsInOrder[0].item.number)
+                : null
             }
             onDone={onDone}
           />
@@ -307,6 +337,8 @@ function RightPane(props: {
   readonly apps: ReadonlyArray<string>;
   readonly machines: number;
   readonly working: number;
+  readonly workingThreads: ReadonlyArray<string>;
+  readonly chatTitle: (threadId: string) => string | null;
   readonly steerText: string;
   readonly onSteer: (text: string) => void;
   readonly onShow: (open: HomeOpen | null, replace?: boolean) => void;
@@ -336,6 +368,29 @@ function RightPane(props: {
   if (open.kind === "repo")
     return <DesktopRepoPage key={open.app} app={open.app} onClose={close} />;
   if (open.kind === "ticket") return <PhoneNewTicket panel="inline" onClose={close} />;
+  // #14: a chat's full Work Items page, the Review window's own, with the item open. A chat whose
+  // machine hasn't reported (no environment) keeps the phone's item card.
+  if (open.kind === "items" && open.environmentId !== null)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col bg-background">
+        <PaneHeader className="border-b">
+          <h2 className="min-w-0 flex-1 truncate text-base font-semibold">Work Items</h2>
+          {closeButton}
+        </PaneHeader>
+        <div className="flex min-h-0 flex-1">
+          <WorkItemsPanel
+            key={`${open.threadId}:${open.item ?? ""}`}
+            threadRef={{
+              environmentId: open.environmentId as EnvironmentId,
+              threadId: open.threadId as ThreadId,
+            }}
+            title={props.chatTitle(open.threadId) ?? ""}
+            working={props.workingThreads.includes(open.threadId)}
+            item={open.item}
+          />
+        </div>
+      </div>
+    );
   if (open.kind === "items")
     return (
       <PhoneItemsPage
@@ -708,8 +763,47 @@ function ForYou(props: {
       {props.toTest.length > 0 ? (
         <div>
           <GroupTitle title="Ready to test" count={props.toTest.length} tone="muted" />
-          <ul className="flex flex-col gap-1.5">
-            {props.toTest.map((row) => {
+          <ReadyToTest toTest={props.toTest} openKey={props.openKey} onOpen={props.onOpen} />
+        </div>
+      ) : null}
+      <EverythingElse now={now} />
+    </section>
+  );
+}
+
+/**
+ * Ready to test grouped by where it came from (#14): a header per chat (its name, repo and the
+ * machine it runs on), its items under it. An item opens that chat's Work Items on the right.
+ */
+function ReadyToTest(props: {
+  readonly toTest: ReadonlyArray<TestRow>;
+  readonly openKey: string | null;
+  readonly onOpen: (key: string) => void;
+}) {
+  const machineOf = useMachineOf();
+  const chatOf = useChatOf();
+  return (
+    <ul className="flex flex-col gap-2">
+      {toTestByChat(props.toTest).map((group) => (
+        <li key={group.threadId} className="flex flex-col rounded-lg border bg-card">
+          <div className="flex items-center gap-2 border-b px-2.5 py-1.5">
+            <RepoBadge app={group.app ?? "?"} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-semibold">
+                {group.chat ?? chatOf(group.threadId)?.title ?? "A chat"}
+              </span>
+              <span className="block truncate text-2xs text-muted-foreground">
+                {[
+                  group.app,
+                  onMachine(machineOf(group.environmentId, group.machine, group.threadId)),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </span>
+          </div>
+          <ul className="flex flex-col p-1">
+            {group.rows.map((row) => {
               const key = testKey(row.threadId, row.item.number);
               return (
                 <li key={row.id}>
@@ -718,31 +812,25 @@ function ForYou(props: {
                     aria-current={props.openKey === key ? "true" : undefined}
                     onClick={() => props.onOpen(key)}
                     className={cn(
-                      "flex w-full cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 py-2 text-left hover:bg-muted/60",
+                      "flex w-full cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-1.5 py-1 text-left hover:bg-muted/60",
                       props.openKey === key && SELECTED,
                     )}
                   >
-                    <RepoBadge app={row.app ?? "?"} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
-                        <TypeChip type="test" />
-                        <span className="min-w-0 truncate text-sm font-medium">
-                          #{row.item.number} {row.item.title}
-                        </span>
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"}
-                      </span>
+                    <TypeBadge type="test" className="size-5" />
+                    <span className="min-w-0 flex-1 truncate text-sm">
+                      #{row.item.number} {row.item.title}
+                    </span>
+                    <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+                      {row.toTest} check{row.toTest === 1 ? "" : "s"}
                     </span>
                   </button>
                 </li>
               );
             })}
           </ul>
-        </div>
-      ) : null}
-      <EverythingElse now={now} />
-    </section>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -914,6 +1002,7 @@ function UrgentCard(props: {
 }) {
   const { row, now } = props;
   const [busy, setBusy] = useState(false);
+  const machineOf = useMachineOf();
   const red = isRed(row);
   const view =
     row.kind === "need"
@@ -921,6 +1010,7 @@ function UrgentCard(props: {
           context: [
             row.need.chat ?? row.need.app,
             row.need.item ? `#${row.need.item.number}` : null,
+            onMachine(machineOf(row.need.environmentId, row.need.machine, row.need.threadId)),
           ]
             .filter(Boolean)
             .join(" · "),
@@ -930,13 +1020,23 @@ function UrgentCard(props: {
         }
       : row.kind === "hotfix"
         ? {
-            context: [row.ticket.app, row.ticket.who].filter(Boolean).join(" · "),
+            context: [
+              row.ticket.app,
+              row.ticket.who,
+              row.ticket.agent
+                ? onMachine(
+                    machineOf(
+                      row.ticket.agent.environmentId,
+                      row.ticket.agent.machine,
+                      row.ticket.agent.threadId,
+                    ),
+                  )
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
             title: row.ticket.title,
-            text: row.ticket.waitingFor
-              ? shortLinks(row.ticket.waitingFor)
-              : row.ticket.state === "working"
-                ? "Its agent is on it"
-                : "Open, no agent on it yet",
+            text: shortLinks(ticketNext(row.ticket).next),
             settled: false,
           }
         : null;
@@ -1008,23 +1108,30 @@ function AnswerCard(props: {
   readonly onOpen: () => void;
 }) {
   const { row, now } = props;
+  const machineOf = useMachineOf();
   const view =
     row.kind === "asks"
       ? {
           title: `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"} · ${row.chat.chat ?? row.chat.app ?? "A chat"}`,
-          detail: `Waiting on you · ${timeAgo(row.at, now)}`,
+          detail: `${onMachine(
+            machineOf(
+              row.chat.asks[0]?.environmentId,
+              row.chat.asks[0]?.machine,
+              row.chat.threadId,
+            ),
+          )} · waiting on you · ${timeAgo(row.at, now)}`,
           settled: row.chat.asks.some((ask) => ask.maybeSettled),
         }
       : row.kind === "chat"
         ? {
             title: `${row.reason === "approval" ? "1 approval" : "1 question"} · ${row.app ?? row.title}`,
-            detail: row.title,
+            detail: `${row.title} · ${onMachine(machineOf(row.environmentId))}`,
             settled: false,
           }
         : row.kind === "need"
           ? {
               title: `Question · ${row.need.chat ?? row.need.app ?? "A chat"}`,
-              detail: shortLinks(row.need.text),
+              detail: `${onMachine(machineOf(row.need.environmentId, row.need.machine, row.need.threadId))} · ${shortLinks(row.need.text)}`,
               settled: row.need.maybeSettled === true,
             }
           : null;
@@ -1169,6 +1276,7 @@ function AgentsAtWork(props: {
   readonly now: Date;
 }) {
   const openChat = useOpenChat();
+  const machineOf = useMachineOf();
   const groups = agentsAtWork(props.repos, props.nowMs);
   const count = groups.reduce((sum, group) => sum + group.agents.length, 0);
   return (
@@ -1207,7 +1315,7 @@ function AgentsAtWork(props: {
                     </span>
                     <span className="block truncate text-2xs">
                       {[
-                        agent.machine,
+                        onMachine(machineOf(agent.environmentId, agent.machine, agent.threadId)),
                         agent.waiting
                           ? "waiting on you"
                           : agent.seenAt
