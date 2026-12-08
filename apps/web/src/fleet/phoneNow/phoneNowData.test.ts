@@ -129,26 +129,42 @@ describe("a ticket from the panel (#13)", () => {
     at: "2026-12-07T10:00:00Z",
   };
 
-  it("leads with what it waits on Rigo for, and the draft to send", () => {
+  it("leads with what its agent says Rigo does next, then the three summaries; no draft", () => {
     const view = ticketNext({
       ...ticket,
       state: "you",
-      waitingFor: "Send the reply",
+      waitingFor: "Review the resolution and close",
       messages: [
         { from: "them", text: "I can't see 004", at: "1" },
         { from: "draft", text: "You have it now.", at: "2" },
       ],
+      summary: { issue: "Kmikes couldn't see 004.", resolution: "  ", procore: "Granted AP." },
     });
-    expect(view).toMatchObject({ next: "Send the reply", onYou: true, draft: "You have it now." });
+    expect(view).toMatchObject({ next: "Review the resolution and close", onYou: true });
+    expect(view).not.toHaveProperty("draft");
+    expect(view.summaries).toEqual([
+      { key: "issue", label: "Issue", text: "Kmikes couldn't see 004." },
+      { key: "resolution", label: "Resolution", text: null },
+      { key: "procore", label: "For Procore", text: "Granted AP." },
+    ]);
     expect(view.said.map((m) => m.text)).toEqual(["I can't see 004"]);
+  });
+
+  it("never defaults to sending a reply: an old draft alone asks for nothing", () => {
+    const view = ticketNext({
+      ...ticket,
+      messages: [{ from: "draft", text: "You have it now.", at: "2" }],
+    });
+    expect(view).toMatchObject({ next: "Nothing for you yet: its agent is on it", onYou: false });
+    expect(ticketNext({ ...ticket, state: "you" }).next).toBe("Review the summaries and close it");
   });
 
   it("says plainly when nothing waits on Rigo, from an older hub's bare row too", () => {
     expect(ticketNext(ticket)).toMatchObject({
       next: "Nothing for you yet: its agent is on it",
       onYou: false,
-      draft: null,
     });
+    expect(ticketNext(ticket).summaries.every((part) => part.text === null)).toBe(true);
     expect(ticketNext({ ...ticket, state: "them" }).next).toBe(
       "Nothing for you: waiting to hear back from Kmikes",
     );

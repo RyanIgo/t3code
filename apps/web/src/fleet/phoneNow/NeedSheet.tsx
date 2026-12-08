@@ -286,9 +286,10 @@ function RowSheetBody({
 }
 
 /**
- * A ticket (#13): the ticket itself first. On top the one thing it waits on Rigo for and the draft
- * reply with Copy; then who asked and what they said, what the agent did, its branch and link, and
- * its agent chat with the machine it runs on. Snooze and Close sit below the details.
+ * A ticket (#13): the ticket itself first. On top the one thing it waits on Rigo for; then the
+ * agent's three summaries (issue, resolution, Procore), each with Copy; who asked and what they
+ * said, what the agent did, its branch and PR, and its agent chat with the machine it runs on.
+ * Snooze and Close sit below the details. Nobody drafts a reply on a ticket.
  */
 function TicketSheetBody({
   ref,
@@ -303,7 +304,6 @@ function TicketSheetBody({
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const machineOf = useMachineOf();
-  const view = ticketNext(ticket);
   const after = (change: Promise<unknown>) => {
     setBusy(true);
     void change
@@ -339,6 +339,39 @@ function TicketSheetBody({
         where="phone"
       />
       <PanelTitle>{ticket.title}</PanelTitle>
+      <TicketDetails ticket={ticket} now={props.now} />
+      <p className="text-xs text-muted-foreground">Updated {timeAgo(ticket.at, props.now)}</p>
+      <SnoozeButtons
+        now={props.now}
+        busy={busy}
+        onSnooze={(until) => after(snoozeTicket(ticket, until))}
+      />
+      <TicketClose busy={busy} onClose={(outcome) => after(closeTicket(ticket, outcome))} />
+      <Button
+        size="lg"
+        variant="outline"
+        className="h-11"
+        onClick={() => {
+          props.onClose();
+          openTicket();
+        }}
+      >
+        Open the ticket on its repo page
+      </Button>
+    </SheetFrame>
+  );
+}
+
+/**
+ * What a ticket needs from Rigo and what happened on it (#13), shared by the phone sheet, the
+ * desktop ticket view and the repo pages: next action, the three summaries with Copy, what they
+ * said, what the agent did, then its branch, PR and agent chat with the machine it runs on.
+ */
+export function TicketDetails(props: { readonly ticket: Hotfix; readonly now: Date }) {
+  const { ticket } = props;
+  const view = ticketNext(ticket);
+  return (
+    <>
       <div
         className={
           view.onYou
@@ -348,8 +381,12 @@ function TicketSheetBody({
       >
         <span className="text-xs font-medium text-muted-foreground">Your next action</span>
         <p className="text-sm font-semibold">{view.next}</p>
-        {view.draft ? <DraftReply text={view.draft} /> : null}
       </div>
+      <TicketSection title="Summaries">
+        {view.summaries.map((part) => (
+          <SummaryPart key={part.key} label={part.label} text={part.text} />
+        ))}
+      </TicketSection>
       <TicketSection title={ticket.who ? `What ${ticket.who} said` : "What they said"}>
         {view.said.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing written down yet.</p>
@@ -385,25 +422,7 @@ function TicketSheetBody({
         )}
       </TicketSection>
       <TicketLinks ticket={ticket} />
-      <p className="text-xs text-muted-foreground">Updated {timeAgo(ticket.at, props.now)}</p>
-      <SnoozeButtons
-        now={props.now}
-        busy={busy}
-        onSnooze={(until) => after(snoozeTicket(ticket, until))}
-      />
-      <TicketClose busy={busy} onClose={(outcome) => after(closeTicket(ticket, outcome))} />
-      <Button
-        size="lg"
-        variant="outline"
-        className="h-11"
-        onClick={() => {
-          props.onClose();
-          openTicket();
-        }}
-      >
-        Open the ticket on its repo page
-      </Button>
-    </SheetFrame>
+    </>
   );
 }
 
@@ -416,27 +435,35 @@ function TicketSection(props: { readonly title: string; readonly children: React
   );
 }
 
-/** The draft reply the agent wrote, for Rigo to send himself; Copy puts it on the clipboard. */
-function DraftReply(props: { readonly text: string }) {
+/** One of the ticket's summaries with Copy; an empty one says it isn't written yet. */
+function SummaryPart(props: { readonly label: string; readonly text: string | null }) {
+  const { label, text } = props;
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border bg-background p-2.5">
-      <span className="flex items-center gap-2 text-xs text-muted-foreground">
-        Draft reply (you send it)
-        <Button
-          size="xs"
-          variant="outline"
-          className="ms-auto"
-          onClick={() =>
-            void navigator.clipboard.writeText(props.text).then(
-              () => toastManager.add({ type: "success", title: "Draft copied" }),
-              () => toastManager.add({ type: "error", title: "Couldn't copy the draft" }),
-            )
-          }
-        >
-          <CopyIcon /> Copy
-        </Button>
+    <div className="flex flex-col gap-1 rounded-md border bg-background p-2.5">
+      <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        {label}
+        {text ? (
+          <Button
+            size="xs"
+            variant="outline"
+            className="ms-auto"
+            aria-label={`Copy ${label}`}
+            onClick={() =>
+              void navigator.clipboard.writeText(text).then(
+                () => toastManager.add({ type: "success", title: `${label} copied` }),
+                () => toastManager.add({ type: "error", title: `Couldn't copy the ${label}` }),
+              )
+            }
+          >
+            <CopyIcon /> Copy
+          </Button>
+        ) : null}
       </span>
-      <p className="text-sm whitespace-pre-wrap">{props.text}</p>
+      {text ? (
+        <p className="text-sm whitespace-pre-wrap">{text}</p>
+      ) : (
+        <p className="text-sm text-muted-foreground italic">Not written yet.</p>
+      )}
     </div>
   );
 }

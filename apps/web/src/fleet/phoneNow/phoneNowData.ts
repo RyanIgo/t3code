@@ -38,6 +38,15 @@ const SnoozedNeed = Schema.Struct({
   text: Schema.String,
   until: Schema.String,
 });
+const TicketSummary = Schema.Struct({
+  issue: Schema.NullOr(Schema.String),
+  resolution: Schema.NullOr(Schema.String),
+  procore: Schema.NullOr(Schema.String),
+  at: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type TicketSummary = typeof TicketSummary.Type;
+export const TicketSummarySchema = TicketSummary;
+
 const Hotfix = Schema.Struct({
   id: Schema.String,
   app: Schema.String,
@@ -53,6 +62,8 @@ const Hotfix = Schema.Struct({
   messages: Schema.optional(
     Schema.Array(Schema.Struct({ from: Schema.String, text: Schema.String, at: Schema.String })),
   ),
+  /** The agent's three short summaries (#13); drafted replies are retired. */
+  summary: Schema.optional(Schema.NullOr(TicketSummary)),
   agent: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -327,33 +338,48 @@ export function shortLinks(text: string): string {
 export const onMachine = (machine: string | null | undefined): string =>
   machine ? `on ${machine}` : "machine not reported";
 
+/** The three summaries a ticket shows, in order, each with its Copy (#13). */
+export const SUMMARY_PARTS = [
+  { key: "issue", label: "Issue" },
+  { key: "resolution", label: "Resolution" },
+  { key: "procore", label: "For Procore" },
+] as const;
+
 /**
- * A ticket opened from the panel (#13): the one thing it waits on Rigo for, the draft reply to
- * send, and who asked what. Built from the hub's ticket row; older hubs give only the first line.
+ * A ticket opened from the panel (#13): the one thing it waits on Rigo for (whatever its agent
+ * set), its three summaries, who asked what, and anything sent before drafts were retired. Old
+ * draft replies are not shown. Built from the hub's ticket row; older hubs give only the first line.
  */
 export function ticketNext(ticket: Hotfix): {
   readonly next: string;
   readonly onYou: boolean;
-  readonly draft: string | null;
+  readonly summaries: ReadonlyArray<{
+    readonly key: (typeof SUMMARY_PARTS)[number]["key"];
+    readonly label: string;
+    readonly text: string | null;
+  }>;
   readonly said: ReadonlyArray<{ readonly text: string; readonly at: string }>;
   readonly sent: ReadonlyArray<{ readonly text: string; readonly at: string }>;
 } {
   const messages = ticket.messages ?? [];
-  const draft = messages.findLast((message) => message.from === "draft")?.text ?? null;
   const said = messages.filter((message) => message.from === "them");
   const sent = messages.filter((message) => message.from === "sent");
   const who = ticket.who ?? "them";
   const next = ticket.waitingFor
     ? ticket.waitingFor
-    : draft
-      ? "Send the reply"
+    : ticket.state === "you"
+      ? "Review the summaries and close it"
       : ticket.state === "them"
         ? `Nothing for you: waiting to hear back from ${who}`
         : ticket.state === "working"
           ? "Nothing for you yet: its agent is on it"
           : "Nothing for you yet: no agent on it";
-  const onYou = Boolean(ticket.waitingFor || draft || ticket.state === "you");
-  return { next, onYou, draft, said, sent };
+  const onYou = Boolean(ticket.waitingFor || ticket.state === "you");
+  const summaries = SUMMARY_PARTS.map((part) => ({
+    ...part,
+    text: ticket.summary?.[part.key]?.trim() || null,
+  }));
+  return { next, onYou, summaries, said, sent };
 }
 
 export interface TestChat {

@@ -38,7 +38,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { useItemsHome } from "../home/itemsHomeData";
-import { TicketClose } from "../phoneNow/NeedSheet";
+import { TicketClose, TicketDetails } from "../phoneNow/NeedSheet";
 import { closeTicket } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { ticketType } from "../rowTypes/rowTypes";
@@ -64,6 +64,7 @@ import {
   setNextStep,
   startAgentLink,
   useRepoPage,
+  repoTicketView,
 } from "../phoneRepos/phoneReposData";
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
@@ -1004,6 +1005,7 @@ function TicketCard(props: { readonly ticket: RepoTicket; readonly now: Date }) 
   const { ticket } = props;
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState(ticket.state === "you");
   const close = async (outcome: string) => {
     setBusy(true);
     try {
@@ -1034,10 +1036,25 @@ function TicketCard(props: { readonly ticket: RepoTicket; readonly now: Date }) 
           {TICKET_STATE[ticket.state] ?? ticket.state}
         </span>
       </span>
-      <span className="text-sm font-semibold">{ticket.title}</span>
+      <button
+        type="button"
+        aria-expanded={details}
+        onClick={() => setDetails((value) => !value)}
+        className="flex cursor-pointer items-start gap-1 text-left text-sm font-semibold"
+      >
+        <ChevronRightIcon
+          className={cn("mt-0.5 size-4 shrink-0 transition-transform", details && "rotate-90")}
+        />
+        {ticket.title}
+      </button>
+      {details ? (
+        <div className="flex flex-col gap-3 py-1">
+          <TicketDetails ticket={repoTicketView(ticket)} now={props.now} />
+        </div>
+      ) : null}
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 truncate">
-          {[ticket.who, timeAgo(ticket.createdAt, props.now), ticket.waitingFor]
+          {[ticket.who, timeAgo(ticket.createdAt, props.now), details ? null : ticket.waitingFor]
             .filter(Boolean)
             .join(" · ")}
         </span>

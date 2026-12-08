@@ -196,7 +196,7 @@ describe("a ticket opened from the panel (#13)", () => {
     title: "AP company 004 access",
     who: "Kmikes",
     state: "you",
-    waitingFor: "Send the reply",
+    waitingFor: "Review the resolution and close",
     agent: "agent-1",
     branch: "fix/ap-004",
     link: "https://github.com/cfevans/dw/pull/9",
@@ -205,17 +205,24 @@ describe("a ticket opened from the panel (#13)", () => {
       { from: "them", text: "I can't see company 004", at: "2026-12-07T10:00:00Z" },
       { from: "draft", text: "You have access now.", at: "2026-12-07T10:03:00Z" },
     ],
+    summary: {
+      issue: "Kmikes couldn't see AP company 004.",
+      resolution: "Granted the AP role.",
+      procore: null,
+      at: "2026-12-07T10:03:00Z",
+    },
     updatedAt: "2026-12-07T10:03:00Z",
   };
 
-  it("carries what was said, the steps, branch, link and the agent chat with its machine", () => {
+  it("carries the summaries, what was said (no old drafts), steps, branch, link and the agent chat with its machine", () => {
     const [row] = phoneNow({}, onMachine, [ticket], now).hotfixes;
     expect(row).toMatchObject({
-      waitingFor: "Send the reply",
+      waitingFor: "Review the resolution and close",
       branch: "fix/ap-004",
       link: "https://github.com/cfevans/dw/pull/9",
       steps: [{ text: "Granted the role" }],
-      messages: [{ from: "them" }, { from: "draft", text: "You have access now." }],
+      summary: { issue: "Kmikes couldn't see AP company 004.", resolution: "Granted the AP role." },
+      messages: [{ from: "them" }],
       agent: {
         threadId: "agent-1",
         environmentId: "e2",

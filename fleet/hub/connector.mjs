@@ -415,7 +415,7 @@ export function createConnector({ dataRoot, owners, readSetting, readNotes, chan
         capabilities: { tools: {} },
         serverInfo: { name: "dev-desk", title: "Dev Desk", version: "2.0.0" },
         instructions:
-          "Rigo's development work, by repo, from the repo pages on his T3 fleet hub. Each repo (app) has a page: About, Objectives (Now / Next / Later), where it left off, one backlog (errors, updates, feedback, ideas in lanes Now, Next, Later, Parked, Done) and tickets (hot fixes, questions, issues, requests someone is waiting on). Start with repos_overview; use repo_page for one repo. Put anything Rigo wants noted on a repo's backlog with backlog_add. Write titles in plain words a manager reads. Nothing here contacts anyone outside: Rigo sends every reply himself.",
+          "Rigo's development work, by repo, from the repo pages on his T3 fleet hub. Each repo (app) has a page: About, Objectives (Now / Next / Later), where it left off, one backlog (errors, updates, feedback, ideas in lanes Now, Next, Later, Parked, Done) and tickets (hot fixes, questions, issues, requests someone is waiting on). Start with repos_overview; use repo_page for one repo. Put anything Rigo wants noted on a repo's backlog with backlog_add. Write titles in plain words a manager reads. Nothing here contacts anyone outside. A ticket carries short summaries (the issue, the resolution, one for Procore), never a drafted reply.",
       });
     }
     if (method === "ping") return result({});

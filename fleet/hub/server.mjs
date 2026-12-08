@@ -1516,10 +1516,26 @@ function pageOf(app) {
 function withMachines(view) {
   const status = workStatus();
   // Each agent chat's title, machine and whether it is still live, from its machine's last report.
-  const roster = rosterWithPresence(view.roster, chatPresence(chatReports.values()));
+  const presence = chatPresence(chatReports.values());
+  const roster = rosterWithPresence(view.roster, presence);
+  // A ticket names its agent chat and the machine it runs on (#13).
+  const tickets = view.tickets.map((ticket) => {
+    const chat = ticket.agent ? presence.get(ticket.agent) : null;
+    return chat
+      ? {
+          ...ticket,
+          agentChat: {
+            title: chat.title,
+            machine: chat.machine,
+            environmentId: chat.environmentId,
+          },
+        }
+      : ticket;
+  });
   return {
     ...view,
     roster,
+    tickets,
     machines: machineCheck(view.app, view.machine, status.places, status.chats),
     knownMachines: [...new Set(status.machines.map((m) => m.machine))].sort(),
   };

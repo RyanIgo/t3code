@@ -186,7 +186,7 @@ export function createTools({ readNotes, changeNotes }) {
 
   add(
     "tickets",
-    "Open tickets (hot fixes, questions, issues, requests), waiting-on-Rigo first, with the conversation so far. Optionally for one repo.",
+    "Open tickets (hot fixes, questions, issues, requests), waiting-on-Rigo first, with what was said and the agent's summaries (issue, resolution, Procore). Optionally for one repo.",
     { properties: { app: repo } },
     async ({ app }) => {
       const doc = await read();
@@ -198,10 +198,12 @@ export function createTools({ readNotes, changeNotes }) {
         .map((t) =>
           [
             ticketLine(t),
-            ...t.messages.map(
-              (m) =>
-                `    ${m.from === "them" ? (t.who ?? "Them") : m.from === "draft" ? "Draft (unsent)" : "Sent"}: ${m.text}`,
-            ),
+            ...t.messages
+              .filter((m) => m.from !== "draft")
+              .map((m) => `    ${m.from === "them" ? (t.who ?? "Them") : "Sent"}: ${m.text}`),
+            ...(t.summary?.issue ? [`    Issue: ${t.summary.issue}`] : []),
+            ...(t.summary?.resolution ? [`    Resolution: ${t.summary.resolution}`] : []),
+            ...(t.summary?.procore ? [`    For Procore: ${t.summary.procore}`] : []),
           ].join("\n"),
         )
         .join("\n");

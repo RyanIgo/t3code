@@ -63,6 +63,17 @@ function ensure(doc) {
  * Adds a backlog item. An open item of the same app, kind and title is not duplicated: its count
  * goes up and it moves back out of Done. Returns `{ item, repeated }`, or `{ error }`.
  */
+/** A ticket's summary as a backlog item keeps it (closing a ticket files it), or null. */
+function ticketSummary(summary) {
+  if (!summary || typeof summary !== "object") return null;
+  const kept = {};
+  for (const field of ["issue", "resolution", "procore"]) {
+    const text = line(summary[field], 1200);
+    if (text) kept[field] = text;
+  }
+  return Object.keys(kept).length ? { ...kept, at: summary.at ?? null } : null;
+}
+
 export function addBacklogItem(doc, input, at, newId) {
   ensure(doc);
   const app = appKey(input?.app);
@@ -78,6 +89,7 @@ export function addBacklogItem(doc, input, at, newId) {
       ...existing,
       count: (existing.count ?? 1) + 1,
       lane: existing.lane === "done" ? "next" : existing.lane,
+      ...(ticketSummary(input?.summary) ? { summary: ticketSummary(input.summary) } : {}),
       lastSeenAt: at,
       updatedAt: at,
     };
@@ -93,6 +105,7 @@ export function addBacklogItem(doc, input, at, newId) {
     lane,
     source: line(input?.source, 80),
     link: line(input?.link, 500),
+    ...(ticketSummary(input?.summary) ? { summary: ticketSummary(input.summary) } : {}),
     agent: null,
     count: 1,
     createdAt: at,
@@ -467,6 +480,7 @@ export function addTicket(doc, input, at, newId) {
     link: null,
     steps: [],
     messages: said ? [{ from: "them", text: said, at }] : [],
+    summary: null,
     images: pictures,
     outcome: null,
     backlogId: null,
@@ -478,10 +492,27 @@ export function addTicket(doc, input, at, newId) {
   return { ticket };
 }
 
+/** The three short summaries a ticket's agent writes (#13): what happened, how it was resolved,
+ * and one ready to paste into Procore. Drafted replies are retired: nobody emails from a ticket. */
+export const SUMMARY_FIELDS = ["issue", "resolution", "procore"];
+const SUMMARY_MAX = 1200;
+
+/** Merges a `summary` change ({ issue?, resolution?, procore? }) into the ticket's summary. */
+function mergeSummary(existing, change, at) {
+  if (!change || typeof change !== "object" || Array.isArray(change))
+    return { error: "summary is { issue, resolution, procore }" };
+  const given = SUMMARY_FIELDS.filter((field) => change[field] !== undefined);
+  if (!given.length) return { error: "summary needs issue, resolution or procore" };
+  const summary = { issue: null, resolution: null, procore: null, ...existing };
+  for (const field of given) summary[field] = line(change[field], SUMMARY_MAX);
+  summary.at = at;
+  return { summary };
+}
+
 /**
- * Changes a ticket: agent, branch, link, title, step, heard, draft, sent, state + waitingFor,
- * close (files it on the backlog), reopen. The hub never contacts the person: the agent drafts,
- * Rigo sends it himself and marks it sent.
+ * Changes a ticket: agent, branch, link, title, step, heard, summary, state + waitingFor,
+ * close (files it on the backlog with its summary), reopen. The hub never contacts the person
+ * and nothing here drafts a reply: the agent writes the summaries, Rigo reviews and closes.
  */
 export function updateTicket(doc, id, change, at, newId) {
   ensure(doc);
@@ -523,22 +554,12 @@ export function updateTicket(doc, id, change, at, newId) {
     ticket.messages.push({ from: "them", text, at });
     if (ticket.state === "them") ticket.state = ticket.agent ? "working" : "open";
   }
-  if (change?.draft !== undefined) {
-    const text = line(change.draft, 2000);
-    ticket.messages = ticket.messages.filter((m) => m.from !== "draft");
-    if (text) {
-      ticket.messages.push({ from: "draft", text, at });
-      ticket.state = "you";
-      ticket.waitingFor = ticket.waitingFor ?? "Send the reply";
-    }
-  }
-  if (change?.sent === true) {
-    const draft = ticket.messages.find((m) => m.from === "draft");
-    if (!draft) return { error: "no draft to mark sent" };
-    ticket.messages = ticket.messages.map((m) => (m === draft ? { ...m, from: "sent", at } : m));
-    if (ticket.waitingFor === "Send the reply") ticket.waitingFor = null;
-    if (ticket.state === "you" && !ticket.waitingFor)
-      ticket.state = ticket.agent ? "working" : "open";
+  if (change?.draft !== undefined || change?.sent !== undefined)
+    return { error: "drafted replies are retired; write the summary (issue, resolution, procore)" };
+  if (change?.summary !== undefined) {
+    const merged = mergeSummary(ticket.summary, change.summary, at);
+    if (merged.error) return merged;
+    ticket.summary = merged.summary;
   }
   if (change?.state !== undefined) {
     if (!TICKET_STATES.includes(change.state) || change.state === "closed")
@@ -563,6 +584,7 @@ export function updateTicket(doc, id, change, at, newId) {
               source: ticket.who ? `Ticket from ${ticket.who}` : "Ticket",
               link: ticket.link,
               lane: "done",
+              summary: ticket.summary,
             },
             at,
             newId ?? `t-${ticket.id}`,

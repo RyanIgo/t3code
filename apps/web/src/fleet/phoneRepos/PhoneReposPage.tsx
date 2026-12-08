@@ -15,9 +15,10 @@ import { type ReactNode, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { toastManager } from "~/components/ui/toast";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
-import { SheetFrame, TicketClose } from "../phoneNow/NeedSheet";
+import { SheetFrame, TicketClose, TicketDetails } from "../phoneNow/NeedSheet";
 import { closeTicket, usePhoneNow } from "../phoneNow/phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat } from "../phoneNow/phoneParts";
 import { ticketType } from "../rowTypes/rowTypes";
@@ -43,6 +44,7 @@ import {
   useHubHome,
   useRepoPage,
   waitingFor,
+  repoTicketView,
 } from "./phoneReposData";
 
 const repoPath = (app: string) => `/fleet/project?app=${encodeURIComponent(app)}`;
@@ -384,6 +386,7 @@ function Folded(props: { readonly title: string; readonly children: ReactNode })
  */
 export function PhoneRepoPage(props: { readonly app: string }) {
   const page = useRepoPage(props.app);
+  const now = new Date(useNowMinute());
   const navigate = useNavigate();
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
@@ -522,16 +525,21 @@ export function PhoneRepoPage(props: { readonly app: string }) {
                   key={ticket.id}
                   className="flex items-center gap-2 rounded-lg border bg-card py-1.5 ps-3 pe-1.5"
                 >
-                  <span className="flex min-w-0 flex-1 flex-col">
+                  <button
+                    type="button"
+                    aria-label={`Open ticket: ${ticket.title}`}
+                    onClick={() => setClosing(ticket)}
+                    className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
+                  >
                     <span className="flex items-center gap-1.5">
                       <TypeChip type={ticketType(ticket.type)} />
                       <span className="min-w-0 text-sm">{ticket.title}</span>
                     </span>
                     <span className="text-xs text-muted-foreground">
                       {ticket.who ? `For ${ticket.who} · ` : ""}
-                      {TICKET_STATE[ticket.state] ?? ticket.state}
+                      {ticket.waitingFor ?? TICKET_STATE[ticket.state] ?? ticket.state}
                     </span>
-                  </span>
+                  </button>
                   <Button
                     size="lg"
                     variant="outline"
@@ -610,6 +618,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
         {closing ? (
           <>
             <SheetTitle>{closing.title}</SheetTitle>
+            <TicketDetails ticket={repoTicketView(closing)} now={now} />
             <TicketClose busy={busy} onClose={(outcome) => void close(closing, outcome)} />
           </>
         ) : null}

@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 
 import { createHubResource } from "../hubResource";
 import { bestChat, chatWhere } from "./chatPresence";
-import type { PhoneNow } from "../phoneNow/phoneNowData";
+import { type Hotfix, type PhoneNow, TicketSummarySchema } from "../phoneNow/phoneNowData";
 import { changeWorkItems } from "../workItems/workItemsStore";
 
 /**
@@ -50,6 +50,24 @@ const Ticket = Schema.Struct({
   waitingFor: Schema.NullOr(Schema.String),
   agent: Schema.NullOr(Schema.String),
   outcome: Schema.optional(Schema.NullOr(Schema.String)),
+  /** What the ticket view shows (#13); older hubs leave them out. */
+  branch: Schema.optional(Schema.NullOr(Schema.String)),
+  link: Schema.optional(Schema.NullOr(Schema.String)),
+  steps: Schema.optional(Schema.Array(Schema.Struct({ text: Schema.String, at: Schema.String }))),
+  messages: Schema.optional(
+    Schema.Array(Schema.Struct({ from: Schema.String, text: Schema.String, at: Schema.String })),
+  ),
+  summary: Schema.optional(Schema.NullOr(TicketSummarySchema)),
+  /** Its agent chat's title and machine, from the machines' last reports. */
+  agentChat: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        title: Schema.NullOr(Schema.String),
+        machine: Schema.NullOr(Schema.String),
+        environmentId: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 });
@@ -113,6 +131,30 @@ export type AgentChat = typeof AgentChat.Type;
 export type Agent = typeof Agent.Type;
 export type AgentRole = Agent["role"];
 export type RepoTicket = typeof Ticket.Type;
+
+/** A repo page's ticket in the shape the shared ticket view takes, with its chat and machine. */
+export const repoTicketView = (ticket: RepoTicket): Hotfix => ({
+  id: ticket.id,
+  app: ticket.app,
+  title: ticket.title,
+  who: ticket.who,
+  state: ticket.state,
+  waitingFor: ticket.waitingFor,
+  at: ticket.updatedAt,
+  branch: ticket.branch ?? null,
+  link: ticket.link ?? null,
+  steps: ticket.steps ?? [],
+  messages: ticket.messages ?? [],
+  summary: ticket.summary ?? null,
+  agent: ticket.agent
+    ? {
+        threadId: ticket.agent,
+        environmentId: ticket.agentChat?.environmentId ?? null,
+        chat: ticket.agentChat?.title ?? null,
+        machine: ticket.agentChat?.machine ?? null,
+      }
+    : null,
+});
 export type HomeRepo = typeof HomeRepo.Type;
 export type BacklogLane = typeof Lane.Type;
 export type BacklogItem = typeof BacklogItem.Type;

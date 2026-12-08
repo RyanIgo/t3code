@@ -10,9 +10,9 @@ import { HOLD_STATUSES, itemSummary } from "./workItems.mjs";
 const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
 
 /**
- * What a ticket opened from the panel shows (#13): what was said (theirs, the draft, what was
- * sent; the newest few), the agent's steps, its branch and link, and its agent chat with the
- * machine that chat runs on.
+ * What a ticket opened from the panel shows (#13): the agent's three summaries (issue, resolution,
+ * Procore), what was said (theirs and anything sent before drafts were retired; the newest few),
+ * the agent's steps, its branch and link, and its agent chat with the machine it runs on.
  */
 export function ticketDetail(ticket, chats) {
   const agentId = typeof ticket.agent === "string" && ticket.agent ? ticket.agent : null;
@@ -21,7 +21,16 @@ export function ticketDetail(ticket, chats) {
     branch: ticket.branch ?? null,
     link: ticket.link ?? null,
     steps: (ticket.steps ?? []).slice(-12).map((step) => ({ text: step.text, at: step.at })),
+    summary: ticket.summary
+      ? {
+          issue: ticket.summary.issue ?? null,
+          resolution: ticket.summary.resolution ?? null,
+          procore: ticket.summary.procore ?? null,
+          at: ticket.summary.at ?? null,
+        }
+      : null,
     messages: (ticket.messages ?? [])
+      .filter((message) => message.from !== "draft")
       .slice(-8)
       .map((message) => ({ from: message.from, text: message.text, at: message.at })),
     agent: agentId
