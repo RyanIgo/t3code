@@ -102,7 +102,6 @@ for module in "$repo_root"/fleet/hub/*.mjs; do
   cp "$module" "$out_dir/$(basename "$module")"
 done
 cp "$repo_root/fleet/hub/project.html" "$out_dir/project.html"
-cp "$repo_root/fleet/hub/workpage.html" "$out_dir/workpage.html"
 cp "$repo_root/fleet/hub/repos.html" "$out_dir/repos.html"
 cp "$repo_root/fleet/hub/machines.html" "$out_dir/machines.html"
 # Artifact pages (test sheet, page theme) come from packages/shared so they match T3's look.

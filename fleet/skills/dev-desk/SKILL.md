@@ -28,6 +28,8 @@ Three agents per app; each records itself once with `role <frontend|developer|ma
 node ~/.claude/skills/dev-desk/desk.mjs page                       # this app's page: about, objectives (shown as Goals), next step, backlog, agents
 node ~/.claude/skills/dev-desk/desk.mjs page set next "<the next long-lead step>"
 node ~/.claude/skills/dev-desk/desk.mjs page set now "<objective>" "<objective>"   # also next-objectives, later, vision, goals, repo <owner/name>
+node ~/.claude/skills/dev-desk/desk.mjs records                    # each agent's record: repo, branches, home machine, chat, test port
+node ~/.claude/skills/dev-desk/desk.mjs records set frontend --chat this --port 5740   # also --repo, --also, --dev, --prod, --machine, --tailscale
 node ~/.claude/skills/dev-desk/desk.mjs backlog add "<title>" --kind error|update|feedback|idea --source "<where>" [--link <url>]
 node ~/.claude/skills/dev-desk/desk.mjs backlog list [now|next|later|parked]
 node ~/.claude/skills/dev-desk/desk.mjs backlog take <id>          # yours, into Now
@@ -37,6 +39,11 @@ node ~/.claude/skills/dev-desk/desk.mjs ask "<a prompt Rigo can send you>"
 node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # or: waiting off
 ```
 
+- **Each agent has a record** (app + role): its repo, dev → production branch, home machine, its
+  chat and its test port. Work Items, Needs you questions, wakes and queued backlog items go to the
+  record's chat. When an agent moves to a new chat (another machine, a fresh thread), point the
+  record at it (`records set <role> --chat this` from the new chat, with Rigo's OK): the open items,
+  questions and test cards move with it, and the old chat gets nothing new.
 - Keep `on` and `ask` true at the end of every turn: they are the one line Rigo sees for you in T3.
 - Capture anything worth doing later with `backlog add`, in one line. A repeated error raises its
   count instead of adding a duplicate.
@@ -45,7 +52,7 @@ node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # 
 
 ## Work Items: how Rigo steers each chat
 
-Every chat has **Work Items** (the Items view in Rigo's Review window): its bugs, fixes and features, one card each, with comments. They replace the Page below. Read them at the start of a session and whenever Rigo sends you a message from the Items view:
+Every chat has **Work Items** (the Items view in Rigo's Review window): its bugs, fixes and features, one card each, with comments. They replace the older per-chat Page. Read them at the start of a session and whenever Rigo sends you a message from the Items view:
 
 ```
 node <skill>/desk.mjs items show                                   # grouped by status, with recent comments
@@ -106,35 +113,9 @@ The loop is **strict**: every step below has a check-in that Rigo's Items page s
 
 **Later:** he is saving feedback without spending tokens. You are told only when he hands items over (**Send now** on one item, **Send all**, or the daily pickup at his set time). `items show` marks those `HANDED OVER`; others say `SAVED FOR LATER (not yet)`: never act on those. Work the handed-over items the Realtime way, but assume he isn't watching: stop each at `test`, park questions on the items, and finish with one summary note on the top item (what's at Test, what's blocked and on what). Reading the list clears only what was handed over.
 
-## The Page (older; reference only)
+## Pictures
 
-Chats from before Work Items also have a **Page**. Don't add new lines to it: new work goes in Work Items. Read it when Rigo points you at it. Its lines have already been converted. Every chat has a **Page**: markdown Rigo edits in the Review tab, in sections (Working on, Priority, Squirrels, To test, Feedback, Done) of task lines (`- [ ]` open, `- [x]` done, `- [!]` failed, `- [~]` in progress). It is how he prioritizes this chat, hands you squirrels, and tracks what he must test. Read it at the start of a session and whenever he says he changed it:
-
-```
-node <skill>/desk.mjs chatpage show                          # your Page, with line numbers
-node <skill>/desk.mjs chatpage add "To test" "Login on the phone: <link>"   # a line for Rigo
-node <skill>/desk.mjs chatpage add Squirrels "faster CI" [--top]
-node <skill>/desk.mjs chatpage move "faster CI" Priority     # by a piece of its text or its line number
-node <skill>/desk.mjs chatpage mark "login on the phone" done|failed|doing|open
-node <skill>/desk.mjs chatpage remove "<line>"
-node <skill>/desk.mjs chatpage list [--app "<app>"]          # every chat's Page for a repo
-node <skill>/desk.mjs chatpage upload shot.png "To test" "Header on the phone"   # a picture on a line
-node <skill>/desk.mjs chatpage image <id> /tmp/shot.png      # save a picture Rigo pasted, then Read it
-node <skill>/desk.mjs chatpage reply <comment id> "Fixed, try again: <link>"   # answer a comment
-node <skill>/desk.mjs chatpage resolve <comment id>          # close a comment you dealt with
-node <skill>/desk.mjs chatpage comment "<line>" "<text>"     # start a comment on a line
-node <skill>/desk.mjs chatpage dismiss "<line>"              # remove a line and its sub-items
-```
-
-- **You are told automatically.** When Rigo edits the Page and pauses, a message "Rigo updated this chat's Page" lands in the chat. Run `chatpage show` (it marks his edits read, so he isn't nudged again) and act on it. Never ask him to tell you he changed it.
-- **Working on / Priority:** what you are on and what comes next. Keep **Working on** true as you go, and mark lines done when they are.
-- **To test:** put every thing Rigo must try here, with the link, as soon as it is ready. He marks it passed or failed and leaves notes under it: read those and act on them.
-- **Squirrels:** tangents. Add them here instead of chasing them. Rigo decides which to do, drop or hand off.
-- **Pictures:** a line can carry `![name](img:<id>)`, shown to him as a tiny link that opens full screen. When he pastes a screenshot on a line, `chatpage image` saves it so you can look at it.
-- **Comments:** Rigo comments on any line (💬 beside it), like comments on a shared document. They live beside the Page, not in its text, and `chatpage show` lists the open ones with their ids at the end. Answer each one: do the work, `reply` with what you did (and the link to look at), and `resolve` it when it needs nothing more from him. A comment can carry a screenshot (`img:<id>`; save it with `chatpage image`). Comments carry a type from the hub's one list (Bug, Change, Question, Looks good; captures start as Bug): `chatpage show` prints it and lists the most urgent first; work them in that order. Each of his comments is marked new (starts a thread) or response (answers you). Picking a type posts at once, so a lone "Looks good" or "Bug" reply is his answer. Yes / No buttons show only when you spoke last, so end a question with it as your last reply; a plain "Yes" or "No" is his one-click answer.
-- **Feedback:** his notes to you. Answer by acting, then move the line to Done.
-- His lines are his: add, move and mark lines, but never rewrite or delete his wording unless he asked.
-- To rescope across chats (a squirrel belongs to another chat, work moves between agents), use `chatpage list` to find the chat, then `move "<line>" <section> --to <thread id>`. Do this only when Rigo asked for it or the line plainly belongs there, and tell him in one line where it went.
+When Rigo pastes a screenshot on a Work Item, `items show` lists its id. Save it with `node <skill>/desk.mjs image <id> /tmp/shot.png`, then Read the file. (The older per-chat Page is retired; its lines were converted to Work Items.)
 
 ## The front-end developer's workspace: chat, repo page, app
 
