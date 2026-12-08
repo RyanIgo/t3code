@@ -846,7 +846,8 @@ function BacklogRow(props: {
             </span>
           ) : null}
           <span className="truncate">
-            {[props.chip ? null : item.agent, item.source].filter(Boolean).join(" · ")}
+            {props.chip ? null : item.agent ? `${item.agent} · ` : null}
+            <SourceText app={props.page.app} source={item.source} />
           </span>
         </span>
       </span>
@@ -1170,6 +1171,34 @@ function TicketsColumn(props: { readonly page: RepoPage }) {
   );
 }
 
+/** #17: a backlog row's source; "Ticket <id>" opens that ticket on the repo's ticket list. */
+function SourceText(props: { readonly app: string; readonly source: string | null }) {
+  const navigate = useNavigate();
+  const id = props.source ? /\bTicket ([0-9a-f]{8})\b/.exec(props.source)?.[1] : undefined;
+  if (!props.source) return null;
+  if (!id) return <>{props.source}</>;
+  return (
+    <button
+      type="button"
+      draggable={false}
+      onClick={(event) => {
+        event.stopPropagation();
+        void navigate({
+          to: "/hub/$page",
+          params: { page: "repos" },
+          search: {
+            path: `/fleet/project?app=${encodeURIComponent(props.app)}#ticket-${id}`,
+            view: "classic",
+          },
+        });
+      }}
+      className="cursor-pointer text-info underline-offset-2 hover:underline"
+    >
+      {props.source}
+    </button>
+  );
+}
+
 function TicketCard(props: { readonly ticket: RepoTicket; readonly now: Date }) {
   const { ticket } = props;
   const [busy, setBusy] = useState(false);
@@ -1189,8 +1218,11 @@ function TicketCard(props: { readonly ticket: RepoTicket; readonly now: Date }) 
     }
   };
   return (
-    <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-2">
-      <span className="flex items-center gap-1.5">
+    <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-2 transition-colors hover:border-ring/60">
+      <span
+        className="flex cursor-pointer items-center gap-1.5"
+        onClick={() => setDetails((value) => !value)}
+      >
         <TypeChip type={ticketType(ticket.type)} />
         <span
           className={cn(
@@ -1209,7 +1241,7 @@ function TicketCard(props: { readonly ticket: RepoTicket; readonly now: Date }) 
         type="button"
         aria-expanded={details}
         onClick={() => setDetails((value) => !value)}
-        className="flex cursor-pointer items-start gap-1 text-left text-sm font-semibold"
+        className="flex w-full cursor-pointer items-start gap-1 rounded-md text-left text-sm font-semibold hover:text-primary"
       >
         <ChevronRightIcon
           className={cn("mt-0.5 size-4 shrink-0 transition-transform", details && "rotate-90")}
