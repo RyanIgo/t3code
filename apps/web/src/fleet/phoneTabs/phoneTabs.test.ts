@@ -9,6 +9,7 @@ describe("phoneTab", () => {
     expect(phoneTab("/hub/now", false)).toBe("now");
     expect(phoneTab("/hub/answer", false)).toBe("answer");
     expect(phoneTab("/hub/repos", false)).toBe("repos");
+    expect(phoneTab("/hub/items", false)).toBe("chat");
     // Machines, pull requests and settings open from Now's menu; no tab claims them.
     expect(phoneTab("/hub/machines", false)).toBeNull();
     expect(phoneTab("/settings/general", false)).toBeNull();

@@ -48,6 +48,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { ReviewWindowButton } from "../review/ReviewWindowButton";
+import { PhoneItemsButton } from "../../fleet/phoneItems/PhoneItemsButton";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -442,6 +443,9 @@ export const ChatHeader = memo(function ChatHeader({
       </WorkspaceBreadcrumb>
       {isServerThread ? (
         <ReviewWindowButton environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
+      ) : null}
+      {isServerThread ? (
+        <PhoneItemsButton environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
       {trailing}

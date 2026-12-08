@@ -113,12 +113,6 @@ export const LANES: ReadonlyArray<{ readonly id: BacklogLane; readonly label: st
   { id: "done", label: "Done" },
 ];
 
-export const ROLE_SHORT: Record<AgentRole, string> = {
-  frontend: "Front-end",
-  developer: "Developer",
-  maintenance: "Maintenance",
-};
-
 const EMPTY_HOME: typeof Home.Type = { repos: [], waiting: [] };
 const decodeHome = Schema.decodeUnknownOption(Home);
 const home = createHubResource(
@@ -128,7 +122,6 @@ const home = createHubResource(
   20_000,
 );
 export const useHubHome = home.useValue;
-export const refreshHubHome = home.refresh;
 
 const decodePage = Schema.decodeUnknownOption(RepoPage);
 const pages = new Map<string, ReturnType<typeof createHubResource<RepoPage | null>>>();
@@ -171,15 +164,11 @@ export const moveBacklogItem = (
   change: { readonly lane?: BacklogLane; readonly position?: "top" | "bottom" },
 ) => postHub(backlogPath(app, id), change).then(() => refreshRepoPage(app));
 
-/** Hands a backlog item to an agent type (it moves to Now), or lets it go with null. */
-export const assignBacklogItem = (app: string, id: string, agent: AgentRole | null) =>
-  postHub(backlogPath(app, id), { agent }).then(() => refreshRepoPage(app));
-
 /** Puts a lane in this order (drag to reorder, and its Undo). */
 export const orderLane = (app: string, lane: BacklogLane, ids: ReadonlyArray<string>) =>
   postHub(backlogPath(app), { lane, order: ids }).then(() => refreshRepoPage(app));
 
-export const addBacklog = (
+const addBacklog = (
   app: string,
   item: { readonly title: string; readonly kind?: string; readonly lane?: BacklogLane },
 ) =>
@@ -215,10 +204,6 @@ export async function messageAgent(input: {
     tell: input.delivery,
   });
 }
-
-/** A word to an agent with no item: an answer, or a note Steer couldn't place. */
-export const tellAgent = (threadId: string, text: string, tell: "next" | "now" = "next") =>
-  changeWorkItems(threadId, { op: "message", text, tell });
 
 /** A short title from what was said: its first sentence, cut to a line. */
 export function shortTitle(text: string): string {
@@ -294,7 +279,11 @@ export function waitingFor(
   add(checks, plural(checks, "check to test", "checks to test"), "amber");
   const tickets = (repo?.tickets ?? []).filter((ticket) => ticket.state === "you");
   for (const ticket of tickets)
-    add(1, ticket.who ? `1 ticket: ${ticket.who}` : "1 ticket", ticket.type === "hotfix" ? "red" : "amber");
+    add(
+      1,
+      ticket.who ? `1 ticket: ${ticket.who}` : "1 ticket",
+      ticket.type === "hotfix" ? "red" : "amber",
+    );
   const agentsWaiting = (repo?.roster ?? []).filter((agent) => agent.state === "waiting").length;
   add(agentsWaiting, `${plural(agentsWaiting, "agent")} waiting`, "amber");
   return { chips, total, red };

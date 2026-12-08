@@ -611,15 +611,19 @@ describe("messages from the phone (#8)", () => {
   });
   it("a message without an item queues alongside earlier ones; only Rigo sends", () => {
     let { state } = changeItems(null, { op: "message", text: "Colour key is fine" }, rigo);
-    ({ state } = changeItems(state, { op: "message", text: "Ship it", tell: "now" }, {
-      ...rigo,
-      id: "p2",
-    }));
+    ({ state } = changeItems(
+      state,
+      { op: "message", text: "Ship it", tell: "now" },
+      {
+        ...rigo,
+        id: "p2",
+      },
+    ));
     expect(state.phoneWakes.map((wake) => wake.mode)).toEqual(["queue", "steer"]);
     expect(state.items).toHaveLength(0);
-    expect(changeItems(state, { op: "message", text: "x" }, { ...rigo, by: "agent" }).error).toMatch(
-      /Only Rigo/,
-    );
+    expect(
+      changeItems(state, { op: "message", text: "x" }, { ...rigo, by: "agent" }).error,
+    ).toMatch(/Only Rigo/);
     expect(changeItems(state, { op: "message", text: "  " }, rigo).error).toMatch(/needs text/);
     expect(changeItems(state, { op: "message", text: "x", tell: "later" }, rigo).error).toMatch(
       /tell is/,
@@ -629,13 +633,23 @@ describe("messages from the phone (#8)", () => {
     let { state, item } = changeItems(null, { op: "create", title: "Export" }, rigo);
     ({ state } = changeItems(
       state,
-      { op: "comment", item: item.id, kind: "test", text: "Open the Excel file", where: "computer" },
+      {
+        op: "comment",
+        item: item.id,
+        kind: "test",
+        text: "Open the Excel file",
+        where: "computer",
+      },
       { ...rigo, by: "agent", id: "t1" },
     ));
     expect(state.items[0].comments[0].where).toBe("computer");
     ({ state } = changeItems(state, { op: "not-phone", item: item.id, test: "t1" }, rigo));
     expect(state.items[0].comments[0].notPhoneAt).toBe(rigo.at);
-    ({ state } = changeItems(state, { op: "not-phone", item: item.id, test: "t1", on: false }, rigo));
+    ({ state } = changeItems(
+      state,
+      { op: "not-phone", item: item.id, test: "t1", on: false },
+      rigo,
+    ));
     expect(state.items[0].comments[0].notPhoneAt).toBeUndefined();
   });
 });

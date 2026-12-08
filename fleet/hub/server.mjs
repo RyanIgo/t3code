@@ -1133,8 +1133,7 @@ async function handleDesk(pathname, req, res) {
       Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === "string") : [],
     );
     notes.change((doc) => {
-      for (const state of Object.values(doc.workItems ?? {}))
-      {
+      for (const state of Object.values(doc.workItems ?? {})) {
         if (state?.wake && ids.has(state.wake.id)) delete state.wake;
         if (state?.phoneWakes?.some((wake) => ids.has(wake.id)))
           state.phoneWakes = state.phoneWakes.filter((wake) => !ids.has(wake.id));

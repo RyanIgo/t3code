@@ -83,9 +83,10 @@ describe("phone Repos (#8)", () => {
       D: { total: 0, red: 0 },
     };
     expect(
-      sortRepos([{ app: "D" }, { app: "A" }, { app: "B" }, { app: "C" }], (r) => counts[r.app]!).map(
-        (r) => r.app,
-      ),
+      sortRepos(
+        [{ app: "D" }, { app: "A" }, { app: "B" }, { app: "C" }],
+        (r) => counts[r.app]!,
+      ).map((r) => r.app),
     ).toEqual(["C", "B", "A", "D"]);
   });
 

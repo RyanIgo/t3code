@@ -84,7 +84,7 @@ function snoozeFor(row: UrgentRow, until: Date): Promise<unknown> {
   return snoozeRow({ key, until, rowAt: row.at, title, detail });
 }
 
-function SheetFrame({
+export function SheetFrame({
   ref,
   children,
 }: {
@@ -391,7 +391,7 @@ function NeedSheetBody({
 }
 
 /** Close a ticket (#7 round 2): one tap on how it ended, or say it in your own words. */
-function TicketClose(props: {
+export function TicketClose(props: {
   readonly busy: boolean;
   readonly onClose: (outcome: string) => void;
 }) {

@@ -276,7 +276,8 @@ export function changeItems(current, body, { at, by, id }) {
     };
     if (body.tell !== undefined && !TELL_MODES.includes(body.tell))
       return { error: `tell is ${TELL_MODES.join(" or ")}` };
-    if (body.tell !== undefined && isAgent(by)) return { error: "Only Rigo sends an item to the agent." };
+    if (body.tell !== undefined && isAgent(by))
+      return { error: "Only Rigo sends an item to the agent." };
     state.nextNumber += 1;
     state.items.push(item);
     touch(state, item, at, by, "new item");

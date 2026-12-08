@@ -448,7 +448,12 @@ it("keeps a lane in the order Rigo drags it to, and Undo puts it back (#8)", () 
     ["b", "Second"],
     ["c", "Third"],
   ])
-    addBacklogItem(doc, { app: "Precon", title, lane: "now" }, `2026-12-01T12:00:0${id === "a" ? 3 : id === "b" ? 2 : 1}.000Z`, id);
+    addBacklogItem(
+      doc,
+      { app: "Precon", title, lane: "now" },
+      `2026-12-01T12:00:0${id === "a" ? 3 : id === "b" ? 2 : 1}.000Z`,
+      id,
+    );
   const lane = () => projectView(doc, "Precon").backlog.now.map((item) => item.id);
   expect(lane()).toEqual(["a", "b", "c"]);
   expect(orderBacklog(doc, "Precon", "now", ["c", "a"], at)).toEqual({

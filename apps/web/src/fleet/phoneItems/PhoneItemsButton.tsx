@@ -1,0 +1,43 @@
+import { useNavigate } from "@tanstack/react-router";
+import { ListChecksIcon } from "lucide-react";
+
+import { useSidebar } from "~/components/ui/sidebar";
+
+import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { useWorkItems } from "../workItems/workItemsStore";
+
+/** Fleet fork (#8): "Items" in a chat's header on the phone, opening its Work Items. */
+export function PhoneItemsButton(props: {
+  readonly environmentId: string;
+  readonly threadId: string;
+}) {
+  const { isMobile } = useSidebar();
+  const onHub = useHubSidebar() !== null;
+  return isMobile && onHub ? <ItemsButton {...props} /> : null;
+}
+
+function ItemsButton(props: { readonly environmentId: string; readonly threadId: string }) {
+  const navigate = useNavigate();
+  const { items } = useWorkItems(props.threadId);
+  const yours = items.filter((item) => item.summary.needsYou && !item.stashed).length;
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        void navigate({
+          to: "/hub/$page",
+          params: { page: "items" },
+          search: { thread: props.threadId, env: props.environmentId },
+        })
+      }
+      className="relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-medium"
+    >
+      <ListChecksIcon className="size-4" /> Items
+      {yours > 0 ? (
+        <span className="ms-0.5 min-w-4 rounded-full bg-guest px-1 text-3xs leading-4 font-semibold text-white">
+          {yours}
+        </span>
+      ) : null}
+    </button>
+  );
+}

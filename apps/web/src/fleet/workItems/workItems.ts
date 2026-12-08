@@ -135,6 +135,8 @@ export interface ItemComment {
   readonly images: ReadonlyArray<string>;
   /** test: what passing looks like */
   readonly pass: string | null;
+  /** test (#8): whether it can be checked on the phone; null when the agent didn't say. */
+  readonly where: "phone" | "computer" | null;
   /** question: the choices, and the answer once given */
   readonly options: ReadonlyArray<string>;
   readonly answer: { readonly text: string; readonly by: string } | null;
@@ -255,6 +257,7 @@ function parseComment(raw: unknown): ItemComment | null {
     text: str(entry.text),
     images: strings(entry.images),
     pass: strOrNull(entry.pass),
+    where: entry.where === "phone" || entry.where === "computer" ? entry.where : null,
     options: strings(entry.options),
     answer:
       answer && typeof answer.text === "string" ? { text: answer.text, by: str(answer.by) } : null,

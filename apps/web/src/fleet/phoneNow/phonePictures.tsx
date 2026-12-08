@@ -13,7 +13,7 @@ interface Picture {
 }
 
 /** Phone photos run to 10+ MB; the hub takes pictures up to 8 MB. Big ones are scaled down. */
-export async function shrink(file: File): Promise<File> {
+async function shrink(file: File): Promise<File> {
   if (file.size <= 3_000_000) return file;
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
