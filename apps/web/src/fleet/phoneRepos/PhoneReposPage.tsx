@@ -20,6 +20,8 @@ import { cn } from "~/lib/utils";
 import { SheetFrame, TicketClose } from "../phoneNow/NeedSheet";
 import { closeTicket, usePhoneNow } from "../phoneNow/phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat } from "../phoneNow/phoneParts";
+import { ticketType } from "../rowTypes/rowTypes";
+import { TypeChip } from "../rowTypes/TypeChip";
 import { type MessageTarget, MessageAgentSheet } from "./MessageAgentSheet";
 import { SteerSheet, type SteerTarget } from "./SteerSheet";
 import {
@@ -350,12 +352,6 @@ function BacklogRow(props: { readonly item: BacklogItem; readonly onTap: () => v
   );
 }
 
-const TICKET_TYPE: Record<string, string> = {
-  hotfix: "Hot fix",
-  issue: "Issue",
-  question: "Question",
-  request: "Request",
-};
 const TICKET_STATE: Record<string, string> = {
   open: "Open",
   working: "Agent on it",
@@ -527,10 +523,12 @@ export function PhoneRepoPage(props: { readonly app: string }) {
                   className="flex items-center gap-2 rounded-lg border bg-card py-1.5 ps-3 pe-1.5"
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-sm">{ticket.title}</span>
+                    <span className="flex items-center gap-1.5">
+                      <TypeChip type={ticketType(ticket.type)} />
+                      <span className="min-w-0 text-sm">{ticket.title}</span>
+                    </span>
                     <span className="text-xs text-muted-foreground">
-                      {TICKET_TYPE[ticket.type] ?? ticket.type}
-                      {ticket.who ? ` for ${ticket.who}` : ""} ·{" "}
+                      {ticket.who ? `For ${ticket.who} · ` : ""}
                       {TICKET_STATE[ticket.state] ?? ticket.state}
                     </span>
                   </span>

@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { MicIcon, MonitorIcon, SendIcon, SmartphoneIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, use, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
@@ -11,6 +11,19 @@ import { useVisibleThreadShells } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { useDictation } from "../workItems/dictation";
+
+/**
+ * Fleet fork (#12): set by the desktop home. At a computer everything can be done, so the phone's
+ * Phone / Needs a computer tags, greyed computer-only actions and phone-only hints are left out.
+ */
+const AtComputer = createContext(false);
+
+export function AtComputerProvider(props: { readonly children: ReactNode }) {
+  return <AtComputer value>{props.children}</AtComputer>;
+}
+
+/** Drawn on the desktop (a computer), not on the phone. */
+export const useAtComputer = () => use(AtComputer);
 
 /** "📱 Phone" or "💻 Needs a computer": whether Rigo can act on it from here. */
 export function WhereTag(props: {

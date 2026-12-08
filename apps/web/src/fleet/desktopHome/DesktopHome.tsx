@@ -42,20 +42,21 @@ import type { FleetHubSearch } from "../FleetHubPage";
 import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { refreshNeeds } from "../needs/needsData";
-import { NeedSheetContent, needLabel } from "../phoneNow/NeedSheet";
+import { NeedSheetContent } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { InlinePanelProvider } from "../phoneNow/panelTitle";
 import {
-  needWhere,
   refreshPhoneNow,
   shortLinks,
   snoozeRow,
   snoozeTicket,
   type UrgentRow,
 } from "../phoneNow/phoneNowData";
-import { failToast, useOpenChat, WhereTag } from "../phoneNow/phoneParts";
+import { AtComputerProvider, failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { isRed, useUrgentRows } from "../phoneNow/urgentRows";
+import { urgentRowType } from "../rowTypes/rowTypes";
+import { TypeBadge, TypeChip } from "../rowTypes/TypeChip";
 import { PhoneItemsPage } from "../phoneItems/PhoneItemsPage";
 import { agentLook, type HomeRepo, useHubHome, waitingFor } from "../phoneRepos/phoneReposData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
@@ -178,60 +179,62 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   }, []);
 
   return (
-    <div className="flex min-h-0 flex-1 bg-muted/30">
-      <aside
-        aria-label="For you"
-        className="flex min-h-0 w-[22.5rem] shrink-0 flex-col border-e bg-background 2xl:w-[24rem]"
-      >
-        <LeftHeader
-          machines={machines.length}
-          working={working.length}
-          apps={apps}
-          onSteer={() => show({ kind: "steer", app: null })}
-          onNewTicket={() => show({ kind: "ticket" })}
-          onHome={() => show(null)}
-        />
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3 scrollbar-gutter-both">
-          <ForYou
+    <AtComputerProvider>
+      <div className="flex min-h-0 flex-1 bg-muted/30">
+        <aside
+          aria-label="For you"
+          className="flex min-h-0 w-[22.5rem] shrink-0 flex-col border-e bg-background 2xl:w-[24rem]"
+        >
+          <LeftHeader
+            machines={machines.length}
+            working={working.length}
+            apps={apps}
+            onSteer={() => show({ kind: "steer", app: null })}
+            onNewTicket={() => show({ kind: "ticket" })}
+            onHome={() => show(null)}
+          />
+          <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3 scrollbar-gutter-both">
+            <ForYou
+              groups={groups}
+              now={now}
+              toTest={data.toTest}
+              openKey={openKey}
+              onOpen={(key) => openByKey(key)}
+            />
+            <ReposList
+              repos={home.repos}
+              nowMs={nowMs}
+              openApp={open?.kind === "repo" ? open.app : null}
+              onOpen={(app) => show({ kind: "repo", app })}
+            />
+            <AgentsAtWork repos={home.repos} nowMs={nowMs} now={now} />
+          </div>
+        </aside>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <RightPane
+            open={open}
+            rows={listed}
+            toTestCount={data.toTest.length}
             groups={groups}
             now={now}
-            toTest={data.toTest}
-            openKey={openKey}
-            onOpen={(key) => openByKey(key)}
+            apps={apps}
+            machines={machines.length}
+            working={working.length}
+            steerText={steerText}
+            onSteer={(text) => {
+              setSteerText(text);
+              show({ kind: "steer", app: null });
+            }}
+            onShow={show}
+            onFirst={(key) => openByKey(key)}
+            firstTest={
+              data.toTest[0] ? testKey(data.toTest[0].threadId, data.toTest[0].item.number) : null
+            }
+            onDone={onDone}
           />
-          <ReposList
-            repos={home.repos}
-            nowMs={nowMs}
-            openApp={open?.kind === "repo" ? open.app : null}
-            onOpen={(app) => show({ kind: "repo", app })}
-          />
-          <AgentsAtWork repos={home.repos} nowMs={nowMs} now={now} />
-        </div>
-      </aside>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <RightPane
-          open={open}
-          rows={listed}
-          toTestCount={data.toTest.length}
-          groups={groups}
-          now={now}
-          apps={apps}
-          machines={machines.length}
-          working={working.length}
-          steerText={steerText}
-          onSteer={(text) => {
-            setSteerText(text);
-            show({ kind: "steer", app: null });
-          }}
-          onShow={show}
-          onFirst={(key) => openByKey(key)}
-          firstTest={
-            data.toTest[0] ? testKey(data.toTest[0].threadId, data.toTest[0].item.number) : null
-          }
-          onDone={onDone}
-        />
-      </main>
-    </div>
+        </main>
+      </div>
+    </AtComputerProvider>
   );
 }
 
@@ -704,12 +707,7 @@ function ForYou(props: {
       </div>
       {props.toTest.length > 0 ? (
         <div>
-          <GroupTitle
-            title="Ready to test"
-            count={props.toTest.length}
-            tone="muted"
-            end={<WhereTag where="computer" short />}
-          />
+          <GroupTitle title="Ready to test" count={props.toTest.length} tone="muted" />
           <ul className="flex flex-col gap-1.5">
             {props.toTest.map((row) => {
               const key = testKey(row.threadId, row.item.number);
@@ -726,8 +724,11 @@ function ForYou(props: {
                   >
                     <RepoBadge app={row.app ?? "?"} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">
-                        #{row.item.number} {row.item.title}
+                      <span className="flex items-center gap-1.5">
+                        <TypeChip type="test" />
+                        <span className="min-w-0 truncate text-sm font-medium">
+                          #{row.item.number} {row.item.title}
+                        </span>
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
                         {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"}
@@ -917,23 +918,19 @@ function UrgentCard(props: {
   const view =
     row.kind === "need"
       ? {
-          label: needLabel(row.need),
           context: [
             row.need.chat ?? row.need.app,
             row.need.item ? `#${row.need.item.number}` : null,
           ]
             .filter(Boolean)
             .join(" · "),
-          where: needWhere(row.need),
           title: row.need.item?.title ?? shortLinks(row.need.text),
           text: row.need.item ? shortLinks(row.need.text) : null,
           settled: row.need.maybeSettled === true,
         }
       : row.kind === "hotfix"
         ? {
-            label: "Hot fix",
             context: [row.ticket.app, row.ticket.who].filter(Boolean).join(" · "),
-            where: "phone" as const,
             title: row.ticket.title,
             text: row.ticket.waitingFor
               ? shortLinks(row.ticket.waitingFor)
@@ -974,19 +971,9 @@ function UrgentCard(props: {
         className="flex cursor-pointer flex-col gap-1 text-left"
       >
         <span className="flex w-full items-center gap-1.5 text-xs">
-          <span
-            className={cn(
-              "shrink-0 font-semibold whitespace-nowrap",
-              red ? "text-destructive" : "text-warning-foreground",
-            )}
-          >
-            {view.label}
-          </span>
+          <TypeChip type={urgentRowType(row)} />
           <span className="min-w-0 truncate text-muted-foreground">{view.context}</span>
           {view.settled ? <MaybeSettledTag /> : null}
-          <span className="ms-auto">
-            <WhereTag where={view.where} />
-          </span>
         </span>
         <span className="line-clamp-1 text-sm font-semibold">{view.title}</span>
         {view.text ? (
@@ -1052,9 +1039,7 @@ function AnswerCard(props: {
         props.selected && SELECTED,
       )}
     >
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-guest text-xs font-bold text-white">
-        ?
-      </span>
+      <TypeBadge type={urgentRowType(row)} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold">{view.title}</span>
         <span className="block truncate text-xs text-muted-foreground">{view.detail}</span>

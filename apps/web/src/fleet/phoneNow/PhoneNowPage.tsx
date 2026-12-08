@@ -38,6 +38,8 @@ import {
   snoozeTicket,
   type UrgentRow,
 } from "./phoneNowData";
+import { needType } from "../rowTypes/rowTypes";
+import { TypeBadge, TypeChip } from "../rowTypes/TypeChip";
 import { useUrgentRows } from "./urgentRows";
 import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "./phoneParts";
 
@@ -91,15 +93,6 @@ function RowCard(props: {
       <span className="flex min-w-0 flex-1 flex-col gap-1">{props.children}</span>
       <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
     </button>
-  );
-}
-
-/** The kind of a row ("Hot fix", "Approval"): always one line; the repo beside it truncates. */
-function RowKind(props: { readonly className?: string; readonly children: ReactNode }) {
-  return (
-    <span className={cn("shrink-0 font-semibold whitespace-nowrap", props.className)}>
-      {props.children}
-    </span>
   );
 }
 
@@ -192,9 +185,7 @@ export function PhoneNowPage() {
         <li key={need.id}>
           <RowCard tone={row.red ? "red" : "amber"} onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
-              <RowKind className={row.red ? "text-destructive" : "text-warning"}>
-                {needLabel(need)}
-              </RowKind>
+              <TypeChip type={needType(need)} label={needLabel(need)} />
               <span className="min-w-0 truncate text-muted-foreground">
                 {[need.chat ?? need.app, need.item ? `#${need.item.number}` : null]
                   .filter(Boolean)
@@ -232,9 +223,7 @@ export function PhoneNowPage() {
         <li key={`asks:${row.chat.threadId}`}>
           <RowCard tone="purple" onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-2">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-guest text-sm font-bold text-white">
-                ?
-              </span>
+              <TypeBadge type="question" className="size-7" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">
                   {count} question{count === 1 ? "" : "s"} · {row.chat.chat ?? row.chat.app}
@@ -255,9 +244,7 @@ export function PhoneNowPage() {
         <li key={`chat:${row.key}`}>
           <RowCard tone="red" onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
-              <RowKind className="text-destructive">
-                {row.reason === "approval" ? "Approval" : "Question"}
-              </RowKind>
+              <TypeChip type={row.reason} />
               <span className="min-w-0 truncate text-muted-foreground">{row.app}</span>
               <span className="ms-auto">
                 <WhereTag where="phone" />
@@ -277,7 +264,7 @@ export function PhoneNowPage() {
       <li key={`hotfix:${ticket.id}`}>
         <RowCard tone="red" onClick={() => setOpen(row)}>
           <span className="flex w-full items-center gap-1.5 text-xs">
-            <RowKind className="text-destructive">Hot fix</RowKind>
+            <TypeChip type="hotfix" />
             <span className="min-w-0 truncate text-muted-foreground">
               {[ticket.app, ticket.who].filter(Boolean).join(" · ")}
             </span>
@@ -357,8 +344,11 @@ export function PhoneNowPage() {
                 <li key={row.id} className="flex items-center gap-1.5">
                   <div className="min-w-0 flex-1">
                     <RowCard tone="plain" onClick={() => openChat(row.threadId, row.environmentId)}>
-                      <span className="line-clamp-1 text-sm font-medium">
-                        #{row.item.number} {row.item.title}
+                      <span className="flex w-full items-center gap-1.5">
+                        <TypeChip type="test" />
+                        <span className="line-clamp-1 text-sm font-medium">
+                          #{row.item.number} {row.item.title}
+                        </span>
                       </span>
                       <span className="text-xs text-muted-foreground">
                         {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"} left

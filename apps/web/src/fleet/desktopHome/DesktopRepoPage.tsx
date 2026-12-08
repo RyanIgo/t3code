@@ -31,6 +31,8 @@ import { useItemsHome } from "../home/itemsHomeData";
 import { TicketClose } from "../phoneNow/NeedSheet";
 import { closeTicket } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
+import { ticketType } from "../rowTypes/rowTypes";
+import { TypeChip } from "../rowTypes/TypeChip";
 import { chatWhere } from "../phoneRepos/chatPresence";
 import { type MessageTarget, MessageAgentSheet } from "../phoneRepos/MessageAgentSheet";
 import {
@@ -69,12 +71,6 @@ const KIND_TONE: Record<string, string> = {
 };
 const KINDS = ["error", "update", "feedback", "idea"] as const;
 
-const TICKET_TYPE: Record<string, string> = {
-  hotfix: "hot fix",
-  issue: "issue",
-  question: "question",
-  request: "request",
-};
 const TICKET_STATE: Record<string, string> = {
   open: "Open",
   working: "Agent working",
@@ -740,16 +736,7 @@ function TicketCard(props: { readonly ticket: RepoTicket; readonly now: Date }) 
   return (
     <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-2">
       <span className="flex items-center gap-1.5">
-        <span
-          className={cn(
-            "rounded px-1 text-2xs font-semibold",
-            ticket.type === "hotfix"
-              ? "bg-destructive text-white"
-              : "bg-guest/15 text-guest-foreground",
-          )}
-        >
-          {TICKET_TYPE[ticket.type] ?? ticket.type}
-        </span>
+        <TypeChip type={ticketType(ticket.type)} />
         <span
           className={cn(
             "rounded-full px-1.5 text-2xs leading-4 font-semibold",

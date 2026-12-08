@@ -4,7 +4,6 @@ import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup } from "~/components/ui/sheet";
-import { cn } from "~/lib/utils";
 
 import { NEED_LABEL, type Need, refreshNeeds, reminderKey } from "../needs/needsData";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
@@ -21,7 +20,9 @@ import {
   snoozeTicket,
   type UrgentRow,
 } from "./phoneNowData";
-import { failToast, ReplyBox, useOpenChat, WhereTag } from "./phoneParts";
+import { failToast, ReplyBox, useAtComputer, useOpenChat, WhereTag } from "./phoneParts";
+import { type RowType, needType, urgentRowType } from "../rowTypes/rowTypes";
+import { TypeChip } from "../rowTypes/TypeChip";
 import { PanelTitle, useInlinePanel } from "./panelTitle";
 import { RemindAtComputer } from "./RemindAtComputer";
 
@@ -131,25 +132,22 @@ export function SheetFrame({
 }
 
 function SheetHead(props: {
+  readonly type: RowType;
   readonly label: string;
-  readonly red: boolean;
   readonly context: string | null;
   readonly where: "phone" | "computer";
 }) {
+  // At a computer everything can be done: no Phone / Needs a computer tag.
+  const atComputer = useAtComputer();
   return (
     <div className="flex items-center gap-1.5 text-xs">
-      <span
-        className={cn(
-          "shrink-0 rounded-full px-1.5 font-semibold whitespace-nowrap",
-          props.red ? "bg-destructive/15 text-destructive" : "bg-warning/15 text-warning",
-        )}
-      >
-        {props.label}
-      </span>
+      <TypeChip type={props.type} label={props.label} />
       <span className="min-w-0 truncate text-muted-foreground">{props.context}</span>
-      <span className="ms-auto">
-        <WhereTag where={props.where} />
-      </span>
+      {atComputer ? null : (
+        <span className="ms-auto">
+          <WhereTag where={props.where} />
+        </span>
+      )}
     </div>
   );
 }
@@ -248,7 +246,12 @@ function RowSheetBody({
           };
   return (
     <SheetFrame ref={ref}>
-      <SheetHead label={view.label} red context={view.context} where="phone" />
+      <SheetHead
+        type={urgentRowType(row)}
+        label={view.label}
+        context={view.context}
+        where="phone"
+      />
       <PanelTitle>{view.title}</PanelTitle>
       <p className="text-sm whitespace-pre-wrap">{view.text}</p>
       <p className="text-xs text-muted-foreground">{timeAgo(row.at, props.now)}</p>
@@ -292,7 +295,9 @@ function NeedSheetBody({
 }) {
   const { need } = props;
   const where = needWhere(need);
-  const computer = where === "computer";
+  // On the desktop Rigo is at a computer: every action is live.
+  const atComputer = useAtComputer();
+  const computer = !atComputer && where === "computer";
   const [busy, setBusy] = useState(false);
   const openChat = useOpenChat();
   const act = (body: Record<string, unknown>) => {
@@ -312,8 +317,8 @@ function NeedSheetBody({
   return (
     <SheetFrame ref={ref}>
       <SheetHead
+        type={needType(need)}
         label={needLabel(need)}
-        red={need.urgent}
         context={
           [need.chat ?? need.app, need.item ? `Work Item #${need.item.number}` : null]
             .filter(Boolean)
@@ -378,7 +383,7 @@ function NeedSheetBody({
             .finally(() => setBusy(false));
         }}
       />
-      {!computer && need.item && need.kind === "question" ? (
+      {!atComputer && !computer && need.item && need.kind === "question" ? (
         <Button
           variant="ghost"
           className="h-11"

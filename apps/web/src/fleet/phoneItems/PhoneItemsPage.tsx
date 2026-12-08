@@ -20,7 +20,13 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
 
-import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "../phoneNow/phoneParts";
+import {
+  failToast,
+  PhoneTopBar,
+  useAtComputer,
+  useOpenChat,
+  WhereTag,
+} from "../phoneNow/phoneParts";
 import { usePhonePictures } from "../phoneNow/phonePictures";
 import { RemindAtComputer } from "../phoneNow/RemindAtComputer";
 import { reminderKey } from "../needs/needsData";
@@ -254,7 +260,9 @@ function CheckCard(props: {
       setBusy(false);
     }
   };
-  const computer = check.where === "computer";
+  // On the desktop every check can be run here: no tag, no greying, no reminder.
+  const atComputer = useAtComputer();
+  const computer = !atComputer && check.where === "computer";
   return (
     <li
       className={cn(
@@ -271,7 +279,7 @@ function CheckCard(props: {
             </span>
           ) : null}
         </span>
-        <WhereTag where={check.where} short />
+        {atComputer ? null : <WhereTag where={check.where} short />}
       </div>
       {check.outcome ? (
         <span
