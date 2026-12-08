@@ -1,3 +1,4 @@
+import { CheckIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -5,14 +6,19 @@ import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { Textarea } from "~/components/ui/textarea";
 
 import { SheetFrame } from "../phoneNow/NeedSheet";
-import { SteerBody } from "../phoneRepos/SteerSheet";
+import {
+  Segmented,
+  SteerBody,
+  type SteerPartHandle,
+  type SteerPartResult,
+} from "../phoneRepos/SteerSheet";
+import type { SteerMode } from "../phoneRepos/steerSend";
 import { splitSteer } from "./desktopHomeData";
 
 /**
- * Fleet fork (#11): the desktop home's one Steer box, opened as a side panel. What was said is
- * split by the repo each sentence names (or all goes to the repo picked), and each repo's part is
- * the phone's Steer: what it understood, to untick or edit, before anything is sent. A repo card's
- * 🎙 Steer opens it with that repo picked.
+ * Fleet fork (#11): the desktop's one Steer box, as a side panel. What was said is split by repo;
+ * each part is the phone's Steer to untick or edit. One Send sends every part, says per repo what
+ * went, and leaves only what failed.
  */
 export function SteerPanel(props: {
   readonly target: { readonly app: string | null; readonly text: string } | null;
@@ -77,17 +83,61 @@ function PanelBody(props: {
   const [picked, setPicked] = useState<string | null>(props.initialApp);
   const [text, setText] = useState(props.initialText);
   const [draft, setDraft] = useState("");
-  // A part with no repo named gets one picked here; a part sent or cancelled leaves the panel.
+  // A part with no repo named gets one picked here; a part sent in full leaves the panel.
   const [chosen, setChosen] = useState<ReadonlyMap<number, string>>(new Map());
   const [gone, setGone] = useState<ReadonlySet<number>>(new Set());
-  const segments = splitSteer(text, props.apps, picked);
+  const [mode, setMode] = useState<SteerMode>("realtime");
+  const [counts, setCounts] = useState<ReadonlyMap<number, number>>(new Map());
+  const [results, setResults] = useState<ReadonlyArray<SteerPartResult>>([]);
+  const [busy, setBusy] = useState(false);
+  const handles = useRef(new Map<number, SteerPartHandle>());
+  // A repo picked and nothing said yet: one part for that repo, to type into.
+  const segments =
+    picked && !text.trim() ? [{ app: picked, text: "" }] : splitSteer(text, props.apps, picked);
   const left = segments
     .map((segment, index) => ({ segment, index }))
     .filter((entry) => !gone.has(entry.index));
-  const leave = (index: number) => {
-    const next = new Set([...gone, index]);
-    setGone(next);
-    if (segments.every((_, at) => next.has(at))) props.onClose();
+  const ticked = left.reduce((sum, entry) => sum + (counts.get(entry.index) ?? 0), 0);
+  const unpicked = left.filter((entry) => !entry.segment.app && !chosen.get(entry.index)).length;
+  const reset = () => {
+    setChosen(new Map());
+    setGone(new Set());
+    setCounts(new Map());
+    setResults([]);
+  };
+  const countOf = (index: number) => (count: number) =>
+    setCounts((current) =>
+      current.get(index) === count ? current : new Map(current).set(index, count),
+    );
+
+  /** One Send for every repo's part, in order; what went through leaves, failures stay. */
+  const sendAll = async () => {
+    if (busy || ticked === 0) return;
+    setBusy(true);
+    const done: SteerPartResult[] = [];
+    const sentIn = new Set<number>();
+    for (const { index } of left) {
+      const handle = handles.current.get(index);
+      if (!handle || (counts.get(index) ?? 0) === 0) continue;
+      try {
+        const result = await handle.send(mode);
+        done.push(result);
+        if (result.failed.length === 0) sentIn.add(index);
+      } catch (error) {
+        const app = left.find((entry) => entry.index === index)?.segment.app ?? "A repo";
+        done.push({
+          app: chosen.get(index) ?? app,
+          sent: 0,
+          failed: [
+            { label: "Send", error: error instanceof Error ? error.message : String(error) },
+          ],
+          switched: 0,
+        });
+      }
+    }
+    setResults(done);
+    setGone((current) => new Set([...current, ...sentIn]));
+    setBusy(false);
   };
 
   return (
@@ -102,11 +152,11 @@ function PanelBody(props: {
           label="Which repo"
           onChange={(app) => {
             setPicked(app);
-            setChosen(new Map());
-            setGone(new Set());
+            reset();
           }}
         />
       </div>
+      {results.length > 0 ? <SteerResults results={results} mode={mode} /> : null}
       {!text.trim() && !picked ? (
         <form
           className="flex flex-col gap-2"
@@ -130,8 +180,6 @@ function PanelBody(props: {
             Read it
           </Button>
         </form>
-      ) : picked && !text.trim() ? (
-        <SteerBody app={picked} chat={null} items={[]} meta={null} bare onClose={props.onClose} />
       ) : (
         left.map(({ segment, index }) => {
           const app = segment.app ?? chosen.get(index) ?? null;
@@ -150,6 +198,7 @@ function PanelBody(props: {
                       if (next) map.set(index, next);
                       else map.delete(index);
                       setChosen(map);
+                      countOf(index)(0);
                     }}
                   />
                 </div>
@@ -163,7 +212,15 @@ function PanelBody(props: {
                   meta={null}
                   initialText={segment.text}
                   bare
-                  onClose={() => leave(index)}
+                  part={{
+                    mode,
+                    onCount: countOf(index),
+                    handle: (handle: SteerPartHandle | null) => {
+                      if (handle) handles.current.set(index, handle);
+                      else handles.current.delete(index);
+                    },
+                  }}
+                  onClose={() => setGone((current) => new Set([...current, index]))}
                 />
               ) : (
                 <p className="text-sm whitespace-pre-wrap text-muted-foreground">{segment.text}</p>
@@ -172,6 +229,88 @@ function PanelBody(props: {
           );
         })
       )}
+      {text.trim() || picked ? (
+        left.length === 0 ? (
+          <Button size="xl" onClick={props.onClose}>
+            Done
+          </Button>
+        ) : (
+          <div className="flex flex-col gap-2 border-t pt-3">
+            <Segmented
+              label="How it goes"
+              value={mode}
+              options={[
+                { id: "realtime", label: "Realtime" },
+                { id: "later", label: "Later" },
+              ]}
+              onChange={setMode}
+            />
+            <p className="text-xs text-muted-foreground">
+              {mode === "realtime"
+                ? "Realtime: the agents get it now."
+                : "Later: saved, no tokens used, picked up at each chat's daily time."}
+              {unpicked > 0
+                ? ` ${unpicked} part${unpicked === 1 ? " has" : "s have"} no repo yet and won't be sent.`
+                : ""}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button size="xl" variant="outline" onClick={props.onClose}>
+                Cancel
+              </Button>
+              <Button size="xl" disabled={ticked === 0 || busy} onClick={() => void sendAll()}>
+                <SendIcon />
+                {mode === "later" ? "Save all" : "Send all"}
+                {ticked > 0 ? ` (${ticked})` : ""}
+              </Button>
+            </div>
+          </div>
+        )
+      ) : null}
     </>
+  );
+}
+
+/** What each repo's part did: sent, saved for later, or what failed (left below to retry). */
+function SteerResults(props: {
+  readonly results: ReadonlyArray<SteerPartResult>;
+  readonly mode: SteerMode;
+}) {
+  return (
+    <ul
+      aria-label="What was sent"
+      className="flex flex-col gap-1 rounded-xl border bg-muted/40 p-2 text-sm"
+    >
+      {props.results.map((result, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- one row per part sent, in the order sent
+        <li key={index} className="flex flex-col">
+          <span className="flex items-center gap-1.5">
+            {result.failed.length === 0 ? (
+              <CheckIcon className="size-4 shrink-0 text-success" />
+            ) : (
+              <TriangleAlertIcon className="size-4 shrink-0 text-destructive" />
+            )}
+            <span className="font-medium">{result.app}</span>
+            <span className="text-muted-foreground">
+              {result.sent > 0
+                ? props.mode === "later"
+                  ? `saved ${result.sent} for the pickup`
+                  : `sent ${result.sent}`
+                : ""}
+              {result.failed.length > 0
+                ? `${result.sent > 0 ? " · " : ""}${result.failed.length} didn't go through, left below`
+                : ""}
+              {result.switched > 0
+                ? ` · ${result.switched} chat${result.switched === 1 ? "" : "s"} switched to Later`
+                : ""}
+            </span>
+          </span>
+          {result.failed.map((failure) => (
+            <span key={failure.label} className="ps-5.5 text-xs text-destructive">
+              {failure.label}: {failure.error}
+            </span>
+          ))}
+        </li>
+      ))}
+    </ul>
   );
 }

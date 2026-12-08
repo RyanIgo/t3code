@@ -1,6 +1,7 @@
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
   CalendarClockIcon,
+  ChevronDownIcon,
   CircleDotIcon,
   Columns3Icon,
   FolderGit2Icon,
@@ -20,9 +21,17 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "rea
 import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
-import { openReviewWindow } from "~/components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
@@ -36,7 +45,14 @@ import { refreshNeeds } from "../needs/needsData";
 import { NeedSheet, needLabel } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
-import { needWhere, refreshPhoneNow, shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
+import {
+  needWhere,
+  refreshPhoneNow,
+  shortLinks,
+  snoozeRow,
+  snoozeTicket,
+  type UrgentRow,
+} from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat, WhereTag } from "../phoneNow/phoneParts";
 import { isRed, useUrgentRows } from "../phoneNow/urgentRows";
 import {
@@ -56,10 +72,10 @@ import {
   type HomeLayout,
   orderRepos,
   readHomeLayout,
-  repoInitials,
   roleShort,
   saveHomeLayout,
 } from "./desktopHomeData";
+import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 
 const repoPath = (app: string) => `/fleet/project?app=${encodeURIComponent(app)}`;
@@ -68,13 +84,6 @@ const CHIP_TONE = {
   red: "bg-destructive/12 text-destructive",
   amber: "bg-warning/15 text-warning-foreground",
   purple: "bg-guest/15 text-guest-foreground",
-} as const;
-
-const LOOK_DOT = {
-  waiting: "bg-warning",
-  working: "bg-info",
-  idle: "bg-muted-foreground/50",
-  none: "bg-border",
 } as const;
 
 /** A key pressed while typing, or with a modifier: not a shortcut. */
@@ -104,7 +113,7 @@ const rowKey = (row: UrgentRow) =>
  * the rest is behind ☰. Three columns or one, remembered per browser.
  */
 export function DesktopHome() {
-  const { data, urgent: rows, snoozedRows, nowEntries, chats } = useUrgentRows();
+  const { data, urgent: rows, chats } = useUrgentRows();
   const home = useHubHome();
   const machines = useMachines();
   const now = new Date(useNowMinute());
@@ -117,11 +126,6 @@ export function DesktopHome() {
   const groups = forYouGroups(rows);
   const ordered = [...groups.urgent, ...groups.answers];
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
-  const finished = nowEntries.filter(
-    (entry) => entry.kind === "chat" && entry.reason === "finished",
-  );
-  const snoozedCount =
-    data.snoozedNeeds.length + (data.snoozedTickets ?? []).length + snoozedRows.length;
 
   const switchLayout = (next: HomeLayout) => {
     setLayout(next);
@@ -147,15 +151,7 @@ export function DesktopHome() {
   }, []);
 
   const forYou = (
-    <ForYou
-      groups={groups}
-      layout={layout}
-      now={now}
-      toTest={data.toTest}
-      snoozedCount={snoozedCount}
-      finishedCount={finished.length}
-      onOpen={setOpen}
-    />
+    <ForYou groups={groups} layout={layout} now={now} toTest={data.toTest} onOpen={setOpen} />
   );
   const repos = (
     <ReposColumn
@@ -175,6 +171,7 @@ export function DesktopHome() {
         onLayout={switchLayout}
         onSteer={(text) => setSteer({ app: null, text })}
         onNewTicket={() => setNewTicket(true)}
+        apps={home.repos.map((repo) => repo.app)}
       />
       {layout === "columns" ? (
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)] xl:grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)_17rem]">
@@ -241,6 +238,7 @@ function TopBar(props: {
   readonly onLayout: (layout: HomeLayout) => void;
   readonly onSteer: (text: string) => void;
   readonly onNewTicket: () => void;
+  readonly apps: ReadonlyArray<string>;
 }) {
   const [text, setText] = useState("");
   const steerBox = useRef<HTMLInputElement>(null);
@@ -317,19 +315,20 @@ function TopBar(props: {
           </button>
         ))}
       </div>
-      <HomeMenu />
+      <HomeMenu apps={props.apps} />
     </WorkspacePageHeader>
   );
 }
 
 /** ☰: the pages visited now and then; a dot when a machine needs attention. */
-function HomeMenu() {
+function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
   const navigate = useNavigate();
   const pullRequests = usePullRequestsSupported();
   const issues = useIssuesSupported();
   const { setView } = useFleetSidebarView();
   const hub = (page: string, search: Record<string, string> = {}) =>
     void navigate({ to: "/hub/$page", params: { page }, search });
+  const openRepo = (app: string) => hub("repos", { path: repoPath(app) });
   const items: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void } | "-"> = [
     {
       label: "Machines",
@@ -349,7 +348,6 @@ function HomeMenu() {
       icon: <MessagesSquareIcon />,
       open: () => setView("all"),
     },
-    { label: "All repos", icon: <FolderGit2Icon />, open: () => hub("repos") },
     {
       label: "Work Items by chat",
       icon: <ListChecksIcon />,
@@ -392,6 +390,21 @@ function HomeMenu() {
         <MachinesAttentionDot className="absolute end-1 top-1" />
       </MenuTrigger>
       <MenuPopup align="end">
+        <MenuSub>
+          <MenuSubTrigger>
+            <FolderGit2Icon />
+            Repos
+          </MenuSubTrigger>
+          <MenuSubPopup>
+            {props.apps.map((app) => (
+              <MenuItem key={app} onClick={() => openRepo(app)}>
+                {app}
+              </MenuItem>
+            ))}
+            {props.apps.length > 0 ? <MenuSeparator /> : null}
+            <MenuItem onClick={() => hub("repos")}>All repos (the hub's list)</MenuItem>
+          </MenuSubPopup>
+        </MenuSub>
         {items.map((item, index) =>
           item === "-" ? (
             // oxlint-disable-next-line react/no-array-index-key -- separators are fixed in this list
@@ -437,27 +450,12 @@ function ForYou(props: {
   readonly layout: HomeLayout;
   readonly now: Date;
   readonly toTest: ReturnType<typeof useUrgentRows>["data"]["toTest"];
-  readonly snoozedCount: number;
-  readonly finishedCount: number;
   readonly onOpen: (row: UrgentRow) => void;
 }) {
   const { groups, now } = props;
-  const router = useRouter();
-  const openChat = useOpenChat();
+  const openItem = useOpenItem();
   const total = groups.urgent.length + groups.answers.length + props.toTest.length;
-  const openTest = (row: (typeof props.toTest)[number]) => {
-    if (row.environmentId === null) {
-      openChat(row.threadId, null);
-      return;
-    }
-    const path = `/${encodeURIComponent(row.environmentId)}/${encodeURIComponent(row.threadId)}?item=${row.item.number}`;
-    if (!openReviewWindow(router.history.createHref(path)))
-      toastManager.add({
-        type: "error",
-        title: "The browser blocked the new window",
-        description: "Allow pop-ups for this site.",
-      });
-  };
+  const openTest = (row: (typeof props.toTest)[number]) => openItem(row, row.item.number);
 
   const urgentList = (
     <div>
@@ -549,12 +547,156 @@ function ForYou(props: {
           {testList}
         </>
       )}
-      {props.snoozedCount + props.finishedCount > 0 ? (
-        <p className="text-xs text-muted-foreground">
-          Snoozed {props.snoozedCount} · Finished, not opened {props.finishedCount}
-        </p>
-      ) : null}
+      <EverythingElse now={now} />
     </section>
+  );
+}
+
+/**
+ * #11 pass 2: Everything else at the foot of For you. Snoozed and Finished, not opened, each a
+ * real list when opened: a snoozed row comes back with Un-snooze, a finished chat opens.
+ */
+function EverythingElse(props: { readonly now: Date }) {
+  const { data, snoozedRows, nowEntries, byKey } = useUrgentRows();
+  const openChat = useOpenChat();
+  const [open, setOpen] = useState<"snoozed" | "finished" | null>(null);
+  const snoozedTickets = data.snoozedTickets ?? [];
+  const finished = nowEntries.flatMap((entry) =>
+    entry.kind === "chat" && entry.reason === "finished" ? [entry] : [],
+  );
+  const snoozedCount = data.snoozedNeeds.length + snoozedTickets.length + snoozedRows.length;
+  if (snoozedCount + finished.length === 0) return null;
+
+  const afterUnsnooze = (change: Promise<unknown>) =>
+    void change
+      .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))
+      .then(() => toastManager.add({ type: "success", title: "Back in For you" }))
+      .catch(failToast);
+  const backAt = (until: string) =>
+    `Back ${new Date(until).toLocaleString(undefined, {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    })}`;
+  const toggle = (which: "snoozed" | "finished") => setOpen(open === which ? null : which);
+
+  return (
+    <div className="flex flex-col gap-1.5 border-t pt-3">
+      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        Everything else
+      </h3>
+      <div className="flex flex-wrap gap-1.5">
+        {(
+          [
+            { id: "snoozed", label: `Snoozed ${snoozedCount}`, count: snoozedCount },
+            {
+              id: "finished",
+              label: `Finished, not opened ${finished.length}`,
+              count: finished.length,
+            },
+          ] as const
+        ).map((entry) =>
+          entry.count > 0 ? (
+            <button
+              key={entry.id}
+              type="button"
+              aria-expanded={open === entry.id}
+              onClick={() => toggle(entry.id)}
+              className={cn(
+                "flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs hover:bg-muted/60",
+                open === entry.id ? "bg-muted text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {entry.label}
+              <ChevronDownIcon
+                className={cn("size-3 transition-transform", open === entry.id && "rotate-180")}
+              />
+            </button>
+          ) : null,
+        )}
+      </div>
+      {open === "snoozed" ? (
+        <ul className="flex flex-col rounded-lg border bg-card px-2.5">
+          {data.snoozedNeeds.map((need) => (
+            <ElseRow
+              key={need.id}
+              title={need.item.title}
+              detail={[need.app, backAt(need.until)].filter(Boolean).join(" · ")}
+              action="Un-snooze"
+              onClick={() =>
+                afterUnsnooze(
+                  changeWorkItems(need.threadId, {
+                    op: "snooze",
+                    item: need.item.id,
+                    until: new Date().toISOString(),
+                  }),
+                )
+              }
+            />
+          ))}
+          {snoozedTickets.map((ticket) => (
+            <ElseRow
+              key={`t:${ticket.id}`}
+              title={`Hot fix · ${ticket.title}`}
+              detail={[ticket.app, backAt(ticket.until)].filter(Boolean).join(" · ")}
+              action="Un-snooze"
+              onClick={() => afterUnsnooze(snoozeTicket(ticket, null))}
+            />
+          ))}
+          {snoozedRows.map((snooze) => (
+            <ElseRow
+              key={snooze.key}
+              title={snooze.title}
+              detail={[snooze.detail, backAt(snooze.until)].filter(Boolean).join(" · ")}
+              action="Un-snooze"
+              onClick={() =>
+                afterUnsnooze(
+                  snoozeRow({
+                    key: snooze.key,
+                    until: null,
+                    rowAt: snooze.rowAt,
+                    title: snooze.title,
+                    detail: snooze.detail,
+                  }),
+                )
+              }
+            />
+          ))}
+        </ul>
+      ) : null}
+      {open === "finished" ? (
+        <ul className="flex flex-col rounded-lg border bg-card px-2.5">
+          {finished.map((entry) => (
+            <ElseRow
+              key={entry.chat.key}
+              title={byKey.get(entry.chat.key)?.title ?? "A chat"}
+              detail={[entry.app, timeAgo(entry.chat.at, props.now)].filter(Boolean).join(" · ")}
+              action="Open ›"
+              onClick={() => openChat(entry.chat.threadId, entry.chat.environmentId)}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function ElseRow(props: {
+  readonly title: string;
+  readonly detail: string;
+  readonly action: string;
+  readonly onClick: () => void;
+}) {
+  return (
+    <li className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm">{props.title}</span>
+        <span className="block truncate text-xs text-muted-foreground">{props.detail}</span>
+      </span>
+      <Button size="xs" variant="outline" onClick={props.onClick}>
+        {props.action}
+      </Button>
+    </li>
   );
 }
 
@@ -563,20 +705,6 @@ function Empty(props: { readonly children: ReactNode }) {
     <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
       {props.children}
     </p>
-  );
-}
-
-function RepoBadge(props: { readonly app: string; readonly large?: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground",
-        props.large ? "size-8 text-xs" : "size-7 text-2xs",
-      )}
-    >
-      {repoInitials(props.app)}
-    </span>
   );
 }
 

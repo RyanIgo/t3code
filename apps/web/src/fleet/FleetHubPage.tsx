@@ -15,6 +15,7 @@ import { SettingsScopeProvider } from "../components/settings/SettingsScopeConte
 import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
 import { DesktopHome } from "./desktopHome/DesktopHome";
+import { DesktopRepoPage } from "./desktopHome/DesktopRepoPage";
 import { ItemsHome } from "./home/ItemsHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
@@ -44,7 +45,10 @@ const NATIVE = new Set(["overview", "machines", "scheduled"]);
 
 export interface FleetHubSearch {
   readonly path?: string;
-  /** "classic": the home before #11 (Work Items by chat), kept in the new home's menu. */
+  /**
+   * "classic": the home before #11 (Work Items by chat), kept in the new home's menu; with a repo
+   * path, the hub's own repo page instead of the desktop one (#11 pass 2).
+   */
   readonly view?: "classic";
   /** The phone's Work Items page (#8): the chat, and its machine when known. */
   readonly thread?: string;
@@ -70,8 +74,8 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
 }
 
 /**
- * Pages that draw their own top bar: the phone's own pages (#2, #8) and the desktop home (#11);
- * null for a page with the usual header.
+ * Pages that draw their own top bar: the phone's own pages (#2, #8), the desktop home and repo
+ * page (#11); null for a page with the usual header.
  */
 function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
   if (page === "overview" && !isMobile && !search.path && search.view !== "classic")
@@ -83,6 +87,11 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
   if (page === "repos" && isMobile) {
     const app = appFromPath(search.path);
     return app ? <PhoneRepoPage key={app} app={app} /> : <PhoneReposList />;
+  }
+  // #11 pass 2: a repo on a computer opens the desktop repo page; ☰ keeps the hub's own page.
+  if (page === "repos" && search.view !== "classic") {
+    const app = appFromPath(search.path);
+    if (app) return <DesktopRepoPage key={app} app={app} />;
   }
   return null;
 }

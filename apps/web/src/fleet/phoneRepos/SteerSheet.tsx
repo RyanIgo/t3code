@@ -8,7 +8,7 @@ import {
   PlusIcon,
   SendIcon,
 } from "lucide-react";
-import { type ReactNode, type Ref, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -164,6 +164,22 @@ interface Kept {
   readonly on: boolean;
 }
 
+/** How one repo's part did when the desktop Steer panel sent everything (#11 pass 2). */
+export interface SteerPartResult {
+  readonly app: string;
+  readonly sent: number;
+  readonly failed: ReadonlyArray<{ readonly label: string; readonly error: string }>;
+  readonly switched: number;
+}
+
+/**
+ * The desktop Steer panel's hold on one repo's part (#11 pass 2): how many chips are ticked, and
+ * send them; what fails stays ticked in the part, the rest is cleared.
+ */
+export interface SteerPartHandle {
+  readonly send: (mode: SteerMode) => Promise<SteerPartResult>;
+}
+
 export function SteerBody({
   ref,
   ...props
@@ -176,6 +192,15 @@ export function SteerBody({
   readonly initialText?: string;
   /** Drawn inside another frame (the desktop home's Steer panel): no frame of its own. */
   readonly bare?: boolean;
+  /**
+   * #11 pass 2: the desktop Steer panel sends every repo's part with one button. Given, this part
+   * draws no How-it-goes or Send of its own and reports its ticked count instead.
+   */
+  readonly part?: {
+    readonly handle: Ref<SteerPartHandle>;
+    readonly mode: SteerMode;
+    readonly onCount: (count: number) => void;
+  };
   readonly onClose: () => void;
 }) {
   const page = useRepoPage(props.app);
@@ -207,7 +232,8 @@ export function SteerBody({
   const chosen = kept
     .filter((entry) => entry.on && sendable(entry.chip))
     .map((entry) => entry.chip);
-  const current: SteerMode = mode ?? (props.meta?.mode === "later" ? "later" : "realtime");
+  const current: SteerMode =
+    props.part?.mode ?? mode ?? (props.meta?.mode === "later" ? "later" : "realtime");
   const pickup = props.meta
     ? pickupLabel(nextPickup(props.meta.laterTime, props.meta.lastPickupAt, now), now)
     : null;
@@ -215,12 +241,44 @@ export function SteerBody({
   const change = (index: number, next: Kept) =>
     setEdited(kept.map((entry, at) => (at === index ? next : entry)));
 
+  /** Sends what's ticked; what fails stays (alone) for Send again, the rest is cleared. */
+  const run = async (how: SteerMode) => {
+    dictation.stop();
+    const outcome = await sendSteer(props.app, chosen, how);
+    if (outcome.failed.length === 0) {
+      setText("");
+      setEdited(null);
+      return outcome;
+    }
+    const failed = new Set(outcome.failed.map((entry) => entry.label));
+    setEdited(
+      chosen
+        .filter((chip) => {
+          const { verb, what } = chipLabel(chip, how === "realtime");
+          return failed.has(`${verb}: ${what}`);
+        })
+        .map((chip) => ({ chip, on: true })),
+    );
+    return outcome;
+  };
+  const { part } = props;
+  useImperativeHandle(part?.handle, () => ({
+    send: async (how: SteerMode) =>
+      chosen.length === 0
+        ? { app: props.app, sent: 0, failed: [], switched: 0 }
+        : { app: props.app, ...(await run(how)) },
+  }));
+  const onCount = part?.onCount;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the desktop Steer panel how many chips this part will send, so its one Send button can count them
+  useEffect(() => {
+    onCount?.(chosen.length);
+  }, [onCount, chosen.length]);
+
   const send = async () => {
     if (chosen.length === 0 || busy) return;
-    dictation.stop();
     setBusy(true);
     try {
-      const outcome = await sendSteer(props.app, chosen, current);
+      const outcome = await run(current);
       if (outcome.failed.length === 0) {
         toastManager.add({
           type: "success",
@@ -234,26 +292,15 @@ export function SteerBody({
               }
             : {}),
         });
-        setText("");
-        setEdited(null);
         props.onClose();
         return;
       }
+      // Only what failed is left ticked, so Send again retries just those.
       toastManager.add({
         type: "error",
         title: `${outcome.failed.length} didn't go through`,
         description: outcome.failed.map((entry) => `${entry.label}: ${entry.error}`).join("\n"),
       });
-      // Keep only what failed, so Send again retries just those.
-      const failed = new Set(outcome.failed.map((entry) => entry.label));
-      setEdited(
-        chosen
-          .filter((chip) => {
-            const { verb, what } = chipLabel(chip, current === "realtime");
-            return failed.has(`${verb}: ${what}`);
-          })
-          .map((chip) => ({ chip, on: true })),
-      );
     } finally {
       setBusy(false);
     }
@@ -331,41 +378,47 @@ export function SteerBody({
           until Friday"), answer ("front-end, ship it"), or tell an agent anything.
         </p>
       )}
-      <div className="flex flex-col gap-1">
-        <span className="text-xs font-semibold text-muted-foreground uppercase">How it goes</span>
-        <Segmented
-          label="How it goes"
-          value={current}
-          options={[
-            { id: "realtime", label: "Realtime" },
-            {
-              id: "later",
-              label: pickup ? `Later (${pickup.replace(/^today at /, "")})` : "Later",
-            },
-          ]}
-          onChange={setMode}
-        />
-        <p className="text-xs text-muted-foreground">
-          {current === "realtime"
-            ? "Realtime: the agents get it now."
-            : "Later: saved, no tokens used, picked up at the chat's daily time. Chats it goes to switch to Later."}
-        </p>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Button size="xl" variant="outline" onClick={props.onClose}>
-          Cancel
-        </Button>
-        <Button size="xl" disabled={chosen.length === 0 || busy} onClick={() => void send()}>
-          <SendIcon />
-          {current === "later" ? "Save" : "Send now"}
-          {chosen.length > 0 ? ` (${chosen.length})` : ""}
-        </Button>
-      </div>
+      {part ? null : (
+        <>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-semibold text-muted-foreground uppercase">
+              How it goes
+            </span>
+            <Segmented
+              label="How it goes"
+              value={current}
+              options={[
+                { id: "realtime", label: "Realtime" },
+                {
+                  id: "later",
+                  label: pickup ? `Later (${pickup.replace(/^today at /, "")})` : "Later",
+                },
+              ]}
+              onChange={setMode}
+            />
+            <p className="text-xs text-muted-foreground">
+              {current === "realtime"
+                ? "Realtime: the agents get it now."
+                : "Later: saved, no tokens used, picked up at the chat's daily time. Chats it goes to switch to Later."}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Button size="xl" variant="outline" onClick={props.onClose}>
+              Cancel
+            </Button>
+            <Button size="xl" disabled={chosen.length === 0 || busy} onClick={() => void send()}>
+              <SendIcon />
+              {current === "later" ? "Save" : "Send now"}
+              {chosen.length > 0 ? ` (${chosen.length})` : ""}
+            </Button>
+          </div>
+        </>
+      )}
     </Frame>
   );
 }
 
-function Segmented<T extends string>(props: {
+export function Segmented<T extends string>(props: {
   readonly label: string;
   readonly value: T;
   readonly options: ReadonlyArray<{ readonly id: T; readonly label: string }>;

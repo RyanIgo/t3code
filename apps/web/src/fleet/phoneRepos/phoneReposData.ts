@@ -175,11 +175,23 @@ export const moveBacklogItem = (
 export const orderLane = (app: string, lane: BacklogLane, ids: ReadonlyArray<string>) =>
   postHub(backlogPath(app), { lane, order: ids }).then(() => refreshRepoPage(app));
 
-const addBacklog = (
+/** Adds an item to a repo's backlog (an idea from the phone unless said otherwise). */
+export const addBacklog = (
   app: string,
-  item: { readonly title: string; readonly kind?: string; readonly lane?: BacklogLane },
+  item: {
+    readonly title: string;
+    readonly kind?: string;
+    readonly lane?: BacklogLane;
+    readonly source?: string;
+  },
 ) =>
   postHub(backlogPath(app), { kind: "idea", source: "Rigo (phone)", ...item }).then(() =>
+    refreshRepoPage(app),
+  );
+
+/** Changes the repo page's one-line next step (#11, the desktop repo page's Edit). */
+export const setNextStep = (app: string, nextStep: string) =>
+  postHub(`/fleet/projects/${encodeURIComponent(app)}`, { nextStep }).then(() =>
     refreshRepoPage(app),
   );
 

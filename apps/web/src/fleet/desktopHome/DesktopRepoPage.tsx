@@ -1,0 +1,861 @@
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CircleCheckBigIcon,
+  EllipsisIcon,
+  ListChecksIcon,
+  MenuIcon,
+  MessageSquareIcon,
+  MicIcon,
+  PencilIcon,
+  PlusIcon,
+  SendIcon,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { toastManager } from "~/components/ui/toast";
+import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
+import { isElectron } from "~/env";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { cn } from "~/lib/utils";
+
+import { useItemsHome } from "../home/itemsHomeData";
+import { TicketClose } from "../phoneNow/NeedSheet";
+import { closeTicket } from "../phoneNow/phoneNowData";
+import { failToast, useOpenChat } from "../phoneNow/phoneParts";
+import { chatWhere } from "../phoneRepos/chatPresence";
+import { type MessageTarget, MessageAgentSheet } from "../phoneRepos/MessageAgentSheet";
+import {
+  addBacklog,
+  type Agent,
+  agentChat,
+  agentLine,
+  agentLook,
+  agentWhere,
+  type BacklogItem,
+  type BacklogLane,
+  LANES,
+  moveBacklogItem,
+  orderLane,
+  type RepoPage,
+  type RepoTicket,
+  refreshRepoPage,
+  setNextStep,
+  startAgentLink,
+  useRepoPage,
+} from "../phoneRepos/phoneReposData";
+import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
+import { timeAgo } from "../workItems/workItems";
+import { useWorkItems } from "../workItems/workItemsStore";
+import { type RepoItemRow, MOVABLE_LANES, nudged, repoWorkItems } from "./desktopRepoData";
+import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
+import { SteerPanel } from "./SteerPanel";
+
+const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
+
+const KIND_TONE: Record<string, string> = {
+  error: "bg-destructive/12 text-destructive",
+  idea: "bg-success/12 text-success-foreground",
+  update: "bg-info/12 text-info-foreground",
+  feedback: "bg-guest/15 text-guest-foreground",
+};
+const KINDS = ["error", "update", "feedback", "idea"] as const;
+
+const TICKET_TYPE: Record<string, string> = {
+  hotfix: "hot fix",
+  issue: "issue",
+  question: "question",
+  request: "request",
+};
+const TICKET_STATE: Record<string, string> = {
+  open: "Open",
+  working: "Agent working",
+  you: "Waiting on you",
+  them: "Waiting on them",
+};
+
+/**
+ * Fleet fork (#11 pass 2): a repo's page on a computer, built like the phone's. Agents first, the
+ * next step, then Now / Next, open Work Items and tickets side by side; the rest under More. The
+ * hub's own repo page stays in ☰.
+ */
+export function DesktopRepoPage(props: { readonly app: string }) {
+  const page = useRepoPage(props.app);
+  const navigate = useNavigate();
+  const [message, setMessage] = useState<MessageTarget | null>(null);
+  const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
+  const home = () => void navigate({ to: "/hub/$page", params: { page: "overview" } });
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-muted/30">
+      <WorkspacePageHeader electron={isElectron} className="border-b bg-background">
+        <Button size="sm" variant="ghost" onClick={home}>
+          <ChevronLeftIcon /> Home
+        </Button>
+        <RepoBadge app={props.app} large />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h1 className="truncate text-base leading-tight font-semibold">{props.app}</h1>
+          {page ? (
+            <span className="truncate text-xs text-muted-foreground">
+              {[page.machine, page.repo].filter(Boolean).join(" · ") || "Where it lives: not set"}
+            </span>
+          ) : null}
+        </div>
+        <Button size="sm" variant="outline" onClick={() => setSteer({ app: props.app, text: "" })}>
+          <MicIcon /> Steer {props.app}
+        </Button>
+        <RepoMenu app={props.app} />
+      </WorkspacePageHeader>
+      {page ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
+          <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
+            <NextStep page={page} />
+            <div className="grid gap-3 md:grid-cols-3">
+              {page.roster.map((agent) => (
+                <AgentCard key={agent.role} page={page} agent={agent} onMessage={setMessage} />
+              ))}
+            </div>
+            <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr_1fr]">
+              <BacklogColumn page={page} />
+              <WorkItemsColumn app={page.app} />
+              <TicketsColumn page={page} />
+            </div>
+            <More page={page} />
+          </div>
+        </div>
+      ) : (
+        <p className="p-4 text-sm text-muted-foreground">Loading {props.app}…</p>
+      )}
+      <MessageAgentSheet target={message} side="right" onClose={() => setMessage(null)} />
+      <SteerPanel target={steer} apps={[props.app]} onClose={() => setSteer(null)} />
+    </div>
+  );
+}
+
+/** ☰ on the repo page: the hub's own repo page (the old one) and the list of all repos. */
+function RepoMenu(props: { readonly app: string }) {
+  const navigate = useNavigate();
+  const path = `/fleet/project?app=${encodeURIComponent(props.app)}`;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label="Menu"
+            className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+          />
+        }
+      >
+        <MenuIcon className="size-5" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem
+          onClick={() =>
+            void navigate({
+              to: "/hub/$page",
+              params: { page: "repos" },
+              search: { path, view: "classic" },
+            })
+          }
+        >
+          The full repo page (old)
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem onClick={() => void navigate({ to: "/hub/$page", params: { page: "repos" } })}>
+          All repos
+        </MenuItem>
+        <MenuItem onClick={() => void navigate({ to: "/hub/$page", params: { page: "overview" } })}>
+          Home
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function ColumnTitle(props: {
+  readonly title: string;
+  readonly count?: number;
+  readonly end?: ReactNode;
+}) {
+  return (
+    <h2 className="mb-1.5 flex items-center gap-2 text-sm font-semibold">
+      {props.title}
+      {props.count === undefined ? null : (
+        <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">
+          {props.count}
+        </span>
+      )}
+      {props.end ? (
+        <span className="ms-auto text-xs font-normal text-muted-foreground">{props.end}</span>
+      ) : null}
+    </h2>
+  );
+}
+
+/** The repo's one-line next step, edited in place. */
+function NextStep(props: { readonly page: RepoPage }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = () => {
+    setBusy(true);
+    void setNextStep(props.page.app, text.trim())
+      .then(() => setEditing(false))
+      .catch(failToast)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-info/30 bg-info/8 px-3 py-2 text-sm">
+      <span className="shrink-0 text-2xs font-bold tracking-wide text-info-foreground uppercase">
+        Next step
+      </span>
+      {editing ? (
+        <form
+          className="flex min-w-0 flex-1 items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <Input
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            aria-label="Next step"
+            className="h-8 flex-1"
+            autoFocus
+          />
+          <Button type="submit" size="sm" disabled={busy}>
+            Save
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        </form>
+      ) : (
+        <>
+          <span className={cn("min-w-0 flex-1", !props.page.nextStep && "text-muted-foreground")}>
+            {props.page.nextStep ?? "No next step yet."}
+          </span>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              setText(props.page.nextStep ?? "");
+              setEditing(true);
+            }}
+          >
+            <PencilIcon /> Edit
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** One agent: what it's on, and Message / Chat / Items, or Start chat when it has no live chat. */
+function AgentCard(props: {
+  readonly page: RepoPage;
+  readonly agent: Agent;
+  readonly onMessage: (target: MessageTarget) => void;
+}) {
+  const { agent, page } = props;
+  const nowMs = Date.parse(useNowMinute());
+  const chat = agentChat(agent, nowMs);
+  const look = agentLook(agent, nowMs);
+  const where = agentWhere(agent, nowMs);
+  const openChat = useOpenChat();
+  const openItem = useOpenItem();
+  const router = useRouter();
+  const start = startAgentLink(page, agent);
+  const asks = look === "waiting" ? (chat?.ask ?? chat?.waitingFor ?? null) : null;
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-1.5 rounded-xl border bg-card p-3",
+        look === "waiting" && "border-warning/60",
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", LOOK_DOT[look])} />
+        <span className="min-w-0 flex-1 truncate font-semibold">{agent.name}</span>
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-2 text-2xs leading-5 font-semibold",
+            look === "waiting"
+              ? "bg-warning/15 text-warning-foreground"
+              : look === "working"
+                ? "bg-info/12 text-info-foreground"
+                : "bg-muted text-muted-foreground",
+          )}
+        >
+          {look === "waiting"
+            ? "Waiting on you"
+            : look === "working"
+              ? "Working"
+              : chat
+                ? "Idle"
+                : "No live chat"}
+        </span>
+      </div>
+      <p className="line-clamp-2 text-sm text-muted-foreground">
+        {asks ? (
+          <span className="font-medium text-warning-foreground">Asks: {asks}</span>
+        ) : (
+          agentLine(agent, nowMs)
+        )}
+      </p>
+      <p className="truncate text-2xs text-muted-foreground">
+        {where ? `Chat: ${where}` : "Messages go to the backlog until you start a chat"}
+      </p>
+      <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
+        <Button
+          size="sm"
+          onClick={() =>
+            props.onMessage({ app: page.app, name: agent.name, threadId: chat?.threadId ?? null })
+          }
+        >
+          <SendIcon /> Message
+        </Button>
+        {chat ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openChat(chat.threadId, chat.environmentId ?? null)}
+            >
+              <MessageSquareIcon /> Chat
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                openItem({ threadId: chat.threadId, environmentId: chat.environmentId ?? null })
+              }
+            >
+              <ListChecksIcon /> Items
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={start === null}
+            onClick={() => start && router.history.push(start)}
+          >
+            <PlusIcon /> Start chat
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const LANE_PREVIEW = 6;
+
+/** Now and Next with move, reorder and Undo; Later, Parked and Done counted; an add box. */
+function BacklogColumn(props: { readonly page: RepoPage }) {
+  const { page } = props;
+  const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
+
+  const undoable = (title: string, description: string, undo: () => Promise<unknown>) =>
+    toastManager.add({
+      type: "success",
+      title,
+      description,
+      actionProps: { children: "Undo", onClick: () => void undo().catch(failToast) },
+    });
+
+  const move = async (item: BacklogItem, lane: BacklogLane) => {
+    if (lane === item.lane) return;
+    // Undo puts it back where it was: its old lane, in its old place.
+    const before = page.backlog[item.lane].map((entry) => entry.id);
+    try {
+      await moveBacklogItem(page.app, item.id, { lane, position: "top" });
+      undoable(`Moved to ${laneLabel(lane)}`, item.title, () =>
+        moveBacklogItem(page.app, item.id, { lane: item.lane }).then(() =>
+          orderLane(page.app, item.lane, before),
+        ),
+      );
+    } catch (error) {
+      failToast(error);
+    }
+  };
+  const nudge = async (item: BacklogItem, by: -1 | 1) => {
+    const lane = page.backlog[item.lane];
+    const next = nudged(lane, item.id, by);
+    if (!next) return;
+    const before = lane.map((entry) => entry.id);
+    try {
+      await orderLane(page.app, item.lane, next);
+      undoable(by < 0 ? "Moved up" : "Moved down", item.title, () =>
+        orderLane(page.app, item.lane, before),
+      );
+    } catch (error) {
+      failToast(error);
+    }
+  };
+
+  const lane = (id: "now" | "next") => {
+    const all = page.backlog[id];
+    const shown = unfolded.has(id) ? all : all.slice(0, LANE_PREVIEW);
+    return (
+      <div>
+        <ColumnTitle title={id === "now" ? "Backlog · Now" : "Next"} count={all.length} />
+        {all.length === 0 ? (
+          <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
+            {id === "now" ? "Nothing in Now. Move one up from Next." : "Nothing in Next."}
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {shown.map((item, index) => (
+              <li key={item.id}>
+                <BacklogRow
+                  item={item}
+                  first={index === 0}
+                  last={index === all.length - 1}
+                  onMove={(to) => void move(item, to)}
+                  onNudge={(by) => void nudge(item, by)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {shown.length < all.length ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            className="mt-1"
+            onClick={() => setUnfolded((open) => new Set([...open, id]))}
+          >
+            Show all {all.length}
+          </Button>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <section className="flex flex-col gap-3">
+      {lane("now")}
+      {lane("next")}
+      <p className="text-xs text-muted-foreground">
+        Later {page.backlog.later.length} · Parked {page.backlog.parked.length} · Done{" "}
+        {page.backlog.done.length} <span className="text-muted-foreground/80">(under More)</span>
+      </p>
+      <AddBacklog app={page.app} />
+    </section>
+  );
+}
+
+function BacklogRow(props: {
+  readonly item: BacklogItem;
+  readonly first: boolean;
+  readonly last: boolean;
+  readonly onMove: (lane: BacklogLane) => void;
+  readonly onNudge: (by: -1 | 1) => void;
+}) {
+  const { item } = props;
+  return (
+    <div className="flex items-center gap-2 rounded-lg border bg-card py-1.5 ps-2.5 pe-1">
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{item.title}</span>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span
+            className={cn(
+              "rounded px-1 text-2xs font-semibold",
+              KIND_TONE[item.kind] ?? "bg-muted text-muted-foreground",
+            )}
+          >
+            {item.kind}
+            {item.count > 1 ? ` ×${item.count}` : ""}
+          </span>
+          <span className="truncate">{[item.agent, item.source].filter(Boolean).join(" · ")}</span>
+        </span>
+      </span>
+      <Menu>
+        <MenuTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`Move ${item.title}`}
+              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+            />
+          }
+        >
+          <EllipsisIcon className="size-4" />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem disabled={props.first} onClick={() => props.onNudge(-1)}>
+            <ArrowUpIcon /> Move up
+          </MenuItem>
+          <MenuItem disabled={props.last} onClick={() => props.onNudge(1)}>
+            <ArrowDownIcon /> Move down
+          </MenuItem>
+          <MenuSeparator />
+          {MOVABLE_LANES.filter((lane) => lane !== item.lane).map((lane) => (
+            <MenuItem key={lane} onClick={() => props.onMove(lane)}>
+              Move to {laneLabel(lane)}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
+}
+
+/** Add an error, update, feedback or idea to Next. */
+function AddBacklog(props: { readonly app: string }) {
+  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<(typeof KINDS)[number]>("idea");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="flex items-center gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!title.trim()) return;
+        setBusy(true);
+        void addBacklog(props.app, {
+          title: title.trim(),
+          kind,
+          lane: "next",
+          source: "Rigo (desktop)",
+        })
+          .then(() => {
+            setTitle("");
+            toastManager.add({ type: "success", title: "Added to Next" });
+          })
+          .catch(failToast)
+          .finally(() => setBusy(false));
+      }}
+    >
+      <select
+        aria-label="Kind"
+        value={kind}
+        onChange={(event) => setKind(event.target.value as (typeof KINDS)[number])}
+        className="h-8 rounded-md border bg-background px-1.5 text-sm"
+      >
+        {KINDS.map((entry) => (
+          <option key={entry} value={entry}>
+            {entry}
+          </option>
+        ))}
+      </select>
+      <Input
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        placeholder="Add an error, update, feedback or idea…"
+        aria-label="Add to the backlog"
+        className="h-8 flex-1"
+      />
+      <Button type="submit" size="sm" variant="outline" disabled={busy || !title.trim()}>
+        Add
+      </Button>
+    </form>
+  );
+}
+
+/** A chat's open Work Items, read live (one store per chat); handed up as they load. */
+function ChatItems(props: {
+  readonly threadId: string;
+  readonly render: (items: ReturnType<typeof useWorkItems>["items"]) => ReactNode;
+}) {
+  const { items } = useWorkItems(props.threadId);
+  return props.render(items);
+}
+
+/**
+ * The repo's open Work Items across its chats (the hub's items-home names them): Rigo's move
+ * first with its #7 status pill, the agent's greyed under its dot (#10). A row opens the item.
+ */
+function WorkItemsColumn(props: { readonly app: string }) {
+  const home = useItemsHome();
+  const chats = home?.repos.find((repo) => repo.app === props.app)?.chats ?? [];
+  // Each chat's items come from its own store; nest one reader per chat, then draw them together.
+  const collect = (
+    at: number,
+    acc: ReadonlyArray<Parameters<typeof repoWorkItems>[0][number]>,
+  ): ReactNode => {
+    const chat = chats[at];
+    if (!chat) return <WorkItemsList rows={repoWorkItems(acc)} loading={home === null} />;
+    return (
+      <ChatItems
+        threadId={chat.threadId}
+        render={(items) =>
+          collect(at + 1, [
+            ...acc,
+            {
+              threadId: chat.threadId,
+              environmentId: chat.environmentId,
+              chat: chat.chat,
+              items,
+            },
+          ])
+        }
+      />
+    );
+  };
+  return <section>{collect(0, [])}</section>;
+}
+
+function WorkItemsList(props: {
+  readonly rows: ReadonlyArray<RepoItemRow>;
+  readonly loading: boolean;
+}) {
+  const openItem = useOpenItem();
+  const mine = props.rows.filter((row) => !row.muted);
+  const agents = props.rows.filter((row) => row.muted);
+  const row = (entry: RepoItemRow) => (
+    <li key={`${entry.threadId}:${entry.item.id}`}>
+      <button
+        type="button"
+        onClick={() => openItem(entry, entry.item.number)}
+        className={cn(
+          "flex w-full cursor-pointer items-center gap-2 border-b py-2 text-left text-sm last:border-b-0 hover:bg-muted/50",
+          entry.muted && "opacity-55 grayscale",
+        )}
+      >
+        <span className="w-9 shrink-0 font-semibold text-muted-foreground">
+          #{entry.item.number}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{entry.item.title}</span>
+          {entry.chat ? (
+            <span className="block truncate text-2xs text-muted-foreground">{entry.chat}</span>
+          ) : null}
+        </span>
+        <StatusPill
+          move={entry.item.summary.move}
+          wontDo={entry.item.summary.wontDo}
+          changeable={false}
+        />
+      </button>
+    </li>
+  );
+  return (
+    <>
+      <ColumnTitle title="Work items" count={props.rows.length} end="open" />
+      {props.rows.length === 0 ? (
+        <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
+          {props.loading ? "Loading…" : "No open Work Items."}
+        </p>
+      ) : (
+        <div className="rounded-xl border bg-card px-3">
+          {mine.length > 0 ? <ul>{mine.map(row)}</ul> : null}
+          {agents.length > 0 ? (
+            <>
+              <p className="flex items-center gap-1.5 border-t pt-2 text-2xs font-semibold text-muted-foreground uppercase first:border-t-0">
+                <AgentDot /> Agent on it · {agents.length}
+              </p>
+              <ul>{agents.map(row)}</ul>
+            </>
+          ) : null}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Open tickets, each with Close (how it ended) one tap away. */
+function TicketsColumn(props: { readonly page: RepoPage }) {
+  const navigate = useNavigate();
+  const now = new Date(useNowMinute());
+  const open = props.page.tickets.filter((ticket) => ticket.state !== "closed");
+  const closed = props.page.tickets.length - open.length;
+  return (
+    <section>
+      <ColumnTitle title="Tickets" count={open.length} end="open" />
+      {open.length === 0 ? (
+        <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
+          No open tickets.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {open.map((ticket) => (
+            <li key={ticket.id}>
+              <TicketCard ticket={ticket} now={now} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        className="mt-2 cursor-pointer text-xs text-muted-foreground hover:underline"
+        onClick={() =>
+          void navigate({
+            to: "/hub/$page",
+            params: { page: "repos" },
+            search: {
+              path: `/fleet/project?app=${encodeURIComponent(props.page.app)}`,
+              view: "classic",
+            },
+          })
+        }
+      >
+        {closed > 0 ? `${closed} closed recently · ` : ""}All tickets ›
+      </button>
+    </section>
+  );
+}
+
+function TicketCard(props: { readonly ticket: RepoTicket; readonly now: Date }) {
+  const { ticket } = props;
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const close = async (outcome: string) => {
+    setBusy(true);
+    try {
+      await closeTicket(ticket, outcome);
+      await refreshRepoPage(ticket.app);
+      toastManager.add({ type: "success", title: `Ticket closed: ${outcome}` });
+      setOpen(false);
+    } catch (error) {
+      failToast(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-2">
+      <span className="flex items-center gap-1.5">
+        <span
+          className={cn(
+            "rounded px-1 text-2xs font-semibold",
+            ticket.type === "hotfix"
+              ? "bg-destructive text-white"
+              : "bg-guest/15 text-guest-foreground",
+          )}
+        >
+          {TICKET_TYPE[ticket.type] ?? ticket.type}
+        </span>
+        <span
+          className={cn(
+            "rounded-full px-1.5 text-2xs leading-4 font-semibold",
+            ticket.state === "you"
+              ? "bg-destructive/12 text-destructive"
+              : ticket.state === "working"
+                ? "bg-info/12 text-info-foreground"
+                : "bg-muted text-muted-foreground",
+          )}
+        >
+          {TICKET_STATE[ticket.state] ?? ticket.state}
+        </span>
+      </span>
+      <span className="text-sm font-semibold">{ticket.title}</span>
+      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate">
+          {[ticket.who, timeAgo(ticket.createdAt, props.now), ticket.waitingFor]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger
+            render={<Button size="xs" variant="outline" aria-label={`Close ${ticket.title}`} />}
+          >
+            <CircleCheckBigIcon /> Close
+          </PopoverTrigger>
+          <PopoverPopup align="end" className="w-80">
+            <TicketClose busy={busy} onClose={(outcome) => void close(outcome)} />
+          </PopoverPopup>
+        </Popover>
+      </span>
+    </div>
+  );
+}
+
+function Folded(props: { readonly title: string; readonly children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border bg-card">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex min-h-9 w-full cursor-pointer items-center gap-2 px-3 text-left text-sm font-medium"
+      >
+        <ChevronRightIcon className={cn("size-4 transition-transform", open && "rotate-90")} />
+        {props.title}
+      </button>
+      {open ? <div className="flex flex-col gap-1 px-3 pb-3 text-sm">{props.children}</div> : null}
+    </div>
+  );
+}
+
+/** About and objectives, the other lanes, where it lives and older chats: read-only, folded. */
+function More(props: { readonly page: RepoPage }) {
+  const { page } = props;
+  const nowMs = Date.parse(useNowMinute());
+  const openChat = useOpenChat();
+  const list = (items: ReadonlyArray<BacklogItem>) =>
+    items.length === 0 ? (
+      <span className="text-muted-foreground">Nothing here.</span>
+    ) : (
+      items.map((item) => (
+        <span key={item.id} className="border-t py-1.5 first:border-t-0">
+          {item.title}
+        </span>
+      ))
+    );
+  // Every chat of the repo's agents except the one each agent's buttons use.
+  const older = page.roster.flatMap((agent) => {
+    const best = agentChat(agent, nowMs)?.threadId;
+    return agent.chats
+      .filter((chat) => chat.threadId !== best)
+      .map((chat) => ({ agent: agent.name, chat }));
+  });
+  return (
+    <section>
+      <ColumnTitle title="More" />
+      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+        <Folded title="About & objectives">
+          {page.vision ? <p>{page.vision}</p> : null}
+          {page.goals ? <p className="text-muted-foreground">{page.goals}</p> : null}
+          {(["now", "next", "later"] as const).map((when) => (
+            <div key={when} className="flex flex-col">
+              <span className="text-xs font-semibold text-muted-foreground uppercase">{when}</span>
+              {page.objectives[when].length === 0 ? (
+                <span className="text-muted-foreground">None.</span>
+              ) : (
+                page.objectives[when].map((objective) => <span key={objective}>{objective}</span>)
+              )}
+            </div>
+          ))}
+        </Folded>
+        <Folded title="Where it lives">
+          <span>Machine: {page.machine ?? "not set"}</span>
+          <span>Repo: {page.repo ?? "not set"}</span>
+        </Folded>
+        <Folded title={`Older chats · ${older.length}`}>
+          {older.length === 0 ? (
+            <span className="text-muted-foreground">None.</span>
+          ) : (
+            older.map(({ agent, chat }) => (
+              <button
+                key={chat.threadId}
+                type="button"
+                onClick={() => openChat(chat.threadId, chat.environmentId ?? null)}
+                className="cursor-pointer border-t py-1.5 text-left first:border-t-0 hover:underline"
+              >
+                <span className="block text-2xs text-muted-foreground">{agent}</span>
+                {chatWhere(chat)}
+              </button>
+            ))
+          )}
+        </Folded>
+        <Folded title={`Later · ${page.backlog.later.length}`}>{list(page.backlog.later)}</Folded>
+        <Folded title={`Parked · ${page.backlog.parked.length}`}>
+          {list(page.backlog.parked)}
+        </Folded>
+        <Folded title={`Done · ${page.backlog.done.length}`}>{list(page.backlog.done)}</Folded>
+      </div>
+    </section>
+  );
+}
