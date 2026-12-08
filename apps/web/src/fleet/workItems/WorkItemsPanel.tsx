@@ -44,6 +44,7 @@ import {
   setChatFolded,
   useChatFolded,
 } from "../../components/review/reviewWindow";
+import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { NeedsColumn } from "../needs/NeedsColumn";
 import type { Need } from "../needs/needsData";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
@@ -479,8 +480,17 @@ function ChatHeader(props: {
           <span className="truncate">
             {state.text}
             {app ? ` · ${app}` : ""}
-            {role ? ` · ${role}` : ""}
+            {role && !app ? ` · ${role}` : ""}
           </span>
+          {/* #16: this chat's role on its repo, changeable here. */}
+          {app ? (
+            <ChatRoleLine
+              app={app}
+              threadId={props.threadRef.threadId}
+              className="shrink"
+              selectClassName="h-5"
+            />
+          ) : null}
         </span>
       </div>
       <ReviewViewSwitch />

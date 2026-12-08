@@ -108,6 +108,17 @@ const BacklogItem = Schema.Struct({
     Schema.NullOr(Schema.Struct({ threadId: Schema.String, number: Schema.Number })),
   ),
 });
+/** #16: an open chat on the repo that isn't one of its agents; a ticket's chat names it. */
+const OtherChat = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  machine: Schema.NullOr(Schema.String),
+  environmentId: Schema.NullOr(Schema.String),
+  working: Schema.optional(Schema.Boolean),
+  ticket: Schema.NullOr(
+    Schema.Struct({ id: Schema.String, title: Schema.String, state: Schema.String }),
+  ),
+});
 const RepoPage = Schema.Struct({
   app: Schema.String,
   vision: Schema.NullOr(Schema.String),
@@ -129,8 +140,11 @@ const RepoPage = Schema.Struct({
   }),
   roster: Schema.Array(Agent),
   tickets: Schema.Array(Ticket),
+  /** #16; older hubs leave it out. */
+  otherChats: Schema.optional(Schema.Array(OtherChat)),
 });
 
+export type OtherChat = typeof OtherChat.Type;
 export type AgentChat = typeof AgentChat.Type;
 export type Agent = typeof Agent.Type;
 export type AgentRole = Agent["role"];
@@ -265,6 +279,15 @@ export const setNextStep = (app: string, nextStep: string) =>
   postHub(`/fleet/projects/${encodeURIComponent(app)}`, { nextStep }).then(() =>
     refreshRepoPage(app),
   );
+
+/**
+ * #16: makes a chat one of the repo's agents (frontend, developer, maintenance), or a plain chat
+ * again with null. Every view of the repo follows through the hub's live events.
+ */
+export const setChatRole = (app: string, threadId: string, role: AgentRole | null) =>
+  postHub(`/fleet/projects/${encodeURIComponent(app)}/agents/${encodeURIComponent(threadId)}`, {
+    role,
+  }).then(() => refreshRepoPage(app));
 
 /** How a message to an agent lands (#8). */
 export type Delivery = "next" | "now" | "backlog";

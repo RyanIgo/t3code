@@ -53,6 +53,7 @@ import {
   type WorkMode,
 } from "../workItems/workItems";
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
+import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { itemChecks, type PhoneCheck, rowLine } from "./phoneItemsData";
 
 const MODES: ReadonlyArray<{
@@ -674,6 +675,18 @@ export function PhoneItemsPage(props: {
           />
         ) : (
           <>
+            {/* #16: this chat's role on its repo, changeable here. */}
+            {app ? (
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="truncate text-xs text-muted-foreground">This chat on {app}</span>
+                <ChatRoleLine
+                  app={app}
+                  threadId={threadId}
+                  className="text-xs"
+                  selectClassName="h-9 max-w-44 rounded-lg px-2 text-sm"
+                />
+              </div>
+            ) : null}
             <div className="flex flex-col gap-1">
               <div
                 role="radiogroup"

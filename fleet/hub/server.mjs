@@ -56,6 +56,7 @@ import {
   homeView,
   machineCheck,
   olderChats,
+  otherChats,
   projectList,
   projectView,
   reconcileChat,
@@ -1548,6 +1549,8 @@ function withMachines(view) {
     roster,
     tickets,
     machines: machineCheck(view.app, view.machine, status.places, status.chats),
+    // #16: open chats on this repo that aren't one of its agents, each with a type to give it.
+    otherChats: otherChats(notesDocument(), view.app, status.chats),
     knownMachines: [...new Set(status.machines.map((m) => m.machine))].sort(),
   };
 }

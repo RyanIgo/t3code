@@ -21,6 +21,7 @@ import { cn } from "~/lib/utils";
 import { SheetFrame, TicketClose, TicketDetails } from "../phoneNow/NeedSheet";
 import { closeTicket, usePhoneNow } from "../phoneNow/phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat } from "../phoneNow/phoneParts";
+import { OtherChatsList } from "../chatRole/ChatRoleSelect";
 import { ticketType } from "../rowTypes/rowTypes";
 import { TypeChip } from "../rowTypes/TypeChip";
 import { type MessageTarget, MessageAgentSheet } from "./MessageAgentSheet";
@@ -565,6 +566,9 @@ export function PhoneRepoPage(props: { readonly app: string }) {
               <AgentCard key={agent.role} page={page} agent={agent} onMessage={setMessage} />
             ))}
           </div>
+        </Section>
+        <Section title="Other chats on this repo" count={page.otherChats?.length ?? 0}>
+          <OtherChatsList page={page} phone />
         </Section>
         {page.nextStep ? (
           <Section title="Next step">

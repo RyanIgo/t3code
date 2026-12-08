@@ -799,6 +799,36 @@ export function olderChats(doc, appName, openChats, rows = []) {
     });
 }
 
+/**
+ * #16: the repo's open chats that aren't one of its agents (plain chats, older chats and ticket
+ * chats alike), so the repo page can show them and give each a type. `openChats` is the hub
+ * status's `chats`. An open ticket's chat names its ticket.
+ */
+export function otherChats(doc, appName, openChats) {
+  ensure(doc);
+  const app = appKey(appName);
+  const ticketOf = new Map(
+    Object.values(doc.tickets)
+      // A closed ticket's chat is a plain chat again.
+      .filter((t) => t.agent && t.state !== "closed")
+      .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)))
+      .map((t) => [t.agent, { id: t.id, title: t.title, state: t.state }]),
+  );
+  const seen = new Set();
+  return openChats
+    .filter((chat) => chat.app === app && !AGENT_ROLES.includes(doc.work?.[chat.threadId]?.role))
+    .filter((chat) => !seen.has(chat.threadId) && seen.add(chat.threadId))
+    .map((chat) => ({
+      threadId: chat.threadId,
+      title: chat.title ?? "",
+      machine: chat.machine ?? null,
+      environmentId: chat.environmentId ?? null,
+      working: Boolean(chat.working),
+      ticket: ticketOf.get(chat.threadId) ?? null,
+    }))
+    .sort((a, b) => (a.ticket ? 1 : 0) - (b.ticket ? 1 : 0) || a.title.localeCompare(b.title));
+}
+
 /** Marks an older chat reconciled: where its work went. Rigo archives the chat in T3. */
 export function reconcileChat(doc, threadId, note, at) {
   const text = line(note, 300);

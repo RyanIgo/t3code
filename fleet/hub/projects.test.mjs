@@ -7,6 +7,7 @@ import {
   machineCheck,
   orderBacklog,
   olderChats,
+  otherChats,
   reconcileChat,
   setAgentRole,
   projectList,
@@ -509,4 +510,37 @@ it("moves an item to the top or bottom of another lane (#8)", () => {
   updateBacklogItem(doc, "x", { position: "bottom" }, at);
   expect(projectView(doc, "Precon").backlog.now.map((item) => item.id)).toEqual(["n1", "n2", "x"]);
   expect(updateBacklogItem(doc, "x", { position: "middle" }, at).error).toMatch(/top or bottom/);
+});
+
+it("lists a repo's other chats: plain and ticket chats, not its agents (#16)", () => {
+  const doc = { work: { a: { app: "A", role: "developer" }, b: { app: "A", reconciled: {} } } };
+  addTicket(doc, { app: "A", type: "issue", title: "Export drops alternates" }, at, "k1");
+  updateTicket(doc, "k1", { agent: "t" }, at);
+  const chat = (threadId, title, app = "A") => ({
+    environmentId: "e",
+    machine: "HP",
+    threadId,
+    title,
+    app,
+  });
+  const open = [
+    chat("a", "Dev"),
+    chat("t", "Ticket"),
+    chat("b", "Old"),
+    chat("p", "Plain"),
+    chat("x", "B", "B"),
+  ];
+  expect(
+    otherChats(doc, "A", open).map((c) => [c.threadId, c.machine, c.ticket?.id ?? null]),
+  ).toEqual([
+    ["b", "HP", null],
+    ["p", "HP", null],
+    ["t", "HP", "k1"],
+  ]);
+  setAgentRole(doc, "A", "p", "maintenance", at);
+  expect(otherChats(doc, "A", open).map((c) => c.threadId)).toEqual(["b", "t"]);
+  setAgentRole(doc, "A", "p", null, at);
+  expect(otherChats(doc, "A", open).map((c) => c.threadId)).toEqual(["b", "p", "t"]);
+  updateTicket(doc, "k1", { close: "Fixed" }, at, "b1");
+  expect(otherChats(doc, "A", open).find((c) => c.threadId === "t").ticket).toBeNull();
 });

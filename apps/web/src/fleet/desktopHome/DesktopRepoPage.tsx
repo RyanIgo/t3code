@@ -38,6 +38,7 @@ import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
+import { OtherChatsList } from "../chatRole/ChatRoleSelect";
 import { useItemsHome } from "../home/itemsHomeData";
 import { TicketClose, TicketDetails } from "../phoneNow/NeedSheet";
 import { closeTicket } from "../phoneNow/phoneNowData";
@@ -173,6 +174,10 @@ export function DesktopRepoPage(props: {
                 />
               ))}
             </div>
+            <section>
+              <ColumnTitle title="Other chats on this repo" count={page.otherChats?.length ?? 0} />
+              <OtherChatsList page={page} />
+            </section>
             <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr_1fr]">
               <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
               <WorkItemsColumn app={page.app} />

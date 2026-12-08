@@ -511,6 +511,11 @@
       </section>
 
       <section>
+        <h2>Other chats on this repo</h2>
+        <div id="other-chats"></div>
+      </section>
+
+      <section>
         <div class="row" style="justify-content: space-between">
           <h2 style="margin: 0">Where it lives</h2>
           <label class="row" style="margin: 0"
@@ -866,8 +871,8 @@
             : st === "waiting"
               ? "Waiting on you"
               : st[0].toUpperCase() + st.slice(1);
-        const typeSelect = (threadId, role) =>
-          `<select data-agent-type="${esc(threadId)}" aria-label="Agent type">${ROLE_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === role ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+        const typeSelect = (threadId, role, plain = "Not an agent") =>
+          `<select data-agent-type="${esc(threadId)}" aria-label="Agent type">${ROLE_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === role ? "selected" : ""}>${v ? l : plain}</option>`).join("")}</select>`;
         $("roster").innerHTML = view.roster
           .map(
             (a) => `<div class="agent">
@@ -888,6 +893,18 @@
   </div>`,
           )
           .join("");
+        // #16: open chats that aren't one of the agents (plain and ticket chats), each with a type.
+        const others = view.otherChats ?? [];
+        $("other-chats").innerHTML = others.length
+          ? others
+              .map(
+                (c) => `<div class="chat">
+      <div class="row" style="justify-content: space-between"><span>${c.environmentId ? `<a href="${chatLink(c)}" target="_blank" rel="noopener">${esc(c.title || c.threadId.slice(0, 8))}</a>` : esc(c.title || c.threadId.slice(0, 8))}</span>${typeSelect(c.threadId, "", c.ticket ? "Ticket chat" : "Plain chat")}</div>
+      <div class="muted" style="font-size: 12.5px">${esc(c.machine ?? "machine unknown")} · ${c.ticket ? `ticket chat · ${esc(c.ticket.title)}` : "plain chat (not one of the repo's agents)"}</div>
+    </div>`,
+              )
+              .join("")
+          : `<div class="muted">No other chats open on this repo.</div>`;
         renderMachines();
         // One work list: Now and Next open; Later, Parked and Done folded below them.
         const laneHtml = ([k, l]) =>
