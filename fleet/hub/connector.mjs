@@ -95,7 +95,15 @@ function jsonFile(path, empty) {
   };
 }
 
-export function createConnector({ dataRoot, owners, readSetting, readNotes, changeNotes, log }) {
+export function createConnector({
+  dataRoot,
+  owners,
+  readSetting,
+  readNotes,
+  changeNotes,
+  liveChat,
+  log,
+}) {
   const clients = jsonFile(NodePath.join(dataRoot, "connector-clients.json"), {});
   const tokens = jsonFile(NodePath.join(dataRoot, "connector-tokens.json"), {});
   const pending = new Map(); // login transactions and auth codes, in memory only
@@ -402,7 +410,7 @@ export function createConnector({ dataRoot, owners, readSetting, readNotes, chan
     return reply(400, { error: "unsupported_grant_type" });
   }
 
-  const tools = createTools({ readNotes, changeNotes });
+  const tools = createTools({ readNotes, changeNotes, liveChat });
 
   async function mcp(message, login) {
     const { id, method, params } = message ?? {};

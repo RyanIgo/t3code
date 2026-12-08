@@ -61,6 +61,7 @@ import {
   reconcileChat,
   setAgentRole,
   ticketList,
+  liveAgentChat,
   updateBacklogItem,
   orderBacklog,
   updateProject,
@@ -1504,6 +1505,16 @@ function appRepo(app) {
   }
   return [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
+/**
+ * #15: an agent type's live chat for a repo, from the machines' last reports (the same choice the
+ * repo page makes): what a backlog item moved into Now is queued on.
+ */
+function liveChatNow() {
+  const presence = chatPresence(chatReports.values());
+  const nowMs = Date.now();
+  return (doc, app, role) => liveAgentChat(doc, app, role, presence, nowMs);
+}
+
 /** The repo page, with its GitHub repo; a page without one takes the Desk's once and keeps it. */
 function pageOf(app) {
   const view = withMachines(projectView(notesDocument(), app));
@@ -2042,10 +2053,11 @@ async function handleProjects(pathname, req, res, login) {
   const body = JSON.parse((await readBody(req, 64 * 1024)) || "{}");
   // Ids are made once, outside the change, so its preview and its save agree.
   const newId = NodeCrypto.randomUUID().slice(0, 8);
+  const liveChat = liveChatNow();
   const changes = {
     page: (doc, at) => updateProject(doc, app, body, at),
     backlog: itemId
-      ? (doc, at) => updateBacklogItem(doc, itemId, body, at)
+      ? (doc, at) => updateBacklogItem(doc, itemId, body, at, liveChat)
       : Array.isArray(body?.order)
         ? (doc, at) => orderBacklog(doc, app, body.lane, body.order, at)
         : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
@@ -2211,6 +2223,7 @@ const connector = createConnector({
       change(doc, at);
     }, "connector");
   },
+  liveChat: (...args) => liveChatNow()(...args),
   readNotes: async () => {
     const record = notes.read();
     try {

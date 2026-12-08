@@ -8,7 +8,14 @@ import {
   HANDOVER_IDLE_MS,
   planHandovers,
 } from "./backlogQueue.mjs";
-import { addBacklogItem, projectView, setAgentRole, updateBacklogItem } from "./projects.mjs";
+import {
+  addBacklogItem,
+  liveAgentChat,
+  projectView,
+  queuedOn,
+  setAgentRole,
+  updateBacklogItem,
+} from "./projects.mjs";
 import { changeItems, wakeDue } from "./workItems.mjs";
 
 const t0 = "2026-12-08T10:00:00.000Z";
@@ -203,5 +210,114 @@ describe("handing over queued items", () => {
     expect(text).toContain("Precon backlog");
     expect(text).toContain("Work Item #3");
     expect(text).toContain("doesn't interrupt");
+  });
+});
+
+describe("moving an item into Now (#15: Now goes to the Developer)", () => {
+  /** The developer chat "d" is live, the maintenance chat "m" too unless said otherwise. */
+  const live =
+    (...threads) =>
+    (doc, app, role) =>
+      threads.find((id) => doc.work[id]?.app === app && doc.work[id]?.role === role) ?? null;
+  const move = (doc, id, change, liveChat = live("d", "m")) => {
+    const result = updateBacklogItem(doc, id, change, later(5), liveChat);
+    if (result.error) throw new Error(result.error);
+    return result.item;
+  };
+
+  it("queues it on the live Developer chat", () => {
+    const doc = repo();
+    const item = move(doc, "a", { lane: "now", position: "top" });
+    expect(item).toMatchObject({ lane: "now", agent: "developer" });
+    expect(item.queuedFor).toEqual({ threadId: "d", at: later(5) });
+  });
+
+  it("keeps it in Now for the Developer when it has no live chat", () => {
+    const doc = repo();
+    const item = move(doc, "a", { lane: "now" }, live());
+    expect(item).toMatchObject({ lane: "now", agent: "developer" });
+    expect(item.queuedFor).toBeUndefined();
+  });
+
+  it("keeps a queue it already had, and its agent", () => {
+    const doc = repo();
+    queue(doc, "a", "m");
+    const item = move(doc, "a", { lane: "now" });
+    expect(item).toMatchObject({ agent: "maintenance", queuedFor: { threadId: "m", at: t0 } });
+  });
+
+  it("re-queues on the agent the chip picks, and Nobody clears it", () => {
+    const doc = repo();
+    move(doc, "a", { lane: "now" });
+    let item = move(doc, "a", { agent: "maintenance" });
+    expect(item).toMatchObject({ lane: "now", agent: "maintenance" });
+    expect(item.queuedFor.threadId).toBe("m");
+    item = move(doc, "a", { agent: "frontend" });
+    expect(item).toMatchObject({ lane: "now", agent: "frontend" });
+    expect(item.queuedFor).toBeUndefined();
+    item = move(doc, "a", { agent: null });
+    expect(item).toMatchObject({ lane: "now", agent: null });
+    item = move(doc, "a", { agent: "developer" });
+    expect(item.queuedFor.threadId).toBe("d");
+  });
+
+  it("queueing a Now item on a chat makes that chat's agent have it", () => {
+    const doc = repo();
+    move(doc, "a", { lane: "now" });
+    const item = move(doc, "a", { queuedFor: "m" });
+    expect(item).toMatchObject({ agent: "maintenance", queuedFor: { threadId: "m" } });
+  });
+
+  it("parking lets the agent and the queue go, and Undo puts both back", () => {
+    const doc = repo();
+    const inNow = move(doc, "a", { lane: "now" });
+    const parked = move(doc, "a", { lane: "parked" });
+    expect(parked).toMatchObject({ lane: "parked", agent: null });
+    expect(parked.queuedFor).toBeUndefined();
+    expect(queuedOn(doc, "d")).toEqual([]);
+    // The page's Undo sends what the row had.
+    const back = move(doc, "a", {
+      lane: "now",
+      agent: inNow.agent,
+      queuedFor: inNow.queuedFor.threadId,
+    });
+    expect(back).toMatchObject({ lane: "now", agent: "developer", queuedFor: { threadId: "d" } });
+    // And Undo of the first move: back to Next, nobody, no queue.
+    const next = move(doc, "a", { lane: "next", queuedFor: null });
+    expect(next).toMatchObject({ lane: "next", agent: null });
+    expect(next.queuedFor).toBeUndefined();
+  });
+
+  it("an explicit Nobody on the move (Steer) doesn't queue it", () => {
+    const doc = repo();
+    const item = move(doc, "a", { lane: "now", agent: null });
+    expect(item).toMatchObject({ lane: "now", agent: null });
+    expect(item.queuedFor).toBeUndefined();
+  });
+});
+
+describe("an agent's live chat (#15)", () => {
+  const now = Date.parse(later(60_000));
+  const seen = (extra = {}) => ({
+    seenAt: later(30_000),
+    archived: false,
+    running: false,
+    ...extra,
+  });
+
+  it("skips archived, quiet and unreported chats; prefers a running one", () => {
+    const doc = repo();
+    setAgentRole(doc, "Precon", "d2", "developer", later(1));
+    setAgentRole(doc, "Precon", "d3", "developer", later(2));
+    expect(liveAgentChat(doc, "Precon", "developer", new Map(), now)).toBeNull();
+    const presence = new Map([
+      ["d", seen({ running: true })],
+      ["d2", seen()],
+      ["d3", seen({ archived: true })],
+    ]);
+    expect(liveAgentChat(doc, "Precon", "developer", presence, now)).toBe("d");
+    presence.set("d", seen({ seenAt: "2026-12-01T00:00:00.000Z", running: true }));
+    expect(liveAgentChat(doc, "Precon", "developer", presence, now)).toBe("d2");
+    expect(liveAgentChat(doc, "Precon", "frontend", presence, now)).toBeNull();
   });
 });

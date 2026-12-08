@@ -67,7 +67,7 @@ export type SteerChip =
       readonly title: string;
       readonly from: SteerLane | "done";
       readonly lane: SteerLane;
-      /** Moving to Now also tells this agent it's next (Realtime only); null for nobody. */
+      /** Moving to Now queues it on this agent's chat (Realtime only); null for nobody (#15). */
       readonly tell: { readonly threadId: string; readonly name: string } | null;
     }
   | {
@@ -204,8 +204,8 @@ function nameOfThread(context: SteerContext, threadId: string): string {
   );
 }
 
-/** Who hears that a backlog item is next: its own agent, else the developer, else the fallback. */
-function tellFor(
+/** #15: the live chat of the item's agent, else the Developer's; null when neither is live. */
+function agentFor(
   context: SteerContext,
   role: string | null,
 ): { readonly threadId: string; readonly name: string } | null {
@@ -213,7 +213,7 @@ function tellFor(
     const found = context.agents.find((agent) => agent.role === want && agent.threadId);
     if (found?.threadId) return { threadId: found.threadId, name: found.name };
   }
-  return context.fallback;
+  return null;
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -366,7 +366,8 @@ function readSentence(said: string, context: SteerContext): SteerChip {
         title: found.entry.title,
         from: found.entry.lane,
         lane,
-        tell: lane === "now" ? tellFor(context, found.entry.agent) : null,
+        // #15: only an agent's chat can hold a queued item, so no fallback chat here.
+        tell: lane === "now" ? agentFor(context, found.entry.agent) : null,
       };
     if (found?.kind === "item") {
       const { entry } = found;
@@ -430,7 +431,7 @@ export function chipLabel(
     case "lane":
       return {
         verb: `Move to ${LANE_LABEL[chip.lane]}`,
-        what: `${chip.title}${chip.lane === "now" && chip.tell && realtime ? ` · tell the ${chip.tell.name} it's next` : ""}`,
+        what: `${chip.title}${chip.lane === "now" && chip.tell && realtime ? ` · queued for the ${chip.tell.name}` : ""}`,
       };
     case "park":
       return { verb: "Park", what: `#${chip.number} ${chip.title} · "${chip.reason}"` };

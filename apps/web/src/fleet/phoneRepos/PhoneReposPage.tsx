@@ -25,6 +25,7 @@ import { ticketType } from "../rowTypes/rowTypes";
 import { TypeChip } from "../rowTypes/TypeChip";
 import { type MessageTarget, MessageAgentSheet } from "./MessageAgentSheet";
 import { SteerSheet, type SteerTarget } from "./SteerSheet";
+import { CHIP_ROLES, type NowChip, nowChip } from "../desktopHome/desktopRepoData";
 import {
   type Agent,
   agentChat,
@@ -45,6 +46,8 @@ import {
   useRepoPage,
   waitingFor,
   repoTicketView,
+  type AgentRole,
+  assignBacklogItem,
 } from "./phoneReposData";
 
 const repoPath = (app: string) => `/fleet/project?app=${encodeURIComponent(app)}`;
@@ -331,7 +334,19 @@ const LANE_PREVIEW = 5;
 /** Where an item can go from the phone; Done is the agent's (or a ticket's close). */
 const MOVE_LANES = LANES.filter((lane) => lane.id !== "done");
 
-function BacklogRow(props: { readonly item: BacklogItem; readonly onTap: () => void }) {
+function BacklogRow(props: {
+  readonly item: BacklogItem;
+  /** #15: on a Now row, who has it. */
+  readonly chip: NowChip | null;
+  readonly onTap: () => void;
+}) {
+  const label = props.chip
+    ? props.chip.noLiveChat
+      ? `${props.chip.label} · no live chat`
+      : props.chip.label
+    : props.item.agent
+      ? (AGENT_SHORT[props.item.agent] ?? props.item.agent)
+      : null;
   return (
     <button
       type="button"
@@ -344,9 +359,18 @@ function BacklogRow(props: { readonly item: BacklogItem; readonly onTap: () => v
           <span className="ms-1 text-xs text-muted-foreground">×{props.item.count}</span>
         ) : null}
       </span>
-      {props.item.agent ? (
-        <span className="shrink-0 rounded-full bg-info/15 px-1.5 text-2xs leading-5 text-info-foreground">
-          {AGENT_SHORT[props.item.agent] ?? props.item.agent}
+      {label ? (
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-1.5 text-2xs leading-5",
+            props.chip?.noLiveChat
+              ? "bg-warning/15 text-warning-foreground"
+              : props.chip?.role === null
+                ? "border border-dashed text-muted-foreground"
+                : "bg-info/15 text-info-foreground",
+          )}
+        >
+          {label}
         </span>
       ) : null}
       <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -387,6 +411,7 @@ function Folded(props: { readonly title: string; readonly children: ReactNode })
 export function PhoneRepoPage(props: { readonly app: string }) {
   const page = useRepoPage(props.app);
   const now = new Date(useNowMinute());
+  const nowMs = now.getTime();
   const navigate = useNavigate();
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
@@ -419,9 +444,38 @@ export function PhoneRepoPage(props: { readonly app: string }) {
         actionProps: {
           children: "Undo",
           onClick: () =>
-            void moveBacklogItem(page.app, item.id, { lane: item.lane })
+            void moveBacklogItem(page.app, item.id, {
+              lane: item.lane,
+              agent: (item.agent as AgentRole | null) ?? null,
+              queuedFor: item.queuedFor?.threadId ?? null,
+            })
               .then(() => orderLane(page.app, item.lane, before))
               .catch(failToast),
+        },
+      });
+    } catch (error) {
+      failToast(error);
+    }
+  };
+
+  /** #15: who has a Now item; the hub queues it on that agent's live chat. */
+  const assign = async (item: BacklogItem, role: AgentRole | null) => {
+    setMoving(null);
+    if (!page) return;
+    try {
+      await assignBacklogItem(page.app, item.id, role);
+      toastManager.add({
+        type: "success",
+        title: role ? `Given to ${AGENT_SHORT[role]}` : "Nobody has it",
+        description: item.title,
+        actionProps: {
+          children: "Undo",
+          onClick: () =>
+            void moveBacklogItem(page.app, item.id, {
+              lane: item.lane,
+              agent: (item.agent as AgentRole | null) ?? null,
+              queuedFor: item.queuedFor?.threadId ?? null,
+            }).catch(failToast),
         },
       });
     } catch (error) {
@@ -463,7 +517,11 @@ export function PhoneRepoPage(props: { readonly app: string }) {
           <ul className="flex flex-col gap-1.5">
             {shown.map((item) => (
               <li key={item.id}>
-                <BacklogRow item={item} onTap={() => setMoving(item)} />
+                <BacklogRow
+                  item={item}
+                  chip={id === "now" ? nowChip(page.roster, item, nowMs) : null}
+                  onTap={() => setMoving(item)}
+                />
               </li>
             ))}
           </ul>
@@ -611,6 +669,30 @@ export function PhoneRepoPage(props: { readonly app: string }) {
                 </Button>
               ))}
             </div>
+            {moving.lane === "now" ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  Who has it (queued on their live chat for its downtime)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[...CHIP_ROLES, { role: null, label: "Nobody" }].map((entry) => (
+                    <Button
+                      key={entry.label}
+                      size="xl"
+                      variant={
+                        entry.role === nowChip(page.roster, moving, nowMs).role
+                          ? "secondary"
+                          : "outline"
+                      }
+                      disabled={entry.role === nowChip(page.roster, moving, nowMs).role}
+                      onClick={() => void assign(moving, entry.role)}
+                    >
+                      {entry.label}
+                    </Button>
+                  ))}
+                </div>
+              </>
+            ) : null}
           </>
         ) : null}
       </PhoneSheet>

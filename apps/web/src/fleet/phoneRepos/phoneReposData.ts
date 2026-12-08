@@ -103,6 +103,10 @@ const BacklogItem = Schema.Struct({
   queuedFor: Schema.optional(
     Schema.NullOr(Schema.Struct({ threadId: Schema.String, at: Schema.String })),
   ),
+  /** #15: the chat the hub handed it to, as Work Item #number. */
+  handedTo: Schema.optional(
+    Schema.NullOr(Schema.Struct({ threadId: Schema.String, number: Schema.Number })),
+  ),
 });
 const RepoPage = Schema.Struct({
   app: Schema.String,
@@ -214,12 +218,25 @@ async function postHub(path: string, body: Record<string, unknown>): Promise<unk
 const backlogPath = (app: string, id?: string) =>
   `/fleet/projects/${encodeURIComponent(app)}/backlog${id ? `/${encodeURIComponent(id)}` : ""}`;
 
-/** Moves a backlog item to a lane, at its top or bottom (#8). */
+/**
+ * Moves a backlog item to a lane, at its top or bottom (#8). Into Now, the hub gives it to the
+ * Developer and queues it on its live chat (#15) unless `agent` or `queuedFor` say otherwise;
+ * Undo passes both to put back what the row had.
+ */
 export const moveBacklogItem = (
   app: string,
   id: string,
-  change: { readonly lane?: BacklogLane; readonly position?: "top" | "bottom" },
+  change: {
+    readonly lane?: BacklogLane;
+    readonly position?: "top" | "bottom";
+    readonly agent?: AgentRole | null;
+    readonly queuedFor?: string | null;
+  },
 ) => postHub(backlogPath(app, id), change).then(() => refreshRepoPage(app));
+
+/** #15: who has a Now item; the hub re-queues it on that agent's live chat (null: nobody). */
+export const assignBacklogItem = (app: string, id: string, agent: AgentRole | null) =>
+  postHub(backlogPath(app, id), { agent }).then(() => refreshRepoPage(app));
 
 /** #15: queues an item on an agent chat for its downtime; null pulls it back. */
 export const queueBacklogItem = (app: string, id: string, threadId: string | null) =>

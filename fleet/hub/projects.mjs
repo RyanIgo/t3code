@@ -161,10 +161,11 @@ export function orderBacklog(doc, appName, lane, ids, at) {
 }
 
 /**
- * Changes one item: `lane` (move it), `position` (top or bottom of its lane, #8), `agent` (who
- * has it; null lets it go), `title`, `link`. Returns `{ item }` or `{ error }`.
+ * Changes `lane`, `position` (#8), `agent`, `queuedFor`, `title`, `link`. #15: into Now with no
+ * agent or queue, the Developer gets it, queued on `liveChat(doc, app, role)`; a new `agent`
+ * re-queues on its live chat; leaving Now drops the agent. Returns `{ item }` or `{ error }`.
  */
-export function updateBacklogItem(doc, id, change, at) {
+export function updateBacklogItem(doc, id, change, at, liveChat = () => null) {
   ensure(doc);
   const existing = doc.backlog[id];
   if (!existing) return { error: "no such item" };
@@ -175,19 +176,42 @@ export function updateBacklogItem(doc, id, change, at) {
     if (!LANES.includes(change.lane)) return { error: `lane must be one of ${LANES.join(", ")}` };
     if (change.lane !== existing.lane) delete item.rank;
     item.lane = change.lane;
+    if (change.lane !== "now" && existing.lane === "now") item.agent = null;
     if (change.lane === "done") item.agent = null;
     // #15: Parked holds an item back from every chat, so it leaves any chat's queue; so does Done.
     if (change.lane === "parked" || change.lane === "done") delete item.queuedFor;
-  }
-  if (change?.queuedFor !== undefined) {
-    const queued = queueFor(doc, item, change.queuedFor, at);
-    if (queued.error) return queued;
   }
   if (change?.agent !== undefined) {
     if (change.agent !== null && !AGENT_ROLES.includes(change.agent))
       return { error: `agent must be one of ${AGENT_ROLES.join(", ")} or null` };
     item.agent = change.agent;
-    if (change.agent && item.lane !== "now") item.lane = "now";
+    if (change.agent && item.lane !== "now") {
+      item.lane = "now";
+      delete item.rank;
+    }
+    // #15: the Now row's agent chip: re-queue on that agent's live chat, or nobody's.
+    if (change.queuedFor === undefined && roleOfQueue(doc, item) !== change.agent) {
+      const threadId = change.agent ? liveChat(doc, item.app, change.agent) : null;
+      if (threadId) item.queuedFor = { threadId, at };
+      else delete item.queuedFor;
+    }
+  } else if (
+    change?.lane === "now" &&
+    existing.lane !== "now" &&
+    change.queuedFor === undefined &&
+    !item.queuedFor
+  ) {
+    // #15: into Now with nobody on it: the Developer has it, queued on its live chat if any.
+    item.agent ??= "developer";
+    const threadId = liveChat(doc, item.app, item.agent);
+    if (threadId) item.queuedFor = { threadId, at };
+  } else if (change?.lane === "now" && existing.lane !== "now" && item.queuedFor && !item.agent) {
+    item.agent = roleOfQueue(doc, item);
+  }
+  if (change?.queuedFor !== undefined) {
+    const queued = queueFor(doc, item, change.queuedFor, at);
+    if (queued.error) return queued;
+    if (item.lane === "now" && item.queuedFor) item.agent = roleOfQueue(doc, item);
   }
   if (change?.title !== undefined) {
     const title = line(change.title, 200);
@@ -225,6 +249,42 @@ function queueFor(doc, item, threadId, at) {
   }
   if (item.queuedFor?.threadId !== threadId) item.queuedFor = { threadId, at };
   return {};
+}
+
+/** #15: the agent role of the chat an item is queued on; null when not queued. */
+function roleOfQueue(doc, item) {
+  const role = doc.work?.[item.queuedFor?.threadId ?? ""]?.role;
+  return AGENT_ROLES.includes(role) ? role : null;
+}
+
+/** A machine quiet this long has its chats skipped (as the web's chatPresence.ts). */
+const QUIET_MS = 24 * 60 * 60 * 1000;
+/** A machine heard from this recently is online. */
+const ONLINE_MS = 5 * 60 * 1000;
+
+/**
+ * #15: an agent type's live chat for a repo, the same choice the repo page makes for Steer and
+ * the agent cards (apps/web/src/fleet/phoneRepos/chatPresence.ts): reported in the last day and
+ * not archived; running first, then on a machine reporting now, then working, then newest.
+ * `presence` is chatSummary's chatPresence map. Null when none is live.
+ */
+export function liveAgentChat(doc, app, role, presence, nowMs) {
+  const chats = Object.entries(doc.work ?? {})
+    .filter(([, work]) => work?.app === app && work?.role === role)
+    .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  let best = null;
+  for (const [threadId, work] of chats) {
+    const seen = presence.get(threadId);
+    const seenMs = seen?.seenAt ? Date.parse(seen.seenAt) : Number.NaN;
+    if (!seen || seen.archived || Number.isNaN(seenMs) || nowMs - seenMs > QUIET_MS) continue;
+    const state = agentState(work, nowMs);
+    const score =
+      (seen.running ? 8 : 0) +
+      (nowMs - seenMs <= ONLINE_MS ? 4 : 0) +
+      (state === "waiting" || state === "working" ? 2 : 0);
+    if (!best || score > best.score) best = { threadId, score };
+  }
+  return best?.threadId ?? null;
 }
 
 /** #15: the items queued on a chat, oldest first (the order the hub hands them over in). */

@@ -1,5 +1,6 @@
 import type { WorkItem } from "../workItems/workItems";
-import type { Agent, BacklogItem, BacklogLane } from "../phoneRepos/phoneReposData";
+import { bestChat } from "../phoneRepos/chatPresence";
+import type { Agent, AgentRole, BacklogItem, BacklogLane } from "../phoneRepos/phoneReposData";
 
 /**
  * Fleet fork (#11 pass 2): the desktop repo page's rules, kept pure so they can be tested. The
@@ -123,4 +124,44 @@ export function queuedAgentName(
     roster.find((agent) => agent.chats.some((chat) => chat.threadId === threadId))?.name ??
     "an agent"
   );
+}
+
+/** #15: the agents a Now row's chip can pick, in the page's order, by their short names. */
+export const CHIP_ROLES: ReadonlyArray<{ readonly role: AgentRole; readonly label: string }> = [
+  { role: "frontend", label: "Front-end" },
+  { role: "developer", label: "Developer" },
+  { role: "maintenance", label: "Maintenance" },
+];
+
+export interface NowChip {
+  /** Who has it; null is nobody. */
+  readonly role: AgentRole | null;
+  /** "Developer · queued", "Developer · #12", "Developer", "Nobody". */
+  readonly label: string;
+  /** The agent has no live chat to hand it to: the row offers Start chat. */
+  readonly noLiveChat: boolean;
+}
+
+/**
+ * #15: a Now row's agent chip. Queued on a chat: that chat's agent, waiting for its downtime;
+ * handed over: its Work Item; an agent with no live chat says so (Start chat).
+ */
+export function nowChip(
+  roster: ReadonlyArray<Pick<Agent, "role" | "chats">>,
+  item: Pick<BacklogItem, "agent" | "queuedFor" | "handedTo">,
+  nowMs: number,
+): NowChip {
+  const queuedOn = item.queuedFor
+    ? roster.find((agent) => agent.chats.some((chat) => chat.threadId === item.queuedFor?.threadId))
+    : undefined;
+  const role =
+    queuedOn?.role ?? CHIP_ROLES.find((entry) => entry.role === item.agent)?.role ?? null;
+  const name = CHIP_ROLES.find((entry) => entry.role === role)?.label;
+  if (!role || !name) return { role: null, label: "Nobody", noLiveChat: false };
+  if (queuedOn) return { role, label: `${name} · queued`, noLiveChat: false };
+  const agent = roster.find((entry) => entry.role === role);
+  const live = agent ? bestChat(agent.chats, nowMs) : null;
+  if (item.handedTo && agent?.chats.some((chat) => chat.threadId === item.handedTo?.threadId))
+    return { role, label: `${name} · #${item.handedTo.number}`, noLiveChat: false };
+  return { role, label: name, noLiveChat: live === null };
 }

@@ -4,6 +4,7 @@ import { parseWorkItems } from "../workItems/workItems";
 import {
   agentQueue,
   droppedOrder,
+  nowChip,
   nudged,
   queuedAgentName,
   repoWorkItems,
@@ -112,5 +113,48 @@ describe("agentQueue and queuedAgentName (#15)", () => {
     );
     expect(queuedAgentName([agent], { queuedFor: null })).toBeNull();
     expect(queuedAgentName([agent], {})).toBeNull();
+  });
+});
+
+describe("nowChip (#15: who has a Now item)", () => {
+  const now = Date.parse("2026-12-08T12:00:00Z");
+  const chat = (threadId: string, seenAt: string | null) => ({
+    threadId,
+    state: "idle",
+    waitingFor: null,
+    on: null,
+    next: null,
+    ask: null,
+    seenAt,
+  });
+  const roster = [
+    { role: "frontend" as const, chats: [] },
+    { role: "developer" as const, chats: [chat("d", "2026-12-08T11:59:00Z")] },
+    { role: "maintenance" as const, chats: [chat("m", "2026-12-01T00:00:00Z")] },
+  ];
+  it("names the agent whose chat it is queued on", () => {
+    expect(
+      nowChip(roster, { agent: "developer", queuedFor: { threadId: "d", at: "" } }, now),
+    ).toEqual({ role: "developer", label: "Developer · queued", noLiveChat: false });
+  });
+  it("says when the agent has no live chat", () => {
+    expect(nowChip(roster, { agent: "maintenance" }, now)).toEqual({
+      role: "maintenance",
+      label: "Maintenance",
+      noLiveChat: true,
+    });
+    expect(nowChip(roster, { agent: "frontend" }, now).noLiveChat).toBe(true);
+  });
+  it("shows the Work Item it was handed over as", () => {
+    expect(
+      nowChip(roster, { agent: "developer", handedTo: { threadId: "d", number: 12 } }, now).label,
+    ).toBe("Developer · #12");
+  });
+  it("is Nobody without an agent", () => {
+    expect(nowChip(roster, { agent: null }, now)).toEqual({
+      role: null,
+      label: "Nobody",
+      noLiveChat: false,
+    });
   });
 });

@@ -2,6 +2,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleCheckBigIcon,
@@ -17,7 +18,7 @@ import {
   SendIcon,
   XIcon,
 } from "lucide-react";
-import { type DragEvent, type ReactNode, useState } from "react";
+import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -48,6 +49,8 @@ import { type MessageTarget, MessageAgentSheet } from "../phoneRepos/MessageAgen
 import {
   addBacklog,
   type Agent,
+  type AgentRole,
+  assignBacklogItem,
   agentChat,
   agentLine,
   agentLook,
@@ -71,8 +74,11 @@ import { timeAgo } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
 import {
   agentQueue,
+  CHIP_ROLES,
   droppedOrder,
+  nowChip,
   queuedAgentName,
+  type NowChip,
   type RepoItemRow,
   MOVABLE_LANES,
   nudged,
@@ -114,6 +120,20 @@ export function DesktopRepoPage(props: {
   const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
   // #15: the backlog item being dragged, so the agents and lanes light up as drop targets.
   const [dragging, setDragging] = useState<BacklogItem | null>(null);
+  // #15: a row dropped into another lane is re-mounted there, so its own dragend never comes;
+  // any drop or drag end on the page ends the drag (capture: targets stop the drop's bubbling).
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window drop/dragend listeners while a row is dragged
+  useEffect(() => {
+    if (!dragging) return;
+    // After the target's own drop handler has run, so the drop bar is still there for it.
+    const end = () => window.setTimeout(() => setDragging(null), 0);
+    window.addEventListener("drop", end, true);
+    window.addEventListener("dragend", end, true);
+    return () => {
+      window.removeEventListener("drop", end, true);
+      window.removeEventListener("dragend", end, true);
+    };
+  }, [dragging]);
   const home =
     props.onClose ?? (() => void navigate({ to: "/hub/$page", params: { page: "overview" } }));
 
@@ -474,6 +494,26 @@ async function pullBack(page: RepoPage, id: string, title: string, threadId: str
   }
 }
 
+/** #15: what Undo sends to put an item back as it was: its lane, agent and queue. */
+const restoreOf = (item: BacklogItem) => ({
+  lane: item.lane,
+  agent: (item.agent as AgentRole | null) ?? null,
+  queuedFor: item.queuedFor?.threadId ?? null,
+});
+
+/** #15: gives a Now item to an agent (or nobody) from its chip, with Undo. */
+async function assignItem(page: RepoPage, item: BacklogItem, role: AgentRole | null) {
+  try {
+    await assignBacklogItem(page.app, item.id, role);
+    const name = CHIP_ROLES.find((entry) => entry.role === role)?.label;
+    undoable(name ? `Given to ${name}` : "Nobody has it", item.title, () =>
+      moveBacklogItem(page.app, item.id, restoreOf(item)),
+    );
+  } catch (error) {
+    failToast(error);
+  }
+}
+
 /** A backlog item of the page by id, in any lane. */
 const itemById = (page: RepoPage, id: string): BacklogItem | null =>
   LANES.flatMap((lane) => page.backlog[lane.id]).find((item) => item.id === id) ?? null;
@@ -538,10 +578,10 @@ function BacklogColumn(props: {
     try {
       if (crossing) await moveBacklogItem(page.app, item.id, { lane, position: "top" });
       if (order) await orderLane(page.app, lane, order);
-      // Undo puts it back where it was: its old lane, in its old place.
+      // Undo puts it back where it was: its old lane, in its old place, with who had it.
       undoable(crossing ? `Moved to ${laneLabel(lane)}` : "Reordered", item.title, () =>
         crossing
-          ? moveBacklogItem(page.app, item.id, { lane: item.lane }).then(() =>
+          ? moveBacklogItem(page.app, item.id, restoreOf(item)).then(() =>
               orderLane(page.app, item.lane, from),
             )
           : orderLane(page.app, lane, to),
@@ -592,6 +632,8 @@ function BacklogColumn(props: {
                   page={page}
                   item={item}
                   queuedOn={queuedAgentName(page.roster, item)}
+                  chip={id === "now" ? nowChip(page.roster, item, nowMs) : null}
+                  onAssign={(role) => void assignItem(page, item, role)}
                   first={index === 0}
                   last={index === all.length - 1}
                   targets={targets}
@@ -646,7 +688,50 @@ function BacklogColumn(props: {
         </span>
       </div>
       <AddBacklog app={page.app} />
+      {props.dragging ? (
+        // #15: Later and Parked sit below a long Next, off-screen while a Now row is dragged, so
+        // a drop bar stays in view at the bottom for as long as the drag lasts.
+        <div
+          role="group"
+          aria-label="Drop to move"
+          className="fixed inset-x-0 bottom-4 z-50 flex justify-center gap-2 px-4"
+        >
+          {(["next", "later", "parked"] as const)
+            .filter((id) => id !== props.dragging?.lane)
+            .map((id) => (
+              <DropBarTarget
+                key={id}
+                page={page}
+                label={laneLabel(id)}
+                hint={id === "parked" ? "hold it back from every chat" : "move it here"}
+                onDrop={(item) => void place(item, id, null)}
+              />
+            ))}
+        </div>
+      ) : null}
     </section>
+  );
+}
+
+/** #15: one lane of the drag's drop bar: a big target that stays on screen. */
+function DropBarTarget(props: {
+  readonly page: RepoPage;
+  readonly label: string;
+  readonly hint: string;
+  readonly onDrop: (item: BacklogItem) => void;
+}) {
+  const drop = useDropTarget(true, props.page, props.onDrop);
+  return (
+    <div
+      {...drop.props}
+      className={cn(
+        "flex min-w-44 flex-col items-center rounded-xl border-2 border-dashed border-primary/50 bg-card px-5 py-3 shadow-lg",
+        drop.over && "border-primary bg-primary/10 ring-2 ring-primary",
+      )}
+    >
+      <span className="text-sm font-semibold">{props.label}</span>
+      <span className="text-xs text-muted-foreground">{props.hint}</span>
+    </div>
   );
 }
 
@@ -700,6 +785,9 @@ function BacklogRow(props: {
   readonly item: BacklogItem;
   /** The agent it is queued on, by name. */
   readonly queuedOn: string | null;
+  /** #15: on a Now row, who has it (a chip that changes it). */
+  readonly chip: NowChip | null;
+  readonly onAssign: (role: AgentRole | null) => void;
   readonly first: boolean;
   readonly last: boolean;
   readonly targets: ReadonlyArray<{ readonly name: string; readonly threadId: string }>;
@@ -745,12 +833,16 @@ function BacklogRow(props: {
             {item.kind}
             {item.count > 1 ? ` ×${item.count}` : ""}
           </span>
-          {props.queuedOn ? (
+          {props.chip ? (
+            <AgentChipPicker page={props.page} chip={props.chip} onAssign={props.onAssign} />
+          ) : props.queuedOn ? (
             <span className="flex shrink-0 items-center gap-0.5 rounded bg-primary/10 px-1 text-2xs font-semibold text-primary">
               <ClockIcon className="size-3" /> Queued · {props.queuedOn}
             </span>
           ) : null}
-          <span className="truncate">{[item.agent, item.source].filter(Boolean).join(" · ")}</span>
+          <span className="truncate">
+            {[props.chip ? null : item.agent, item.source].filter(Boolean).join(" · ")}
+          </span>
         </span>
       </span>
       <Menu>
@@ -803,6 +895,78 @@ function BacklogRow(props: {
         </MenuPopup>
       </Menu>
     </div>
+  );
+}
+
+/**
+ * #15: a Now row's agent: Front-end, Developer, Maintenance or Nobody. Picking one queues it on
+ * that agent's live chat; one with no live chat says so, with Start chat.
+ */
+function AgentChipPicker(props: {
+  readonly page: RepoPage;
+  readonly chip: NowChip;
+  readonly onAssign: (role: AgentRole | null) => void;
+}) {
+  const { chip, page } = props;
+  const router = useRouter();
+  const agent = page.roster.find((entry) => entry.role === chip.role);
+  const start = chip.noLiveChat && agent ? startAgentLink(page, agent) : null;
+  const name = CHIP_ROLES.find((entry) => entry.role === chip.role)?.label;
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      <Menu>
+        <MenuTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`Who has it: ${chip.label}. Change`}
+              className={cn(
+                "flex cursor-pointer items-center gap-0.5 rounded px-1 text-2xs font-semibold",
+                chip.role === null
+                  ? "border border-dashed text-muted-foreground hover:bg-muted"
+                  : chip.noLiveChat
+                    ? "bg-warning/15 text-warning-foreground hover:bg-warning/25"
+                    : "bg-primary/10 text-primary hover:bg-primary/20",
+              )}
+            />
+          }
+        >
+          {chip.label.endsWith("queued") ? <ClockIcon className="size-3" /> : null}
+          {chip.label}
+          <ChevronDownIcon className="size-3" />
+        </MenuTrigger>
+        <MenuPopup align="start">
+          <MenuGroup>
+            <MenuGroupLabel>Who has it</MenuGroupLabel>
+            {CHIP_ROLES.map((entry) => (
+              <MenuItem
+                key={entry.role}
+                disabled={entry.role === chip.role}
+                onClick={() => props.onAssign(entry.role)}
+              >
+                {entry.label}
+              </MenuItem>
+            ))}
+            <MenuItem disabled={chip.role === null} onClick={() => props.onAssign(null)}>
+              Nobody
+            </MenuItem>
+          </MenuGroup>
+        </MenuPopup>
+      </Menu>
+      {chip.noLiveChat ? (
+        <span className="flex items-center gap-1 text-2xs whitespace-nowrap text-muted-foreground">
+          No live {name} chat ·
+          <button
+            type="button"
+            disabled={start === null}
+            className="cursor-pointer font-semibold text-primary hover:underline disabled:cursor-default disabled:text-muted-foreground disabled:no-underline"
+            onClick={() => start && router.history.push(start)}
+          >
+            Start chat
+          </button>
+        </span>
+      ) : null}
+    </span>
   );
 }
 
