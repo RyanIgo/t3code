@@ -41,13 +41,18 @@ export async function sendSteer(
     try {
       switch (chip.kind) {
         case "lane":
-          await moveBacklogItem(app, chip.backlogId, { lane: chip.lane, position: "top" });
-          if (chip.lane === "now" && chip.tell && mode === "realtime")
-            await changeWorkItems(chip.tell.threadId, {
-              op: "message",
-              tell: "next",
-              text: `"${chip.title}" is now at the top of Now on the ${app} backlog. Pick it up next, after what you're on.`,
-            });
+          // #15: into Now, the item waits on the chosen agent's chat for its downtime (the hub
+          // hands it over as a Work Item); Nobody keeps it unassigned. Later mode lets the hub
+          // give it to the Developer.
+          await moveBacklogItem(app, chip.backlogId, {
+            lane: chip.lane,
+            position: "top",
+            ...(chip.lane === "now" && mode === "realtime"
+              ? chip.tell
+                ? { queuedFor: chip.tell.threadId }
+                : { agent: null }
+              : {}),
+          });
           break;
         case "park":
           await holdForLater(chip.threadId);

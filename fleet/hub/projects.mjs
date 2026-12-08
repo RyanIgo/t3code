@@ -63,6 +63,17 @@ function ensure(doc) {
  * Adds a backlog item. An open item of the same app, kind and title is not duplicated: its count
  * goes up and it moves back out of Done. Returns `{ item, repeated }`, or `{ error }`.
  */
+/** A ticket's summary as a backlog item keeps it (closing a ticket files it), or null. */
+function ticketSummary(summary) {
+  if (!summary || typeof summary !== "object") return null;
+  const kept = {};
+  for (const field of ["issue", "resolution", "procore"]) {
+    const text = line(summary[field], 1200);
+    if (text) kept[field] = text;
+  }
+  return Object.keys(kept).length ? { ...kept, at: summary.at ?? null } : null;
+}
+
 export function addBacklogItem(doc, input, at, newId) {
   ensure(doc);
   const app = appKey(input?.app);
@@ -78,6 +89,7 @@ export function addBacklogItem(doc, input, at, newId) {
       ...existing,
       count: (existing.count ?? 1) + 1,
       lane: existing.lane === "done" ? "next" : existing.lane,
+      ...(ticketSummary(input?.summary) ? { summary: ticketSummary(input.summary) } : {}),
       lastSeenAt: at,
       updatedAt: at,
     };
@@ -93,6 +105,7 @@ export function addBacklogItem(doc, input, at, newId) {
     lane,
     source: line(input?.source, 80),
     link: line(input?.link, 500),
+    ...(ticketSummary(input?.summary) ? { summary: ticketSummary(input.summary) } : {}),
     agent: null,
     count: 1,
     createdAt: at,
@@ -148,10 +161,11 @@ export function orderBacklog(doc, appName, lane, ids, at) {
 }
 
 /**
- * Changes one item: `lane` (move it), `position` (top or bottom of its lane, #8), `agent` (who
- * has it; null lets it go), `title`, `link`. Returns `{ item }` or `{ error }`.
+ * Changes `lane`, `position` (#8), `agent`, `queuedFor`, `title`, `link`. #15: into Now with no
+ * agent or queue, the Developer gets it, queued on `liveChat(doc, app, role)`; a new `agent`
+ * re-queues on its live chat; leaving Now drops the agent. Returns `{ item }` or `{ error }`.
  */
-export function updateBacklogItem(doc, id, change, at) {
+export function updateBacklogItem(doc, id, change, at, liveChat = () => null) {
   ensure(doc);
   const existing = doc.backlog[id];
   if (!existing) return { error: "no such item" };
@@ -162,13 +176,42 @@ export function updateBacklogItem(doc, id, change, at) {
     if (!LANES.includes(change.lane)) return { error: `lane must be one of ${LANES.join(", ")}` };
     if (change.lane !== existing.lane) delete item.rank;
     item.lane = change.lane;
+    if (change.lane !== "now" && existing.lane === "now") item.agent = null;
     if (change.lane === "done") item.agent = null;
+    // #15: Parked holds an item back from every chat, so it leaves any chat's queue; so does Done.
+    if (change.lane === "parked" || change.lane === "done") delete item.queuedFor;
   }
   if (change?.agent !== undefined) {
     if (change.agent !== null && !AGENT_ROLES.includes(change.agent))
       return { error: `agent must be one of ${AGENT_ROLES.join(", ")} or null` };
     item.agent = change.agent;
-    if (change.agent && item.lane !== "now") item.lane = "now";
+    if (change.agent && item.lane !== "now") {
+      item.lane = "now";
+      delete item.rank;
+    }
+    // #15: the Now row's agent chip: re-queue on that agent's live chat, or nobody's.
+    if (change.queuedFor === undefined && roleOfQueue(doc, item) !== change.agent) {
+      const threadId = change.agent ? liveChat(doc, item.app, change.agent) : null;
+      if (threadId) item.queuedFor = { threadId, at };
+      else delete item.queuedFor;
+    }
+  } else if (
+    change?.lane === "now" &&
+    existing.lane !== "now" &&
+    change.queuedFor === undefined &&
+    !item.queuedFor
+  ) {
+    // #15: into Now with nobody on it: the Developer has it, queued on its live chat if any.
+    item.agent ??= "developer";
+    const threadId = liveChat(doc, item.app, item.agent);
+    if (threadId) item.queuedFor = { threadId, at };
+  } else if (change?.lane === "now" && existing.lane !== "now" && item.queuedFor && !item.agent) {
+    item.agent = roleOfQueue(doc, item);
+  }
+  if (change?.queuedFor !== undefined) {
+    const queued = queueFor(doc, item, change.queuedFor, at);
+    if (queued.error) return queued;
+    if (item.lane === "now" && item.queuedFor) item.agent = roleOfQueue(doc, item);
   }
   if (change?.title !== undefined) {
     const title = line(change.title, 200);
@@ -182,6 +225,80 @@ export function updateBacklogItem(doc, id, change, at) {
     rankLane(doc, change.position === "top" ? [item, ...others] : [...others, item]);
   }
   return { item: doc.backlog[id] };
+}
+
+/**
+ * #15: queues a backlog item on one of its repo's agent chats, for that chat's downtime: the hub
+ * hands it over once the chat goes idle (backlogQueue.mjs). `threadId` null pulls it back. A
+ * parked item leaves Parked for Next when queued; a Done item can't be queued.
+ */
+function queueFor(doc, item, threadId, at) {
+  if (threadId === null) {
+    delete item.queuedFor;
+    return {};
+  }
+  if (typeof threadId !== "string" || !threadId.trim())
+    return { error: "queuedFor is a chat id or null" };
+  const work = doc.work?.[threadId];
+  if (!work || work.app !== item.app || !AGENT_ROLES.includes(work.role))
+    return { error: `that chat isn't one of ${item.app}'s agents` };
+  if (item.lane === "done") return { error: "a done item can't be queued" };
+  if (item.lane === "parked") {
+    item.lane = "next";
+    delete item.rank;
+  }
+  if (item.queuedFor?.threadId !== threadId) item.queuedFor = { threadId, at };
+  return {};
+}
+
+/** #15: the agent role of the chat an item is queued on; null when not queued. */
+function roleOfQueue(doc, item) {
+  const role = doc.work?.[item.queuedFor?.threadId ?? ""]?.role;
+  return AGENT_ROLES.includes(role) ? role : null;
+}
+
+/** A machine quiet this long has its chats skipped (as the web's chatPresence.ts). */
+const QUIET_MS = 24 * 60 * 60 * 1000;
+/** A machine heard from this recently is online. */
+const ONLINE_MS = 5 * 60 * 1000;
+
+/**
+ * #15: an agent type's live chat for a repo, the same choice the repo page makes for Steer and
+ * the agent cards (apps/web/src/fleet/phoneRepos/chatPresence.ts): reported in the last day and
+ * not archived; running first, then on a machine reporting now, then working, then newest.
+ * `presence` is chatSummary's chatPresence map. Null when none is live.
+ */
+export function liveAgentChat(doc, app, role, presence, nowMs) {
+  const chats = Object.entries(doc.work ?? {})
+    .filter(([, work]) => work?.app === app && work?.role === role)
+    .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  let best = null;
+  for (const [threadId, work] of chats) {
+    const seen = presence.get(threadId);
+    const seenMs = seen?.seenAt ? Date.parse(seen.seenAt) : Number.NaN;
+    if (!seen || seen.archived || Number.isNaN(seenMs) || nowMs - seenMs > QUIET_MS) continue;
+    const state = agentState(work, nowMs);
+    const score =
+      (seen.running ? 8 : 0) +
+      (nowMs - seenMs <= ONLINE_MS ? 4 : 0) +
+      (state === "waiting" || state === "working" ? 2 : 0);
+    if (!best || score > best.score) best = { threadId, score };
+  }
+  return best?.threadId ?? null;
+}
+
+/** #15: the items queued on a chat, oldest first (the order the hub hands them over in). */
+export function queuedOn(doc, threadId) {
+  return Object.values(doc.backlog ?? {})
+    .filter(
+      (item) =>
+        item.queuedFor?.threadId === threadId && item.lane !== "parked" && item.lane !== "done",
+    )
+    .sort(
+      (a, b) =>
+        String(a.queuedFor.at).localeCompare(String(b.queuedFor.at)) ||
+        String(a.id).localeCompare(String(b.id)),
+    );
 }
 
 /**
@@ -257,8 +374,9 @@ function agentState(work, nowMs) {
   return nowMs - at < 10 * 60 * 1000 ? "working" : "idle";
 }
 
-function agentChat(threadId, work, nowMs) {
+function agentChat(threadId, work, nowMs, queued = []) {
   return {
+    queued: queued.map((item) => ({ id: item.id, title: item.title, at: item.queuedFor.at })),
     threadId,
     state: agentState(work, nowMs),
     waitingFor: work.waitingOnRigo ?? null,
@@ -360,7 +478,7 @@ export function projectView(doc, appName, nowMs = Date.now()) {
     const chats = Object.entries(doc.work ?? {})
       .filter(([, work]) => work?.app === app && work?.role === role)
       .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-      .map(([threadId, work]) => agentChat(threadId, work, nowMs));
+      .map(([threadId, work]) => agentChat(threadId, work, nowMs, queuedOn(doc, threadId)));
     const newest = chats[0];
     return {
       role,
@@ -422,6 +540,7 @@ export function addTicket(doc, input, at, newId) {
     link: null,
     steps: [],
     messages: said ? [{ from: "them", text: said, at }] : [],
+    summary: null,
     images: pictures,
     outcome: null,
     backlogId: null,
@@ -433,10 +552,27 @@ export function addTicket(doc, input, at, newId) {
   return { ticket };
 }
 
+/** The three short summaries a ticket's agent writes (#13): what happened, how it was resolved,
+ * and one ready to paste into Procore. Drafted replies are retired: nobody emails from a ticket. */
+export const SUMMARY_FIELDS = ["issue", "resolution", "procore"];
+const SUMMARY_MAX = 1200;
+
+/** Merges a `summary` change ({ issue?, resolution?, procore? }) into the ticket's summary. */
+function mergeSummary(existing, change, at) {
+  if (!change || typeof change !== "object" || Array.isArray(change))
+    return { error: "summary is { issue, resolution, procore }" };
+  const given = SUMMARY_FIELDS.filter((field) => change[field] !== undefined);
+  if (!given.length) return { error: "summary needs issue, resolution or procore" };
+  const summary = { issue: null, resolution: null, procore: null, ...existing };
+  for (const field of given) summary[field] = line(change[field], SUMMARY_MAX);
+  summary.at = at;
+  return { summary };
+}
+
 /**
- * Changes a ticket: agent, branch, link, title, step, heard, draft, sent, state + waitingFor,
- * close (files it on the backlog), reopen. The hub never contacts the person: the agent drafts,
- * Rigo sends it himself and marks it sent.
+ * Changes a ticket: agent, branch, link, title, step, heard, summary, state + waitingFor,
+ * close (files it on the backlog with its summary), reopen. The hub never contacts the person
+ * and nothing here drafts a reply: the agent writes the summaries, Rigo reviews and closes.
  */
 export function updateTicket(doc, id, change, at, newId) {
   ensure(doc);
@@ -478,22 +614,12 @@ export function updateTicket(doc, id, change, at, newId) {
     ticket.messages.push({ from: "them", text, at });
     if (ticket.state === "them") ticket.state = ticket.agent ? "working" : "open";
   }
-  if (change?.draft !== undefined) {
-    const text = line(change.draft, 2000);
-    ticket.messages = ticket.messages.filter((m) => m.from !== "draft");
-    if (text) {
-      ticket.messages.push({ from: "draft", text, at });
-      ticket.state = "you";
-      ticket.waitingFor = ticket.waitingFor ?? "Send the reply";
-    }
-  }
-  if (change?.sent === true) {
-    const draft = ticket.messages.find((m) => m.from === "draft");
-    if (!draft) return { error: "no draft to mark sent" };
-    ticket.messages = ticket.messages.map((m) => (m === draft ? { ...m, from: "sent", at } : m));
-    if (ticket.waitingFor === "Send the reply") ticket.waitingFor = null;
-    if (ticket.state === "you" && !ticket.waitingFor)
-      ticket.state = ticket.agent ? "working" : "open";
+  if (change?.draft !== undefined || change?.sent !== undefined)
+    return { error: "drafted replies are retired; write the summary (issue, resolution, procore)" };
+  if (change?.summary !== undefined) {
+    const merged = mergeSummary(ticket.summary, change.summary, at);
+    if (merged.error) return merged;
+    ticket.summary = merged.summary;
   }
   if (change?.state !== undefined) {
     if (!TICKET_STATES.includes(change.state) || change.state === "closed")
@@ -518,6 +644,7 @@ export function updateTicket(doc, id, change, at, newId) {
               source: ticket.who ? `Ticket from ${ticket.who}` : "Ticket",
               link: ticket.link,
               lane: "done",
+              summary: ticket.summary,
             },
             at,
             newId ?? `t-${ticket.id}`,
@@ -670,6 +797,36 @@ export function olderChats(doc, appName, openChats, rows = []) {
         board: row ? { verb: row.verb, ask: row.ask, lastMove: row.lastMove?.text ?? null } : null,
       };
     });
+}
+
+/**
+ * #16: the repo's open chats that aren't one of its agents (plain chats, older chats and ticket
+ * chats alike), so the repo page can show them and give each a type. `openChats` is the hub
+ * status's `chats`. An open ticket's chat names its ticket.
+ */
+export function otherChats(doc, appName, openChats) {
+  ensure(doc);
+  const app = appKey(appName);
+  const ticketOf = new Map(
+    Object.values(doc.tickets)
+      // A closed ticket's chat is a plain chat again.
+      .filter((t) => t.agent && t.state !== "closed")
+      .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)))
+      .map((t) => [t.agent, { id: t.id, title: t.title, state: t.state }]),
+  );
+  const seen = new Set();
+  return openChats
+    .filter((chat) => chat.app === app && !AGENT_ROLES.includes(doc.work?.[chat.threadId]?.role))
+    .filter((chat) => !seen.has(chat.threadId) && seen.add(chat.threadId))
+    .map((chat) => ({
+      threadId: chat.threadId,
+      title: chat.title ?? "",
+      machine: chat.machine ?? null,
+      environmentId: chat.environmentId ?? null,
+      working: Boolean(chat.working),
+      ticket: ticketOf.get(chat.threadId) ?? null,
+    }))
+    .sort((a, b) => (a.ticket ? 1 : 0) - (b.ticket ? 1 : 0) || a.title.localeCompare(b.title));
 }
 
 /** Marks an older chat reconciled: where its work went. Rigo archives the chat in T3. */

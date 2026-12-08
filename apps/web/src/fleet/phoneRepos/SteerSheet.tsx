@@ -309,6 +309,10 @@ export function SteerBody({
 
   // Who a message can go to: every live chat of the repo's agents, and the steered chat.
   const targets = context.chats.filter((chat) => chat.live);
+  // #15: a Now item is queued on an agent chat, so only those can get it.
+  const agentTargets = targets.filter((chat) =>
+    context.agents.some((agent) => agent.threadIds.includes(chat.threadId)),
+  );
   const startLink = (role: string) => {
     const agent = page?.roster.find((entry) => entry.role === role);
     return page && agent ? startAgentLink(page, agent) : null;
@@ -361,6 +365,7 @@ export function SteerBody({
                 realtime={current === "realtime"}
                 chats={context.chats}
                 targets={targets}
+                agentTargets={agentTargets}
                 startLink={startLink}
                 onLeave={props.onClose}
                 onChange={(next) => change(index, next)}
@@ -471,8 +476,10 @@ function ChipRow(props: {
   readonly realtime: boolean;
   /** Every chat a chip can name, to say where it goes. */
   readonly chats: ReadonlyArray<SteerChat>;
-  /** The live chats a message (or a Now's tell) can go to. */
+  /** The live chats a message can go to. */
   readonly targets: ReadonlyArray<SteerChat>;
+  /** #15: the live agent chats a Now item can be queued on. */
+  readonly agentTargets: ReadonlyArray<SteerChat>;
   readonly startLink: (role: string) => string | null;
   /** Leaving the sheet (to open or start a chat). */
   readonly onLeave: () => void;
@@ -614,12 +621,12 @@ function ChipRow(props: {
           ) : null}
           {chip.kind === "lane" && chip.lane === "now" && props.realtime ? (
             <TargetPicker
-              label="Who hears it's next"
+              label="Who gets it"
               value={chip.tell?.threadId ?? "nobody"}
-              targets={props.targets}
+              targets={props.agentTargets}
               extra={{ id: "nobody", label: "Nobody" }}
               onChange={(id) => {
-                const target = props.targets.find((chat) => chat.threadId === id);
+                const target = props.agentTargets.find((chat) => chat.threadId === id);
                 set({
                   ...chip,
                   tell: target ? { threadId: target.threadId, name: target.name } : null,

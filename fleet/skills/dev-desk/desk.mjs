@@ -1545,12 +1545,15 @@ async function backlog(sub, rest) {
 
 const TICKET_TYPES = ["hotfix", "question", "issue", "request", "reconcile"];
 const TICKET_USAGE =
-  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request|reconcile> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | draft <id> "<reply for Rigo to send>" | heard <id> "<their reply>" | sent <id> | waiting <id> you|them "<what for>" | waiting <id> working (no longer on Rigo) | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
+  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request|reconcile> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | summary <id> [--issue "<what happened>"] [--resolution "<what was done>"] [--procore "<ready to paste into Procore>"] | heard <id> "<more from them>" | waiting <id> you|them "<what for>" | waiting <id> working (no longer on Rigo) | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
 
 const ticketLine = (t) =>
   `- [${t.id}] ${t.type} · ${t.app} · ${t.title} — ${t.state}${t.waitingFor ? ` (${t.waitingFor})` : ""}${t.who ? ` · from ${t.who}` : ""}`;
 
-/** Tickets: one expedited agent each. The hub never contacts the person; Rigo sends every reply. */
+/**
+ * Tickets: one expedited agent each. The hub never contacts the person and nobody drafts a reply:
+ * the agent writes three short summaries (issue, resolution, Procore) for Rigo to review (#13).
+ */
 async function ticket(sub, rest) {
   const positional = rest.filter(
     (_, i) => !rest[i]?.startsWith("--") && !rest[i - 1]?.startsWith("--"),
@@ -1593,22 +1596,39 @@ async function ticket(sub, rest) {
     if (found.link) out.push(`Link: ${found.link}`);
     out.push("\nSteps:", ...found.steps.map((st) => `- ${st.text}`));
     out.push(
-      "\nConversation:",
-      ...found.messages.map(
-        (m) =>
-          `- ${m.from === "them" ? (found.who ?? "Them") : m.from === "draft" ? "DRAFT (unsent)" : "Sent"}: ${m.text}`,
-      ),
+      "\nWhat they said:",
+      ...found.messages
+        .filter((m) => m.from !== "draft")
+        .map((m) => `- ${m.from === "them" ? (found.who ?? "Them") : "Sent"}: ${m.text}`),
+    );
+    const summary = found.summary ?? {};
+    out.push(
+      "\nSummaries:",
+      `- Issue: ${summary.issue ?? "(not written yet)"}`,
+      `- Resolution: ${summary.resolution ?? "(not written yet)"}`,
+      `- For Procore: ${summary.procore ?? "(not written yet)"}`,
     );
     if (found.outcome) out.push(`\nOutcome: ${found.outcome}`);
     console.log(out.join("\n"));
     return;
   }
+  if (sub === "draft" || sub === "sent")
+    fail(
+      `Drafted replies are retired: nobody emails from a ticket. Write the summaries instead: node desk.mjs ticket summary ${id} --issue "<what happened>" --resolution "<what was done>" --procore "<ready to paste into Procore>"`,
+    );
+  const summaryOf = () => {
+    const parts = Object.fromEntries(
+      ["issue", "resolution", "procore"]
+        .filter((field) => typeof given[field] === "string" && given[field].trim())
+        .map((field) => [field, given[field]]),
+    );
+    return Object.keys(parts).length ? { summary: parts } : null;
+  };
   const bodies = {
     take: () => ({ agent: thisThread() }),
     step: () => text && { step: text },
-    draft: () => text && { draft: text },
+    summary: summaryOf,
     heard: () => text && { heard: text },
-    sent: () => ({ sent: true }),
     branch: () => text && { branch: text },
     link: () => text && { link: text },
     close: () => text && { close: text },
@@ -2169,5 +2189,5 @@ else if (command === "asks")
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | page [show|set …] | chatpage [show|list|add|move|mark|remove …] | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|draft|heard|sent|waiting|close …] | asks [--hook] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | chatpage [show|list|add|move|mark|remove …] | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

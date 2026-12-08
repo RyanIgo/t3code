@@ -7,6 +7,7 @@ import {
   machineCheck,
   orderBacklog,
   olderChats,
+  otherChats,
   reconcileChat,
   setAgentRole,
   projectList,
@@ -163,7 +164,7 @@ it("lists apps with their open and Now counts and agents", () => {
   ]);
 });
 
-it("runs a ticket from open to closed with Rigo sending every reply", () => {
+it("runs a ticket from open to closed with the agent writing its summaries", () => {
   const doc = {};
   expect(addTicket(doc, { app: "A", title: "x", type: "urgent" }, at, "k1").error).toMatch(/type/);
   const { ticket } = addTicket(
@@ -189,27 +190,44 @@ it("runs a ticket from open to closed with Rigo sending every reply", () => {
     state: "working",
     steps: [{ text: "Reproduced" }],
   });
-  const drafted = updateTicket(doc, "k1", { draft: "Fixed, re-export it" }, at).ticket;
-  expect(drafted).toMatchObject({ state: "you", waitingFor: "Send the reply" });
-  expect(
-    updateTicket(
-      doc,
-      "k1",
-      { draft: "Fixed. Re-export from Leveling." },
-      at,
-    ).ticket.messages.filter((m) => m.from === "draft"),
-  ).toHaveLength(1);
-  const sent = updateTicket(doc, "k1", { sent: true }, at).ticket;
-  expect(sent).toMatchObject({ state: "working", waitingFor: null });
-  expect(sent.messages.map((m) => m.from)).toEqual(["them", "sent"]);
-  expect(updateTicket(doc, "k1", { sent: true }, at).error).toMatch(/no draft/);
+  // Drafted replies are retired (#13): nobody emails from a ticket.
+  expect(updateTicket(doc, "k1", { draft: "Fixed, re-export it" }, at).error).toMatch(/retired/);
+  expect(updateTicket(doc, "k1", { sent: true }, at).error).toMatch(/retired/);
+  expect(updateTicket(doc, "k1", { summary: {} }, at).error).toMatch(/summary needs/);
+  expect(updateTicket(doc, "k1", { summary: "text" }, at).error).toMatch(/summary is/);
+  const first = updateTicket(
+    doc,
+    "k1",
+    { summary: { issue: "  Export   dropped alternates.  " }, waitingFor: "Review and close" },
+    at,
+  ).ticket;
+  expect(first).toMatchObject({
+    state: "working",
+    waitingFor: "Review and close",
+    summary: { issue: "Export dropped alternates.", resolution: null, procore: null, at },
+  });
+  const later = "2026-12-08T12:00:00Z";
+  const full = updateTicket(
+    doc,
+    "k1",
+    { summary: { resolution: "Fixed the export.", procore: "x".repeat(5000) } },
+    later,
+  ).ticket;
+  expect(full.summary).toMatchObject({
+    issue: "Export dropped alternates.",
+    resolution: "Fixed the export.",
+    at: later,
+  });
+  expect(full.summary.procore).toHaveLength(1200);
   const closed = updateTicket(doc, "k1", { close: "Shipped the fix" }, at, "b9").ticket;
   expect(closed).toMatchObject({ state: "closed", outcome: "Shipped the fix", backlogId: "b9" });
   expect(doc.backlog.b9).toMatchObject({
     kind: "error",
     lane: "done",
     source: "Ticket from Maddy",
+    summary: { issue: "Export dropped alternates.", resolution: "Fixed the export." },
   });
+  expect(closed.summary.resolution).toBe("Fixed the export.");
   expect(updateTicket(doc, "k1", { step: "more" }, at).error).toMatch(/closed/);
 });
 
@@ -227,7 +245,7 @@ it("lists tickets waiting on Rigo first and hot fixes ahead of the rest", () => 
   addTicket(doc, { app: "A", type: "question", title: "q" }, at, "k1");
   addTicket(doc, { app: "A", type: "hotfix", title: "h" }, at, "k2");
   addTicket(doc, { app: "B", type: "issue", title: "i" }, at, "k3");
-  updateTicket(doc, "k3", { draft: "reply" }, at);
+  updateTicket(doc, "k3", { state: "you", waitingFor: "Review the resolution and close" }, at);
   expect(ticketList(doc).map((t) => t.id)).toEqual(["k3", "k2", "k1"]);
   expect(ticketList(doc, "A").map((t) => t.id)).toEqual(["k2", "k1"]);
   expect(projectView(doc, "A").tickets).toHaveLength(2);
@@ -253,8 +271,8 @@ it("builds the hub home with each repo's open tickets and what waits on Rigo", (
   addTicket(doc, { app: "A", type: "hotfix", title: "Export broken", who: "Maddy" }, at, "k1");
   addTicket(doc, { app: "B", type: "question", title: "Where?" }, at, "k2");
   addTicket(doc, { app: "0", type: "question", title: "Earlier repo" }, at, "k0");
-  updateTicket(doc, "k0", { draft: "Answer" }, at);
-  updateTicket(doc, "k1", { draft: "Fixed" }, at);
+  updateTicket(doc, "k0", { state: "you", waitingFor: "Review the resolution and close" }, at);
+  updateTicket(doc, "k1", { state: "you", waitingFor: "Review the resolution and close" }, at);
   updateTicket(doc, "k2", { close: "Answered" }, at, "b2");
   const home = homeView(doc, Date.parse(at));
   expect(
@@ -265,8 +283,22 @@ it("builds the hub home with each repo's open tickets and what waits on Rigo", (
     ["B", null, 0, 0, 0, 1],
   ]);
   expect(home.waiting).toEqual([
-    { app: "A", kind: "ticket", id: "k1", type: "hotfix", who: "Maddy", what: "Send the reply" },
-    { app: "0", kind: "ticket", id: "k0", type: "question", who: null, what: "Send the reply" },
+    {
+      app: "A",
+      kind: "ticket",
+      id: "k1",
+      type: "hotfix",
+      who: "Maddy",
+      what: "Review the resolution and close",
+    },
+    {
+      app: "0",
+      kind: "ticket",
+      id: "k0",
+      type: "question",
+      who: null,
+      what: "Review the resolution and close",
+    },
     {
       app: "A",
       kind: "agent",
@@ -478,4 +510,37 @@ it("moves an item to the top or bottom of another lane (#8)", () => {
   updateBacklogItem(doc, "x", { position: "bottom" }, at);
   expect(projectView(doc, "Precon").backlog.now.map((item) => item.id)).toEqual(["n1", "n2", "x"]);
   expect(updateBacklogItem(doc, "x", { position: "middle" }, at).error).toMatch(/top or bottom/);
+});
+
+it("lists a repo's other chats: plain and ticket chats, not its agents (#16)", () => {
+  const doc = { work: { a: { app: "A", role: "developer" }, b: { app: "A", reconciled: {} } } };
+  addTicket(doc, { app: "A", type: "issue", title: "Export drops alternates" }, at, "k1");
+  updateTicket(doc, "k1", { agent: "t" }, at);
+  const chat = (threadId, title, app = "A") => ({
+    environmentId: "e",
+    machine: "HP",
+    threadId,
+    title,
+    app,
+  });
+  const open = [
+    chat("a", "Dev"),
+    chat("t", "Ticket"),
+    chat("b", "Old"),
+    chat("p", "Plain"),
+    chat("x", "B", "B"),
+  ];
+  expect(
+    otherChats(doc, "A", open).map((c) => [c.threadId, c.machine, c.ticket?.id ?? null]),
+  ).toEqual([
+    ["b", "HP", null],
+    ["p", "HP", null],
+    ["t", "HP", "k1"],
+  ]);
+  setAgentRole(doc, "A", "p", "maintenance", at);
+  expect(otherChats(doc, "A", open).map((c) => c.threadId)).toEqual(["b", "t"]);
+  setAgentRole(doc, "A", "p", null, at);
+  expect(otherChats(doc, "A", open).map((c) => c.threadId)).toEqual(["b", "p", "t"]);
+  updateTicket(doc, "k1", { close: "Fixed" }, at, "b1");
+  expect(otherChats(doc, "A", open).find((c) => c.threadId === "t").ticket).toBeNull();
 });

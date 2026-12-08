@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { PhoneNow } from "../phoneNow/phoneNowData";
-import { appFromPath, moved, shortTitle, sortRepos, waitingFor } from "./phoneReposData";
+import {
+  appFromPath,
+  moved,
+  shortTitle,
+  sortRepos,
+  ticketFromPath,
+  ticketInSource,
+  waitingFor,
+} from "./phoneReposData";
 
 const where = { threadId: "t", environmentId: null, chat: "c", app: "Precon" };
 const item = { id: "i", number: 1, title: "x" };
@@ -100,6 +108,16 @@ describe("phone Repos (#8)", () => {
     expect(appFromPath("/fleet/project?app=BizDev%20Leads#ticket-x")).toBe("BizDev Leads");
     expect(appFromPath("/fleet/repos")).toBeNull();
     expect(appFromPath(undefined)).toBeNull();
+  });
+
+  it("finds the ticket a backlog row came from and the one an older link names (#17)", () => {
+    expect(ticketInSource("Ticket 972b352e · Blake")).toBe("972b352e");
+    expect(ticketInSource("Weekly review")).toBeNull();
+    expect(ticketInSource(null)).toBeNull();
+    expect(ticketFromPath("/fleet/project?app=Custom%20portal#ticket-972b352e")).toBe("972b352e");
+    expect(ticketFromPath("/fleet/project?app=Custom%20portal")).toBeNull();
+    expect(ticketFromPath("/fleet/repos#ticket-972b352e")).toBeNull();
+    expect(ticketFromPath(undefined)).toBeNull();
   });
 
   it("titles a message by its first sentence", () => {

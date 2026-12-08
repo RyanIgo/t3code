@@ -20,7 +20,13 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
 
-import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "../phoneNow/phoneParts";
+import {
+  failToast,
+  PhoneTopBar,
+  useAtComputer,
+  useOpenChat,
+  WhereTag,
+} from "../phoneNow/phoneParts";
 import { usePhonePictures } from "../phoneNow/phonePictures";
 import { RemindAtComputer } from "../phoneNow/RemindAtComputer";
 import { reminderKey } from "../needs/needsData";
@@ -47,6 +53,7 @@ import {
   type WorkMode,
 } from "../workItems/workItems";
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
+import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { itemChecks, type PhoneCheck, rowLine } from "./phoneItemsData";
 
 const MODES: ReadonlyArray<{
@@ -254,7 +261,9 @@ function CheckCard(props: {
       setBusy(false);
     }
   };
-  const computer = check.where === "computer";
+  // On the desktop every check can be run here: no tag, no greying, no reminder.
+  const atComputer = useAtComputer();
+  const computer = !atComputer && check.where === "computer";
   return (
     <li
       className={cn(
@@ -271,7 +280,7 @@ function CheckCard(props: {
             </span>
           ) : null}
         </span>
-        <WhereTag where={check.where} short />
+        {atComputer ? null : <WhereTag where={check.where} short />}
       </div>
       {check.outcome ? (
         <span
@@ -666,6 +675,18 @@ export function PhoneItemsPage(props: {
           />
         ) : (
           <>
+            {/* #16: this chat's role on its repo, changeable here. */}
+            {app ? (
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="truncate text-xs text-muted-foreground">This chat on {app}</span>
+                <ChatRoleLine
+                  app={app}
+                  threadId={threadId}
+                  className="text-xs"
+                  selectClassName="h-9 max-w-44 rounded-lg px-2 text-sm"
+                />
+              </div>
+            ) : null}
             <div className="flex flex-col gap-1">
               <div
                 role="radiogroup"

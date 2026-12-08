@@ -3,10 +3,15 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type Ask,
   asksByChat,
+  type Hotfix,
+  onMachine,
   phoneSnoozeTimes,
   rowSnoozeKey,
   shortLinks,
+  ticketNext,
   titleFromSaid,
+  type ToTestRow,
+  toTestByChat,
   type UrgentRow,
   withoutSnoozedRows,
 } from "./phoneNowData";
@@ -110,5 +115,90 @@ describe("snoozed Urgent rows", () => {
     expect(hidden).toEqual([snooze]);
     const moved = { ...chatRow, at: "2026-12-07T10:30:00Z" };
     expect(withoutSnoozedRows([moved], [snooze])).toEqual({ shown: [moved], hidden: [] });
+  });
+});
+
+describe("a ticket from the panel (#13)", () => {
+  const ticket: Hotfix = {
+    id: "t1",
+    app: "Data warehouse",
+    title: "AP company 004 access",
+    who: "Kmikes",
+    state: "working",
+    waitingFor: null,
+    at: "2026-12-07T10:00:00Z",
+  };
+
+  it("leads with what its agent says Rigo does next, then the three summaries; no draft", () => {
+    const view = ticketNext({
+      ...ticket,
+      state: "you",
+      waitingFor: "Review the resolution and close",
+      messages: [
+        { from: "them", text: "I can't see 004", at: "1" },
+        { from: "draft", text: "You have it now.", at: "2" },
+      ],
+      summary: { issue: "Kmikes couldn't see 004.", resolution: "  ", procore: "Granted AP." },
+    });
+    expect(view).toMatchObject({ next: "Review the resolution and close", onYou: true });
+    expect(view).not.toHaveProperty("draft");
+    expect(view.summaries).toEqual([
+      { key: "issue", label: "Issue", text: "Kmikes couldn't see 004." },
+      { key: "resolution", label: "Resolution", text: null },
+      { key: "procore", label: "For Procore", text: "Granted AP." },
+    ]);
+    expect(view.said.map((m) => m.text)).toEqual(["I can't see 004"]);
+  });
+
+  it("never defaults to sending a reply: an old draft alone asks for nothing", () => {
+    const view = ticketNext({
+      ...ticket,
+      messages: [{ from: "draft", text: "You have it now.", at: "2" }],
+    });
+    expect(view).toMatchObject({ next: "Nothing for you yet: its agent is on it", onYou: false });
+    expect(ticketNext({ ...ticket, state: "you" }).next).toBe("Review the summaries and close it");
+  });
+
+  it("says plainly when nothing waits on Rigo, from an older hub's bare row too", () => {
+    expect(ticketNext(ticket)).toMatchObject({
+      next: "Nothing for you yet: its agent is on it",
+      onYou: false,
+    });
+    expect(ticketNext(ticket).summaries.every((part) => part.text === null)).toBe(true);
+    expect(ticketNext({ ...ticket, state: "them" }).next).toBe(
+      "Nothing for you: waiting to hear back from Kmikes",
+    );
+    expect(ticketNext({ ...ticket, state: "open" }).next).toBe(
+      "Nothing for you yet: no agent on it",
+    );
+  });
+
+  it("always names the machine", () => {
+    expect(onMachine("igo-dell")).toBe("on igo-dell");
+    expect(onMachine(null)).toBe("machine not reported");
+    expect(onMachine(undefined)).toBe("machine not reported");
+  });
+});
+
+describe("Ready to test by chat (#14)", () => {
+  const row = (threadId: string, number: number, machine?: string): ToTestRow => ({
+    id: `${threadId}:${number}`,
+    threadId,
+    environmentId: "e1",
+    chat: `Chat ${threadId}`,
+    app: "Precon",
+    ...(machine ? { machine } : {}),
+    item: { id: `i${number}`, number, title: `Item ${number}` },
+    toTest: 1,
+  });
+
+  it("puts each chat's items under one header, chats in first-seen order", () => {
+    const groups = toTestByChat([row("a", 1, "hp-igo"), row("b", 4), row("a", 2, "hp-igo")]);
+    expect(
+      groups.map((group) => [group.chat, group.machine, group.rows.map((r) => r.item.number)]),
+    ).toEqual([
+      ["Chat a", "hp-igo", [1, 2]],
+      ["Chat b", null, [4]],
+    ]);
   });
 });

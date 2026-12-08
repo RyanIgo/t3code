@@ -5,7 +5,7 @@ description: Repo pages on the T3 fleet hub - each repo's About, Objectives, bac
 
 # Repo pages (T3 Code fleet fork)
 
-Each repo has one page on the fleet hub (`https://<hub>/fleet/project?app=<app>`, all repos at `/fleet/repos`): About, Objectives, one backlog (Now, Next, Later, Parked, Done), tickets, and three agents. Agents read and change it with `node ~/.claude/skills/dev-desk/desk.mjs` (the commands below). The hub never contacts anyone outside: Rigo sends every message to a user and starts every deploy.
+Each repo has one page on the fleet hub (`https://<hub>/fleet/project?app=<app>`, all repos at `/fleet/repos`): About, Objectives, one backlog (Now, Next, Later, Parked, Done), tickets, and three agents. Agents read and change it with `node ~/.claude/skills/dev-desk/desk.mjs` (the commands below). The hub never contacts anyone outside, and Rigo starts every deploy.
 
 **Older chats** started as a planner, story lead, work chat or helper follow `OLD-FLOW.md` in this folder (the GitHub-project Desk). New work never starts that way.
 
@@ -155,14 +155,14 @@ Rigo opens a ticket on a repo page (Hot fix, Question, Issue, Request) when some
 2. Work it by type:
    - **Hot fix**: broken in production. Work in your own worktree off the default branch (`git worktree add`), never in the main checkout, where Rigo may be live with the front-end developer. Reproduce, fix, run the tests and db-change-reviewer, open a PR. Never merge or deploy on your own: `ticket waiting <id> you "Ship it: <PR link>"`; once he says deploy, the deploy rule above (Work Items) runs it.
    - **Question**: answer from the code, the app and its data. Change nothing.
-   - **Issue**: reproduce it. A small fix goes the hot-fix way; anything bigger goes on the backlog (`backlog add … --kind error --source "Ticket <id>"`) and the reply says so.
+   - **Issue**: reproduce it. A small fix goes the hot-fix way; anything bigger goes on the backlog (`backlog add … --kind error --source "Ticket <id>"`) and the resolution summary says so.
    - **Request**: do it if it is small and safe; otherwise put it on the backlog and say when it is likely.
 3. After each real step: `ticket step <id> "<what I did, in plain words>"`. Put the branch and PR on it: `ticket branch <id> <branch>`, `ticket link <id> <url>`.
-4. **You never contact the person.** Write the reply for Rigo to send: `ticket draft <id> "<reply>"`. Write it to the person, not to Rigo: short, plain, no code words, what changed and what they do next. When Rigo pastes their answer in, it shows in `ticket show`.
-5. When you need Rigo for anything else: `ticket waiting <id> you "<what, in one line>"`. Waiting on the person: `ticket waiting <id> them "<what>"`.
-6. When it is done and Rigo has sent the last reply: `ticket close <id> "<how it ended>"`. Closing files it on the repo's backlog as done; the same problem again raises that item's count.
+4. **You never contact the person, and you don't draft replies or emails.** Write three short summaries instead, each a few plain sentences, no code words: `ticket summary <id> --issue "<what happened, in their terms>" --resolution "<what was done, or why not, and what they do now>" --procore "<a note ready to paste into Procore>"`. Write the issue as soon as you understand it and the other two when it is resolved; run it again to replace any one of them. Rigo copies them from the ticket. If he pastes in more from the person (`ticket heard`), it shows in `ticket show`.
+5. When you need Rigo: `ticket waiting <id> you "<his next action, in one line>"`, e.g. `"Review the resolution and close"` or `"Ship it: <PR link>"`. Waiting on the person: `ticket waiting <id> them "<what>"`.
+6. When it is done and Rigo agrees: `ticket close <id> "<how it ended>"`. Closing files it, with its summaries, on the repo's backlog as done; the same problem again raises that item's count.
 
-Every deploy starts with Rigo (he says deploy; then the deploy rule above runs it to live) and every message to a user goes through him. Tickets are opened only by Rigo.
+Every deploy starts with Rigo (he says deploy; then the deploy rule above runs it to live), and only Rigo talks to the person. Tickets are opened only by Rigo.
 
 ## Reconcile: fold a repo's older chats into its page
 

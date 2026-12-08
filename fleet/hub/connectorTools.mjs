@@ -26,7 +26,7 @@ const itemLine = (item) =>
 const ticketLine = (t) =>
   `- [${t.id}] ${TYPE_NAMES[t.type] ?? t.type} · ${t.app} · ${t.title} — ${t.state}${t.waitingFor ? ` (${t.waitingFor})` : ""}${t.who ? ` · from ${t.who}` : ""}`;
 
-export function createTools({ readNotes, changeNotes }) {
+export function createTools({ readNotes, changeNotes, liveChat = () => null }) {
   const read = async () => (await readNotes()) ?? {};
   /** The app a name means: a repo page, or an app the Desk knows; exact first, then contains. */
   const appOf = (doc, name) => {
@@ -162,7 +162,9 @@ export function createTools({ readNotes, changeNotes }) {
       required: ["id", "lane"],
     },
     async ({ id, lane }) => {
-      const result = await change((d, at) => updateBacklogItem(d, String(id), { lane }, at));
+      const result = await change((d, at) =>
+        updateBacklogItem(d, String(id), { lane }, at, liveChat),
+      );
       return `${result.item.title} moved to ${lane}.`;
     },
     false,
@@ -186,7 +188,7 @@ export function createTools({ readNotes, changeNotes }) {
 
   add(
     "tickets",
-    "Open tickets (hot fixes, questions, issues, requests), waiting-on-Rigo first, with the conversation so far. Optionally for one repo.",
+    "Open tickets (hot fixes, questions, issues, requests), waiting-on-Rigo first, with what was said and the agent's summaries (issue, resolution, Procore). Optionally for one repo.",
     { properties: { app: repo } },
     async ({ app }) => {
       const doc = await read();
@@ -198,10 +200,12 @@ export function createTools({ readNotes, changeNotes }) {
         .map((t) =>
           [
             ticketLine(t),
-            ...t.messages.map(
-              (m) =>
-                `    ${m.from === "them" ? (t.who ?? "Them") : m.from === "draft" ? "Draft (unsent)" : "Sent"}: ${m.text}`,
-            ),
+            ...t.messages
+              .filter((m) => m.from !== "draft")
+              .map((m) => `    ${m.from === "them" ? (t.who ?? "Them") : "Sent"}: ${m.text}`),
+            ...(t.summary?.issue ? [`    Issue: ${t.summary.issue}`] : []),
+            ...(t.summary?.resolution ? [`    Resolution: ${t.summary.resolution}`] : []),
+            ...(t.summary?.procore ? [`    For Procore: ${t.summary.procore}`] : []),
           ].join("\n"),
         )
         .join("\n");

@@ -37,6 +37,7 @@ import { needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
 import { chatAsks, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
+import { handoversDue, planHandovers } from "./backlogQueue.mjs";
 import {
   changeItems,
   itemsView,
@@ -55,11 +56,13 @@ import {
   homeView,
   machineCheck,
   olderChats,
+  otherChats,
   projectList,
   projectView,
   reconcileChat,
   setAgentRole,
   ticketList,
+  liveAgentChat,
   updateBacklogItem,
   orderBacklog,
   updateProject,
@@ -1091,8 +1094,20 @@ function planWakes() {
         // #6: an ask whose chat moved on since; its agent is asked once to confirm or clear it.
         planSettleWake(state, threadId, threads.get(threadId), nowIso) !== null),
   );
-  if (due.length === 0) return;
+  // #15: a backlog item queued on an agent chat is handed over once that chat goes idle.
+  const handovers = handoversDue(notesDocument(), threads, now, hubWakes).length > 0;
+  if (due.length === 0 && !handovers) return;
   notes.change((doc, at) => {
+    if (handovers) {
+      const handed = planHandovers(
+        doc,
+        threads,
+        at,
+        () => NodeCrypto.randomBytes(6).toString("hex"),
+        hubWakes,
+      );
+      if (handed.length > 0) log("handed over queued backlog items", { handed });
+    }
     for (const [threadId] of due) {
       const next = planWake(doc.workItems?.[threadId], threadId, at);
       if (next) doc.workItems[threadId] = next;
@@ -1491,6 +1506,16 @@ function appRepo(app) {
   }
   return [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
+/**
+ * #15: an agent type's live chat for a repo, from the machines' last reports (the same choice the
+ * repo page makes): what a backlog item moved into Now is queued on.
+ */
+function liveChatNow() {
+  const presence = chatPresence(chatReports.values());
+  const nowMs = Date.now();
+  return (doc, app, role) => liveAgentChat(doc, app, role, presence, nowMs);
+}
+
 /** The repo page, with its GitHub repo; a page without one takes the Desk's once and keeps it. */
 function pageOf(app) {
   const view = withMachines(projectView(notesDocument(), app));
@@ -1503,11 +1528,29 @@ function pageOf(app) {
 function withMachines(view) {
   const status = workStatus();
   // Each agent chat's title, machine and whether it is still live, from its machine's last report.
-  const roster = rosterWithPresence(view.roster, chatPresence(chatReports.values()));
+  const presence = chatPresence(chatReports.values());
+  const roster = rosterWithPresence(view.roster, presence);
+  // A ticket names its agent chat and the machine it runs on (#13).
+  const tickets = view.tickets.map((ticket) => {
+    const chat = ticket.agent ? presence.get(ticket.agent) : null;
+    return chat
+      ? {
+          ...ticket,
+          agentChat: {
+            title: chat.title,
+            machine: chat.machine,
+            environmentId: chat.environmentId,
+          },
+        }
+      : ticket;
+  });
   return {
     ...view,
     roster,
+    tickets,
     machines: machineCheck(view.app, view.machine, status.places, status.chats),
+    // #16: open chats on this repo that aren't one of its agents, each with a type to give it.
+    otherChats: otherChats(notesDocument(), view.app, status.chats),
     knownMachines: [...new Set(status.machines.map((m) => m.machine))].sort(),
   };
 }
@@ -1786,7 +1829,8 @@ async function handleWorkItems(pathname, req, res, login) {
     const doc = notesDocument();
     send(res, 200, {
       threadId,
-      app: chatAppFor(doc, threadId),
+      // The repo the chat's Work Items were saved with, when no machine reports the chat (#16).
+      app: chatAppFor(doc, threadId) ?? doc.workItems?.[threadId]?.app ?? null,
       ...itemsView(doc.workItems?.[threadId]),
       hubWakes: hubWakes(threadId),
     });
@@ -1834,13 +1878,17 @@ function reportedThreads() {
   return threads;
 }
 
-/** Thread id → { environmentId, title }, from what the machines last reported. */
+/** Thread id → { environmentId, title, machine }, from what the machines last reported. */
 function reportedChats() {
   const chats = new Map();
   for (const report of chatReports.values())
     for (const thread of report.threads)
       if (thread?.id)
-        chats.set(thread.id, { environmentId: report.environmentId, title: thread.title ?? null });
+        chats.set(thread.id, {
+          environmentId: report.environmentId,
+          title: thread.title ?? null,
+          machine: report.machine ?? null,
+        });
   return chats;
 }
 
@@ -2009,10 +2057,11 @@ async function handleProjects(pathname, req, res, login) {
   const body = JSON.parse((await readBody(req, 64 * 1024)) || "{}");
   // Ids are made once, outside the change, so its preview and its save agree.
   const newId = NodeCrypto.randomUUID().slice(0, 8);
+  const liveChat = liveChatNow();
   const changes = {
     page: (doc, at) => updateProject(doc, app, body, at),
     backlog: itemId
-      ? (doc, at) => updateBacklogItem(doc, itemId, body, at)
+      ? (doc, at) => updateBacklogItem(doc, itemId, body, at, liveChat)
       : Array.isArray(body?.order)
         ? (doc, at) => orderBacklog(doc, app, body.lane, body.order, at)
         : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
@@ -2178,6 +2227,7 @@ const connector = createConnector({
       change(doc, at);
     }, "connector");
   },
+  liveChat: (...args) => liveChatNow()(...args),
   readNotes: async () => {
     const record = notes.read();
     try {

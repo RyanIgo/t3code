@@ -34,9 +34,16 @@ export const useHomeChatsShown = () =>
 /** The phone keeps its own home and the chat list behind ☰ (the sidebar's mobile width). */
 const PHONE_WIDTH = "(max-width: 767px)";
 
-/** The desktop home, not its classic view or a hub page under it. */
+/**
+ * The desktop home, not its classic view or a hub page under it; and (#15) a desktop repo page,
+ * which has the whole window too.
+ */
 const isDesktopHomeLocation = (pathname: string, search: Record<string, unknown>) =>
-  pathname === "/hub/overview" && !search.path && search.view !== "classic";
+  search.view !== "classic" &&
+  ((pathname === "/hub/overview" && !search.path) ||
+    (pathname === "/hub/repos" &&
+      typeof search.path === "string" &&
+      search.path.startsWith("/fleet/project?")));
 
 /** Whether the app shell hides T3's chat list: on the desktop home, unless Chats was pressed. */
 export function useHomeHidesSidebar(): boolean {

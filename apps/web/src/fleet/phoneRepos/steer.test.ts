@@ -337,7 +337,7 @@ describe("chip labels", () => {
     );
     expect(chipLabel(now!)).toEqual({
       verb: "Move to Now",
-      what: "Vendor history tab on each bidder · tell the Developer agent it's next",
+      what: "Vendor history tab on each bidder · queued for the Developer agent",
     });
     expect(chipLabel(now!, false).what).toBe("Vendor history tab on each bidder");
     expect(chipLabel(park!)).toEqual({

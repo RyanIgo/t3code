@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 
 import { createHubResource } from "../hubResource";
 import { bestChat, chatWhere } from "./chatPresence";
-import type { PhoneNow } from "../phoneNow/phoneNowData";
+import { type Hotfix, type PhoneNow, TicketSummarySchema } from "../phoneNow/phoneNowData";
 import { changeWorkItems } from "../workItems/workItemsStore";
 
 /**
@@ -24,6 +24,10 @@ const AgentChat = Schema.Struct({
   seenAt: Schema.optional(Schema.NullOr(Schema.String)),
   archived: Schema.optional(Schema.Boolean),
   running: Schema.optional(Schema.Boolean),
+  /** #15: backlog items queued on this chat for its downtime, oldest first. */
+  queued: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, at: Schema.String })),
+  ),
 });
 const Agent = Schema.Struct({
   role: Schema.Literals(["frontend", "developer", "maintenance"]),
@@ -46,6 +50,24 @@ const Ticket = Schema.Struct({
   waitingFor: Schema.NullOr(Schema.String),
   agent: Schema.NullOr(Schema.String),
   outcome: Schema.optional(Schema.NullOr(Schema.String)),
+  /** What the ticket view shows (#13); older hubs leave them out. */
+  branch: Schema.optional(Schema.NullOr(Schema.String)),
+  link: Schema.optional(Schema.NullOr(Schema.String)),
+  steps: Schema.optional(Schema.Array(Schema.Struct({ text: Schema.String, at: Schema.String }))),
+  messages: Schema.optional(
+    Schema.Array(Schema.Struct({ from: Schema.String, text: Schema.String, at: Schema.String })),
+  ),
+  summary: Schema.optional(Schema.NullOr(TicketSummarySchema)),
+  /** Its agent chat's title and machine, from the machines' last reports. */
+  agentChat: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        title: Schema.NullOr(Schema.String),
+        machine: Schema.NullOr(Schema.String),
+        environmentId: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 });
@@ -77,6 +99,25 @@ const BacklogItem = Schema.Struct({
   link: Schema.NullOr(Schema.String),
   agent: Schema.NullOr(Schema.String),
   count: Schema.Number,
+  /** #15: the agent chat it waits on, handed over when that chat goes idle. */
+  queuedFor: Schema.optional(
+    Schema.NullOr(Schema.Struct({ threadId: Schema.String, at: Schema.String })),
+  ),
+  /** #15: the chat the hub handed it to, as Work Item #number. */
+  handedTo: Schema.optional(
+    Schema.NullOr(Schema.Struct({ threadId: Schema.String, number: Schema.Number })),
+  ),
+});
+/** #16: an open chat on the repo that isn't one of its agents; a ticket's chat names it. */
+const OtherChat = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  machine: Schema.NullOr(Schema.String),
+  environmentId: Schema.NullOr(Schema.String),
+  working: Schema.optional(Schema.Boolean),
+  ticket: Schema.NullOr(
+    Schema.Struct({ id: Schema.String, title: Schema.String, state: Schema.String }),
+  ),
 });
 const RepoPage = Schema.Struct({
   app: Schema.String,
@@ -99,12 +140,39 @@ const RepoPage = Schema.Struct({
   }),
   roster: Schema.Array(Agent),
   tickets: Schema.Array(Ticket),
+  /** #16; older hubs leave it out. */
+  otherChats: Schema.optional(Schema.Array(OtherChat)),
 });
 
+export type OtherChat = typeof OtherChat.Type;
 export type AgentChat = typeof AgentChat.Type;
 export type Agent = typeof Agent.Type;
 export type AgentRole = Agent["role"];
 export type RepoTicket = typeof Ticket.Type;
+
+/** A repo page's ticket in the shape the shared ticket view takes, with its chat and machine. */
+export const repoTicketView = (ticket: RepoTicket): Hotfix => ({
+  id: ticket.id,
+  app: ticket.app,
+  title: ticket.title,
+  who: ticket.who,
+  state: ticket.state,
+  waitingFor: ticket.waitingFor,
+  at: ticket.updatedAt,
+  branch: ticket.branch ?? null,
+  link: ticket.link ?? null,
+  steps: ticket.steps ?? [],
+  messages: ticket.messages ?? [],
+  summary: ticket.summary ?? null,
+  agent: ticket.agent
+    ? {
+        threadId: ticket.agent,
+        environmentId: ticket.agentChat?.environmentId ?? null,
+        chat: ticket.agentChat?.title ?? null,
+        machine: ticket.agentChat?.machine ?? null,
+      }
+    : null,
+});
 export type HomeRepo = typeof HomeRepo.Type;
 export type BacklogLane = typeof Lane.Type;
 export type BacklogItem = typeof BacklogItem.Type;
@@ -145,6 +213,30 @@ const pageResource = (app: string) => {
   }
   return resource;
 };
+const decodeArchive = Schema.decodeUnknownOption(Schema.Struct({ tickets: Schema.Array(Ticket) }));
+const archives = new Map<
+  string,
+  ReturnType<typeof createHubResource<ReadonlyArray<RepoTicket> | null>>
+>();
+/**
+ * #17: every ticket of a repo, closed ones of any age included (the page carries a week's); null
+ * until it loads. Read only while the ticket panel needs it.
+ */
+export const useTicketArchive = (app: string): ReadonlyArray<RepoTicket> | null => {
+  let resource = archives.get(app);
+  if (!resource) {
+    resource = createHubResource(
+      `/fleet/projects/${encodeURIComponent(app)}/tickets`,
+      (body) => Option.getOrNull(Option.map(decodeArchive(body), (answer) => answer.tickets)),
+      null,
+      undefined,
+      { live: true },
+    );
+    archives.set(app, resource);
+  }
+  return resource.useValue();
+};
+
 /** One repo's page; null until it loads (or off the hub). Refreshes every 10 s. */
 export const useRepoPage = (app: string): RepoPage | null => pageResource(app).useValue();
 export const refreshRepoPage = (app: string) => pageResource(app).refresh();
@@ -164,12 +256,29 @@ async function postHub(path: string, body: Record<string, unknown>): Promise<unk
 const backlogPath = (app: string, id?: string) =>
   `/fleet/projects/${encodeURIComponent(app)}/backlog${id ? `/${encodeURIComponent(id)}` : ""}`;
 
-/** Moves a backlog item to a lane, at its top or bottom (#8). */
+/**
+ * Moves a backlog item to a lane, at its top or bottom (#8). Into Now, the hub gives it to the
+ * Developer and queues it on its live chat (#15) unless `agent` or `queuedFor` say otherwise;
+ * Undo passes both to put back what the row had.
+ */
 export const moveBacklogItem = (
   app: string,
   id: string,
-  change: { readonly lane?: BacklogLane; readonly position?: "top" | "bottom" },
+  change: {
+    readonly lane?: BacklogLane;
+    readonly position?: "top" | "bottom";
+    readonly agent?: AgentRole | null;
+    readonly queuedFor?: string | null;
+  },
 ) => postHub(backlogPath(app, id), change).then(() => refreshRepoPage(app));
+
+/** #15: who has a Now item; the hub re-queues it on that agent's live chat (null: nobody). */
+export const assignBacklogItem = (app: string, id: string, agent: AgentRole | null) =>
+  postHub(backlogPath(app, id), { agent }).then(() => refreshRepoPage(app));
+
+/** #15: queues an item on an agent chat for its downtime; null pulls it back. */
+export const queueBacklogItem = (app: string, id: string, threadId: string | null) =>
+  postHub(backlogPath(app, id), { queuedFor: threadId }).then(() => refreshRepoPage(app));
 
 /** Puts a lane in this order (drag to reorder, and its Undo). */
 export const orderLane = (app: string, lane: BacklogLane, ids: ReadonlyArray<string>) =>
@@ -194,6 +303,15 @@ export const setNextStep = (app: string, nextStep: string) =>
   postHub(`/fleet/projects/${encodeURIComponent(app)}`, { nextStep }).then(() =>
     refreshRepoPage(app),
   );
+
+/**
+ * #16: makes a chat one of the repo's agents (frontend, developer, maintenance), or a plain chat
+ * again with null. Every view of the repo follows through the hub's live events.
+ */
+export const setChatRole = (app: string, threadId: string, role: AgentRole | null) =>
+  postHub(`/fleet/projects/${encodeURIComponent(app)}/agents/${encodeURIComponent(threadId)}`, {
+    role,
+  }).then(() => refreshRepoPage(app));
 
 /** How a message to an agent lands (#8). */
 export type Delivery = "next" | "now" | "backlog";
@@ -356,6 +474,18 @@ export function startAgentLink(page: Pick<RepoPage, "app" | "repo">, agent: Agen
   const name = agent.name.toLowerCase().replace(" agent", "");
   const prompt = `You're the ${name} agent for ${page.app}: ${ask}. First run \`${desk} role ${agent.role} --app "${page.app}"\` and \`${desk} page show\`${agent.role === "frontend" ? ", then set up your workspace (dev-desk: chat, board, app) and" : ", then"} tell me in two lines where things stand.`;
   return `/new?repo=${encodeURIComponent(page.repo)}&prompt=${encodeURIComponent(prompt)}`;
+}
+
+/** #17: the ticket a backlog row came from, when its source reads "Ticket <id>". */
+export function ticketInSource(source: string | null): string | null {
+  return source ? (/\bTicket ([0-9a-f]{8})\b/.exec(source)?.[1] ?? null) : null;
+}
+
+/** #17: the ticket an older repo-page link names ("/fleet/project?app=X#ticket-<id>"), or null. */
+export function ticketFromPath(path: string | undefined): string | null {
+  return path?.startsWith("/fleet/project?")
+    ? (/#ticket-([\w-]{1,40})$/.exec(path)?.[1] ?? null)
+    : null;
 }
 
 /** The repo page app from a hub path ("/fleet/project?app=Precon#ticket-x"), or null. */

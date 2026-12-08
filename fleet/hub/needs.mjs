@@ -15,7 +15,8 @@ export function whereFor(raised) {
 }
 
 /**
- * `chats` maps a thread id to what the machines reported about it ({ environmentId, title }).
+ * `chats` maps a thread id to what the machines reported about it ({ environmentId, title,
+ * machine }).
  * Returns the alerts showing now and how many are snoozed.
  */
 export function needsList(workItems, chats, nowMs) {
@@ -28,6 +29,8 @@ export function needsList(workItems, chats, nowMs) {
       environmentId: chat?.environmentId ?? null,
       chat: chat?.title ?? null,
       app: state?.app ?? null,
+      // The machine the chat runs on (#13): every chat link in the panel names it.
+      machine: chat?.machine ?? null,
     };
     for (const item of state?.items ?? []) {
       const raised = item.blocked;

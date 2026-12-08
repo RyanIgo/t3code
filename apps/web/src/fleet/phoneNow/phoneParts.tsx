@@ -1,16 +1,62 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { MicIcon, MonitorIcon, SendIcon, SmartphoneIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, use, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
+import { useEnvironments } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { useDictation } from "../workItems/dictation";
+
+/**
+ * Fleet fork (#12): set by the desktop home. At a computer everything can be done, so the phone's
+ * Phone / Needs a computer tags, greyed computer-only actions and phone-only hints are left out.
+ */
+const AtComputer = createContext(false);
+
+export function AtComputerProvider(props: { readonly children: ReactNode }) {
+  return <AtComputer value>{props.children}</AtComputer>;
+}
+
+/** Drawn on the desktop (a computer), not on the phone. */
+export const useAtComputer = () => use(AtComputer);
+
+/**
+ * Fleet fork (#13): the machine a chat runs on, for every chat link in the panel: what the hub
+ * heard from that machine, else this browser's name for the chat's environment (found by the
+ * chat's id when the hub hasn't heard where it runs).
+ */
+export function useMachineOf(): (
+  environmentId: string | null | undefined,
+  hubMachine?: string | null,
+  threadId?: string | null,
+) => string | null {
+  const { environments } = useEnvironments();
+  const threads = useVisibleThreadShells();
+  return (environmentId, hubMachine, threadId) => {
+    if (hubMachine) return hubMachine;
+    const env =
+      environmentId ??
+      (threadId ? threads.find((thread) => thread.id === threadId)?.environmentId : null);
+    return environments.find((environment) => environment.environmentId === env)?.label ?? null;
+  };
+}
+
+/** A chat this browser can reach, by id: its title and environment; null when it can't. */
+export function useChatOf(): (
+  threadId: string,
+) => { readonly title: string; readonly environmentId: string } | null {
+  const threads = useVisibleThreadShells();
+  return (threadId) => {
+    const thread = threads.find((entry) => entry.id === threadId);
+    return thread ? { title: thread.title, environmentId: thread.environmentId } : null;
+  };
+}
 
 /** "📱 Phone" or "💻 Needs a computer": whether Rigo can act on it from here. */
 export function WhereTag(props: {

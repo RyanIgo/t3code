@@ -1,13 +1,23 @@
 import { useNavigate } from "@tanstack/react-router";
-import { AlarmClockIcon, CircleCheckBigIcon, MonitorIcon, XIcon } from "lucide-react";
+import {
+  AlarmClockIcon,
+  CircleCheckBigIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  GitBranchIcon,
+  MessagesSquareIcon,
+  MonitorIcon,
+  XIcon,
+} from "lucide-react";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup } from "~/components/ui/sheet";
-import { cn } from "~/lib/utils";
+import { toastManager } from "~/components/ui/toast";
 
 import { NEED_LABEL, type Need, refreshNeeds, reminderKey } from "../needs/needsData";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
+import { Linked } from "../workItems/LinkedText";
 import { TICKET_ENDINGS, timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import {
@@ -18,10 +28,23 @@ import {
   shortLinks,
   snoozeRow,
   closeTicket,
+  type Hotfix,
+  onMachine,
   snoozeTicket,
+  ticketNext,
   type UrgentRow,
 } from "./phoneNowData";
-import { failToast, ReplyBox, useOpenChat, WhereTag } from "./phoneParts";
+import {
+  failToast,
+  ReplyBox,
+  useAtComputer,
+  useChatOf,
+  useMachineOf,
+  useOpenChat,
+  WhereTag,
+} from "./phoneParts";
+import { type RowType, needType, urgentRowType } from "../rowTypes/rowTypes";
+import { TypeChip } from "../rowTypes/TypeChip";
 import { PanelTitle, useInlinePanel } from "./panelTitle";
 import { RemindAtComputer } from "./RemindAtComputer";
 
@@ -81,6 +104,8 @@ export function NeedSheetContent({
         onClose={props.onClose}
       />
     );
+  if (props.row?.kind === "hotfix")
+    return <TicketSheetBody ref={ref} row={props.row} now={props.now} onClose={props.onClose} />;
   return props.row ? (
     <RowSheetBody ref={ref} row={props.row} now={props.now} onClose={props.onClose} />
   ) : null;
@@ -110,12 +135,16 @@ function snoozeFor(row: UrgentRow, until: Date): Promise<unknown> {
 
 export function SheetFrame({
   ref,
+  handle,
   children,
 }: {
   readonly ref?: Ref<HTMLDivElement> | undefined;
+  /** The grab handle on top; a bottom sheet's, so off inline and in a right-hand panel. */
+  readonly handle?: boolean;
   readonly children: ReactNode;
 }) {
   const inline = useInlinePanel();
+  const showHandle = handle ?? !inline;
   return (
     <div
       ref={ref}
@@ -123,7 +152,9 @@ export function SheetFrame({
       className="flex min-h-0 flex-col overflow-y-auto pb-safe scrollbar-gutter-both outline-none"
     >
       <div className="flex flex-col gap-3 p-4">
-        {inline ? null : <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/30" />}
+        {showHandle ? (
+          <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/30" />
+        ) : null}
         {children}
       </div>
     </div>
@@ -131,30 +162,27 @@ export function SheetFrame({
 }
 
 function SheetHead(props: {
+  readonly type: RowType;
   readonly label: string;
-  readonly red: boolean;
   readonly context: string | null;
   readonly where: "phone" | "computer";
 }) {
+  // At a computer everything can be done: no Phone / Needs a computer tag.
+  const atComputer = useAtComputer();
   return (
     <div className="flex items-center gap-1.5 text-xs">
-      <span
-        className={cn(
-          "shrink-0 rounded-full px-1.5 font-semibold whitespace-nowrap",
-          props.red ? "bg-destructive/15 text-destructive" : "bg-warning/15 text-warning",
-        )}
-      >
-        {props.label}
-      </span>
+      <TypeChip type={props.type} label={props.label} />
       <span className="min-w-0 truncate text-muted-foreground">{props.context}</span>
-      <span className="ms-auto">
-        <WhereTag where={props.where} />
-      </span>
+      {atComputer ? null : (
+        <span className="ms-auto">
+          <WhereTag where={props.where} />
+        </span>
+      )}
     </div>
   );
 }
 
-function SnoozeButtons(props: {
+export function SnoozeButtons(props: {
   readonly now: Date;
   readonly busy: boolean;
   readonly onSnooze: (until: Date) => void;
@@ -182,19 +210,20 @@ function SnoozeButtons(props: {
   );
 }
 
-/** A hot fix ticket, a chat waiting on an approval or a question, or a chat's questions. */
+/** A chat waiting on an approval or a question, or a chat's questions. */
 function RowSheetBody({
   ref,
   ...props
 }: {
   readonly ref: Ref<HTMLDivElement>;
-  readonly row: Exclude<UrgentRow, { kind: "need" }>;
+  readonly row: Exclude<UrgentRow, { kind: "need" | "hotfix" }>;
   readonly now: Date;
   readonly onClose: () => void;
 }) {
   const { row } = props;
   const [busy, setBusy] = useState(false);
   const openChat = useOpenChat();
+  const machineOf = useMachineOf();
   const navigate = useNavigate();
   const snooze = (until: Date) => {
     setBusy(true);
@@ -205,67 +234,49 @@ function RowSheetBody({
       .finally(() => setBusy(false));
   };
   const view =
-    row.kind === "hotfix"
+    row.kind === "chat"
       ? {
-          label: "Hot fix",
-          context: [row.ticket.app, row.ticket.who].filter(Boolean).join(" · "),
-          title: row.ticket.title,
-          text: row.ticket.waitingFor
-            ? row.ticket.waitingFor
-            : row.ticket.state === "working"
-              ? "Its agent is on it."
-              : "Open, no agent on it yet.",
-          open: "Open the ticket",
-          onOpen: () =>
-            void navigate({
-              to: "/hub/$page",
-              params: { page: "repos" },
-              search: {
-                path: `/fleet/project?app=${encodeURIComponent(row.ticket.app)}#ticket-${row.ticket.id}`,
-              },
-            }),
+          label: row.reason === "approval" ? "Approval" : "Question",
+          context: [row.app, onMachine(machineOf(row.environmentId))].filter(Boolean).join(" · "),
+          title: row.title,
+          text:
+            row.reason === "approval"
+              ? "The chat is waiting for your approval."
+              : "The chat asked you something.",
+          open: "Open the chat",
+          onOpen: () => openChat(row.threadId, row.environmentId),
         }
-      : row.kind === "chat"
-        ? {
-            label: row.reason === "approval" ? "Approval" : "Question",
-            context: row.app,
-            title: row.title,
-            text:
-              row.reason === "approval"
-                ? "The chat is waiting for your approval."
-                : "The chat asked you something.",
-            open: "Open the chat",
-            onOpen: () => openChat(row.threadId, row.environmentId),
-          }
-        : {
-            label: `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"}`,
-            context: row.chat.app,
-            title: row.chat.chat ?? row.chat.app ?? "A chat",
-            text: row.chat.asks.map((ask) => `• ${ask.text}`).join("\n"),
-            open: "Answer them",
-            onOpen: () =>
-              void navigate({ to: "/hub/$page", params: { page: "answer" }, search: {} }),
-          };
+      : {
+          label: `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"}`,
+          context: [
+            row.chat.app,
+            onMachine(
+              machineOf(
+                row.chat.asks[0]?.environmentId,
+                row.chat.asks[0]?.machine,
+                row.chat.threadId,
+              ),
+            ),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          title: row.chat.chat ?? row.chat.app ?? "A chat",
+          text: row.chat.asks.map((ask) => `• ${ask.text}`).join("\n"),
+          open: "Answer them",
+          onOpen: () => void navigate({ to: "/hub/$page", params: { page: "answer" }, search: {} }),
+        };
   return (
     <SheetFrame ref={ref}>
-      <SheetHead label={view.label} red context={view.context} where="phone" />
+      <SheetHead
+        type={urgentRowType(row)}
+        label={view.label}
+        context={view.context}
+        where="phone"
+      />
       <PanelTitle>{view.title}</PanelTitle>
       <p className="text-sm whitespace-pre-wrap">{view.text}</p>
       <p className="text-xs text-muted-foreground">{timeAgo(row.at, props.now)}</p>
       <SnoozeButtons now={props.now} busy={busy} onSnooze={snooze} />
-      {row.kind === "hotfix" ? (
-        <TicketClose
-          busy={busy}
-          onClose={(outcome) => {
-            setBusy(true);
-            void closeTicket(row.ticket, outcome)
-              .then(() => refreshPhoneNow())
-              .then(props.onClose)
-              .catch(failToast)
-              .finally(() => setBusy(false));
-          }}
-        />
-      ) : null}
       <Button
         size="lg"
         className="h-11"
@@ -277,6 +288,234 @@ function RowSheetBody({
         {view.open}
       </Button>
     </SheetFrame>
+  );
+}
+
+/**
+ * A ticket (#13): the ticket itself first. On top the one thing it waits on Rigo for; then the
+ * agent's three summaries (issue, resolution, Procore), each with Copy; who asked and what they
+ * said, what the agent did, its branch and PR, and its agent chat with the machine it runs on.
+ * Snooze and Close sit below the details. Nobody drafts a reply on a ticket.
+ */
+function TicketSheetBody({
+  ref,
+  ...props
+}: {
+  readonly ref: Ref<HTMLDivElement>;
+  readonly row: Extract<UrgentRow, { kind: "hotfix" }>;
+  readonly now: Date;
+  readonly onClose: () => void;
+}) {
+  const { ticket } = props.row;
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  const machineOf = useMachineOf();
+  const after = (change: Promise<unknown>) => {
+    setBusy(true);
+    void change
+      .then(() => refreshPhoneNow())
+      .then(props.onClose)
+      .catch(failToast)
+      .finally(() => setBusy(false));
+  };
+  const openTicket = () =>
+    void navigate({
+      to: "/hub/$page",
+      params: { page: "repos" },
+      search: {
+        path: `/fleet/project?app=${encodeURIComponent(ticket.app)}`,
+        ticket: ticket.id,
+      },
+    });
+  return (
+    <SheetFrame ref={ref}>
+      <SheetHead
+        type={urgentRowType(props.row)}
+        label="Hot fix"
+        context={[
+          ticket.app,
+          ticket.who,
+          ticket.agent
+            ? onMachine(
+                machineOf(ticket.agent.environmentId, ticket.agent.machine, ticket.agent.threadId),
+              )
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        where="phone"
+      />
+      <PanelTitle>{ticket.title}</PanelTitle>
+      <TicketDetails ticket={ticket} now={props.now} />
+      <p className="text-xs text-muted-foreground">Updated {timeAgo(ticket.at, props.now)}</p>
+      <SnoozeButtons
+        now={props.now}
+        busy={busy}
+        onSnooze={(until) => after(snoozeTicket(ticket, until))}
+      />
+      <TicketClose busy={busy} onClose={(outcome) => after(closeTicket(ticket, outcome))} />
+      <Button
+        size="lg"
+        variant="outline"
+        className="h-11"
+        onClick={() => {
+          props.onClose();
+          openTicket();
+        }}
+      >
+        Open the ticket on its repo page
+      </Button>
+    </SheetFrame>
+  );
+}
+
+/**
+ * What a ticket needs from Rigo and what happened on it (#13), shared by the phone sheet, the
+ * desktop ticket view and the repo pages: next action, the three summaries with Copy, what they
+ * said, what the agent did, then its branch, PR and agent chat with the machine it runs on.
+ */
+export function TicketDetails(props: { readonly ticket: Hotfix; readonly now: Date }) {
+  const { ticket } = props;
+  const view = ticketNext(ticket);
+  return (
+    <>
+      <div
+        className={
+          view.onYou
+            ? "flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/8 p-3"
+            : "flex flex-col gap-2 rounded-lg border bg-muted/40 p-3"
+        }
+      >
+        <span className="text-xs font-medium text-muted-foreground">Your next action</span>
+        <p className="text-sm font-semibold">{view.next}</p>
+      </div>
+      <TicketSection title="Summaries">
+        {view.summaries.map((part) => (
+          <SummaryPart key={part.key} label={part.label} text={part.text} />
+        ))}
+      </TicketSection>
+      <TicketSection title={ticket.who ? `What ${ticket.who} said` : "What they said"}>
+        {view.said.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing written down yet.</p>
+        ) : (
+          view.said.map((message) => (
+            <p key={message.at} className="text-sm whitespace-pre-wrap">
+              <Linked text={message.text} />
+            </p>
+          ))
+        )}
+        {view.sent.map((message) => (
+          <p key={message.at} className="text-xs text-muted-foreground">
+            You sent: {message.text}
+          </p>
+        ))}
+      </TicketSection>
+      <TicketSection title="What the agent did">
+        {(ticket.steps ?? []).length === 0 ? (
+          <p className="text-sm text-muted-foreground">No steps logged yet.</p>
+        ) : (
+          <ol className="flex flex-col gap-1">
+            {(ticket.steps ?? []).map((step) => (
+              <li key={`${step.at}:${step.text}`} className="flex gap-2 text-sm">
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {timeAgo(step.at, props.now)}
+                </span>
+                <span>
+                  <Linked text={step.text} />
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </TicketSection>
+      <TicketLinks ticket={ticket} />
+    </>
+  );
+}
+
+function TicketSection(props: { readonly title: string; readonly children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h3 className="text-xs font-medium text-muted-foreground">{props.title}</h3>
+      {props.children}
+    </section>
+  );
+}
+
+/** One of the ticket's summaries with Copy; an empty one says it isn't written yet. */
+function SummaryPart(props: { readonly label: string; readonly text: string | null }) {
+  const { label, text } = props;
+  return (
+    <div className="flex flex-col gap-1 rounded-md border bg-background p-2.5">
+      <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        {label}
+        {text ? (
+          <Button
+            size="xs"
+            variant="outline"
+            className="ms-auto"
+            aria-label={`Copy ${label}`}
+            onClick={() =>
+              void navigator.clipboard.writeText(text).then(
+                () => toastManager.add({ type: "success", title: `${label} copied` }),
+                () => toastManager.add({ type: "error", title: `Couldn't copy the ${label}` }),
+              )
+            }
+          >
+            <CopyIcon /> Copy
+          </Button>
+        ) : null}
+      </span>
+      {text ? (
+        <p className="text-sm whitespace-pre-wrap">{text}</p>
+      ) : (
+        <p className="text-sm text-muted-foreground italic">Not written yet.</p>
+      )}
+    </div>
+  );
+}
+
+/** Branch, PR or link, and the ticket's agent chat with the machine it runs on (always named). */
+function TicketLinks(props: { readonly ticket: Hotfix }) {
+  const { ticket } = props;
+  const openChat = useOpenChat();
+  const machineOf = useMachineOf();
+  const chatOf = useChatOf();
+  const agent = ticket.agent ?? null;
+  return (
+    <div className="flex flex-col gap-1.5 text-sm">
+      {ticket.branch ? (
+        <span className="flex items-center gap-1.5">
+          <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <code className="truncate text-xs">{ticket.branch}</code>
+        </span>
+      ) : null}
+      {ticket.link ? (
+        <span className="flex items-center gap-1.5">
+          <ExternalLinkIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <Linked text={ticket.link} />
+        </span>
+      ) : null}
+      {agent ? (
+        <button
+          type="button"
+          onClick={() => openChat(agent.threadId, agent.environmentId)}
+          className="flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-2 text-left hover:bg-muted/60"
+        >
+          <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">
+              Chat · {agent.chat ?? chatOf(agent.threadId)?.title ?? "its agent"}
+            </span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {onMachine(machineOf(agent.environmentId, agent.machine, agent.threadId))}
+            </span>
+          </span>
+        </button>
+      ) : (
+        <p className="text-xs text-muted-foreground">No agent chat on it yet.</p>
+      )}
+    </div>
   );
 }
 
@@ -292,9 +531,12 @@ function NeedSheetBody({
 }) {
   const { need } = props;
   const where = needWhere(need);
-  const computer = where === "computer";
+  // On the desktop Rigo is at a computer: every action is live.
+  const atComputer = useAtComputer();
+  const computer = !atComputer && where === "computer";
   const [busy, setBusy] = useState(false);
   const openChat = useOpenChat();
+  const machineOf = useMachineOf();
   const act = (body: Record<string, unknown>) => {
     setBusy(true);
     void changeWorkItems(need.threadId, body)
@@ -312,10 +554,14 @@ function NeedSheetBody({
   return (
     <SheetFrame ref={ref}>
       <SheetHead
+        type={needType(need)}
         label={needLabel(need)}
-        red={need.urgent}
         context={
-          [need.chat ?? need.app, need.item ? `Work Item #${need.item.number}` : null]
+          [
+            need.chat ?? need.app,
+            need.item ? `Work Item #${need.item.number}` : null,
+            onMachine(machineOf(need.environmentId, need.machine, need.threadId)),
+          ]
             .filter(Boolean)
             .join(" · ") || null
         }
@@ -378,7 +624,7 @@ function NeedSheetBody({
             .finally(() => setBusy(false));
         }}
       />
-      {!computer && need.item && need.kind === "question" ? (
+      {!atComputer && !computer && need.item && need.kind === "question" ? (
         <Button
           variant="ghost"
           className="h-11"

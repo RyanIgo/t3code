@@ -32,14 +32,26 @@ import { NeedSheet, needLabel } from "./NeedSheet";
 import { PhoneNewTicket } from "./PhoneNewTicket";
 import {
   needWhere,
+  onMachine,
   refreshPhoneNow,
   shortLinks,
   snoozeRow,
   snoozeTicket,
+  ticketNext,
+  toTestByChat,
   type UrgentRow,
 } from "./phoneNowData";
+import { needType } from "../rowTypes/rowTypes";
+import { TypeBadge, TypeChip } from "../rowTypes/TypeChip";
 import { useUrgentRows } from "./urgentRows";
-import { failToast, PhoneTopBar, useOpenChat, WhereTag } from "./phoneParts";
+import {
+  failToast,
+  PhoneTopBar,
+  useChatOf,
+  useMachineOf,
+  useOpenChat,
+  WhereTag,
+} from "./phoneParts";
 
 function Section(props: {
   readonly title: string;
@@ -94,15 +106,6 @@ function RowCard(props: {
   );
 }
 
-/** The kind of a row ("Hot fix", "Approval"): always one line; the repo beside it truncates. */
-function RowKind(props: { readonly className?: string; readonly children: ReactNode }) {
-  return (
-    <span className={cn("shrink-0 font-semibold whitespace-nowrap", props.className)}>
-      {props.children}
-    </span>
-  );
-}
-
 /**
  * Fleet fork (#2): the phone's own Now. Urgent first (each row says whether the phone can do it),
  * then Ready to test (computer work), then everything else folded. "+ New ticket" sits above the
@@ -112,6 +115,8 @@ export function PhoneNowPage() {
   const { data, urgent, snoozedRows, nowEntries, chats, byKey } = useUrgentRows();
   const navigate = useNavigate();
   const openChat = useOpenChat();
+  const machineOf = useMachineOf();
+  const chatOf = useChatOf();
   const pullRequests = usePullRequestsSupported();
   const issues = useIssuesSupported();
   const [open, setOpen] = useState<UrgentRow | null>(null);
@@ -192,9 +197,7 @@ export function PhoneNowPage() {
         <li key={need.id}>
           <RowCard tone={row.red ? "red" : "amber"} onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
-              <RowKind className={row.red ? "text-destructive" : "text-warning"}>
-                {needLabel(need)}
-              </RowKind>
+              <TypeChip type={needType(need)} label={needLabel(need)} />
               <span className="min-w-0 truncate text-muted-foreground">
                 {[need.chat ?? need.app, need.item ? `#${need.item.number}` : null]
                   .filter(Boolean)
@@ -232,9 +235,7 @@ export function PhoneNowPage() {
         <li key={`asks:${row.chat.threadId}`}>
           <RowCard tone="purple" onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-2">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-guest text-sm font-bold text-white">
-                ?
-              </span>
+              <TypeBadge type="question" className="size-7" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">
                   {count} question{count === 1 ? "" : "s"} · {row.chat.chat ?? row.chat.app}
@@ -255,9 +256,7 @@ export function PhoneNowPage() {
         <li key={`chat:${row.key}`}>
           <RowCard tone="red" onClick={() => setOpen(row)}>
             <span className="flex w-full items-center gap-1.5 text-xs">
-              <RowKind className="text-destructive">
-                {row.reason === "approval" ? "Approval" : "Question"}
-              </RowKind>
+              <TypeChip type={row.reason} />
               <span className="min-w-0 truncate text-muted-foreground">{row.app}</span>
               <span className="ms-auto">
                 <WhereTag where="phone" />
@@ -277,9 +276,23 @@ export function PhoneNowPage() {
       <li key={`hotfix:${ticket.id}`}>
         <RowCard tone="red" onClick={() => setOpen(row)}>
           <span className="flex w-full items-center gap-1.5 text-xs">
-            <RowKind className="text-destructive">Hot fix</RowKind>
+            <TypeChip type="hotfix" />
             <span className="min-w-0 truncate text-muted-foreground">
-              {[ticket.app, ticket.who].filter(Boolean).join(" · ")}
+              {[
+                ticket.app,
+                ticket.who,
+                ticket.agent
+                  ? onMachine(
+                      machineOf(
+                        ticket.agent.environmentId,
+                        ticket.agent.machine,
+                        ticket.agent.threadId,
+                      ),
+                    )
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
             <span className="ms-auto">
               <WhereTag where="phone" />
@@ -287,11 +300,7 @@ export function PhoneNowPage() {
           </span>
           <span className="line-clamp-1 text-sm font-semibold">{ticket.title}</span>
           <span className="line-clamp-2 text-sm text-muted-foreground">
-            {ticket.waitingFor
-              ? shortLinks(ticket.waitingFor)
-              : ticket.state === "working"
-                ? "Its agent is on it"
-                : "Open"}
+            {shortLinks(ticketNext(ticket).next)}
           </span>
         </RowCard>
       </li>
@@ -352,31 +361,56 @@ export function PhoneNowPage() {
             badge={<WhereTag where="computer" short />}
             hint="For when you're back at a computer."
           >
-            <ul className="flex flex-col gap-1.5">
-              {data.toTest.map((row) => (
-                <li key={row.id} className="flex items-center gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <RowCard tone="plain" onClick={() => openChat(row.threadId, row.environmentId)}>
-                      <span className="line-clamp-1 text-sm font-medium">
-                        #{row.item.number} {row.item.title}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {row.chat ?? row.app} · {row.toTest} check{row.toTest === 1 ? "" : "s"} left
-                      </span>
-                    </RowCard>
-                  </div>
-                  <StatusButton
-                    label={`#${row.item.number}`}
-                    move="you"
-                    onClick={() =>
-                      setStatusOf({
-                        threadId: row.threadId,
-                        item: row.item,
-                        status: "test",
-                        move: "you",
-                      })
-                    }
-                  />
+            <ul className="flex flex-col gap-3">
+              {toTestByChat(data.toTest).map((group) => (
+                <li key={group.threadId} className="flex flex-col gap-1.5">
+                  <span className="flex min-w-0 flex-col px-1">
+                    <span className="truncate text-sm font-semibold">
+                      {group.chat ?? chatOf(group.threadId)?.title ?? "A chat"}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {[
+                        group.app,
+                        onMachine(machineOf(group.environmentId, group.machine, group.threadId)),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  <ul className="flex flex-col gap-1.5">
+                    {group.rows.map((row) => (
+                      <li key={row.id} className="flex items-center gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          <RowCard
+                            tone="plain"
+                            onClick={() => openChat(row.threadId, row.environmentId)}
+                          >
+                            <span className="flex w-full items-start gap-1.5">
+                              <TypeBadge type="test" className="size-5" />
+                              <span className="line-clamp-2 text-sm font-medium">
+                                #{row.item.number} {row.item.title}
+                              </span>
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {row.toTest} check{row.toTest === 1 ? "" : "s"} left
+                            </span>
+                          </RowCard>
+                        </div>
+                        <StatusButton
+                          label={`#${row.item.number}`}
+                          move="you"
+                          onClick={() =>
+                            setStatusOf({
+                              threadId: row.threadId,
+                              item: row.item,
+                              status: "test",
+                              move: "you",
+                            })
+                          }
+                        />
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               ))}
             </ul>

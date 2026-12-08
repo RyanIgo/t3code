@@ -15,13 +15,19 @@ import { type ReactNode, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { toastManager } from "~/components/ui/toast";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
-import { SheetFrame, TicketClose } from "../phoneNow/NeedSheet";
-import { closeTicket, usePhoneNow } from "../phoneNow/phoneNowData";
+import { SheetFrame } from "../phoneNow/NeedSheet";
+import { usePhoneNow } from "../phoneNow/phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat } from "../phoneNow/phoneParts";
+import { OtherChatsList } from "../chatRole/ChatRoleSelect";
+import { ticketType } from "../rowTypes/rowTypes";
+import { TypeChip } from "../rowTypes/TypeChip";
 import { type MessageTarget, MessageAgentSheet } from "./MessageAgentSheet";
+import { ALL_TICKETS, RepoTicketPanel, useRepoTicket } from "./RepoTicketPanel";
 import { SteerSheet, type SteerTarget } from "./SteerSheet";
+import { CHIP_ROLES, type NowChip, nowChip } from "../desktopHome/desktopRepoData";
 import {
   type Agent,
   agentChat,
@@ -34,13 +40,13 @@ import {
   moveBacklogItem,
   orderLane,
   type RepoPage,
-  type RepoTicket,
-  refreshRepoPage,
   sortRepos,
   startAgentLink,
   useHubHome,
   useRepoPage,
   waitingFor,
+  type AgentRole,
+  assignBacklogItem,
 } from "./phoneReposData";
 
 const repoPath = (app: string) => `/fleet/project?app=${encodeURIComponent(app)}`;
@@ -327,7 +333,19 @@ const LANE_PREVIEW = 5;
 /** Where an item can go from the phone; Done is the agent's (or a ticket's close). */
 const MOVE_LANES = LANES.filter((lane) => lane.id !== "done");
 
-function BacklogRow(props: { readonly item: BacklogItem; readonly onTap: () => void }) {
+function BacklogRow(props: {
+  readonly item: BacklogItem;
+  /** #15: on a Now row, who has it. */
+  readonly chip: NowChip | null;
+  readonly onTap: () => void;
+}) {
+  const label = props.chip
+    ? props.chip.noLiveChat
+      ? `${props.chip.label} · no live chat`
+      : props.chip.label
+    : props.item.agent
+      ? (AGENT_SHORT[props.item.agent] ?? props.item.agent)
+      : null;
   return (
     <button
       type="button"
@@ -340,9 +358,18 @@ function BacklogRow(props: { readonly item: BacklogItem; readonly onTap: () => v
           <span className="ms-1 text-xs text-muted-foreground">×{props.item.count}</span>
         ) : null}
       </span>
-      {props.item.agent ? (
-        <span className="shrink-0 rounded-full bg-info/15 px-1.5 text-2xs leading-5 text-info-foreground">
-          {AGENT_SHORT[props.item.agent] ?? props.item.agent}
+      {label ? (
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-1.5 text-2xs leading-5",
+            props.chip?.noLiveChat
+              ? "bg-warning/15 text-warning-foreground"
+              : props.chip?.role === null
+                ? "border border-dashed text-muted-foreground"
+                : "bg-info/15 text-info-foreground",
+          )}
+        >
+          {label}
         </span>
       ) : null}
       <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -350,12 +377,6 @@ function BacklogRow(props: { readonly item: BacklogItem; readonly onTap: () => v
   );
 }
 
-const TICKET_TYPE: Record<string, string> = {
-  hotfix: "Hot fix",
-  issue: "Issue",
-  question: "Question",
-  request: "Request",
-};
 const TICKET_STATE: Record<string, string> = {
   open: "Open",
   working: "Agent on it",
@@ -388,12 +409,14 @@ function Folded(props: { readonly title: string; readonly children: ReactNode })
  */
 export function PhoneRepoPage(props: { readonly app: string }) {
   const page = useRepoPage(props.app);
+  const now = new Date(useNowMinute());
+  const nowMs = now.getTime();
   const navigate = useNavigate();
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
   const [moving, setMoving] = useState<BacklogItem | null>(null);
-  const [closing, setClosing] = useState<RepoTicket | null>(null);
-  const [busy, setBusy] = useState(false);
+  // #17: the ticket open in the bottom sheet, kept in the address.
+  const [ticket, setTicket] = useRepoTicket();
   const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
   const back = (
     <Button
@@ -420,7 +443,11 @@ export function PhoneRepoPage(props: { readonly app: string }) {
         actionProps: {
           children: "Undo",
           onClick: () =>
-            void moveBacklogItem(page.app, item.id, { lane: item.lane })
+            void moveBacklogItem(page.app, item.id, {
+              lane: item.lane,
+              agent: (item.agent as AgentRole | null) ?? null,
+              queuedFor: item.queuedFor?.threadId ?? null,
+            })
               .then(() => orderLane(page.app, item.lane, before))
               .catch(failToast),
         },
@@ -430,17 +457,28 @@ export function PhoneRepoPage(props: { readonly app: string }) {
     }
   };
 
-  const close = async (ticket: RepoTicket, outcome: string) => {
-    setBusy(true);
+  /** #15: who has a Now item; the hub queues it on that agent's live chat. */
+  const assign = async (item: BacklogItem, role: AgentRole | null) => {
+    setMoving(null);
+    if (!page) return;
     try {
-      await closeTicket(ticket, outcome);
-      await refreshRepoPage(ticket.app);
-      toastManager.add({ type: "success", title: `Ticket closed: ${outcome}` });
-      setClosing(null);
+      await assignBacklogItem(page.app, item.id, role);
+      toastManager.add({
+        type: "success",
+        title: role ? `Given to ${AGENT_SHORT[role]}` : "Nobody has it",
+        description: item.title,
+        actionProps: {
+          children: "Undo",
+          onClick: () =>
+            void moveBacklogItem(page.app, item.id, {
+              lane: item.lane,
+              agent: (item.agent as AgentRole | null) ?? null,
+              queuedFor: item.queuedFor?.threadId ?? null,
+            }).catch(failToast),
+        },
+      });
     } catch (error) {
       failToast(error);
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -464,7 +502,11 @@ export function PhoneRepoPage(props: { readonly app: string }) {
           <ul className="flex flex-col gap-1.5">
             {shown.map((item) => (
               <li key={item.id}>
-                <BacklogRow item={item} onTap={() => setMoving(item)} />
+                <BacklogRow
+                  item={item}
+                  chip={id === "now" ? nowChip(page.roster, item, nowMs) : null}
+                  onTap={() => setMoving(item)}
+                />
               </li>
             ))}
           </ul>
@@ -509,6 +551,9 @@ export function PhoneRepoPage(props: { readonly app: string }) {
             ))}
           </div>
         </Section>
+        <Section title="Other chats on this repo" count={page.otherChats?.length ?? 0}>
+          <OtherChatsList page={page} phone />
+        </Section>
         {page.nextStep ? (
           <Section title="Next step">
             <p className="rounded-xl border bg-card p-3 text-sm">{page.nextStep}</p>
@@ -526,19 +571,26 @@ export function PhoneRepoPage(props: { readonly app: string }) {
                   key={ticket.id}
                   className="flex items-center gap-2 rounded-lg border bg-card py-1.5 ps-3 pe-1.5"
                 >
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-sm">{ticket.title}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {TICKET_TYPE[ticket.type] ?? ticket.type}
-                      {ticket.who ? ` for ${ticket.who}` : ""} ·{" "}
-                      {TICKET_STATE[ticket.state] ?? ticket.state}
+                  <button
+                    type="button"
+                    aria-label={`Open ticket: ${ticket.title}`}
+                    onClick={() => setTicket(ticket.id)}
+                    className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <TypeChip type={ticketType(ticket.type)} />
+                      <span className="min-w-0 text-sm">{ticket.title}</span>
                     </span>
-                  </span>
+                    <span className="text-xs text-muted-foreground">
+                      {ticket.who ? `For ${ticket.who} · ` : ""}
+                      {ticket.waitingFor ?? TICKET_STATE[ticket.state] ?? ticket.state}
+                    </span>
+                  </button>
                   <Button
                     size="lg"
                     variant="outline"
                     className="h-11 shrink-0"
-                    onClick={() => setClosing(ticket)}
+                    onClick={() => setTicket(ticket.id)}
                   >
                     <CircleCheckBigIcon /> Close
                   </Button>
@@ -546,6 +598,13 @@ export function PhoneRepoPage(props: { readonly app: string }) {
               ))}
             </ul>
           )}
+          <Button
+            variant="ghost-muted"
+            className="mt-1 self-start"
+            onClick={() => setTicket(ALL_TICKETS)}
+          >
+            All tickets ›
+          </Button>
         </Section>
         <Section title="More">
           <div className="flex flex-col gap-2">
@@ -605,17 +664,40 @@ export function PhoneRepoPage(props: { readonly app: string }) {
                 </Button>
               ))}
             </div>
+            {moving.lane === "now" ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  Who has it (queued on their live chat for its downtime)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[...CHIP_ROLES, { role: null, label: "Nobody" }].map((entry) => (
+                    <Button
+                      key={entry.label}
+                      size="xl"
+                      variant={
+                        entry.role === nowChip(page.roster, moving, nowMs).role
+                          ? "secondary"
+                          : "outline"
+                      }
+                      disabled={entry.role === nowChip(page.roster, moving, nowMs).role}
+                      onClick={() => void assign(moving, entry.role)}
+                    >
+                      {entry.label}
+                    </Button>
+                  ))}
+                </div>
+              </>
+            ) : null}
           </>
         ) : null}
       </PhoneSheet>
-      <PhoneSheet open={closing !== null} onClose={() => setClosing(null)}>
-        {closing ? (
-          <>
-            <SheetTitle>{closing.title}</SheetTitle>
-            <TicketClose busy={busy} onClose={(outcome) => void close(closing, outcome)} />
-          </>
-        ) : null}
-      </PhoneSheet>
+      <RepoTicketPanel
+        page={page}
+        app={props.app}
+        ticket={ticket}
+        onTicket={setTicket}
+        side="bottom"
+      />
     </div>
   );
 }

@@ -412,9 +412,30 @@
         background: var(--accent-bg);
         margin-left: 20px;
       }
-      .msg.draft {
-        border: 2px dashed var(--warn);
-        margin-left: 20px;
+      .msg.summary small {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+      }
+      .msg.summary small button {
+        margin-left: auto;
+        padding: 2px 8px;
+        font-size: 12px;
+      }
+      .msg.summary.empty {
+        border-style: dashed;
+      }
+      .next {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 10px;
+        display: grid;
+        gap: 2px;
+      }
+      .next.on-you {
+        border-color: var(--warn);
+        background: color-mix(in srgb, var(--warn) 8%, transparent);
       }
       .msg small {
         display: block;
@@ -487,6 +508,11 @@
       <section>
         <h2>Agents</h2>
         <div class="grid roster" id="roster"></div>
+      </section>
+
+      <section>
+        <h2>Other chats on this repo</h2>
+        <div id="other-chats"></div>
       </section>
 
       <section>
@@ -645,8 +671,9 @@
                 body: JSON.stringify(body),
               },
         ).then(async (r) => {
-          const j = await r.json();
-          if (!r.ok) throw new Error(j.error || r.status);
+          // A refusal (403) or a proxy error answers in plain text, not JSON (#17).
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.error || `${r.status} ${r.statusText}`.trim());
           return j;
         });
       const flash = (text) => {
@@ -699,6 +726,12 @@
       };
       // One-tap endings for "how it ended" (#7 round 2); the same list as the phone's.
       const TICKET_ENDINGS = ["Fixed", "Answered", "Won't do", "Duplicate"];
+      // A ticket's three summaries, written by its agent, each with Copy (#13).
+      const SUMMARY_PARTS = [
+        ["issue", "Issue"],
+        ["resolution", "Resolution"],
+        ["procore", "For Procore"],
+      ];
       const STATE_NAMES = {
         open: "No agent yet",
         working: "Agent working",
@@ -727,26 +760,51 @@
 
       function ticketHtml(t) {
         const who = esc(t.who || "Them");
+        // Old draft replies are not shown: tickets carry summaries now, never a reply (#13).
         const messages = t.messages
-          .map((m) =>
-            m.from === "draft"
-              ? `<div class="msg draft"><small>Draft reply · you send it${t.channel ? ` on ${esc(t.channel)}` : ""}</small>${esc(m.text)}
-                  <div class="row" style="margin-top: 8px"><button data-copy="${esc(m.text)}">Copy</button><button class="primary" data-ticket="${esc(t.id)}" data-act="sent">I sent it</button></div></div>`
-              : `<div class="msg ${m.from}"><small>${m.from === "them" ? who : "Sent"} · ${esc(new Date(m.at).toLocaleString())}</small>${esc(m.text)}</div>`,
+          .filter((m) => m.from !== "draft")
+          .map(
+            (m) =>
+              `<div class="msg ${m.from}"><small>${m.from === "them" ? who : "Sent"} · ${esc(new Date(m.at).toLocaleString())}</small>${esc(m.text)}</div>`,
           )
           .join("");
+        const summaries = SUMMARY_PARTS.map(([key, label]) => {
+          const text = t.summary?.[key];
+          return text
+            ? `<div class="msg summary"><small>${label}<button data-copy="${esc(text)}">Copy</button></small>${esc(text)}</div>`
+            : `<div class="msg summary empty"><small>${label}</small><span class="muted">Not written yet.</span></div>`;
+        }).join("");
+        const next =
+          t.state === "closed"
+            ? ""
+            : `<div class="next ${t.waitingFor || t.state === "you" ? "on-you" : ""}"><label>Your next action</label><b>${esc(
+                t.waitingFor ??
+                  (t.state === "you"
+                    ? "Review the summaries and close it"
+                    : t.state === "them"
+                      ? `Nothing for you: waiting to hear back from ${t.who || "them"}`
+                      : t.agent
+                        ? "Nothing for you yet: its agent is on it"
+                        : "Nothing for you yet: no agent on it"),
+              )}</b></div>`;
+        const chat = t.agent
+          ? `<div class="muted">Chat · ${esc(t.agentChat?.title ?? "its agent")} · ${t.agentChat?.machine ? `on ${esc(t.agentChat.machine)}` : "machine not reported"}</div>`
+          : "";
         return `<details class="ticket ${esc(t.state)}" id="ticket-${esc(t.id)}" data-tid="${esc(t.id)}" ${openTickets.has(t.id) ? "open" : ""}>
     <summary><div class="row"><span class="tag ${esc(t.type)}">${TYPE_NAMES[t.type]}</span><b>${esc(t.title)}</b><span class="state ${esc(t.state)}">${STATE_NAMES[t.state]}</span>${t.state === "closed" ? "" : `<button class="close-open" data-close-open="${esc(t.id)}" title="Close this ticket: say how it ended">Close</button>`}</div>
       <div class="meta muted" style="font-size: 12.5px; margin-top: 3px">${[t.state === "closed" ? (t.outcome ? `Ended: ${esc(t.outcome)}` : "") : esc(t.waitingFor ?? ""), t.who ? who : "", t.state !== "closed" && t.snoozedUntil && Date.parse(t.snoozedUntil) > Date.now() ? `<span title="Snoozed on the phone">snoozed until ${esc(new Date(t.snoozedUntil).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}</span>` : ""].filter(Boolean).join(" · ")}</div></summary>
     <div class="body">
+      ${next}
+      <div class="grid" style="gap: 6px"><label>Summaries</label>${summaries}</div>
       ${t.state !== "closed" && !t.agent ? `<div class="row">${newChat(startPrompt(t)) ? `<a class="start primary" href="${esc(newChat(startPrompt(t)))}" target="_blank" rel="noopener">Start its agent in T3 ↗</a>` : ""}<button data-copy="${esc(startPrompt(t))}">Copy start line</button></div>` : ""}
-      ${t.branch || t.link ? `<div class="muted">${t.branch ? `Branch ${esc(t.branch)}` : ""} ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">link</a>` : ""}</div>` : ""}
+      <div class="grid" style="gap: 6px"><label>What ${who} said${t.channel ? ` · ${esc(t.channel)}` : ""}</label>${messages || `<div class="muted">Nothing written down yet.</div>`}</div>
       ${t.steps.length ? `<div><label>What the agent did</label><ol style="margin: 0; padding-left: 18px">${t.steps.map((st) => `<li>${esc(st.text)}</li>`).join("")}</ol></div>` : ""}
-      <div class="grid" style="gap: 6px"><label>Conversation${t.channel ? ` · ${esc(t.channel)}` : ""}</label>${messages || `<div class="muted">Nothing yet.</div>`}</div>
+      ${t.branch || t.link ? `<div class="muted">${t.branch ? `Branch ${esc(t.branch)}` : ""} ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">${/\/pull\/\d+/.test(t.link) ? "PR" : "link"}</a>` : ""}</div>` : ""}
+      ${chat}
       ${
         t.state === "closed"
           ? `<div><b>Outcome:</b> ${esc(t.outcome)} <button data-ticket="${esc(t.id)}" data-act="reopen">Reopen</button></div>`
-          : `<div class="row"><input placeholder="Their reply (paste it)" data-heard="${esc(t.id)}" /><button data-ticket="${esc(t.id)}" data-act="heard">Add</button></div>
+          : `<div class="row"><input placeholder="More from them (paste it)" data-heard="${esc(t.id)}" /><button data-ticket="${esc(t.id)}" data-act="heard">Add</button></div>
              <div class="closing" id="closing-${esc(t.id)}"><label>Close it: how did it end?</label>
                <div class="row">${TICKET_ENDINGS.map((ending) => `<button data-ticket="${esc(t.id)}" data-act="close" data-ending="${esc(ending)}">${esc(ending)}</button>`).join("")}</div>
                <div class="row"><input placeholder="Or say how it ended" data-close="${esc(t.id)}" /><button class="primary" data-ticket="${esc(t.id)}" data-act="close">Close ticket</button></div></div>`
@@ -814,8 +872,8 @@
             : st === "waiting"
               ? "Waiting on you"
               : st[0].toUpperCase() + st.slice(1);
-        const typeSelect = (threadId, role) =>
-          `<select data-agent-type="${esc(threadId)}" aria-label="Agent type">${ROLE_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === role ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+        const typeSelect = (threadId, role, plain = "Not an agent") =>
+          `<select data-agent-type="${esc(threadId)}" aria-label="Agent type">${ROLE_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === role ? "selected" : ""}>${v ? l : plain}</option>`).join("")}</select>`;
         $("roster").innerHTML = view.roster
           .map(
             (a) => `<div class="agent">
@@ -836,6 +894,18 @@
   </div>`,
           )
           .join("");
+        // #16: open chats that aren't one of the agents (plain and ticket chats), each with a type.
+        const others = view.otherChats ?? [];
+        $("other-chats").innerHTML = others.length
+          ? others
+              .map(
+                (c) => `<div class="chat">
+      <div class="row" style="justify-content: space-between"><span>${c.environmentId ? `<a href="${chatLink(c)}" target="_blank" rel="noopener">${esc(c.title || c.threadId.slice(0, 8))}</a>` : esc(c.title || c.threadId.slice(0, 8))}</span>${typeSelect(c.threadId, "", c.ticket ? "Ticket chat" : "Plain chat")}</div>
+      <div class="muted" style="font-size: 12.5px">${esc(c.machine ?? "machine unknown")} · ${c.ticket ? `ticket chat · ${esc(c.ticket.title)}` : "plain chat (not one of the repo's agents)"}</div>
+    </div>`,
+              )
+              .join("")
+          : `<div class="muted">No other chats open on this repo.</div>`;
         renderMachines();
         // One work list: Now and Next open; Later, Parked and Done folded below them.
         const laneHtml = ([k, l]) =>
@@ -1120,15 +1190,13 @@
         const act = e.target.dataset.act;
         const value = (attr) => document.querySelector(`[data-${attr}="${id}"]`)?.value?.trim();
         const body =
-          act === "sent"
-            ? { sent: true }
-            : act === "reopen"
-              ? { reopen: true }
-              : act === "heard"
-                ? value("heard") && { heard: value("heard") }
-                : (e.target.dataset.ending || value("close")) && {
-                    close: e.target.dataset.ending || value("close"),
-                  };
+          act === "reopen"
+            ? { reopen: true }
+            : act === "heard"
+              ? value("heard") && { heard: value("heard") }
+              : (e.target.dataset.ending || value("close")) && {
+                  close: e.target.dataset.ending || value("close"),
+                };
         if (!body) return flash(act === "close" ? "Say how it ended" : "Paste their reply first");
         api(`/tickets/${id}`, body)
           .then((r) => {
@@ -1136,7 +1204,6 @@
             render();
             flash(
               {
-                sent: "Marked sent",
                 reopen: "Reopened",
                 heard: "Added",
                 close: "Closed and filed on the backlog",
@@ -1284,9 +1351,14 @@
           if (!editing) load();
         });
       } catch {}
+      // #17: a page that didn't load says so and stays saying so, instead of empty sections.
       loadApps()
         .then(load)
-        .catch((e) => flash(e.message));
+        .catch((e) => {
+          clearTimeout(flash.t);
+          $("status").textContent =
+            `Couldn't load this repo page (${e.message}). Reload to try again.`;
+        });
       // Shown inside T3 (its sidebar's Your repos): T3's own links open in T3, not a new tab.
       if (window.top !== window) {
         document.addEventListener("click", (event) => {
