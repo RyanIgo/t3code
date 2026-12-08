@@ -671,8 +671,9 @@
                 body: JSON.stringify(body),
               },
         ).then(async (r) => {
-          const j = await r.json();
-          if (!r.ok) throw new Error(j.error || r.status);
+          // A refusal (403) or a proxy error answers in plain text, not JSON (#17).
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.error || `${r.status} ${r.statusText}`.trim());
           return j;
         });
       const flash = (text) => {
@@ -1350,9 +1351,14 @@
           if (!editing) load();
         });
       } catch {}
+      // #17: a page that didn't load says so and stays saying so, instead of empty sections.
       loadApps()
         .then(load)
-        .catch((e) => flash(e.message));
+        .catch((e) => {
+          clearTimeout(flash.t);
+          $("status").textContent =
+            `Couldn't load this repo page (${e.message}). Reload to try again.`;
+        });
       // Shown inside T3 (its sidebar's Your repos): T3's own links open in T3, not a new tab.
       if (window.top !== window) {
         document.addEventListener("click", (event) => {

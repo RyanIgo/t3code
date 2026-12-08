@@ -213,6 +213,30 @@ const pageResource = (app: string) => {
   }
   return resource;
 };
+const decodeArchive = Schema.decodeUnknownOption(Schema.Struct({ tickets: Schema.Array(Ticket) }));
+const archives = new Map<
+  string,
+  ReturnType<typeof createHubResource<ReadonlyArray<RepoTicket> | null>>
+>();
+/**
+ * #17: every ticket of a repo, closed ones of any age included (the page carries a week's); null
+ * until it loads. Read only while the ticket panel needs it.
+ */
+export const useTicketArchive = (app: string): ReadonlyArray<RepoTicket> | null => {
+  let resource = archives.get(app);
+  if (!resource) {
+    resource = createHubResource(
+      `/fleet/projects/${encodeURIComponent(app)}/tickets`,
+      (body) => Option.getOrNull(Option.map(decodeArchive(body), (answer) => answer.tickets)),
+      null,
+      undefined,
+      { live: true },
+    );
+    archives.set(app, resource);
+  }
+  return resource.useValue();
+};
+
 /** One repo's page; null until it loads (or off the hub). Refreshes every 10 s. */
 export const useRepoPage = (app: string): RepoPage | null => pageResource(app).useValue();
 export const refreshRepoPage = (app: string) => pageResource(app).refresh();
@@ -450,6 +474,18 @@ export function startAgentLink(page: Pick<RepoPage, "app" | "repo">, agent: Agen
   const name = agent.name.toLowerCase().replace(" agent", "");
   const prompt = `You're the ${name} agent for ${page.app}: ${ask}. First run \`${desk} role ${agent.role} --app "${page.app}"\` and \`${desk} page show\`${agent.role === "frontend" ? ", then set up your workspace (dev-desk: chat, board, app) and" : ", then"} tell me in two lines where things stand.`;
   return `/new?repo=${encodeURIComponent(page.repo)}&prompt=${encodeURIComponent(prompt)}`;
+}
+
+/** #17: the ticket a backlog row came from, when its source reads "Ticket <id>". */
+export function ticketInSource(source: string | null): string | null {
+  return source ? (/\bTicket ([0-9a-f]{8})\b/.exec(source)?.[1] ?? null) : null;
+}
+
+/** #17: the ticket an older repo-page link names ("/fleet/project?app=X#ticket-<id>"), or null. */
+export function ticketFromPath(path: string | undefined): string | null {
+  return path?.startsWith("/fleet/project?")
+    ? (/#ticket-([\w-]{1,40})$/.exec(path)?.[1] ?? null)
+    : null;
 }
 
 /** The repo page app from a hub path ("/fleet/project?app=Precon#ticket-x"), or null. */

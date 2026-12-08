@@ -40,7 +40,7 @@ import { cn } from "~/lib/utils";
 
 import { OtherChatsList } from "../chatRole/ChatRoleSelect";
 import { useItemsHome } from "../home/itemsHomeData";
-import { TicketClose, TicketDetails } from "../phoneNow/NeedSheet";
+import { TicketClose } from "../phoneNow/NeedSheet";
 import { closeTicket } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { ticketType } from "../rowTypes/rowTypes";
@@ -67,9 +67,15 @@ import {
   refreshRepoPage,
   setNextStep,
   startAgentLink,
+  ticketInSource,
   useRepoPage,
-  repoTicketView,
 } from "../phoneRepos/phoneReposData";
+import {
+  ALL_TICKETS,
+  RepoTicketPanel,
+  TICKET_STATE,
+  useRepoTicket,
+} from "../phoneRepos/RepoTicketPanel";
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
@@ -98,13 +104,6 @@ const KIND_TONE: Record<string, string> = {
 };
 const KINDS = ["error", "update", "feedback", "idea"] as const;
 
-const TICKET_STATE: Record<string, string> = {
-  open: "Open",
-  working: "Agent working",
-  you: "Waiting on you",
-  them: "Waiting on them",
-};
-
 /**
  * Fleet fork (#11 pass 2): a repo's page on a computer, built like the phone's. Agents first, the
  * next step, then Now / Next, open Work Items and tickets side by side; the rest under More. The
@@ -118,6 +117,8 @@ export function DesktopRepoPage(props: {
   const page = useRepoPage(props.app);
   const navigate = useNavigate();
   const [message, setMessage] = useState<MessageTarget | null>(null);
+  // #17: the ticket open in the right-hand panel, kept in the address.
+  const [ticket, setTicket] = useRepoTicket();
   const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
   // #15: the backlog item being dragged, so the agents and lanes light up as drop targets.
   const [dragging, setDragging] = useState<BacklogItem | null>(null);
@@ -190,6 +191,13 @@ export function DesktopRepoPage(props: {
         <p className="p-4 text-sm text-muted-foreground">Loading {props.app}…</p>
       )}
       <MessageAgentSheet target={message} side="right" onClose={() => setMessage(null)} />
+      <RepoTicketPanel
+        page={page}
+        app={props.app}
+        ticket={ticket}
+        onTicket={setTicket}
+        side="right"
+      />
       <SteerPanel target={steer} apps={[props.app]} onClose={() => setSteer(null)} />
     </div>
   );
@@ -847,7 +855,7 @@ function BacklogRow(props: {
           ) : null}
           <span className="truncate">
             {props.chip ? null : item.agent ? `${item.agent} · ` : null}
-            <SourceText app={props.page.app} source={item.source} />
+            <SourceText source={item.source} />
           </span>
         </span>
       </span>
@@ -1129,9 +1137,9 @@ function WorkItemsList(props: {
   );
 }
 
-/** Open tickets, each with Close (how it ended) one tap away. */
+/** Open tickets, each with Close (how it ended) one tap away; a click opens it in the panel. */
 function TicketsColumn(props: { readonly page: RepoPage }) {
-  const navigate = useNavigate();
+  const [, setTicket] = useRepoTicket();
   const now = new Date(useNowMinute());
   const open = props.page.tickets.filter((ticket) => ticket.state !== "closed");
   const closed = props.page.tickets.length - open.length;
@@ -1146,7 +1154,7 @@ function TicketsColumn(props: { readonly page: RepoPage }) {
         <ul className="flex flex-col gap-2">
           {open.map((ticket) => (
             <li key={ticket.id}>
-              <TicketCard ticket={ticket} now={now} />
+              <TicketCard ticket={ticket} now={now} onOpen={() => setTicket(ticket.id)} />
             </li>
           ))}
         </ul>
@@ -1154,16 +1162,7 @@ function TicketsColumn(props: { readonly page: RepoPage }) {
       <button
         type="button"
         className="mt-2 cursor-pointer text-xs text-muted-foreground hover:underline"
-        onClick={() =>
-          void navigate({
-            to: "/hub/$page",
-            params: { page: "repos" },
-            search: {
-              path: `/fleet/project?app=${encodeURIComponent(props.page.app)}`,
-              view: "classic",
-            },
-          })
-        }
+        onClick={() => setTicket(ALL_TICKETS)}
       >
         {closed > 0 ? `${closed} closed recently · ` : ""}All tickets ›
       </button>
@@ -1171,10 +1170,10 @@ function TicketsColumn(props: { readonly page: RepoPage }) {
   );
 }
 
-/** #17: a backlog row's source; "Ticket <id>" opens that ticket on the repo's ticket list. */
-function SourceText(props: { readonly app: string; readonly source: string | null }) {
-  const navigate = useNavigate();
-  const id = props.source ? /\bTicket ([0-9a-f]{8})\b/.exec(props.source)?.[1] : undefined;
+/** #17: a backlog row's source; "Ticket <id>" opens that ticket in the panel. */
+function SourceText(props: { readonly source: string | null }) {
+  const [, setTicket] = useRepoTicket();
+  const id = ticketInSource(props.source);
   if (!props.source) return null;
   if (!id) return <>{props.source}</>;
   return (
@@ -1183,14 +1182,7 @@ function SourceText(props: { readonly app: string; readonly source: string | nul
       draggable={false}
       onClick={(event) => {
         event.stopPropagation();
-        void navigate({
-          to: "/hub/$page",
-          params: { page: "repos" },
-          search: {
-            path: `/fleet/project?app=${encodeURIComponent(props.app)}#ticket-${id}`,
-            view: "classic",
-          },
-        });
+        setTicket(id);
       }}
       className="cursor-pointer text-info underline-offset-2 hover:underline"
     >
@@ -1199,11 +1191,14 @@ function SourceText(props: { readonly app: string; readonly source: string | nul
   );
 }
 
-function TicketCard(props: { readonly ticket: RepoTicket; readonly now: Date }) {
+function TicketCard(props: {
+  readonly ticket: RepoTicket;
+  readonly now: Date;
+  readonly onOpen: () => void;
+}) {
   const { ticket } = props;
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
-  const [details, setDetails] = useState(ticket.state === "you");
   const close = async (outcome: string) => {
     setBusy(true);
     try {
@@ -1219,43 +1214,35 @@ function TicketCard(props: { readonly ticket: RepoTicket; readonly now: Date }) 
   };
   return (
     <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-2 transition-colors hover:border-ring/60">
-      <span
-        className="flex cursor-pointer items-center gap-1.5"
-        onClick={() => setDetails((value) => !value)}
-      >
-        <TypeChip type={ticketType(ticket.type)} />
-        <span
-          className={cn(
-            "rounded-full px-1.5 text-2xs leading-4 font-semibold",
-            ticket.state === "you"
-              ? "bg-destructive/12 text-destructive"
-              : ticket.state === "working"
-                ? "bg-info/12 text-info-foreground"
-                : "bg-muted text-muted-foreground",
-          )}
-        >
-          {TICKET_STATE[ticket.state] ?? ticket.state}
-        </span>
-      </span>
       <button
         type="button"
-        aria-expanded={details}
-        onClick={() => setDetails((value) => !value)}
-        className="flex w-full cursor-pointer items-start gap-1 rounded-md text-left text-sm font-semibold hover:text-primary"
+        aria-label={`Open ticket: ${ticket.title}`}
+        onClick={props.onOpen}
+        className="flex w-full cursor-pointer flex-col gap-1 text-left"
       >
-        <ChevronRightIcon
-          className={cn("mt-0.5 size-4 shrink-0 transition-transform", details && "rotate-90")}
-        />
-        {ticket.title}
+        <span className="flex items-center gap-1.5">
+          <TypeChip type={ticketType(ticket.type)} />
+          <span
+            className={cn(
+              "rounded-full px-1.5 text-2xs leading-4 font-semibold",
+              ticket.state === "you"
+                ? "bg-destructive/12 text-destructive"
+                : ticket.state === "working"
+                  ? "bg-info/12 text-info-foreground"
+                  : "bg-muted text-muted-foreground",
+            )}
+          >
+            {TICKET_STATE[ticket.state] ?? ticket.state}
+          </span>
+        </span>
+        <span className="flex items-start gap-1 text-sm font-semibold hover:text-primary">
+          {ticket.title}
+          <ChevronRightIcon className="mt-0.5 ms-auto size-4 shrink-0 text-muted-foreground" />
+        </span>
       </button>
-      {details ? (
-        <div className="flex flex-col gap-3 py-1">
-          <TicketDetails ticket={repoTicketView(ticket)} now={props.now} />
-        </div>
-      ) : null}
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 truncate">
-          {[ticket.who, timeAgo(ticket.createdAt, props.now), details ? null : ticket.waitingFor]
+          {[ticket.who, timeAgo(ticket.createdAt, props.now), ticket.waitingFor]
             .filter(Boolean)
             .join(" · ")}
         </span>

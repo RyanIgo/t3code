@@ -18,13 +18,14 @@ import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
-import { SheetFrame, TicketClose, TicketDetails } from "../phoneNow/NeedSheet";
-import { closeTicket, usePhoneNow } from "../phoneNow/phoneNowData";
+import { SheetFrame } from "../phoneNow/NeedSheet";
+import { usePhoneNow } from "../phoneNow/phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat } from "../phoneNow/phoneParts";
 import { OtherChatsList } from "../chatRole/ChatRoleSelect";
 import { ticketType } from "../rowTypes/rowTypes";
 import { TypeChip } from "../rowTypes/TypeChip";
 import { type MessageTarget, MessageAgentSheet } from "./MessageAgentSheet";
+import { ALL_TICKETS, RepoTicketPanel, useRepoTicket } from "./RepoTicketPanel";
 import { SteerSheet, type SteerTarget } from "./SteerSheet";
 import { CHIP_ROLES, type NowChip, nowChip } from "../desktopHome/desktopRepoData";
 import {
@@ -39,14 +40,11 @@ import {
   moveBacklogItem,
   orderLane,
   type RepoPage,
-  type RepoTicket,
-  refreshRepoPage,
   sortRepos,
   startAgentLink,
   useHubHome,
   useRepoPage,
   waitingFor,
-  repoTicketView,
   type AgentRole,
   assignBacklogItem,
 } from "./phoneReposData";
@@ -417,8 +415,8 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
   const [moving, setMoving] = useState<BacklogItem | null>(null);
-  const [closing, setClosing] = useState<RepoTicket | null>(null);
-  const [busy, setBusy] = useState(false);
+  // #17: the ticket open in the bottom sheet, kept in the address.
+  const [ticket, setTicket] = useRepoTicket();
   const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
   const back = (
     <Button
@@ -481,20 +479,6 @@ export function PhoneRepoPage(props: { readonly app: string }) {
       });
     } catch (error) {
       failToast(error);
-    }
-  };
-
-  const close = async (ticket: RepoTicket, outcome: string) => {
-    setBusy(true);
-    try {
-      await closeTicket(ticket, outcome);
-      await refreshRepoPage(ticket.app);
-      toastManager.add({ type: "success", title: `Ticket closed: ${outcome}` });
-      setClosing(null);
-    } catch (error) {
-      failToast(error);
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -590,7 +574,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
                   <button
                     type="button"
                     aria-label={`Open ticket: ${ticket.title}`}
-                    onClick={() => setClosing(ticket)}
+                    onClick={() => setTicket(ticket.id)}
                     className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
                   >
                     <span className="flex items-center gap-1.5">
@@ -606,7 +590,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
                     size="lg"
                     variant="outline"
                     className="h-11 shrink-0"
-                    onClick={() => setClosing(ticket)}
+                    onClick={() => setTicket(ticket.id)}
                   >
                     <CircleCheckBigIcon /> Close
                   </Button>
@@ -614,6 +598,13 @@ export function PhoneRepoPage(props: { readonly app: string }) {
               ))}
             </ul>
           )}
+          <Button
+            variant="ghost-muted"
+            className="mt-1 self-start"
+            onClick={() => setTicket(ALL_TICKETS)}
+          >
+            All tickets ›
+          </Button>
         </Section>
         <Section title="More">
           <div className="flex flex-col gap-2">
@@ -700,15 +691,13 @@ export function PhoneRepoPage(props: { readonly app: string }) {
           </>
         ) : null}
       </PhoneSheet>
-      <PhoneSheet open={closing !== null} onClose={() => setClosing(null)}>
-        {closing ? (
-          <>
-            <SheetTitle>{closing.title}</SheetTitle>
-            <TicketDetails ticket={repoTicketView(closing)} now={now} />
-            <TicketClose busy={busy} onClose={(outcome) => void close(closing, outcome)} />
-          </>
-        ) : null}
-      </PhoneSheet>
+      <RepoTicketPanel
+        page={page}
+        app={props.app}
+        ticket={ticket}
+        onTicket={setTicket}
+        side="bottom"
+      />
     </div>
   );
 }

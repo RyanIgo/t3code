@@ -57,6 +57,8 @@ export interface FleetHubSearch {
   readonly open?: string;
   /** The Work Item open there, by number. */
   readonly item?: number;
+  /** #17: the ticket open in a repo page's ticket panel, or "all" for its ticket list. */
+  readonly ticket?: string;
 }
 
 /**
@@ -71,7 +73,9 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
   const env = text(search.env);
   const open = text(search.open);
   const item = Number(search.item);
+  const ticket = text(search.ticket);
   return {
+    ...(ticket && /^[\w-]{1,40}$/.test(ticket) ? { ticket } : {}),
     ...(open ? { open } : {}),
     ...(Number.isInteger(item) && item > 0 ? { item } : {}),
     ...(path?.startsWith("/fleet/") ? { path } : {}),
