@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import {
   CheckIcon,
   ChevronLeftIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   CircleCheckBigIcon,
   MessageSquareIcon,
@@ -110,27 +111,37 @@ function ItemRow(props: {
   const press = useLongPress(props.onPark, props.onOpen);
   const line = rowLine(props.item);
   return (
-    <button
-      type="button"
-      {...press}
+    <div
       className={cn(
-        "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl border bg-card py-2 ps-3 pe-2 text-left select-none active:bg-muted",
+        "flex min-h-11 w-full items-center gap-1 rounded-xl border bg-card ps-3 pe-1",
         props.item.summary.needsYou && "border-l-4 border-l-guest",
       )}
     >
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
+      <button
+        type="button"
+        {...press}
+        className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 py-2 text-left select-none active:opacity-70"
+      >
         <span className="text-sm">
           <span className="text-muted-foreground">#{props.item.number}</span> {props.item.title}
         </span>
         {line ? <span className="line-clamp-2 text-xs text-muted-foreground">{line}</span> : null}
-      </span>
-      <StatusPill
-        move={props.item.summary.move}
-        wontDo={props.item.summary.wontDo}
-        changeable={false}
-      />
-      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-    </button>
+      </button>
+      {/* The status is its own button: tap it to change the status or close the item. */}
+      <button
+        type="button"
+        aria-label={`Status of #${props.item.number}: change it`}
+        onClick={props.onPark}
+        className="flex min-h-11 shrink-0 cursor-pointer items-center gap-0.5 rounded-full px-1"
+      >
+        <StatusPill
+          move={props.item.summary.move}
+          wontDo={props.item.summary.wontDo}
+          changeable={false}
+        />
+        <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
+      </button>
+    </div>
   );
 }
 
@@ -343,14 +354,46 @@ function ItemView(props: {
         <h2 className="text-lg font-semibold">
           <span className="text-muted-foreground">#{item.number}</span> {item.title}
         </h2>
-        <button
-          type="button"
-          aria-label="Change its status"
-          onClick={() => props.onStatus(false)}
-          className="cursor-pointer self-start rounded-full"
-        >
-          <StatusPill move={item.summary.move} wontDo={item.summary.wontDo} size="touch" />
-        </button>
+        <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5">
+          <span className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+            Status
+          </span>
+          <button
+            type="button"
+            aria-label="Change its status"
+            onClick={() => props.onStatus(false)}
+            className="flex min-h-11 cursor-pointer items-center gap-0.5 rounded-full"
+          >
+            <StatusPill move={item.summary.move} wontDo={item.summary.wontDo} size="touch" />
+            <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
+          </button>
+          <span className="flex-1" />
+          {item.status === "done" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() =>
+                void changeWorkItems(threadId, { op: "status", item: item.id, status: "test" })
+                  .then(() =>
+                    toastManager.add({ type: "success", title: `#${item.number} reopened` }),
+                  )
+                  .catch(failToast)
+              }
+            >
+              Reopen
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => props.onStatus(true)}
+            >
+              Close
+            </Button>
+          )}
+        </div>
         {item.summary.wontDo ? (
           <p className="text-sm text-muted-foreground">Won't do: {item.summary.wontDo}</p>
         ) : null}
@@ -616,7 +659,7 @@ export function PhoneItemsPage(props: {
             )}
             {items.length > 0 ? (
               <p className="text-center text-xs text-muted-foreground">
-                Press and hold an item to park it or change its status.
+                Tap an item's status to change it or close it.
               </p>
             ) : null}
           </>
