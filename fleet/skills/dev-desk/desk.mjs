@@ -1454,6 +1454,7 @@ async function page(sub, rest) {
           );
       }
     }
+    if (view.records?.length) out.push(`\nAgent records:`, ...view.records.map(recordLine));
     out.push(`\nHome machine: ${view.machine ?? "(not set)"}`);
     const found = view.machines?.foundOn ?? [];
     if (found.length) out.push(`Found on: ${found.map((row) => row.machine).join(", ")}`);
@@ -1481,6 +1482,70 @@ async function page(sub, rest) {
       "page set takes vision, goals, next (the long-lead step), repo (owner/name), machine (its home machine), now, next-objectives or later.",
     );
   console.log(`${app}: ${field} saved.`);
+}
+
+const recordPath = (app, mode = "") =>
+  mode
+    ? `/fleet/records/${encodeURIComponent(app)}/${mode}`
+    : `/fleet/records?app=${encodeURIComponent(app)}`;
+
+const recordLine = (r) =>
+  [
+    `- ${r.mode}: ${r.repo ?? "(no repo)"}${r.repos?.length ? ` (also ${r.repos.join(", ")})` : ""}`,
+    `${r.devBranch ?? "?"} -> ${r.prodBranch ?? "?"}`,
+    `home ${r.machine ?? "(not set)"}`,
+    `chat ${r.chat ? `${r.chat.title ? `${r.chat.title} [${r.chat.threadId}]` : r.chat.threadId}${r.chat.machine ? ` on ${r.chat.machine}` : ""}${r.chat.archived ? " (ARCHIVED)" : ""}` : "(none)"}`,
+    `test ${r.test?.port ? `localhost:${r.test.port}` : "(no port)"}${r.test?.tailscaleUrl ? ` / ${r.test.tailscaleUrl}` : ""}`,
+  ].join(" · ");
+
+/**
+ * `records [show] [--app X]` | `records set <frontend|developer|maintenance> [--repo o/n]
+ * [--also o/n,o/n] [--dev <branch>] [--prod <branch>] [--machine <name>] [--chat <thread>|this]
+ * [--env <environment id>] [--port <n>] [--tailscale <url>]`. A new --chat moves the agent's open
+ * Work Items, questions, test cards and queued backlog items to that chat.
+ */
+async function records(first, more) {
+  const [sub, rest] = first?.startsWith("--") ? [undefined, [first, ...more]] : [first, more];
+  const given = flags(rest);
+  const app = await pageApp(given);
+  if (!sub || sub === "show") {
+    const answer = await call(recordPath(app));
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    const list = answer.body.records ?? [];
+    console.log(
+      list.length
+        ? [`# ${app}: agent records`, ...list.map(recordLine)].join("\n")
+        : `${app} has no agent records yet: records set <mode> …`,
+    );
+    return;
+  }
+  const mode = rest.find((word, i) => !word.startsWith("--") && !rest[i - 1]?.startsWith("--"));
+  if (sub !== "set" || !["frontend", "developer", "maintenance"].includes(mode))
+    fail(
+      "Usage: node desk.mjs records [show] [--app X] | records set <frontend|developer|maintenance> [--repo owner/name] [--also owner/name,…] [--dev <branch>] [--prod <branch>] [--machine <name>] [--chat <thread id>|this] [--env <environment id>] [--port <n>] [--tailscale <url>]",
+    );
+  const body = {};
+  if (given.repo !== undefined) body.repo = given.repo;
+  if (given.also !== undefined) body.repos = given.also;
+  if (given.dev !== undefined) body.devBranch = given.dev;
+  if (given.prod !== undefined) body.prodBranch = given.prod;
+  if (given.machine !== undefined) body.machine = given.machine;
+  if (given.port !== undefined) body.testPort = given.port;
+  if (given.tailscale !== undefined) body.tailscaleUrl = given.tailscale;
+  if (given.chat !== undefined)
+    body.chat = {
+      threadId: given.chat === "this" ? thisThread() : given.chat,
+      environmentId: given.env ?? null,
+    };
+  if (Object.keys(body).length === 0) fail("records set: say what to change (--repo, --chat, …).");
+  const answer = await call(recordPath(app, mode), { method: "POST", body: JSON.stringify(body) });
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  console.log(`${app}: ${mode} record saved.\n${recordLine(answer.body.record)}`);
+  const moved = answer.body.moved;
+  if (moved)
+    console.log(
+      `Moved to chat ${moved.to}: ${moved.openItems} open Work Item(s), ${moved.queued} queued backlog item(s). Chat ${moved.from} gets nothing new.`,
+    );
 }
 
 /** `backlog [list [lane]]` | `backlog add "<title>" [--kind …] [--source …] [--link …]` | `backlog move <id> <lane>` | `backlog take <id>` | `backlog drop <id>` */
@@ -2156,6 +2221,7 @@ const [command, first, ...rest] = process.argv.slice(2);
 if (command === "context") await context(first);
 else if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
+else if (command === "records") await records(first, rest);
 else if (command === "chatpage") await chatpage(first, rest);
 else if (command === "items") await items(first, rest);
 else if (command === "ticket") await ticket(first, rest);
@@ -2189,5 +2255,5 @@ else if (command === "asks")
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | page [show|set …] | chatpage [show|list|add|move|mark|remove …] | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | records [show|set <mode> …] | chatpage [show|list|add|move|mark|remove …] | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

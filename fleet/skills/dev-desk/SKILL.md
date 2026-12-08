@@ -28,6 +28,8 @@ Three agents per app; each records itself once with `role <frontend|developer|ma
 node ~/.claude/skills/dev-desk/desk.mjs page                       # this app's page: about, objectives (shown as Goals), next step, backlog, agents
 node ~/.claude/skills/dev-desk/desk.mjs page set next "<the next long-lead step>"
 node ~/.claude/skills/dev-desk/desk.mjs page set now "<objective>" "<objective>"   # also next-objectives, later, vision, goals, repo <owner/name>
+node ~/.claude/skills/dev-desk/desk.mjs records                    # each agent's record: repo, branches, home machine, chat, test port
+node ~/.claude/skills/dev-desk/desk.mjs records set frontend --chat this --port 5740   # also --repo, --also, --dev, --prod, --machine, --tailscale
 node ~/.claude/skills/dev-desk/desk.mjs backlog add "<title>" --kind error|update|feedback|idea --source "<where>" [--link <url>]
 node ~/.claude/skills/dev-desk/desk.mjs backlog list [now|next|later|parked]
 node ~/.claude/skills/dev-desk/desk.mjs backlog take <id>          # yours, into Now
@@ -37,6 +39,11 @@ node ~/.claude/skills/dev-desk/desk.mjs ask "<a prompt Rigo can send you>"
 node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # or: waiting off
 ```
 
+- **Each agent has a record** (app + role): its repo, dev → production branch, home machine, its
+  chat and its test port. Work Items, Needs you questions, wakes and queued backlog items go to the
+  record's chat. When an agent moves to a new chat (another machine, a fresh thread), point the
+  record at it (`records set <role> --chat this` from the new chat, with Rigo's OK): the open items,
+  questions and test cards move with it, and the old chat gets nothing new.
 - Keep `on` and `ask` true at the end of every turn: they are the one line Rigo sees for you in T3.
 - Capture anything worth doing later with `backlog add`, in one line. A repeated error raises its
   count instead of adding a duplicate.

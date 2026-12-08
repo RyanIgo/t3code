@@ -3,6 +3,8 @@
 // and `backlog` (one entry per item) — so they share its versioning, history and nightly backup.
 // Every function here is pure: it edits the document it is given and returns what changed.
 
+import { appSetup, emptyRecord, getRecord, recordKey, recordList } from "./records.mjs";
+
 const LANES = ["now", "next", "later", "parked", "done"];
 const KINDS = ["error", "update", "feedback", "idea"];
 const OBJECTIVE_LANES = ["now", "next", "later"];
@@ -269,6 +271,8 @@ const ONLINE_MS = 5 * 60 * 1000;
  * `presence` is chatSummary's chatPresence map. Null when none is live.
  */
 export function liveAgentChat(doc, app, role, presence, nowMs) {
+  // The agent's record names its chat: queued work goes there whenever it is live.
+  const recorded = getRecord(doc, app, role)?.chat?.threadId;
   const chats = Object.entries(doc.work ?? {})
     .filter(([, work]) => work?.app === app && work?.role === role)
     .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -279,6 +283,7 @@ export function liveAgentChat(doc, app, role, presence, nowMs) {
     if (!seen || seen.archived || Number.isNaN(seenMs) || nowMs - seenMs > QUIET_MS) continue;
     const state = agentState(work, nowMs);
     const score =
+      (threadId === recorded ? 16 : 0) +
       (seen.running ? 8 : 0) +
       (nowMs - seenMs <= ONLINE_MS ? 4 : 0) +
       (state === "waiting" || state === "working" ? 2 : 0);
@@ -329,6 +334,11 @@ export function updateProject(doc, appName, change, at) {
   }
   // The machine this repo lives on (its hostname as the machine reports it); null clears it.
   if (change?.machine !== undefined) page.machine = line(change.machine, 80);
+  // The app's agent records hold its repo and machine now; the page's own switches still set them.
+  for (const record of recordList(doc, app)) {
+    if (change?.repo !== undefined) record.repo = page.repo;
+    if (change?.machine !== undefined) record.machine = page.machine;
+  }
   if (change?.objectives && typeof change.objectives === "object") {
     for (const lane of OBJECTIVE_LANES) {
       if (change.objectives[lane] !== undefined)
@@ -351,7 +361,8 @@ export function projectList(doc) {
   for (const app of Object.keys(doc.projects)) touch(app);
   // The GitHub repo (owner/name) a page is for, so T3 can match it to a project (Quick Add).
   for (const [app, page] of Object.entries(doc.projects)) {
-    if (page?.repo) apps.get(app).repo = page.repo;
+    const repo = appSetup(doc, app).repo ?? page?.repo;
+    if (repo) apps.get(app).repo = repo;
   }
   for (const item of Object.values(doc.backlog)) {
     const row = touch(item.app);
@@ -414,6 +425,22 @@ export function setAgentRole(doc, appName, threadId, role, at) {
     app,
     updatedAt: at,
   };
+  delete doc.work[threadId].retired;
+  // The first chat of a type becomes its record's chat; moving a record is a records change.
+  const key = recordKey(app, role);
+  if (!doc.records?.[key]?.chat) {
+    const page = doc.projects?.[app] ?? {};
+    doc.records ??= {};
+    doc.records[key] = {
+      ...emptyRecord(app, role, at),
+      repo: page.repo ?? null,
+      machine: page.machine ?? null,
+      ...doc.records[key],
+      chat: { threadId, environmentId: null, since: at },
+      updatedAt: at,
+    };
+    doc.work[threadId].record = key;
+  }
   // A chat made an agent no longer waits to be reconciled, and no longer helps a planner.
   delete doc.work[threadId].reconciled;
   delete doc.work[threadId].parent;
@@ -493,13 +520,15 @@ export function projectView(doc, appName, nowMs = Date.now()) {
       items: items.filter((item) => item.agent === role && item.lane !== "done").map((i) => i.id),
     };
   });
+  const setup = appSetup(doc, app);
   return {
     app,
     vision: page.vision ?? null,
     goals: page.goals ?? null,
     nextStep: page.nextStep ?? null,
-    repo: page.repo ?? null,
-    machine: page.machine ?? null,
+    repo: setup.repo ?? page.repo ?? null,
+    machine: setup.machine ?? page.machine ?? null,
+    records: recordList(doc, app),
     objectives: { now: [], next: [], later: [], ...page.objectives },
     backlog,
     board: { now: backlog.now, parked: backlog.parked, nextStep: page.nextStep ?? null },

@@ -795,6 +795,11 @@ export function markAgentRead(state, at = new Date().toISOString()) {
   }
   if ((state.agentSeen ?? 0) !== state.version) changed = true;
   state.agentSeen = state.version;
+  // A change wake not collected yet is about what the agent just read: don't deliver it after.
+  if (state.wake?.kind === "changes" && state.wake.version <= state.agentSeen) {
+    delete state.wake;
+    changed = true;
+  }
   return changed;
 }
 
@@ -981,12 +986,28 @@ export function planWake(state, threadId, at) {
     current = changeItems(state, { op: "handover" }, { at, by: "hub", id: "pickup" }).state;
   }
   const view = itemsView(current);
-  const items =
-    view.mode === "later" ? view.items.filter((item) => item.handedAt !== null) : view.items;
+  const raw = new Map((current.items ?? []).map((item) => [item.id, item]));
+  // Each change is told once: a change already in an earlier wake isn't repeated, even when the
+  // agent acted on that message without re-reading the list (backlog f8e2d365).
+  const items = (
+    view.mode === "later" ? view.items.filter((item) => item.handedAt !== null) : view.items
+  ).map((item) => {
+    const entry = raw.get(item.id);
+    const since = Math.max(seenOf(current, entry), entry.toldThrough ?? 0);
+    return { ...item, unread: unreadChanges(entry, since).map((change) => change.what) };
+  });
   const text = itemsChangedMessage(items, view.mode);
   current.toldVersion = current.humanVersion;
+  for (const item of items)
+    if (item.unread.length > 0) raw.get(item.id).toldThrough = current.humanVersion;
   if (text !== null)
-    current.wake = { id: `fleet-wake:${threadId}:${current.humanVersion}`, text, at };
+    current.wake = {
+      id: `fleet-wake:${threadId}:${current.humanVersion}`,
+      text,
+      at,
+      kind: "changes",
+      version: current.humanVersion,
+    };
   return current;
 }
 

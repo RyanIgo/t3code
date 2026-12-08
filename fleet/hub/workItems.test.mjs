@@ -529,6 +529,32 @@ describe("work items", () => {
       expect(wakeDue(state, Date.parse(at("15:01:00")))).toBeNull();
     });
 
+    it("tells each change once, even when the agent acted without re-reading (f8e2d365)", () => {
+      let state = step(emptyItems(), { op: "mode", mode: "realtime" }, "15:00:00");
+      state = step(state, { op: "create", title: "Header" }, "15:00:01");
+      state = step(state, { op: "status", item: 1, status: "done" }, "15:00:02");
+      state = planWake(state, "t1", at("15:00:15"));
+      expect(state.wake.text).toContain("#1 Header: new item; moved to done");
+      delete state.wake; // collected and acked by the machine
+      // The agent answers on the item from the message alone; it never runs `items show`.
+      state = step(state, { op: "comment", item: 1, text: "Shipped" }, "15:01:00", "agent");
+      state = step(state, { op: "create", title: "Footer" }, "15:02:00");
+      state = planWake(state, "t1", at("15:02:15"));
+      expect(state.wake.text).toContain("#2 Footer: new item");
+      expect(state.wake.text).not.toContain("Header");
+      // Reading the list still shows everything unread.
+      expect(itemsView(state).items[0].unread).toEqual(["new item", "moved to done"]);
+    });
+
+    it("drops a change wake the agent already read before its machine collected it", () => {
+      let state = step(emptyItems(), { op: "mode", mode: "realtime" }, "15:00:00");
+      state = step(state, { op: "create", title: "Header" }, "15:00:01");
+      state = planWake(state, "t1", at("15:00:15"));
+      expect(state.wake).toBeDefined();
+      markAgentRead(state, at("15:00:16"));
+      expect(state.wake).toBeUndefined();
+    });
+
     it("doesn't wake when a window already told the agent", () => {
       let state = step(emptyItems(), { op: "create", title: "A" }, "15:00:00");
       state = step(state, { op: "told", version: state.humanVersion }, "15:00:02");

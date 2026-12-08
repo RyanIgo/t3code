@@ -47,6 +47,17 @@ import {
   wakeDue,
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
+import {
+  AGENT_MODES,
+  applySeeds,
+  currentChat,
+  getRecord,
+  migrateRecords,
+  RECORD_SEEDS,
+  recordList,
+  recordOfChat,
+  updateRecord,
+} from "./records.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
 import { openNotesDb } from "./notesDb.mjs";
@@ -1823,12 +1834,16 @@ const WORK_ITEMS = /^\/fleet\/workitems\/([\w:.%-]{1,300})$/;
 async function handleWorkItems(pathname, req, res, login) {
   const match = WORK_ITEMS.exec(pathname);
   if (!match) return false;
-  const threadId = decodeURIComponent(match[1]);
+  const asked = decodeURIComponent(match[1]);
+  // A chat its record moved away from reads and writes the record's current chat (contract step 2).
+  const threadId = currentChat(notesDocument(), asked);
   const url = new URL(req.url, "http://hub");
   if (req.method === "GET") {
     const doc = notesDocument();
     send(res, 200, {
       threadId,
+      ...(threadId !== asked ? { movedFrom: asked } : {}),
+      record: recordOfChat(doc, threadId)?.record.id ?? null,
       // The repo the chat's Work Items were saved with, when no machine reports the chat (#16).
       app: chatAppFor(doc, threadId) ?? doc.workItems?.[threadId]?.app ?? null,
       ...itemsView(doc.workItems?.[threadId]),
@@ -1850,6 +1865,8 @@ async function handleWorkItems(pathname, req, res, login) {
     if (result.error) return result;
     doc.workItems ??= {};
     result.state.app ??= chatAppFor(doc, threadId);
+    const owner = recordOfChat(doc, threadId);
+    if (owner?.current) result.state.record = owner.record.id;
     doc.workItems[threadId] = result.state;
     return {
       ok: true,
@@ -1868,6 +1885,21 @@ async function handleWorkItems(pathname, req, res, login) {
   }, login);
   send(res, outcome.error ? 400 : 200, outcome);
   return true;
+}
+
+/** A record with its chat's title and machine as last reported, and whether it is still live. */
+function recordWithChat(record) {
+  const seen = record.chat ? chatPresence(chatReports.values()).get(record.chat.threadId) : null;
+  return {
+    ...record,
+    chat: record.chat && {
+      ...record.chat,
+      environmentId: record.chat.environmentId ?? seen?.environmentId ?? null,
+      title: seen?.title ?? null,
+      machine: seen?.machine ?? null,
+      archived: seen?.archived === true,
+    },
+  };
 }
 
 /** Thread id → the thread as its machine last reported it (online or not). */
@@ -1946,7 +1978,7 @@ async function handleProjects(pathname, req, res, login) {
   if (asksMatch && req.method === "GET") {
     // #6: what this chat has in Rigo's court, for its agent's end-of-turn hook.
     const doc = notesDocument();
-    const threadId = decodeURIComponent(asksMatch[1]);
+    const threadId = currentChat(doc, decodeURIComponent(asksMatch[1]));
     send(res, 200, { threadId, asks: chatAsks(doc, ticketList(doc), threadId) });
     return true;
   }
@@ -1991,6 +2023,37 @@ async function handleProjects(pathname, req, res, login) {
       repo.roster = rosterWithPresence(repo.roster, presence);
     }
     send(res, 200, home);
+    return true;
+  }
+  // Agent records (records.mjs): GET /fleet/records[?app=]; GET|POST /fleet/records/<app>/<mode>.
+  if (pathname === "/fleet/records" && req.method === "GET") {
+    const app = new URL(req.url ?? "", "http://hub").searchParams.get("app");
+    send(res, 200, { records: recordList(notesDocument(), app).map(recordWithChat) });
+    return true;
+  }
+  const recordMatch = pathname.match(/^\/fleet\/records\/([^/]+)\/([a-z]+)$/);
+  if (recordMatch) {
+    const app = decodeURIComponent(recordMatch[1]);
+    const mode = recordMatch[2];
+    if (!AGENT_MODES.includes(mode))
+      return (send(res, 404, { error: `mode is one of ${AGENT_MODES.join(", ")}` }), true);
+    if (req.method === "GET") {
+      const record = getRecord(notesDocument(), app, mode);
+      if (!record) send(res, 404, { error: `${app} has no ${mode} record` });
+      else send(res, 200, { record: recordWithChat(record) });
+      return true;
+    }
+    if (req.method !== "POST")
+      return (send(res, 405, { error: "method-not-allowed" }, { allow: "GET, POST" }), true);
+    const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
+    // The chat's machine, when the caller named only the thread.
+    if (body?.chat && typeof body.chat === "object" && !body.chat.environmentId)
+      body.chat.environmentId = reportedChats().get(body.chat.threadId)?.environmentId ?? null;
+    const result = changeProjects(login, (doc, at) => updateRecord(doc, app, mode, body, at));
+    if (result?.error) return (send(res, 400, result), true);
+    if (result.moved) log("record moved its chat", { record: result.record.id, ...result.moved });
+    statusChanged();
+    send(res, 200, { ...result, record: recordWithChat(result.record) });
     return true;
   }
   // A chat's agent type on this repo: POST { role: frontend|developer|maintenance|null }.
@@ -2112,7 +2175,8 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname.startsWith("/fleet/workitems/") ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||
-        pathname.startsWith("/fleet/projects")) &&
+        pathname.startsWith("/fleet/projects") ||
+        pathname.startsWith("/fleet/records")) &&
       (await handleProjects(pathname, req, res, login))
     )
       return;
@@ -2177,6 +2241,21 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
     resettled = resettleAll(doc.workItems);
   }, "hub");
   log("work items resettled", { resettled });
+}
+// Agent records (contract step 1): existing role assignments become records once, then Rigo's
+// decided records apply once each. Previewed on a copy, so a bad seed never half-saves.
+{
+  const preview = structuredClone(notesDocument());
+  const made = migrateRecords(preview, new Date().toISOString());
+  const seeded = applySeeds(preview, RECORD_SEEDS, new Date().toISOString());
+  if (seeded.error) log("record seed refused", { error: seeded.error });
+  else if (made > 0 || seeded.applied.length > 0) {
+    notes.change((doc, at) => {
+      migrateRecords(doc, at);
+      applySeeds(doc, RECORD_SEEDS, at);
+    }, "hub");
+    log("agent records ready", { made, seeded: seeded.applied });
+  }
 }
 // desknotes.json stays a copy of the latest notes (a few seconds behind), so an older hub release
 // still starts with today's notes if this one is rolled back.
