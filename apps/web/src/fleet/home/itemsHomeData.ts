@@ -58,6 +58,7 @@ const resource = createHubResource<ItemsHomeView | null>(
   (body) => Option.getOrNull(decode(body)),
   null,
   20_000,
+  { live: true },
 );
 
 /** Where Rigo stands across all chats; null off the hub or until it loads. Refreshes every 20 s. */

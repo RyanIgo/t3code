@@ -1,5 +1,5 @@
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, MicIcon, MonitorIcon } from "lucide-react";
-import { useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
@@ -82,10 +82,18 @@ export function PhoneAnswerPage() {
   );
 }
 
-function AnswerRun(props: {
+/**
+ * One chat's questions, one per screen. The desktop home (#11) draws it in its side panel: no
+ * "not doable from my phone", 1–9 picks a choice, Enter sends, and after the last answer it
+ * moves on (`onDone`).
+ */
+export function AnswerRun(props: {
   readonly title: string;
   readonly asks: ReadonlyArray<Ask>;
   readonly onBack: (() => void) | null;
+  readonly desktop?: boolean;
+  readonly end?: ReactNode;
+  readonly onDone?: () => void;
 }) {
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [answered, setAnswered] = useState<ReadonlyArray<string>>([]);
@@ -118,9 +126,40 @@ function AnswerRun(props: {
       .finally(() => setBusy(false));
   };
   const answer = text.trim() || choice;
+  const sendAnswer = () => {
+    if (!ask || !answer || busy) return;
+    const last = left.length === 1;
+    send(
+      ask.question
+        ? { op: "answer", item: ask.item.id, question: ask.question, answer }
+        : { op: "block-answer", item: ask.item.id, answer },
+      () => {
+        setAnswered([...answered, answer]);
+        if (last) props.onDone?.();
+      },
+    );
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!props.desktop || !ask || event.metaKey || event.ctrlKey || event.altKey) return;
+    const typing = event.target instanceof HTMLTextAreaElement;
+    if (!typing && /^[1-9]$/.test(event.key)) {
+      const option = ask.options[Number(event.key) - 1];
+      if (option) {
+        event.preventDefault();
+        setChoice(choice === option ? null : option);
+        setText("");
+      }
+    } else if (event.key === "Enter" && !event.shiftKey && (!typing || !text.includes("\n"))) {
+      event.preventDefault();
+      sendAnswer();
+    }
+  };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div
+      className="flex min-h-0 flex-1 flex-col bg-background"
+      onKeyDown={props.desktop ? onKeyDown : undefined}
+    >
       <PhoneTopBar
         bordered
         start={
@@ -138,11 +177,14 @@ function AnswerRun(props: {
         }
         title={<span className="text-base font-semibold">{props.title}</span>}
         end={
-          ask ? (
-            <span className="shrink-0 pe-2 text-sm text-muted-foreground">
-              {position} of {total}
-            </span>
-          ) : null
+          <>
+            {ask ? (
+              <span className="shrink-0 pe-2 text-sm text-muted-foreground">
+                {position} of {total}
+              </span>
+            ) : null}
+            {props.end}
+          </>
         }
       />
       {!ask ? (
@@ -169,7 +211,7 @@ function AnswerRun(props: {
             <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>
             {ask.options.length > 0 ? (
               <div className="flex flex-col gap-2">
-                {ask.options.map((option) => (
+                {ask.options.map((option, index) => (
                   <button
                     key={option}
                     type="button"
@@ -183,6 +225,11 @@ function AnswerRun(props: {
                       choice === option ? "border-primary bg-primary/10" : "border-border bg-card",
                     )}
                   >
+                    {props.desktop && index < 9 ? (
+                      <span className="me-2 inline-flex size-5 items-center justify-center rounded border text-xs text-muted-foreground">
+                        {index + 1}
+                      </span>
+                    ) : null}
                     {option}
                   </button>
                 ))}
@@ -210,23 +257,29 @@ function AnswerRun(props: {
                 </Button>
               ) : null}
             </div>
-            <Button
-              variant="ghost"
-              className="h-11"
-              disabled={busy}
-              onClick={() =>
-                send(
-                  {
-                    op: "not-phone",
-                    item: ask.item.id,
-                    ...(ask.question ? { question: ask.question } : {}),
-                  },
-                  () => {},
-                )
-              }
-            >
-              <MonitorIcon /> Not doable from my phone
-            </Button>
+            {props.desktop ? (
+              <p className="text-xs text-muted-foreground">
+                1–{Math.min(ask.options.length, 9) || 1} pick · Enter answer · Esc close
+              </p>
+            ) : (
+              <Button
+                variant="ghost"
+                className="h-11"
+                disabled={busy}
+                onClick={() =>
+                  send(
+                    {
+                      op: "not-phone",
+                      item: ask.item.id,
+                      ...(ask.question ? { question: ask.question } : {}),
+                    },
+                    () => {},
+                  )
+                }
+              >
+                <MonitorIcon /> Not doable from my phone
+              </Button>
+            )}
             {answered.length > 0 ? (
               <p className="truncate text-xs text-muted-foreground">
                 Answered {answered.length}: "{answered.at(-1)}" ✓
@@ -246,20 +299,7 @@ function AnswerRun(props: {
             >
               Skip
             </Button>
-            <Button
-              size="lg"
-              className="h-12"
-              disabled={busy || !answer}
-              onClick={() =>
-                answer &&
-                send(
-                  ask.question
-                    ? { op: "answer", item: ask.item.id, question: ask.question, answer }
-                    : { op: "block-answer", item: ask.item.id, answer },
-                  () => setAnswered([...answered, answer]),
-                )
-              }
-            >
+            <Button size="lg" className="h-12" disabled={busy || !answer} onClick={sendAnswer}>
               Send and next <ChevronRightIcon />
             </Button>
           </footer>

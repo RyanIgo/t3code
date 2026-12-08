@@ -4,14 +4,28 @@
  * can't place becomes a "Do it next" message to the chat's or repo's agent.
  */
 
+import { bestChat, chatLife, type PresenceChat } from "./chatPresence";
+
 export type SteerRole = "frontend" | "developer" | "maintenance";
 export type SteerLane = "now" | "next" | "later" | "parked";
 export type SteerDelivery = "next" | "now" | "backlog";
 
+/** A chat Steer can name on a chip: whose it is, its title and machine. */
+export interface SteerChat {
+  readonly threadId: string;
+  /** Its agent's name ("Developer agent"), or the steered chat's title. */
+  readonly name: string;
+  readonly title: string | null;
+  readonly machine: string | null;
+  readonly environmentId: string | null;
+  /** Not archived, and its machine reported within a day: something can be sent to it. */
+  readonly live: boolean;
+}
+
 export interface SteerAgent {
   readonly role: SteerRole;
   readonly name: string;
-  /** The chat to message: the agent's newest; null when it has none yet. */
+  /** The chat to message: its best live chat (chatPresence); null when none is live. */
   readonly threadId: string | null;
   /** Every chat of this agent type, to tell whose a question or item is. */
   readonly threadIds: ReadonlyArray<string>;
@@ -40,6 +54,8 @@ export interface SteerContext {
     readonly text: string;
   }>;
   readonly agents: ReadonlyArray<SteerAgent>;
+  /** Every chat a chip can name: the agents' (live or not) and the steered chat. */
+  readonly chats: ReadonlyArray<SteerChat>;
   /** Who hears what can't be placed: the chat being steered, or the repo's main agent. */
   readonly fallback: { readonly threadId: string; readonly name: string } | null;
 }
@@ -74,8 +90,10 @@ export type SteerChip =
     }
   | {
       readonly kind: "message";
-      /** null: no agent to hear it, so it goes on the backlog. */
+      /** null: the backlog, or (with `missing`) nobody yet. */
       readonly threadId: string | null;
+      /** The agent it was for has no live chat: Rigo starts one or puts it on the backlog. */
+      readonly missing?: { readonly role: SteerRole; readonly name: string };
       readonly name: string;
       readonly text: string;
       readonly delivery: SteerDelivery;
@@ -224,10 +242,28 @@ function message(
   delivery: SteerDelivery,
   to: { readonly threadId: string; readonly name: string } | null = context.fallback,
 ): SteerChip {
-  if (!to || delivery === "backlog")
+  if (delivery === "backlog")
     return { kind: "message", threadId: null, name: "the backlog", text, delivery: "backlog" };
+  if (!to) return missingChip(context, "developer", text, delivery);
   return { kind: "message", threadId: to.threadId, name: to.name, text, delivery };
 }
+
+/** A note for an agent type with no live chat: never sent until Rigo picks where it goes. */
+function missingChip(
+  context: SteerContext,
+  role: SteerRole,
+  text: string,
+  delivery: SteerDelivery,
+): SteerChip {
+  const name = agentOf(context, role)?.name ?? DEFAULT_NAMES[role];
+  return { kind: "message", threadId: null, name, text, delivery, missing: { role, name } };
+}
+
+const DEFAULT_NAMES: Record<SteerRole, string> = {
+  frontend: "Front-end developer",
+  developer: "Developer agent",
+  maintenance: "Maintenance agent",
+};
 
 function answerChip(
   context: SteerContext,
@@ -257,15 +293,15 @@ function readSentence(said: string, context: SteerContext): SteerChip {
     const role = roleOf(address[2] ?? "");
     const rest = (address[3] ?? "").trim();
     const agent = role ? agentOf(context, role) : null;
+    if (role && !agent && rest) return missingChip(context, role, capital(rest), deliveryOf(rest));
     if (agent && rest) {
       const ask = context.asks.find((entry) => agent.threadIds.includes(entry.threadId));
       if (ask && address[1]?.toLowerCase() !== "tell") return answerChip(context, ask, rest);
-      return message(
-        context,
-        capital(rest),
-        deliveryOf(rest),
-        agent.threadId ? { threadId: agent.threadId, name: agent.name } : null,
-      );
+      if (!agent.threadId) return missingChip(context, agent.role, capital(rest), deliveryOf(rest));
+      return message(context, capital(rest), deliveryOf(rest), {
+        threadId: agent.threadId,
+        name: agent.name,
+      });
     }
   }
 
@@ -362,7 +398,8 @@ export function readSteer(text: string, context: SteerContext): ReadonlyArray<St
       chip.kind === "message" &&
       last?.kind === "message" &&
       last.threadId === chip.threadId &&
-      last.delivery === chip.delivery
+      last.delivery === chip.delivery &&
+      last.missing?.role === chip.missing?.role
     ) {
       chips[chips.length - 1] = { ...last, text: `${last.text}. ${chip.text}` };
       continue;
@@ -400,6 +437,8 @@ export function chipLabel(
     case "answer":
       return { verb: `Answer the ${chip.name}`, what: `"${chip.text}"` };
     case "message":
+      if (chip.missing)
+        return { verb: `No live ${shortName(chip.missing.name)} chat`, what: `"${chip.text}"` };
       return chip.threadId === null
         ? { verb: "Add to the backlog", what: chip.text }
         : {
@@ -411,13 +450,25 @@ export function chipLabel(
 
 export { DELIVERY_LABEL, LANE_LABEL };
 
+/** "Developer agent" → "Developer", "Front-end developer" → "Front-end". */
+export const shortName = (name: string) => name.replace(/ (agent|developer)$/i, "");
+
+/** The chat a chip sends to, or null (the backlog, nobody told, or no live chat). */
+export function chipThread(chip: SteerChip): string | null {
+  if (chip.kind === "lane") return chip.tell?.threadId ?? null;
+  return chip.threadId;
+}
+
+/** A chip can be sent: it doesn't wait on Rigo to pick a chat. */
+export const sendable = (chip: SteerChip) => !(chip.kind === "message" && chip.missing);
+
 /** What the phone knows, as Steer's context (pure, so the rules can be tested on real shapes). */
 export interface SteerSources {
   /** The repo's agents with their chats (the repo page's or the home card's roster). */
   readonly roster: ReadonlyArray<{
     readonly role: SteerRole;
     readonly name: string;
-    readonly chats: ReadonlyArray<{ readonly threadId: string }>;
+    readonly chats: ReadonlyArray<PresenceChat>;
   }>;
   readonly backlog: ReadonlyArray<SteerContext["backlog"][number]>;
   /** The phone's open questions, hub order (oldest first within a chat). */
@@ -444,6 +495,8 @@ export interface SteerSources {
       readonly title: string;
     }>;
   } | null;
+  /** Now, for which chats are live (chatPresence). */
+  readonly nowMs?: number;
 }
 
 /**
@@ -452,13 +505,33 @@ export interface SteerSources {
  * be placed goes to the developer (else the front-end, else maintenance).
  */
 export function steerContext(app: string, sources: SteerSources): SteerContext {
+  const nowMs = sources.nowMs ?? Date.now();
   const agents: SteerAgent[] = sources.roster.map((agent) => ({
     role: agent.role,
     name: agent.name,
-    threadId: agent.chats[0]?.threadId ?? null,
+    threadId: bestChat(agent.chats, nowMs)?.threadId ?? null,
     threadIds: agent.chats.map((chat) => chat.threadId),
   }));
   const { chat } = sources;
+  const chats: SteerChat[] = sources.roster.flatMap((agent) =>
+    agent.chats.map((entry) => ({
+      threadId: entry.threadId,
+      name: agent.name,
+      title: entry.title ?? null,
+      machine: entry.machine ?? null,
+      environmentId: entry.environmentId ?? null,
+      live: chatLife(entry, nowMs) === "live",
+    })),
+  );
+  if (chat && !chats.some((entry) => entry.threadId === chat.threadId))
+    chats.push({
+      threadId: chat.threadId,
+      name: chat.name,
+      title: chat.name,
+      machine: null,
+      environmentId: null,
+      live: true,
+    });
   const inScope = (entry: { readonly threadId: string; readonly app: string | null }) =>
     chat ? entry.threadId === chat.threadId : entry.app === app;
   const items: Array<SteerContext["items"][number]> = chat
@@ -496,5 +569,5 @@ export function steerContext(app: string, sources: SteerSources): SteerContext {
     : main?.threadId
       ? { threadId: main.threadId, name: main.name }
       : null;
-  return { backlog: sources.backlog, items, asks, agents, fallback };
+  return { backlog: sources.backlog, items, asks, agents, chats, fallback };
 }

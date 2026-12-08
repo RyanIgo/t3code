@@ -128,3 +128,49 @@ export function chatSummary({ reports, items, pages = [], nowMs }) {
   }
   return { at: new Date(nowMs).toISOString(), chats, machines, places };
 }
+
+/**
+ * Where each chat is, from every machine's last report, offline machines and archived chats
+ * included (#8 Steer): `{ title, machine, environmentId, seenAt, archived, running }` by thread
+ * id. `seenAt` is when its machine last reported, so the phone can skip a chat whose machine has
+ * gone quiet; `running` is a run going or a question waiting.
+ */
+export function chatPresence(reports) {
+  const presence = new Map();
+  for (const report of reports) {
+    const threads = Array.isArray(report.threads) ? report.threads : [];
+    for (const thread of threads) {
+      if (!thread || typeof thread.id !== "string") continue;
+      const previous = presence.get(thread.id);
+      if (previous && String(previous.seenAt) >= String(report.at)) continue;
+      presence.set(thread.id, {
+        title: thread.title ?? null,
+        machine: report.machine ?? null,
+        environmentId: report.environmentId ?? null,
+        seenAt: report.at ?? null,
+        archived: Boolean(thread.archivedAt || thread.deletedAt),
+        running: needsYou(thread) || working(thread),
+      });
+    }
+  }
+  return presence;
+}
+
+/** A roster with each chat's presence; a chat no machine reported has nulls (not verifiable). */
+export function rosterWithPresence(roster, presence) {
+  return roster.map((agent) => ({
+    ...agent,
+    chats: agent.chats.map((chat) => {
+      const seen = presence.get(chat.threadId);
+      return {
+        ...chat,
+        title: seen?.title ?? null,
+        machine: seen?.machine ?? null,
+        environmentId: seen?.environmentId ?? null,
+        seenAt: seen?.seenAt ?? null,
+        archived: seen?.archived ?? false,
+        running: seen?.running ?? false,
+      };
+    }),
+  }));
+}

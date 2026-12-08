@@ -23,7 +23,13 @@ export function parseFleetNav(body: unknown): readonly FleetNavItem[] {
   });
 }
 
-const nav = createHubResource("/fleet/nav", parseFleetNav, [] as readonly FleetNavItem[]);
+const nav = createHubResource(
+  "/fleet/nav",
+  parseFleetNav,
+  [] as readonly FleetNavItem[],
+  undefined,
+  { live: true },
+);
 
 export const useFleetNav = nav.useValue;
 

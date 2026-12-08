@@ -24,6 +24,7 @@ import {
   PlusIcon,
   SendIcon,
   TriangleAlertIcon,
+  Undo2Icon,
   UndoIcon,
   XIcon,
 } from "lucide-react";
@@ -67,7 +68,9 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { CreateItemForm } from "./CreateItemForm";
-import { ItemClosePopover, ItemStatusPopover } from "./ItemStatusPicker";
+import { ForYouBox } from "./ForYouBox";
+import { Linked } from "./LinkedText";
+import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
@@ -77,6 +80,8 @@ import {
   flagKey,
   FOLDED_GROUPS,
   groupItems,
+  MUTED_GROUPS,
+  nothingForYou,
   imageUrl,
   ITEM_STEPS,
   ITEM_TYPES,
@@ -85,6 +90,7 @@ import {
   type BlockKind,
   itemTrack,
   newAgentReplies,
+  splitHistory,
   openWork,
   pickupLabel,
   stalledMinutes,
@@ -141,43 +147,6 @@ function openLinksBeside(event: ReactMouseEvent<HTMLElement>): void {
   openInBrowser(href);
 }
 
-const URL_IN_TEXT = /(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g;
-
-/** The text split into plain runs and links, each keyed by its position in the text. */
-function linkParts(text: string) {
-  const parts: { part: string; isLink: boolean; key: string }[] = [];
-  let offset = 0;
-  text.split(URL_IN_TEXT).forEach((part, index) => {
-    parts.push({ part, isLink: index % 2 === 1, key: `${offset}:${part.length}` });
-    offset += part.length;
-  });
-  return parts;
-}
-
-/** Text with its web addresses as links (opened beside the item by the card's click handler). */
-function Linked(props: { readonly text: string }) {
-  const parts = linkParts(props.text);
-  return (
-    <>
-      {parts.map(({ part, isLink, key }) =>
-        isLink ? (
-          <a
-            key={key}
-            href={part}
-            target="_blank"
-            rel="noreferrer"
-            className="break-all text-info underline-offset-2 hover:underline"
-          >
-            {part}
-          </a>
-        ) : (
-          <span key={key}>{part}</span>
-        ),
-      )}
-    </>
-  );
-}
-
 /** The browser's starting width in the Items view: everything but the list and one card. */
 export function itemsBrowserWidth(): number {
   return typeof window === "undefined" ? 900 : Math.max(540, window.innerWidth - 640);
@@ -226,7 +195,7 @@ function WorkItemsOnHub(props: {
     null;
   // Where "next" goes: the next item that needs Rigo, else the next open item in the list.
   const others = groups
-    .filter((group) => !FOLDED_GROUPS.has(group.id))
+    .filter((group) => !FOLDED_GROUPS.has(group.id) && !MUTED_GROUPS.has(group.id))
     .flatMap((group) => group.items)
     .filter((item) => item.id !== active?.id && item.status !== "done");
   const next = others.find((item) => item.summary.needsYou) ?? others[0] ?? null;
@@ -339,6 +308,9 @@ function WorkItemsOnHub(props: {
                 }}
               />
             ) : null}
+            {loaded && nothingForYou(items) ? (
+              <p className="mt-2 px-1 text-sm text-muted-foreground">{nothingForYou(items)}</p>
+            ) : null}
             {loaded && items.length === 0 ? (
               <p className="px-1 py-4 text-sm text-muted-foreground">
                 No items yet. Create one (Alt+N); a screenshot can start it.
@@ -369,7 +341,8 @@ function WorkItemsOnHub(props: {
                       {group.label} · {group.items.length}
                     </button>
                   ) : (
-                    <div className="mt-2 mb-1.5 px-1 text-xs font-semibold text-muted-foreground">
+                    <div className="mt-2 mb-1.5 flex items-center gap-1.5 px-1 text-xs font-semibold text-muted-foreground">
+                      {MUTED_GROUPS.has(group.id) ? <AgentDot working={props.working} /> : null}
                       {group.label} · {group.items.length}
                     </div>
                   )}
@@ -385,6 +358,7 @@ function WorkItemsOnHub(props: {
                       threadId={props.threadRef.threadId}
                       now={now}
                       active={!creating && item.id === active?.id}
+                      muted={MUTED_GROUPS.has(group.id)}
                       onSelect={() => {
                         setCreating(false);
                         setSelected(item.id);
@@ -838,6 +812,8 @@ function ListRow(props: {
   readonly threadId: string;
   readonly active: boolean;
   readonly now: Date;
+  /** #10: the agent's item, greyed like disabled; still opens. */
+  readonly muted?: boolean;
   readonly onSelect: () => void;
 }) {
   const { item } = props;
@@ -874,6 +850,9 @@ function ListRow(props: {
         "relative mb-1.5 rounded-lg border bg-background hover:border-foreground/25",
         props.active && "border-primary bg-primary/5 ring-2 ring-primary/15",
         item.status === "done" && !props.active && "opacity-80",
+        props.muted &&
+          !props.active &&
+          "opacity-55 grayscale transition-opacity hover:opacity-90 focus-within:opacity-90",
       )}
     >
       <div className="absolute top-1.5 right-1.5 z-10">
@@ -886,6 +865,8 @@ function ListRow(props: {
             hold: s.hold,
             wontDo: s.wontDo,
           }}
+          // The open item stays open when its new status moves it to another group (#7).
+          onChanged={props.active ? props.onSelect : undefined}
         />
       </div>
       <button
@@ -1039,6 +1020,8 @@ function ItemCard(props: {
   const tests = new Map(item.comments.filter((c) => c.kind === "test").map((c) => [c.id, c]));
   const change = (body: Record<string, unknown>) =>
     changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
+  const { open, history } = splitHistory(item);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const unseen = newAgentReplies(item);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening the item reads the agent's new replies (after a moment, so a passing click doesn't)
   useEffect(() => {
@@ -1089,6 +1072,7 @@ function ItemCard(props: {
               hold: item.summary.hold,
               wontDo: item.summary.wontDo,
             }}
+            onChanged={props.onKeep}
           />
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
             {item.summary.hold
@@ -1100,13 +1084,21 @@ function ItemCard(props: {
           {item.status === "done" ? (
             <Button
               size="xs"
-              variant="ghost"
-              onClick={() => void change({ op: "status", status: "test" })}
+              variant="outline"
+              onClick={() => {
+                // The card stays on this item while it moves out of Done (#7).
+                props.onKeep();
+                void sendItemStatus(
+                  { threadId, item },
+                  { status: "test" },
+                  `#${item.number} reopened`,
+                );
+              }}
             >
-              Reopen
+              <Undo2Icon /> Reopen
             </Button>
           ) : (
-            <ItemClosePopover target={{ threadId, item }} />
+            <ItemClosePopover target={{ threadId, item }} onClosed={props.onKeep} />
           )}
         </div>
         <div className="flex items-center gap-1.5">
@@ -1161,6 +1153,21 @@ function ItemCard(props: {
         <Steps status={item.status} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
+        <ForYouBox key={item.id} item={item} />
+        {open.length > 0 ? (
+          <Section label="Open for you">
+            {open.map((comment) => (
+              <CommentCard
+                key={comment.id}
+                comment={comment}
+                outcome={null}
+                testTitle={null}
+                onResult={(outcome) => void change({ op: "result", test: comment.id, outcome })}
+                onAnswer={(answer) => void change({ op: "answer", question: comment.id, answer })}
+              />
+            ))}
+          </Section>
+        ) : null}
         <Section label="Details">
           {item.details ? (
             <p className="whitespace-pre-wrap">{item.details}</p>
@@ -1176,11 +1183,22 @@ function ItemCard(props: {
           <Pictures ids={item.images} />
         </Section>
         <Release item={item} onChange={(body) => void change({ op: "flag", ...body })} />
-        <Section label="Comments">
-          {item.comments.length === 0 ? (
+        <section className="mb-3">
+          <button
+            type="button"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((value) => !value)}
+            className="mb-1.5 flex cursor-pointer items-center gap-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase hover:text-foreground"
+          >
+            <ChevronRightIcon
+              className={cn("size-3.5 transition-transform", historyOpen && "rotate-90")}
+            />
+            History ({history.length})
+          </button>
+          {historyOpen && history.length === 0 ? (
             <Muted>Nothing yet. The agent posts things to test here.</Muted>
           ) : null}
-          {item.comments.map((comment) => (
+          {(historyOpen ? history : []).map((comment) => (
             <CommentCard
               key={comment.id}
               comment={comment}
@@ -1190,7 +1208,7 @@ function ItemCard(props: {
               onAnswer={(answer) => void change({ op: "answer", question: comment.id, answer })}
             />
           ))}
-        </Section>
+        </section>
       </div>
       <FeedbackBox
         threadRef={props.threadRef}

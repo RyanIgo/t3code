@@ -1860,6 +1860,7 @@ async function items(sub, allArgs) {
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
   items progress <#n> planned|helper|building|merged "<one line: what's happening>"
+  items foryou <#n> --next "<one or two plain lines: what Rigo does next>" [--answer "<short answer to his latest note>"]   |   items foryou <#n> --clear
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
   items brief <#n> [--worktree <path>] [--branch <name>]   # the helper's instructions, with its required check-ins
   items deploy start ["<first step>"] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
@@ -1929,6 +1930,13 @@ async function items(sub, allArgs) {
             `      ${answer.body.mode === "later" ? (item.handedAt ? "HANDED OVER: " : "SAVED FOR LATER (not yet): ") : "NEW FROM RIGO: "}${item.unread.join("; ")}`,
           );
         if (item.details) console.log(`      ${item.details.split("\n").join("\n      ")}`);
+        const box = item.forYou;
+        if (box?.next)
+          console.log(
+            `      for you${box.stale ? " (STALE: Rigo wrote since; set it again)" : ""}: ${box.next}`,
+          );
+        else if (box?.missing)
+          console.log(`      for you: NOT SET (items foryou ${item.number} --next "…")`);
         for (const card of item.comments.filter((c) => c.kind === "test")) {
           const result = item.comments.findLast((c) => c.kind === "result" && c.testId === card.id);
           const state = card.withdrawnAt ? "withdrawn" : (result?.outcome ?? "not tested");
@@ -1986,6 +1994,8 @@ async function items(sub, allArgs) {
     const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
     const at = `--chat ${chat}`;
     const n = `#${item.number}`;
+    // Commands take the bare number: an unquoted "#9" starts a shell comment.
+    const num = item.number;
     const rigo = item.comments.filter((c) => c.by !== "agent").slice(-6);
     const images = [...item.images, ...rigo.flatMap((c) => c.images ?? [])];
     console.log(
@@ -2010,11 +2020,12 @@ async function items(sub, allArgs) {
           : "Commit on your own branch. Don't merge, push to main, or deploy.",
         "",
         "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",
-        `1. Now, before anything else: ${desk} progress ${n} building "<what you're about to do>" ${at}`,
-        `2. If you can't go on (stuck, need an approval, or a question only Rigo can answer): ${desk} block ${n} stuck|approval|question "<what you need>" ${at}`,
+        `1. Now, before anything else: ${desk} progress ${num} building "<what you're about to do>" ${at}`,
+        `2. If you can't go on (stuck, need an approval, or a question only Rigo can answer): ${desk} block ${num} stuck|approval|question "<what you need>" ${at}`,
         `   Then stop and report back; don't guess.`,
-        `3. Every 15 minutes of work, or at each milestone: ${desk} progress ${n} building "<where you are>" ${at}`,
-        `4. When done and the project's checks pass: ${desk} note ${n} "Done on <branch> at <sha>: <what changed, what to look at>" ${at}`,
+        `3. Every 15 minutes of work, or at each milestone: ${desk} progress ${num} building "<where you are>" ${at}`,
+        `4. When done and the project's checks pass: ${desk} note ${num} "Done on <branch> at <sha>: <what changed, what to look at>" ${at}`,
+        `   and the card's For you box: ${desk} foryou ${num} --next "<what Rigo does once it's merged, one or two plain lines>" ${at}`,
         "   Then end with: branch, commit, checks run and their result, and what passing looks like for Rigo.",
         "",
         "Never mark the item done, never post test cards (the lead does after merging), never answer for Rigo.",
@@ -2098,6 +2109,10 @@ async function items(sub, allArgs) {
       where: options.where || undefined,
     }),
     unblock: () => ({ op: "block", item: ref, clear: true }),
+    foryou: () =>
+      "clear" in options
+        ? { op: "foryou", item: ref, clear: true }
+        : { op: "foryou", item: ref, next: options.next, answer: options.answer },
     remove: () => ({ op: "remove", item: ref }),
   };
   if (!bodies[sub]) fail(usage);

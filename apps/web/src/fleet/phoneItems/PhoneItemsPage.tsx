@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import {
   CheckIcon,
   ChevronLeftIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   CircleCheckBigIcon,
   MessageSquareIcon,
@@ -27,10 +28,20 @@ import { MessageAgentSheet, type MessageTarget } from "../phoneRepos/MessageAgen
 import { SteerButton } from "../phoneRepos/PhoneReposPage";
 import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
 import { useDictation } from "../workItems/dictation";
-import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/ItemStatusPicker";
+import { ForYouBox } from "../workItems/ForYouBox";
+import { Linked } from "../workItems/LinkedText";
+import {
+  AgentDot,
+  ItemStatusSheet,
+  sendItemStatus,
+  type StatusTarget,
+  StatusPill,
+} from "../workItems/ItemStatusPicker";
 import {
   FOLDED_GROUPS,
   groupItems,
+  MUTED_GROUPS,
+  nothingForYou,
   imageUrl,
   type WorkItem,
   type WorkMode,
@@ -99,33 +110,46 @@ function useLongPress(onLong: () => void, onTap: () => void) {
 
 function ItemRow(props: {
   readonly item: WorkItem;
+  /** #10: the agent's item, greyed like disabled; still opens. */
+  readonly muted?: boolean;
   readonly onOpen: () => void;
   readonly onPark: () => void;
 }) {
   const press = useLongPress(props.onPark, props.onOpen);
   const line = rowLine(props.item);
   return (
-    <button
-      type="button"
-      {...press}
+    <div
       className={cn(
-        "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl border bg-card py-2 ps-3 pe-2 text-left select-none active:bg-muted",
+        "flex min-h-11 w-full items-center gap-1 rounded-xl border bg-card ps-3 pe-1",
         props.item.summary.needsYou && "border-l-4 border-l-guest",
+        props.muted && "opacity-55 grayscale",
       )}
     >
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
+      <button
+        type="button"
+        {...press}
+        className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 py-2 text-left select-none active:opacity-70"
+      >
         <span className="text-sm">
           <span className="text-muted-foreground">#{props.item.number}</span> {props.item.title}
         </span>
         {line ? <span className="line-clamp-2 text-xs text-muted-foreground">{line}</span> : null}
-      </span>
-      <StatusPill
-        move={props.item.summary.move}
-        wontDo={props.item.summary.wontDo}
-        changeable={false}
-      />
-      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-    </button>
+      </button>
+      {/* The status is its own button: tap it to change the status or close the item. */}
+      <button
+        type="button"
+        aria-label={`Status of #${props.item.number}: change it`}
+        onClick={props.onPark}
+        className="flex min-h-11 shrink-0 cursor-pointer items-center gap-0.5 rounded-full px-1"
+      >
+        <StatusPill
+          move={props.item.summary.move}
+          wontDo={props.item.summary.wontDo}
+          changeable={false}
+        />
+        <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
+      </button>
+    </div>
   );
 }
 
@@ -240,10 +264,10 @@ function CheckCard(props: {
     >
       <div className="flex items-start gap-2">
         <span className={cn("min-w-0 flex-1 text-sm", computer && "text-muted-foreground")}>
-          {check.test.text}
+          <Linked text={check.test.text} />
           {check.test.pass ? (
             <span className="mt-1 block text-xs text-muted-foreground">
-              Passing: {check.test.pass}
+              Passing: <Linked text={check.test.pass} />
             </span>
           ) : null}
         </span>
@@ -332,26 +356,74 @@ function ItemView(props: {
   const notes = item.comments.filter(
     (comment) => comment.kind !== "test" && comment.kind !== "result" && comment.text,
   );
+  // #9: open checks stay in view; tested ones and the notes fold under History.
+  const openChecks = checks.filter((check) => check.outcome === null);
+  const doneChecks = checks.filter((check) => check.outcome !== null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <h2 className="text-lg font-semibold">
           <span className="text-muted-foreground">#{item.number}</span> {item.title}
         </h2>
-        <button
-          type="button"
-          aria-label="Change its status"
-          onClick={() => props.onStatus(false)}
-          className="cursor-pointer self-start rounded-full"
-        >
-          <StatusPill move={item.summary.move} wontDo={item.summary.wontDo} size="touch" />
-        </button>
-        {item.block ? (
-          <p className="rounded-lg bg-warning/12 p-2 text-sm">Raised: {item.block.text}</p>
-        ) : item.progress ? (
-          <p className="text-sm text-muted-foreground">{item.progress.text}</p>
+        <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5">
+          <span className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+            Status
+          </span>
+          <button
+            type="button"
+            aria-label="Change its status"
+            onClick={() => props.onStatus(false)}
+            className="flex min-h-11 cursor-pointer items-center gap-0.5 rounded-full"
+          >
+            <StatusPill move={item.summary.move} wontDo={item.summary.wontDo} size="touch" />
+            <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
+          </button>
+          <span className="flex-1" />
+          {item.status === "done" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() =>
+                void changeWorkItems(threadId, { op: "status", item: item.id, status: "test" })
+                  .then(() =>
+                    toastManager.add({ type: "success", title: `#${item.number} reopened` }),
+                  )
+                  .catch(failToast)
+              }
+            >
+              Reopen
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => props.onStatus(true)}
+            >
+              Close
+            </Button>
+          )}
+        </div>
+        {item.summary.wontDo ? (
+          <p className="text-sm text-muted-foreground">Won't do: {item.summary.wontDo}</p>
         ) : null}
-        {item.details ? <p className="text-sm whitespace-pre-wrap">{item.details}</p> : null}
+        {item.block ? (
+          <p className="rounded-lg bg-warning/12 p-2 text-sm">
+            Raised: <Linked text={item.block.text} />
+          </p>
+        ) : item.progress ? (
+          <p className="text-sm text-muted-foreground">
+            <Linked text={item.progress.text} />
+          </p>
+        ) : null}
+        <ForYouBox key={item.id} item={item} touch />
+        {item.details ? (
+          <p className="text-sm whitespace-pre-wrap">
+            <Linked text={item.details} />
+          </p>
+        ) : null}
         {item.images.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {item.images.map((id) => (
@@ -362,11 +434,11 @@ function ItemView(props: {
           </div>
         ) : null}
       </div>
-      {checks.length > 0 ? (
+      {openChecks.length > 0 ? (
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold text-muted-foreground uppercase">Checks</h3>
           <ul className="flex flex-col gap-2">
-            {checks.map((check) => (
+            {openChecks.map((check) => (
               <CheckCard
                 key={check.test.id}
                 threadId={threadId}
@@ -378,17 +450,44 @@ function ItemView(props: {
           </ul>
         </section>
       ) : null}
-      {notes.length > 0 ? (
+      {notes.length + doneChecks.length > 0 ? (
         <section className="flex flex-col gap-1.5">
-          <h3 className="text-sm font-semibold text-muted-foreground uppercase">Notes</h3>
-          {notes.slice(-6).map((comment) => (
-            <p key={comment.id} className="rounded-lg border bg-card p-2 text-sm">
-              <span className="text-xs text-muted-foreground">
-                {comment.by === "Rigo" ? "You" : "Agent"}:{" "}
-              </span>
-              {comment.text}
-            </p>
-          ))}
+          <button
+            type="button"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((value) => !value)}
+            className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-muted-foreground uppercase"
+          >
+            <ChevronRightIcon
+              className={cn("size-4 transition-transform", historyOpen && "rotate-90")}
+            />
+            History ({notes.length + doneChecks.length})
+          </button>
+          {historyOpen ? (
+            <>
+              {doneChecks.length > 0 ? (
+                <ul className="flex flex-col gap-2">
+                  {doneChecks.map((check) => (
+                    <CheckCard
+                      key={check.test.id}
+                      threadId={threadId}
+                      item={item}
+                      app={props.app}
+                      check={check}
+                    />
+                  ))}
+                </ul>
+              ) : null}
+              {notes.toReversed().map((comment) => (
+                <p key={comment.id} className="rounded-lg border bg-card p-2 text-sm">
+                  <span className="text-xs text-muted-foreground">
+                    {comment.by === "agent" ? "Agent" : "You"}:{" "}
+                  </span>
+                  <Linked text={comment.text} />
+                </p>
+              ))}
+            </>
+          ) : null}
         </section>
       ) : null}
       <section className="flex flex-col gap-2">
@@ -425,14 +524,25 @@ function ItemView(props: {
         >
           <Undo2Icon /> Back to agent
         </Button>
-        <Button
-          size="xl"
-          variant="outline"
-          disabled={item.summary.move === "done"}
-          onClick={() => props.onStatus(true)}
-        >
-          <CircleCheckBigIcon /> Close
-        </Button>
+        {item.status === "done" ? (
+          <Button
+            size="xl"
+            variant="outline"
+            onClick={() =>
+              void sendItemStatus(
+                { threadId, item },
+                { status: "test" },
+                `#${item.number} reopened`,
+              )
+            }
+          >
+            <Undo2Icon /> Reopen
+          </Button>
+        ) : (
+          <Button size="xl" variant="outline" onClick={() => props.onStatus(true)}>
+            <CircleCheckBigIcon /> Close
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -442,6 +552,7 @@ function Group(props: {
   readonly label: string;
   readonly count: number;
   readonly folded: boolean;
+  readonly muted?: boolean;
   readonly children: ReactNode;
 }) {
   const [open, setOpen] = useState(!props.folded);
@@ -454,6 +565,7 @@ function Group(props: {
         className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-muted-foreground"
       >
         <ChevronRightIcon className={cn("size-4 transition-transform", open && "rotate-90")} />
+        {props.muted ? <AgentDot /> : null}
         {props.label} · {props.count}
       </button>
       {open ? <ul className="flex flex-col gap-1.5">{props.children}</ul> : null}
@@ -470,26 +582,44 @@ function Group(props: {
 export function PhoneItemsPage(props: {
   readonly threadId: string;
   readonly environmentId: string | null;
+  /**
+   * #11 pass 3: drawn in the desktop home's right-hand area. The open item is the home's (it is in
+   * the address), and Back closes the panel instead of leaving the page.
+   */
+  readonly embedded?: {
+    readonly item: number | null;
+    readonly onItem: (number: number | null) => void;
+    readonly onClose: () => void;
+  };
 }) {
-  const { threadId } = props;
+  const { threadId, embedded } = props;
   const { items, loaded, app, meta } = useWorkItems(threadId);
   const threads = useVisibleThreadShells();
   const title = threads.find((thread) => thread.id === threadId)?.title ?? "Work Items";
   const router = useRouter();
   const openChat = useOpenChat();
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [ownOpenId, setOwnOpenId] = useState<string | null>(null);
   const [status, setStatus] = useState<{ target: StatusTarget; closing: boolean } | null>(null);
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
-  const open = items.find((item) => item.id === openId) ?? null;
+  const open =
+    (embedded
+      ? items.find((item) => item.number === embedded.item)
+      : items.find((item) => item.id === ownOpenId)) ?? null;
+  const setOpenId = (id: string | null) => {
+    if (!embedded) return setOwnOpenId(id);
+    embedded.onItem(items.find((item) => item.id === id)?.number ?? null);
+  };
   const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
 
   const back = (
     <Button
       size="icon-lg"
       variant="ghost"
-      aria-label={open ? "All items" : "Back"}
-      onClick={() => (open ? setOpenId(null) : router.history.back())}
+      aria-label={open ? "All items" : embedded ? "Close" : "Back"}
+      onClick={() =>
+        open ? setOpenId(null) : embedded ? embedded.onClose() : router.history.back()
+      }
     >
       <ChevronLeftIcon />
     </Button>
@@ -519,7 +649,12 @@ export function PhoneItemsPage(props: {
         end={chatButton}
         bordered
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-24">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3",
+          embedded ? "pb-8 *:mx-auto *:w-full *:max-w-3xl" : "pb-24",
+        )}
+      >
         {open ? (
           <ItemView
             key={open.id}
@@ -573,6 +708,9 @@ export function PhoneItemsPage(props: {
               <p className="text-sm text-muted-foreground">No Work Items on this chat yet.</p>
             ) : null}
             {!loaded ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+            {loaded && nothingForYou(items) ? (
+              <p className="text-sm text-muted-foreground">{nothingForYou(items)}</p>
+            ) : null}
             {groupItems(items).map((group) =>
               group.items.length === 0 ? null : (
                 <Group
@@ -580,11 +718,13 @@ export function PhoneItemsPage(props: {
                   label={group.label}
                   count={group.items.length}
                   folded={FOLDED_GROUPS.has(group.id)}
+                  muted={MUTED_GROUPS.has(group.id)}
                 >
                   {group.items.map((item) => (
                     <li key={item.id}>
                       <ItemRow
                         item={item}
+                        muted={MUTED_GROUPS.has(group.id)}
                         onOpen={() => setOpenId(item.id)}
                         onPark={() =>
                           setStatus({ target: statusTarget(threadId, item), closing: false })
@@ -597,7 +737,7 @@ export function PhoneItemsPage(props: {
             )}
             {items.length > 0 ? (
               <p className="text-center text-xs text-muted-foreground">
-                Press and hold an item to park it or change its status.
+                Tap an item's status to change it or close it.
               </p>
             ) : null}
           </>

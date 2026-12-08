@@ -1,6 +1,7 @@
 import { Option, Schema } from "effect";
 
 import { createHubResource } from "../hubResource";
+import { bestChat, chatWhere } from "./chatPresence";
 import type { PhoneNow } from "../phoneNow/phoneNowData";
 import { changeWorkItems } from "../workItems/workItemsStore";
 
@@ -19,6 +20,10 @@ const AgentChat = Schema.Struct({
   title: Schema.optional(Schema.NullOr(Schema.String)),
   machine: Schema.optional(Schema.NullOr(Schema.String)),
   environmentId: Schema.optional(Schema.NullOr(Schema.String)),
+  /** When its machine last reported, whether it's archived, and whether a run is going (Steer). */
+  seenAt: Schema.optional(Schema.NullOr(Schema.String)),
+  archived: Schema.optional(Schema.Boolean),
+  running: Schema.optional(Schema.Boolean),
 });
 const Agent = Schema.Struct({
   role: Schema.Literals(["frontend", "developer", "maintenance"]),
@@ -120,6 +125,7 @@ const home = createHubResource(
   (body) => Option.getOrElse(decodeHome(body), () => EMPTY_HOME),
   EMPTY_HOME,
   20_000,
+  { live: true },
 );
 export const useHubHome = home.useValue;
 
@@ -133,6 +139,7 @@ const pageResource = (app: string) => {
       (body) => Option.getOrNull(decodePage(body)),
       null,
       10_000,
+      { live: true },
     );
     pages.set(app, resource);
   }
@@ -168,11 +175,23 @@ export const moveBacklogItem = (
 export const orderLane = (app: string, lane: BacklogLane, ids: ReadonlyArray<string>) =>
   postHub(backlogPath(app), { lane, order: ids }).then(() => refreshRepoPage(app));
 
-const addBacklog = (
+/** Adds an item to a repo's backlog (an idea from the phone unless said otherwise). */
+export const addBacklog = (
   app: string,
-  item: { readonly title: string; readonly kind?: string; readonly lane?: BacklogLane },
+  item: {
+    readonly title: string;
+    readonly kind?: string;
+    readonly lane?: BacklogLane;
+    readonly source?: string;
+  },
 ) =>
   postHub(backlogPath(app), { kind: "idea", source: "Rigo (phone)", ...item }).then(() =>
+    refreshRepoPage(app),
+  );
+
+/** Changes the repo page's one-line next step (#11, the desktop repo page's Edit). */
+export const setNextStep = (app: string, nextStep: string) =>
+  postHub(`/fleet/projects/${encodeURIComponent(app)}`, { nextStep }).then(() =>
     refreshRepoPage(app),
   );
 
@@ -216,22 +235,33 @@ export function shortTitle(text: string): string {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40))}…`;
 }
 
-/** The agent chat to message: the type's newest chat, if it has one. */
-export const agentChat = (agent: Agent): AgentChat | null => agent.chats[0] ?? null;
+/**
+ * The agent chat to message: the type's best live chat (running, on a machine reporting now, then
+ * newest); null when none is live, so nothing is sent into an archived or quiet chat.
+ */
+export const agentChat = (agent: Agent, nowMs = Date.now()): AgentChat | null =>
+  bestChat(agent.chats, nowMs);
 
 export type AgentLook = "waiting" | "working" | "idle" | "none";
-export const agentLook = (agent: Agent): AgentLook =>
-  agent.state === "waiting" || agent.state === "working" || agent.state === "idle"
-    ? agent.state
-    : "none";
+export const agentLook = (agent: Agent, nowMs = Date.now()): AgentLook => {
+  const state = agentChat(agent, nowMs)?.state;
+  return state === "waiting" || state === "working" || state === "idle" ? state : "none";
+};
 
-/** "Waiting on you", "On: alternates export", "Idle", "No chat yet". */
-export function agentLine(agent: Agent): string {
-  const look = agentLook(agent);
-  if (look === "none") return "No chat yet";
+/** "Waiting on you", "On: alternates export", "Idle", "No live chat", "No chat yet". */
+export function agentLine(agent: Agent, nowMs = Date.now()): string {
+  const chat = agentChat(agent, nowMs);
+  if (!chat) return agent.chats.length > 0 ? "No live chat" : "No chat yet";
+  const look = agentLook(agent, nowMs);
   if (look === "waiting") return "Waiting on you";
-  if (agent.on) return `On: ${agent.on}`;
+  if (chat.on) return `On: ${chat.on}`;
   return look === "working" ? "Working" : "Idle";
+}
+
+/** Which chat is the agent, in words ("'Precon: bids split' on igo-dell"); null with none live. */
+export function agentWhere(agent: Agent, nowMs = Date.now()): string | null {
+  const chat = agentChat(agent, nowMs);
+  return chat ? chatWhere(chat) : null;
 }
 
 export interface WaitingChip {
@@ -286,7 +316,9 @@ export function waitingFor(
       ticket.who ? `1 ticket: ${ticket.who}` : "1 ticket",
       ticket.type === "hotfix" ? "red" : "amber",
     );
-  const agentsWaiting = (repo?.roster ?? []).filter((agent) => agent.state === "waiting").length;
+  const agentsWaiting = (repo?.roster ?? []).filter(
+    (agent) => agentLook(agent) === "waiting",
+  ).length;
   add(agentsWaiting, `${plural(agentsWaiting, "agent")} waiting`, "amber");
   return { chips, total, red };
 }

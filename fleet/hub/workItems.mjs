@@ -158,8 +158,12 @@ export function itemSummary(item) {
   const toTest = pendingTests(item).length;
   const questions = openQuestions(item);
   const blocked = item.blocked && !item.blocked.answeredAt ? item.blocked.kind : null;
+  // #7: Rigo put it on his own plate ("Your move", or Reopen) — his until he moves it on.
+  const mine = item.status === "test" && Boolean(item.yourMoveAt);
   const needsYou =
-    item.status !== "done" && !isHeld(item) && (toTest > 0 || questions > 0 || Boolean(blocked));
+    item.status !== "done" &&
+    !isHeld(item) &&
+    (toTest > 0 || questions > 0 || Boolean(blocked) || mine);
   return {
     tests: results.length,
     toTest,
@@ -196,9 +200,20 @@ function settleStatus(item) {
     .filter((c) => c.kind === "result" && c.outcome === "fail" && results.get(c.testId) === "fail")
     .reduce((latest, c) => (c.at > latest ? c.at : latest), "");
   const pending = pendingTests(item);
-  const outcomes = [...results.values()];
+  // Checks that still count: untested checks parked by a hand-back don't, so an item whose
+  // newer checks all passed isn't held back by ones Rigo never ran.
+  const counted = item.comments.filter(
+    (c) =>
+      c.kind === "test" &&
+      results.has(c.id) &&
+      (results.get(c.id) !== null || afterHandBack(item, c)),
+  );
+  const outcomes = counted.map((c) => results.get(c.id));
+  // A fail is settled once a check posted after it has passed (the fix was tested).
+  const failSettled =
+    Boolean(lastFailAt) && counted.some((c) => c.at > lastFailAt && results.get(c.id) === "pass");
   if (lastFailAt && pending.some((c) => c.at > lastFailAt)) item.status = "test";
-  else if (outcomes.includes("fail")) item.status = "agent";
+  else if (outcomes.includes("fail") && !failSettled) item.status = "agent";
   else if (pending.length > 0) item.status = "test";
   else if (outcomes.includes(null)) item.status = "agent";
   else item.status = openQuestions(item) === 0 ? "done" : "test";
@@ -217,6 +232,8 @@ function touch(state, item, at, by, what) {
     item.updatedBy = by;
     // An item that leaves Done (reopened, or a new check from the agent) is no longer "Won't do".
     if (item.status !== "done") delete item.wontDo;
+    // "Your move" set by hand lasts while the item stays at Test.
+    if (item.status !== "test") delete item.yourMoveAt;
     if (!isAgent(by) && what) {
       item.lastHumanAt = at;
       // Rigo answered on the item: whatever was raised to him is his to have seen.
@@ -392,6 +409,7 @@ export function changeItems(current, body, { at, by, id }) {
       return { error: "outcome is done or wontdo" };
     if (wontDo && body.status !== "done") return { error: "Won't do closes the item: status done" };
     if (wontDo && !reason) return { error: "Say why it won't be done." };
+    const reopened = item.status === "done" && body.status !== "done";
     item.status = body.status;
     if (held) item.hold = { reason, by, at };
     else delete item.hold;
@@ -400,9 +418,13 @@ export function changeItems(current, body, { at, by, id }) {
     if (!isAgent(by)) {
       // Rigo sends it to the agent: what was waiting on him is parked, like "Back to agent".
       if (body.status === "agent") item.handedBackAt = at;
-      // Rigo puts it back on his own plate: the checks parked by an earlier hand-back count again.
-      if (body.status === "test") delete item.handedBackAt;
-    }
+      // Rigo puts it back on his own plate: the checks parked by an earlier hand-back count again,
+      // and it reads "Your move" even with nothing open (a reopened item, a decision to make).
+      if (body.status === "test") {
+        delete item.handedBackAt;
+        item.yourMoveAt = at;
+      }
+    } else delete item.yourMoveAt;
     if (reason)
       item.comments.push({
         id,
@@ -419,7 +441,7 @@ export function changeItems(current, body, { at, by, id }) {
       by,
       wontDo
         ? `closed as won't do: ${reason}`
-        : `moved to ${body.status}${reason ? `: ${reason}` : ""}`,
+        : `${reopened ? "reopened, " : ""}moved to ${body.status}${reason ? `: ${reason}` : ""}`,
     );
     return { state, item };
   }
@@ -699,6 +721,21 @@ export function changeItems(current, body, { at, by, id }) {
     );
     return { state, item };
   }
+  if (op === "foryou") {
+    // #9: the agent's short "For you" box on the card: its answer to Rigo's latest note and the
+    // one or two plain lines on what he does next. Not history; replaced each time it is set.
+    if (!isAgent(by)) return { error: "Only the agent sets the For you box." };
+    if (body.clear === true) {
+      delete item.forYou;
+      touch(state, item, at, by);
+      return { state, item };
+    }
+    const next = clip(body.next, MAX.field);
+    if (!next) return { error: "Say what Rigo does next (--next)." };
+    item.forYou = { answer: optional(body.answer, MAX.field), next, at, by };
+    touch(state, item, at, by);
+    return { state, item };
+  }
   if (op === "seen") {
     // Rigo opened the item: the agent's replies so far are read. Not a change for the agent.
     if (isAgent(by)) return { error: "Only Rigo marks agent replies read." };
@@ -728,7 +765,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question, foryou",
   };
 }
 
@@ -865,10 +902,27 @@ export function wakeDue(state, nowMs) {
   }
   const told = Math.max(state.agentSeen ?? 0, state.toldVersion ?? 0);
   if ((state.humanVersion ?? 0) <= told) return null;
-  // Only changes made since the hub started keeping time; older unread changes wait for a window.
-  if (!state.lastHumanAt) return null;
+  // Changes saved before the hub kept their time have waited long enough: wake for them now.
+  if (!state.lastHumanAt) return "changes";
   const quietFor = nowMs - Date.parse(state.lastHumanAt);
   return quietFor >= WAKE_QUIET_MS ? "changes" : null;
+}
+
+/**
+ * Re-applies the status rule to every open item (an item at Agent working or Your move whose
+ * checks were settled under an older rule). Returns how many changed; the caller saves.
+ */
+export function resettleAll(workItems) {
+  let changed = 0;
+  for (const state of Object.values(workItems ?? {})) {
+    for (const item of state?.items ?? []) {
+      if (item.status !== "agent" && item.status !== "test") continue;
+      const before = item.status;
+      settleStatus(item);
+      if (item.status !== before) changed += 1;
+    }
+  }
+  return changed;
 }
 
 /** What the agent is told when Rigo sends something from the phone (#8). */
@@ -1128,6 +1182,59 @@ function changeDeploys(state, body, { at, by, id }) {
   };
 }
 
+/** Rigo's latest word on an item: a note, picture, voice, pass/fail or answer (#9). */
+function lastRigoAt(item) {
+  let latest = "";
+  for (const comment of item.comments ?? []) {
+    if (!isAgent(comment.by) && comment.at > latest) latest = comment.at;
+    if (comment.answer && !isAgent(comment.answer.by) && comment.answer.at > latest)
+      latest = comment.answer.at;
+  }
+  return latest;
+}
+
+const PROGRESS_NOTE = new RegExp(`^(${PROGRESS_STAGES.join("|")}): `);
+const MAX_UNOPENED = 6;
+
+/**
+ * #9: the "For you" box at the top of an item card. `answer` is what the agent set, or else its
+ * latest note after Rigo's latest note; `stale` when Rigo has written since the agent set it;
+ * `missing` when an open item has no box yet; `unopened` the agent's posts since Rigo last opened
+ * the item (newest first).
+ */
+export function forYouView(item) {
+  const set = item.forYou ?? null;
+  const rigoAt = lastRigoAt(item);
+  const stale = Boolean(set) && rigoAt > set.at;
+  const own = set?.answer && !stale ? set.answer : null;
+  const reply = rigoAt
+    ? (item.comments ?? [])
+        .filter(
+          (c) =>
+            isAgent(c.by) &&
+            c.at > rigoAt &&
+            (c.kind === "note" || c.kind === "interpretation") &&
+            !PROGRESS_NOTE.test(c.text ?? ""),
+        )
+        .at(-1)
+    : undefined;
+  const seen = item.rigoSeenAt ?? "";
+  const unopened = (item.comments ?? [])
+    .filter((c) => isAgent(c.by) && c.at > seen && !c.withdrawnAt)
+    .slice(-MAX_UNOPENED)
+    .reverse()
+    .map((c) => ({ id: c.id, kind: c.kind, at: c.at, text: clip(firstLine(c.text), 160) }));
+  return {
+    answer: own ?? (reply ? reply.text : null),
+    answerFrom: own ? "agent" : reply ? "note" : null,
+    next: set?.next ?? null,
+    at: set?.at ?? null,
+    stale,
+    missing: !set && item.status !== "done",
+    unopened,
+  };
+}
+
 export function itemsView(state) {
   const current = state ?? emptyItems();
   const agentSeen = current.agentSeen ?? 0;
@@ -1148,6 +1255,7 @@ export function itemsView(state) {
         handedAt: item.handedAt ?? null,
         flagged: item.flagged === true,
         summary: itemSummary(item),
+        forYou: forYouView(item),
         unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),
       };
     }),

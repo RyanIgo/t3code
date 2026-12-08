@@ -35,14 +35,16 @@ const SENT: Record<Delivery, string> = {
 export function MessageAgentSheet(props: {
   readonly target: MessageTarget | null;
   readonly onClose: () => void;
+  /** The desktop repo page (#11) opens it as a side panel; the phone, from the bottom. */
+  readonly side?: "bottom" | "right";
 }) {
   const body = useRef<HTMLDivElement>(null);
   return (
     <Sheet open={props.target !== null} onOpenChange={(open) => !open && props.onClose()}>
       <SheetPopup
-        side="bottom"
+        side={props.side ?? "bottom"}
         showCloseButton={false}
-        className="max-h-[92dvh]"
+        className={props.side === "right" ? "w-[30rem] max-w-[calc(100vw-3rem)]" : "max-h-[92dvh]"}
         initialFocus={body}
       >
         {props.target ? (

@@ -825,7 +825,7 @@
       .map(
         (c) => `<div class="chat">
       <div class="row" style="justify-content: space-between"><span><span class="dot ${c.state}"></span>${c.environmentId ? `<a href="${chatLink(c)}" target="_blank" rel="noopener">${esc(c.title || c.threadId.slice(0, 8))}</a>` : esc(c.title || c.threadId.slice(0, 8))}</span>${typeSelect(c.threadId, a.role)}</div>
-      <div class="muted" style="font-size: 12.5px">${esc(stateName(c.state))}${c.machine ? ` · ${esc(c.machine)}` : " · not open on any machine"}</div>
+      <div class="muted" style="font-size: 12.5px">${esc(stateName(c.state))}${c.archived ? " · archived" : c.machine ? ` · ${esc(c.machine)}` : " · not open on any machine"}</div>
       ${c.on ? `<div>On: ${esc(c.on)}</div>` : ""}
       ${c.next ? `<div class="muted">Next: ${esc(c.next)}</div>` : ""}
       ${c.ask ? `<div class="ask"><code>${esc(c.ask)}</code><button data-copy="${esc(c.ask)}">Copy</button></div>` : ""}

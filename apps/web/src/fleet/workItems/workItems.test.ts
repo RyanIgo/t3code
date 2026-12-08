@@ -4,17 +4,23 @@ import {
   cleanUrl,
   currentChoice,
   flagKey,
+  FOLDED_GROUPS,
   groupItems,
+  MUTED_GROUPS,
+  nothingForYou,
   itemsChangedMessage,
   itemTrack,
   stalledMinutes,
   nextPickup,
   openWork,
+  optimisticItems,
   pickupLabel,
   pillLabel,
   parseShorthand,
   parseWorkItems,
+  splitHistory,
   testOutcomes,
+  unopenedPosts,
 } from "./workItems";
 
 const raw = (over: Record<string, unknown>) => ({
@@ -111,6 +117,54 @@ describe("groupItems and testOutcomes", () => {
       ["done", []],
       ["stashed", ["s"]],
     ]);
+  });
+
+  it("#10: lists the agent's items open but muted, after what is Rigo's", () => {
+    const items = parseWorkItems({
+      items: [
+        raw({ id: "a", status: "agent" }),
+        raw({ id: "t", status: "test" }),
+        raw({ id: "n" }),
+      ],
+    });
+    const groups = groupItems(items);
+    expect(groups.map((group) => [group.id, group.items.map((item) => item.id)])).toEqual([
+      ["pinned", []],
+      ["you", []],
+      ["new", ["n"]],
+      ["agent", ["a", "t"]],
+      ["waiting", []],
+      ["parked", []],
+      ["done", []],
+      ["stashed", []],
+    ]);
+    expect(FOLDED_GROUPS.has("agent")).toBe(false);
+    expect(MUTED_GROUPS.has("agent")).toBe(true);
+    expect(["waiting", "parked", "done", "stashed"].every((id) => FOLDED_GROUPS.has(id))).toBe(
+      true,
+    );
+  });
+
+  it("#10: says when nothing is Rigo's move, with how many the agent has", () => {
+    const agent = (id: string) => raw({ id, status: "agent", summary: { move: "agent" } });
+    expect(nothingForYou(parseWorkItems({ items: [agent("a"), agent("b")] }))).toBe(
+      "Nothing for you right now: 2 items with the agent",
+    );
+    expect(nothingForYou(parseWorkItems({ items: [agent("a"), raw({ id: "n" })] }))).toBe(
+      "Nothing for you right now: 1 item with the agent",
+    );
+    expect(nothingForYou(parseWorkItems({ items: [raw({ id: "d", status: "done" })] }))).toBe(
+      "Nothing for you right now",
+    );
+    expect(
+      nothingForYou(
+        parseWorkItems({
+          items: [agent("a"), raw({ id: "y", status: "test", summary: { needsYou: true } })],
+        }),
+      ),
+    ).toBeNull();
+    expect(nothingForYou([])).toBeNull();
+    expect(nothingForYou(parseWorkItems({ items: [raw({ id: "s", stashed: true })] }))).toBeNull();
   });
 
   it("reads an item's flag, Dev when the stage is unknown", () => {
@@ -362,5 +416,123 @@ describe("item tracker on older items", () => {
       "current",
       "todo",
     ]);
+  });
+});
+
+// #7: a status change shows where it was tapped before the hub answers.
+describe("optimisticItems", () => {
+  const items = parseWorkItems({
+    items: [
+      raw({ id: "a", number: 1, status: "test", summary: { move: "agent", needsYou: false } }),
+      raw({ id: "b", number: 2 }),
+    ],
+  });
+  const at = "2026-12-08T12:00:00Z";
+
+  it("closes as Won't do with its reason, and reopens as Rigo's move without it", () => {
+    const closed = optimisticItems(
+      items,
+      { op: "status", item: "a", status: "done", outcome: "wontdo", reason: " Not needed " },
+      at,
+    )!;
+    expect(closed[0]).toMatchObject({ status: "done", updatedAt: at });
+    expect(closed[0]!.summary).toMatchObject({ move: "done", wontDo: "Not needed" });
+    expect(pillLabel(closed[0]!.summary.move, closed[0]!.summary.wontDo)).toBe("Won't do");
+    expect(
+      groupItems(closed)
+        .find((group) => group.id === "done")
+        ?.items.map((i) => i.id),
+    ).toEqual(["a"]);
+    const reopened = optimisticItems(closed, { op: "status", item: "a", status: "test" }, at)!;
+    expect(reopened[0]!.summary).toMatchObject({ move: "you", needsYou: true, wontDo: null });
+    expect(
+      groupItems(reopened)
+        .find((group) => group.id === "you")
+        ?.items.map((i) => i.id),
+    ).toEqual(["a"]);
+    // The other item is untouched.
+    expect(reopened[1]).toBe(items[1]);
+  });
+
+  it("holds with the reason, and leaves anything but a status change to the hub", () => {
+    const parked = optimisticItems(
+      items,
+      { op: "status", item: "b", status: "parked", reason: "after the release" },
+      at,
+    )!;
+    expect(parked[1]!.summary).toMatchObject({ move: "parked", hold: "after the release" });
+    expect(optimisticItems(items, { op: "comment", item: "a", text: "x" }, at)).toBeNull();
+    expect(optimisticItems(items, { op: "status", item: "zz", status: "done" }, at)).toBeNull();
+    expect(optimisticItems(items, { op: "status", item: "a", status: "bogus" }, at)).toBeNull();
+  });
+});
+
+describe("the For you box (#9)", () => {
+  it("reads the hub's box, and an older hub's missing box as missing on open items", () => {
+    const [set, old, done] = parseWorkItems({
+      items: [
+        raw({
+          forYou: { answer: "Yes", answerFrom: "agent", next: "Tap Reopen", at: "x", stale: true },
+        }),
+        raw({ id: "b" }),
+        raw({ id: "c", status: "done" }),
+      ],
+    });
+    expect(set!.forYou).toMatchObject({ answer: "Yes", next: "Tap Reopen", stale: true });
+    expect(set!.forYou.missing).toBe(false);
+    expect(old!.forYou).toMatchObject({ next: null, missing: true, stale: false });
+    expect(done!.forYou.missing).toBe(false);
+  });
+
+  it("lists the agent's posts since a time, newest first, without withdrawn ones", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          comments: [
+            { id: "o", kind: "note", by: "agent", at: "2026-12-08T09:00:00Z", text: "old" },
+            { id: "r", kind: "note", by: "rigo", at: "2026-12-08T10:00:00Z", text: "mine" },
+            { id: "n", kind: "note", by: "agent", at: "2026-12-08T10:01:00Z", text: "new" },
+            { id: "t", kind: "test", by: "agent", at: "2026-12-08T10:02:00Z", text: "check" },
+            {
+              id: "w",
+              kind: "test",
+              by: "agent",
+              at: "2026-12-08T10:03:00Z",
+              text: "gone",
+              withdrawnAt: "2026-12-08T10:04:00Z",
+            },
+          ],
+        }),
+      ],
+    });
+    expect(unopenedPosts(item!, "2026-12-08T09:30:00Z").map((c) => c.id)).toEqual(["t", "n"]);
+    expect(unopenedPosts(item!, null).map((c) => c.id)).toEqual(["t", "n", "o"]);
+  });
+
+  it("keeps untested checks and open questions out of the history fold", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          comments: [
+            { id: "t1", kind: "test", by: "agent", text: "passed one" },
+            { id: "r1", kind: "result", testId: "t1", outcome: "pass" },
+            { id: "t2", kind: "test", by: "agent", text: "open one" },
+            { id: "q1", kind: "question", by: "agent", text: "A or B?", options: ["A", "B"] },
+            {
+              id: "q2",
+              kind: "question",
+              by: "agent",
+              text: "done?",
+              options: ["y", "n"],
+              answer: { text: "y", by: "rigo" },
+            },
+            { id: "n1", kind: "note", by: "agent", text: "did it" },
+          ],
+        }),
+      ],
+    });
+    const { open, history } = splitHistory(item!);
+    expect(open.map((c) => c.id)).toEqual(["t2", "q1"]);
+    expect(history.map((c) => c.id)).toEqual(["t1", "r1", "q2", "n1"]);
   });
 });

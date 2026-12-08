@@ -83,20 +83,42 @@ export function StatusPill(props: {
   );
 }
 
-async function setItemStatus(
+/**
+ * Sends a status change. The item moves at once in every view of this chat (the store's
+ * optimistic update), so the picker closes straight away; a refusal puts it back with a toast.
+ */
+export function sendItemStatus(
   target: Pick<StatusTarget, "threadId" | "item">,
-  status: ItemStatus,
-  reason: string,
-): Promise<void> {
-  await changeWorkItems(target.threadId, {
+  body: {
+    readonly status: ItemStatus;
+    readonly outcome?: "done" | "wontdo";
+    readonly reason?: string;
+  },
+  success: string | null,
+): Promise<boolean> {
+  return changeWorkItems(target.threadId, {
     op: "status",
     item: target.item.id,
-    status,
-    ...(reason ? { reason } : {}),
-  });
+    status: body.status,
+    ...(body.outcome ? { outcome: body.outcome } : {}),
+    ...(body.reason ? { reason: body.reason } : {}),
+  }).then(
+    () => {
+      if (success) toastManager.add({ type: "success", title: success });
+      return true;
+    },
+    (error: unknown) => {
+      toastManager.add({
+        type: "error",
+        title: `Couldn't change #${target.item.number}; it's back as it was`,
+        description: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    },
+  );
 }
 
-/** The choices and the note; calls onDone after a save. */
+/** The choices and the note; calls onDone as soon as the change is sent. */
 function StatusChoices(props: {
   readonly target: StatusTarget;
   readonly touch: boolean;
@@ -106,32 +128,20 @@ function StatusChoices(props: {
   const current = currentChoice(target.status, target.move);
   const [picked, setPicked] = useState<ItemStatus | null>(current);
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
   const choice = STATUS_CHOICES.find((entry) => entry.status === picked) ?? null;
   const missing = choice?.needsReason === true && note.trim() === "";
   const unchanged = picked === current && note.trim() === "";
-  const save = async () => {
+  const save = () => {
     if (!choice || missing || unchanged) return;
-    setBusy(true);
-    try {
-      await setItemStatus(target, choice.status, note.trim());
-      props.onDone();
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: "Couldn't change the status",
-        description: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      setBusy(false);
-    }
+    void sendItemStatus(target, { status: choice.status, reason: note.trim() }, null);
+    props.onDone();
   };
   return (
     <form
       className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        save();
       }}
     >
       <div role="radiogroup" aria-label="Status" className="flex flex-col gap-1">
@@ -180,7 +190,7 @@ function StatusChoices(props: {
       <Button
         type="submit"
         size={props.touch ? "xl" : "sm"}
-        disabled={busy || !choice || missing || unchanged}
+        disabled={!choice || missing || unchanged}
       >
         {missing ? (choice?.status === "waiting" ? "Say who or what" : "Say when") : "Save"}
       </Button>
@@ -198,32 +208,14 @@ export function CloseItemForm(props: {
   readonly onDone: () => void;
 }) {
   const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const close = async (outcome: "done" | "wontdo") => {
+  const close = (outcome: "done" | "wontdo") => {
     if (outcome === "wontdo" && !reason.trim()) return;
-    setBusy(true);
-    try {
-      await changeWorkItems(props.target.threadId, {
-        op: "status",
-        item: props.target.item.id,
-        status: "done",
-        outcome,
-        ...(reason.trim() ? { reason: reason.trim() } : {}),
-      });
-      toastManager.add({
-        type: "success",
-        title: `#${props.target.item.number} closed${outcome === "wontdo" ? " as won't do" : ""}`,
-      });
-      props.onDone();
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: "Couldn't close it",
-        description: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      setBusy(false);
-    }
+    void sendItemStatus(
+      props.target,
+      { status: "done", outcome, reason: reason.trim() },
+      `#${props.target.item.number} closed${outcome === "wontdo" ? " as won't do" : ""}`,
+    );
+    props.onDone();
   };
   const size = props.touch ? "xl" : "sm";
   return (
@@ -238,14 +230,14 @@ export function CloseItemForm(props: {
         className={props.touch ? "min-h-11" : undefined}
       />
       <div className="grid grid-cols-2 gap-1.5">
-        <Button size={size} disabled={busy} onClick={() => void close("done")}>
+        <Button size={size} onClick={() => close("done")}>
           <CheckIcon /> Done
         </Button>
         <Button
           size={size}
           variant="outline"
-          disabled={busy || !reason.trim()}
-          onClick={() => void close("wontdo")}
+          disabled={!reason.trim()}
+          onClick={() => close("wontdo")}
         >
           <BanIcon /> Won't do
         </Button>
@@ -287,7 +279,11 @@ export function ItemClosePopover(props: {
 }
 
 /** The item card's chip, opening the picker in a popover. */
-export function ItemStatusPopover(props: { readonly target: StatusTarget }) {
+export function ItemStatusPopover(props: {
+  readonly target: StatusTarget;
+  /** After a change is sent (the card keeps this item open when it moves in the list). */
+  readonly onChanged?: (() => void) | undefined;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -304,7 +300,14 @@ export function ItemStatusPopover(props: { readonly target: StatusTarget }) {
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="compact">
         {open ? (
-          <StatusChoices target={props.target} touch={false} onDone={() => setOpen(false)} />
+          <StatusChoices
+            target={props.target}
+            touch={false}
+            onDone={() => {
+              setOpen(false);
+              props.onChanged?.();
+            }}
+          />
         ) : null}
       </PopoverPopup>
     </Popover>
@@ -320,8 +323,13 @@ export function ItemStatusSheet(props: {
   readonly closing?: boolean;
 }): ReactElement {
   const { target } = props;
-  const [closing, setClosing] = useState(false);
+  // The item whose close form was opened from the picker. It is reset on every save: the parent
+  // closes the sheet itself, so onOpenChange doesn't run, and a kept flag opened the next sheet
+  // (even for this item, reopened) on the close form instead of the status choices (#7).
+  const [closingFor, setClosingFor] = useState<string | null>(null);
+  const closing = target !== null && closingFor === target.item.id;
   const done = () => {
+    setClosingFor(null);
     props.onSaved?.();
     props.onClose();
   };
@@ -331,7 +339,7 @@ export function ItemStatusSheet(props: {
       open={target !== null}
       onOpenChange={(open) => {
         if (open) return;
-        setClosing(false);
+        setClosingFor(null);
         props.onClose();
       }}
     >
@@ -352,7 +360,11 @@ export function ItemStatusSheet(props: {
                 <>
                   <StatusChoices target={target} touch onDone={done} />
                   {target.move === "done" ? null : (
-                    <Button variant="outline" size="xl" onClick={() => setClosing(true)}>
+                    <Button
+                      variant="outline"
+                      size="xl"
+                      onClick={() => setClosingFor(target.item.id)}
+                    >
                       <CircleCheckBigIcon /> Close it: Done or Won't do
                     </Button>
                   )}
@@ -363,5 +375,22 @@ export function ItemStatusSheet(props: {
         ) : null}
       </SheetPopup>
     </Sheet>
+  );
+}
+
+/**
+ * #10: the "Agent on it" mark: the agent has these, nothing for Rigo to do. It pulses while the
+ * chat is working, when the screen knows (the Review window does; the phone list shows it still).
+ */
+export function AgentDot(props: { readonly working?: boolean }) {
+  return (
+    <span
+      role="img"
+      aria-label={props.working ? "The agent is working now" : "The agent is on these"}
+      className={cn(
+        "size-1.5 shrink-0 rounded-full",
+        props.working ? "animate-pulse bg-info" : "bg-muted-foreground/70",
+      )}
+    />
   );
 }

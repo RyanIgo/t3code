@@ -14,6 +14,8 @@ import { useFleetNavItem } from "./fleetNavData";
 import { SettingsScopeProvider } from "../components/settings/SettingsScopeContext";
 import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
+import { DesktopHome } from "./desktopHome/DesktopHome";
+import { DesktopRepoPage } from "./desktopHome/DesktopRepoPage";
 import { ItemsHome } from "./home/ItemsHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
@@ -43,9 +45,18 @@ const NATIVE = new Set(["overview", "machines", "scheduled"]);
 
 export interface FleetHubSearch {
   readonly path?: string;
+  /**
+   * "classic": the home before #11 (Work Items by chat), kept in the new home's menu; with a repo
+   * path, the hub's own repo page instead of the desktop one (#11 pass 2).
+   */
+  readonly view?: "classic";
   /** The phone's Work Items page (#8): the chat, and its machine when known. */
   readonly thread?: string;
   readonly env?: string;
+  /** What the desktop home shows on its right (#11 pass 3); see parseHomeOpen. */
+  readonly open?: string;
+  /** The Work Item open there, by number. */
+  readonly item?: number;
 }
 
 /**
@@ -58,15 +69,25 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
   const path = text(search.path);
   const thread = text(search.thread);
   const env = text(search.env);
+  const open = text(search.open);
+  const item = Number(search.item);
   return {
+    ...(open ? { open } : {}),
+    ...(Number.isInteger(item) && item > 0 ? { item } : {}),
     ...(path?.startsWith("/fleet/") ? { path } : {}),
+    ...(search.view === "classic" ? { view: "classic" as const } : {}),
     ...(thread ? { thread } : {}),
     ...(env ? { env } : {}),
   };
 }
 
-/** The phone's own pages (#2, #8); null for a page the phone shows as on the computer. */
+/**
+ * Pages that draw their own top bar: the phone's own pages (#2, #8), the desktop home and repo
+ * page (#11); null for a page with the usual header.
+ */
 function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
+  if (page === "overview" && !isMobile && !search.path && search.view !== "classic")
+    return <DesktopHome search={search} />;
   if (page === "now") return <PhoneNowPage />;
   if (page === "answer") return <PhoneAnswerPage />;
   if (page === "items" && search.thread)
@@ -74,6 +95,11 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
   if (page === "repos" && isMobile) {
     const app = appFromPath(search.path);
     return app ? <PhoneRepoPage key={app} app={app} /> : <PhoneReposList />;
+  }
+  // #11 pass 2: a repo on a computer opens the desktop repo page; ☰ keeps the hub's own page.
+  if (page === "repos" && search.view !== "classic") {
+    const app = appFromPath(search.path);
+    if (app) return <DesktopRepoPage key={app} app={app} />;
   }
   return null;
 }

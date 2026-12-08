@@ -109,6 +109,50 @@ export function openWork(summary: ItemSummary): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+/**
+ * #7: the item list as it will be once the hub takes a status change made here, so the tap shows
+ * at once (the hub's answer replaces it a moment later; a refusal puts the old list back). Mirrors
+ * fleet/hub/workItems.mjs `status`: Rigo's Test is his move, Done can carry a Won't do reason,
+ * Waiting and Parked carry theirs. Null for any other change, or an item not in the list.
+ */
+export function optimisticItems(
+  items: ReadonlyArray<WorkItem>,
+  body: Readonly<Record<string, unknown>>,
+  at: string,
+): ReadonlyArray<WorkItem> | null {
+  if (body.op !== "status" || typeof body.item !== "string") return null;
+  const status = STATUS_IDS.find((id) => id === body.status);
+  const index = items.findIndex((item) => item.id === body.item);
+  const item = items[index];
+  if (status === undefined || item === undefined) return null;
+  const reason = typeof body.reason === "string" && body.reason.trim() ? body.reason.trim() : null;
+  const held = status === "waiting" || status === "parked";
+  const open = status !== "done" && !held;
+  const move: ItemMove =
+    status === "done"
+      ? "done"
+      : held
+        ? status
+        : status === "test"
+          ? "you"
+          : status === "agent"
+            ? "agent"
+            : "new";
+  const next: WorkItem = {
+    ...item,
+    status,
+    updatedAt: at,
+    summary: {
+      ...item.summary,
+      move,
+      needsYou: move === "you" || (open && status !== "agent" && item.summary.needsYou),
+      hold: held ? reason : null,
+      wontDo: status === "done" && body.outcome === "wontdo" ? reason : null,
+    },
+  };
+  return items.map((entry, position) => (position === index ? next : entry));
+}
+
 /** The status choice that matches an item now, so the picker can mark it. */
 export function currentChoice(status: ItemStatus, move: ItemMove): ItemStatus | null {
   if (status === "waiting" || status === "parked" || status === "done") return status;
@@ -190,6 +234,20 @@ export interface ItemProgress {
   readonly at: string;
 }
 
+/**
+ * #9: the short box at the top of an item card: the agent's answer to Rigo's latest note (or its
+ * latest reply after it), and what he does next. `stale` when he wrote after the agent set it;
+ * `missing` when an open item has none.
+ */
+export interface ForYou {
+  readonly answer: string | null;
+  readonly answerFrom: "agent" | "note" | null;
+  readonly next: string | null;
+  readonly at: string | null;
+  readonly stale: boolean;
+  readonly missing: boolean;
+}
+
 export interface WorkItem {
   readonly id: string;
   readonly number: number;
@@ -214,6 +272,7 @@ export interface WorkItem {
   readonly lastHumanAt: string | null;
   readonly pickedUpAt: string | null;
   readonly rigoSeenAt: string | null;
+  readonly forYou: ForYou;
   /** The agent's latest report of where it is with this item. */
   readonly progress: ItemProgress | null;
   /** Raised to Rigo by the agent or a helper, until he answers on the item. */
@@ -488,6 +547,54 @@ function parseProgress(raw: unknown): ItemProgress | null {
   return stage === "" ? null : { stage, text: str(entry.text), at: str(entry.at) };
 }
 
+function parseForYou(raw: unknown, status: ItemStatus): ForYou {
+  const entry = (raw ?? {}) as Record<string, unknown>;
+  // A hub from before #9 sends none: an open item then just has no box yet.
+  return {
+    answer: strOrNull(entry.answer),
+    answerFrom:
+      entry.answerFrom === "agent" || entry.answerFrom === "note" ? entry.answerFrom : null,
+    next: strOrNull(entry.next),
+    at: strOrNull(entry.at),
+    stale: entry.stale === true,
+    missing: typeof entry.missing === "boolean" ? entry.missing : !entry.next && status !== "done",
+  };
+}
+
+/**
+ * The agent's posts since `since` (when Rigo last opened the item, kept from when the card
+ * opened so the list doesn't vanish once opening marks them read), newest first (#9).
+ */
+export function unopenedPosts(
+  item: Pick<WorkItem, "comments">,
+  since: string | null,
+): ReadonlyArray<ItemComment> {
+  return item.comments
+    .filter(
+      (comment) => comment.by === "agent" && comment.at > (since ?? "") && !comment.withdrawnAt,
+    )
+    .toReversed();
+}
+
+/**
+ * The card's history fold (#9): everything except what's still open for Rigo (untested checks
+ * and unanswered questions), which stays above it.
+ */
+export function splitHistory(item: Pick<WorkItem, "comments">): {
+  readonly open: ReadonlyArray<ItemComment>;
+  readonly history: ReadonlyArray<ItemComment>;
+} {
+  const outcomes = testOutcomes(item);
+  const isOpen = (comment: ItemComment) =>
+    !comment.withdrawnAt &&
+    ((comment.kind === "test" && (outcomes.get(comment.id) ?? null) === null) ||
+      (comment.kind === "question" && comment.answer === null));
+  return {
+    open: item.comments.filter(isOpen),
+    history: item.comments.filter((comment) => !isOpen(comment)),
+  };
+}
+
 /** The agent's comments Rigo hasn't seen yet (posted after he last opened the item). */
 export function newAgentReplies(item: Pick<WorkItem, "comments" | "rigoSeenAt">): number {
   const since = item.rigoSeenAt ?? "";
@@ -590,6 +697,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         lastHumanAt: strOrNull(entry.lastHumanAt),
         pickedUpAt: strOrNull(entry.pickedUpAt),
         rigoSeenAt: strOrNull(entry.rigoSeenAt),
+        forYou: parseForYou(entry.forYou, oneOf(entry.status, STATUS_IDS, "added")),
         progress: parseProgress(entry.progress),
         block: parseBlock(entry.blocked),
         unread: strings(entry.unread),
@@ -640,14 +748,27 @@ export function cleanUrl(url: string): { readonly host: string; readonly rest: s
   }
 }
 
-/** Groups that start folded; an item open in one still shows. "Agent on it" sits at the bottom. */
-export const FOLDED_GROUPS: ReadonlySet<string> = new Set([
-  "agent",
-  "waiting",
-  "parked",
-  "done",
-  "stashed",
-]);
+/** Groups that start folded; an item open in one still shows. */
+export const FOLDED_GROUPS: ReadonlySet<string> = new Set(["waiting", "parked", "done", "stashed"]);
+
+/**
+ * #10: groups shown muted (greyed, like disabled, still clickable): the agent's work, listed after
+ * what is Rigo's so the top of the list is only his.
+ */
+export const MUTED_GROUPS: ReadonlySet<string> = new Set(["agent"]);
+
+/**
+ * #10: the calm line at the top when nothing is Rigo's move ("Needs you" is empty); null when
+ * something is, or the list is empty.
+ */
+export function nothingForYou(items: ReadonlyArray<WorkItem>): string | null {
+  const active = items.filter((item) => !item.stashed);
+  if (active.length === 0 || active.some((item) => item.summary.needsYou)) return null;
+  const withAgent = active.filter((item) => item.summary.move === "agent").length;
+  return withAgent === 0
+    ? "Nothing for you right now"
+    : `Nothing for you right now: ${withAgent} item${withAgent === 1 ? "" : "s"} with the agent`;
+}
 
 export function groupItems(items: ReadonlyArray<WorkItem>) {
   const byRecent = (a: WorkItem, b: WorkItem) => b.updatedAt.localeCompare(a.updatedAt);
@@ -697,7 +818,9 @@ export function groupItems(items: ReadonlyArray<WorkItem>) {
 }
 
 /** The latest result for each test card. */
-export function testOutcomes(item: WorkItem): ReadonlyMap<string, "pass" | "fail" | null> {
+export function testOutcomes(
+  item: Pick<WorkItem, "comments">,
+): ReadonlyMap<string, "pass" | "fail" | null> {
   const outcomes = new Map<string, "pass" | "fail" | null>();
   for (const comment of item.comments) {
     if (comment.kind === "test" && !comment.withdrawnAt && !outcomes.has(comment.id))

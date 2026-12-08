@@ -3,7 +3,7 @@ import { AlarmClockIcon, CircleCheckBigIcon, MonitorIcon, XIcon } from "lucide-r
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
+import { Sheet, SheetPopup } from "~/components/ui/sheet";
 import { cn } from "~/lib/utils";
 
 import { NEED_LABEL, type Need, refreshNeeds, reminderKey } from "../needs/needsData";
@@ -22,6 +22,7 @@ import {
   type UrgentRow,
 } from "./phoneNowData";
 import { failToast, ReplyBox, useOpenChat, WhereTag } from "./phoneParts";
+import { PanelTitle, useInlinePanel } from "./panelTitle";
 import { RemindAtComputer } from "./RemindAtComputer";
 
 export const needLabel = (need: Need) =>
@@ -36,31 +37,53 @@ export function NeedSheet(props: {
   readonly row: UrgentRow | null;
   readonly now: Date;
   readonly onClose: () => void;
+  /** The desktop home (#11) opens it as a side panel; the phone, from the bottom. */
+  readonly side?: "bottom" | "right";
+  /** Drawn instead of the row's body (the desktop home's answer run for a chat's questions). */
+  readonly body?: ReactNode;
 }) {
   // Focus the sheet itself, not the reply box: on a phone that would pop the keyboard over it.
   const body = useRef<HTMLDivElement>(null);
   return (
     <Sheet open={props.row !== null} onOpenChange={(open) => !open && props.onClose()}>
       <SheetPopup
-        side="bottom"
+        side={props.side ?? "bottom"}
         showCloseButton={false}
-        className="max-h-[88dvh]"
+        className={props.side === "right" ? "w-[30rem] max-w-[calc(100vw-3rem)]" : "max-h-[88dvh]"}
         initialFocus={body}
       >
-        {props.row?.kind === "need" ? (
-          <NeedSheetBody
-            ref={body}
-            row={props.row}
-            need={props.row.need}
-            now={props.now}
-            onClose={props.onClose}
-          />
-        ) : props.row ? (
-          <RowSheetBody ref={body} row={props.row} now={props.now} onClose={props.onClose} />
-        ) : null}
+        {props.body ?? <NeedSheetContent ref={body} {...props} />}
       </SheetPopup>
     </Sheet>
   );
+}
+
+/**
+ * The sheet's contents without the sheet: the desktop home (#11 pass 3) draws them in its
+ * right-hand area, inside an InlinePanelProvider.
+ */
+export function NeedSheetContent({
+  ref = null,
+  ...props
+}: {
+  readonly ref?: Ref<HTMLDivElement>;
+  readonly row: UrgentRow | null;
+  readonly now: Date;
+  readonly onClose: () => void;
+}) {
+  if (props.row?.kind === "need")
+    return (
+      <NeedSheetBody
+        ref={ref}
+        row={props.row}
+        need={props.row.need}
+        now={props.now}
+        onClose={props.onClose}
+      />
+    );
+  return props.row ? (
+    <RowSheetBody ref={ref} row={props.row} now={props.now} onClose={props.onClose} />
+  ) : null;
 }
 
 /** Snooze a row by its own record (a Work Item block, a ticket) or by its row key. */
@@ -89,9 +112,10 @@ export function SheetFrame({
   ref,
   children,
 }: {
-  readonly ref: Ref<HTMLDivElement>;
+  readonly ref?: Ref<HTMLDivElement> | undefined;
   readonly children: ReactNode;
 }) {
+  const inline = useInlinePanel();
   return (
     <div
       ref={ref}
@@ -99,7 +123,7 @@ export function SheetFrame({
       className="flex min-h-0 flex-col overflow-y-auto pb-safe scrollbar-gutter-both outline-none"
     >
       <div className="flex flex-col gap-3 p-4">
-        <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/30" />
+        {inline ? null : <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/30" />}
         {children}
       </div>
     </div>
@@ -225,7 +249,7 @@ function RowSheetBody({
   return (
     <SheetFrame ref={ref}>
       <SheetHead label={view.label} red context={view.context} where="phone" />
-      <SheetTitle>{view.title}</SheetTitle>
+      <PanelTitle>{view.title}</PanelTitle>
       <p className="text-sm whitespace-pre-wrap">{view.text}</p>
       <p className="text-xs text-muted-foreground">{timeAgo(row.at, props.now)}</p>
       <SnoozeButtons now={props.now} busy={busy} onSnooze={snooze} />
@@ -297,7 +321,7 @@ function NeedSheetBody({
         }
         where={where}
       />
-      <SheetTitle>{need.item?.title ?? need.chat ?? "Needs you"}</SheetTitle>
+      <PanelTitle>{need.item?.title ?? need.chat ?? "Needs you"}</PanelTitle>
       <p className="text-sm whitespace-pre-wrap">{need.text}</p>
       <p className="text-xs text-muted-foreground">{timeAgo(need.at, props.now)}</p>
       {computer ? (
