@@ -27,6 +27,7 @@ import {
   agentChat,
   agentLine,
   agentLook,
+  agentWhere,
   type BacklogItem,
   type BacklogLane,
   LANES,
@@ -165,28 +166,38 @@ export function PhoneReposList() {
                   )}
                   {repo.roster.length > 0 ? (
                     <span className="flex flex-col gap-0.5 border-t pt-1.5">
-                      {repo.roster.map((agent) => (
-                        <span key={agent.role} className="flex items-center gap-2 text-xs">
-                          <span
-                            aria-hidden
-                            className={cn(
-                              "size-2 shrink-0 rounded-full",
-                              LOOK_DOT[agentLook(agent)],
-                            )}
-                          />
-                          <span className="w-24 shrink-0 font-medium">
-                            {AGENT_SHORT[agent.role] ?? agent.name}
+                      {repo.roster.map((agent) => {
+                        const where = agentWhere(agent);
+                        return (
+                          <span key={agent.role} className="flex items-start gap-2 text-xs">
+                            <span
+                              aria-hidden
+                              className={cn(
+                                "mt-1 size-2 shrink-0 rounded-full",
+                                LOOK_DOT[agentLook(agent)],
+                              )}
+                            />
+                            <span className="w-24 shrink-0 font-medium">
+                              {AGENT_SHORT[agent.role] ?? agent.name}
+                            </span>
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              <span
+                                className={cn(
+                                  "truncate text-muted-foreground",
+                                  agentLook(agent) === "waiting" && "text-warning-foreground",
+                                )}
+                              >
+                                {agentLine(agent)}
+                              </span>
+                              {where ? (
+                                <span className="truncate text-2xs text-muted-foreground">
+                                  {where}
+                                </span>
+                              ) : null}
+                            </span>
                           </span>
-                          <span
-                            className={cn(
-                              "min-w-0 flex-1 truncate text-muted-foreground",
-                              agentLook(agent) === "waiting" && "text-warning-foreground",
-                            )}
-                          >
-                            {agentLine(agent)}
-                          </span>
-                        </span>
-                      ))}
+                        );
+                      })}
                     </span>
                   ) : null}
                   <span className="sr-only">Open {repo.app}</span>
@@ -232,6 +243,7 @@ function AgentCard(props: {
   const navigate = useNavigate();
   const router = useRouter();
   const look = agentLook(agent);
+  const where = agentWhere(agent);
   const start = startAgentLink(page, agent);
   return (
     <div
@@ -247,10 +259,13 @@ function AgentCard(props: {
           <span className="text-xs text-muted-foreground">{agent.chats.length} chats</span>
         ) : null}
       </div>
+      <p className="truncate text-xs text-muted-foreground">
+        {where ? `Chat: ${where}` : "No live chat: messages wait until you start one"}
+      </p>
       <p className="line-clamp-3 text-sm">
-        {look === "waiting" && (agent.ask ?? agent.waitingFor) ? (
+        {look === "waiting" && (chat?.ask ?? chat?.waitingFor) ? (
           <span className="font-medium text-warning-foreground">
-            {agent.ask ?? agent.waitingFor}
+            {chat?.ask ?? chat?.waitingFor}
           </span>
         ) : (
           agentLine(agent)

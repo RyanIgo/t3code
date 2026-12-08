@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { chatSummary } from "./chatSummary.mjs";
+import { chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
 
 const nowMs = Date.parse("2026-12-01T12:00:00.000Z");
 const minutesAgo = (minutes) => new Date(nowMs - minutes * 60_000).toISOString();
@@ -158,4 +158,31 @@ it("reports each machine, and drops an offline machine's chats", () => {
       chats: { sent: 1, read: 0, listed: 0 },
     },
   ]);
+});
+
+it("knows each chat's machine, last report and archive state, offline machines included", () => {
+  const presence = chatPresence([
+    report([thread("a"), thread("b", { archivedAt: minutesAgo(5) })]),
+    report([thread("c", { status: "running", activityRunStatus: "running" })], {
+      environmentId: "env-b",
+      machine: "hp-igo",
+      at: minutesAgo(3 * 24 * 60),
+    }),
+  ]);
+  expect(presence.get("a")).toMatchObject({
+    title: "Chat a",
+    machine: "igo-dell",
+    archived: false,
+    running: false,
+  });
+  expect(presence.get("b")?.archived).toBe(true);
+  expect(presence.get("c")).toMatchObject({ machine: "hp-igo", seenAt: minutesAgo(3 * 24 * 60) });
+  expect(presence.get("c")?.running).toBe(true);
+
+  const roster = rosterWithPresence(
+    [{ role: "developer", chats: [{ threadId: "a" }, { threadId: "gone" }] }],
+    presence,
+  );
+  expect(roster[0].chats[0]).toMatchObject({ title: "Chat a", seenAt: minutesAgo(1) });
+  expect(roster[0].chats[1]).toMatchObject({ title: null, machine: null, seenAt: null });
 });

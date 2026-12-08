@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { chipLabel, readSteer, sentences, type SteerContext, steerContext } from "./steer";
+import { bestChat, chatLife, chatWhere, liveChats } from "./chatPresence";
+import {
+  chipLabel,
+  chipThread,
+  readSteer,
+  sendable,
+  sentences,
+  type SteerContext,
+  steerContext,
+} from "./steer";
 
 const context: SteerContext = {
   backlog: [
@@ -28,6 +37,32 @@ const context: SteerContext = {
     { role: "frontend", name: "Front-end developer", threadId: "fe1", threadIds: ["fe1"] },
     { role: "developer", name: "Developer agent", threadId: "dev1", threadIds: ["dev1", "dev0"] },
     { role: "maintenance", name: "Maintenance agent", threadId: null, threadIds: [] },
+  ],
+  chats: [
+    {
+      threadId: "fe1",
+      name: "Front-end developer",
+      title: "Precon: UI",
+      machine: "igo-dell",
+      environmentId: "e1",
+      live: true,
+    },
+    {
+      threadId: "dev1",
+      name: "Developer agent",
+      title: "Precon: bids split",
+      machine: "igo-dell",
+      environmentId: "e1",
+      live: true,
+    },
+    {
+      threadId: "dev0",
+      name: "Developer agent",
+      title: "Precon: old",
+      machine: "hp-igo",
+      environmentId: "e2",
+      live: false,
+    },
   ],
   fallback: { threadId: "dev1", name: "Developer agent" },
 };
@@ -246,18 +281,21 @@ describe("messages", () => {
     });
   });
 
-  it("messages a named agent; one with no chat goes to the backlog", () => {
+  it("messages a named agent; one with no live chat waits for Rigo, never the backlog silently", () => {
     expect(read("Developer, bump the PDF limit to 50 MB")[0]).toMatchObject({
       kind: "message",
       threadId: "dev1",
       text: "Bump the PDF limit to 50 MB",
     });
-    expect(read("Maintenance: update Node to 22")[0]).toMatchObject({
+    const chip = read("Maintenance: update Node to 22")[0]!;
+    expect(chip).toMatchObject({
       kind: "message",
       threadId: null,
-      delivery: "backlog",
+      missing: { role: "maintenance", name: "Maintenance agent" },
       text: "Update Node to 22",
     });
+    expect(sendable(chip)).toBe(false);
+    expect(chipLabel(chip).verb).toBe("No live Maintenance chat");
   });
 
   it("puts 'idea:' and 'add X to the backlog' on the backlog", () => {
@@ -272,11 +310,19 @@ describe("messages", () => {
     });
   });
 
-  it("with no agent at all, everything goes on the backlog", () => {
-    expect(read("Make it faster", { ...context, fallback: null })[0]).toMatchObject({
-      threadId: null,
-      delivery: "backlog",
-    });
+  it("with no live agent at all, nothing is sent: it asks for a Developer chat", () => {
+    const chip = read("Make it faster", { ...context, fallback: null })[0]!;
+    expect(chip).toMatchObject({ threadId: null, missing: { role: "developer" } });
+    expect(sendable(chip)).toBe(false);
+  });
+
+  it("doesn't join notes meant for different agents with no live chat", () => {
+    const ctx = {
+      ...context,
+      agents: context.agents.map((agent) => ({ ...agent, threadId: null })),
+      fallback: null,
+    };
+    expect(read("Maintenance, bump Node. Front-end, fix the key.", ctx)).toHaveLength(2);
   });
 
   it("returns nothing for nothing said", () => {
@@ -359,5 +405,102 @@ describe("steer context", () => {
       roster: roster.map((agent) => ({ ...agent, chats: [] })),
     });
     expect(ctx.fallback).toBeNull();
+  });
+});
+
+describe("which chat is the agent", () => {
+  const nowMs = Date.parse("2026-12-08T12:00:00.000Z");
+  const ago = (minutes: number) => new Date(nowMs - minutes * 60_000).toISOString();
+  const chat = (threadId: string, extra: Record<string, unknown> = {}) => ({
+    threadId,
+    state: "idle",
+    title: `Chat ${threadId}`,
+    machine: "igo-dell",
+    environmentId: "e1",
+    seenAt: ago(1),
+    archived: false,
+    running: false,
+    ...extra,
+  });
+
+  it("skips archived chats, chats no machine reported, and machines quiet for a day", () => {
+    expect(chatLife(chat("a"), nowMs)).toBe("live");
+    expect(chatLife(chat("b", { archived: true }), nowMs)).toBe("archived");
+    expect(chatLife(chat("c", { seenAt: null }), nowMs)).toBe("unknown");
+    expect(chatLife(chat("d", { seenAt: ago(25 * 60) }), nowMs)).toBe("quiet");
+    expect(chatLife(chat("e", { seenAt: ago(23 * 60) }), nowMs)).toBe("live");
+  });
+
+  it("prefers a running chat, then one on a machine reporting now, then the newest", () => {
+    const newestButOffline = chat("new", { seenAt: ago(60) });
+    const online = chat("on");
+    const running = chat("run", { running: true, seenAt: ago(60) });
+    expect(liveChats([newestButOffline, online], nowMs).map((c) => c.threadId)).toEqual([
+      "on",
+      "new",
+    ]);
+    expect(bestChat([newestButOffline, online, running], nowMs)?.threadId).toBe("run");
+    expect(bestChat([chat("x"), chat("y")], nowMs)?.threadId).toBe("x");
+  });
+
+  it("has no chat when every one is archived or stale", () => {
+    expect(
+      bestChat([chat("a", { archived: true }), chat("b", { seenAt: ago(3 * 24 * 60) })], nowMs),
+    ).toBeNull();
+  });
+
+  it("names a chat by title and machine", () => {
+    expect(chatWhere(chat("a", { title: "Precon: bids split" }))).toBe(
+      "'Precon: bids split' on igo-dell",
+    );
+    expect(chatWhere({ threadId: "abcdef123456", title: "", machine: null })).toBe("chat abcdef12");
+  });
+
+  it("Steer messages the live chat, not the newest dead one, and names it", () => {
+    const ctx = steerContext("Precon", {
+      roster: [
+        {
+          role: "developer",
+          name: "Developer agent",
+          chats: [chat("dead", { archived: true }), chat("live", { title: "Precon: bids split" })],
+        },
+        { role: "frontend", name: "Front-end developer", chats: [] },
+        { role: "maintenance", name: "Maintenance agent", chats: [] },
+      ],
+      backlog: [],
+      asks: [],
+      rows: [],
+      chat: null,
+      nowMs,
+    });
+    expect(ctx.agents[0]).toMatchObject({ threadId: "live", threadIds: ["dead", "live"] });
+    expect(ctx.chats.filter((c) => c.live).map((c) => c.threadId)).toEqual(["live"]);
+    const [chip] = readSteer("Developer, check the login expiry today", ctx);
+    expect(chipThread(chip!)).toBe("live");
+    expect(ctx.chats.find((c) => c.threadId === "live")).toMatchObject({
+      title: "Precon: bids split",
+      machine: "igo-dell",
+    });
+  });
+
+  it("Steer with only stale chats sends nothing and says there's no live chat", () => {
+    const ctx = steerContext("Precon", {
+      roster: [
+        {
+          role: "developer",
+          name: "Developer agent",
+          chats: [chat("old", { seenAt: ago(7 * 24 * 60) })],
+        },
+      ],
+      backlog: [],
+      asks: [],
+      rows: [],
+      chat: null,
+      nowMs,
+    });
+    expect(ctx.fallback).toBeNull();
+    const [chip] = readSteer("Release flags need a check", ctx);
+    expect(chip).toMatchObject({ kind: "message", threadId: null, missing: { role: "developer" } });
+    expect(chipLabel(chip!).verb).toBe("No live Developer chat");
   });
 });

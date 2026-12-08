@@ -68,6 +68,8 @@ export async function sendSteer(
           );
           break;
         case "message":
+          // Never into a dead chat: a chip with no live chat waits for Rigo to pick one.
+          if (chip.missing) throw new Error(`No live ${chip.missing.name} chat`);
           if (chip.threadId !== null && chip.delivery !== "backlog")
             await holdForLater(chip.threadId);
           await messageAgent({

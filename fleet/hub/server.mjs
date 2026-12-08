@@ -11,7 +11,7 @@ import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
 import { auditDesk, tidyChanges } from "./audit.mjs";
-import { chatSummary } from "./chatSummary.mjs";
+import { chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import {
@@ -1493,20 +1493,8 @@ function pageOf(app) {
 /** Where the repo lives (its home machine against the machines reporting it), and the choices. */
 function withMachines(view) {
   const status = workStatus();
-  const open = new Map(status.chats.map((chat) => [chat.threadId, chat]));
-  // Each agent chat's title and machine, from what its machine last reported.
-  const roster = view.roster.map((agent) => ({
-    ...agent,
-    chats: agent.chats.map((chat) => {
-      const seen = open.get(chat.threadId);
-      return {
-        ...chat,
-        title: seen?.title ?? null,
-        machine: seen?.machine ?? null,
-        environmentId: seen?.environmentId ?? null,
-      };
-    }),
-  }));
+  // Each agent chat's title, machine and whether it is still live, from its machine's last report.
+  const roster = rosterWithPresence(view.roster, chatPresence(chatReports.values()));
   return {
     ...view,
     roster,
@@ -1937,11 +1925,13 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname === "/fleet/home" && req.method === "GET") {
     const status = workStatus();
     const home = homeView(notesDocument(), Date.now(), status.chats);
+    const presence = chatPresence(chatReports.values());
     // Each repo's machine check, so the list can flag a repo that needs cleanup.
     for (const repo of home.repos) {
       const check = machineCheck(repo.app, repo.machine, status.places, status.chats);
       repo.foundOn = check.foundOn.map((row) => row.machine);
       repo.machineWarnings = check.warnings;
+      repo.roster = rosterWithPresence(repo.roster, presence);
     }
     send(res, 200, home);
     return true;

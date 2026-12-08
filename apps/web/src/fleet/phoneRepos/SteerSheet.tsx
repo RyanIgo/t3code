@@ -1,4 +1,13 @@
-import { CheckIcon, MicIcon, PencilIcon, SendIcon } from "lucide-react";
+import { useRouter } from "@tanstack/react-router";
+import {
+  CheckIcon,
+  ExternalLinkIcon,
+  ListPlusIcon,
+  MicIcon,
+  PencilIcon,
+  PlusIcon,
+  SendIcon,
+} from "lucide-react";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -11,19 +20,25 @@ import { cn } from "~/lib/utils";
 
 import { SheetFrame } from "../phoneNow/NeedSheet";
 import { type PhoneNow, usePhoneNow } from "../phoneNow/phoneNowData";
+import { useOpenChat } from "../phoneNow/phoneParts";
 import { useDictation } from "../workItems/dictation";
 import { type ItemsMeta, nextPickup, pickupLabel, type WorkItem } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
-import { type RepoPage, useRepoPage } from "./phoneReposData";
+import { chatWhere } from "./chatPresence";
+import { type RepoPage, startAgentLink, useRepoPage } from "./phoneReposData";
 import {
   chipLabel,
+  chipThread,
   DELIVERY_LABEL,
   LANE_LABEL,
   readSteer,
+  type SteerChat,
   type SteerChip,
   type SteerContext,
   type SteerDelivery,
   type SteerLane,
+  sendable,
+  shortName,
   steerContext,
 } from "./steer";
 import { type SteerMode, sendSteer } from "./steerSend";
@@ -114,11 +129,16 @@ const phoneRows = (phone: PhoneNow) => [
   ),
 ];
 
-interface Target {
-  readonly threadId: string;
-  readonly name: string;
-  readonly label: string;
-}
+/** A chat that isn't one of the repo's agents' (a Work Item's or a question's): its name. */
+const otherName = (chip: SteerChip) =>
+  chip.kind === "lane"
+    ? (chip.tell?.name ?? "its chat")
+    : chip.kind === "park"
+      ? "its chat"
+      : chip.name;
+
+/** Every chip that messages someone says which chat, in words. */
+const targetLabel = (chat: SteerChat) => `${shortName(chat.name)} · ${chatWhere(chat)}`;
 
 interface Kept {
   readonly chip: SteerChip;
@@ -148,6 +168,7 @@ function SteerBody({
     setEdited(null);
   });
 
+  const nowMs = Date.parse(useNowMinute());
   const context: SteerContext = steerContext(props.app, {
     roster: page?.roster ?? [],
     backlog: allBacklog(page),
@@ -156,11 +177,14 @@ function SteerBody({
     chat: props.chat
       ? { ...props.chat, items: props.items.filter((item) => item.status !== "done") }
       : null,
+    nowMs,
   });
   const read = readSteer(text, context).map((chip) => ({ chip, on: true }));
-  const now = new Date(useNowMinute());
+  const now = new Date(nowMs);
   const kept = edited ?? read;
-  const chosen = kept.filter((entry) => entry.on).map((entry) => entry.chip);
+  const chosen = kept
+    .filter((entry) => entry.on && sendable(entry.chip))
+    .map((entry) => entry.chip);
   const current: SteerMode = mode ?? (props.meta?.mode === "later" ? "later" : "realtime");
   const pickup = props.meta
     ? pickupLabel(nextPickup(props.meta.laterTime, props.meta.lastPickupAt, now), now)
@@ -213,20 +237,12 @@ function SteerBody({
     }
   };
 
-  // Who a message can go to: each agent with a chat, and the steered chat when it isn't one.
-  const targets: Array<Target> = context.agents.flatMap((agent) =>
-    agent.threadId
-      ? [
-          {
-            threadId: agent.threadId,
-            name: agent.name,
-            label: agent.name.replace(/ (agent|developer)$/, ""),
-          },
-        ]
-      : [],
-  );
-  if (context.fallback && !targets.some((entry) => entry.threadId === context.fallback?.threadId))
-    targets.push({ ...context.fallback, label: "This chat" });
+  // Who a message can go to: every live chat of the repo's agents, and the steered chat.
+  const targets = context.chats.filter((chat) => chat.live);
+  const startLink = (role: string) => {
+    const agent = page?.roster.find((entry) => entry.role === role);
+    return page && agent ? startAgentLink(page, agent) : null;
+  };
   return (
     <SheetFrame ref={ref}>
       <SheetTitle>
@@ -237,6 +253,9 @@ function SteerBody({
           </span>
         ) : null}
       </SheetTitle>
+      <p className="text-xs text-muted-foreground">
+        Moves backlog items and tells the repo's existing agents; it never creates an agent.
+      </p>
       <div className="flex items-end gap-1.5">
         <Textarea
           value={text}
@@ -270,7 +289,10 @@ function SteerBody({
                 key={index}
                 entry={entry}
                 realtime={current === "realtime"}
+                chats={context.chats}
                 targets={targets}
+                startLink={startLink}
+                onLeave={props.onClose}
                 onChange={(next) => change(index, next)}
               />
             ))}
@@ -371,14 +393,53 @@ function Field(props: { readonly label: string; readonly children: ReactNode }) 
 function ChipRow(props: {
   readonly entry: Kept;
   readonly realtime: boolean;
-  readonly targets: ReadonlyArray<Target>;
+  /** Every chat a chip can name, to say where it goes. */
+  readonly chats: ReadonlyArray<SteerChat>;
+  /** The live chats a message (or a Now's tell) can go to. */
+  readonly targets: ReadonlyArray<SteerChat>;
+  readonly startLink: (role: string) => string | null;
+  /** Leaving the sheet (to open or start a chat). */
+  readonly onLeave: () => void;
   readonly onChange: (next: Kept) => void;
 }) {
   const { entry } = props;
   const { chip } = entry;
   const [editing, setEditing] = useState(false);
+  const openChat = useOpenChat();
+  const router = useRouter();
   const { verb, what } = chipLabel(chip, props.realtime);
   const set = (next: SteerChip) => props.onChange({ ...entry, chip: next });
+  const missing = chip.kind === "message" ? chip.missing : undefined;
+  const threadId = props.realtime || chip.kind !== "lane" ? chipThread(chip) : null;
+  const to = threadId ? props.chats.find((chat) => chat.threadId === threadId) : undefined;
+  const start = missing ? props.startLink(missing.role) : null;
+  const toBacklog = () =>
+    chip.kind === "message" &&
+    props.onChange({
+      on: true,
+      chip: {
+        kind: "message",
+        threadId: null,
+        name: "the backlog",
+        text: chip.text,
+        delivery: "backlog",
+      },
+    });
+  const pickTarget = (id: string) => {
+    if (chip.kind !== "message") return;
+    if (id === "backlog") return toBacklog();
+    const target = props.targets.find((chat) => chat.threadId === id);
+    props.onChange({
+      on: true,
+      chip: {
+        kind: "message",
+        threadId: id,
+        name: target?.name ?? chip.name,
+        text: chip.text,
+        delivery: chip.delivery === "backlog" ? "next" : chip.delivery,
+      },
+    });
+  };
   return (
     <li
       className={cn("flex flex-col gap-2 rounded-xl border bg-card p-2", !entry.on && "opacity-60")}
@@ -404,6 +465,23 @@ function ChipRow(props: {
         <span className="flex min-w-0 flex-1 flex-col py-1 text-sm">
           <span className="font-semibold">{verb}</span>
           <span className={cn("break-words", !entry.on && "line-through")}>{what}</span>
+          {threadId ? (
+            <span className="flex items-start gap-1 text-xs text-muted-foreground">
+              <span className="min-w-0 py-1.5 break-words">
+                → {to ? targetLabel(to) : otherName(chip)}
+              </span>
+              <button
+                type="button"
+                className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-0.5 px-1 font-medium text-primary underline-offset-2 hover:underline"
+                onClick={() => {
+                  props.onLeave();
+                  openChat(threadId, to?.environmentId ?? null);
+                }}
+              >
+                Open <ExternalLinkIcon className="size-3" />
+              </button>
+            </span>
+          ) : null}
         </span>
         <Button
           size="icon-xl"
@@ -415,6 +493,39 @@ function ChipRow(props: {
           {editing ? <CheckIcon /> : <PencilIcon />}
         </Button>
       </div>
+      {missing ? (
+        <div className="flex flex-col gap-1.5 ps-1">
+          <p className="text-xs text-muted-foreground">
+            The repo has no live {shortName(missing.name)} chat, so this isn't sent anywhere yet.
+          </p>
+          <div className="flex flex-col gap-1.5">
+            <Button
+              size="lg"
+              variant="outline"
+              className="h-11"
+              disabled={start === null}
+              onClick={() => {
+                if (!start) return;
+                props.onLeave();
+                router.history.push(start);
+              }}
+            >
+              <PlusIcon /> Start a chat
+            </Button>
+            <Button size="lg" variant="outline" className="h-11" onClick={toBacklog}>
+              <ListPlusIcon /> Put it on the backlog
+            </Button>
+          </div>
+          {props.targets.length > 0 ? (
+            <TargetPicker
+              label="Or send it to"
+              value={null}
+              targets={props.targets}
+              onChange={pickTarget}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {editing ? (
         <div className="flex flex-col gap-2 ps-1">
           {chip.kind === "lane" ? (
@@ -423,6 +534,21 @@ function ChipRow(props: {
               value={chip.lane}
               options={LANES.map((lane) => ({ id: lane, label: LANE_LABEL[lane] }))}
               onChange={(lane) => set({ ...chip, lane })}
+            />
+          ) : null}
+          {chip.kind === "lane" && chip.lane === "now" && props.realtime ? (
+            <TargetPicker
+              label="Who hears it's next"
+              value={chip.tell?.threadId ?? "nobody"}
+              targets={props.targets}
+              extra={{ id: "nobody", label: "Nobody" }}
+              onChange={(id) => {
+                const target = props.targets.find((chat) => chat.threadId === id);
+                set({
+                  ...chip,
+                  tell: target ? { threadId: target.threadId, name: target.name } : null,
+                });
+              }}
             />
           ) : null}
           {chip.kind === "park" ? (
@@ -448,31 +574,16 @@ function ChipRow(props: {
           ) : null}
           {chip.kind === "message" ? (
             <>
-              <Segmented
-                label="Who hears it"
-                value={chip.threadId ?? "backlog"}
-                options={[
-                  ...props.targets.map((target) => ({ id: target.threadId, label: target.label })),
-                  { id: "backlog", label: "Backlog" },
-                ]}
-                onChange={(id) => {
-                  if (id === "backlog")
-                    return set({
-                      ...chip,
-                      threadId: null,
-                      name: "the backlog",
-                      delivery: "backlog",
-                    });
-                  const target = props.targets.find((entry) => entry.threadId === id);
-                  set({
-                    ...chip,
-                    threadId: id,
-                    name: target?.name ?? chip.name,
-                    delivery: chip.delivery === "backlog" ? "next" : chip.delivery,
-                  });
-                }}
-              />
-              {chip.threadId ? (
+              {missing ? null : (
+                <TargetPicker
+                  label="Who hears it"
+                  value={chip.threadId ?? "backlog"}
+                  targets={props.targets}
+                  extra={{ id: "backlog", label: "The backlog (nobody told)" }}
+                  onChange={pickTarget}
+                />
+              )}
+              {chip.threadId || missing ? (
                 <Segmented
                   label="When"
                   value={chip.delivery === "backlog" ? "next" : chip.delivery}
@@ -495,5 +606,41 @@ function ChipRow(props: {
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** Pick a chat by its agent, title and machine (live chats only), or the extra choice. */
+function TargetPicker(props: {
+  readonly label: string;
+  readonly value: string | null;
+  readonly targets: ReadonlyArray<SteerChat>;
+  readonly extra?: { readonly id: string; readonly label: string };
+  readonly onChange: (id: string) => void;
+}) {
+  const options = [
+    ...props.targets.map((chat) => ({ id: chat.threadId, label: targetLabel(chat) })),
+    ...(props.extra ? [props.extra] : []),
+  ];
+  return (
+    <div role="radiogroup" aria-label={props.label} className="flex flex-col gap-1">
+      <span className="text-xs text-muted-foreground">{props.label}</span>
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          role="radio"
+          aria-checked={props.value === option.id}
+          onClick={() => props.onChange(option.id)}
+          className={cn(
+            "min-h-11 cursor-pointer rounded-lg border px-3 py-2 text-left text-sm break-words",
+            props.value === option.id
+              ? "border-primary bg-primary/10 font-medium"
+              : "bg-card text-muted-foreground",
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
   );
 }
