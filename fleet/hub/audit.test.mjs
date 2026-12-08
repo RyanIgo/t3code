@@ -68,3 +68,21 @@ it("Work Items: quiet open items and old stashes; held and done ones are fine", 
     "Work item: Stashed and untouched 20 days",
   ]);
 });
+
+it("#32: a Support chat is a typed chat, flagged only after a week open", () => {
+  const notes = {
+    work: {
+      s1: { app: "Precon", role: "support", supportSince: ago(9) },
+      s2: { app: "Precon", role: "support", supportSince: ago(2) },
+      s3: { app: "Precon", role: "support", supportSince: ago(30) },
+    },
+    projects: { Precon: { machine: "mini" } },
+  };
+  const chats = [
+    { threadId: "s1", app: "Precon", title: "Fix export", machine: "mini" },
+    { threadId: "s2", app: "Precon", title: "Fix login", machine: "mini" },
+  ];
+  // s3 is archived: a finished Support chat isn't a problem.
+  const presence = new Map([["s3", { archived: true }]]);
+  expect(rules(auditDesk(notes, chats, presence, NOW))).toEqual(["Chat: Support chat open 9 days"]);
+});

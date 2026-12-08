@@ -128,6 +128,10 @@ Rigo leads the front-end developer in one T3 window: the **Review window** (two-
 
 Then say one line: "Open the Review window: pages and app status on top, the app on the right."
 
+## Support agent: short-term fixes (#32)
+
+Besides the three standing agents, a repo has **Support** chats: short-term fixers for a ticket or a one-off fix. A ticket's chat becomes one when it takes the ticket; any other one-off chat on a repo runs `node <skill>/desk.mjs role support --app "<app>"` at its start (Rigo can also pick Support in a chat's type dropdown on the repo page). A Support chat does its one job, puts anything left over on the backlog, and asks Rigo to archive it. The audit flags one still open after a week.
+
 ## Tickets: one expedited agent per ticket
 
 Rigo opens a ticket on a repo page (Hot fix, Question, Issue, Request) when someone needs an answer or a fix ahead of the backlog. Each ticket gets its own chat, started by the line its card gives him to paste. If your first message is that line, you are the ticket agent:

@@ -6,7 +6,8 @@
  */
 
 const DAY = 86_400_000;
-const AGENT_ROLES = new Set(["frontend", "developer", "maintenance"]);
+const AGENT_ROLES = new Set(["frontend", "developer", "maintenance", "support"]);
+const SUPPORT_DAYS = 7;
 const OLD_ROLES = new Set(["planner", "work", "helper"]);
 const NIGHTLY = /nightly[ -]sync/i;
 const QUIET_DAYS = 3;
@@ -112,8 +113,18 @@ export function auditDesk(notes, chats = [], presence = new Map(), now = Date.no
         ...base,
         kind: "Chat",
         rule: "Chat with no agent type",
-        fix: "Rigo: give it a type on the repo page, or archive it",
+        fix: "Rigo: give it a type on the repo page (Support for a one-off fix), or archive it",
       });
+    } else if (role === "support") {
+      const open = days(work[chat.threadId].supportSince, now);
+      if (open !== null && open > SUPPORT_DAYS) {
+        add({
+          ...base,
+          kind: "Chat",
+          rule: `Support chat open ${Math.floor(open)} days`,
+          fix: "Its agent: fold what's left into the backlog; Rigo: archive it",
+        });
+      }
     }
   }
 
@@ -122,7 +133,7 @@ export function auditDesk(notes, chats = [], presence = new Map(), now = Date.no
   for (const [threadId, entry] of Object.entries(work)) {
     if (!AGENT_ROLES.has(entry?.role) || !entry.app) continue;
     appsWithAgents.add(entry.app);
-    if (presence.get(threadId)?.archived) {
+    if (entry.role !== "support" && presence.get(threadId)?.archived) {
       add({
         kind: "Agent",
         app: entry.app,

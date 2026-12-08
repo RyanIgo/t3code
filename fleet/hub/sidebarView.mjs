@@ -36,11 +36,12 @@ export function sidebarView(doc, chats) {
         label: null,
         waitingFor: work.waitingOnRigo ?? null,
       };
+    // #32: a Support chat without a ticket sits in Other, named so it reads as short-term work.
     return {
       ...base,
-      app: chat.app ?? null,
+      app: (work?.role === "support" ? work.app : null) ?? chat.app ?? null,
       group: "other",
-      label: null,
+      label: work?.role === "support" ? "Support" : null,
       waitingFor: work?.waitingOnRigo ?? null,
     };
   });

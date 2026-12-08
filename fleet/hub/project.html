@@ -512,6 +512,15 @@
       </section>
 
       <section>
+        <h2>Support</h2>
+        <div class="muted" style="margin-bottom: 6px">
+          Short-term fixers: a ticket's chat or a one-off fix. Fold what's left into the backlog and
+          archive them within a week.
+        </div>
+        <div id="support-chats"></div>
+      </section>
+
+      <section>
         <h2>Other chats on this repo</h2>
         <div id="other-chats"></div>
       </section>
@@ -817,6 +826,7 @@
         ["frontend", "Front-end"],
         ["developer", "Developer"],
         ["maintenance", "Maintenance"],
+        ["support", "Support (short-term)"],
         ["", "Not an agent"],
       ];
 
@@ -902,6 +912,27 @@
           )
           .join("");
         // #16: open chats that aren't one of the agents (plain and ticket chats), each with a type.
+        // #32: Support chats, each with how long it has been open.
+        const support = view.support ?? [];
+        const openFor = (since) => {
+          const d = since ? Math.floor((Date.now() - Date.parse(since)) / 86_400_000) : null;
+          return d === null
+            ? ""
+            : d < 1
+              ? " · open today"
+              : ` · open ${d} day${d === 1 ? "" : "s"}`;
+        };
+        $("support-chats").innerHTML = support.length
+          ? support
+              .map(
+                (c) => `<div class="chat">
+      <div class="row" style="justify-content: space-between"><span><span class="dot ${c.state}"></span>${c.environmentId ? `<a href="${chatLink(c)}" target="_blank" rel="noopener">${esc(c.title || c.threadId.slice(0, 8))}</a>` : esc(c.title || c.threadId.slice(0, 8))}</span>${typeSelect(c.threadId, "support")}</div>
+      <div class="muted" style="font-size: 12.5px">${esc(c.machine ?? "not open on any machine")}${c.ticket ? ` · ticket ${esc(c.ticket)}` : ""}${openFor(c.since)}</div>
+      ${c.on ? `<div>On: ${esc(c.on)}</div>` : ""}
+    </div>`,
+              )
+              .join("")
+          : `<div class="muted">No support chats open.</div>`;
         const others = view.otherChats ?? [];
         $("other-chats").innerHTML = others.length
           ? others

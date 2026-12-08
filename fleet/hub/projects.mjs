@@ -8,7 +8,10 @@ import { appSetup, emptyRecord, getRecord, recordKey, recordList } from "./recor
 const LANES = ["now", "next", "later", "parked", "done"];
 const KINDS = ["error", "update", "feedback", "idea"];
 const OBJECTIVE_LANES = ["now", "next", "later"];
-const AGENT_ROLES = ["frontend", "developer", "maintenance"];
+// The three standing agents of a repo, plus Support (#32): a short-term fixer for a ticket or a
+// one-off chat. Support chats aren't on the roster (older clients read exactly three types).
+const STANDING_ROLES = ["frontend", "developer", "maintenance"];
+const AGENT_ROLES = [...STANDING_ROLES, "support"];
 const TICKET_IMAGE = /^[a-f0-9]{24}\.(png|jpg|gif|webp)$/;
 const TICKET_TYPES = ["hotfix", "question", "issue", "request", "reconcile"];
 const CHANNELS = ["teams", "email", "app", "phone", "in person"];
@@ -21,6 +24,7 @@ const ROLE_NAMES = {
   frontend: "Front-end developer",
   developer: "Developer agent",
   maintenance: "Maintenance agent",
+  support: "Support agent",
 };
 
 /** Trimmed single-line text, or null when empty. */
@@ -426,9 +430,12 @@ export function setAgentRole(doc, appName, threadId, role, at) {
     updatedAt: at,
   };
   delete doc.work[threadId].retired;
+  // Support is short-term (#32): it keeps the day it started, so the audit can flag one left open.
+  if (role === "support") doc.work[threadId].supportSince ??= at;
+  else delete doc.work[threadId].supportSince;
   // The first chat of a type becomes its record's chat; moving a record is a records change.
   const key = recordKey(app, role);
-  if (!doc.records?.[key]?.chat) {
+  if (role !== "support" && !doc.records?.[key]?.chat) {
     const page = doc.projects?.[app] ?? {};
     doc.records ??= {};
     doc.records[key] = {
@@ -501,7 +508,7 @@ export function projectView(doc, appName, nowMs = Date.now()) {
   for (const item of items) backlog[item.lane]?.push(item);
   // Every chat carries its own agent type; a type can have any number of chats, newest first.
   // The type's top-level fields are its newest chat's, for readers that show one per type.
-  const roster = AGENT_ROLES.map((role) => {
+  const roster = STANDING_ROLES.map((role) => {
     const chats = Object.entries(doc.work ?? {})
       .filter(([, work]) => work?.app === app && work?.role === role)
       .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
@@ -533,6 +540,17 @@ export function projectView(doc, appName, nowMs = Date.now()) {
     backlog,
     board: { now: backlog.now, parked: backlog.parked, nextStep: page.nextStep ?? null },
     roster,
+    // #32: the repo's Support chats (short-term), newest first.
+    support: Object.entries(doc.work ?? {})
+      .filter(([, work]) => work?.app === app && work?.role === "support")
+      .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      .map(([threadId, work]) => ({
+        ...agentChat(threadId, work, nowMs, queuedOn(doc, threadId)),
+        since: work.supportSince ?? null,
+        ticket:
+          Object.values(doc.tickets ?? {}).find((t) => t.agent === threadId && t.state !== "closed")
+            ?.id ?? null,
+      })),
     tickets: ticketList(doc, app, { nowMs }),
     updatedAt: page.updatedAt ?? null,
   };
@@ -631,6 +649,9 @@ export function updateTicket(doc, id, change, at, newId) {
   if (change?.agent !== undefined) {
     ticket.agent = line(change.agent, 200);
     if (ticket.agent && ticket.state === "open") ticket.state = "working";
+    // #32: a ticket's chat with no agent type becomes the repo's Support agent for it.
+    if (ticket.agent && !AGENT_ROLES.includes(doc.work?.[ticket.agent]?.role))
+      setAgentRole(doc, ticket.app, ticket.agent, "support", at);
   }
   if (change?.step !== undefined) {
     const text = line(change.step, 300);

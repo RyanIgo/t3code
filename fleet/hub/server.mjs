@@ -1527,6 +1527,8 @@ function withMachines(view) {
   // Each agent chat's title, machine and whether it is still live, from its machine's last report.
   const presence = chatPresence(chatReports.values());
   const roster = rosterWithPresence(view.roster, presence);
+  // #32: Support chats get the same presence (title, machine, archived) as the roster's.
+  const [{ chats: support }] = rosterWithPresence([{ chats: view.support ?? [] }], presence);
   // A ticket names its agent chat and the machine it runs on (#13).
   const tickets = view.tickets.map((ticket) => {
     const chat = ticket.agent ? presence.get(ticket.agent) : null;
@@ -1544,6 +1546,7 @@ function withMachines(view) {
   return {
     ...view,
     roster,
+    support: support.filter((chat) => !chat.archived),
     tickets,
     machines: machineCheck(view.app, view.machine, status.places, status.chats),
     // #16: open chats on this repo that aren't one of its agents, each with a type to give it.

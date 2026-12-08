@@ -1019,9 +1019,18 @@ async function capture(text, options) {
   console.log(`Saved to Rigo's inbox as ${id}.`);
 }
 
-const ROLES = ["today", "planner", "work", "helper", "frontend", "developer", "maintenance"];
-/** The three agents of a repo page; each needs --app. */
-const REPO_ROLES = ["frontend", "developer", "maintenance"];
+const ROLES = [
+  "today",
+  "planner",
+  "work",
+  "helper",
+  "frontend",
+  "developer",
+  "maintenance",
+  "support",
+];
+/** The three agents of a repo page, and Support (#32, a short-term fixer); each needs --app. */
+const REPO_ROLES = ["frontend", "developer", "maintenance", "support"];
 /** Done lines a checklist keeps; older ones go (the sprint notes hold what matters). */
 const DONE_KEPT = 10;
 
@@ -1036,7 +1045,7 @@ const threadOfKey = (key) => key.slice(key.indexOf(":") + 1);
 async function role(value, options) {
   if (!ROLES.includes(value)) {
     fail(
-      'Usage: node desk.mjs role <frontend|developer|maintenance|planner|work|helper|today> [--app "<app>"] [--parent <thread id>] [--thread <thread id>]',
+      'Usage: node desk.mjs role <frontend|developer|maintenance|support|planner|work|helper|today> [--app "<app>"] [--parent <thread id>] [--thread <thread id>]',
     );
   }
   const given = flags(options);
@@ -1074,6 +1083,8 @@ async function role(value, options) {
       ...(given.parent ? { parent: given.parent } : {}),
       ...(sprint ? { sprint } : {}),
       ...(carried.length && !current.plan?.length ? { plan: carried.slice(0, 40) } : {}),
+      // Support is short-term (#32): the day it started, for the audit's week check.
+      ...(value === "support" ? { supportSince: current.supportSince ?? at } : {}),
       updatedAt: at,
     };
   });

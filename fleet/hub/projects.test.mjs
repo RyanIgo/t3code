@@ -512,7 +512,7 @@ it("moves an item to the top or bottom of another lane (#8)", () => {
   expect(updateBacklogItem(doc, "x", { position: "middle" }, at).error).toMatch(/top or bottom/);
 });
 
-it("lists a repo's other chats: plain and ticket chats, not its agents (#16)", () => {
+it("lists a repo's other chats: plain chats, not its agents or Support (#16, #32)", () => {
   const doc = { work: { a: { app: "A", role: "developer" }, b: { app: "A", reconciled: {} } } };
   addTicket(doc, { app: "A", type: "issue", title: "Export drops alternates" }, at, "k1");
   updateTicket(doc, "k1", { agent: "t" }, at);
@@ -535,12 +535,30 @@ it("lists a repo's other chats: plain and ticket chats, not its agents (#16)", (
   ).toEqual([
     ["b", "HP", null],
     ["p", "HP", null],
-    ["t", "HP", "k1"],
   ]);
+  // The ticket's chat took it, so it is the repo's Support agent now (#32), not an other chat.
+  expect(doc.work.t.role).toBe("support");
   setAgentRole(doc, "A", "p", "maintenance", at);
-  expect(otherChats(doc, "A", open).map((c) => c.threadId)).toEqual(["b", "t"]);
+  expect(otherChats(doc, "A", open).map((c) => c.threadId)).toEqual(["b"]);
   setAgentRole(doc, "A", "p", null, at);
-  expect(otherChats(doc, "A", open).map((c) => c.threadId)).toEqual(["b", "p", "t"]);
+  expect(otherChats(doc, "A", open).map((c) => c.threadId)).toEqual(["b", "p"]);
+  setAgentRole(doc, "A", "t", null, at);
   updateTicket(doc, "k1", { close: "Fixed" }, at, "b1");
   expect(otherChats(doc, "A", open).find((c) => c.threadId === "t").ticket).toBeNull();
+});
+
+it("#32: a ticket's chat becomes the repo's Support agent, kept off the roster", () => {
+  const doc = {};
+  addTicket(doc, { app: "Precon", type: "issue", title: "Export drops alternates" }, at, "s1");
+  updateTicket(doc, "s1", { agent: "thread-s" }, at);
+  expect(doc.work["thread-s"]).toMatchObject({ role: "support", app: "Precon", supportSince: at });
+  expect(doc.records?.["Precon|support"]).toBeUndefined();
+  const view = projectView(doc, "Precon");
+  expect(view.roster.map((a) => a.role)).toEqual(["frontend", "developer", "maintenance"]);
+  expect(view.support).toMatchObject([{ threadId: "thread-s", ticket: "s1", since: at }]);
+  // A standing agent taking a ticket keeps its own type.
+  setAgentRole(doc, "Precon", "thread-d", "developer", at);
+  addTicket(doc, { app: "Precon", type: "question", title: "Why?" }, at, "s2");
+  updateTicket(doc, "s2", { agent: "thread-d" }, at);
+  expect(doc.work["thread-d"].role).toBe("developer");
 });
