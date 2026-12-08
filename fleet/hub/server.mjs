@@ -1829,7 +1829,8 @@ async function handleWorkItems(pathname, req, res, login) {
     const doc = notesDocument();
     send(res, 200, {
       threadId,
-      app: chatAppFor(doc, threadId),
+      // The repo the chat's Work Items were saved with, when no machine reports the chat (#16).
+      app: chatAppFor(doc, threadId) ?? doc.workItems?.[threadId]?.app ?? null,
       ...itemsView(doc.workItems?.[threadId]),
       hubWakes: hubWakes(threadId),
     });
