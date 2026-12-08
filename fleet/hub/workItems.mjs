@@ -710,6 +710,21 @@ export function changeItems(current, body, { at, by, id }) {
     );
     return { state, item };
   }
+  if (op === "foryou") {
+    // #9: the agent's short "For you" box on the card: its answer to Rigo's latest note and the
+    // one or two plain lines on what he does next. Not history; replaced each time it is set.
+    if (!isAgent(by)) return { error: "Only the agent sets the For you box." };
+    if (body.clear === true) {
+      delete item.forYou;
+      touch(state, item, at, by);
+      return { state, item };
+    }
+    const next = clip(body.next, MAX.field);
+    if (!next) return { error: "Say what Rigo does next (--next)." };
+    item.forYou = { answer: optional(body.answer, MAX.field), next, at, by };
+    touch(state, item, at, by);
+    return { state, item };
+  }
   if (op === "seen") {
     // Rigo opened the item: the agent's replies so far are read. Not a change for the agent.
     if (isAgent(by)) return { error: "Only Rigo marks agent replies read." };
@@ -739,7 +754,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question, foryou",
   };
 }
 
@@ -1139,6 +1154,59 @@ function changeDeploys(state, body, { at, by, id }) {
   };
 }
 
+/** Rigo's latest word on an item: a note, picture, voice, pass/fail or answer (#9). */
+function lastRigoAt(item) {
+  let latest = "";
+  for (const comment of item.comments ?? []) {
+    if (!isAgent(comment.by) && comment.at > latest) latest = comment.at;
+    if (comment.answer && !isAgent(comment.answer.by) && comment.answer.at > latest)
+      latest = comment.answer.at;
+  }
+  return latest;
+}
+
+const PROGRESS_NOTE = new RegExp(`^(${PROGRESS_STAGES.join("|")}): `);
+const MAX_UNOPENED = 6;
+
+/**
+ * #9: the "For you" box at the top of an item card. `answer` is what the agent set, or else its
+ * latest note after Rigo's latest note; `stale` when Rigo has written since the agent set it;
+ * `missing` when an open item has no box yet; `unopened` the agent's posts since Rigo last opened
+ * the item (newest first).
+ */
+export function forYouView(item) {
+  const set = item.forYou ?? null;
+  const rigoAt = lastRigoAt(item);
+  const stale = Boolean(set) && rigoAt > set.at;
+  const own = set?.answer && !stale ? set.answer : null;
+  const reply = rigoAt
+    ? (item.comments ?? [])
+        .filter(
+          (c) =>
+            isAgent(c.by) &&
+            c.at > rigoAt &&
+            (c.kind === "note" || c.kind === "interpretation") &&
+            !PROGRESS_NOTE.test(c.text ?? ""),
+        )
+        .at(-1)
+    : undefined;
+  const seen = item.rigoSeenAt ?? "";
+  const unopened = (item.comments ?? [])
+    .filter((c) => isAgent(c.by) && c.at > seen && !c.withdrawnAt)
+    .slice(-MAX_UNOPENED)
+    .reverse()
+    .map((c) => ({ id: c.id, kind: c.kind, at: c.at, text: clip(firstLine(c.text), 160) }));
+  return {
+    answer: own ?? (reply ? reply.text : null),
+    answerFrom: own ? "agent" : reply ? "note" : null,
+    next: set?.next ?? null,
+    at: set?.at ?? null,
+    stale,
+    missing: !set && item.status !== "done",
+    unopened,
+  };
+}
+
 export function itemsView(state) {
   const current = state ?? emptyItems();
   const agentSeen = current.agentSeen ?? 0;
@@ -1159,6 +1227,7 @@ export function itemsView(state) {
         handedAt: item.handedAt ?? null,
         flagged: item.flagged === true,
         summary: itemSummary(item),
+        forYou: forYouView(item),
         unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),
       };
     }),

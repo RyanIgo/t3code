@@ -15,7 +15,9 @@ import {
   pillLabel,
   parseShorthand,
   parseWorkItems,
+  splitHistory,
   testOutcomes,
+  unopenedPosts,
 } from "./workItems";
 
 const raw = (over: Record<string, unknown>) => ({
@@ -411,5 +413,75 @@ describe("optimisticItems", () => {
     expect(optimisticItems(items, { op: "comment", item: "a", text: "x" }, at)).toBeNull();
     expect(optimisticItems(items, { op: "status", item: "zz", status: "done" }, at)).toBeNull();
     expect(optimisticItems(items, { op: "status", item: "a", status: "bogus" }, at)).toBeNull();
+  });
+});
+
+describe("the For you box (#9)", () => {
+  it("reads the hub's box, and an older hub's missing box as missing on open items", () => {
+    const [set, old, done] = parseWorkItems({
+      items: [
+        raw({
+          forYou: { answer: "Yes", answerFrom: "agent", next: "Tap Reopen", at: "x", stale: true },
+        }),
+        raw({ id: "b" }),
+        raw({ id: "c", status: "done" }),
+      ],
+    });
+    expect(set!.forYou).toMatchObject({ answer: "Yes", next: "Tap Reopen", stale: true });
+    expect(set!.forYou.missing).toBe(false);
+    expect(old!.forYou).toMatchObject({ next: null, missing: true, stale: false });
+    expect(done!.forYou.missing).toBe(false);
+  });
+
+  it("lists the agent's posts since a time, newest first, without withdrawn ones", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          comments: [
+            { id: "o", kind: "note", by: "agent", at: "2026-12-08T09:00:00Z", text: "old" },
+            { id: "r", kind: "note", by: "rigo", at: "2026-12-08T10:00:00Z", text: "mine" },
+            { id: "n", kind: "note", by: "agent", at: "2026-12-08T10:01:00Z", text: "new" },
+            { id: "t", kind: "test", by: "agent", at: "2026-12-08T10:02:00Z", text: "check" },
+            {
+              id: "w",
+              kind: "test",
+              by: "agent",
+              at: "2026-12-08T10:03:00Z",
+              text: "gone",
+              withdrawnAt: "2026-12-08T10:04:00Z",
+            },
+          ],
+        }),
+      ],
+    });
+    expect(unopenedPosts(item!, "2026-12-08T09:30:00Z").map((c) => c.id)).toEqual(["t", "n"]);
+    expect(unopenedPosts(item!, null).map((c) => c.id)).toEqual(["t", "n", "o"]);
+  });
+
+  it("keeps untested checks and open questions out of the history fold", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          comments: [
+            { id: "t1", kind: "test", by: "agent", text: "passed one" },
+            { id: "r1", kind: "result", testId: "t1", outcome: "pass" },
+            { id: "t2", kind: "test", by: "agent", text: "open one" },
+            { id: "q1", kind: "question", by: "agent", text: "A or B?", options: ["A", "B"] },
+            {
+              id: "q2",
+              kind: "question",
+              by: "agent",
+              text: "done?",
+              options: ["y", "n"],
+              answer: { text: "y", by: "rigo" },
+            },
+            { id: "n1", kind: "note", by: "agent", text: "did it" },
+          ],
+        }),
+      ],
+    });
+    const { open, history } = splitHistory(item!);
+    expect(open.map((c) => c.id)).toEqual(["t2", "q1"]);
+    expect(history.map((c) => c.id)).toEqual(["t1", "r1", "q2", "n1"]);
   });
 });

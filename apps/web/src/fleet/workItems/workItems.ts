@@ -234,6 +234,20 @@ export interface ItemProgress {
   readonly at: string;
 }
 
+/**
+ * #9: the short box at the top of an item card: the agent's answer to Rigo's latest note (or its
+ * latest reply after it), and what he does next. `stale` when he wrote after the agent set it;
+ * `missing` when an open item has none.
+ */
+export interface ForYou {
+  readonly answer: string | null;
+  readonly answerFrom: "agent" | "note" | null;
+  readonly next: string | null;
+  readonly at: string | null;
+  readonly stale: boolean;
+  readonly missing: boolean;
+}
+
 export interface WorkItem {
   readonly id: string;
   readonly number: number;
@@ -258,6 +272,7 @@ export interface WorkItem {
   readonly lastHumanAt: string | null;
   readonly pickedUpAt: string | null;
   readonly rigoSeenAt: string | null;
+  readonly forYou: ForYou;
   /** The agent's latest report of where it is with this item. */
   readonly progress: ItemProgress | null;
   /** Raised to Rigo by the agent or a helper, until he answers on the item. */
@@ -532,6 +547,54 @@ function parseProgress(raw: unknown): ItemProgress | null {
   return stage === "" ? null : { stage, text: str(entry.text), at: str(entry.at) };
 }
 
+function parseForYou(raw: unknown, status: ItemStatus): ForYou {
+  const entry = (raw ?? {}) as Record<string, unknown>;
+  // A hub from before #9 sends none: an open item then just has no box yet.
+  return {
+    answer: strOrNull(entry.answer),
+    answerFrom:
+      entry.answerFrom === "agent" || entry.answerFrom === "note" ? entry.answerFrom : null,
+    next: strOrNull(entry.next),
+    at: strOrNull(entry.at),
+    stale: entry.stale === true,
+    missing: typeof entry.missing === "boolean" ? entry.missing : !entry.next && status !== "done",
+  };
+}
+
+/**
+ * The agent's posts since `since` (when Rigo last opened the item, kept from when the card
+ * opened so the list doesn't vanish once opening marks them read), newest first (#9).
+ */
+export function unopenedPosts(
+  item: Pick<WorkItem, "comments">,
+  since: string | null,
+): ReadonlyArray<ItemComment> {
+  return item.comments
+    .filter(
+      (comment) => comment.by === "agent" && comment.at > (since ?? "") && !comment.withdrawnAt,
+    )
+    .toReversed();
+}
+
+/**
+ * The card's history fold (#9): everything except what's still open for Rigo (untested checks
+ * and unanswered questions), which stays above it.
+ */
+export function splitHistory(item: Pick<WorkItem, "comments">): {
+  readonly open: ReadonlyArray<ItemComment>;
+  readonly history: ReadonlyArray<ItemComment>;
+} {
+  const outcomes = testOutcomes(item);
+  const isOpen = (comment: ItemComment) =>
+    !comment.withdrawnAt &&
+    ((comment.kind === "test" && (outcomes.get(comment.id) ?? null) === null) ||
+      (comment.kind === "question" && comment.answer === null));
+  return {
+    open: item.comments.filter(isOpen),
+    history: item.comments.filter((comment) => !isOpen(comment)),
+  };
+}
+
 /** The agent's comments Rigo hasn't seen yet (posted after he last opened the item). */
 export function newAgentReplies(item: Pick<WorkItem, "comments" | "rigoSeenAt">): number {
   const since = item.rigoSeenAt ?? "";
@@ -634,6 +697,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         lastHumanAt: strOrNull(entry.lastHumanAt),
         pickedUpAt: strOrNull(entry.pickedUpAt),
         rigoSeenAt: strOrNull(entry.rigoSeenAt),
+        forYou: parseForYou(entry.forYou, oneOf(entry.status, STATUS_IDS, "added")),
         progress: parseProgress(entry.progress),
         block: parseBlock(entry.blocked),
         unread: strings(entry.unread),
@@ -741,7 +805,9 @@ export function groupItems(items: ReadonlyArray<WorkItem>) {
 }
 
 /** The latest result for each test card. */
-export function testOutcomes(item: WorkItem): ReadonlyMap<string, "pass" | "fail" | null> {
+export function testOutcomes(
+  item: Pick<WorkItem, "comments">,
+): ReadonlyMap<string, "pass" | "fail" | null> {
   const outcomes = new Map<string, "pass" | "fail" | null>();
   for (const comment of item.comments) {
     if (comment.kind === "test" && !comment.withdrawnAt && !outcomes.has(comment.id))

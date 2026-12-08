@@ -68,6 +68,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
 import { CreateItemForm } from "./CreateItemForm";
+import { ForYouBox } from "./ForYouBox";
 import { ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
@@ -86,6 +87,7 @@ import {
   type BlockKind,
   itemTrack,
   newAgentReplies,
+  splitHistory,
   openWork,
   pickupLabel,
   stalledMinutes,
@@ -1042,6 +1044,8 @@ function ItemCard(props: {
   const tests = new Map(item.comments.filter((c) => c.kind === "test").map((c) => [c.id, c]));
   const change = (body: Record<string, unknown>) =>
     changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
+  const { open, history } = splitHistory(item);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const unseen = newAgentReplies(item);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening the item reads the agent's new replies (after a moment, so a passing click doesn't)
   useEffect(() => {
@@ -1173,6 +1177,21 @@ function ItemCard(props: {
         <Steps status={item.status} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
+        <ForYouBox key={item.id} item={item} />
+        {open.length > 0 ? (
+          <Section label="Open for you">
+            {open.map((comment) => (
+              <CommentCard
+                key={comment.id}
+                comment={comment}
+                outcome={null}
+                testTitle={null}
+                onResult={(outcome) => void change({ op: "result", test: comment.id, outcome })}
+                onAnswer={(answer) => void change({ op: "answer", question: comment.id, answer })}
+              />
+            ))}
+          </Section>
+        ) : null}
         <Section label="Details">
           {item.details ? (
             <p className="whitespace-pre-wrap">{item.details}</p>
@@ -1188,11 +1207,22 @@ function ItemCard(props: {
           <Pictures ids={item.images} />
         </Section>
         <Release item={item} onChange={(body) => void change({ op: "flag", ...body })} />
-        <Section label="Comments">
-          {item.comments.length === 0 ? (
+        <section className="mb-3">
+          <button
+            type="button"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((value) => !value)}
+            className="mb-1.5 flex cursor-pointer items-center gap-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase hover:text-foreground"
+          >
+            <ChevronRightIcon
+              className={cn("size-3.5 transition-transform", historyOpen && "rotate-90")}
+            />
+            History ({history.length})
+          </button>
+          {historyOpen && history.length === 0 ? (
             <Muted>Nothing yet. The agent posts things to test here.</Muted>
           ) : null}
-          {item.comments.map((comment) => (
+          {(historyOpen ? history : []).map((comment) => (
             <CommentCard
               key={comment.id}
               comment={comment}
@@ -1202,7 +1232,7 @@ function ItemCard(props: {
               onAnswer={(answer) => void change({ op: "answer", question: comment.id, answer })}
             />
           ))}
-        </Section>
+        </section>
       </div>
       <FeedbackBox
         threadRef={props.threadRef}

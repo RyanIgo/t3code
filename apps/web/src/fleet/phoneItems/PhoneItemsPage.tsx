@@ -28,6 +28,7 @@ import { MessageAgentSheet, type MessageTarget } from "../phoneRepos/MessageAgen
 import { SteerButton } from "../phoneRepos/PhoneReposPage";
 import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
 import { useDictation } from "../workItems/dictation";
+import { ForYouBox } from "../workItems/ForYouBox";
 import {
   ItemStatusSheet,
   sendItemStatus,
@@ -348,6 +349,10 @@ function ItemView(props: {
   const notes = item.comments.filter(
     (comment) => comment.kind !== "test" && comment.kind !== "result" && comment.text,
   );
+  // #9: open checks stay in view; tested ones and the notes fold under History.
+  const openChecks = checks.filter((check) => check.outcome === null);
+  const doneChecks = checks.filter((check) => check.outcome !== null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
@@ -402,6 +407,7 @@ function ItemView(props: {
         ) : item.progress ? (
           <p className="text-sm text-muted-foreground">{item.progress.text}</p>
         ) : null}
+        <ForYouBox key={item.id} item={item} touch />
         {item.details ? <p className="text-sm whitespace-pre-wrap">{item.details}</p> : null}
         {item.images.length > 0 ? (
           <div className="flex flex-wrap gap-2">
@@ -413,11 +419,11 @@ function ItemView(props: {
           </div>
         ) : null}
       </div>
-      {checks.length > 0 ? (
+      {openChecks.length > 0 ? (
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold text-muted-foreground uppercase">Checks</h3>
           <ul className="flex flex-col gap-2">
-            {checks.map((check) => (
+            {openChecks.map((check) => (
               <CheckCard
                 key={check.test.id}
                 threadId={threadId}
@@ -429,17 +435,44 @@ function ItemView(props: {
           </ul>
         </section>
       ) : null}
-      {notes.length > 0 ? (
+      {notes.length + doneChecks.length > 0 ? (
         <section className="flex flex-col gap-1.5">
-          <h3 className="text-sm font-semibold text-muted-foreground uppercase">Notes</h3>
-          {notes.slice(-6).map((comment) => (
-            <p key={comment.id} className="rounded-lg border bg-card p-2 text-sm">
-              <span className="text-xs text-muted-foreground">
-                {comment.by === "Rigo" ? "You" : "Agent"}:{" "}
-              </span>
-              {comment.text}
-            </p>
-          ))}
+          <button
+            type="button"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((value) => !value)}
+            className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-muted-foreground uppercase"
+          >
+            <ChevronRightIcon
+              className={cn("size-4 transition-transform", historyOpen && "rotate-90")}
+            />
+            History ({notes.length + doneChecks.length})
+          </button>
+          {historyOpen ? (
+            <>
+              {doneChecks.length > 0 ? (
+                <ul className="flex flex-col gap-2">
+                  {doneChecks.map((check) => (
+                    <CheckCard
+                      key={check.test.id}
+                      threadId={threadId}
+                      item={item}
+                      app={props.app}
+                      check={check}
+                    />
+                  ))}
+                </ul>
+              ) : null}
+              {notes.toReversed().map((comment) => (
+                <p key={comment.id} className="rounded-lg border bg-card p-2 text-sm">
+                  <span className="text-xs text-muted-foreground">
+                    {comment.by === "agent" ? "Agent" : "You"}:{" "}
+                  </span>
+                  {comment.text}
+                </p>
+              ))}
+            </>
+          ) : null}
         </section>
       ) : null}
       <section className="flex flex-col gap-2">

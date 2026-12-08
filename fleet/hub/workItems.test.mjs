@@ -653,3 +653,93 @@ describe("messages from the phone (#8)", () => {
     expect(state.items[0].comments[0].notPhoneAt).toBeUndefined();
   });
 });
+
+describe("the For you box (#9)", () => {
+  const at = (minute) => `2026-12-08T10:${String(minute).padStart(2, "0")}:00Z`;
+  const step = (state, body, by, minute, id = `f${minute}`) => {
+    const result = changeItems(state, body, { at: at(minute), by, id });
+    if (result.error) throw new Error(result.error);
+    return result.state;
+  };
+  const rigo = "rigo@example.com";
+  const view = (state) => itemsView(state).items[0].forYou;
+
+  it("is missing on an open item until the agent sets it, and only the agent can", () => {
+    let state = step(null, { op: "create", title: "Header" }, rigo, 1);
+    expect(view(state)).toMatchObject({ next: null, missing: true, stale: false, answer: null });
+    expect(
+      changeItems(state, { op: "foryou", item: 1, next: "Tap Reopen" }, { at: at(2), by: rigo })
+        .error,
+    ).toMatch(/Only the agent/);
+    expect(
+      changeItems(state, { op: "foryou", item: 1, next: " " }, { at: at(2), by: "agent" }).error,
+    ).toMatch(/next/);
+    state = step(
+      state,
+      { op: "foryou", item: 1, answer: "Yes, it was the cache", next: "Tap Reopen" },
+      "agent",
+      3,
+    );
+    expect(view(state)).toMatchObject({
+      answer: "Yes, it was the cache",
+      answerFrom: "agent",
+      next: "Tap Reopen",
+      at: at(3),
+      stale: false,
+      missing: false,
+    });
+    // Setting it is not history: no comment, and nothing for the agent to read back.
+    expect(state.items[0].comments).toEqual([]);
+    state = step(state, { op: "foryou", item: 1, clear: true }, "agent", 4);
+    expect(view(state).missing).toBe(true);
+  });
+
+  it("goes stale when Rigo writes after it, and the answer falls back to the agent's reply", () => {
+    let state = step(null, { op: "create", title: "Header" }, rigo, 1);
+    state = step(state, { op: "foryou", item: 1, answer: "Old answer", next: "Look" }, "agent", 2);
+    state = step(state, { op: "comment", item: 1, text: "Why is it blue?" }, rigo, 3);
+    expect(view(state)).toMatchObject({ stale: true, answer: null, next: "Look" });
+    state = step(state, { op: "progress", item: 1, stage: "building", text: "on it" }, "agent", 4);
+    expect(view(state).answer).toBeNull();
+    state = step(state, { op: "comment", item: 1, text: "Blue is the link colour" }, "agent", 5);
+    expect(view(state)).toMatchObject({
+      stale: true,
+      answer: "Blue is the link colour",
+      answerFrom: "note",
+    });
+    state = step(state, { op: "foryou", item: 1, next: "Check it is grey now" }, "agent", 6);
+    expect(view(state)).toMatchObject({
+      stale: false,
+      answer: "Blue is the link colour",
+      answerFrom: "note",
+      next: "Check it is grey now",
+    });
+  });
+
+  it("a pass or fail makes it stale too", () => {
+    let state = step(null, { op: "create", title: "Header" }, rigo, 1);
+    state = step(state, { op: "comment", item: 1, kind: "test", text: "Fits" }, "agent", 2, "t1");
+    state = step(state, { op: "foryou", item: 1, next: "Pass or fail Fits" }, "agent", 3);
+    expect(view(state).stale).toBe(false);
+    state = step(state, { op: "result", item: 1, test: "t1", outcome: "fail" }, rigo, 4);
+    expect(view(state).stale).toBe(true);
+  });
+
+  it("lists the agent's posts Rigo hasn't opened, newest first, until he opens the item", () => {
+    let state = step(null, { op: "create", title: "Header" }, rigo, 1);
+    state = step(state, { op: "comment", item: 1, text: "Fixed\nmore" }, "agent", 2, "n1");
+    state = step(state, { op: "comment", item: 1, kind: "test", text: "Fits" }, "agent", 3, "t1");
+    expect(view(state).unopened).toEqual([
+      { id: "t1", kind: "test", at: at(3), text: "Fits" },
+      { id: "n1", kind: "note", at: at(2), text: "Fixed" },
+    ]);
+    state = step(state, { op: "seen", item: 1 }, rigo, 4);
+    expect(view(state).unopened).toEqual([]);
+  });
+
+  it("is not missing on a Done item", () => {
+    let state = step(null, { op: "create", title: "Header" }, rigo, 1);
+    state = step(state, { op: "status", item: 1, status: "done" }, rigo, 2);
+    expect(view(state).missing).toBe(false);
+  });
+});
