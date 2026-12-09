@@ -20,7 +20,7 @@ const TICKET_STATES = ["open", "working", "you", "them", "closed"];
 /** What a closed ticket leaves on the backlog, so repeats show up as a count. */
 const TICKET_KIND = { hotfix: "error", issue: "error", question: "feedback", request: "update" };
 
-const ROLE_NAMES = {
+export const ROLE_NAMES = {
   frontend: "Front-end developer",
   developer: "Developer agent",
   maintenance: "Maintenance agent",

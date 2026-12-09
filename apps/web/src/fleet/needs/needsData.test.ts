@@ -14,6 +14,10 @@ describe("Needs you entries", () => {
     );
     expect(needSource({ app: "Precon", chat: "Precon" })).toEqual(["Precon"]);
     expect(needSource({ app: null, chat: "A chat" })).toEqual(["A chat"]);
+    expect(needSource({ app: "Precon", agent: "Developer agent", chat: "Fix export" })).toEqual([
+      "Precon",
+      "Developer agent",
+    ]);
   });
 
   it("answer and snooze a Work Item question as that question", () => {

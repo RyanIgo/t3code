@@ -2,6 +2,7 @@
 // approval, a question, being stuck, an issue) and failed deploys, newest first. Normal
 // back-and-forth stays on each chat's Work Items and never shows here.
 
+import { ROLE_NAMES } from "./projects.mjs";
 import { HOLD_STATUSES, openChatAsks } from "./workItems.mjs";
 
 const URGENT = new Set(["approval", "question", "stuck"]);
@@ -29,6 +30,8 @@ export function needsList(workItems, chats, nowMs) {
       environmentId: chat?.environmentId ?? null,
       chat: chat?.title ?? null,
       app: state?.app ?? null,
+      // Which of the repo's agents is asking ("Front-end developer"), from the chat's record.
+      agent: ROLE_NAMES[String(state?.record ?? "").split("|")[1]] ?? null,
       // The machine the chat runs on (#13): every chat link in the panel names it.
       machine: chat?.machine ?? null,
     };

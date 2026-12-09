@@ -21,6 +21,8 @@ const Need = Schema.Struct({
   /** A question the agent left only in its chat reply (#54); older hubs leave it out. */
   chatAsk: Schema.optional(Schema.String),
   question: Schema.optional(Schema.String),
+  /** Which of the repo's agents asked ("Front-end developer"); older hubs leave it out. */
+  agent: Schema.optional(Schema.NullOr(Schema.String)),
   kind: Schema.Literals(["stuck", "approval", "question", "issue"]),
   urgent: Schema.Boolean,
   /** Whether Rigo can act on it from his phone (#2); older hubs leave it out. */
@@ -153,15 +155,16 @@ export function needSnoozeBody(
 }
 
 /**
- * Who is asking, biggest first: the repo, then the agent's chat (left out when it only repeats
- * the repo). Every Needs you entry leads with it, so an ask reads in context.
+ * Who is asking, biggest first: the repo, then which of its agents (else the chat's title, left
+ * out when it only repeats the repo). Every Needs you entry leads with it, so an ask reads in context.
  */
 export function needSource(need: {
   readonly app?: string | null | undefined;
+  readonly agent?: string | null | undefined;
   readonly chat?: string | null | undefined;
 }): string[] {
   const app = need.app?.trim() || null;
-  const chat = need.chat?.trim() || null;
+  const chat = need.agent?.trim() || need.chat?.trim() || null;
   if (app && chat && chat !== app) return [app, chat];
   return [app ?? chat].filter((part): part is string => Boolean(part));
 }
@@ -169,6 +172,7 @@ export function needSource(need: {
 /** Repo › agent › Work Item, for the line above an ask. */
 export function needContext(need: {
   readonly app?: string | null | undefined;
+  readonly agent?: string | null | undefined;
   readonly chat?: string | null | undefined;
   readonly item: { readonly number: number; readonly title: string } | null;
 }): string {

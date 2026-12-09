@@ -97,3 +97,25 @@ describe("questions asked on a Work Item reach Needs you", () => {
     expect(needsList({ t1: state }, new Map(), now).needs).toEqual([]);
   });
 });
+
+describe("Needs you names the asking agent", () => {
+  it("reads the role from the chat's record", async () => {
+    const { needsList } = await import("./needs.mjs");
+    const state = {
+      app: "Precon",
+      record: "Precon|developer",
+      items: [
+        {
+          id: "i",
+          number: 3,
+          title: "T",
+          status: "test",
+          blocked: { kind: "approval", text: "Go?", at: "2026-12-09T10:00:00Z" },
+          comments: [],
+        },
+      ],
+    };
+    const [need] = needsList({ t1: state }, new Map(), Date.parse("2026-12-09T11:00:00Z")).needs;
+    expect(need).toMatchObject({ app: "Precon", agent: "Developer agent" });
+  });
+});

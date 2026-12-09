@@ -18,7 +18,7 @@ self.addEventListener("push", (event) => {
         const source = newest
           ? [
               newest.app,
-              newest.chat && newest.chat !== newest.app ? newest.chat : null,
+              newest.agent || (newest.chat && newest.chat !== newest.app ? newest.chat : null),
               newest.item ? `#${newest.item.number} ${newest.item.title}` : null,
             ]
               .filter(Boolean)
