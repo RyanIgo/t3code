@@ -2,6 +2,14 @@ import { BellIcon, BellOffIcon, CheckIcon, InfoIcon, MonitorIcon, XIcon } from "
 import { type ReactElement, useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -54,7 +62,8 @@ function snoozeTimes(now: Date): ReadonlyArray<{ readonly label: string; readonl
 function NeedRow(props: {
   readonly need: Need;
   readonly now: Date;
-  readonly onMoreInfo: (need: Need) => void;
+  /** Opens the item and its chat; left out where the list shouldn't leave the page (#38). */
+  readonly onMoreInfo?: ((need: Need) => void) | undefined;
 }) {
   const { need } = props;
   const [busy, setBusy] = useState(false);
@@ -128,11 +137,13 @@ function NeedRow(props: {
             onClosed={() => void refreshNeeds()}
           />
         ) : null}
-        <Tip tip="Open the item and its chat">
-          <Button size="xs" variant="ghost" onClick={() => props.onMoreInfo(need)}>
-            <InfoIcon /> More info
-          </Button>
-        </Tip>
+        {props.onMoreInfo ? (
+          <Tip tip="Open the item and its chat">
+            <Button size="xs" variant="ghost" onClick={() => props.onMoreInfo?.(need)}>
+              <InfoIcon /> More info
+            </Button>
+          </Tip>
+        ) : null}
       </div>
       {snoozing && need.item ? (
         <div className="mt-1.5 flex flex-wrap gap-1">
@@ -201,7 +212,7 @@ const reminderNeed = (reminder: Reminder): Need | null =>
 function ReminderRow(props: {
   readonly reminder: Reminder;
   readonly now: Date;
-  readonly onMoreInfo: (need: Need) => void;
+  readonly onMoreInfo?: ((need: Need) => void) | undefined;
 }) {
   const { reminder } = props;
   const [busy, setBusy] = useState(false);
@@ -226,8 +237,8 @@ function ReminderRow(props: {
           .join(" · ")}
       </p>
       <div className="mt-1.5 flex flex-wrap gap-1">
-        {need ? (
-          <Button size="xs" variant="outline" onClick={() => props.onMoreInfo(need)}>
+        {need && props.onMoreInfo ? (
+          <Button size="xs" variant="outline" onClick={() => props.onMoreInfo?.(need)}>
             <InfoIcon /> Open
           </Button>
         ) : null}
@@ -318,5 +329,70 @@ export function NeedsColumn(props: {
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * #38: Needs you in the Review window, folded to one alert ("3 need you") beside the chat's Work
+ * Items. It opens a pop-up with every need, its answers, Snooze and Close; nothing in it opens
+ * another chat.
+ */
+export function NeedsAlert(props: { readonly now: Date }) {
+  const { needs, snoozed, reminders = [] } = useNeeds();
+  const [open, setOpen] = useState(false);
+  const count = needs.length;
+  const label =
+    count === 0
+      ? `Nothing needs you${snoozed > 0 ? ` (${snoozed} snoozed)` : ""}`
+      : `${count} need${count === 1 ? "s" : ""} you`;
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`Needs you: ${label}`}
+        onClick={() => setOpen(true)}
+        className={cn(
+          "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium",
+          count > 0
+            ? "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/15"
+            : "border-border bg-background text-muted-foreground hover:text-foreground",
+        )}
+      >
+        <BellIcon className="size-3.5" />
+        {count > 0 ? label : "Needs you"}
+        {reminders.length > 0 ? (
+          <span className="flex items-center gap-0.5 text-muted-foreground">
+            <MonitorIcon className="size-3" /> {reminders.length}
+          </span>
+        ) : null}
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogPopup className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Needs you</DialogTitle>
+            <DialogDescription>{label}. What agents in every chat raised to you.</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            {count + reminders.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nothing waiting on you.</p>
+            ) : (
+              <ul className="flex flex-col gap-1.5">
+                {needs.map((need) => (
+                  <NeedRow key={need.id} need={need} now={props.now} />
+                ))}
+                {reminders.length > 0 ? (
+                  <li className="mt-2 flex items-center gap-1.5 px-0.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+                    <MonitorIcon className="size-3.5" /> At your computer · {reminders.length}
+                  </li>
+                ) : null}
+                {reminders.map((reminder) => (
+                  <ReminderRow key={reminder.key} reminder={reminder} now={props.now} />
+                ))}
+              </ul>
+            )}
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
+    </>
   );
 }

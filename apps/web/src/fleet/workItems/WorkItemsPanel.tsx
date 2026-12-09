@@ -1,5 +1,4 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useRouter } from "@tanstack/react-router";
 import {
   BoldIcon,
   ArchiveIcon,
@@ -41,13 +40,11 @@ import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import {
   linkedItemNumber,
   linkedPanel,
-  openReviewWindow,
   setChatFolded,
   useChatFolded,
 } from "../../components/review/reviewWindow";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
-import { NeedsColumn } from "../needs/NeedsColumn";
-import type { Need } from "../needs/needsData";
+import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
@@ -215,22 +212,6 @@ function WorkItemsOnHub(props: {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const router = useRouter();
-  // More info on an alert: this chat's item opens here; another chat opens in its Review tab.
-  const showNeed = (need: Need) => {
-    if (need.threadId === threadId) {
-      setCreating(false);
-      setSelected(need.item?.id ?? DEPLOYS_ID);
-      return;
-    }
-    if (need.environmentId === null) {
-      fail(new Error("That chat's machine hasn't reported in; open it from the sidebar."));
-      return;
-    }
-    const path = `/${encodeURIComponent(need.environmentId)}/${encodeURIComponent(need.threadId)}${need.item ? `?item=${need.item.number}` : ""}`;
-    if (!openReviewWindow(router.history.createHref(path)))
-      fail(new Error("The browser blocked the Review tab; allow pop-ups for this site."));
-  };
   const requestDeploy = async (urgency: "wait" | "now") => {
     try {
       const { message } = await changeWorkItems(threadId, { op: "deploy-request", urgency });
@@ -264,6 +245,7 @@ function WorkItemsOnHub(props: {
         title={props.title}
         working={props.working}
         app={app}
+        now={now}
       />
       <ItemsAppBar
         threadRef={props.threadRef}
@@ -271,7 +253,6 @@ function WorkItemsOnHub(props: {
         agentWorking={props.working}
       />
       <div className="flex min-h-0 flex-1">
-        <NeedsColumn now={now} onMoreInfo={showNeed} />
         <div className="flex w-56 shrink-0 flex-col border-r bg-background">
           <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
             <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -455,6 +436,7 @@ function ChatHeader(props: {
   readonly title: string;
   readonly working: boolean;
   readonly app: string | null;
+  readonly now: Date;
 }) {
   const folded = useChatFolded();
   const chat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
@@ -501,6 +483,8 @@ function ChatHeader(props: {
           <ChatArchiveDelete threadRef={props.threadRef} title={props.title || "This chat"} />
         </span>
       </div>
+      {/* #38: Needs you as one alert that opens a pop-up, not a column on the left. */}
+      <NeedsAlert now={props.now} />
       <ReviewViewSwitch />
       <Button
         size="xs"
