@@ -1070,10 +1070,20 @@ if (MIRROR_CHATS_FROM) {
       });
       if (!answer.ok) throw new Error(`answered ${answer.status}`);
       const { reports } = await answer.json();
-      for (const report of Array.isArray(reports) ? reports : [])
-        if (typeof report?.environmentId === "string" && Array.isArray(report.threads))
-          chatReports.set(report.environmentId, report);
-      statusChanged();
+      const fresh = (Array.isArray(reports) ? reports : []).filter(
+        (report) => typeof report?.environmentId === "string" && Array.isArray(report.threads),
+      );
+      let changed = false;
+      // A machine gone from the real hub goes here too.
+      const keep = new Set(fresh.map((report) => report.environmentId));
+      for (const environmentId of chatReports.keys())
+        if (!keep.has(environmentId)) changed = chatReports.delete(environmentId) || changed;
+      for (const report of fresh) {
+        if (chatReports.get(report.environmentId)?.signature === report.signature) continue;
+        chatReports.set(report.environmentId, report);
+        changed = true;
+      }
+      if (changed) statusChanged();
     } catch (error) {
       log("chat mirror failed", { from: MIRROR_CHATS_FROM, error: String(error) });
     }

@@ -13,7 +13,9 @@ export const linkClick = (open: () => void) => (event: MouseEvent) => {
 
 /** A chat's address in T3, when its machine is known. */
 export const chatHref = (threadId: string, environmentId: string | null): string | undefined =>
-  environmentId ? `/${environmentId}/${encodeURIComponent(threadId)}` : undefined;
+  environmentId
+    ? `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`
+    : undefined;
 
 /** A repo page's address, with a ticket open when given. */
 export const repoHref = (app: string, ticket?: string): string =>

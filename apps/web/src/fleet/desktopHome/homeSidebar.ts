@@ -42,7 +42,11 @@ const isDesktopHomeLocation = (pathname: string, search: Record<string, unknown>
   search.view !== "classic" &&
   // #53: every hub screen (/hub/…) and hub page (/a/…) has the window without T3's chat list;
   // their bar has Home and a button to bring the list back.
-  (pathname.startsWith("/hub/") || pathname.startsWith("/a/"));
+  // The phone's own screens (Now, Answer, a chat's Work Items) have no top bar with Home, so on a
+  // computer they keep the chat list as their way out.
+  ((pathname.startsWith("/hub/") && !PHONE_SCREENS.has(pathname)) || pathname.startsWith("/a/"));
+
+const PHONE_SCREENS = new Set(["/hub/now", "/hub/answer", "/hub/items"]);
 
 /** Whether the app shell hides T3's chat list: on the desktop home, unless Chats was pressed. */
 export function useHomeHidesSidebar(): boolean {
