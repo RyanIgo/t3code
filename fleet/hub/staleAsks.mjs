@@ -53,6 +53,20 @@ export function itemAsks(state) {
       });
     }
   }
+  // #54: questions left only in a reply, reported by the end-of-turn check.
+  for (const ask of state?.chatAsks ?? []) {
+    if (ask.answeredAt) continue;
+    asks.push({
+      key: `chat:${ask.id}`,
+      kind: "chat",
+      item: null,
+      text: ask.text,
+      at: ask.at,
+      clear: `${DESK} items chat-ask-clear ${ask.id}`,
+      rewrite: `${DESK} items chat-ask-clear ${ask.id}, then items ask <#n> "<question>" "<choice>" "<choice>"`,
+      label: "question from your reply",
+    });
+  }
   return asks;
 }
 

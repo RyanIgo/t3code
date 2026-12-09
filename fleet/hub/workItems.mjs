@@ -363,6 +363,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
 
   if (op.startsWith("deploy-")) return changeDeploys(state, body, { at, by, id });
+  if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { at, by, id });
 
   const item = findItem(state, body?.item);
   if (!item) return { error: `No work item ${body?.item ?? ""} in this chat.` };
@@ -765,7 +766,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question, foryou",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question, foryou, deploy-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
   };
 }
 
@@ -1053,6 +1054,69 @@ export function deployMessage(state, deploy) {
       `Only a critical change (a migration or production data; login, permissions or security; secrets, hosting or cost; a failing or skipped check) waits: \`${desk} wait "<why>" --item <#n>\`. ` +
       `If the app doesn't come up, put the last good release back, then \`${desk} rollback "<what happened>"\`.`,
   ].join("\n");
+}
+
+const MAX_CHAT_ASKS = 20;
+
+/** Questions a chat left in its reply that still wait on Rigo (#54): not answered or cleared. */
+export const openChatAsks = (state) => (state?.chatAsks ?? []).filter((ask) => !ask.answeredAt);
+
+/**
+ * #54: questions an agent asked Rigo only in its chat reply. The end-of-turn hook reports them
+ * (`chat-asks`); they show on his Needs you list as "From chat" until he answers or dismisses
+ * them (the answer goes to the chat) or the agent clears them (filed properly, or settled).
+ */
+function changeChatAsks(state, body, { at, by, id }) {
+  const op = body.op;
+  state.chatAsks ??= [];
+  if (op === "chat-asks") {
+    if (!isAgent(by))
+      return { error: "Only the agent's end-of-turn check reports chat questions." };
+    const questions = Array.isArray(body.questions)
+      ? body.questions
+          .map((text) => clip(text, MAX.field))
+          .filter(Boolean)
+          .slice(0, 10)
+      : [];
+    const open = new Set(openChatAsks(state).map((ask) => ask.text));
+    const added = questions
+      .filter((text) => !open.has(text))
+      .map((text, index) => ({ id: `${id}-${index}`, text, at, answeredAt: null }));
+    if (added.length === 0) return { state };
+    state.chatAsks = [...state.chatAsks, ...added].slice(-MAX_CHAT_ASKS);
+    touch(state, null, at, by);
+    return { state };
+  }
+  const ask = state.chatAsks.find((entry) => entry.id === body.chatAsk);
+  if (!ask || ask.answeredAt) return { error: "No such open question from the chat." };
+  if (op === "chat-ask-clear") {
+    if (!isAgent(by)) return { error: "Only the agent clears its chat questions." };
+    ask.answeredAt = at;
+    ask.answer = null;
+    touch(state, null, at, by);
+    return { state };
+  }
+  if (isAgent(by)) return { error: "Only Rigo answers or snoozes a chat question." };
+  if (op === "chat-ask-snooze") {
+    const until = Date.parse(String(body.until ?? ""));
+    if (!Number.isFinite(until)) return { error: "until is a date and time" };
+    ask.snoozedUntil = new Date(until).toISOString();
+    touch(state, null, at, by);
+    return { state };
+  }
+  if (op === "chat-ask-answer") {
+    const answer = clip(body.answer, MAX.field) || "got it";
+    ask.answeredAt = at;
+    ask.answer = answer;
+    if (answer !== "got it")
+      tellAgent(state, `Rigo answered your question "${firstLine(ask.text)}": ${answer}`, "next", {
+        at,
+        id,
+      });
+    touch(state, null, at, by);
+    return { state };
+  }
+  return { error: "op is chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear" };
 }
 
 function changeDeploys(state, body, { at, by, id }) {

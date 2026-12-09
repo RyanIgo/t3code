@@ -16,7 +16,14 @@ import { Sheet, SheetClose, SheetPopup } from "~/components/ui/sheet";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
-import { NEED_LABEL, type Need, refreshNeeds, reminderKey } from "../needs/needsData";
+import {
+  NEED_LABEL,
+  type Need,
+  needAnswerBody,
+  needSnoozeBody,
+  refreshNeeds,
+  reminderKey,
+} from "../needs/needsData";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
 import { Linked } from "../workItems/LinkedText";
 import { TICKET_ENDINGS, timeAgo } from "../workItems/workItems";
@@ -51,7 +58,11 @@ import { RemindAtComputer } from "./RemindAtComputer";
 import { Tip } from "../TipButton";
 
 export const needLabel = (need: Need) =>
-  need.deploy !== undefined ? "Deploy failed" : NEED_LABEL[need.kind];
+  need.deploy !== undefined
+    ? "Deploy failed"
+    : need.chatAsk !== undefined
+      ? "From chat"
+      : NEED_LABEL[need.kind];
 
 /**
  * Fleet fork (#2): any Urgent row on the phone's Now opens this sheet: what it is, Snooze (1 h,
@@ -116,12 +127,8 @@ export function NeedSheetContent({
 
 /** Snooze a row by its own record (a Work Item block, a ticket) or by its row key. */
 function snoozeFor(row: UrgentRow, until: Date): Promise<unknown> {
-  if (row.kind === "need" && row.need.item)
-    return changeWorkItems(row.need.threadId, {
-      op: "snooze",
-      item: row.need.item.id,
-      until: until.toISOString(),
-    });
+  if (row.kind === "need" && (row.need.item || row.need.chatAsk !== undefined))
+    return changeWorkItems(row.need.threadId, needSnoozeBody(row.need, until));
   if (row.kind === "hotfix") return snoozeTicket(row.ticket, until);
   const key = rowSnoozeKey(row)!;
   const [title, detail] =
@@ -561,11 +568,9 @@ function NeedSheetBody({
       .finally(() => setBusy(false));
   };
   const [closing, setClosing] = useState(false);
-  const answer = (text: string) => act({ op: "block-answer", item: need.item?.id, answer: text });
+  const answer = (text: string) => act(needAnswerBody(need, text));
   const dismiss = () =>
-    need.deploy !== undefined
-      ? act({ op: "deploy-ack", deploy: need.deploy })
-      : act({ op: "block-answer", item: need.item?.id, answer: "Dismissed from the phone" });
+    act(needAnswerBody(need, need.chatAsk !== undefined ? "got it" : "Dismissed from the phone"));
   return (
     <SheetFrame ref={ref}>
       <SheetHead
@@ -624,7 +629,7 @@ function NeedSheetBody({
           ))}
         </div>
       ) : null}
-      {need.item ? (
+      {need.item || need.chatAsk !== undefined ? (
         <ReplyBox busy={busy} onSend={answer} placeholder="Or reply in your own words…" />
       ) : null}
       <SnoozeButtons

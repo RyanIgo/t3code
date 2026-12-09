@@ -2,7 +2,7 @@
 // approval, a question, being stuck, an issue) and failed deploys, newest first. Normal
 // back-and-forth stays on each chat's Work Items and never shows here.
 
-import { HOLD_STATUSES } from "./workItems.mjs";
+import { HOLD_STATUSES, openChatAsks } from "./workItems.mjs";
 
 const URGENT = new Set(["approval", "question", "stuck"]);
 const PHONE = new Set(["approval", "question"]);
@@ -51,6 +51,25 @@ export function needsList(workItems, chats, nowMs) {
         text: raised.text,
         options: raised.options ?? [],
         at: raised.at,
+      });
+    }
+    // #54: questions the agent left only in its chat reply.
+    for (const ask of openChatAsks(state)) {
+      if (ask.snoozedUntil && Date.parse(ask.snoozedUntil) > nowMs) {
+        snoozed += 1;
+        continue;
+      }
+      needs.push({
+        id: `${threadId}:chat-${ask.id}`,
+        ...where,
+        item: null,
+        chatAsk: ask.id,
+        kind: "question",
+        urgent: true,
+        where: "phone",
+        text: ask.text,
+        options: [],
+        at: ask.at,
       });
     }
     for (const deploy of state?.deploys ?? []) {

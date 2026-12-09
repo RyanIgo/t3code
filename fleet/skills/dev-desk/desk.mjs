@@ -7,7 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { stopHookDecision, turnStartedAt } from "./asksHook.mjs";
+import { lastReplyText, stopHookDecision, turnStartedAt, unfiledQuestions } from "./asksHook.mjs";
 import { doFormProblems, ONLY_YOU } from "./doForm.mjs";
 
 function fail(message) {
@@ -1372,16 +1372,28 @@ async function asks(options) {
     );
     if (!response.ok) return;
     const { asks: open } = await response.json();
-    if (!Array.isArray(open) || open.length === 0) return;
     let transcript = "";
     try {
       transcript = NodeFS.readFileSync(input.transcript_path, "utf8").slice(-400_000);
     } catch {}
+    const startedAt = turnStartedAt(transcript);
+    const list = Array.isArray(open) ? open : [];
+    const unfiled = unfiledQuestions({ asks: list, startedAt, reply: lastReplyText(transcript) });
+    // #54, the backup: whatever the agent does next, the questions reach Rigo's Needs you list.
+    if (unfiled.length > 0)
+      await fetch(`${new URL(hub).origin}/fleet/workitems/${encodeURIComponent(threadId)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ op: "chat-asks", questions: unfiled, by: "agent" }),
+        signal: AbortSignal.timeout(4_000),
+      }).catch(() => undefined);
     const decision = stopHookDecision({
       input,
       threadId,
-      asks: open,
-      startedAt: turnStartedAt(transcript),
+      asks: list,
+      startedAt,
+      reply: lastReplyText(transcript),
+      reported: unfiled.length > 0,
     });
     if (decision) process.stdout.write(`${JSON.stringify(decision)}\n`);
     return;
@@ -1801,6 +1813,7 @@ async function items(sub, allArgs) {
   items progress <#n> planned|helper|building|merged "<one line: what's happening>"
   items foryou <#n> --next "<one or two plain lines: what Rigo does next>" [--answer "<short answer to his latest note>"]   |   items foryou <#n> --clear
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
+  items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
   items brief <#n> [--worktree <path>] [--branch <name>]   # the helper's instructions, with its required check-ins
   items deploy start ["<first step>"] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
@@ -2054,6 +2067,17 @@ async function items(sub, allArgs) {
         : { op: "foryou", item: ref, next: options.next, answer: options.answer },
     remove: () => ({ op: "remove", item: ref }),
   };
+  if (sub === "chat-ask-clear") {
+    // #54: a question from a reply that was filed on an item, or is settled.
+    if (!positional[0])
+      fail("Usage: items chat-ask-clear <id>  (the id the end-of-turn check gave)");
+    const cleared = await call(path, {
+      method: "POST",
+      body: JSON.stringify({ op: "chat-ask-clear", chatAsk: positional[0], by: "agent" }),
+    });
+    if (cleared.status !== 200) fail(cleared.body?.error ?? `The hub answered ${cleared.status}.`);
+    return console.log("chat-ask-clear done.");
+  }
   if (!bodies[sub]) fail(usage);
   if (sub === "add" && !["bug", "fix", "feature"].includes(positional[0])) fail(usage);
   const post = (body) =>

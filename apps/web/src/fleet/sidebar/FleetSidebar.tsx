@@ -210,7 +210,11 @@ export function FleetSidebarList({
                     need.urgent ? "text-destructive" : "text-warning",
                   )}
                 >
-                  {need.deploy !== undefined ? "Deploy failed" : NEED_LABEL[need.kind]}
+                  {need.deploy !== undefined
+                    ? "Deploy failed"
+                    : need.chatAsk !== undefined
+                      ? "From chat"
+                      : NEED_LABEL[need.kind]}
                   {need.item ? ` · #${need.item.number}` : ""} · {need.text}
                 </div>
               </li>

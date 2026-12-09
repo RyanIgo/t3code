@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { stopHookDecision, turnStartedAt } from "./asksHook.mjs";
+import { lastReplyText, questionsInReply, stopHookDecision, turnStartedAt } from "./asksHook.mjs";
 
 const ask = (at, label = "approval on #1") => ({
   label,
@@ -69,5 +69,64 @@ describe("the end-of-turn asks hook", () => {
       .join("\n");
     expect(turnStartedAt(transcript)).toBe("2026-12-04T11:00:00Z");
     expect(turnStartedAt("")).toBeNull();
+  });
+});
+
+describe("questions left only in the reply (#54)", () => {
+  const entry = (type, timestamp, content) =>
+    JSON.stringify({ type, timestamp, message: { content } });
+
+  it("reads the turn's last reply text", () => {
+    const transcript = [
+      entry("user", "2026-12-09T10:00:00Z", "go"),
+      entry("assistant", "2026-12-09T10:00:05Z", [{ type: "text", text: "Working on it." }]),
+      entry("assistant", "2026-12-09T10:01:00Z", [{ type: "tool_use", name: "Bash" }]),
+      entry("assistant", "2026-12-09T10:02:00Z", [
+        { type: "text", text: "Done.\n\nNeeds you:\n1. Merge PR #12?" },
+      ]),
+    ].join("\n");
+    expect(lastReplyText(transcript)).toBe("Done.\n\nNeeds you:\n1. Merge PR #12?");
+  });
+
+  it("finds a Needs you list, or questions in the last paragraph", () => {
+    expect(
+      questionsInReply(
+        "Done: x.\n\nNeeds you:\n1. Merge PR #12\n2. Show closed RFIs by default? (rec: no)\n\nThanks",
+      ),
+    ).toEqual(["Merge PR #12", "Show closed RFIs by default? (rec: no)"]);
+    expect(questionsInReply("**Needs you:** 1. Pick a colour 2. Approve the deploy")).toEqual([
+      "Pick a colour",
+      "Approve the deploy",
+    ]);
+    expect(questionsInReply("Built it.\n\nShould I also remove the old button?")).toEqual([
+      "Should I also remove the old button?",
+    ]);
+    expect(questionsInReply("Built it. Tests pass.")).toEqual([]);
+  });
+
+  it("sends the agent back once to file what it asked, unless it filed something this turn", () => {
+    const reply = "Done.\n\nNeeds you:\n1. Approve the migration";
+    const decision = stopHookDecision({
+      input: {},
+      threadId: "t1",
+      asks: [],
+      startedAt: "2026-12-09T10:00:00Z",
+      reply,
+    });
+    expect(decision.decision).toBe("block");
+    expect(decision.reason).toContain("Approve the migration");
+    expect(decision.reason).toContain("items block");
+    expect(
+      stopHookDecision({
+        input: {},
+        threadId: "t1",
+        asks: [ask("2026-12-09T10:01:00Z")],
+        startedAt: "2026-12-09T10:00:00Z",
+        reply,
+      }),
+    ).toBeNull();
+    expect(
+      stopHookDecision({ input: { stop_hook_active: true }, threadId: "t1", asks: [], reply }),
+    ).toBeNull();
   });
 });

@@ -23,6 +23,8 @@ import {
   clearReminder,
   NEED_LABEL,
   type Need,
+  needAnswerBody,
+  needSnoozeBody,
   type Reminder,
   refreshNeeds,
   useNeeds,
@@ -77,10 +79,7 @@ function NeedRow(props: {
       .catch(fail)
       .finally(() => setBusy(false));
   };
-  const answer = (text: string) =>
-    need.deploy !== undefined
-      ? act({ op: "deploy-ack", deploy: need.deploy })
-      : act({ op: "block-answer", item: need.item?.id, answer: text });
+  const answer = (text: string) => act(needAnswerBody(need, text));
   return (
     <li
       className={cn(
@@ -95,7 +94,11 @@ function NeedRow(props: {
             need.urgent ? "bg-destructive/15 text-destructive" : "bg-warning/15 text-warning",
           )}
         >
-          {need.deploy !== undefined ? "Deploy failed" : NEED_LABEL[need.kind]}
+          {need.deploy !== undefined
+            ? "Deploy failed"
+            : need.chatAsk !== undefined
+              ? "From chat"
+              : NEED_LABEL[need.kind]}
         </span>
         {need.maybeSettled ? <MaybeSettledTag /> : null}
         <span className="ms-auto text-2xs text-muted-foreground">
@@ -118,7 +121,7 @@ function NeedRow(props: {
           <Button size="xs" variant="outline" disabled={busy} onClick={() => answer("got it")}>
             <CheckIcon /> Got it
           </Button>
-        ) : need.item ? (
+        ) : need.item || need.chatAsk !== undefined ? (
           <Button
             size="xs"
             variant="outline"
@@ -126,6 +129,11 @@ function NeedRow(props: {
             onClick={() => setReplying(!replying)}
           >
             Reply…
+          </Button>
+        ) : null}
+        {need.chatAsk !== undefined ? (
+          <Button size="xs" variant="ghost" disabled={busy} onClick={() => answer("got it")}>
+            <CheckIcon /> Dismiss
           </Button>
         ) : null}
         <Button size="xs" variant="ghost" disabled={busy} onClick={() => setSnoozing(!snoozing)}>
@@ -145,7 +153,7 @@ function NeedRow(props: {
           </Tip>
         ) : null}
       </div>
-      {snoozing && need.item ? (
+      {snoozing && (need.item || need.chatAsk !== undefined) ? (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {snoozeTimes(props.now).map((time) => (
             <Button
@@ -155,7 +163,7 @@ function NeedRow(props: {
               disabled={busy}
               onClick={() => {
                 setSnoozing(false);
-                act({ op: "snooze", item: need.item?.id, until: time.until.toISOString() });
+                act(needSnoozeBody(need, time.until));
               }}
             >
               {time.label}

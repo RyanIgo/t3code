@@ -18,6 +18,8 @@ const Need = Schema.Struct({
     Schema.Struct({ id: Schema.String, number: Schema.Number, title: Schema.String }),
   ),
   deploy: Schema.optional(Schema.String),
+  /** A question the agent left only in its chat reply (#54); older hubs leave it out. */
+  chatAsk: Schema.optional(Schema.String),
   kind: Schema.Literals(["stuck", "approval", "question", "issue"]),
   urgent: Schema.Boolean,
   /** Whether Rigo can act on it from his phone (#2); older hubs leave it out. */
@@ -105,3 +107,27 @@ export const reminderKey = {
     `check:${threadId}:${itemId}:${testId}`,
   need: (needId: string) => `need:${needId}`,
 };
+
+/** The Work Items change that answers a Needs you entry (#54: a chat question has its own). */
+export function needAnswerBody(
+  need: {
+    readonly deploy?: string | undefined;
+    readonly chatAsk?: string | undefined;
+    readonly item: { readonly id: string } | null;
+  },
+  answer: string,
+): Record<string, unknown> {
+  if (need.deploy !== undefined) return { op: "deploy-ack", deploy: need.deploy };
+  if (need.chatAsk !== undefined) return { op: "chat-ask-answer", chatAsk: need.chatAsk, answer };
+  return { op: "block-answer", item: need.item?.id, answer };
+}
+
+/** The Work Items change that snoozes a Needs you entry until a time. */
+export function needSnoozeBody(
+  need: { readonly chatAsk?: string | undefined; readonly item: { readonly id: string } | null },
+  until: Date,
+): Record<string, unknown> {
+  return need.chatAsk !== undefined
+    ? { op: "chat-ask-snooze", chatAsk: need.chatAsk, until: until.toISOString() }
+    : { op: "snooze", item: need.item?.id, until: until.toISOString() };
+}
