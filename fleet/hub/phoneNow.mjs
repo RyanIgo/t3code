@@ -3,7 +3,7 @@
 // computer (Ready to test) and what is snoozed. Built from the same Work Items and tickets; the
 // web's Now and Needs you are unchanged.
 
-import { needsList, whereFor } from "./needs.mjs";
+import { agentName, needsList, whereFor } from "./needs.mjs";
 import { ticketSnoozed } from "./projects.mjs";
 import { HOLD_STATUSES, itemSummary } from "./workItems.mjs";
 
@@ -66,6 +66,7 @@ export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
       environmentId: chat?.environmentId ?? null,
       chat: chat?.title ?? null,
       app: state?.app ?? null,
+      agent: agentName(state),
       machine: chat?.machine ?? null,
     };
     for (const item of state?.items ?? []) {

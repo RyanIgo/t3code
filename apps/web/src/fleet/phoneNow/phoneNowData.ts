@@ -14,6 +14,8 @@ const Where = {
   environmentId: Schema.NullOr(Schema.String),
   chat: Schema.NullOr(Schema.String),
   app: Schema.NullOr(Schema.String),
+  /** Which of the repo's agents the chat is; older hubs leave it out. */
+  agent: Schema.optional(Schema.NullOr(Schema.String)),
   /** The machine the chat runs on (#13); older hubs leave it out. */
   machine: Schema.optional(Schema.NullOr(Schema.String)),
 };

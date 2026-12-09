@@ -5,6 +5,9 @@
 import { ROLE_NAMES } from "./projects.mjs";
 import { HOLD_STATUSES, openChatAsks } from "./workItems.mjs";
 
+/** Which of the repo's agents a chat is ("Front-end developer"), from its record; else null. */
+export const agentName = (state) => ROLE_NAMES[String(state?.record ?? "").split("|")[1]] ?? null;
+
 const URGENT = new Set(["approval", "question", "stuck"]);
 const PHONE = new Set(["approval", "question"]);
 
@@ -31,7 +34,7 @@ export function needsList(workItems, chats, nowMs) {
       chat: chat?.title ?? null,
       app: state?.app ?? null,
       // Which of the repo's agents is asking ("Front-end developer"), from the chat's record.
-      agent: ROLE_NAMES[String(state?.record ?? "").split("|")[1]] ?? null,
+      agent: agentName(state),
       // The machine the chat runs on (#13): every chat link in the panel names it.
       machine: chat?.machine ?? null,
     };

@@ -1249,7 +1249,14 @@ function AnswerCard(props: {
   const view =
     row.kind === "asks"
       ? {
-          title: `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"} · ${row.chat.chat ?? row.chat.app ?? "A chat"}`,
+          title: `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"} · ${
+            [
+              ...needSource(row.chat.asks[0] ?? row.chat),
+              [...new Set(row.chat.asks.map((ask) => `#${ask.item.number}`))].join(", "),
+            ]
+              .filter(Boolean)
+              .join(" › ") || "A chat"
+          }`,
           detail: `${onMachine(
             machineOf(
               row.chat.asks[0]?.environmentId,
@@ -1285,7 +1292,7 @@ function AnswerCard(props: {
     >
       <TypeBadge type={urgentRowType(row)} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">{view.title}</span>
+        <span className="block text-sm leading-snug font-semibold">{view.title}</span>
         <span className="block truncate text-xs text-muted-foreground">{view.detail}</span>
         {view.settled ? <MaybeSettledTag /> : null}
       </span>
