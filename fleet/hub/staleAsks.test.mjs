@@ -224,6 +224,6 @@ describe("items already waiting on Rigo (#54)", () => {
         },
       ],
     };
-    expect(waitingItemNumbers(state)).toEqual([1, 3]);
+    expect(waitingItemNumbers(state)).toEqual([1, 3, 4]);
   });
 });

@@ -77,7 +77,12 @@ export function itemAsks(state) {
 export function waitingItemNumbers(state) {
   const numbers = [];
   for (const item of state?.items ?? []) {
-    if (item.stashed || item.status === "done") continue;
+    if (item.stashed) continue;
+    // A raised approval still waits on Rigo after he closed the item; its cards don't.
+    if (item.status === "done") {
+      if (item.blocked && !item.blocked.answeredAt) numbers.push(item.number);
+      continue;
+    }
     const comments = item.comments ?? [];
     const tested = new Set(comments.filter((c) => c.kind === "result").map((c) => c.testId));
     const waiting =
