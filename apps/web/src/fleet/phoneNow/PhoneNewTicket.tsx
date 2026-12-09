@@ -1,5 +1,6 @@
 import {
   CameraIcon,
+  ClipboardPasteIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ImageIcon,
@@ -177,7 +178,17 @@ export function PhoneNewTicket(props: {
   );
 
   return (
-    <div data-keyboard-avoid className={frameClass(props.panel)}>
+    <div
+      data-keyboard-avoid
+      className={frameClass(props.panel)}
+      onPaste={(event) => {
+        // #41: a pasted picture joins Pictures; pasted text still lands where it was pasted.
+        const images = clipboardImages(event.clipboardData);
+        if (images.length === 0) return;
+        if (!event.clipboardData.types.includes("text/plain")) event.preventDefault();
+        add(images);
+      }}
+    >
       <div className="border-b pt-safe">
         <header className="flex items-center gap-2 px-2 py-2">
           <Button size="icon-xl" variant="ghost" aria-label="Close" onClick={props.onClose}>
@@ -248,7 +259,7 @@ export function PhoneNewTicket(props: {
           </div>
         </Field>
         <Field label="Pictures">
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-5 gap-2">
             <AttachButton
               icon={<CameraIcon />}
               label="Camera"
@@ -256,8 +267,29 @@ export function PhoneNewTicket(props: {
             />
             <AttachButton
               icon={<ImageIcon />}
-              label="Screenshot"
+              label="Photos"
               onClick={() => screenshot.current?.click()}
+            />
+            <AttachButton
+              icon={<ClipboardPasteIcon />}
+              label="Paste"
+              onClick={() =>
+                void readClipboardImages()
+                  .then((files) => {
+                    if (files === null || files.length === 0)
+                      setError(
+                        files === null
+                          ? "This browser can't read the clipboard: long-press in 'What they said' and paste."
+                          : "No picture on the clipboard. Copy a screenshot or photo first.",
+                      );
+                    else add(files);
+                  })
+                  .catch(() =>
+                    setError(
+                      "Couldn't read the clipboard: long-press in 'What they said' and paste.",
+                    ),
+                  )
+              }
             />
             <AttachButton
               icon={<PaperclipIcon />}
@@ -307,6 +339,18 @@ export function PhoneNewTicket(props: {
                   </button>
                 </li>
               ))}
+              {/* #41: several camera shots in a row: each tap takes one more. */}
+              <li>
+                <button
+                  type="button"
+                  aria-label="Take another photo"
+                  onClick={() => camera.current?.click()}
+                  className="flex size-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-xs text-muted-foreground active:bg-muted"
+                >
+                  <CameraIcon className="size-5" />
+                  Another
+                </button>
+              </li>
             </ul>
           ) : null}
         </Field>
@@ -370,6 +414,30 @@ function Field(props: { readonly label: string; readonly children: ReactNode }) 
       {props.children}
     </div>
   );
+}
+
+/** #41: the pictures in a paste (a copied screenshot or photo); text-only pastes give none. */
+export function clipboardImages(data: Pick<DataTransfer, "items"> | null): ReadonlyArray<File> {
+  if (!data) return [];
+  return [...data.items].flatMap((item) => {
+    if (item.kind !== "file" || !item.type.startsWith("image/")) return [];
+    const file = item.getAsFile();
+    return file ? [file] : [];
+  });
+}
+
+/** #41: the Paste button: reads pictures from the clipboard where the browser allows it. */
+async function readClipboardImages(): Promise<ReadonlyArray<File> | null> {
+  if (!navigator.clipboard?.read) return null;
+  const items = await navigator.clipboard.read();
+  const files: File[] = [];
+  for (const item of items) {
+    const type = item.types.find((entry) => entry.startsWith("image/"));
+    if (!type) continue;
+    const blob = await item.getType(type);
+    files.push(new File([blob], `pasted.${type.split("/")[1] ?? "png"}`, { type }));
+  }
+  return files;
 }
 
 function AttachButton(props: {
