@@ -21,6 +21,14 @@ import {
 import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import {
   Menu,
@@ -164,7 +172,9 @@ export function DesktopRepoPage(props: {
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
             <NextStep page={page} />
-            <div className="grid gap-3 md:grid-cols-3">
+            {/* #35: open tickets above the agents, one row high; See all opens the full list. */}
+            <TicketsColumn page={page} />
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
               {page.roster.map((agent) => (
                 <AgentCard
                   key={agent.role}
@@ -174,15 +184,17 @@ export function DesktopRepoPage(props: {
                   onMessage={setMessage}
                 />
               ))}
+              {/* #35: other chats as a fourth card, right of Maintenance. */}
+              <section className="flex min-h-0 flex-col">
+                <ColumnTitle title="Other chats" count={page.otherChats?.length ?? 0} />
+                <div className="max-h-72 min-h-0 overflow-y-auto">
+                  <OtherChatsList page={page} />
+                </div>
+              </section>
             </div>
-            <section>
-              <ColumnTitle title="Other chats on this repo" count={page.otherChats?.length ?? 0} />
-              <OtherChatsList page={page} />
-            </section>
-            <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr_1fr]">
+            <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
               <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
               <WorkItemsColumn app={page.app} />
-              <TicketsColumn page={page} />
             </div>
             <More page={page} />
           </div>
@@ -1137,35 +1149,78 @@ function WorkItemsList(props: {
   );
 }
 
-/** Open tickets, each with Close (how it ended) one tap away; a click opens it in the panel. */
+/** Tickets shown in the row above the agents before See all (#35). */
+const TICKETS_SHOWN = 3;
+
+/**
+ * Open tickets above the agents (#35): one row of cards, each with Close one tap away; a click
+ * opens it in the panel. More than fit: See all opens a pop-up with every open ticket.
+ */
 function TicketsColumn(props: { readonly page: RepoPage }) {
   const [, setTicket] = useRepoTicket();
+  const [all, setAll] = useState(false);
   const now = new Date(useNowMinute());
   const open = props.page.tickets.filter((ticket) => ticket.state !== "closed");
   const closed = props.page.tickets.length - open.length;
+  const cards = (list: typeof open, onOpen?: () => void) =>
+    list.map((ticket) => (
+      <li key={ticket.id}>
+        <TicketCard
+          ticket={ticket}
+          now={now}
+          onOpen={() => {
+            onOpen?.();
+            setTicket(ticket.id);
+          }}
+        />
+      </li>
+    ));
   return (
     <section>
-      <ColumnTitle title="Tickets" count={open.length} end="open" />
+      <ColumnTitle
+        title="Open tickets"
+        count={open.length}
+        end={
+          <span className="flex items-center gap-3">
+            {open.length > TICKETS_SHOWN ? (
+              <button
+                type="button"
+                className="cursor-pointer font-medium text-foreground hover:underline"
+                onClick={() => setAll(true)}
+              >
+                See all {open.length} ›
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="cursor-pointer hover:underline"
+              onClick={() => setTicket(ALL_TICKETS)}
+            >
+              {closed > 0 ? `${closed} closed recently · ` : ""}History ›
+            </button>
+          </span>
+        }
+      />
       {open.length === 0 ? (
         <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
           No open tickets.
         </p>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {open.map((ticket) => (
-            <li key={ticket.id}>
-              <TicketCard ticket={ticket} now={now} onOpen={() => setTicket(ticket.id)} />
-            </li>
-          ))}
-        </ul>
+        <ul className="grid gap-2 md:grid-cols-3">{cards(open.slice(0, TICKETS_SHOWN))}</ul>
       )}
-      <button
-        type="button"
-        className="mt-2 cursor-pointer text-xs text-muted-foreground hover:underline"
-        onClick={() => setTicket(ALL_TICKETS)}
-      >
-        {closed > 0 ? `${closed} closed recently · ` : ""}All tickets ›
-      </button>
+      <Dialog open={all} onOpenChange={setAll}>
+        <DialogPopup className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Open tickets · {props.page.app}</DialogTitle>
+            <DialogDescription>
+              {open.length} open. Click one to open it beside the page.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <ul className="flex flex-col gap-2">{cards(open, () => setAll(false))}</ul>
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
     </section>
   );
 }
