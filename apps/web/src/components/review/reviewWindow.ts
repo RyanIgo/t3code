@@ -91,6 +91,44 @@ export function linkedItemNumber(): number | null {
   const value = Number(new URL(window.location.href).searchParams.get("item"));
   return Number.isInteger(value) && value > 0 ? value : null;
 }
+/**
+ * Review links (UI review items): `?panel=deploys` opens the Work Items on Deploys,
+ * `?panel=create` on the Create panel; null for anything else.
+ */
+export type LinkedPanel = "deploys" | "create";
+export function linkedPanelFrom(href: string): LinkedPanel | null {
+  const value = new URL(href).searchParams.get("panel");
+  return value === "deploys" || value === "create" ? value : null;
+}
+export function linkedPanel(): LinkedPanel | null {
+  return typeof window === "undefined" ? null : linkedPanelFrom(window.location.href);
+}
+
+/**
+ * Review links: `?browse=<url>` opens that web page in the chat's browser, `?markup=<path>` a
+ * picture from this site in Mark up. Mark up only takes this site's own pictures.
+ */
+export function linkedSurfaceFrom(href: string): {
+  readonly browse: string | null;
+  readonly markup: string | null;
+} {
+  const url = new URL(href);
+  const web = (value: string | null) => {
+    if (!value) return null;
+    try {
+      const parsed = new URL(value, url.origin);
+      return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
+    } catch {
+      return null;
+    }
+  };
+  const picture = web(url.searchParams.get("markup"));
+  return {
+    browse: web(url.searchParams.get("browse")),
+    markup: picture !== null && new URL(picture).origin === url.origin ? picture : null,
+  };
+}
+
 const viewListeners = new Set<() => void>();
 /**
  * The view a Review tab opens on: the Items, unless the chat alone was picked last. A link to an
@@ -103,7 +141,7 @@ let reviewView: ReviewView = "items";
 try {
   const stored =
     typeof window !== "undefined" ? window.localStorage.getItem(REVIEW_VIEW_KEY) : null;
-  reviewView = initialReviewView(stored, linkedItemNumber());
+  reviewView = initialReviewView(stored, linkedItemNumber() ?? (linkedPanel() ? 0 : null));
 } catch {
   // Storage is blocked; the Items show.
 }

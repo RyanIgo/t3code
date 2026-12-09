@@ -40,6 +40,7 @@ import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import {
   linkedItemNumber,
+  linkedPanel,
   openReviewWindow,
   setChatFolded,
   useChatFolded,
@@ -185,10 +186,13 @@ function WorkItemsOnHub(props: {
   const threadId = props.threadRef.threadId;
   const { items, loaded, app, meta } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta);
-  const [selected, setSelected] = useState<string | null>(null);
+  // A review link (?panel=deploys|create) opens on Deploys or the Create panel.
+  const [selected, setSelected] = useState<string | null>(() =>
+    props.item == null && linkedPanel() === "deploys" ? DEPLOYS_ID : null,
+  );
   // A link from the home screen (?item=<n>) opens on that item until another is picked.
   const [linked] = useState(() => props.item ?? linkedItemNumber());
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(() => props.item == null && linkedPanel() === "create");
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const groups = groupItems(items);
   const active =

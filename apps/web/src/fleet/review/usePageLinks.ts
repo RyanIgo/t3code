@@ -26,7 +26,10 @@ export function pageLinkFrom(data: unknown): { url: string; split: boolean } | n
 }
 
 /** Fleet fork: a link clicked or "Open"ed on the Page opens a PR in T3's PR panel, anything else in this chat's embedded browser. */
-export function usePageLinks(enabled: boolean, threadRef: ScopedThreadRef): void {
+export function usePageLinks(
+  enabled: boolean,
+  threadRef: ScopedThreadRef,
+): (url: string) => Promise<void> {
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const openChangeRequest = useOpenChangeRequestLink(threadRef);
   const open = useEffectEvent(async (url: string) => {
@@ -58,4 +61,5 @@ export function usePageLinks(enabled: boolean, threadRef: ScopedThreadRef): void
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [enabled]);
+  return open;
 }
