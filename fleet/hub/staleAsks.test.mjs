@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { phoneNow } from "./phoneNow.mjs";
 import {
   chatAsks,
+  waitingItemNumbers,
   movedOn,
   planSettleWake,
   SETTLE_WAKE_IDLE_MS,
@@ -199,5 +200,30 @@ describe("the backstop wake", () => {
     const { state } = chatWithAsks();
     const thread = idleThread("2026-12-04T09:00:00Z", "2026-12-04T10:03:00Z");
     expect(planSettleWake(state, "t1", thread, "2026-12-04T12:00:00Z")).toBeNull();
+  });
+});
+
+describe("items already waiting on Rigo (#54)", () => {
+  it("lists items with an untested card, a raised block or an open question", () => {
+    const state = {
+      items: [
+        { number: 1, comments: [{ kind: "test", id: "t", at: "2026-12-09T10:00:00Z" }] },
+        {
+          number: 2,
+          comments: [
+            { kind: "test", id: "t", at: "2026-12-09T10:00:00Z" },
+            { kind: "result", testId: "t" },
+          ],
+        },
+        { number: 3, blocked: { kind: "approval", text: "Merge", at: "x" }, comments: [] },
+        {
+          number: 4,
+          status: "done",
+          blocked: { kind: "approval", text: "Merge", at: "x" },
+          comments: [],
+        },
+      ],
+    };
+    expect(waitingItemNumbers(state)).toEqual([1, 3]);
   });
 });

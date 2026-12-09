@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { lastReplyText, questionsInReply, stopHookDecision, turnStartedAt } from "./asksHook.mjs";
+import {
+  backupQuestions,
+  itemRefs,
+  lastReplyText,
+  questionsInReply,
+  stopHookDecision,
+  turnStartedAt,
+  unfiledQuestions,
+} from "./asksHook.mjs";
 
 const ask = (at, label = "approval on #1") => ({
   label,
@@ -128,5 +136,43 @@ describe("questions left only in the reply (#54)", () => {
     expect(
       stopHookDecision({ input: { stop_hook_active: true }, threadId: "t1", asks: [], reply }),
     ).toBeNull();
+  });
+
+  it("leaves alone what already waits on Rigo: test cards, approvals, headings", () => {
+    const reply = [
+      "Done.",
+      "",
+      "Needs you:",
+      "1. Test #54 on your computer: ask an agent a question.",
+      "2. Still open from earlier:",
+      "   - #34: test the right-click menu.",
+      "3. Merge [PR claude-setup #112 Retire test sheets](https://github.com/x/y/pull/112).",
+    ].join("\n");
+    expect(itemRefs("Merge [PR claude-setup #112 Retire](https://x/pull/112) for #53")).toEqual([
+      53,
+    ]);
+    expect(
+      unfiledQuestions({ asks: [], startedAt: "2026-12-09T10:00:00Z", reply, waiting: [54, 34] }),
+    ).toEqual([
+      "Merge [PR claude-setup #112 Retire test sheets](https://github.com/x/y/pull/112).",
+    ]);
+  });
+
+  it("only sends a backup to Rigo when the agent filed nothing and didn't say none were needed", () => {
+    const pending = { questions: ["Approve the migration"], at: "2026-12-09T10:05:00Z" };
+    expect(backupQuestions({ pending, asks: [] })).toEqual(["Approve the migration"]);
+    expect(backupQuestions({ pending, asks: [ask("2026-12-09T10:06:00Z")] })).toEqual([]);
+    expect(backupQuestions({ pending: null, asks: [] })).toEqual([]);
+  });
+
+  it("reminds the agent to clear its own asks once answered, chat copies included", () => {
+    const decision = stopHookDecision({
+      input: {},
+      threadId: "t1",
+      asks: [{ ...ask("2026-12-09T09:00:00Z"), kind: "chat" }],
+      startedAt: "2026-12-09T10:00:00Z",
+      reply: "Done.",
+    });
+    expect(decision.reason).toContain("Clear each one he answered");
   });
 });

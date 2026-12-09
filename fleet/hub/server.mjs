@@ -28,7 +28,7 @@ import {
 import { needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
-import { chatAsks, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
+import { chatAsks, waitingItemNumbers, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
 import { handoversDue, planHandovers } from "./backlogQueue.mjs";
 import {
   changeItems,
@@ -1672,7 +1672,11 @@ async function handleProjects(pathname, req, res, login) {
     // #6: what this chat has in Rigo's court, for its agent's end-of-turn hook.
     const doc = notesDocument();
     const threadId = currentChat(doc, decodeURIComponent(asksMatch[1]));
-    send(res, 200, { threadId, asks: chatAsks(doc, ticketList(doc), threadId) });
+    send(res, 200, {
+      threadId,
+      asks: chatAsks(doc, ticketList(doc), threadId),
+      waiting: waitingItemNumbers(doc?.workItems?.[threadId]),
+    });
     return true;
   }
   if (pathname === "/fleet/items-home" && req.method === "GET") {

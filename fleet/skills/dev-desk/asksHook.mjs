@@ -91,7 +91,7 @@ export function questionsInReply(reply) {
       else if (/^\s{2,}\S/.test(line) && found.length > 0) continue;
       else break;
     }
-    return found.map((text) => oneLine(text)).filter(Boolean);
+    return found.map((text) => oneLine(text)).filter((text) => text && !text.endsWith(":"));
   }
   const paragraphs = String(reply ?? "")
     .trim()
@@ -105,36 +105,45 @@ export function questionsInReply(reply) {
     .map((part) => oneLine(part));
 }
 
+/** The Work Item numbers a line points at, ignoring the numbers inside PR and issue links. */
+export function itemRefs(text) {
+  const plain = String(text ?? "").replace(/\[(?:PR|Issue)\b[^\]]*\]/gi, "");
+  return [...plain.matchAll(/(?<![\w/])#(\d+)\b/g)].map((match) => Number(match[1]));
+}
+
 /**
- * The Stop hook's answer: null (let the turn end) or { decision: "block", reason }. Only in a T3
- * chat, never on the hook's own continuation (stop_hook_active: once per turn), and only for asks
- * raised before this turn began (one the agent just raised stands by definition).
+ * The questions in this turn's reply that the turn filed nowhere (#54). A line that only points
+ * at Work Items already waiting on Rigo (an untested card, a raised block) is filed already.
  */
-/** The questions in this turn's reply that the turn filed nowhere (#54). */
-export function unfiledQuestions({ asks, startedAt, reply }) {
+export function unfiledQuestions({ asks, startedAt, reply, waiting = [] }) {
   const raisedNow = (asks ?? []).some(
     (ask) => ask.kind !== "chat" && startedAt && ask.at && ask.at >= startedAt,
   );
-  return raisedNow ? [] : questionsInReply(reply);
+  if (raisedNow) return [];
+  const already = new Set(waiting);
+  return questionsInReply(reply).filter((text) => {
+    const refs = itemRefs(text);
+    return refs.length === 0 || !refs.every((number) => already.has(number));
+  });
 }
 
-export function stopHookDecision({ input, threadId, asks, startedAt, reply, reported = false }) {
+/**
+ * The Stop hook's answer: null (let the turn end) or { decision: "block", reason }. Only in a T3
+ * chat, never on the hook's own continuation (stop_hook_active: once per turn). The agent owns its
+ * asks: it files each new question on a Work Item (that is what reaches Rigo) and clears the ones
+ * that are settled; the hook only reminds it.
+ */
+export function stopHookDecision({ input, threadId, asks, startedAt, reply, waiting = [] }) {
   if (!threadId || input?.stop_hook_active) return null;
-  const older = (asks ?? []).filter(
-    (ask) => ask.kind !== "chat" && (!startedAt || !ask.at || ask.at < startedAt),
-  );
-  // #54: a question to Rigo left only in the reply never reaches him; the hook has already put
-  // it on his Needs you list ("From chat") when `reported`; the agent files it on its item.
-  const unfiled = unfiledQuestions({ asks, startedAt, reply });
+  const older = (asks ?? []).filter((ask) => !startedAt || !ask.at || ask.at < startedAt);
+  const unfiled = unfiledQuestions({ asks, startedAt, reply, waiting });
   if (older.length === 0 && unfiled.length === 0) return null;
   const reason = [];
   if (unfiled.length > 0)
     reason.push(
-      `Before you finish: your reply asks Rigo ${unfiled.length === 1 ? "this" : "these"}, and you filed nothing this turn (he may never read the chat):`,
+      `Before you finish: your reply asks Rigo ${unfiled.length === 1 ? "this" : "these"}, and nothing reached him (he may never read the chat):`,
       ...unfiled.map((text) => `- "${text}"`),
-      reported
-        ? 'Each is now on his Needs you list as "From chat" (`desk.mjs asks` shows them with their ids). Where one belongs to a Work Item, file it there in one short line (`items ask <#n> "<question>" "<choice>" "<choice>"` or `items block <#n> approval|question "<what you need>"`) and clear the chat copy (`items chat-ask-clear <id>`). Clear any that needs no answer.'
-        : 'File each one in one short line: `items ask <#n> "<question>" "<choice>" "<choice>"` or `items block <#n> approval|question "<what you need>"` on its Work Item. Skip any that is only a suggestion with no answer needed.',
+      'File each one now, in one short line, on its Work Item: `items ask <#n> "<question>" "<choice>" "<choice>"` or `items block <#n> approval|question "<what you need>"`. That puts it on his Needs you list and phone; clear it yourself once he answers. If none needs an answer from him, run `asks none`. Otherwise they go to his Needs you list as they are.',
     );
   if (older.length > 0)
     reason.push(
@@ -143,8 +152,18 @@ export function stopHookDecision({ input, threadId, asks, startedAt, reply, repo
         (ask) =>
           `- ${ask.label}: "${oneLine(ask.text)}" → clear: \`${ask.clear}\` · rewrite: \`${ask.rewrite}\``,
       ),
-      "Clear each one this turn (or the chat) settled. Rewrite any that changed, in one short line. Leave the rest.",
+      "Clear each one he answered or this turn settled. Rewrite any that changed, in one short line. Leave the rest.",
     );
   reason.push("Then finish; don't mention this check.");
   return { decision: "block", reason: reason.join("\n") };
+}
+
+/**
+ * The last resort (#54), on the hook's continuation: the questions it flagged still reach Rigo
+ * when the agent filed nothing and didn't say none needed an answer.
+ */
+export function backupQuestions({ pending, asks, handled }) {
+  if (!pending || handled || !Array.isArray(pending.questions)) return [];
+  const filed = (asks ?? []).some((ask) => ask.kind !== "chat" && ask.at && ask.at >= pending.at);
+  return filed ? [] : pending.questions;
 }

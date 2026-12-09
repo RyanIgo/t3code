@@ -7,7 +7,13 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { lastReplyText, stopHookDecision, turnStartedAt, unfiledQuestions } from "./asksHook.mjs";
+import {
+  backupQuestions,
+  lastReplyText,
+  stopHookDecision,
+  turnStartedAt,
+  unfiledQuestions,
+} from "./asksHook.mjs";
 import { doFormProblems, ONLY_YOU } from "./doForm.mjs";
 
 function fail(message) {
@@ -1353,48 +1359,67 @@ async function report(options) {
 async function asks(options) {
   const hook = options.includes("--hook");
   const threadId = process.env.T3CODE_THREAD_ID;
+  // #54: questions the hook flagged this turn, until the agent files them or says none need him.
+  const pendingFile = (thread) =>
+    NodePath.join(NodeOS.homedir(), ".cache", "t3-fleet", `unfiled-asks-${thread}.json`);
+  if (options[0] === "none") {
+    const thread = flags(options).chat || threadId;
+    if (thread) NodeFS.rmSync(pendingFile(thread), { force: true });
+    return console.log("Noted: nothing in that reply needs an answer from Rigo.");
+  }
   if (hook) {
     if (!threadId) return;
     let input = {};
     try {
       input = JSON.parse(NodeFS.readFileSync(0, "utf8") || "{}");
     } catch {}
-    if (input.stop_hook_active) return;
     let hub = process.env.T3_FLEET_HUB_URL?.trim();
     if (!hub)
       hub = NodeFS.readFileSync(
         NodePath.join(NodeOS.homedir(), ".config", "t3-fleet", "hub-url"),
         "utf8",
       ).trim();
-    const response = await fetch(
-      `${new URL(hub).origin}/fleet/asks/${encodeURIComponent(threadId)}`,
-      { signal: AbortSignal.timeout(4_000) },
-    );
+    const origin = new URL(hub).origin;
+    const pendingPath = pendingFile(threadId);
+    let pending = null;
+    try {
+      pending = JSON.parse(NodeFS.readFileSync(pendingPath, "utf8"));
+    } catch {}
+    if (input.stop_hook_active && !pending) return;
+    const response = await fetch(`${origin}/fleet/asks/${encodeURIComponent(threadId)}`, {
+      signal: AbortSignal.timeout(4_000),
+    });
     if (!response.ok) return;
-    const { asks: open } = await response.json();
+    const { asks: open, waiting } = await response.json();
+    const list = Array.isArray(open) ? open : [];
+    if (input.stop_hook_active) {
+      // The agent had its turn to file them: whatever it left goes to Rigo as it is.
+      NodeFS.rmSync(pendingPath, { force: true });
+      const backup = backupQuestions({ pending, asks: list });
+      if (backup.length > 0)
+        await fetch(`${origin}/fleet/workitems/${encodeURIComponent(threadId)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ op: "chat-asks", questions: backup, by: "agent" }),
+          signal: AbortSignal.timeout(4_000),
+        }).catch(() => undefined);
+      return;
+    }
     let transcript = "";
     try {
       transcript = NodeFS.readFileSync(input.transcript_path, "utf8").slice(-400_000);
     } catch {}
     const startedAt = turnStartedAt(transcript);
-    const list = Array.isArray(open) ? open : [];
-    const unfiled = unfiledQuestions({ asks: list, startedAt, reply: lastReplyText(transcript) });
-    // #54, the backup: whatever the agent does next, the questions reach Rigo's Needs you list.
-    if (unfiled.length > 0)
-      await fetch(`${new URL(hub).origin}/fleet/workitems/${encodeURIComponent(threadId)}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ op: "chat-asks", questions: unfiled, by: "agent" }),
-        signal: AbortSignal.timeout(4_000),
-      }).catch(() => undefined);
-    const decision = stopHookDecision({
-      input,
-      threadId,
-      asks: list,
-      startedAt,
-      reply: lastReplyText(transcript),
-      reported: unfiled.length > 0,
-    });
+    const reply = lastReplyText(transcript);
+    const unfiled = unfiledQuestions({ asks: list, startedAt, reply, waiting });
+    if (unfiled.length > 0) {
+      NodeFS.mkdirSync(NodePath.dirname(pendingPath), { recursive: true });
+      NodeFS.writeFileSync(
+        pendingPath,
+        JSON.stringify({ questions: unfiled, at: new Date().toISOString() }),
+      );
+    } else NodeFS.rmSync(pendingPath, { force: true });
+    const decision = stopHookDecision({ input, threadId, asks: list, startedAt, reply, waiting });
     if (decision) process.stdout.write(`${JSON.stringify(decision)}\n`);
     return;
   }
@@ -2133,5 +2158,5 @@ else if (command === "asks")
 else if (command === "report") await report([first, ...rest]);
 else
   fail(
-    'Usage: node desk.mjs context [app or repo] | page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
+    'Usage: node desk.mjs context [app or repo] | page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | note <app or repo> "<text>" | focus <item> [--thread <id>] | next "<text>" | inbox | status [app] | hot [<id> done "<what>"] | feedback [done <id> "<what>"] | propose <id> <action> … | capture "<text>" | role <level> … | agents [app] | audit [app] | decide "<question>" … | decisions [app] | retire <id> "<why>" | plan set|show',
   );

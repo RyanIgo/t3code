@@ -71,6 +71,29 @@ export function itemAsks(state) {
 }
 
 /**
+ * The Work Items already waiting on Rigo (#54): an untested test card, a raised block or an open
+ * question. A reply that only points him at one of these ("Test #54 …") needs nothing filed.
+ */
+export function waitingItemNumbers(state) {
+  const numbers = [];
+  for (const item of state?.items ?? []) {
+    if (item.stashed || item.status === "done") continue;
+    const comments = item.comments ?? [];
+    const tested = new Set(comments.filter((c) => c.kind === "result").map((c) => c.testId));
+    const waiting =
+      (item.blocked && !item.blocked.answeredAt) ||
+      comments.some(
+        (c) =>
+          afterHandBack(item, c) &&
+          !c.withdrawnAt &&
+          ((c.kind === "test" && !tested.has(c.id)) || (c.kind === "question" && !c.answer)),
+      );
+    if (waiting) numbers.push(item.number);
+  }
+  return numbers;
+}
+
+/**
  * Everything one chat has in Rigo's court: its Work Items' raised blocks and open questions, its
  * roster "waiting" line (doc.work[thread].waitingOnRigo), and tickets it is the agent of that wait
  * on him. `tickets` is the ticket list (projects.mjs ticketList). Oldest first.
