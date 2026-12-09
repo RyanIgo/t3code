@@ -1,0 +1,42 @@
+// Fleet fork (#55): phone alerts for Rigo's Needs you list. The hub's push carries no data; this
+// asks the hub what needs him now and shows one notification (replacing the last). It handles
+// only push and notification clicks: it never touches the app's requests.
+
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    fetch("/fleet/needs", { credentials: "include" })
+      .then((response) => (response.ok ? response.json() : { needs: [] }))
+      .catch(() => ({ needs: [] }))
+      .then((data) => {
+        const needs = Array.isArray(data.needs) ? data.needs : [];
+        const newest = needs.toSorted((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+        const title = needs.length > 1 ? `${needs.length} things need you` : "Something needs you";
+        const body = newest
+          ? `${newest.text}${newest.chat ? ` (${newest.chat})` : ""}`
+          : "Open Now to see it.";
+        return self.registration.showNotification(title, {
+          body,
+          tag: "fleet-needs",
+          renotify: true,
+          icon: "/icon-192x192.png",
+          badge: "/favicon-32x32.png",
+          data: { url: "/hub/now" },
+        });
+      }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url ?? "/hub/now";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((client) => new URL(client.url).pathname.startsWith("/hub"));
+      if (open) return open.focus().then((client) => client.navigate?.(url));
+      return self.clients.openWindow(url);
+    }),
+  );
+});

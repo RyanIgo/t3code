@@ -29,6 +29,7 @@ import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/Ite
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { NeedSheet, needLabel } from "./NeedSheet";
+import { PhoneAlertsCard } from "./PhoneAlerts";
 import { PhoneNewTicket } from "./PhoneNewTicket";
 import {
   needWhere,
@@ -338,6 +339,7 @@ export function PhoneNowPage() {
       />
       {/* Room at the end so the last row clears the New ticket button. */}
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-2 pb-24 *:shrink-0">
+        <PhoneAlertsCard />
         <Section
           title="Urgent"
           tone="red"

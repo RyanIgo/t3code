@@ -17,6 +17,14 @@ import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
 import { artifactResponse } from "./artifactRoute.mjs";
 import { itemsHome } from "./itemsHome.mjs";
+import {
+  cleanSubscription,
+  loadVapid,
+  planAlert,
+  readSubscriptions,
+  sendAlerts,
+  writeSubscriptions,
+} from "./push.mjs";
 import { needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
@@ -955,6 +963,72 @@ setInterval(() => {
   }
 }, 5000);
 
+// Phone alerts (#55): a new entry on the Needs you list pushes to the phones that turned them on.
+let pushVapid = null;
+let alertState = null;
+let alerting = false;
+setInterval(() => {
+  if (alerting) return;
+  try {
+    const subscriptions = readSubscriptions(DATA_ROOT);
+    if (subscriptions.length === 0) return;
+    const { needs } = needsList(notesDocument().workItems, reportedChats(), Date.now());
+    const plan = planAlert(
+      alertState,
+      needs.map((need) => need.id),
+      Date.now(),
+    );
+    alertState = plan.state;
+    if (!plan.send) return;
+    pushVapid ??= loadVapid(DATA_ROOT);
+    alerting = true;
+    void sendAlerts({
+      dataRoot: DATA_ROOT,
+      vapid: pushVapid,
+      subject: subscriptions.at(-1).subject ?? "https://localhost",
+      log,
+    }).finally(() => {
+      alerting = false;
+    });
+  } catch (error) {
+    log("phone alert failed", { error: String(error) });
+  }
+}, 20_000).unref();
+
+function handlePush(pathname, req, res) {
+  if (pathname === "/fleet/push/key" && req.method === "GET") {
+    pushVapid ??= loadVapid(DATA_ROOT);
+    send(res, 200, { publicKey: pushVapid.publicKey });
+    return true;
+  }
+  if (
+    (pathname === "/fleet/push/subscribe" || pathname === "/fleet/push/unsubscribe") &&
+    req.method === "POST"
+  ) {
+    return readJsonBody(req)
+      .then((body) => {
+        const subscription = cleanSubscription(body);
+        if (!subscription) return send(res, 400, { error: "expected a push subscription" });
+        const others = readSubscriptions(DATA_ROOT).filter(
+          (entry) => entry.endpoint !== subscription.endpoint,
+        );
+        if (pathname.endsWith("/unsubscribe")) {
+          writeSubscriptions(DATA_ROOT, others);
+          return send(res, 200, { on: false });
+        }
+        const host = String(req.headers.host ?? "").replace(/[^\w.:-]/g, "");
+        writeSubscriptions(DATA_ROOT, [
+          ...others,
+          { ...subscription, subject: host ? `https://${host.replace(/:\d+$/, "")}` : null },
+        ]);
+        log("phone alerts on", { count: others.length + 1 });
+        return send(res, 200, { on: true });
+      })
+      .then(() => true);
+  }
+  return false;
+}
+
 async function handleDesk(pathname, req, res) {
   if (pathname === "/fleet/wake" && req.method === "GET") {
     const environmentId = text(
@@ -1772,6 +1846,8 @@ const server = NodeHttp.createServer(async (req, res) => {
       return;
     }
     if (await handleArtifacts(pathname, req, res, login, owner)) return;
+    if (pathname.startsWith("/fleet/push/") && owner && (await handlePush(pathname, req, res)))
+      return;
     if (
       (pathname.startsWith("/fleet/desk") ||
         pathname === "/fleet/status" ||
