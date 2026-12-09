@@ -16,7 +16,6 @@ import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
 import { DesktopHome } from "./desktopHome/DesktopHome";
 import { DesktopRepoPage } from "./desktopHome/DesktopRepoPage";
-import { ChatListToggle, HomeButton } from "./HubBarButtons";
 import { ItemsHome } from "./home/ItemsHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
@@ -134,13 +133,11 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       <WorkspacePageHeader electron={isElectron} className="gap-1 border-b">
-        {isMobile ? null : <HomeButton />}
         <WorkspaceBreadcrumb ariaLabel="Fleet page" className="flex-1">
           <WorkspaceBreadcrumbItem current>
             <WorkspaceBreadcrumbText>{item?.label ?? "Fleet"}</WorkspaceBreadcrumbText>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
-        {isMobile ? null : <ChatListToggle />}
       </WorkspacePageHeader>
       {item && NATIVE.has(page) && !path ? (
         <NativeHubPage page={page} />

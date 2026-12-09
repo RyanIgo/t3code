@@ -68,7 +68,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import { useHomeHidesSidebar } from "../fleet/desktopHome/homeSidebar";
+import { useSidebarContent } from "../fleet/desktopHome/homeSidebar";
+import { FleetPanel } from "../fleet/panel/FleetPanel";
 import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
 import { useLinkMenu } from "../fleet/linkMenu";
@@ -436,13 +437,12 @@ export function AppSidebarLayout({
   children: ReactNode;
   showSidebar?: boolean;
 }) {
-  // Fleet fork: the Review window shows one chat, with no chat list; the desktop home (#11) uses
-  // the left for its own For you column.
-  const homeHidesSidebar = useHomeHidesSidebar();
+  // Fleet fork (#59): on a computer the left is the fleet panel, not T3's chat list.
+  const sidebarContent = useSidebarContent();
   // #34: right-click on a fleet link offers Open in your browser and Copy link.
   useLinkMenu();
-  // #35: a chat in the repo page's pop-up shows the chat alone.
-  const showSidebar = showSidebarProp && !isReviewWindow() && !homeHidesSidebar && !isChatPopup;
+  // The Review window and (#35) a chat in the repo page's pop-up show the chat alone.
+  const showSidebar = showSidebarProp && !isReviewWindow() && !isChatPopup;
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
@@ -514,7 +514,11 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              {sidebarContent === "fleet" ? (
+                <FleetPanel />
+              ) : (
+                <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              )}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>

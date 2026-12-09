@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   CalendarClockIcon,
   ChevronDownIcon,
@@ -9,7 +9,6 @@ import {
   MenuIcon,
   MessagesSquareIcon,
   MicIcon,
-  PanelLeftIcon,
   PlusIcon,
   ServerIcon,
   SettingsIcon,
@@ -34,8 +33,6 @@ import {
 } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
-import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
@@ -97,7 +94,7 @@ import {
 } from "./desktopHomeData";
 import { DesktopRepoPage } from "./DesktopRepoPage";
 import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
-import { FOR_YOU_LIST_ID, resetHomeView, showHomeChats, useHomeChatsShown } from "./homeSidebar";
+import { FOR_YOU_LIST_ID, resetHomeView, showHomeChats } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
 
@@ -137,22 +134,13 @@ const testOpen = (row: TestRow): HomeOpen => ({
   item: row.item.number,
 });
 
-/**
- * Fleet fork (#11 pass 3): the desktop home, with no T3 chat list. The left column navigates (For
- * you with J / K, Repos, Agents at work); the pick opens on the right and lives in the address.
- */
-export function DesktopHome(props: { readonly search: FleetHubSearch }) {
+/** For you in walk order (J / K and the column), and how a pick lands in the home's address. */
+function useHomeWalk(search: FleetHubSearch) {
   const { data, urgent: rows, chats } = useUrgentRows();
-  const home = useHubHome();
-  const machines = useMachines();
   const navigate = useNavigate();
-  const now = new Date(useNowMinute());
-  const nowMs = now.getTime();
-  const open = parseHomeOpen(props.search);
+  const chatOf = useChatOf();
+  const open = parseHomeOpen(search);
   const openKey = homeOpenKey(open);
-  // What was typed in the summary's Steer box; the address only says Steer is open.
-  const [steerText, setSteerText] = useState("");
-
   const groups = forYouGroups(rows);
   const listed = [...groups.urgent, ...groups.answers];
   // Ready to test walks chat by chat, as the left column groups it (#14).
@@ -161,10 +149,6 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
     ...listed.map(rowKey),
     ...testsInOrder.map((row) => testKey(row.threadId, row.item.number)),
   ];
-  const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
-  const chatOf = useChatOf();
-  const apps = home.repos.map((repo) => repo.app);
-
   const show = (next: HomeOpen | null, replace = false) =>
     void navigate({
       to: "/hub/$page",
@@ -185,6 +169,37 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       replace,
     );
   };
+  return {
+    data,
+    chats,
+    chatOf,
+    open,
+    openKey,
+    groups,
+    listed,
+    testsInOrder,
+    keys,
+    show,
+    openByKey,
+  };
+}
+
+/**
+ * Fleet fork (#11 pass 3): the desktop home. For you, Repos and Agents at work are the left panel
+ * (FleetHomeColumn, #59 on every page); the pick opens here and lives in the address.
+ */
+export function DesktopHome(props: { readonly search: FleetHubSearch }) {
+  const walk = useHomeWalk(props.search);
+  const { data, chats, chatOf, open, openKey, groups, listed, testsInOrder, keys, show } = walk;
+  const home = useHubHome();
+  const machines = useMachines();
+  const now = new Date(useNowMinute());
+  const nowMs = now.getTime();
+  // What was typed in the summary's Steer box; the address only says Steer is open.
+  const [steerText, setSteerText] = useState("");
+  const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
+  const apps = home.repos.map((repo) => repo.app);
+  const openByKey = walk.openByKey;
   // Once a row is dealt with, the next one opens (the summary after the last).
   const onDone = (key: string) => openByKey(nextAfter(keys, key), true);
 
@@ -200,17 +215,14 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       else show({ kind: "steer", app: null });
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window key listener for J / K and "/", removed on unmount; leaving the home hides the chat list again next time
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window key listener for J / K and "/", removed on unmount
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onKey(event);
     window.addEventListener("keydown", listener);
-    return () => {
-      window.removeEventListener("keydown", listener);
-      showHomeChats(false);
-    };
+    return () => window.removeEventListener("keydown", listener);
   }, []);
 
-  // #15: a repo has the whole window, no For you column; its Back to home returns here.
+  // #15: a repo has the whole page; its Back to home returns here.
   if (open?.kind === "repo")
     return (
       <AtComputerProvider>
@@ -222,75 +234,86 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
 
   return (
     <AtComputerProvider>
-      <div className="flex min-h-0 flex-1 bg-muted/30">
-        <aside
-          aria-label="For you"
-          className="flex min-h-0 w-[22.5rem] shrink-0 flex-col border-e bg-background 2xl:w-[24rem]"
-        >
-          <LeftHeader
-            machines={machines.length}
-            working={working.length}
-            apps={apps}
-            onSteer={() => show({ kind: "steer", app: null })}
-            onNewTicket={() => show({ kind: "ticket" })}
-            onHome={() => {
-              // #33: Home resets the whole page: nothing open, chat list folded, list at the top.
-              resetHomeView();
-              show(null);
-            }}
-          />
-          <div
-            id={FOR_YOU_LIST_ID}
-            className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3 scrollbar-gutter-both"
-          >
-            <ForYou
-              groups={groups}
-              now={now}
-              toTest={data.toTest}
-              openKey={openKey}
-              onOpen={(key) => openByKey(key)}
-            />
-            <ReposList
-              repos={home.repos}
-              nowMs={nowMs}
-              onOpen={(app) => show({ kind: "repo", app })}
-            />
-            <AgentsAtWork repos={home.repos} nowMs={nowMs} now={now} />
-          </div>
-        </aside>
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <RightPane
-            open={open}
-            repos={home.repos}
-            nowMs={nowMs}
-            rows={listed}
-            toTestCount={data.toTest.length}
-            groups={groups}
-            now={now}
-            apps={apps}
-            machines={machines.length}
-            working={working.length}
-            workingThreads={working.map((chat) => chat.threadId)}
-            chatTitle={(threadId) =>
-              data.toTest.find((row) => row.threadId === threadId)?.chat ??
-              chatOf(threadId)?.title ??
-              null
-            }
-            steerText={steerText}
-            onSteer={(text) => {
-              setSteerText(text);
-              show({ kind: "steer", app: null });
-            }}
-            onShow={show}
-            onFirst={(key) => openByKey(key)}
-            firstTest={
-              testsInOrder[0]
-                ? testKey(testsInOrder[0].threadId, testsInOrder[0].item.number)
-                : null
-            }
-            onDone={onDone}
-          />
-        </main>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/30">
+        <RightPane
+          open={open}
+          repos={home.repos}
+          nowMs={nowMs}
+          rows={listed}
+          toTestCount={data.toTest.length}
+          groups={groups}
+          now={now}
+          apps={apps}
+          machines={machines.length}
+          working={working.length}
+          workingThreads={working.map((chat) => chat.threadId)}
+          chatTitle={(threadId) =>
+            data.toTest.find((row) => row.threadId === threadId)?.chat ??
+            chatOf(threadId)?.title ??
+            null
+          }
+          steerText={steerText}
+          onSteer={(text) => {
+            setSteerText(text);
+            show({ kind: "steer", app: null });
+          }}
+          onShow={show}
+          onFirst={(key) => openByKey(key)}
+          firstTest={
+            testsInOrder[0] ? testKey(testsInOrder[0].threadId, testsInOrder[0].item.number) : null
+          }
+          onDone={onDone}
+        />
+      </main>
+    </AtComputerProvider>
+  );
+}
+
+/**
+ * #59: the home's left column, the left panel on every page on a computer: Home with Steer and
+ * New ticket, For you, Repos and Agents at work. A pick opens on the home.
+ */
+export function FleetHomeColumn() {
+  const search = useLocation({
+    select: (location) =>
+      location.pathname === "/hub/overview" ? (location.search as FleetHubSearch) : {},
+  });
+  const { chats, groups, openKey, data, show, openByKey } = useHomeWalk(search);
+  const home = useHubHome();
+  const machines = useMachines();
+  const now = new Date(useNowMinute());
+  const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
+  return (
+    <AtComputerProvider>
+      <LeftHeader
+        machines={machines.length}
+        working={working.length}
+        apps={home.repos.map((repo) => repo.app)}
+        onSteer={() => show({ kind: "steer", app: null })}
+        onNewTicket={() => show({ kind: "ticket" })}
+        onHome={() => {
+          // #33: Home resets the whole page: nothing open, list at the top.
+          resetHomeView();
+          show(null);
+        }}
+      />
+      <div
+        id={FOR_YOU_LIST_ID}
+        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3 scrollbar-gutter-both"
+      >
+        <ForYou
+          groups={groups}
+          now={now}
+          toTest={data.toTest}
+          openKey={openKey}
+          onOpen={(key) => openByKey(key)}
+        />
+        <ReposList
+          repos={home.repos}
+          nowMs={now.getTime()}
+          onOpen={(app) => show({ kind: "repo", app })}
+        />
+        <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} />
       </div>
     </AtComputerProvider>
   );
@@ -298,7 +321,7 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
 
 const STEER_BOX_ID = "desktop-home-steer";
 
-/** The left column's top: Home, how many machines and chats, and the few things to start. */
+/** The column's top: Home, how many machines and chats, and the few things to start. */
 function LeftHeader(props: {
   readonly machines: number;
   readonly working: number;
@@ -307,9 +330,8 @@ function LeftHeader(props: {
   readonly onNewTicket: () => void;
   readonly onHome: () => void;
 }) {
-  const chats = useHomeChatsShown();
   return (
-    <WorkspacePageHeader electron={isElectron} className="gap-2 border-b">
+    <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
       <button
         type="button"
         onClick={props.onHome}
@@ -327,17 +349,8 @@ function LeftHeader(props: {
       <TipButton size="icon-sm" variant="ghost" label="New ticket" onClick={props.onNewTicket}>
         <PlusIcon />
       </TipButton>
-      <TipButton
-        size="icon-sm"
-        variant="ghost"
-        label={chats ? "Hide T3's chat list" : "Show T3's chat list"}
-        aria-pressed={chats}
-        onClick={() => showHomeChats(!chats)}
-      >
-        <PanelLeftIcon />
-      </TipButton>
       <HomeMenu apps={props.apps} />
-    </WorkspacePageHeader>
+    </div>
   );
 }
 

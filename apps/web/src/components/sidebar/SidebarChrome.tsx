@@ -44,13 +44,16 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarOrderButton } from "./SidebarOrderButton";
-import { FleetHeaderLinks, FleetNavItems } from "~/fleet/FleetNav";
+import { FleetHeaderLinks, FleetNavItems, FleetPanelReturn } from "~/fleet/FleetNav";
 import { SidebarMachineHealth } from "~/fleet/machines/MachineHealth";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
+  chatList = true,
 }: {
   isElectron: boolean;
+  /** Fleet fork (#59): the fleet panel has no chat list to order. */
+  chatList?: boolean;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -98,7 +101,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         ) : null}
       </div>
       <FleetHeaderLinks />
-      <SidebarOrderButton />
+      {chatList ? <FleetPanelReturn /> : null}
+      {chatList ? <SidebarOrderButton /> : null}
     </div>
   );
 });

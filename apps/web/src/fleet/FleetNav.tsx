@@ -1,12 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
 
+import { useSidebarMobile } from "~/components/ui/sidebar";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { resetHomeView } from "./desktopHome/homeSidebar";
+import { resetHomeView, useSidebarContent } from "./desktopHome/homeSidebar";
 import {
   CalendarClockIcon,
   FolderGit2Icon,
   HomeIcon,
   LayoutDashboardIcon,
+  PanelLeftIcon,
   ServerIcon,
 } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
@@ -59,6 +61,29 @@ export function FleetHeaderLinks() {
       {links}
     </>
   ) : null;
+}
+
+/** #59: on T3's chat list (☰ → All chats) on a computer, the way back to the fleet panel. */
+export function FleetPanelReturn() {
+  const shown = useSidebarContent() === "chats";
+  const desktop = !useSidebarMobile().isMobile;
+  if (!shown || !desktop) return null;
+  return (
+    <SharedTooltipTrigger
+      side="bottom"
+      label="Back to the fleet panel"
+      render={
+        <button
+          type="button"
+          aria-label="Back to the fleet panel"
+          onClick={resetHomeView}
+          className="relative z-10 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/70 outline-hidden hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-3.5"
+        />
+      }
+    >
+      <PanelLeftIcon />
+    </SharedTooltipTrigger>
+  );
 }
 
 export function FleetNavItems({

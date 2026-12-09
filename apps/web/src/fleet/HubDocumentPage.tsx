@@ -4,14 +4,13 @@ import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
 import { Button } from "../components/ui/button";
-import { SidebarInset, useSidebar } from "../components/ui/sidebar";
+import { SidebarInset } from "../components/ui/sidebar";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
   WorkspaceBreadcrumbText,
 } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
-import { ChatListToggle, HomeButton } from "./HubBarButtons";
 import { installLinkMenu } from "./linkMenu";
 
 /** A hub page id is the hub's short hex id; anything else is not a hub page. */
@@ -28,14 +27,12 @@ export function hubDocumentOwnTabSrc(src: string): string {
 /** Fleet fork: a hub page (test sheet, mockup, report) full width beside the sidebar. */
 export function HubDocumentPage(props: { readonly pageId: string; readonly search: string }) {
   const src = hubDocumentSrc(props.pageId, props.search);
-  const { isMobile } = useSidebar();
   return (
     <SidebarInset
       {...workspaceAreaProps("fleet-hub", 1)}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       <WorkspacePageHeader electron={isElectron} className="gap-1 border-b">
-        {isMobile ? null : <HomeButton />}
         <WorkspaceBreadcrumb ariaLabel="Hub page" className="flex-1">
           <WorkspaceBreadcrumbItem current>
             <WorkspaceBreadcrumbText>Hub page</WorkspaceBreadcrumbText>
@@ -52,7 +49,6 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
             Own tab
           </Button>
         ) : null}
-        {isMobile ? null : <ChatListToggle />}
       </WorkspacePageHeader>
       {src ? (
         // oxlint-disable-next-line react/iframe-missing-sandbox -- the hub's own same-origin page; a sandbox allowing its scripts would protect nothing

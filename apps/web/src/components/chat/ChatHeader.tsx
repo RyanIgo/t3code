@@ -49,7 +49,6 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { ReviewWindowButton } from "../review/ReviewWindowButton";
 import { PhoneItemsButton } from "../../fleet/phoneItems/PhoneItemsButton";
-import { ChatBarButtons } from "../../fleet/HubBarButtons";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -273,7 +272,6 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
-      <ChatBarButtons />
       <WorkspaceBreadcrumb
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
