@@ -12,6 +12,7 @@ set -euo pipefail
 
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
+original_args=("$@")
 command="${1:-}"; shift || true
 from="t3hub" fresh=0 port=5740 hub_port=3799
 while [[ $# -gt 0 ]]; do
@@ -57,6 +58,14 @@ case "$command" in
   start) ;;
   *) usage 1 ;;
 esac
+
+# Started from a T3 chat, the processes sit in T3's service and die whenever T3 restarts (a client
+# reinstall). Run in a scope of their own instead, so the test build outlives T3 restarts.
+if [[ -z "${T3_FLEET_DEV_SCOPED:-}" ]] && command -v systemd-run >/dev/null 2>&1 \
+  && systemctl --user show-environment >/dev/null 2>&1; then
+  exec systemd-run --user --scope --quiet --collect --unit="t3-fleet-dev-$(date +%s)" \
+    env T3_FLEET_DEV_SCOPED=1 "$0" "${original_args[@]}"
+fi
 
 if alive hub || alive vite; then
   echo "Already running. Review at $(cat "$state/url")/hub/repos (fleet/dev-review.sh stop to end)."
