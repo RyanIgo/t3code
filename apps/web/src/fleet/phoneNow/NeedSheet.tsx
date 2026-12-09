@@ -20,11 +20,13 @@ import {
   NEED_LABEL,
   type Need,
   needAnswerBody,
+  needLink,
   needSource,
   needSnoozeBody,
   refreshNeeds,
   reminderKey,
 } from "../needs/needsData";
+import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
 import { Linked } from "../workItems/LinkedText";
 import { TICKET_ENDINGS, timeAgo } from "../workItems/workItems";
@@ -678,6 +680,16 @@ function NeedSheetBody({
             <CircleCheckBigIcon /> Close item #{need.item.number}: Done or Won't do
           </Button>
         )
+      ) : null}
+      {need.item ? (
+        <OpenNeedLink
+          link={needLink(need)}
+          inPlace={!atComputer}
+          onOpen={props.onClose}
+          size="lg"
+          variant="secondary"
+          className="h-11"
+        />
       ) : null}
       <div className="grid grid-cols-2 gap-1.5">
         <Button variant="outline" size="lg" className="h-11" disabled={busy} onClick={dismiss}>

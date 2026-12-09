@@ -1,7 +1,8 @@
 import { Option, Schema } from "effect";
 
 import { createHubResource } from "../hubResource";
-import { type Need, NeedSchema, ReminderSchema } from "../needs/needsData";
+import { repoHref } from "../fleetLinks";
+import { type Need, type NeedLink, needLink, NeedSchema, ReminderSchema } from "../needs/needsData";
 
 /**
  * Fleet fork (#2): the hub's GET /fleet/phone-now (fleet/hub/phoneNow.mjs) — the Needs you list
@@ -413,4 +414,17 @@ export function toTestByChat(rows: ReadonlyArray<ToTestRow>): ReadonlyArray<Test
       });
   }
   return [...groups.values()];
+}
+
+/** Where an Urgent row's "Open" link goes (#58); null when there is nowhere to go yet. */
+export function urgentRowLink(row: UrgentRow): NeedLink | null {
+  if (row.kind === "need") return needLink(row.need);
+  if (row.kind === "chat") return needLink({ ...row, item: null });
+  if (row.kind === "hotfix")
+    return { href: repoHref(row.ticket.app, row.ticket.id), label: "Open ticket" };
+  const items = new Set(row.chat.asks.map((ask) => ask.item.number));
+  const first = row.chat.asks[0];
+  if (!first) return null;
+  // Questions on more than one item open the chat, where all of them are.
+  return needLink({ ...first, item: items.size === 1 ? first.item : null });
 }

@@ -9,6 +9,7 @@ import {
   rowSnoozeKey,
   shortLinks,
   ticketNext,
+  urgentRowLink,
   titleFromSaid,
   type ToTestRow,
   toTestByChat,
@@ -200,5 +201,45 @@ describe("Ready to test by chat (#14)", () => {
       ["Chat a", "hp-igo", [1, 2]],
       ["Chat b", null, [4]],
     ]);
+  });
+});
+
+describe("urgentRowLink (#58)", () => {
+  const ask = (id: string, number: number) =>
+    ({
+      id,
+      threadId: "t1",
+      environmentId: "env",
+      chat: null,
+      app: null,
+      item: { id: `i${number}`, number, title: "x" },
+      question: null,
+      text: "?",
+      options: [],
+      at: "2026-12-09T00:00:00Z",
+    }) satisfies Ask;
+  it("opens the one item a chat's questions are on, else the chat", () => {
+    const [one] = asksByChat([ask("a", 5), ask("b", 5)]);
+    expect(urgentRowLink({ kind: "asks", chat: one!, at: "" })?.href).toBe("/env/t1?item=5");
+    const [two] = asksByChat([ask("a", 5), ask("b", 6)]);
+    expect(urgentRowLink({ kind: "asks", chat: two!, at: "" })).toEqual({
+      href: "/env/t1",
+      label: "Open chat",
+    });
+  });
+  it("opens a chat row's chat and a hot fix's ticket", () => {
+    const chat = {
+      kind: "chat",
+      key: "k",
+      threadId: "t1",
+      environmentId: "env",
+      title: "A chat",
+      reason: "approval",
+      app: null,
+      at: "",
+    } as const;
+    expect(urgentRowLink(chat)?.label).toBe("Open chat");
+    const ticket = { id: "T-1", app: "Precon" } as Hotfix;
+    expect(urgentRowLink({ kind: "hotfix", ticket, at: "" })?.label).toBe("Open ticket");
   });
 });

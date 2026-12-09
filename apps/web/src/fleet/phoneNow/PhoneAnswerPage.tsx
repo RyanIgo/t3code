@@ -6,7 +6,8 @@ import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { needContext, needSource, refreshNeeds } from "../needs/needsData";
+import { needContext, needLink, needSource, refreshNeeds } from "../needs/needsData";
+import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useDictation } from "../workItems/dictation";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { type Ask, asksByChat, refreshPhoneNow, usePhoneNow } from "./phoneNowData";
@@ -206,6 +207,9 @@ export function AnswerRun(props: {
               {/* Who is asking, in full: repo › agent › Work Item. */}
               <span className="min-w-0">{needContext(ask)}</span>
               {ask.maybeSettled ? <MaybeSettledTag /> : null}
+              <span className="ms-auto">
+                <OpenNeedLink link={needLink(ask)} inPlace={!props.desktop} />
+              </span>
             </p>
             <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>
             {ask.options.length > 0 ? (
