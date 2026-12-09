@@ -73,7 +73,7 @@
       .muted {
         color: var(--quiet);
       }
-      .waiting {
+      .waitbar {
         background: var(--wait-bg);
         border: 1px solid var(--wait-line);
         border-radius: 10px;
@@ -84,10 +84,10 @@
         gap: 6px 16px;
         align-items: center;
       }
-      .waiting b {
+      .waitbar b {
         color: var(--wait);
       }
-      .waiting a {
+      .waitbar a {
         color: var(--accent);
       }
       .repo {
@@ -97,7 +97,6 @@
         border: 1px solid var(--line);
         border-radius: 10px;
         margin-bottom: 10px;
-        overflow: hidden;
       }
       .repo > * {
         padding: 12px 14px;
@@ -221,15 +220,103 @@
       #status {
         font-size: 12px;
       }
+      /* #34: one calm line per cell; the details sit in a card shown on hover or focus. */
+      .hov {
+        position: relative;
+      }
+      .hov > .card {
+        display: none;
+        position: absolute;
+        z-index: 5;
+        top: calc(100% + 4px);
+        left: 0;
+        width: max(100%, 280px);
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+        padding: 8px 10px;
+        font-size: 12.5px;
+        font-weight: 400;
+        white-space: normal;
+      }
+      .hov:hover > .card,
+      .hov:focus-within > .card {
+        display: block;
+      }
+      .card p {
+        margin: 0 0 4px;
+      }
+      .cell {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none;
+        border-radius: 6px;
+        padding: 2px 4px;
+        margin: 0 -4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      a.cell:hover {
+        background: var(--chip);
+      }
+      .cell .dot {
+        flex: none;
+        margin: 0;
+      }
+      .cell.waiting {
+        color: var(--wait);
+        font-weight: 600;
+      }
+      .line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none;
+        padding: 3px 4px;
+        margin: 0 -4px 2px;
+        border-radius: 6px;
+        font-size: 13px;
+      }
+      .line:hover {
+        background: var(--chip);
+      }
+      .line .t {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .warn {
+        color: var(--wait);
+        font-size: 12px;
+      }
+      details.waitbar {
+        display: block;
+        padding: 8px 14px;
+      }
+      details.waitbar summary {
+        cursor: pointer;
+        color: var(--wait);
+        font-weight: 600;
+      }
+      details.waitbar ul {
+        margin: 8px 0 2px;
+        padding-left: 18px;
+      }
+      details.waitbar li {
+        margin: 3px 0;
+      }
     </style>
   </head>
   <body>
     <main>
       <header>
         <h1>Your repos</h1>
-        <span class="muted"
-          >Open tickets and the three agents per repo. Click a repo or ticket to open it.</span
-        >
+        <span class="muted">Hover for details; click anything to open it.</span>
         <span id="status" class="muted"></span>
         <span style="flex: 1"></span>
         <a href="/fleet/machines" style="color: var(--accent)">Machines</a>
@@ -263,57 +350,82 @@
         idle: "Idle",
         none: "No chat yet",
       };
-      const repoLink = (app, hash = "") => `/fleet/project?app=${encodeURIComponent(app)}${hash}`;
+      // #34: every link opens the matching place in the app (the window around this page).
+      const repoLink = (app, ticket) =>
+        `/hub/repos?path=${encodeURIComponent(`/fleet/project?app=${encodeURIComponent(app)}`)}${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ""}`;
+      const chatLink = (app, a) => {
+        const chat = a.chats?.find((c) => c.threadId === a.threadId) ?? a.chats?.[0];
+        return chat?.environmentId
+          ? `/${encodeURIComponent(chat.environmentId)}/${encodeURIComponent(chat.threadId)}`
+          : repoLink(app);
+      };
       const ago = (at) => {
         const m = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60000));
         return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
       };
+      const card = (lines) => {
+        const body = lines.filter(Boolean).join("");
+        return body ? `<div class="card">${body}</div>` : "";
+      };
 
-      const agentCell = (a) => `<div>
+      const agentCell = (app, a) => `<div>
         <div class="label">${esc(a.name)}${a.chats?.length > 1 ? ` · ${a.chats.length} chats` : ""}</div>
-        <div><span class="dot ${esc(a.state)}"></span><b>${AGENT_STATES[a.state]}</b></div>
-        ${a.state === "waiting" && a.waitingFor ? `<div>${esc(a.waitingFor)}</div>` : ""}
-        ${a.on ? `<div class="muted">On: ${esc(a.on)}</div>` : ""}
-        ${a.ask ? `<div class="ask"><code>${esc(a.ask)}</code><button data-copy="${esc(a.ask)}">Copy</button></div>` : ""}
+        <div class="hov">
+          <a class="cell ${esc(a.state)}" target="_top" href="${chatLink(app, a)}"><span class="dot ${esc(a.state)}"></span>${AGENT_STATES[a.state]}</a>
+          ${card([
+            a.state === "waiting" && a.waitingFor
+              ? `<p><b>Waiting on you:</b> ${esc(a.waitingFor)}</p>`
+              : "",
+            a.on ? `<p class="muted">On: ${esc(a.on)}</p>` : "",
+            a.ask
+              ? `<div class="ask"><code>${esc(a.ask)}</code><button data-copy="${esc(a.ask)}">Copy</button></div>`
+              : "",
+          ])}
+        </div>
       </div>`;
 
-      const ticketCard = (
-        app,
-        t,
-      ) => `<a class="ticket ${esc(t.state)} ${esc(t.type)}" href="${repoLink(app, `#ticket-${t.id}`)}">
-        <span class="tag ${esc(t.type)}">${TYPES[t.type]}</span> <span class="s">${t.who ? `${esc(t.who)} · ` : ""}${ago(t.createdAt)}</span>
-        <div class="t">${esc(t.title)}</div>
-        <div class="s"><span class="dot ${esc(t.state)}"></span>${STATES[t.state]}${t.waitingFor ? `: ${esc(t.waitingFor)}` : ""}</div>
-      </a>`;
+      const ticketLine = (app, t) => `<div class="hov">
+        <a class="line" target="_top" href="${repoLink(app, t.id)}"><span class="dot ${esc(t.state)}"></span><span class="tag ${esc(t.type)}">${TYPES[t.type]}</span><span class="t">${esc(t.title)}</span></a>
+        ${card([
+          `<p class="muted">${t.who ? `${esc(t.who)} · ` : ""}${ago(t.createdAt)} ago</p>`,
+          `<p>${STATES[t.state]}${t.waitingFor ? `: ${esc(t.waitingFor)}` : ""}</p>`,
+        ])}
+      </div>`;
+
+      const waitingLine = (w) =>
+        w.kind === "ticket"
+          ? `<li><a target="_top" href="${repoLink(w.app, w.id)}">${esc(w.app)}: ${esc(TYPES[w.type])}${w.who ? ` for ${esc(w.who)}` : ""}</a> <span class="muted">${esc(w.what)}</span></li>`
+          : `<li><a target="_top" href="${repoLink(w.app)}">${esc(w.app)}: ${esc(w.name)}</a> <span class="muted">${esc(w.what ?? "needs you")}</span></li>`;
 
       function render(home) {
         const n = home.waiting.length;
+        // #34: folded to one line; open it to see each thing.
         $("waiting").innerHTML = n
-          ? `<div class="waiting"><b>${n} ${n === 1 ? "thing is" : "things are"} waiting on you</b>${home.waiting
-              .map((w) =>
-                w.kind === "ticket"
-                  ? `<a href="${repoLink(w.app, `#ticket-${w.id}`)}">${esc(TYPES[w.type])}${w.who ? ` for ${esc(w.who)}` : ""} (${esc(w.app)}): ${esc(w.what)}</a>`
-                  : `<a href="${repoLink(w.app)}">${esc(w.app)} ${esc(w.name.toLowerCase())}: ${esc(w.what ?? "needs you")}</a>`,
-              )
-              .join("")}</div>`
+          ? `<details class="waitbar"><summary>${n} ${n === 1 ? "thing is" : "things are"} waiting on you</summary><ul>${home.waiting.map(waitingLine).join("")}</ul></details>`
           : "";
         $("repos").innerHTML =
           home.repos
-            .map(
-              (r) => `<div class="repo">
-          <div><a class="name" href="${repoLink(r.app)}">${esc(r.app)}</a>
-            ${r.now ? `<div class="muted">Now: ${esc(r.now)}</div>` : ""}
-            <div class="muted" style="font-size: 12px; margin-top: 6px">${r.open} open · ${r.inNow} in Now</div>
-            <div class="muted" style="font-size: 12px; margin-top: 4px">Home: ${r.machine ? esc(r.machine) : "not set"}${r.foundOn?.length ? ` · on ${r.foundOn.map(esc).join(", ")}` : ""}</div>
-            ${r.machineWarnings?.length ? `<a href="${repoLink(r.app)}" style="display: block; font-size: 12px; margin-top: 4px; color: #b26b00">${r.machineWarnings.length} machine ${r.machineWarnings.length === 1 ? "problem" : "problems"} to clean up</a>` : ""}
-            ${r.olderChats ? `<a href="${repoLink(r.app)}" class="muted" style="display: block; font-size: 12px; margin-top: 4px">${r.olderChats} older ${r.olderChats === 1 ? "chat" : "chats"} to reconcile</a>` : ""}</div>
-          <div class="tickets"><div class="label">Active tickets</div>
-            ${r.tickets.map((t) => ticketCard(r.app, t)).join("") || `<div class="muted">No open tickets</div>`}
-            ${r.closedThisWeek ? `<div class="muted" style="font-size: 12px">${r.closedThisWeek} closed this week</div>` : ""}
+            .map((r) => {
+              const warnings = r.machineWarnings ?? [];
+              return `<div class="repo">
+          <div class="hov"><a class="name" target="_top" href="${repoLink(r.app)}">${esc(r.app)}</a>
+            <div class="muted" style="font-size: 12px; margin-top: 4px">${r.open} open · ${r.inNow} in Now${warnings.length ? ` · <span class="warn">⚠ ${warnings.length}</span>` : ""}</div>
+            ${card([
+              r.now ? `<p><b>Now:</b> ${esc(r.now)}</p>` : "",
+              `<p class="muted">Home: ${r.machine ? esc(r.machine) : "not set"}${r.foundOn?.length ? ` · on ${r.foundOn.map(esc).join(", ")}` : ""}</p>`,
+              ...warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`),
+              r.olderChats
+                ? `<p class="muted">${r.olderChats} older ${r.olderChats === 1 ? "chat" : "chats"} to reconcile</p>`
+                : "",
+            ])}
           </div>
-          ${r.roster.map(agentCell).join("")}
-        </div>`,
-            )
+          <div class="tickets"><div class="label">Tickets${r.tickets.length ? ` · ${r.tickets.length}` : ""}</div>
+            ${r.tickets.map((t) => ticketLine(r.app, t)).join("") || `<div class="muted" style="font-size: 13px">None open</div>`}
+            ${r.closedThisWeek ? `<div class="muted" style="font-size: 12px; margin-top: 4px">${r.closedThisWeek} closed this week</div>` : ""}
+          </div>
+          ${r.roster.map((a) => agentCell(r.app, a)).join("")}
+        </div>`;
+            })
             .join("") || `<p class="muted">No repo pages yet.</p>`;
       }
 
