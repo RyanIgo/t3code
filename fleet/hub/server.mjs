@@ -1059,6 +1059,29 @@ function workStatus() {
   return value;
 }
 
+// A test hub (fleet/dev-review.sh) has no machines reporting to it: with HUB_MIRROR_CHATS_FROM
+// it copies the real hub's chat reports every 30 s, so its pages show live chats.
+const MIRROR_CHATS_FROM = process.env.HUB_MIRROR_CHATS_FROM?.replace(/\/+$/, "") ?? null;
+if (MIRROR_CHATS_FROM) {
+  const pull = async () => {
+    try {
+      const answer = await fetch(`${MIRROR_CHATS_FROM}/fleet/chats`, {
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!answer.ok) throw new Error(`answered ${answer.status}`);
+      const { reports } = await answer.json();
+      for (const report of Array.isArray(reports) ? reports : [])
+        if (typeof report?.environmentId === "string" && Array.isArray(report.threads))
+          chatReports.set(report.environmentId, report);
+      statusChanged();
+    } catch (error) {
+      log("chat mirror failed", { from: MIRROR_CHATS_FROM, error: String(error) });
+    }
+  };
+  setTimeout(pull, 1_000).unref();
+  setInterval(pull, 30_000).unref();
+}
+
 // Hub wakes (#23): each machine's T3 (background/FleetHubWake.ts) collects its chats' pending
 // wakes; the hub only plans wakes for chats whose machine collects, so older machines keep the
 // browser's way of telling the agent.
@@ -1185,6 +1208,11 @@ async function handleDesk(pathname, req, res) {
     // A heartbeat with nothing new keeps the machine online without redoing the status.
     if (previous?.signature !== threads) statusChanged();
     send(res, 200, { ok: true });
+    return true;
+  }
+  if (pathname === "/fleet/chats" && req.method === "GET") {
+    // The machines' last chat reports (titles and states), so a test hub can mirror them.
+    send(res, 200, { reports: [...chatReports.values()] });
     return true;
   }
   if (pathname === "/fleet/status" && req.method === "GET") {

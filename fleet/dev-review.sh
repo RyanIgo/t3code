@@ -71,7 +71,8 @@ if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
 fi
 # The hub owner's login: ask the hub who this machine's user is (no SSH, so no Tailscale SSH
 # check); fall back to reading the hub service's settings over SSH.
-login="$(curl -fsS --max-time 10 "${T3_FLEET_HUB_URL:-$(cat "$HOME/.config/t3-fleet/hub-url" 2>/dev/null || echo https://t3-hub.tail0392d7.ts.net)}/fleet/whoami" 2>/dev/null \
+hub_url="${T3_FLEET_HUB_URL:-$(cat "$HOME/.config/t3-fleet/hub-url" 2>/dev/null || echo https://t3-hub.tail0392d7.ts.net)}"
+login="$(curl -fsS --max-time 10 "$hub_url/fleet/whoami" 2>/dev/null \
   | jq -r 'select(.owner == true) | .login // empty' 2>/dev/null || true)"
 [[ -n "$login" ]] || login="$(ssh "$from" "systemctl --user show t3-fleet-hub -p Environment" | tr ' ' '\n' \
   | sed -n 's/^HUB_OWNERS=\([^,]*\).*/\1/p')"
@@ -94,7 +95,7 @@ node --input-type=module -e '
 url="${DEV_REVIEW_URL:-http://localhost:$port}"
 echo "$url" > "$state/url"
 
-HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
+HUB_MIRROR_CHATS_FROM="$hub_url" HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
   HUB_GITHUB_TOKEN="$token" setsid node "$state/hub/server.mjs" > "$state/hub.log" 2>&1 < /dev/null &
 echo $! > "$state/hub.pid"
 

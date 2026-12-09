@@ -15,7 +15,6 @@ import {
   MicIcon,
   PencilIcon,
   PlusIcon,
-  SendIcon,
   XIcon,
 } from "lucide-react";
 import { type DragEvent, type ReactNode, useEffect, useState } from "react";
@@ -54,10 +53,10 @@ import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { ticketType } from "../rowTypes/rowTypes";
 import { TypeChip } from "../rowTypes/TypeChip";
 import { chatWhere } from "../phoneRepos/chatPresence";
-import { type MessageTarget, MessageAgentSheet } from "../phoneRepos/MessageAgentSheet";
 import {
   addBacklog,
   type Agent,
+  type AgentChat,
   type AgentRole,
   assignBacklogItem,
   agentChat,
@@ -103,6 +102,7 @@ import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 import { Tip } from "../TipButton";
 import { chatHref, linkClick, repoHref } from "../fleetLinks";
+import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -126,7 +126,6 @@ export function DesktopRepoPage(props: {
 }) {
   const page = useRepoPage(props.app);
   const navigate = useNavigate();
-  const [message, setMessage] = useState<MessageTarget | null>(null);
   // #17: the ticket open in the right-hand panel, kept in the address.
   const [ticket, setTicket] = useRepoTicket();
   const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
@@ -178,13 +177,7 @@ export function DesktopRepoPage(props: {
             <TicketsColumn page={page} />
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
               {page.roster.map((agent) => (
-                <AgentCard
-                  key={agent.role}
-                  page={page}
-                  agent={agent}
-                  dragging={dragging}
-                  onMessage={setMessage}
-                />
+                <AgentCard key={agent.role} page={page} agent={agent} dragging={dragging} />
               ))}
               {/* #35: other chats as a fourth card, right of Maintenance; #32: Support on top. */}
               <section className="flex min-h-0 flex-col gap-3">
@@ -212,7 +205,6 @@ export function DesktopRepoPage(props: {
       ) : (
         <p className="p-4 text-sm text-muted-foreground">Loading {props.app}…</p>
       )}
-      <MessageAgentSheet target={message} side="right" onClose={() => setMessage(null)} />
       <RepoTicketPanel
         page={page}
         app={props.app}
@@ -346,22 +338,23 @@ function NextStep(props: { readonly page: RepoPage }) {
   );
 }
 
-/** One agent: what it's on, and Message / Chat / Items, or Start chat when it has no live chat. */
+/** One agent: what it's on, its live chats, and Chat / Items, or Start chat when it has none. */
 function AgentCard(props: {
   readonly page: RepoPage;
   readonly agent: Agent;
   readonly dragging: BacklogItem | null;
-  readonly onMessage: (target: MessageTarget) => void;
 }) {
   const { agent, page } = props;
   const nowMs = Date.parse(useNowMinute());
   const chat = agentChat(agent, nowMs);
   const look = agentLook(agent, nowMs);
   const where = agentWhere(agent, nowMs);
-  const openChat = useOpenChat();
   const openItem = useOpenItem();
   const router = useRouter();
   const start = startAgentLink(page, agent);
+  const [popup, setPopup] = useState<PopupChat | null>(null);
+  // #35: every chat of this agent that's open on a machine, not just the best one.
+  const live = agent.chats.filter((entry) => entry.archived !== true && entry.state !== "none");
   const asks = look === "waiting" ? (chat?.ask ?? chat?.waitingFor ?? null) : null;
   const queued = agentQueue(agent);
   // #15: drop a backlog item here to queue it on this agent's live chat for its downtime.
@@ -447,25 +440,40 @@ function AgentCard(props: {
           </ul>
         </div>
       ) : null}
+      {/* #35: the agent's live chats; each opens in a pop-up over this page. */}
+      {live.length > 0 ? (
+        <ul className="flex flex-col border-t pt-1">
+          {live.map((entry) => (
+            <li key={entry.threadId}>
+              <a
+                href={chatHref(entry.threadId, entry.environmentId ?? null)}
+                onClick={linkClick(() => setPopup(popupOf(entry)))}
+                className="flex min-h-7 cursor-pointer items-center gap-2 rounded px-1 text-xs hover:bg-muted"
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    entry.state === "waiting"
+                      ? "bg-warning"
+                      : entry.state === "working"
+                        ? "bg-info"
+                        : "bg-success",
+                  )}
+                />
+                <span className="min-w-0 flex-1 truncate">{chatTitle(entry)}</span>
+                <span className="shrink-0 text-2xs text-muted-foreground">
+                  {entry.machine ?? ""}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
-        <Button
-          size="sm"
-          onClick={() =>
-            props.onMessage({ app: page.app, name: agent.name, threadId: chat?.threadId ?? null })
-          }
-        >
-          <SendIcon /> Message
-        </Button>
         {chat ? (
           <>
-            <Button
-              size="sm"
-              variant="outline"
-              {...(chat.environmentId
-                ? { render: <a href={chatHref(chat.threadId, chat.environmentId)} /> }
-                : {})}
-              onClick={linkClick(() => openChat(chat.threadId, chat.environmentId ?? null))}
-            >
+            <Button size="sm" onClick={() => setPopup(popupOf(chat))}>
               <MessageSquareIcon /> Chat
             </Button>
             <Button
@@ -489,9 +497,17 @@ function AgentCard(props: {
           </Button>
         )}
       </div>
+      <ChatPopup chat={popup} onClose={() => setPopup(null)} />
     </div>
   );
 }
+
+const chatTitle = (chat: AgentChat) => chat.title || chat.on || chat.threadId.slice(0, 8);
+const popupOf = (chat: AgentChat): PopupChat => ({
+  threadId: chat.threadId,
+  environmentId: chat.environmentId ?? null,
+  title: chatTitle(chat),
+});
 
 const LANE_PREVIEW = 6;
 

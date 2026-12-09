@@ -70,6 +70,7 @@ import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useHomeHidesSidebar } from "../fleet/desktopHome/homeSidebar";
 import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
+import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -437,7 +438,8 @@ export function AppSidebarLayout({
   // Fleet fork: the Review window shows one chat, with no chat list; the desktop home (#11) uses
   // the left for its own For you column.
   const homeHidesSidebar = useHomeHidesSidebar();
-  const showSidebar = showSidebarProp && !isReviewWindow() && !homeHidesSidebar;
+  // #35: a chat in the repo page's pop-up shows the chat alone.
+  const showSidebar = showSidebarProp && !isReviewWindow() && !homeHidesSidebar && !isChatPopup;
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
