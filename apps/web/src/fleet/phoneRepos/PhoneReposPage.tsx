@@ -14,6 +14,7 @@ import { type ReactNode, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
+import { useSidebar } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
@@ -100,25 +101,19 @@ export function PhoneReposList() {
   const home = useHubHome();
   const phone = usePhoneNow();
   const navigate = useNavigate();
+  const openChat = useOpenChat();
+  const { isMobile } = useSidebar();
   const [steer, setSteer] = useState<SteerTarget | null>(null);
   const waiting = new Map(home.repos.map((repo) => [repo.app, waitingFor(repo.app, phone, repo)]));
   const empty = { chips: [], total: 0, red: 0 };
   const repos = sortRepos(home.repos, (repo) => waiting.get(repo.app) ?? empty);
-  const total = [...waiting.values()].reduce((sum, entry) => sum + entry.total, 0);
-  const busy = [...waiting.values()].filter((entry) => entry.total > 0).length;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PhoneTopBar title="Repos" detail={home.repos.length || null} bordered />
+      <PhoneTopBar title="Repos" detail={home.repos.length || null} bordered noSidebar={isMobile} />
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-24">
         {home.repos.length === 0 ? (
           <p className="py-6 text-sm text-muted-foreground">Loading the repos…</p>
-        ) : (
-          <p className="pb-2 text-xs text-muted-foreground">
-            {total === 0
-              ? "Nothing waiting on you."
-              : `${total} thing${total === 1 ? "" : "s"} waiting on you across ${busy} repo${busy === 1 ? "" : "s"}`}
-          </p>
-        )}
+        ) : null}
         <ul className="flex flex-col gap-2">
           {repos.map((repo) => {
             const chips = (waiting.get(repo.app) ?? empty).chips;
@@ -148,66 +143,78 @@ export function PhoneReposList() {
                   </button>
                   <SteerButton onClick={() => setSteer({ app: repo.app, chat: null })} />
                 </div>
-                <button
-                  type="button"
-                  onClick={open}
-                  className="flex cursor-pointer flex-col gap-1.5 text-left"
-                >
-                  {chips.length > 0 ? (
-                    <span className="flex flex-wrap gap-1">
-                      {chips.map((chip) => (
-                        <span
-                          key={chip.label}
-                          className={cn(
-                            "rounded-full px-1.5 text-2xs leading-5 font-semibold",
-                            CHIP_TONE[chip.tone],
-                          )}
+                {chips.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={open}
+                    aria-label={`Open ${repo.app}`}
+                    className="flex cursor-pointer flex-wrap gap-1 text-left"
+                  >
+                    {chips.map((chip) => (
+                      <span
+                        key={chip.label}
+                        className={cn(
+                          "rounded-full px-1.5 text-2xs leading-5 font-semibold",
+                          CHIP_TONE[chip.tone],
+                        )}
+                      >
+                        {chip.label}
+                      </span>
+                    ))}
+                  </button>
+                ) : null}
+                {/* #48: each agent row opens that agent's chat (or the repo when it has none). */}
+                {repo.roster.length > 0 ? (
+                  <span className="flex flex-col border-t pt-1">
+                    {repo.roster.map((agent) => {
+                      const where = agentWhere(agent);
+                      const chat = agentChat(agent);
+                      return (
+                        <button
+                          type="button"
+                          key={agent.role}
+                          aria-label={chat ? `Open the ${agent.name} chat` : `Open ${repo.app}`}
+                          onClick={() =>
+                            chat ? openChat(chat.threadId, chat.environmentId ?? null) : open()
+                          }
+                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-left text-xs active:bg-muted"
                         >
-                          {chip.label}
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">Nothing waiting on you</span>
-                  )}
-                  {repo.roster.length > 0 ? (
-                    <span className="flex flex-col gap-0.5 border-t pt-1.5">
-                      {repo.roster.map((agent) => {
-                        const where = agentWhere(agent);
-                        return (
-                          <span key={agent.role} className="flex items-start gap-2 text-xs">
-                            <span
-                              aria-hidden
-                              className={cn(
-                                "mt-1 size-2 shrink-0 rounded-full",
-                                LOOK_DOT[agentLook(agent)],
-                              )}
-                            />
-                            <span className="w-24 shrink-0 font-medium">
-                              {AGENT_SHORT[agent.role] ?? agent.name}
-                            </span>
-                            <span className="flex min-w-0 flex-1 flex-col">
-                              <span
-                                className={cn(
-                                  "truncate text-muted-foreground",
-                                  agentLook(agent) === "waiting" && "text-warning-foreground",
-                                )}
-                              >
-                                {agentLine(agent)}
-                              </span>
-                              {where ? (
-                                <span className="truncate text-2xs text-muted-foreground">
-                                  {where}
-                                </span>
-                              ) : null}
-                            </span>
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "size-2 shrink-0 rounded-full",
+                              LOOK_DOT[agentLook(agent)],
+                            )}
+                          />
+                          <span className="w-24 shrink-0 font-medium">
+                            {AGENT_SHORT[agent.role] ?? agent.name}
                           </span>
-                        );
-                      })}
-                    </span>
-                  ) : null}
-                  <span className="sr-only">Open {repo.app}</span>
-                </button>
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span
+                              className={cn(
+                                "truncate text-muted-foreground",
+                                agentLook(agent) === "waiting" && "text-warning-foreground",
+                              )}
+                            >
+                              {agentLine(agent)}
+                            </span>
+                            {where ? (
+                              <span className="truncate text-2xs text-muted-foreground">
+                                {where}
+                              </span>
+                            ) : null}
+                          </span>
+                          {chat ? (
+                            <ChevronRightIcon
+                              aria-hidden
+                              className="size-4 shrink-0 text-muted-foreground"
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </span>
+                ) : null}
               </li>
             );
           })}
@@ -418,6 +425,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   // #17: the ticket open in the bottom sheet, kept in the address.
   const [ticket, setTicket] = useRepoTicket();
   const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
+  const { isMobile } = useSidebar();
   const back = (
     <Button
       size="icon-lg"
@@ -485,7 +493,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   if (!page)
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <PhoneTopBar title={props.app} start={back} bordered />
+        <PhoneTopBar title={props.app} start={back} bordered noSidebar={isMobile} />
         <p className="p-4 text-sm text-muted-foreground">Loading {props.app}…</p>
       </div>
     );
@@ -542,6 +550,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
         start={back}
         end={<SteerButton onClick={() => setSteer({ app: page.app, chat: null })} />}
         bordered
+        noSidebar={isMobile}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-3 pb-24">
         <Section title="Agents">

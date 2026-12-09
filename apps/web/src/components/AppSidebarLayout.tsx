@@ -321,7 +321,10 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
-  const phoneItemsPage = useLocation({ select: (location) => location.pathname === "/hub/items" });
+  // #50, #48: phone pages with their own way out (back button, bottom bar) have no sidebar.
+  const phoneNoSidebarPage = useLocation({
+    select: (location) => location.pathname === "/hub/items" || location.pathname === "/hub/repos",
+  });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { toggleSidebar, isMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
@@ -395,8 +398,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         mobileSidebarSheetMounted && "hidden",
         // Fleet fork: the Review window has no sidebar to toggle.
         isReviewWindow() && "hidden",
-        // #50: nor does a chat's Work Items page on the phone; its back button leads out.
-        isMobile && phoneItemsPage && "hidden",
+        // #50, #48: nor do a chat's Work Items and the Repos pages on the phone.
+        isMobile && phoneNoSidebarPage && "hidden",
       )}
       data-sidebar-control=""
     >
