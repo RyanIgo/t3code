@@ -29,7 +29,7 @@ import {
   type NowReason,
 } from "./fleetSidebar.logic";
 import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
-import { clearReminder, NEED_LABEL, useNeeds } from "../needs/needsData";
+import { clearReminder, NEED_LABEL, needContext, useNeeds } from "../needs/needsData";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
@@ -206,16 +206,20 @@ export function FleetSidebarList({
                 {renderThread(thread)}
                 <div
                   className={cn(
-                    "-mt-0.5 truncate px-2 pb-1 text-2xs",
+                    "-mt-0.5 px-2 pb-1 text-2xs leading-snug",
                     need.urgent ? "text-destructive" : "text-warning",
                   )}
                 >
-                  {need.deploy !== undefined
-                    ? "Deploy failed"
-                    : need.chatAsk !== undefined
-                      ? "From chat"
-                      : NEED_LABEL[need.kind]}
-                  {need.item ? ` · #${need.item.number}` : ""} · {need.text}
+                  <div className="truncate font-medium">
+                    {need.deploy !== undefined
+                      ? "Deploy failed"
+                      : need.chatAsk !== undefined
+                        ? "From chat"
+                        : NEED_LABEL[need.kind]}
+                    {" · "}
+                    {needContext(need)}
+                  </div>
+                  <div className="line-clamp-2">{need.text}</div>
                 </div>
               </li>
             ))}

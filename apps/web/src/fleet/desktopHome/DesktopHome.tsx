@@ -1147,8 +1147,9 @@ function UrgentCard(props: {
     row.kind === "need"
       ? {
           context: [
-            ...needSource(row.need),
-            row.need.item ? `#${row.need.item.number}` : null,
+            [...needSource(row.need), row.need.item ? `#${row.need.item.number}` : null]
+              .filter(Boolean)
+              .join(" › "),
             onMachine(machineOf(row.need.environmentId, row.need.machine, row.need.threadId)),
           ]
             .filter(Boolean)
@@ -1207,9 +1208,10 @@ function UrgentCard(props: {
       >
         <span className="flex w-full items-center gap-1.5 text-xs">
           <TypeChip type={urgentRowType(row)} />
-          <span className="min-w-0 truncate text-muted-foreground">{view.context}</span>
           {view.settled ? <MaybeSettledTag /> : null}
         </span>
+        {/* Who is asking, in full: repo › agent › Work Item. */}
+        <span className="text-xs leading-snug text-muted-foreground">{view.context}</span>
         <span className="line-clamp-1 text-sm font-semibold">{view.title}</span>
         {view.text ? (
           <span className="line-clamp-2 text-xs text-muted-foreground">{view.text}</span>
