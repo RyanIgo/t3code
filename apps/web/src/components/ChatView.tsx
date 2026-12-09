@@ -152,6 +152,7 @@ import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
 import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
 import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
+import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
 import { useTabAttention } from "../fleet/review/useTabAttention";
 import {
   isReviewWindow,
@@ -3712,6 +3713,9 @@ export default function ChatView(props: ChatViewProps) {
             />
           </header>
         )}
+        {!embedded && !isReviewWindow() && isServerThread ? (
+          <ChatRepoLine environmentId={activeThread.environmentId} threadId={activeThread.id} />
+        ) : null}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas

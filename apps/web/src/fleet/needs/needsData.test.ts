@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { needAnswerBody, needContext, needSnoozeBody, needSource } from "./needsData";
+import {
+  type NeedsList,
+  needAnswerBody,
+  needContext,
+  needsOfChat,
+  needSnoozeBody,
+  needSource,
+} from "./needsData";
 
 describe("Needs you entries", () => {
   it("lead with repo, then agent, then Work Item", () => {
@@ -32,5 +39,26 @@ describe("Needs you entries", () => {
       op: "question-snooze",
       question: "q1",
     });
+  });
+});
+
+describe("needsOfChat", () => {
+  it("keeps only what this chat raised, with no snoozed count from other chats", () => {
+    const list = {
+      needs: [
+        { id: "a", threadId: "t1" },
+        { id: "b", threadId: "t2" },
+      ],
+      snoozed: 4,
+      reminders: [
+        { key: "r1", threadId: "t1" },
+        { key: "r2", threadId: null },
+      ],
+    } as unknown as NeedsList;
+    const mine = needsOfChat(list, "t1");
+    expect(mine.needs.map((need) => need.id)).toEqual(["a"]);
+    expect(mine.reminders?.map((reminder) => reminder.key)).toEqual(["r1"]);
+    expect(mine.snoozed).toBe(0);
+    expect(needsOfChat({ needs: [], snoozed: 0 }, "t1").reminders).toEqual([]);
   });
 });

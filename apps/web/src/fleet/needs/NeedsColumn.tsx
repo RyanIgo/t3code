@@ -20,6 +20,7 @@ import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { MaybeSettledTag } from "./MaybeSettledTag";
 import {
+  needsOfChat,
   clearReminder,
   NEED_LABEL,
   type Need,
@@ -342,8 +343,17 @@ export function NeedsColumn(props: {
  * Items. It opens a pop-up with every need, its answers, Snooze and Close; nothing in it opens
  * another chat.
  */
-export function NeedsAlert(props: { readonly now: Date }) {
-  const { needs, snoozed, reminders = [] } = useNeeds();
+export function NeedsAlert(props: {
+  readonly now: Date;
+  /** #59: only what this chat raised (a chat's repo line); every chat's when left out. */
+  readonly threadId?: string;
+}) {
+  const all = useNeeds();
+  const {
+    needs,
+    snoozed,
+    reminders = [],
+  } = props.threadId ? needsOfChat(all, props.threadId) : all;
   const [open, setOpen] = useState(false);
   const count = needs.length;
   const label =
@@ -375,7 +385,9 @@ export function NeedsAlert(props: { readonly now: Date }) {
         <DialogPopup className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Needs you</DialogTitle>
-            <DialogDescription>{label}. What agents in every chat raised to you.</DialogDescription>
+            <DialogDescription>
+              {label}. What {props.threadId ? "this chat" : "agents in every chat"} raised to you.
+            </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             {count + reminders.length === 0 ? (

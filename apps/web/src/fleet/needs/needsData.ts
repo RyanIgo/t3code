@@ -180,3 +180,12 @@ export function needContext(need: {
     .filter(Boolean)
     .join(" › ");
 }
+
+/** #59: what one chat raised to Rigo; the snoozed count is every chat's, so it is left out. */
+export function needsOfChat(list: NeedsList, threadId: string): NeedsList {
+  return {
+    needs: list.needs.filter((need) => need.threadId === threadId),
+    snoozed: 0,
+    reminders: (list.reminders ?? []).filter((reminder) => reminder.threadId === threadId),
+  };
+}
