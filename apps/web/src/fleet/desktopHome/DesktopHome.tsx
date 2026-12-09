@@ -448,7 +448,7 @@ function RightPane(props: {
     return (
       <AnswerRun
         key={row.chat.threadId}
-        title={row.chat.chat ?? row.chat.app ?? "A chat"}
+        title={needSource(row.chat.asks[0] ?? row.chat).join(" › ") || "A chat"}
         asks={row.chat.asks}
         onBack={null}
         desktop

@@ -6,7 +6,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { refreshNeeds } from "../needs/needsData";
+import { needContext, needSource, refreshNeeds } from "../needs/needsData";
 import { useDictation } from "../workItems/dictation";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { type Ask, asksByChat, refreshPhoneNow, usePhoneNow } from "./phoneNowData";
@@ -58,7 +58,7 @@ export function PhoneAnswerPage() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">
-                      {chat.chat ?? chat.app ?? "A chat"}
+                      {needSource(chat.asks[0] ?? chat).join(" › ") || "A chat"}
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {chat.asks[0]?.text}
@@ -75,7 +75,7 @@ export function PhoneAnswerPage() {
   return (
     <AnswerRun
       key={picked.threadId}
-      title={picked.chat ?? picked.app ?? "A chat"}
+      title={needSource(picked.asks[0] ?? picked).join(" › ") || "A chat"}
       asks={picked.asks}
       onBack={chats.length > 1 ? () => setChosen(null) : null}
     />
@@ -203,9 +203,8 @@ export function AnswerRun(props: {
         <>
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
             <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <span className="min-w-0 truncate">
-                Work Item #{ask.item.number} · {ask.item.title}
-              </span>
+              {/* Who is asking, in full: repo › agent › Work Item. */}
+              <span className="min-w-0">{needContext(ask)}</span>
               {ask.maybeSettled ? <MaybeSettledTag /> : null}
             </p>
             <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>
