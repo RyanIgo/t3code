@@ -15,6 +15,7 @@ import { chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs
 import { sidebarView } from "./sidebarView.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
+import { artifactResponse } from "./artifactRoute.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
@@ -639,19 +640,10 @@ async function handleArtifacts(pathname, req, res, login, owner) {
       send(res, 404, "No artifact here. It may have been removed.");
       return true;
     }
-    // An owner opening a sheet in its own tab lands on the Board's Test page (the sheet with its
-    // chat, terminal and the app beside it). Embedded copies and ?plain still get the bare sheet.
-    if (
-      owner &&
-      artifact.kind === "sheet" &&
-      req.headers["sec-fetch-dest"] === "document" &&
-      !new URL(req.url, "http://hub").searchParams.has("plain")
-    ) {
-      res.writeHead(302, {
-        location: `/board#desk=test&sheet=${artifact.id}`,
-        "cache-control": "no-store",
-      });
-      res.end();
+    const plain = new URL(req.url, "http://hub").searchParams.has("plain");
+    const fetchDest = req.headers["sec-fetch-dest"];
+    if (artifactResponse({ owner, fetchDest, plain }) === "app") {
+      await serveStatic(req, res);
       return true;
     }
     const body = artifactPage(artifact);
@@ -660,7 +652,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
       "cache-control": "no-store",
       // Agent-written HTML on the hub's origin: the sandbox gives it an opaque origin, so it can
       // never read the catalog (machine sign-ins) or anything else owners can reach.
-      // allow-popups-to-escape-sandbox: a tab the page opens (the Board's Test page, the app,
+      // allow-popups-to-escape-sandbox: a tab the page opens (the app,
       // a PR) is a normal page, not one stuck with this page's opaque origin.
       "content-security-policy":
         "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals",

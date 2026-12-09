@@ -213,7 +213,17 @@ const fleetDevProxy = fleetDevHub
   ? Object.fromEntries(
       ["^/fleet/", "^/a/"].map((prefix) => [
         prefix,
-        { target: fleetDevHub, headers: { "tailscale-user-login": fleetDevLogin } },
+        {
+          target: fleetDevHub,
+          headers: { "tailscale-user-login": fleetDevLogin },
+          // As on the hub: a hub page opened in its own tab loads the app (its /a/<id> screen).
+          bypass: (req: Connect.IncomingMessage) =>
+            prefix === "^/a/" &&
+            req.headers["sec-fetch-dest"] === "document" &&
+            !/[?&]plain(?:[=&]|$)/.test(req.url ?? "")
+              ? "/index.html"
+              : undefined,
+        },
       ]),
     )
   : {};

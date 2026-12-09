@@ -20,6 +20,11 @@ export function hubDocumentSrc(pageId: string, search: string): string | null {
   return `/a/${pageId}${search.startsWith("?") ? search : ""}`;
 }
 
+/** Own tab: the bare page (?plain), since a top-level /a/<id> visit loads this screen again. */
+export function hubDocumentOwnTabSrc(src: string): string {
+  return `${src}${src.includes("?") ? "&" : "?"}plain`;
+}
+
 /** Fleet fork: a hub page (test sheet, mockup, report) full width beside the sidebar. */
 export function HubDocumentPage(props: { readonly pageId: string; readonly search: string }) {
   const src = hubDocumentSrc(props.pageId, props.search);
@@ -41,7 +46,7 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
             size="xs"
             variant="ghost"
             aria-label="Open in its own tab"
-            onClick={() => window.open(src, "_blank", "noopener")}
+            onClick={() => window.open(hubDocumentOwnTabSrc(src), "_blank", "noopener")}
           >
             <ExternalLinkIcon />
             Own tab
