@@ -321,8 +321,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
+  const phoneItemsPage = useLocation({ select: (location) => location.pathname === "/hub/items" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, isMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -394,6 +395,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         mobileSidebarSheetMounted && "hidden",
         // Fleet fork: the Review window has no sidebar to toggle.
         isReviewWindow() && "hidden",
+        // #50: nor does a chat's Work Items page on the phone; its back button leads out.
+        isMobile && phoneItemsPage && "hidden",
       )}
       data-sidebar-control=""
     >

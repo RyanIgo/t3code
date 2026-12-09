@@ -87,11 +87,14 @@ export function PhoneTopBar(props: {
   readonly start?: ReactNode;
   readonly end?: ReactNode;
   readonly bordered?: boolean;
+  /** No floating sidebar button on this page (#50), so the bar starts at the edge. */
+  readonly noSidebar?: boolean;
 }) {
   return (
     <header
       className={cn(
-        "flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 bg-background ps-(--workspace-titlebar-content-left) pe-2",
+        "flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 bg-background pe-2",
+        props.noSidebar ? "ps-2" : "ps-(--workspace-titlebar-content-left)",
         props.bordered && "border-b",
       )}
     >

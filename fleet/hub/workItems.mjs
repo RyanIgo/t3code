@@ -896,7 +896,12 @@ export function wakeDue(state, nowMs) {
   if (!state?.items) return null;
   if (untoldDeploy(state)) return "deploy";
   const mode = modeOf(state.mode);
-  if (mode === "later") {
+  // #50: feedback handed over (Send now, or anything sent from the phone) wakes the agent like
+  // Realtime does; only what's still saved waits for the pickup.
+  const handed = state.items.some(
+    (item) => item.handedAt && unreadChanges(item, seenOf(state, item)).length > 0,
+  );
+  if (mode === "later" && !handed) {
     const saved = state.items.some(
       (item) => !item.handedAt && unreadChanges(item, seenOf(state, item)).length > 0,
     );

@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "~/components/ui/button";
+import { useSidebar } from "~/components/ui/sidebar";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
@@ -233,6 +234,15 @@ function NoteBox(props: {
   );
 }
 
+/**
+ * #50: feedback given on the phone goes to the agent right away, even when the list is on Later
+ * (Rigo is away from his desk; nothing should wait for the evening pickup).
+ */
+async function sendFromPhone(threadId: string, itemId: string, body: Record<string, unknown>) {
+  await changeWorkItems(threadId, body);
+  await changeWorkItems(threadId, { op: "handover", item: itemId }).catch(() => undefined);
+}
+
 function CheckCard(props: {
   readonly threadId: string;
   readonly item: WorkItem;
@@ -249,7 +259,7 @@ function CheckCard(props: {
   ) => {
     setBusy(true);
     try {
-      await changeWorkItems(props.threadId, {
+      await sendFromPhone(props.threadId, props.item.id, {
         op: "result",
         test: check.test.id,
         outcome,
@@ -505,7 +515,7 @@ function ItemView(props: {
           placeholder="Say, type, or add a screenshot"
           sendLabel="Add note"
           onSend={async (text, images) => {
-            await changeWorkItems(threadId, {
+            await sendFromPhone(threadId, item.id, {
               op: "comment",
               item: item.id,
               kind: images.length > 0 ? "shot" : "note",
@@ -602,6 +612,7 @@ export function PhoneItemsPage(props: {
   };
 }) {
   const { threadId, embedded } = props;
+  const { isMobile } = useSidebar();
   const { items, loaded, app, meta } = useWorkItems(threadId);
   const threads = useVisibleThreadShells();
   const title = threads.find((thread) => thread.id === threadId)?.title ?? "Work Items";
@@ -657,6 +668,7 @@ export function PhoneItemsPage(props: {
         start={back}
         end={chatButton}
         bordered
+        noSidebar={!embedded && isMobile}
       />
       <div
         className={cn(

@@ -561,6 +561,16 @@ describe("work items", () => {
       expect(wakeDue(state, Date.parse(at("15:05:00")))).toBeNull();
     });
 
+    it("wakes in Later for feedback handed over at once, as the phone does (#50)", () => {
+      let state = step(emptyItems(), { op: "mode", mode: "later" }, "15:00:00");
+      state = step(state, { op: "create", title: "Saved one" }, "15:00:01");
+      state = step(state, { op: "create", title: "From the phone" }, "15:00:02");
+      state = step(state, { op: "comment", item: 2, kind: "note", text: "Too wide" }, "15:00:03");
+      expect(wakeDue(state, Date.parse(at("15:00:20")))).toBeNull();
+      state = step(state, { op: "handover", item: 2 }, "15:00:04");
+      expect(wakeDue(state, Date.parse(at("15:00:20")))).toBe("changes");
+    });
+
     it("runs Later's pickup at Rigo's time in his zone, handing over what was saved", () => {
       let state = step(emptyItems(), { op: "mode", mode: "later" }, "15:00:00");
       state = step(state, { op: "later", time: "19:00", zone: "America/New_York" }, "15:00:01");
