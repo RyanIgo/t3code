@@ -11,7 +11,7 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "~/components/ui/button";
@@ -55,7 +55,7 @@ import {
 } from "../workItems/workItems";
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
-import { itemChecks, type PhoneCheck, rowLine } from "./phoneItemsData";
+import { itemChecks, type MovePlace, type PhoneCheck, rowMove } from "./phoneItemsData";
 
 const MODES: ReadonlyArray<{
   readonly id: WorkMode;
@@ -84,80 +84,61 @@ const statusTarget = (threadId: string, item: WorkItem): StatusTarget => ({
   wontDo: item.summary.wontDo,
 });
 
-/** A long press (half a second, finger still) runs `onLong`; a tap runs `onTap`. */
-function useLongPress(onLong: () => void, onTap: () => void) {
-  const timer = useRef<number | null>(null);
-  const fired = useRef(false);
-  const start = useRef<{ x: number; y: number } | null>(null);
-  const cancel = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-  };
-  return {
-    onPointerDown: (event: React.PointerEvent) => {
-      fired.current = false;
-      start.current = { x: event.clientX, y: event.clientY };
-      timer.current = window.setTimeout(() => {
-        fired.current = true;
-        navigator.vibrate?.(15);
-        onLong();
-      }, 500);
-    },
-    onPointerMove: (event: React.PointerEvent) => {
-      const from = start.current;
-      if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > 10) cancel();
-    },
-    onPointerUp: cancel,
-    onPointerCancel: cancel,
-    onContextMenu: (event: React.MouseEvent) => event.preventDefault(),
-    onClick: () => {
-      if (!fired.current) onTap();
-    },
-  };
+/** Where the row's move happens: phone, computer, or both. */
+function MoveWhere(props: { readonly where: MovePlace }) {
+  if (props.where !== "both") return <WhereTag where={props.where} short />;
+  return (
+    <span className="flex gap-1">
+      <WhereTag where="phone" short />
+      <WhereTag where="computer" short />
+    </span>
+  );
 }
 
+/**
+ * One item in the list (#50): whose move it is, what Rigo does next and where (phone or
+ * computer). Tap it to open the item; its status is changed there, not from the list.
+ */
 function ItemRow(props: {
   readonly item: WorkItem;
   /** #10: the agent's item, greyed like disabled; still opens. */
   readonly muted?: boolean;
   readonly onOpen: () => void;
-  readonly onPark: () => void;
 }) {
-  const press = useLongPress(props.onPark, props.onOpen);
-  const line = rowLine(props.item);
+  const move = rowMove(props.item);
   return (
-    <div
+    <button
+      type="button"
+      onClick={props.onOpen}
       className={cn(
-        "flex min-h-11 w-full items-center gap-1 rounded-xl border bg-card ps-3 pe-1",
+        "flex min-h-11 w-full cursor-pointer flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left active:opacity-70",
         props.item.summary.needsYou && "border-l-4 border-l-guest",
         props.muted && "opacity-55 grayscale",
       )}
     >
-      <button
-        type="button"
-        {...press}
-        className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 py-2 text-left select-none active:opacity-70"
-      >
-        <span className="text-sm">
+      <span className="flex items-start gap-2">
+        <span className="min-w-0 flex-1 text-sm">
           <span className="text-muted-foreground">#{props.item.number}</span> {props.item.title}
         </span>
-        {line ? <span className="line-clamp-2 text-xs text-muted-foreground">{line}</span> : null}
-      </button>
-      {/* The status is its own button: tap it to change the status or close the item. */}
-      <button
-        type="button"
-        aria-label={`Status of #${props.item.number}: change it`}
-        onClick={props.onPark}
-        className="flex min-h-11 shrink-0 cursor-pointer items-center gap-0.5 rounded-full px-1"
-      >
         <StatusPill
           move={props.item.summary.move}
           wontDo={props.item.summary.wontDo}
           changeable={false}
         />
-        <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
-      </button>
-    </div>
+      </span>
+      {move.text || move.where ? (
+        <span className="flex items-start gap-2">
+          {move.text ? (
+            <span className="line-clamp-2 min-w-0 flex-1 text-xs text-muted-foreground">
+              {move.text}
+            </span>
+          ) : (
+            <span className="flex-1" />
+          )}
+          {move.where ? <MoveWhere where={move.where} /> : null}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -594,7 +575,7 @@ function Group(props: {
 
 /**
  * Fleet fork (#8): a chat's Work Items on the phone. The list with each item's status pill and
- * the Hands-on / Realtime / Later switch; long-press an item to park it. An item opens on its
+ * the Hands-on / Realtime / Later switch; each row says the next move and where (#50). An item opens on its
  * card: checks to pass or fail (each marked 📱 or 💻), a note by voice, photo, screenshot or
  * mark-up, Back to agent, its status and Close.
  */
@@ -759,20 +740,12 @@ export function PhoneItemsPage(props: {
                         item={item}
                         muted={MUTED_GROUPS.has(group.id)}
                         onOpen={() => setOpenId(item.id)}
-                        onPark={() =>
-                          setStatus({ target: statusTarget(threadId, item), closing: false })
-                        }
                       />
                     </li>
                   ))}
                 </Group>
               ),
             )}
-            {items.length > 0 ? (
-              <p className="text-center text-xs text-muted-foreground">
-                Tap an item's status to change it or close it.
-              </p>
-            ) : null}
           </>
         )}
       </div>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseWorkItems } from "../workItems/workItems";
-import { checkWhere, itemChecks, rowLine } from "./phoneItemsData";
+import { checkWhere, itemChecks, rowLine, rowMove } from "./phoneItemsData";
 
 const item = (comments: ReadonlyArray<Record<string, unknown>>, summary = {}) =>
   parseWorkItems({
@@ -55,5 +55,42 @@ describe("a chat's Work Items on the phone (#8)", () => {
   it("sums a row up in one line", () => {
     expect(rowLine(item([], { toTest: 2, questions: 1 }))).toBe("2 checks to test · 1 question");
     expect(rowLine(item([], {}))).toBe("");
+  });
+
+  it("says the row's move and where: the for-you line, placed by the open checks (#50)", () => {
+    const test = (id: string, text: string, where: string) => ({
+      id,
+      kind: "test",
+      text,
+      where,
+      createdAt: "2026-12-07T10:00:00Z",
+    });
+    const split = item(
+      [test("t1", "Open the page", "phone"), test("t2", "Resize it", "computer")],
+      {
+        toTest: 2,
+      },
+    );
+    expect(rowMove(split)).toEqual({ text: "2 checks to test", where: "both" });
+    expect(rowMove(item([test("t1", "Open the page", "computer")], { toTest: 1 })).where).toBe(
+      "computer",
+    );
+    const asked = parseWorkItems({
+      items: [
+        {
+          id: "i2",
+          number: 5,
+          type: "feature",
+          title: "Mockup",
+          status: "test",
+          updatedAt: "2026-12-07T10:00:00Z",
+          comments: [],
+          forYou: { next: "Mark up the mockup", at: "2026-12-07T11:00:00Z" },
+          summary: { tests: 0, toTest: 0, failed: 0, questions: 0, needsYou: true },
+        },
+      ],
+    })[0]!;
+    expect(rowMove(asked)).toEqual({ text: "Mark up the mockup", where: "phone" });
+    expect(rowMove(item([], { needsYou: false })).where).toBeNull();
   });
 });

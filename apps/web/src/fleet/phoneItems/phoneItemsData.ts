@@ -47,3 +47,24 @@ export function rowLine(item: WorkItem): string {
   if (parts.length === 0 && item.progress) parts.push(item.progress.text);
   return parts.join(" · ");
 }
+
+export type MovePlace = "phone" | "computer" | "both";
+
+/**
+ * #50: the list row's "your move": what Rigo does next on this item and where he does it (phone,
+ * computer, or both when its open checks are split). `null` text when the move isn't his.
+ */
+export function rowMove(item: WorkItem): {
+  readonly text: string | null;
+  readonly where: MovePlace | null;
+} {
+  const open = itemChecks(item).filter((check) => check.outcome === null);
+  const phone = open.some((check) => check.where === "phone");
+  const computer = open.some((check) => check.where === "computer");
+  const next = item.forYou.stale ? null : item.forYou.next;
+  const text = item.summary.needsYou ? (next ?? (rowLine(item) || null)) : rowLine(item) || null;
+  if (phone || computer)
+    return { text, where: phone && computer ? "both" : phone ? "phone" : "computer" };
+  if (!item.summary.needsYou || !text) return { text, where: null };
+  return { text, where: checkWhere({ where: null, text, pass: null }) };
+}
