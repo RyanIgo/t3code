@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  chatItemCounts,
   cleanUrl,
   currentChoice,
   flagKey,
@@ -534,5 +535,22 @@ describe("the For you box (#9)", () => {
     const { open, history } = splitHistory(item!);
     expect(open.map((c) => c.id)).toEqual(["t2", "q1"]);
     expect(history.map((c) => c.id)).toEqual(["t1", "r1", "q2", "n1"]);
+  });
+});
+
+describe("chatItemCounts", () => {
+  it("counts open items and the ones that need Rigo, leaving out done and put-away items", () => {
+    const item = (status: string, needsYou: boolean, stashed = false) =>
+      ({ status, stashed, summary: { needsYou } }) as Parameters<typeof chatItemCounts>[0][number];
+    expect(
+      chatItemCounts([
+        item("added", false),
+        item("test", true),
+        item("waiting", false),
+        item("done", true),
+        item("agent", true, true),
+      ]),
+    ).toEqual({ open: 3, needsYou: 1 });
+    expect(chatItemCounts([])).toEqual({ open: 0, needsYou: 0 });
   });
 });

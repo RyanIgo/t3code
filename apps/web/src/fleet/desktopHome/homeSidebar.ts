@@ -1,7 +1,9 @@
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useParams } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+
+import { useFleetChat } from "../sidebar/fleetSidebarData";
 
 /**
  * Fleet fork (#11 pass 3): the desktop home owns the left of the window (For you is its
@@ -48,16 +50,38 @@ const isDesktopHomeLocation = (pathname: string, search: Record<string, unknown>
 
 const PHONE_SCREENS = new Set(["/hub/now", "/hub/answer", "/hub/items"]);
 
-/** Whether the app shell hides T3's chat list: on the desktop home, unless Chats was pressed. */
-export function useHomeHidesSidebar(): boolean {
+/**
+ * #59: a chat that belongs to a repo has the window without T3's chat list too; its repo line
+ * (repo, agent, Work Items, what waits on Rigo) and its bar's Home take the list's place.
+ */
+function useOnRepoChat(): boolean {
+  const environmentId = useParams({ strict: false, select: (params) => params.environmentId });
+  const threadId = useParams({ strict: false, select: (params) => params.threadId });
+  const chat = useFleetChat(environmentId ?? "", threadId ?? "");
+  return Boolean(environmentId && threadId && chat?.app);
+}
+
+/**
+ * Whether this screen owns the left of the window on a computer: a hub screen, a hub page or a
+ * repo's chat. Its bar then carries Home and the button that brings T3's chat list back.
+ */
+export function useHubOwnsWindow(): boolean {
   const onHome = useLocation({
     select: (location) =>
       isDesktopHomeLocation(location.pathname, location.search as Record<string, unknown>),
   });
+  const onRepoChat = useOnRepoChat();
   const phone = useMediaQuery(PHONE_WIDTH);
+  const owns = onHome || onRepoChat;
+  if (!owns && chatsShown) showHomeChats(false);
+  return owns && !phone;
+}
+
+/** Whether the app shell hides T3's chat list: where the hub owns the window, unless Chats was pressed. */
+export function useHomeHidesSidebar(): boolean {
+  const owns = useHubOwnsWindow();
   const shown = useHomeChatsShown();
-  if (!onHome && chatsShown) showHomeChats(false);
-  return onHome && !phone && !shown;
+  return owns && !shown;
 }
 
 /** The home's For you list, so Home can put it back at the top. */

@@ -893,3 +893,11 @@ export function parseShorthand(text: string): ItemDraft {
 }
 
 export const imageUrl = (id: string) => `/fleet/workpages/images/${encodeURIComponent(id)}`;
+
+/** #59: a chat's open Work Items (not done, not put away) and how many of them need Rigo. */
+export function chatItemCounts(
+  items: ReadonlyArray<Pick<WorkItem, "status" | "stashed" | "summary">>,
+) {
+  const open = items.filter((item) => !item.stashed && item.status !== "done");
+  return { open: open.length, needsYou: open.filter((item) => item.summary.needsYou).length };
+}
