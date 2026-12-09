@@ -53,6 +53,30 @@ export function needsList(workItems, chats, nowMs) {
         at: raised.at,
       });
     }
+    // Questions the agent asked on a Work Item (`items ask`): each one is his to answer.
+    for (const item of state?.items ?? []) {
+      if (item.stashed || item.status === "done") continue;
+      for (const card of item.comments ?? []) {
+        if (card.kind !== "question" || card.answer || card.withdrawnAt) continue;
+        if (card.at <= (item.handedBackAt ?? "")) continue;
+        if (card.snoozedUntil && Date.parse(card.snoozedUntil) > nowMs) {
+          snoozed += 1;
+          continue;
+        }
+        needs.push({
+          id: `${threadId}:${item.id}:q-${card.id}`,
+          ...where,
+          item: { id: item.id, number: item.number, title: item.title },
+          question: card.id,
+          kind: "question",
+          urgent: true,
+          where: card.notPhoneAt ? "computer" : "phone",
+          text: card.text,
+          options: card.options ?? [],
+          at: card.at,
+        });
+      }
+    }
     // #54: questions the agent left only in its chat reply.
     for (const ask of openChatAsks(state)) {
       if (ask.snoozedUntil && Date.parse(ask.snoozedUntil) > nowMs) {

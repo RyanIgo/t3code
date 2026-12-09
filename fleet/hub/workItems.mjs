@@ -522,6 +522,18 @@ export function changeItems(current, body, { at, by, id }) {
     touch(state, item, at, by, `answered "${firstLine(question.text)}": ${answer}`);
     return { state, item, comment: question };
   }
+  if (op === "question-snooze") {
+    // Rigo snoozes a question from the Needs you list until a time.
+    if (isAgent(by)) return { error: "Only Rigo snoozes a question." };
+    const question = item.comments.find((c) => c.id === body.question && c.kind === "question");
+    if (!question || question.answer || question.withdrawnAt)
+      return { error: "No open question like that on this item." };
+    const until = Date.parse(String(body.until ?? ""));
+    if (!Number.isFinite(until)) return { error: "until is a date and time" };
+    question.snoozedUntil = new Date(until).toISOString();
+    touch(state, item, at, by);
+    return { state, item, comment: question };
+  }
   if (op === "withdraw-question") {
     // The agent takes back a question the chat settled (#6, stale asks), until Rigo answers it.
     // The card stays, marked withdrawn, out of the open count.

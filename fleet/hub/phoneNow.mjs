@@ -51,7 +51,10 @@ export function ticketDetail(ticket, chats) {
  * waits on someone else or is parked (#7), with its reason, for Everything else.
  */
 export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
-  const { needs, snoozed } = needsList(workItems, chats, nowMs);
+  const listed = needsList(workItems, chats, nowMs);
+  // Item questions already walk one by one in the Answer tab (asks below).
+  const needs = listed.needs.filter((need) => need.question === undefined);
+  const { snoozed } = listed;
   const asks = [];
   const toTest = [];
   const snoozedNeeds = [];

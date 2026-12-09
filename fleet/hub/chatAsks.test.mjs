@@ -57,3 +57,43 @@ describe("questions left only in a chat reply (#54)", () => {
     expect(itemAsks(state)).toEqual([]);
   });
 });
+
+describe("questions asked on a Work Item reach Needs you", () => {
+  it("lists an open question card, leaves it once answered, and snoozes it", async () => {
+    const { needsList } = await import("./needs.mjs");
+    const at = "2026-12-09T10:00:00.000Z";
+    const state = {
+      items: [
+        {
+          id: "i1",
+          number: 54,
+          title: "Questions reach you",
+          status: "test",
+          comments: [
+            {
+              id: "q1",
+              kind: "question",
+              at,
+              text: "Did it show?",
+              options: ["Yes", "No"],
+              answer: null,
+            },
+          ],
+        },
+      ],
+    };
+    const now = Date.parse(at) + 1000;
+    const [need] = needsList({ t1: state }, new Map(), now).needs;
+    expect(need).toMatchObject({
+      question: "q1",
+      kind: "question",
+      options: ["Yes", "No"],
+      urgent: true,
+    });
+    state.items[0].comments[0].snoozedUntil = "2026-12-09T11:00:00.000Z";
+    expect(needsList({ t1: state }, new Map(), now)).toMatchObject({ needs: [], snoozed: 1 });
+    delete state.items[0].comments[0].snoozedUntil;
+    state.items[0].comments[0].answer = { text: "No" };
+    expect(needsList({ t1: state }, new Map(), now).needs).toEqual([]);
+  });
+});

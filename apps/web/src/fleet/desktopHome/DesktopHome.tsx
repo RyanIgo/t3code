@@ -42,7 +42,7 @@ import { useIssuesSupported, usePullRequestsSupported } from "~/state/environmen
 import type { FleetHubSearch } from "../FleetHubPage";
 import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { refreshNeeds } from "../needs/needsData";
+import { needAnswerBody, refreshNeeds } from "../needs/needsData";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
@@ -1186,11 +1186,7 @@ function UrgentCard(props: {
   const choose = (option: string) => {
     if (!need?.item) return;
     setBusy(true);
-    void changeWorkItems(need.threadId, {
-      op: "block-answer",
-      item: need.item.id,
-      answer: option,
-    })
+    void changeWorkItems(need.threadId, needAnswerBody(need, option))
       .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))
       .catch(failToast)
       .finally(() => setBusy(false));

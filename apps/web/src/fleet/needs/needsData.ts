@@ -20,6 +20,7 @@ const Need = Schema.Struct({
   deploy: Schema.optional(Schema.String),
   /** A question the agent left only in its chat reply (#54); older hubs leave it out. */
   chatAsk: Schema.optional(Schema.String),
+  question: Schema.optional(Schema.String),
   kind: Schema.Literals(["stuck", "approval", "question", "issue"]),
   urgent: Schema.Boolean,
   /** Whether Rigo can act on it from his phone (#2); older hubs leave it out. */
@@ -113,21 +114,40 @@ export function needAnswerBody(
   need: {
     readonly deploy?: string | undefined;
     readonly chatAsk?: string | undefined;
+    readonly question?: string | undefined;
     readonly item: { readonly id: string } | null;
   },
   answer: string,
 ): Record<string, unknown> {
   if (need.deploy !== undefined) return { op: "deploy-ack", deploy: need.deploy };
   if (need.chatAsk !== undefined) return { op: "chat-ask-answer", chatAsk: need.chatAsk, answer };
+  if (need.question !== undefined)
+    return {
+      op: "answer",
+      item: need.item?.id,
+      question: need.question,
+      answer: answer || "got it",
+    };
   return { op: "block-answer", item: need.item?.id, answer };
 }
 
 /** The Work Items change that snoozes a Needs you entry until a time. */
 export function needSnoozeBody(
-  need: { readonly chatAsk?: string | undefined; readonly item: { readonly id: string } | null },
+  need: {
+    readonly chatAsk?: string | undefined;
+    readonly question?: string | undefined;
+    readonly item: { readonly id: string } | null;
+  },
   until: Date,
 ): Record<string, unknown> {
-  return need.chatAsk !== undefined
-    ? { op: "chat-ask-snooze", chatAsk: need.chatAsk, until: until.toISOString() }
-    : { op: "snooze", item: need.item?.id, until: until.toISOString() };
+  if (need.chatAsk !== undefined)
+    return { op: "chat-ask-snooze", chatAsk: need.chatAsk, until: until.toISOString() };
+  if (need.question !== undefined)
+    return {
+      op: "question-snooze",
+      item: need.item?.id,
+      question: need.question,
+      until: until.toISOString(),
+    };
+  return { op: "snooze", item: need.item?.id, until: until.toISOString() };
 }
