@@ -38,7 +38,7 @@ describe("doFormProblems", () => {
   });
   it("refuses tests, issue links, claude.ai pages, steps with no done-when or no link at all", () => {
     expect(doFormProblems({ ...good, text: "Run the PR #253 test sheet" }).join(" ")).toMatch(
-      /hub test sheet/,
+      /test card on the Work Item/,
     );
     const steps = [
       { text: "a", goTo: "https://github.com/cfevans/x/issues/9", doneWhen: "x" },

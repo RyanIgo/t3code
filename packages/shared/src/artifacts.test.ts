@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { artifactSheetHtml, artifactThemeHead, extractArtifactLinks } from "./artifacts.ts";
+import { artifactThemeHead, extractArtifactLinks } from "./artifacts.ts";
 
 const HUB = "https://t3-hub.tail0.ts.net";
 
@@ -27,7 +27,6 @@ describe("extractArtifactLinks", () => {
   });
 });
 
-it("builds the hub's sheet page and theme from T3's page bootstrap", () => {
-  expect(artifactSheetHtml()).toContain('id="t3-theme"');
+it("builds the hub's page theme from T3's page bootstrap", () => {
   expect(artifactThemeHead()).toMatch(/^<meta[^]*<style id="t3-theme">[^]*<\/script>$/);
 });

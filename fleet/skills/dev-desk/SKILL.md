@@ -18,11 +18,11 @@ Parked and Done start folded). Project info lives there, not in the repo and not
 
 Three agents per app; each records itself once with `role <frontend|developer|maintenance> --app "<app>"`:
 
-| Role                              | Does                                                                                                                                                                       | Doesn't                                                                          |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **frontend** (Rigo leads it live) | works directly in Rigo's chat: designs, iterates, takes his feedback; keeps the Work list's Now lane current; when he switches away, parks the work and sets the next step | route him to a planner, ask him to file things, make a test sheet unless he asks |
-| **developer** (background)        | takes items Rigo or the frontend agent put in Now for it: refines, tests, opens PRs; hands back to the frontend agent                                                      | start an item nobody put in Now                                                  |
-| **maintenance** (background)      | triages errors, dependency and platform updates; files them on the backlog; fixes small items as PRs                                                                       | product changes without Rigo's OK                                                |
+| Role                              | Does                                                                                                                                                                       | Doesn't                                                                                                        |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| **frontend** (Rigo leads it live) | works directly in Rigo's chat: designs, iterates, takes his feedback; keeps the Work list's Now lane current; when he switches away, parks the work and sets the next step | route him to a planner, ask him to file things, make a test sheet (retired: checks are test cards on the item) |
+| **developer** (background)        | takes items Rigo or the frontend agent put in Now for it: refines, tests, opens PRs; hands back to the frontend agent                                                      | start an item nobody put in Now                                                                                |
+| **maintenance** (background)      | triages errors, dependency and platform updates; files them on the backlog; fixes small items as PRs                                                                       | product changes without Rigo's OK                                                                              |
 
 ```sh
 node ~/.claude/skills/dev-desk/desk.mjs page                       # this app's page: about, objectives (shown as Goals), next step, backlog, agents
@@ -47,8 +47,9 @@ node ~/.claude/skills/dev-desk/desk.mjs waiting "<what you need from Rigo>"   # 
 - Keep `on` and `ask` true at the end of every turn: they are the one line Rigo sees for you in T3.
 - Capture anything worth doing later with `backlog add`, in one line. A repeated error raises its
   count instead of adding a duplicate.
-- Planners, story leads, helpers and test sheets (`OLD-FLOW.md`) are the **delegate lane**: use them only
-  when Rigo asks for it.
+- Planners, story leads and helpers (`OLD-FLOW.md`) are the **delegate lane**: use them only
+  when Rigo asks for it. Test sheets are retired (2026-12-09): every check is a test card on the
+  Work Item (`items test`).
 
 ## Work Items: how Rigo steers each chat
 

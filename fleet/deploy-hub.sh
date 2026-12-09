@@ -108,7 +108,7 @@ cp "$repo_root/fleet/hub/machines.html" "$out_dir/machines.html"
 node --input-type=module -e '
   const shared = await import(process.argv[1]);
   const { writeFileSync } = await import("node:fs");
-  writeFileSync(process.argv[2], JSON.stringify({ sheetHtml: shared.artifactSheetHtml(), themeHead: shared.artifactThemeHead() }));
+  writeFileSync(process.argv[2], JSON.stringify({ themeHead: shared.artifactThemeHead() }));
 ' "$repo_root/packages/shared/src/artifacts.ts" "$out_dir/artifact-assets.json"
 
 release="$(date -u +%Y%m%d-%H%M%S)"

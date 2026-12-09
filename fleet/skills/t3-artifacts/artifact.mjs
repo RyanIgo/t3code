@@ -6,8 +6,6 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { sheetProblems } from "./sheetForm.mjs";
-
 function fail(message) {
   console.error(message);
   process.exit(1);
@@ -69,17 +67,12 @@ function readSpec(arg) {
     spec.html = NodeFS.readFileSync(NodePath.resolve(base, spec.htmlFile), "utf8");
   }
   if (typeof spec.title !== "string" || !spec.title.trim()) fail("The spec needs a title.");
-  if (Array.isArray(spec.rows) === (typeof spec.html === "string")) {
-    fail('Give either "rows" (a test sheet) or "html" / "htmlFile" (a page).');
+  if (Array.isArray(spec.rows)) {
+    fail(
+      'Test sheets are retired: post each check as a test card on the Work Item instead (dev-desk: items test <#n> "<what to do>" --pass "<what passing looks like>").',
+    );
   }
-  if (Array.isArray(spec.rows) && spec.checklist !== true) {
-    const problems = sheetProblems(spec);
-    if (problems.length > 0) {
-      fail(
-        `This test sheet isn't on the check-card form (t3-artifacts SKILL, "Test sheets"):\n- ${problems.join("\n- ")}`,
-      );
-    }
-  }
+  if (typeof spec.html !== "string") fail('Give "html" or "htmlFile" (the page).');
   return spec;
 }
 
@@ -87,13 +80,12 @@ async function publish(arg) {
   const spec = readSpec(arg);
   const threadId = process.env.T3CODE_THREAD_ID;
   const body = JSON.stringify({
-    kind: spec.rows ? "sheet" : "html",
+    kind: "html",
     title: spec.title,
     ...(spec.intro ? { intro: spec.intro } : {}),
     ...(spec.app ? { app: spec.app } : {}),
     ...(spec.where ? { where: spec.where } : {}),
-    ...(spec.checklist === true ? { checklist: true } : {}),
-    ...(spec.rows ? { rows: spec.rows } : { html: spec.html }),
+    html: spec.html,
     ...(threadId ? { thread: { environmentId: "", threadId } } : {}),
   });
   const { hub, body: saved } = spec.id
@@ -108,14 +100,13 @@ async function publish(arg) {
     ),
   );
   console.error(
-    `Put the markdown link in your reply on its own line: the chat shows the ${spec.rows ? "sheet" : "page"} there. Keep the id to update it or read results.`,
+    `Put the markdown link in your reply on its own line: the chat shows the page there. Keep the id to update it or read what people saved.`,
   );
 }
 
 async function read(id) {
   if (!/^[a-z0-9]{12}$/.test(id ?? "")) fail("Usage: node artifact.mjs read <id>");
   const { hub, body: artifact } = await call(`/fleet/artifacts/${id}`);
-  const rowState = artifact.state?.rows ?? {};
   console.log(
     JSON.stringify(
       {
@@ -125,23 +116,7 @@ async function read(id) {
         kind: artifact.kind,
         version: artifact.version,
         ...(artifact.app ? { app: artifact.app } : {}),
-        ...(artifact.counts ? { counts: artifact.counts } : {}),
-        ...(artifact.kind === "sheet"
-          ? {
-              rows: (artifact.rows ?? []).map((row) => ({
-                id: row.id,
-                title: row.title,
-                ...(row.links ? { links: row.links.map((link) => link.url) } : {}),
-                status: rowState[row.id]?.status ?? null,
-                note: rowState[row.id]?.note || null,
-                by: rowState[row.id]?.by ?? null,
-                at: rowState[row.id]?.at ?? null,
-                // A fixed check sent back: what was fixed, and Rigo's result before the fix.
-                ...(row.retest ? { retest: row.retest } : {}),
-                ...(rowState[row.id]?.previous ? { before: rowState[row.id].previous } : {}),
-              })),
-            }
-          : { data: artifact.state?.data ?? null }),
+        data: artifact.state?.data ?? null,
         submissions: (artifact.submissions ?? []).slice(-5),
         recentChanges: (artifact.history ?? []).slice(-20),
       },
@@ -154,10 +129,7 @@ async function read(id) {
 async function list() {
   const { hub, body } = await call("/fleet/artifacts");
   for (const artifact of body.artifacts) {
-    const counts = artifact.counts
-      ? ` · ${artifact.counts.pass} passed, ${artifact.counts.fail} failed of ${artifact.counts.total}`
-      : "";
-    console.log(`${artifact.id}  ${artifact.title}${counts}  ${hub}/a/${artifact.id}`);
+    console.log(`${artifact.id}  ${artifact.title}  ${hub}/a/${artifact.id}`);
   }
 }
 

@@ -293,7 +293,7 @@ async function nextStep(text) {
   const verb = value?.match(/^Rigo:\s*([A-Za-z-]+)/)?.[1]?.toLowerCase();
   if (verb && !["review", "test", "merge", "do"].includes(verb)) {
     await bounce(
-      `"Rigo: ${verb}" isn't one of his verbs. Use review (a mockup), test (a sheet), merge, or do (a step only he can take), e.g. next "Rigo: do pick the rotation evening on the planner's card". Anything he only needs to know goes on a sheet or a decide card.`,
+      `"Rigo: ${verb}" isn't one of his verbs. Use review (a mockup), test (test cards on the item), merge, or do (a step only he can take), e.g. next "Rigo: do pick the rotation evening on the planner's card". Anything he only needs to know goes in a note or a decide card.`,
     );
   }
   await changeNotes((doc, at) => {
@@ -672,7 +672,7 @@ async function plan(action, rest) {
   );
   if (claudePages.length > 0) {
     await bounce(
-      `Rigo's lines link claude.ai pages: ${claudePages.map((line) => `"${line.text}"`).join(", ")}. They can't open beside his to-do. Publish the page on the hub instead (t3-artifacts; a test sheet hands over as next "Rigo: test …"), then link the hub page.`,
+      `Rigo's lines link claude.ai pages: ${claudePages.map((line) => `"${line.text}"`).join(", ")}. They can't open beside his to-do. Publish the page on the hub instead (t3-artifacts; tests go on the Work Item as test cards), then link the hub page.`,
     );
   }
   // Finished lines bury the open ones: keep the latest few (the sprint notes hold the rest).
@@ -958,7 +958,7 @@ async function propose(id, action, options) {
     }
   }
   if (action === "new" && given.type === "Story" && criteria.length === 0) {
-    console.log("A Story needs --criteria a test sheet can check, so it lands ready to build.");
+    console.log("A Story needs --criteria its test cards can check, so it lands ready to build.");
   }
   let found = false;
   await changeNotes((doc, at) => {

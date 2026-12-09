@@ -96,7 +96,7 @@ find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! 
 node --input-type=module -e '
   const shared = await import(process.argv[1]);
   const { writeFileSync } = await import("node:fs");
-  writeFileSync(process.argv[2], JSON.stringify({ sheetHtml: shared.artifactSheetHtml(), themeHead: shared.artifactThemeHead() }));
+  writeFileSync(process.argv[2], JSON.stringify({ themeHead: shared.artifactThemeHead() }));
 ' "$repo_root/packages/shared/src/artifacts.ts" "$state/hub/artifact-assets.json"
 
 # DEV_REVIEW_URL: the address you open it at (e.g. a tailscale serve HTTPS name); the hosted

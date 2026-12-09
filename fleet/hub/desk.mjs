@@ -23,7 +23,7 @@ const EDITABLE_FIELDS = new Set([
 
 /**
  * The PRs that close an issue, plus same-repo PRs that name it in their title: agents write
- * "Refs" rather than "Closes" so the issue stays open until its test sheet passes.
+ * "Refs" rather than "Closes" so the issue stays open until its test cards pass.
  */
 export function itemPullRequests(content) {
   const closing = content.closedByPullRequestsReferences?.nodes ?? [];

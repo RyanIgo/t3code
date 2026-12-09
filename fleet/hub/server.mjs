@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fleet hub: serves the hosted fleet UI, the shared documents (connection catalog, board) and
-// artifacts (test sheets and pages agents publish, at /a/<id>). Listens on loopback behind
+// artifacts (pages agents publish, at /a/<id>). Listens on loopback behind
 // `tailscale serve`, which adds the caller's `Tailscale-User-Login`. HUB_OWNERS may use all of it;
 // HUB_GUESTS may only open and fill in artifacts. Node 20+, no dependencies. See fleet/README.md.
 
@@ -128,14 +128,15 @@ function send(res, status, body, headers = {}) {
 
 // Open Boards listen here (Server-Sent Events) and refetch what changed instead of polling.
 const listeners = new Set();
-/** Every artifact as the Board lists it: what each sheet tests, its counts and whose turn. */
+/** Every artifact (hub pages: reports, mockups, alignment pages). */
 async function artifactSummaries() {
   await NodeFSP.mkdir(ARTIFACT_DIR, { recursive: true, mode: 0o700 });
   const files = (await NodeFSP.readdir(ARTIFACT_DIR)).filter((f) => f.endsWith(".json"));
   const list = [];
   for (const file of files) {
     const artifact = await readArtifact(file.slice(0, -5));
-    if (!artifact) continue;
+    // Test sheets are retired (#53): checks are test cards on Work Items.
+    if (!artifact || artifact.kind === "sheet") continue;
     list.push({
       id: artifact.id,
       title: artifact.title,
@@ -143,18 +144,6 @@ async function artifactSummaries() {
       thread: artifact.thread,
       version: artifact.version,
       updatedAt: artifact.updatedAt,
-      ...(artifact.kind === "sheet"
-        ? {
-            counts: sheetCounts(artifact),
-            submittedAt: artifact.submissions?.at(-1)?.at ?? null,
-            // For Now: a Live sheet on production waits until its change is deployed.
-            env: artifact.where?.env ?? null,
-            closedAt: artifact.closedAt ?? null,
-            // Older sheets came before the start command was required.
-            runnable: Boolean(artifact.app?.start) || artifact.checklist === true,
-            appUrl: typeof artifact.app?.url === "string" ? artifact.app.url : null,
-          }
-        : {}),
     });
   }
   return list;
@@ -388,19 +377,19 @@ async function serveStatic(req, res) {
   NodeFS.createReadStream(file).pipe(res);
 }
 
-// An artifact is a page an agent publishes (a test sheet or its own HTML) plus what people did on
-// it: row results or saved page state, submissions, and who changed what. Agents publish through
+// An artifact is a page an agent publishes (its own HTML) plus what people did on
+// it: saved page state, submissions, and who changed what. Agents publish through
 // their T3 server; people open /a/<id> inline in a chat, in the Review window, or on their own.
 
 const ARTIFACT_ID = /^[a-z0-9]{12}$/;
-// The sheet page and T3's page theme, built from packages/shared by fleet/deploy-hub.sh.
+// T3's page theme, built from packages/shared by fleet/deploy-hub.sh.
 const ARTIFACT_ASSETS = (() => {
   try {
     return JSON.parse(
       NodeFS.readFileSync(new URL("./artifact-assets.json", import.meta.url), "utf8"),
     );
   } catch {
-    return { sheetHtml: null, themeHead: "" };
+    return { themeHead: "" };
   }
 })();
 const MAX_ARTIFACT_BYTES = 1024 * 1024;
@@ -455,21 +444,6 @@ const isWebUrl = (value) => {
 };
 
 /** Links for review: `url` and/or `links: [{ url, label? }]`, web URLs only, at most 10. */
-function cleanLinks(source) {
-  const links = [];
-  if (isWebUrl(source?.url)) links.push({ url: source.url });
-  for (const link of Array.isArray(source?.links) ? source.links : []) {
-    if (!isWebUrl(link?.url)) continue;
-    links.push({
-      url: link.url,
-      ...(typeof link.label === "string" && link.label.trim()
-        ? { label: link.label.trim().slice(0, 120) }
-        : {}),
-    });
-  }
-  return links.slice(0, 10);
-}
-
 /** The app under review: its URL and the one-line command that starts it again. */
 function cleanApp(app) {
   if (!isWebUrl(app?.url)) return null;
@@ -484,8 +458,6 @@ function cleanApp(app) {
   };
 }
 
-const CHECK_TYPES = new Set(["verify", "workflow", "data", "reconcile"]);
-
 /** Where a test runs: Dev (a machine or staging) or Live (production data), and why. */
 function cleanWhere(where) {
   if (where?.env !== "dev" && where?.env !== "live") return null;
@@ -497,76 +469,10 @@ function cleanWhere(where) {
   };
 }
 
-function cleanRows(rows) {
-  if (!Array.isArray(rows)) return null;
-  const seen = new Set();
-  const out = [];
-  for (const row of rows) {
-    if (typeof row?.id !== "string" || typeof row?.title !== "string" || seen.has(row.id)) {
-      return null;
-    }
-    seen.add(row.id);
-    const links = cleanLinks(row);
-    out.push({
-      id: row.id.slice(0, 80),
-      title: row.title.slice(0, 500),
-      ...(links.length > 0 ? { links } : {}),
-      ...(typeof row.detail === "string" ? { detail: row.detail.slice(0, 4000) } : {}),
-      ...(typeof row.group === "string" ? { group: row.group.slice(0, 120) } : {}),
-      // Check cards (Board contract, 2026-11-28): what kind of check, where to go, the steps, and
-      // what passing looks like. Older sheets without them render as before.
-      ...(CHECK_TYPES.has(row.type) ? { type: row.type } : {}),
-      ...(typeof row.goTo === "string" && /^https?:\/\/\S+$/.test(row.goTo)
-        ? { goTo: row.goTo.slice(0, 2000) }
-        : {}),
-      ...(Array.isArray(row.steps)
-        ? {
-            steps: row.steps
-              .filter((step) => typeof step === "string" && step.trim())
-              .slice(0, 10)
-              .map((step) => step.trim().slice(0, 300)),
-          }
-        : {}),
-      ...(typeof row.pass === "string" && row.pass.trim()
-        ? { pass: row.pass.trim().slice(0, 500) }
-        : {}),
-      // Set by the chat when it fixed this check: what changed, so Rigo knows what to re-test.
-      ...(typeof row.retest === "string" && row.retest.trim()
-        ? { retest: row.retest.trim().slice(0, 1000) }
-        : {}),
-    });
-  }
-  return out;
-}
-
-const SHEET_STATUSES = new Set(["pass", "fail", "skip", "blocked"]);
-
 /** What an artifact looks like to a reader: no page HTML, state and history included. */
 function artifactSummary(artifact) {
   const { html: _html, ...rest } = artifact;
   return rest;
-}
-
-function sheetCounts(artifact) {
-  const counts = {
-    total: artifact.rows?.length ?? 0,
-    pass: 0,
-    fail: 0,
-    skip: 0,
-    blocked: 0,
-    retest: 0,
-    // Rows Rigo answered with a note instead of pass/fail: feedback, not a check still to do.
-    noted: 0,
-  };
-  for (const row of artifact.rows ?? []) {
-    const result = artifact.state?.rows?.[row.id];
-    const status = result?.status;
-    if (status && counts[status] !== undefined) counts[status] += 1;
-    else if (!status && result?.note?.trim()) counts.noted += 1;
-    // A fixed check Rigo hasn't looked at again yet.
-    if (row.retest && !status) counts.retest += 1;
-  }
-  return counts;
 }
 
 function pushHistory(artifact, entry) {
@@ -583,15 +489,11 @@ function artifactPage(artifact) {
     intro: artifact.intro ?? null,
     app: artifact.app ?? null,
     where: artifact.where ?? null,
-    rows: artifact.rows ?? null,
     state: artifact.state ?? null,
     submittedAt: artifact.submissions?.at(-1)?.at ?? null,
   }).replace(/</g, "\\u003c");
   const script = `<script>window.__T3_ARTIFACT__=${boot};</script><script>${ARTIFACT_BRIDGE}</script>`;
-  let html =
-    artifact.kind === "sheet"
-      ? (ARTIFACT_ASSETS.sheetHtml ?? "<!doctype html><p>Redeploy the hub to show test sheets.</p>")
-      : artifact.html;
+  let html = artifact.html;
   if (artifact.kind === "html" && !html.includes('id="t3-theme"')) {
     const at = /<head(?:\s[^>]*)?>/i.exec(html);
     html = at
@@ -615,8 +517,8 @@ function call(path,method,body){return fetch(base+path,{method:method,headers:{"
 function toChat(text,data){if(window.parent===window)return Promise.resolve(false);return new Promise(function(done){var id="t3a-"+(++n);function on(e){var m=e.data;if(m&&m.type==="t3-page:result"&&m.id===id){removeEventListener("message",on);done(m.ok===true);}}addEventListener("message",on);parent.postMessage({type:"t3-page:send",id:id,text:text,data:data},"*");setTimeout(function(){removeEventListener("message",on);done(false);},8000);});}
 function refresh(){return call("","GET").then(function(a){if(a.version!==A.version){location.reload();return;}if(JSON.stringify(a.state)!==JSON.stringify(A.state)){A.state=a.state;fns.forEach(function(f){f(A.state);});}}).catch(function(){});}
 setInterval(function(){if(document.visibilityState==="visible")refresh();},15000);document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")refresh();});
-window.t3artifact={get state(){return A.state;},id:A.id,rows:A.rows,title:A.title,intro:A.intro,app:A.app,where:A.where,submittedAt:A.submittedAt,
-save:function(value){return call("/state","POST",A.kind==="sheet"?value:{data:value}).then(function(a){A.state=a.state;return a.state;});},
+window.t3artifact={get state(){return A.state;},id:A.id,title:A.title,intro:A.intro,app:A.app,where:A.where,submittedAt:A.submittedAt,
+save:function(value){return call("/state","POST",{data:value}).then(function(a){A.state=a.state;return a.state;});},
 submit:function(text,data){return call("/submit","POST",{text:text}).then(function(){return toChat(text,data);}).then(function(chat){return{saved:true,chat:chat};});},
 onChange:function(f){fns.push(f);},
 upload:function(file){return fetch(base+"/files?type="+encodeURIComponent(file.type),{method:"POST",headers:{"content-type":"text/plain"},body:file}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j&&j.error||("hub "+r.status));return new URL(location.href).origin+j.path;});});}};})();`;
@@ -636,8 +538,12 @@ async function handleArtifacts(pathname, req, res, login, owner) {
   const page = pathname.match(/^\/a\/([a-z0-9]{12})$/);
   if (page) {
     const artifact = await readArtifact(page[1]);
-    if (!artifact) {
-      send(res, 404, "No artifact here. It may have been removed.");
+    if (!artifact || artifact.kind === "sheet") {
+      send(
+        res,
+        404,
+        "This page was removed. Test sheets are retired: checks are on the Work Item.",
+      );
       return true;
     }
     const plain = new URL(req.url, "http://hub").searchParams.has("plain");
@@ -682,8 +588,8 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     const id = NodeCrypto.randomBytes(6).toString("hex");
     return publishArtifact(id, true, req, reply, login);
   }
-  // Pictures pasted into a sheet's notes: kept beside the artifact, readable by anyone who can
-  // open the sheet. Sent as text/plain so the sandboxed page needs no preflight.
+  // Pictures a page uploads: kept beside the artifact, readable by anyone who can
+  // open the page. Sent as text/plain so the sandboxed page needs no preflight.
   const fileUpload = pathname.match(/^\/fleet\/artifacts\/([a-z0-9]{12})\/files$/);
   if (fileUpload && req.method === "POST") {
     const ext = IMAGE_TYPES[new URL(req.url, "http://hub").searchParams.get("type") ?? ""];
@@ -732,10 +638,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     if (req.method === "GET") {
       const artifact = await readArtifact(id);
       if (!artifact) return (reply(404, { error: "not-found" }), true);
-      reply(200, {
-        ...artifactSummary(artifact),
-        ...(artifact.kind === "sheet" ? { counts: sheetCounts(artifact) } : {}),
-      });
+      reply(200, artifactSummary(artifact));
       return true;
     }
     if (req.method !== "PUT") return (reply(405, { error: "method-not-allowed" }), true);
@@ -760,32 +663,6 @@ async function handleArtifacts(pathname, req, res, login, owner) {
       const text = typeof body?.text === "string" ? body.text.slice(0, MAX_NOTE) : "";
       artifact.submissions = [...(artifact.submissions ?? []), { at, by: login, text }].slice(-50);
       pushHistory(artifact, { at, by: login, change: "submitted" });
-    } else if (artifact.kind === "sheet") {
-      const rows = body?.rows;
-      if (typeof rows !== "object" || rows === null) {
-        return {
-          status: 400,
-          body: { error: "expected { rows: { <rowId>: { status?, note? } } }" },
-        };
-      }
-      const known = new Set((artifact.rows ?? []).map((row) => row.id));
-      const current = { ...artifact.state?.rows };
-      for (const [rowId, change] of Object.entries(rows)) {
-        if (!known.has(rowId) || typeof change !== "object" || change === null) continue;
-        const next = { ...current[rowId] };
-        if ("status" in change) {
-          if (change.status === null) delete next.status;
-          else if (SHEET_STATUSES.has(change.status)) next.status = change.status;
-        }
-        if (typeof change.note === "string") next.note = change.note.slice(0, MAX_NOTE);
-        current[rowId] = { ...next, by: login, at };
-        pushHistory(artifact, {
-          at,
-          by: login,
-          change: `${rowId}: ${[next.status, change.note !== undefined ? "note" : null].filter(Boolean).join(", ") || "cleared"}`,
-        });
-      }
-      artifact.state = { rows: current };
     } else {
       if (!("data" in (body ?? {}))) return { status: 400, body: { error: "expected { data }" } };
       const data = JSON.stringify(body.data);
@@ -805,35 +682,19 @@ async function publishArtifact(id, create, req, reply, login) {
   const body = await readJsonBody(req);
   const kind = body?.kind;
   const title = typeof body?.title === "string" ? body.title.trim().slice(0, 200) : "";
-  if ((kind !== "sheet" && kind !== "html") || !title) {
-    reply(400, { error: "expected { kind: 'sheet'|'html', title, rows? | html? }" });
+  if (kind === "sheet") {
+    reply(410, {
+      error:
+        'Test sheets are retired: post each check as a test card on the Work Item (dev-desk: items test <#n> "<what to do>" --pass "<what passing looks like>").',
+    });
     return true;
   }
-  if (kind === "html" && (typeof body.html !== "string" || body.html.trim() === "")) {
+  if (kind !== "html" || !title) {
+    reply(400, { error: "expected { kind: 'html', title, html }" });
+    return true;
+  }
+  if (typeof body.html !== "string" || body.html.trim() === "") {
     reply(400, { error: "an html artifact needs html" });
-    return true;
-  }
-  const rows = kind === "sheet" ? cleanRows(body.rows) : null;
-  if (kind === "sheet" && rows === null) {
-    reply(400, { error: "a sheet needs rows: [{ id, title, detail?, group? }] with unique ids" });
-    return true;
-  }
-  // A sheet that reviews something running must say where it runs and how to start it again;
-  // a plain checklist (decisions, acceptance criteria) says so with `checklist: true`.
-  if (kind === "sheet" && body.checklist !== true && !cleanApp(body.app)?.start) {
-    reply(400, {
-      error:
-        'a test sheet needs "app": { "url": "<the Tailscale URL to open>", "start": "<one-line start command>", "machine": "<machine>" } and a url or links on each check. For a checklist with nothing running, send "checklist": true.',
-    });
-    return true;
-  }
-  // The Board ties a test sheet to its work by the numbers in its title; without one it never
-  // reaches the Merge gate and the PR waits on a sheet nobody can find.
-  if (kind === "sheet" && body.checklist !== true && !/#\d+/.test(title)) {
-    reply(400, {
-      error:
-        'a test sheet\'s title names the work it tests: the item and the PR, e.g. "#187 Every live source has an owner (PR #198)".',
-    });
     return true;
   }
   const thread =
@@ -846,68 +707,19 @@ async function publishArtifact(id, create, req, reply, login) {
     if (existing && existing.kind !== kind) {
       return { status: 400, body: { error: `this artifact is a ${existing.kind}` } };
     }
-    // One sheet per story: a sheet named for one item can't be reused for another.
-    const refsOf = (text) => new Set(String(text ?? "").match(/#\d+/g) ?? []);
-    const before = refsOf(existing?.title);
-    const after = refsOf(title);
-    if (
-      kind === "sheet" &&
-      before.size > 0 &&
-      after.size > 0 &&
-      ![...after].some((ref) => before.has(ref))
-    ) {
-      return {
-        status: 409,
-        body: {
-          error: `this sheet is for ${[...before].join(", ")}; publish a new sheet (no "id") for ${[...after].join(", ")}`,
-        },
-      };
-    }
     const at = new Date().toISOString();
-    const keep = new Set((rows ?? []).map((row) => row.id));
     const artifact = {
       id,
       kind,
       title,
       thread: thread ?? existing?.thread ?? null,
-      ...(kind === "html" ? { html: body.html } : {}),
+      html: body.html,
       ...(cleanApp(body.app) ? { app: cleanApp(body.app) } : {}),
       ...(cleanWhere(body.where) ? { where: cleanWhere(body.where) } : {}),
-      // A plain checklist runs nothing, so it needs no start command.
-      ...(kind === "sheet" && body.checklist === true ? { checklist: true } : {}),
       ...(typeof body.intro === "string" && body.intro.trim()
         ? { intro: body.intro.trim().slice(0, 2000) }
         : {}),
-      ...(rows ? { rows } : {}),
-      // Results for rows that are still there survive an update, except a check the chat marks
-      // fixed (a new `retest`): its result moves to `previous` and it opens again for a re-test.
-      state:
-        kind === "sheet"
-          ? {
-              rows: Object.fromEntries(
-                Object.entries(existing?.state?.rows ?? {})
-                  .filter(([rowId]) => keep.has(rowId))
-                  .map(([rowId, result]) => {
-                    const row = rows?.find((entry) => entry.id === rowId);
-                    const before = existing?.rows?.find((entry) => entry.id === rowId);
-                    if (!row?.retest || row.retest === before?.retest || !result?.status) {
-                      return [rowId, result];
-                    }
-                    return [
-                      rowId,
-                      {
-                        previous: {
-                          status: result.status,
-                          note: result.note ?? "",
-                          by: result.by ?? null,
-                          at: result.at ?? null,
-                        },
-                      },
-                    ];
-                  }),
-              ),
-            }
-          : (existing?.state ?? null),
+      state: existing?.state ?? null,
       submissions: existing?.submissions ?? [],
       history: existing?.history ?? [],
       version: (existing?.version ?? 0) + 1,

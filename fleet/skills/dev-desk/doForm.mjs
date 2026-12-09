@@ -20,7 +20,7 @@ export function doFormProblems(line) {
   if (!line.minutes) problems.push('add "minutes" (about how long it takes him)');
   if (/\b(test sheet|re-?test)\b/i.test(line.text))
     problems.push(
-      'a test is not a to-do: publish a hub test sheet and hand it over with next "Rigo: test …"',
+      "a test is not a to-do: post it as a test card on the Work Item (items test <#n> …)",
     );
   const steps = line.steps ?? [];
   if (steps.length === 0)

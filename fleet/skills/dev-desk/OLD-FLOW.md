@@ -1,5 +1,8 @@
 # The old Desk flow (planner, story leads, work and helper chats)
 
+> **Test sheets are retired (2026-12-09).** Wherever this page says "test sheet", post the
+> checks as test cards on the Work Item instead (`items test`). The hub refuses new sheets.
+
 Only for chats started before the repo pages. New work uses SKILL.md. Rigo is reconciling these chats into the repo pages; when one is reconciled, stop.
 
 The Dev Desk shows all development work from the **Rigo — Dev** GitHub project
