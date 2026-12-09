@@ -4,10 +4,9 @@ import { isElectron } from "../../env";
 import { useReleaseFlag, WORK_ITEMS_FLAG } from "../../fleet/releaseFlags";
 
 /**
- * Fleet fork: a Review tab is a browser tab showing one chat with no sidebar and its pages,
- * PRs and links on the left. Each chat gets its own tab, named for it, so opening it again
- * focuses that tab. The tab's name marks the mode, so it survives reloads; `?review` in the
- * URL also turns it on.
+ * Fleet fork: Review mode shows one chat with no sidebar and its pages, PRs and links on the
+ * left, in the same tab. The tab's name marks the mode, so it survives reloads; `?review` in
+ * the URL also turns it on.
  */
 const REVIEW_WINDOW_NAME = "t3-review";
 
@@ -31,13 +30,22 @@ export function supportsReviewWindow(): boolean {
   return !isElectron && typeof window !== "undefined" && typeof window.open === "function";
 }
 
-/** Opens the chat at `href` in its own Review tab, or brings that tab forward. */
-export function openReviewWindow(href: string): boolean {
-  const url = new URL(href, window.location.href);
+/** The Review address for `href`: the same page with `?review` set. */
+export function reviewUrl(href: string, base: string): string {
+  const url = new URL(href, base);
   url.searchParams.set("review", "");
-  const opened = window.open(url.toString(), `${REVIEW_WINDOW_NAME}:${url.pathname}${url.hash}`);
-  opened?.focus();
-  return opened !== null;
+  return url.toString();
+}
+
+/**
+ * Opens the chat at `href` in Review mode in this tab (Rigo, 2026-12-09: no new page). Back
+ * returns to where he was.
+ */
+export function openReviewWindow(href: string): boolean {
+  const url = reviewUrl(href, window.location.href);
+  window.name = `${REVIEW_WINDOW_NAME}:${new URL(url).pathname}`;
+  window.location.assign(url);
+  return true;
 }
 
 /** Turns this window back into a normal T3 window. */
