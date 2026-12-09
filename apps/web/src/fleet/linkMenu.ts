@@ -6,7 +6,7 @@ import { isElectron } from "~/env";
  * Fleet fork (#34): right-click on a link in T3's desktop app only offers Copy Link, with no way to
  * open the page beside the one you're on. On fleet pages (the hub's screens and repo pages, and
  * the hub pages framed in them) a link's right-click shows a small menu instead: open it in your
- * browser (a new tab there) or copy it. Browsers keep their own menu, which already has both.
+ * browser (a new tab there) or copy it. T3's side browser has no menu at all, so it gets this too.
  */
 
 /** The address a link's right-click acts on: this app's own pages only, absolute; else null. */
@@ -88,13 +88,15 @@ export function installLinkMenu(doc: Document | null | undefined, frame?: HTMLIF
   });
 }
 
-/** In the desktop app; `localStorage["fleet-link-menu"] = "1"` turns it on in a browser to test. */
+/**
+ * On everywhere: T3's side browser shows no menu of its own (#34), and it can't be told apart
+ * from a browser. `localStorage["fleet-link-menu"] = "0"` gives a browser its own menu back.
+ */
 function linkMenuOn(): boolean {
-  if (isElectron) return true;
   try {
-    return window.localStorage.getItem("fleet-link-menu") === "1";
+    return window.localStorage.getItem("fleet-link-menu") !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 
