@@ -72,6 +72,7 @@ export function SteerSheet(props: {
         side={props.side ?? "bottom"}
         showCloseButton={false}
         className={props.side === "right" ? "w-[30rem] max-w-[calc(100vw-3rem)]" : "max-h-[92dvh]"}
+        variant={props.side === "right" ? "default" : "phone"}
         initialFocus={body}
       >
         {target?.chat ? (

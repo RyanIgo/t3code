@@ -15,6 +15,7 @@ function Sheet<Payload>(props: SheetPrimitive.Root.Props<Payload>) {
 }
 
 const SheetPortal = SheetPrimitive.Portal;
+const SheetClose = SheetPrimitive.Close;
 
 function SheetBackdrop({ className, ...props }: SheetPrimitive.Backdrop.Props) {
   return (
@@ -36,7 +37,7 @@ function SheetViewport({
   ...props
 }: SheetPrimitive.Viewport.Props & {
   side?: "right" | "left" | "top" | "bottom";
-  variant?: "default" | "inset";
+  variant?: "default" | "inset" | "phone";
 }) {
   return (
     <SheetPrimitive.Viewport
@@ -47,6 +48,8 @@ function SheetViewport({
         side === "left" && "flex justify-start",
         side === "right" && "flex justify-end",
         variant === "inset" && "sm:p-4",
+        // Fleet fork (#43): a phone bottom sheet dims the page behind it.
+        variant === "phone" && "bg-black/40 transition-colors duration-200",
         className,
       )}
       data-slot="sheet-viewport"
@@ -70,7 +73,8 @@ function SheetPopup({
   keepMounted?: boolean;
   transitionDurationMs?: number;
   side?: "right" | "left" | "top" | "bottom";
-  variant?: "default" | "inset";
+  /** `phone` (fleet fork, #43): a bottom sheet with a rounded, shadowed top over a dimmed page. */
+  variant?: "default" | "inset" | "phone";
 }) {
   const gt = useGT();
   const transitionStyle =
@@ -82,11 +86,10 @@ function SheetPopup({
   return (
     <SheetPortal keepMounted={keepMounted}>
       <SheetBackdrop
-        className={
-          instant
-            ? "transition-none! data-ending-style:opacity-100! data-starting-style:opacity-100!"
-            : undefined
-        }
+        className={cn(
+          instant &&
+            "transition-none! data-ending-style:opacity-100! data-starting-style:opacity-100!",
+        )}
         style={transitionStyle}
       />
       <SheetViewport side={side} variant={variant}>
@@ -101,6 +104,7 @@ function SheetPopup({
               "data-ending-style:-translate-x-8 data-starting-style:-translate-x-8 w-[calc(100%-(--spacing(12)))] max-w-md border-e",
             side === "right" &&
               "col-start-2 w-[calc(100%-(--spacing(12)))] max-w-md border-s data-ending-style:translate-x-8 data-starting-style:translate-x-8",
+            variant === "phone" && "rounded-t-2xl shadow-2xl",
             variant === "inset" &&
               "before:hidden sm:rounded-2xl sm:border sm:before:rounded-[calc(var(--radius-2xl)-1px)] sm:**:data-[slot=sheet-footer]:rounded-b-[calc(var(--radius-2xl)-1px)]",
             instant &&
@@ -164,6 +168,7 @@ function SheetDescription({ className, ...props }: SheetPrimitive.Description.Pr
 export {
   Sheet,
   SheetPortal,
+  SheetClose,
   SheetBackdrop,
   SheetBackdrop as SheetOverlay,
   SheetPopup,

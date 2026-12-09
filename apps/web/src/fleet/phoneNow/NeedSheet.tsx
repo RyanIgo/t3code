@@ -12,8 +12,9 @@ import {
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Sheet, SheetPopup } from "~/components/ui/sheet";
+import { Sheet, SheetClose, SheetPopup } from "~/components/ui/sheet";
 import { toastManager } from "~/components/ui/toast";
+import { cn } from "~/lib/utils";
 
 import { NEED_LABEL, type Need, refreshNeeds, reminderKey } from "../needs/needsData";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
@@ -73,6 +74,7 @@ export function NeedSheet(props: {
         side={props.side ?? "bottom"}
         showCloseButton={false}
         className={props.side === "right" ? "w-[30rem] max-w-[calc(100vw-3rem)]" : "max-h-[88dvh]"}
+        variant={props.side === "right" ? "default" : "phone"}
         initialFocus={body}
       >
         {props.body ?? <NeedSheetContent ref={body} {...props} />}
@@ -151,9 +153,19 @@ export function SheetFrame({
       tabIndex={-1}
       className="flex min-h-0 flex-col overflow-y-auto pb-safe scrollbar-gutter-both outline-none"
     >
-      <div className="flex flex-col gap-3 p-4">
+      <div className={cn("flex flex-col gap-3 p-4", showHandle && "pt-1")}>
         {showHandle ? (
-          <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/30" />
+          // #43: a bottom sheet's top: the grab handle, and an X to close it.
+          <div className="relative flex h-11 shrink-0 items-center justify-center">
+            <div className="h-1.5 w-12 rounded-full bg-muted-foreground/40" />
+            <SheetClose
+              aria-label="Close"
+              className="absolute -end-2 top-0"
+              render={<Button size="icon-lg" variant="ghost" />}
+            >
+              <XIcon />
+            </SheetClose>
+          </div>
         ) : null}
         {children}
       </div>
