@@ -1,3 +1,5 @@
+import { useNavigate } from "@tanstack/react-router";
+import { HomeIcon, PanelLeftIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "~/env";
@@ -16,6 +18,8 @@ import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
 import { DesktopHome } from "./desktopHome/DesktopHome";
 import { DesktopRepoPage } from "./desktopHome/DesktopRepoPage";
+import { resetHomeView, showHomeChats, useHomeChatsShown } from "./desktopHome/homeSidebar";
+import { TipButton } from "./TipButton";
 import { ItemsHome } from "./home/ItemsHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
@@ -108,6 +112,40 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
   return null;
 }
 
+/** #32, #34: Your repos has no T3 chat list, so its bar carries Home. */
+function HomeButton() {
+  const navigate = useNavigate();
+  return (
+    <TipButton
+      size="icon-sm"
+      variant="ghost"
+      label="Home"
+      onClick={() => {
+        resetHomeView();
+        void navigate({ to: "/hub/$page", params: { page: "overview" } });
+      }}
+    >
+      <HomeIcon />
+    </TipButton>
+  );
+}
+
+/** Brings T3's chat list back for this visit, as on the home. */
+function ChatListToggle() {
+  const shown = useHomeChatsShown();
+  return (
+    <TipButton
+      size="icon-sm"
+      variant="ghost"
+      label={shown ? "Hide T3's chat list" : "Show T3's chat list"}
+      aria-pressed={shown}
+      onClick={() => showHomeChats(!shown)}
+    >
+      <PanelLeftIcon />
+    </TipButton>
+  );
+}
+
 /** Fleet fork: one of the hub's admin pages, full width beside the sidebar. */
 export function FleetHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
   const item = useFleetNavItem(page);
@@ -131,12 +169,14 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
       {...workspaceAreaProps("fleet-hub", 1)}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <WorkspacePageHeader electron={isElectron} className="border-b">
+      <WorkspacePageHeader electron={isElectron} className="gap-1 border-b">
+        {page === "repos" && !isMobile ? <HomeButton /> : null}
         <WorkspaceBreadcrumb ariaLabel="Fleet page" className="flex-1">
           <WorkspaceBreadcrumbItem current>
             <WorkspaceBreadcrumbText>{item?.label ?? "Fleet"}</WorkspaceBreadcrumbText>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
+        {page === "repos" && !isMobile ? <ChatListToggle /> : null}
       </WorkspacePageHeader>
       {item && NATIVE.has(page) && !path ? (
         <NativeHubPage page={page} />

@@ -46,7 +46,7 @@ import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
-import { OtherChatsList } from "../chatRole/ChatRoleSelect";
+import { OtherChatsList, SupportChatsList } from "../chatRole/ChatRoleSelect";
 import { useItemsHome } from "../home/itemsHomeData";
 import { TicketClose } from "../phoneNow/NeedSheet";
 import { closeTicket } from "../phoneNow/phoneNowData";
@@ -102,6 +102,7 @@ import {
 import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 import { Tip } from "../TipButton";
+import { chatHref, linkClick, repoHref } from "../fleetLinks";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -185,11 +186,19 @@ export function DesktopRepoPage(props: {
                   onMessage={setMessage}
                 />
               ))}
-              {/* #35: other chats as a fourth card, right of Maintenance. */}
-              <section className="flex min-h-0 flex-col">
-                <ColumnTitle title="Other chats" count={page.otherChats?.length ?? 0} />
-                <div className="max-h-72 min-h-0 overflow-y-auto">
-                  <OtherChatsList page={page} />
+              {/* #35: other chats as a fourth card, right of Maintenance; #32: Support on top. */}
+              <section className="flex min-h-0 flex-col gap-3">
+                <div className="flex flex-col">
+                  <ColumnTitle title="Support" count={page.support?.length ?? 0} />
+                  <div className="max-h-48 min-h-0 overflow-y-auto">
+                    <SupportChatsList page={page} />
+                  </div>
+                </div>
+                <div className="flex flex-col">
+                  <ColumnTitle title="Other chats" count={page.otherChats?.length ?? 0} />
+                  <div className="max-h-72 min-h-0 overflow-y-auto">
+                    <OtherChatsList page={page} />
+                  </div>
                 </div>
               </section>
             </div>
@@ -452,7 +461,10 @@ function AgentCard(props: {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => openChat(chat.threadId, chat.environmentId ?? null)}
+              {...(chat.environmentId
+                ? { render: <a href={chatHref(chat.threadId, chat.environmentId)} /> }
+                : {})}
+              onClick={linkClick(() => openChat(chat.threadId, chat.environmentId ?? null))}
             >
               <MessageSquareIcon /> Chat
             </Button>
@@ -1272,10 +1284,10 @@ function TicketCard(props: {
   };
   return (
     <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-2 transition-colors hover:border-ring/60">
-      <button
-        type="button"
+      <a
+        href={repoHref(ticket.app, ticket.id)}
         aria-label={`Open ticket: ${ticket.title}`}
-        onClick={props.onOpen}
+        onClick={linkClick(props.onOpen)}
         className="flex w-full cursor-pointer flex-col gap-1 text-left"
       >
         <span className="flex items-center gap-1.5">
@@ -1297,7 +1309,7 @@ function TicketCard(props: {
           {ticket.title}
           <ChevronRightIcon className="mt-0.5 ms-auto size-4 shrink-0 text-muted-foreground" />
         </span>
-      </button>
+      </a>
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 truncate">
           {[ticket.who, timeAgo(ticket.createdAt, props.now), ticket.waitingFor]
@@ -1386,15 +1398,15 @@ function More(props: { readonly page: RepoPage }) {
             <span className="text-muted-foreground">None.</span>
           ) : (
             older.map(({ agent, chat }) => (
-              <button
+              <a
                 key={chat.threadId}
-                type="button"
-                onClick={() => openChat(chat.threadId, chat.environmentId ?? null)}
+                href={chatHref(chat.threadId, chat.environmentId ?? null)}
+                onClick={linkClick(() => openChat(chat.threadId, chat.environmentId ?? null))}
                 className="cursor-pointer border-t py-1.5 text-left first:border-t-0 hover:underline"
               >
                 <span className="block text-2xs text-muted-foreground">{agent}</span>
                 {chatWhere(chat)}
-              </button>
+              </a>
             ))
           )}
         </Folded>

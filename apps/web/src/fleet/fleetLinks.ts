@@ -1,0 +1,22 @@
+import type { MouseEvent } from "react";
+
+/**
+ * Fleet fork (#34): controls that open a page are real links, so right-click → Open in new tab
+ * (and Ctrl/Cmd-click) work; a plain click still opens it in place.
+ */
+export const linkClick = (open: () => void) => (event: MouseEvent) => {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  open();
+};
+
+/** A chat's address in T3, when its machine is known. */
+export const chatHref = (threadId: string, environmentId: string | null): string | undefined =>
+  environmentId ? `/${environmentId}/${encodeURIComponent(threadId)}` : undefined;
+
+/** A repo page's address, with a ticket open when given. */
+export const repoHref = (app: string, ticket?: string): string =>
+  `/hub/repos?path=${encodeURIComponent(`/fleet/project?app=${encodeURIComponent(app)}`)}${
+    ticket ? `&ticket=${encodeURIComponent(ticket)}` : ""
+  }`;

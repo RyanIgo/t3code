@@ -41,9 +41,10 @@ const PHONE_WIDTH = "(max-width: 767px)";
 const isDesktopHomeLocation = (pathname: string, search: Record<string, unknown>) =>
   search.view !== "classic" &&
   ((pathname === "/hub/overview" && !search.path) ||
+    // #32, #34: Your repos, the list too, has the window without T3's chat list.
     (pathname === "/hub/repos" &&
-      typeof search.path === "string" &&
-      search.path.startsWith("/fleet/project?")));
+      (search.path === undefined ||
+        (typeof search.path === "string" && search.path.startsWith("/fleet/project?")))));
 
 /** Whether the app shell hides T3's chat list: on the desktop home, unless Chats was pressed. */
 export function useHomeHidesSidebar(): boolean {

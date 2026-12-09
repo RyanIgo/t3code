@@ -1,4 +1,4 @@
-import type { AgentRole, RepoPage } from "../phoneRepos/phoneReposData";
+import type { ChatRoleType, RepoPage } from "../phoneRepos/phoneReposData";
 
 /**
  * Fleet fork (#16): a chat's role on its repo — one of the repo's three agents, a ticket's chat,
@@ -6,16 +6,18 @@ import type { AgentRole, RepoPage } from "../phoneRepos/phoneReposData";
  */
 export interface ChatRole {
   /** The agent type, or null for a plain or ticket chat. */
-  readonly role: AgentRole | null;
+  readonly role: ChatRoleType | null;
   /** The ticket this chat works on, when it is a ticket's chat. */
   readonly ticket: { readonly id: string; readonly title: string } | null;
 }
 
-export const ROLE_CHOICES: ReadonlyArray<{ readonly role: AgentRole; readonly label: string }> = [
-  { role: "frontend", label: "Front-end" },
-  { role: "developer", label: "Developer" },
-  { role: "maintenance", label: "Maintenance" },
-];
+export const ROLE_CHOICES: ReadonlyArray<{ readonly role: ChatRoleType; readonly label: string }> =
+  [
+    { role: "frontend", label: "Front-end" },
+    { role: "developer", label: "Developer" },
+    { role: "maintenance", label: "Maintenance" },
+    { role: "support", label: "Support (short-term)" },
+  ];
 
 export function chatRoleOf(page: RepoPage, threadId: string): ChatRole {
   const agent = page.roster.find((entry) => entry.chats.some((chat) => chat.threadId === threadId));
@@ -24,8 +26,9 @@ export function chatRoleOf(page: RepoPage, threadId: string): ChatRole {
     page.tickets.find((entry) => entry.agent === threadId && entry.state !== "closed") ??
     page.otherChats?.find((chat) => chat.threadId === threadId)?.ticket ??
     null;
+  const support = page.support?.some((chat) => chat.threadId === threadId) === true;
   return {
-    role: agent?.role ?? null,
+    role: agent?.role ?? (support ? "support" : null),
     ticket: ticket ? { id: ticket.id, title: ticket.title } : null,
   };
 }

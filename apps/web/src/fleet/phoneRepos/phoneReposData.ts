@@ -119,6 +119,12 @@ const OtherChat = Schema.Struct({
     Schema.Struct({ id: Schema.String, title: Schema.String, state: Schema.String }),
   ),
 });
+/** #32: a Support chat (a short-term fixer), with the day it started and its open ticket. */
+const SupportChat = Schema.Struct({
+  ...AgentChat.fields,
+  since: Schema.optional(Schema.NullOr(Schema.String)),
+  ticket: Schema.optional(Schema.NullOr(Schema.String)),
+});
 const RepoPage = Schema.Struct({
   app: Schema.String,
   vision: Schema.NullOr(Schema.String),
@@ -142,9 +148,14 @@ const RepoPage = Schema.Struct({
   tickets: Schema.Array(Ticket),
   /** #16; older hubs leave it out. */
   otherChats: Schema.optional(Schema.Array(OtherChat)),
+  /** #32; older hubs leave it out. */
+  support: Schema.optional(Schema.Array(SupportChat)),
 });
 
 export type OtherChat = typeof OtherChat.Type;
+export type SupportChat = typeof SupportChat.Type;
+/** A chat's type on its repo: one of the three agents, or Support (#32). */
+export type ChatRoleType = AgentRole | "support";
 export type AgentChat = typeof AgentChat.Type;
 export type Agent = typeof Agent.Type;
 export type AgentRole = Agent["role"];
@@ -308,7 +319,7 @@ export const setNextStep = (app: string, nextStep: string) =>
  * #16: makes a chat one of the repo's agents (frontend, developer, maintenance), or a plain chat
  * again with null. Every view of the repo follows through the hub's live events.
  */
-export const setChatRole = (app: string, threadId: string, role: AgentRole | null) =>
+export const setChatRole = (app: string, threadId: string, role: ChatRoleType | null) =>
   postHub(`/fleet/projects/${encodeURIComponent(app)}/agents/${encodeURIComponent(threadId)}`, {
     role,
   }).then(() => refreshRepoPage(app));

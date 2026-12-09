@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 
 import type { RepoPage } from "../phoneRepos/phoneReposData";
-import { chatRoleOf, plainLabel, roleHint } from "./chatRole";
+import { ROLE_CHOICES, chatRoleOf, plainLabel, roleHint } from "./chatRole";
 
 const agent = (role: "frontend" | "developer" | "maintenance", threadIds: string[]) => ({
   role,
@@ -57,4 +57,14 @@ it("reads a chat's role on its repo: an agent, a ticket's chat or a plain chat (
   expect(roleHint(chatRoleOf(page, "f"))).toBeNull();
   const closed = { ...page, tickets: [ticket("k1", "t", "closed")] } as RepoPage;
   expect(plainLabel(chatRoleOf(closed, "t"))).toBe("Plain chat");
+});
+
+it("reads a Support chat as Support, and offers Support in the type choices (#32)", () => {
+  const withSupport = {
+    ...page,
+    support: [{ threadId: "s", state: "idle", waitingFor: null, on: null, next: null, ask: null }],
+  } as unknown as RepoPage;
+  expect(chatRoleOf(withSupport, "s").role).toBe("support");
+  expect(chatRoleOf(page, "s").role).toBe(null);
+  expect(ROLE_CHOICES.map((choice) => choice.role)).toContain("support");
 });

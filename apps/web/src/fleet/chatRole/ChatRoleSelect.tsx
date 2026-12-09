@@ -1,15 +1,17 @@
 import { useState } from "react";
 
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import {
-  type AgentRole,
+  type ChatRoleType,
   type RepoPage,
   setChatRole,
   useRepoPage,
 } from "../phoneRepos/phoneReposData";
 import { type ChatRole, ROLE_CHOICES, chatRoleOf, plainLabel, roleHint } from "./chatRole";
+import { chatHref, linkClick } from "../fleetLinks";
 
 const PLAIN = "plain";
 
@@ -23,10 +25,10 @@ function ChatRoleSelect(props: {
   readonly role: ChatRole;
   readonly className?: string;
 }) {
-  const [pending, setPending] = useState<AgentRole | null | undefined>(undefined);
+  const [pending, setPending] = useState<ChatRoleType | null | undefined>(undefined);
   const current = pending === undefined ? props.role.role : pending;
   const change = (value: string) => {
-    const role = value === PLAIN ? null : (value as AgentRole);
+    const role = value === PLAIN ? null : (value as ChatRoleType);
     if (role === props.role.role) return;
     setPending(role);
     void setChatRole(props.app, props.threadId, role)
@@ -116,9 +118,9 @@ export function OtherChatsList(props: {
               props.phone ? "min-h-14 py-2" : "min-h-10 py-1.5",
             )}
           >
-            <button
-              type="button"
-              onClick={() => openChat(chat.threadId, chat.environmentId)}
+            <a
+              href={chatHref(chat.threadId, chat.environmentId)}
+              onClick={linkClick(() => openChat(chat.threadId, chat.environmentId))}
               className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
             >
               <span className="truncate font-medium hover:underline">
@@ -133,11 +135,80 @@ export function OtherChatsList(props: {
                   .filter(Boolean)
                   .join(" · ")}
               </span>
-            </button>
+            </a>
             <ChatRoleSelect
               app={props.page.app}
               threadId={chat.threadId}
               role={role}
+              {...(props.phone ? { className: "h-9 max-w-36 rounded-lg px-2 text-sm" } : {})}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** #32: days a Support chat has been open, in words. */
+const openFor = (since: string | null | undefined, nowMs: number) => {
+  if (!since) return null;
+  const days = Math.floor((nowMs - Date.parse(since)) / 86_400_000);
+  if (Number.isNaN(days)) return null;
+  return days < 1 ? "open today" : `open ${days} day${days === 1 ? "" : "s"}`;
+};
+
+/**
+ * #32: the repo's Support chats — short-term fixers for a ticket or a one-off job — each with its
+ * machine, how long it has been open (over a week shows in amber) and the type dropdown.
+ */
+export function SupportChatsList(props: { readonly page: RepoPage; readonly phone?: boolean }) {
+  const openChat = useOpenChat();
+  const chats = props.page.support ?? [];
+  const nowMs = Date.parse(useNowMinute());
+  if (chats.length === 0)
+    return <p className="text-sm text-muted-foreground">No Support chats open.</p>;
+  return (
+    <ul data-support-chats="" className="flex flex-col rounded-xl border bg-card text-sm">
+      {chats.map((chat) => {
+        const days = chat.since ? (nowMs - Date.parse(chat.since)) / 86_400_000 : 0;
+        const ticket = chat.ticket
+          ? props.page.tickets.find((entry) => entry.id === chat.ticket)
+          : undefined;
+        return (
+          <li
+            key={chat.threadId}
+            className={cn(
+              "flex min-w-0 items-center gap-2 border-t px-3 first:border-t-0",
+              props.phone ? "min-h-14 py-2" : "min-h-10 py-1.5",
+            )}
+          >
+            <a
+              href={chatHref(chat.threadId, chat.environmentId ?? null)}
+              onClick={linkClick(() => openChat(chat.threadId, chat.environmentId ?? null))}
+              className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
+            >
+              <span className="truncate font-medium hover:underline">
+                {chat.title || chat.threadId.slice(0, 8)}
+              </span>
+              <span
+                className={cn(
+                  "truncate text-xs",
+                  days > 7 ? "text-warning-foreground" : "text-muted-foreground",
+                )}
+              >
+                {[
+                  chat.machine ?? "not open on any machine",
+                  ticket ? `ticket · ${ticket.title}` : null,
+                  openFor(chat.since, nowMs),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </a>
+            <ChatRoleSelect
+              app={props.page.app}
+              threadId={chat.threadId}
+              role={{ role: "support", ticket: null }}
               {...(props.phone ? { className: "h-9 max-w-36 rounded-lg px-2 text-sm" } : {})}
             />
           </li>
