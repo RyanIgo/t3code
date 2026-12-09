@@ -176,25 +176,3 @@ export function useReviewView(): ReviewView {
   // Behind its release flag, the Items view falls back to the chat.
   return view === "items" && !itemsOn ? "chat" : view;
 }
-
-/** In the Work Items view, the chat can fold away to a thin rail. */
-const foldListeners = new Set<() => void>();
-// Items view starts with the chat folded away; the header keeps the chat's name and status.
-let chatFolded = true;
-
-export function setChatFolded(next: boolean): void {
-  if (next === chatFolded) return;
-  chatFolded = next;
-  for (const listener of foldListeners) listener();
-}
-
-export function useChatFolded(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      foldListeners.add(listener);
-      return () => foldListeners.delete(listener);
-    },
-    () => chatFolded,
-    () => true,
-  );
-}

@@ -13,9 +13,8 @@ import {
   ExternalLinkIcon,
   LinkIcon,
   ListIcon,
+  MessageSquareIcon,
   MicIcon,
-  PanelLeftCloseIcon,
-  PanelLeftOpenIcon,
   PencilIcon,
   PenToolIcon,
   PinIcon,
@@ -37,12 +36,8 @@ import {
 
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
-import {
-  linkedItemNumber,
-  linkedPanel,
-  setChatFolded,
-  useChatFolded,
-} from "../../components/review/reviewWindow";
+import { linkedItemNumber, linkedPanel } from "../../components/review/reviewWindow";
+import { ChatPopup } from "../chatPopup/ChatPopup";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
@@ -430,7 +425,7 @@ function WorkItemsOnHub(props: {
   );
 }
 
-/** The chat's name and state, a way to unfold it, and its repo page in the browser. */
+/** The chat's name and state, the chat in a pop-up (#57), and its repo page in the browser. */
 function ChatHeader(props: {
   readonly threadRef: ScopedThreadRef;
   readonly title: string;
@@ -438,7 +433,7 @@ function ChatHeader(props: {
   readonly app: string | null;
   readonly now: Date;
 }) {
-  const folded = useChatFolded();
+  const [chatOpen, setChatOpen] = useState(false);
   const chat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
   const state = props.working
     ? { text: "Working", dot: "bg-blue-500" }
@@ -449,18 +444,21 @@ function ChatHeader(props: {
   const app = chat?.app ?? props.app;
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2">
-      <button
-        type="button"
-        onClick={() => setChatFolded(!folded)}
-        aria-label={folded ? "Show the chat" : "Fold the chat away"}
-        className="cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground max-md:hidden"
-      >
-        {folded ? (
-          <PanelLeftOpenIcon className="size-4" />
-        ) : (
-          <PanelLeftCloseIcon className="size-4" />
-        )}
-      </button>
+      <Button size="xs" variant="outline" onClick={() => setChatOpen(true)}>
+        <MessageSquareIcon /> Chat
+      </Button>
+      <ChatPopup
+        chat={
+          chatOpen
+            ? {
+                threadId: props.threadRef.threadId,
+                environmentId: props.threadRef.environmentId,
+                title: props.title || "This chat",
+              }
+            : null
+        }
+        onClose={() => setChatOpen(false)}
+      />
       <div className="flex min-w-0 flex-1 flex-col leading-tight">
         <span className="truncate text-sm font-semibold">{props.title || "This chat"}</span>
         <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">

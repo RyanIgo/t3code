@@ -153,12 +153,7 @@ import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
 import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { useTabAttention } from "../fleet/review/useTabAttention";
-import {
-  isReviewWindow,
-  lendAppMessageSender,
-  useChatFolded,
-  useReviewView,
-} from "./review/reviewWindow";
+import { isReviewWindow, lendAppMessageSender, useReviewView } from "./review/reviewWindow";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -2105,7 +2100,6 @@ export default function ChatView(props: ChatViewProps) {
   const sendAppMessageStable = useStableCallback(sendAppMessage);
   // Fleet fork: Review pane pages send their feedback into this chat through it.
   const reviewView = useReviewView();
-  const chatFolded = useChatFolded();
   const itemsView = isReviewWindow() && reviewView === "items";
   const reviewSenderKey =
     isServerThread && activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
@@ -3644,15 +3638,12 @@ export default function ChatView(props: ChatViewProps) {
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
-          // Fleet fork: Work Items sit beside the chat, which narrows (and can fold away; on a
-          // phone the items take the whole width).
-          "data-[review-view=items]:w-[min(380px,34%)] data-[review-view=items]:flex-none max-md:data-[review-view=items]:hidden data-[chat-folded=true]:hidden",
+          // Fleet fork (#57): Work Items take the whole width; their Chat button opens this chat
+          // in a pop-up.
+          "data-[review-view=items]:hidden",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-review-view={isReviewWindow() ? reviewView : undefined}
-        data-chat-folded={
-          isReviewWindow() && reviewView === "items" && chatFolded ? "true" : undefined
-        }
         data-chat-column
         style={
           {
