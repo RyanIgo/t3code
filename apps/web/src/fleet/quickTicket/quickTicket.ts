@@ -36,6 +36,18 @@ export function parseHubRepos(body: unknown): ReadonlyArray<HubRepo> {
 }
 
 /** owner/name as the prompt-link matcher wants it. */
+/**
+ * The repo a new ticket is for: the one picked in the form, else the repo page it was opened from
+ * (#56), once the hub's repo list has it.
+ */
+export function ticketRepo(
+  repos: ReadonlyArray<HubRepo>,
+  picked: HubRepo | null,
+  presetApp: string | undefined,
+): HubRepo | null {
+  return picked ?? repos.find((repo) => repo.app === presetApp) ?? null;
+}
+
 export function repoParts(repo: string): { owner: string; name: string } | null {
   const [owner, name, ...rest] = repo.split("/");
   return owner && name && rest.length === 0 ? { owner, name } : null;

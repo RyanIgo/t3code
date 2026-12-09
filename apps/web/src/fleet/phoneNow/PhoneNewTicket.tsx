@@ -20,7 +20,12 @@ import { useVisibleThreadShells } from "~/state/entities";
 
 import { canvasFile, uploadPicture } from "../markup/markupOutput";
 import { hubRepos, useFileTicket, useTicketTarget } from "../quickTicket/QuickTicketButton";
-import { type HubRepo, TICKET_TYPES, type TicketType } from "../quickTicket/quickTicket";
+import {
+  type HubRepo,
+  TICKET_TYPES,
+  type TicketType,
+  ticketRepo,
+} from "../quickTicket/quickTicket";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
 import { useDictation } from "../workItems/dictation";
 import { PhoneMarkup } from "./PhoneMarkup";
@@ -69,9 +74,12 @@ export function PhoneNewTicket(props: {
    * (pass 3) fills the home's right-hand area instead.
    */
   readonly panel?: boolean | "inline";
+  /** Opened from a repo page (#56): that repo is already chosen. */
+  readonly app?: string;
 }) {
   const repos = hubRepos.useValue();
-  const [repo, setRepo] = useState<HubRepo | null>(null);
+  const [picked, setRepo] = useState<HubRepo | null>(null);
+  const repo = ticketRepo(repos, picked, props.app);
   const [picking, setPicking] = useState(false);
   const [type, setType] = useState<TicketType>("issue");
   const [who, setWho] = useState("");
@@ -156,8 +164,8 @@ export function PhoneNewTicket(props: {
         repos={repos}
         panel={props.panel ?? false}
         onBack={() => setPicking(false)}
-        onPick={(picked) => {
-          setRepo(picked);
+        onPick={(choice) => {
+          setRepo(choice);
           setPicking(false);
         }}
       />

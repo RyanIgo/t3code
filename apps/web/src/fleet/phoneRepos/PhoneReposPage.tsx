@@ -20,6 +20,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { SheetFrame } from "../phoneNow/NeedSheet";
+import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { usePhoneNow } from "../phoneNow/phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat } from "../phoneNow/phoneParts";
 import { OtherChatsList } from "../chatRole/ChatRoleSelect";
@@ -40,6 +41,7 @@ import {
   LANES,
   moveBacklogItem,
   orderLane,
+  refreshRepoPage,
   type RepoPage,
   sortRepos,
   startAgentLink,
@@ -467,6 +469,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   const [moving, setMoving] = useState<BacklogItem | null>(null);
   // #17: the ticket open in the bottom sheet, kept in the address.
   const [ticket, setTicket] = useRepoTicket();
+  const [filing, setFiling] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
   const { isMobile } = useSidebar();
   const back = (
@@ -613,7 +616,15 @@ export function PhoneRepoPage(props: { readonly app: string }) {
         ) : null}
         {lane("now", "Nothing in Now. Tap an item in Next to move it up.")}
         {lane("next", "Nothing in Next.")}
-        <Section title="Tickets" count={tickets.length}>
+        <Section
+          title="Tickets"
+          count={tickets.length}
+          end={
+            <Button size="sm" variant="outline" onClick={() => setFiling(true)}>
+              <PlusIcon /> New ticket
+            </Button>
+          }
+        >
           {tickets.length === 0 ? (
             <p className="text-sm text-muted-foreground">No open tickets.</p>
           ) : (
@@ -750,6 +761,15 @@ export function PhoneRepoPage(props: { readonly app: string }) {
         onTicket={setTicket}
         side="bottom"
       />
+      {filing ? (
+        <PhoneNewTicket
+          app={props.app}
+          onClose={() => {
+            setFiling(false);
+            void refreshRepoPage(props.app);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

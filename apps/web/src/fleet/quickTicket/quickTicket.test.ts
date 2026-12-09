@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseHubRepos, repoParts, ticketStartLine } from "./quickTicket";
+import { parseHubRepos, repoParts, ticketRepo, ticketStartLine } from "./quickTicket";
 
 describe("quick ticket", () => {
   it("reads the hub's repo list, keeping the GitHub repo only when it looks like owner/name", () => {
@@ -42,5 +42,13 @@ describe("quick ticket", () => {
     ).toMatch(
       /\nPictures sent with it: https:\/\/hub\.example\/fleet\/workpages\/images\/0123456789abcdef01234567\.jpg$/,
     );
+  });
+  it("starts from the repo page's repo until another is picked (#56)", () => {
+    const bizdev = { app: "BizDev Leads", repo: "cfevans/cfe-bizdev" };
+    const precon = { app: "Precon", repo: null };
+    expect(ticketRepo([bizdev, precon], null, "Precon")).toBe(precon);
+    expect(ticketRepo([bizdev, precon], bizdev, "Precon")).toBe(bizdev);
+    expect(ticketRepo([], null, "Precon")).toBeNull();
+    expect(ticketRepo([bizdev], null, undefined)).toBeNull();
   });
 });

@@ -15,6 +15,7 @@ import {
   MicIcon,
   PencilIcon,
   PlusIcon,
+  TicketPlusIcon,
   XIcon,
 } from "lucide-react";
 import { type DragEvent, type ReactNode, useEffect, useState } from "react";
@@ -48,6 +49,7 @@ import { cn } from "~/lib/utils";
 import { OtherChatsList, SupportChatsList } from "../chatRole/ChatRoleSelect";
 import { useItemsHome } from "../home/itemsHomeData";
 import { TicketClose } from "../phoneNow/NeedSheet";
+import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { closeTicket } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { ticketType } from "../rowTypes/rowTypes";
@@ -1195,6 +1197,7 @@ const TICKETS_SHOWN = 3;
 function TicketsColumn(props: { readonly page: RepoPage }) {
   const [, setTicket] = useRepoTicket();
   const [all, setAll] = useState(false);
+  const [filing, setFiling] = useState(false);
   const now = new Date(useNowMinute());
   const open = props.page.tickets.filter((ticket) => ticket.state !== "closed");
   const closed = props.page.tickets.length - open.length;
@@ -1234,6 +1237,10 @@ function TicketsColumn(props: { readonly page: RepoPage }) {
             >
               {closed > 0 ? `${closed} closed recently · ` : ""}History ›
             </button>
+            {/* #56: the same New ticket form as Home, with this repo already chosen. */}
+            <Button size="xs" onClick={() => setFiling(true)}>
+              <TicketPlusIcon /> New ticket
+            </Button>
           </span>
         }
       />
@@ -1257,6 +1264,16 @@ function TicketsColumn(props: { readonly page: RepoPage }) {
           </DialogPanel>
         </DialogPopup>
       </Dialog>
+      {filing ? (
+        <PhoneNewTicket
+          panel
+          app={props.page.app}
+          onClose={() => {
+            setFiling(false);
+            void refreshRepoPage(props.page.app);
+          }}
+        />
+      ) : null}
     </section>
   );
 }
