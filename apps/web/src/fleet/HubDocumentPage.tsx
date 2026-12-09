@@ -12,6 +12,7 @@ import {
 } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { ChatListToggle, HomeButton } from "./HubBarButtons";
+import { installLinkMenu } from "./linkMenu";
 
 /** A hub page id is the hub's short hex id; anything else is not a hub page. */
 export function hubDocumentSrc(pageId: string, search: string): string | null {
@@ -56,6 +57,9 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
           title="Hub page"
           allow="clipboard-write"
           className="min-h-0 w-full flex-1 border-0 bg-background"
+          onLoad={(event) =>
+            installLinkMenu(event.currentTarget.contentDocument, event.currentTarget)
+          }
         />
       ) : (
         <div className="p-6 text-muted-foreground text-sm">This isn't a hub page address.</div>

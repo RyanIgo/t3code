@@ -24,6 +24,7 @@ import { PhoneNowPage } from "./phoneNow/PhoneNowPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
 import { appFromPath } from "./phoneRepos/phoneReposData";
 import { PhoneRepoPage, PhoneReposList } from "./phoneRepos/PhoneReposPage";
+import { installLinkMenu } from "./linkMenu";
 
 /** Scheduled tasks with the settings page's project and machine pickers, kept on this page. */
 function ScheduledHubPage() {
@@ -151,6 +152,9 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
           title={item.label}
           allow="clipboard-write"
           className="min-h-0 w-full flex-1 border-0 bg-background"
+          onLoad={(event) =>
+            installLinkMenu(event.currentTarget.contentDocument, event.currentTarget)
+          }
         />
       ) : (
         <div className="p-6 text-muted-foreground text-sm">

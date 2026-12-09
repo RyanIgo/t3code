@@ -71,6 +71,7 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useHomeHidesSidebar } from "../fleet/desktopHome/homeSidebar";
 import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
+import { useLinkMenu } from "../fleet/linkMenu";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -438,6 +439,8 @@ export function AppSidebarLayout({
   // Fleet fork: the Review window shows one chat, with no chat list; the desktop home (#11) uses
   // the left for its own For you column.
   const homeHidesSidebar = useHomeHidesSidebar();
+  // #34: right-click on a fleet link offers Open in your browser and Copy link.
+  useLinkMenu();
   // #35: a chat in the repo page's pop-up shows the chat alone.
   const showSidebar = showSidebarProp && !isReviewWindow() && !homeHidesSidebar && !isChatPopup;
   const gt = useGT();
