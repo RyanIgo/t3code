@@ -115,6 +115,11 @@ fleet/deploy-hub.sh <ssh-host> --hub-only                         # only fleet/h
 
 Updates upload only the files that changed since the running release.
 
+A desktop T3 app runs the client installed on its own computer, not the hub's, so a UI
+change reaches it only after `fleet/install-client.sh` on that computer. After every deploy
+that changes the client, reinstall it on the owner's computer (it restarts T3 there for about
+a minute), then `fleet/install-client.sh --check` should show the deployed commit.
+
 Then open `https://<host>.<tailnet>.ts.net`, add each machine once with a pairing link from
 `t3 pair --tailscale` on that machine, and open the same address on your other devices.
 Settings → Environments shows whether this browser is in step with the hub. Every device
