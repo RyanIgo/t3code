@@ -48,6 +48,7 @@ import { type RowType, needType, urgentRowType } from "../rowTypes/rowTypes";
 import { TypeChip } from "../rowTypes/TypeChip";
 import { PanelTitle, useInlinePanel } from "./panelTitle";
 import { RemindAtComputer } from "./RemindAtComputer";
+import { Tip } from "../TipButton";
 
 export const needLabel = (need: Need) =>
   need.deploy !== undefined ? "Deploy failed" : NEED_LABEL[need.kind];
@@ -158,13 +159,15 @@ export function SheetFrame({
           // #43: a bottom sheet's top: the grab handle, and an X to close it.
           <div className="relative flex h-11 shrink-0 items-center justify-center">
             <div className="h-1.5 w-12 rounded-full bg-muted-foreground/40" />
-            <SheetClose
-              aria-label="Close"
-              className="absolute -end-2 top-0"
-              render={<Button size="icon-lg" variant="ghost" />}
-            >
-              <XIcon />
-            </SheetClose>
+            <Tip tip="Close">
+              <SheetClose
+                aria-label="Close"
+                className="absolute -end-2 top-0"
+                render={<Button size="icon-lg" variant="ghost" />}
+              >
+                <XIcon />
+              </SheetClose>
+            </Tip>
           </div>
         ) : null}
         {children}

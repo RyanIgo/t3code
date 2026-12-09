@@ -26,6 +26,7 @@ import { useDictation } from "../workItems/dictation";
 import { PhoneMarkup } from "./PhoneMarkup";
 import { titleFromSaid } from "./phoneNowData";
 import { failToast } from "./phoneParts";
+import { Tip } from "../TipButton";
 
 interface Picture {
   readonly key: string;
@@ -191,9 +192,11 @@ export function PhoneNewTicket(props: {
     >
       <div className="border-b pt-safe">
         <header className="flex items-center gap-2 px-2 py-2">
-          <Button size="icon-xl" variant="ghost" aria-label="Close" onClick={props.onClose}>
-            <XIcon />
-          </Button>
+          <Tip tip="Close">
+            <Button size="icon-xl" variant="ghost" aria-label="Close" onClick={props.onClose}>
+              <XIcon />
+            </Button>
+          </Tip>
           <h1 className="flex-1 text-base font-semibold">New ticket</h1>
         </header>
       </div>
@@ -246,15 +249,17 @@ export function PhoneNewTicket(props: {
               className="min-h-24 flex-1"
             />
             {dictation.supported ? (
-              <Button
-                type="button"
-                size="icon-xl"
-                variant={dictation.listening ? "destructive" : "outline"}
-                aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
-                onClick={dictation.toggle}
-              >
-                <MicIcon />
-              </Button>
+              <Tip tip={dictation.listening ? "Stop dictating" : "Dictate"}>
+                <Button
+                  type="button"
+                  size="icon-xl"
+                  variant={dictation.listening ? "destructive" : "outline"}
+                  aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+                  onClick={dictation.toggle}
+                >
+                  <MicIcon />
+                </Button>
+              </Tip>
             ) : null}
           </div>
         </Field>
@@ -518,9 +523,11 @@ function RepoPicker(props: {
     <div data-keyboard-avoid className={frameClass(props.panel)}>
       <div className="border-b pt-safe">
         <header className="flex items-center gap-2 px-2 py-2">
-          <Button size="icon-xl" variant="ghost" aria-label="Back" onClick={props.onBack}>
-            <ChevronLeftIcon />
-          </Button>
+          <Tip tip="Back">
+            <Button size="icon-xl" variant="ghost" aria-label="Back" onClick={props.onBack}>
+              <ChevronLeftIcon />
+            </Button>
+          </Tip>
           <h1 className="flex-1 text-base font-semibold">Choose a repo</h1>
         </header>
       </div>

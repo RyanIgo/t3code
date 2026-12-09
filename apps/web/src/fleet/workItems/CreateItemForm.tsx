@@ -20,6 +20,7 @@ import { MarkupPrompt } from "./MarkupPrompt";
 import { emptyDraft, imageUrl, ITEM_TYPES, type ItemDraft, parseShorthand } from "./workItems";
 import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } from "./pictures";
 import { changeWorkItems } from "./workItemsStore";
+import { Tip } from "../TipButton";
 
 const joinNote = (current: string, added: string) =>
   [current.trim(), added.trim()].filter(Boolean).join("\n");
@@ -220,14 +221,16 @@ export function CreateItemForm(props: {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            aria-label="Close without creating"
-            onClick={props.onClose}
-            className="ml-auto cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <XIcon className="size-4" />
-          </button>
+          <Tip tip="Close without creating">
+            <button
+              type="button"
+              aria-label="Close without creating"
+              onClick={props.onClose}
+              className="ml-auto cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <XIcon className="size-4" />
+            </button>
+          </Tip>
         </div>
         <div className="min-h-0 overflow-y-auto px-3.5 py-3">
           {tab === "shorthand" ? (
@@ -347,14 +350,16 @@ export function CreateItemForm(props: {
                 {pictures.map((picture) => (
                   <span key={picture} className="relative">
                     <img src={imageUrl(picture)} alt="" className="h-14 rounded border" />
-                    <button
-                      type="button"
-                      aria-label="Remove picture"
-                      onClick={() => setPictures((list) => list.filter((p) => p !== picture))}
-                      className="absolute -top-1.5 -right-1.5 cursor-pointer rounded-full border bg-background p-0.5"
-                    >
-                      <XIcon className="size-3" />
-                    </button>
+                    <Tip tip="Remove picture">
+                      <button
+                        type="button"
+                        aria-label="Remove picture"
+                        onClick={() => setPictures((list) => list.filter((p) => p !== picture))}
+                        className="absolute -top-1.5 -right-1.5 cursor-pointer rounded-full border bg-background p-0.5"
+                      >
+                        <XIcon className="size-3" />
+                      </button>
+                    </Tip>
                   </span>
                 ))}
               </div>

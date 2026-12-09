@@ -56,3 +56,12 @@ export function useHomeHidesSidebar(): boolean {
   if (!onHome && chatsShown) showHomeChats(false);
   return onHome && !phone && !shown;
 }
+
+/** The home's For you list, so Home can put it back at the top. */
+export const FOR_YOU_LIST_ID = "desktop-home-for-you";
+
+/** #33: Home lands on the plain home: T3's chat list folded away and For you at the top. */
+export function resetHomeView(): void {
+  showHomeChats(false);
+  document.getElementById(FOR_YOU_LIST_ID)?.scrollTo({ top: 0 });
+}

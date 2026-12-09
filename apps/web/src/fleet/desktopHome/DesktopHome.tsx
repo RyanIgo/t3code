@@ -68,7 +68,14 @@ import { isRed, useUrgentRows } from "../phoneNow/urgentRows";
 import { urgentRowType } from "../rowTypes/rowTypes";
 import { TypeBadge, TypeChip } from "../rowTypes/TypeChip";
 import { PhoneItemsPage } from "../phoneItems/PhoneItemsPage";
-import { agentLook, type HomeRepo, useHubHome, waitingFor } from "../phoneRepos/phoneReposData";
+import {
+  agentChat,
+  agentLine,
+  agentLook,
+  type HomeRepo,
+  useHubHome,
+  waitingFor,
+} from "../phoneRepos/phoneReposData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { timeAgo } from "../workItems/workItems";
 import { WorkItemsPanel } from "../workItems/WorkItemsPanel";
@@ -88,7 +95,8 @@ import {
 } from "./desktopHomeData";
 import { DesktopRepoPage } from "./DesktopRepoPage";
 import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
-import { showHomeChats, useHomeChatsShown } from "./homeSidebar";
+import { FOR_YOU_LIST_ID, resetHomeView, showHomeChats, useHomeChatsShown } from "./homeSidebar";
+import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
 
 const CHIP_TONE = {
@@ -223,9 +231,16 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
             apps={apps}
             onSteer={() => show({ kind: "steer", app: null })}
             onNewTicket={() => show({ kind: "ticket" })}
-            onHome={() => show(null)}
+            onHome={() => {
+              // #33: Home resets the whole page: nothing open, chat list folded, list at the top.
+              resetHomeView();
+              show(null);
+            }}
           />
-          <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3 scrollbar-gutter-both">
+          <div
+            id={FOR_YOU_LIST_ID}
+            className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3 scrollbar-gutter-both"
+          >
             <ForYou
               groups={groups}
               now={now}
@@ -244,6 +259,8 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RightPane
             open={open}
+            repos={home.repos}
+            nowMs={nowMs}
             rows={listed}
             toTestCount={data.toTest.length}
             groups={groups}
@@ -302,34 +319,21 @@ function LeftHeader(props: {
           {props.working === 1 ? "" : "s"} working
         </span>
       </button>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label="Steer"
-        title="Steer (/)"
-        onClick={props.onSteer}
-      >
+      <TipButton size="icon-sm" variant="ghost" label="Steer (/)" onClick={props.onSteer}>
         <MicIcon />
-      </Button>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label="New ticket"
-        title="New ticket"
-        onClick={props.onNewTicket}
-      >
+      </TipButton>
+      <TipButton size="icon-sm" variant="ghost" label="New ticket" onClick={props.onNewTicket}>
         <PlusIcon />
-      </Button>
-      <Button
+      </TipButton>
+      <TipButton
         size="icon-sm"
         variant="ghost"
-        aria-label={chats ? "Hide the chat list" : "Show the chat list"}
+        label={chats ? "Hide T3's chat list" : "Show T3's chat list"}
         aria-pressed={chats}
-        title={chats ? "Hide T3's chat list" : "Chats: show T3's chat list"}
         onClick={() => showHomeChats(!chats)}
       >
         <PanelLeftIcon />
-      </Button>
+      </TipButton>
       <HomeMenu apps={props.apps} />
     </WorkspacePageHeader>
   );
@@ -338,6 +342,8 @@ function LeftHeader(props: {
 /** The right of the home: what is open, or the summary. */
 function RightPane(props: {
   readonly open: HomeOpen | null;
+  readonly repos: ReadonlyArray<HomeRepo>;
+  readonly nowMs: number;
   readonly rows: ReadonlyArray<UrgentRow>;
   readonly groups: ReturnType<typeof forYouGroups>;
   readonly toTestCount: number;
@@ -357,9 +363,9 @@ function RightPane(props: {
   const { open } = props;
   const close = () => props.onShow(null);
   const closeButton = (
-    <Button size="icon" variant="ghost" aria-label="Close" onClick={close}>
+    <TipButton size="icon" variant="ghost" label="Close" onClick={close}>
       <XIcon />
-    </Button>
+    </TipButton>
   );
   if (open === null)
     return (
@@ -372,6 +378,9 @@ function RightPane(props: {
         onSteer={props.onSteer}
         onNewTicket={() => props.onShow({ kind: "ticket" })}
         onFirst={props.onFirst}
+        repos={props.repos}
+        nowMs={props.nowMs}
+        onOpenRepo={(app) => props.onShow({ kind: "repo", app })}
       />
     );
   // #15: a repo opens full width, in place of the whole home (DesktopHome).
@@ -488,6 +497,9 @@ function HomeSummary(props: {
   readonly onSteer: (text: string) => void;
   readonly onNewTicket: () => void;
   readonly onFirst: (key: string) => void;
+  readonly repos: ReadonlyArray<HomeRepo>;
+  readonly nowMs: number;
+  readonly onOpenRepo: (app: string) => void;
 }) {
   const [text, setText] = useState("");
   const { urgent, answers } = props.groups;
@@ -569,10 +581,23 @@ function HomeSummary(props: {
             </button>
           ))}
         </div>
+        <div className="grid gap-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+          <button
+            type="button"
+            onClick={props.onNewTicket}
+            className="flex cursor-pointer flex-col items-start gap-2 self-start rounded-xl border border-dashed bg-card p-4 text-left hover:border-ring/50"
+          >
+            <span className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <PlusIcon className="size-4" />
+            </span>
+            <span className="text-sm font-semibold">New ticket</span>
+            <span className="text-xs text-muted-foreground">
+              A bug, a question or a change, with pictures. It goes on the repo's page.
+            </span>
+          </button>
+          <DeveloperAgents repos={props.repos} nowMs={props.nowMs} onOpenRepo={props.onOpenRepo} />
+        </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <Button size="sm" variant="outline" onClick={props.onNewTicket}>
-            <PlusIcon /> New ticket
-          </Button>
           <span>
             <kbd className="rounded border px-1">J</kbd> /{" "}
             <kbd className="rounded border px-1">K</kbd> next and previous ·{" "}
@@ -583,6 +608,84 @@ function HomeSummary(props: {
     </div>
   );
 }
+
+/**
+ * #33: each repo's two developer agents (front-end and developer), one click from home. A dot
+ * says how each is doing; a click opens its chat, or the repo when it has no live chat.
+ */
+function DeveloperAgents(props: {
+  readonly repos: ReadonlyArray<HomeRepo>;
+  readonly nowMs: number;
+  readonly onOpenRepo: (app: string) => void;
+}) {
+  const openChat = useOpenChat();
+  const repos = props.repos.filter((repo) =>
+    repo.roster.some((agent) => DEV_ROLES.includes(agent.role)),
+  );
+  return (
+    <section className="flex min-w-0 flex-col rounded-xl border bg-card">
+      <h3 className="border-b px-4 py-2.5 text-sm font-semibold">Developer agents</h3>
+      {repos.length === 0 ? (
+        <p className="p-4 text-xs text-muted-foreground">No repo has its agents yet.</p>
+      ) : (
+        <ul className="flex max-h-72 flex-col overflow-y-auto py-1">
+          {repos.map((repo) => (
+            <li key={repo.app} className="flex items-center gap-2 px-4 py-1">
+              <Tip tip={`Open ${repo.app}'s page`}>
+                <button
+                  type="button"
+                  onClick={() => props.onOpenRepo(repo.app)}
+                  className="min-w-0 flex-1 cursor-pointer truncate text-left text-sm hover:underline"
+                >
+                  {repo.app}
+                </button>
+              </Tip>
+              {DEV_ROLES.map((role) => {
+                const agent = repo.roster.find((entry) => entry.role === role);
+                if (!agent) return null;
+                const chat = agentChat(agent, props.nowMs);
+                const look = agentLook(agent, props.nowMs);
+                return (
+                  <Tip
+                    key={role}
+                    tip={`${roleShort(role)}: ${agentLine(agent, props.nowMs)}${chat ? "" : " (opens the repo)"}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        chat
+                          ? openChat(chat.threadId, chat.environmentId ?? null)
+                          : props.onOpenRepo(repo.app)
+                      }
+                      className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs hover:bg-muted"
+                    >
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          look === "waiting"
+                            ? "bg-warning"
+                            : look === "working"
+                              ? "bg-info"
+                              : look === "idle"
+                                ? "bg-success"
+                                : "bg-muted-foreground/30",
+                        )}
+                      />
+                      {roleShort(role)}
+                    </button>
+                  </Tip>
+                );
+              })}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const DEV_ROLES: ReadonlyArray<HomeRepo["roster"][number]["role"]> = ["frontend", "developer"];
 
 /** ☰: the pages visited now and then; a dot when a machine needs attention. */
 function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
@@ -644,18 +747,20 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
   ];
   return (
     <Menu>
-      <MenuTrigger
-        render={
-          <button
-            type="button"
-            aria-label="Menu"
-            className="relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
-          />
-        }
-      >
-        <MenuIcon className="size-5" />
-        <MachinesAttentionDot className="absolute end-1 top-1" />
-      </MenuTrigger>
+      <Tip tip="More: machines, repos, settings">
+        <MenuTrigger
+          render={
+            <button
+              type="button"
+              aria-label="Menu"
+              className="relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+            />
+          }
+        >
+          <MenuIcon className="size-5" />
+          <MachinesAttentionDot className="absolute end-1 top-1" />
+        </MenuTrigger>
+      </Tip>
       <MenuPopup align="end">
         <MenuSub>
           <MenuSubTrigger>

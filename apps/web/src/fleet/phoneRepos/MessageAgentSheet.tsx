@@ -12,6 +12,7 @@ import { SheetFrame } from "../phoneNow/NeedSheet";
 import { failToast } from "../phoneNow/phoneParts";
 import { usePhonePictures } from "../phoneNow/phonePictures";
 import { type Delivery, messageAgent } from "./phoneReposData";
+import { Tip } from "../TipButton";
 
 export interface MessageTarget {
   readonly app: string;
@@ -109,15 +110,17 @@ function MessageBody({
           className="min-h-24 flex-1"
         />
         {dictation.supported ? (
-          <Button
-            type="button"
-            size="icon-xl"
-            variant={dictation.listening ? "destructive" : "outline"}
-            aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
-            onClick={dictation.toggle}
-          >
-            <MicIcon />
-          </Button>
+          <Tip tip={dictation.listening ? "Stop dictating" : "Dictate"}>
+            <Button
+              type="button"
+              size="icon-xl"
+              variant={dictation.listening ? "destructive" : "outline"}
+              aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+              onClick={dictation.toggle}
+            >
+              <MicIcon />
+            </Button>
+          </Tip>
         ) : null}
       </div>
       {pictures.buttons}

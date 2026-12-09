@@ -994,14 +994,16 @@ function Pictures(props: {
             />
           </a>
           {props.onRemove ? (
-            <button
-              type="button"
-              aria-label="Remove picture"
-              onClick={() => props.onRemove?.(id)}
-              className="absolute -top-1.5 -right-1.5 cursor-pointer rounded-full border bg-background p-0.5"
-            >
-              <XIcon className="size-3" />
-            </button>
+            <Tip tip="Remove picture">
+              <button
+                type="button"
+                aria-label="Remove picture"
+                onClick={() => props.onRemove?.(id)}
+                className="absolute -top-1.5 -right-1.5 cursor-pointer rounded-full border bg-background p-0.5"
+              >
+                <XIcon className="size-3" />
+              </button>
+            </Tip>
           ) : null}
         </span>
       ))}

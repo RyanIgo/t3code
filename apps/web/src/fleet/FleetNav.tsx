@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { resetHomeView } from "./desktopHome/homeSidebar";
 import {
   CalendarClockIcon,
   FolderGit2Icon,
@@ -39,7 +40,11 @@ export function FleetHeaderLinks() {
         <button
           type="button"
           aria-label={item.label}
-          onClick={() => void navigate({ to: "/hub/$page", params: { page: item.id } })}
+          onClick={() => {
+            // #33: Home always lands on the plain home: nothing open, T3's chat list folded away.
+            if (item.id === "overview") resetHomeView();
+            void navigate({ to: "/hub/$page", params: { page: item.id } });
+          }}
           className="relative z-10 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/70 outline-hidden hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-3.5"
         />
       }

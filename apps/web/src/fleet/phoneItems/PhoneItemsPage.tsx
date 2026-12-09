@@ -56,6 +56,7 @@ import {
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { itemChecks, type MovePlace, type PhoneCheck, rowMove } from "./phoneItemsData";
+import { Tip } from "../TipButton";
 
 const MODES: ReadonlyArray<{
   readonly id: WorkMode;
@@ -182,15 +183,17 @@ function NoteBox(props: {
           className="min-h-11 flex-1"
         />
         {dictation.supported ? (
-          <Button
-            type="button"
-            size="icon-xl"
-            variant={dictation.listening ? "destructive" : "outline"}
-            aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
-            onClick={dictation.toggle}
-          >
-            <MicIcon />
-          </Button>
+          <Tip tip={dictation.listening ? "Stop dictating" : "Dictate"}>
+            <Button
+              type="button"
+              size="icon-xl"
+              variant={dictation.listening ? "destructive" : "outline"}
+              aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+              onClick={dictation.toggle}
+            >
+              <MicIcon />
+            </Button>
+          </Tip>
         ) : null}
       </div>
       {pictures.buttons}
@@ -614,30 +617,34 @@ export function PhoneItemsPage(props: {
   const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
 
   const back = (
-    <Button
-      size="icon-lg"
-      variant="ghost"
-      aria-label={open ? "All items" : embedded ? "Close" : "Back"}
-      onClick={() =>
-        open ? setOpenId(null) : embedded ? embedded.onClose() : router.history.back()
-      }
-    >
-      <ChevronLeftIcon />
-    </Button>
+    <Tip tip={open ? "All items" : embedded ? "Close" : "Back"}>
+      <Button
+        size="icon-lg"
+        variant="ghost"
+        aria-label={open ? "All items" : embedded ? "Close" : "Back"}
+        onClick={() =>
+          open ? setOpenId(null) : embedded ? embedded.onClose() : router.history.back()
+        }
+      >
+        <ChevronLeftIcon />
+      </Button>
+    </Tip>
   );
   const chatButton = (
     <span className="flex items-center gap-1">
       {app ? (
         <SteerButton compact onClick={() => setSteer({ app, chat: { threadId, name: title } })} />
       ) : null}
-      <Button
-        size="icon-lg"
-        variant="ghost"
-        aria-label="Open the chat"
-        onClick={() => openChat(threadId, props.environmentId)}
-      >
-        <MessageSquareIcon />
-      </Button>
+      <Tip tip="Open the chat">
+        <Button
+          size="icon-lg"
+          variant="ghost"
+          aria-label="Open the chat"
+          onClick={() => openChat(threadId, props.environmentId)}
+        >
+          <MessageSquareIcon />
+        </Button>
+      </Tip>
     </span>
   );
 

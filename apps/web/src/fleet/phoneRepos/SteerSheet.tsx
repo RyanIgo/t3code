@@ -43,6 +43,7 @@ import {
   steerContext,
 } from "./steer";
 import { type SteerMode, sendSteer } from "./steerSend";
+import { Tip } from "../TipButton";
 
 /** What Steer steers: a whole repo, or one of its chats. */
 export interface SteerTarget {
@@ -343,15 +344,17 @@ export function SteerBody({
           className="min-h-24 flex-1"
         />
         {dictation.supported ? (
-          <Button
-            type="button"
-            size="icon-xl"
-            variant={dictation.listening ? "destructive" : "outline"}
-            aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
-            onClick={dictation.toggle}
-          >
-            <MicIcon />
-          </Button>
+          <Tip tip={dictation.listening ? "Stop dictating" : "Dictate"}>
+            <Button
+              type="button"
+              size="icon-xl"
+              variant={dictation.listening ? "destructive" : "outline"}
+              aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+              onClick={dictation.toggle}
+            >
+              <MicIcon />
+            </Button>
+          </Tip>
         ) : null}
       </div>
       {kept.length > 0 ? (
@@ -567,15 +570,17 @@ function ChipRow(props: {
             </span>
           ) : null}
         </span>
-        <Button
-          size="icon-xl"
-          variant="ghost"
-          aria-label={editing ? "Done editing" : "Edit"}
-          aria-expanded={editing}
-          onClick={() => setEditing(!editing)}
-        >
-          {editing ? <CheckIcon /> : <PencilIcon />}
-        </Button>
+        <Tip tip={editing ? "Done editing" : "Edit"}>
+          <Button
+            size="icon-xl"
+            variant="ghost"
+            aria-label={editing ? "Done editing" : "Edit"}
+            aria-expanded={editing}
+            onClick={() => setEditing(!editing)}
+          >
+            {editing ? <CheckIcon /> : <PencilIcon />}
+          </Button>
+        </Tip>
       </div>
       {missing ? (
         <div className="flex flex-col gap-1.5 ps-1">

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 
 import { canvasFile } from "../markup/markupOutput";
+import { Tip } from "../TipButton";
 
 type Stroke = ReadonlyArray<{ readonly x: number; readonly y: number }>;
 
@@ -74,23 +75,27 @@ export function PhoneMarkup(props: {
     <div data-keyboard-avoid className="fixed inset-0 z-70 flex flex-col bg-black">
       <div className="pt-safe">
         <div className="flex items-center gap-2 p-2 text-white">
-          <Button size="icon-xl" variant="ghost" aria-label="Cancel" onClick={props.onCancel}>
-            <XIcon className="text-white" />
-          </Button>
+          <Tip tip="Cancel">
+            <Button size="icon-xl" variant="ghost" aria-label="Cancel" onClick={props.onCancel}>
+              <XIcon className="text-white" />
+            </Button>
+          </Tip>
           <span className="flex-1 text-sm">Draw on the picture</span>
-          <Button
-            size="icon-xl"
-            variant="ghost"
-            aria-label="Undo"
-            disabled={strokes.length === 0}
-            onClick={() => {
-              const next = strokes.slice(0, -1);
-              setStrokes(next);
-              paint(next);
-            }}
-          >
-            <Undo2Icon className="text-white" />
-          </Button>
+          <Tip tip="Undo">
+            <Button
+              size="icon-xl"
+              variant="ghost"
+              aria-label="Undo"
+              disabled={strokes.length === 0}
+              onClick={() => {
+                const next = strokes.slice(0, -1);
+                setStrokes(next);
+                paint(next);
+              }}
+            >
+              <Undo2Icon className="text-white" />
+            </Button>
+          </Tip>
           <Button
             disabled={!ready}
             onClick={() => {

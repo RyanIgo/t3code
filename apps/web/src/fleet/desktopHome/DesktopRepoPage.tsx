@@ -101,6 +101,7 @@ import {
 } from "./desktopRepoData";
 import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
+import { Tip } from "../TipButton";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -422,14 +423,16 @@ function AgentCard(props: {
             {queued.map((entry) => (
               <li key={entry.id} className="flex items-center gap-1 text-xs">
                 <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-                <button
-                  type="button"
-                  aria-label={`Pull back ${entry.title}`}
-                  className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted"
-                  onClick={() => void pullBack(page, entry.id, entry.title, entry.threadId)}
-                >
-                  <XIcon className="size-3" />
-                </button>
+                <Tip tip="Pull back: take it off the queue">
+                  <button
+                    type="button"
+                    aria-label={`Pull back ${entry.title}`}
+                    className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                    onClick={() => void pullBack(page, entry.id, entry.title, entry.threadId)}
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                </Tip>
               </li>
             ))}
           </ul>

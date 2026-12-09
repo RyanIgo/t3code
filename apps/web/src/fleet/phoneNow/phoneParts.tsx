@@ -12,6 +12,7 @@ import { useEnvironments } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { useDictation } from "../workItems/dictation";
+import { Tip } from "../TipButton";
 
 /**
  * Fleet fork (#12): set by the desktop home. At a computer everything can be done, so the phone's
@@ -167,24 +168,28 @@ export function ReplyBox(props: {
         className="min-h-11 flex-1"
       />
       {dictation.supported ? (
-        <Button
-          type="button"
-          size="icon-xl"
-          variant={dictation.listening ? "destructive" : "outline"}
-          aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
-          onClick={dictation.toggle}
-        >
-          <MicIcon />
-        </Button>
+        <Tip tip={dictation.listening ? "Stop dictating" : "Dictate"}>
+          <Button
+            type="button"
+            size="icon-xl"
+            variant={dictation.listening ? "destructive" : "outline"}
+            aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+            onClick={dictation.toggle}
+          >
+            <MicIcon />
+          </Button>
+        </Tip>
       ) : null}
-      <Button
-        type="submit"
-        size="icon-xl"
-        aria-label={props.sendLabel ?? "Send"}
-        disabled={props.busy || !text.trim()}
-      >
-        <SendIcon />
-      </Button>
+      <Tip tip={props.sendLabel ?? "Send"}>
+        <Button
+          type="submit"
+          size="icon-xl"
+          aria-label={props.sendLabel ?? "Send"}
+          disabled={props.busy || !text.trim()}
+        >
+          <SendIcon />
+        </Button>
+      </Tip>
     </form>
   );
 }
