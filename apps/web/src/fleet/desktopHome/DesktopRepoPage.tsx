@@ -101,7 +101,7 @@ import {
 import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 import { Tip } from "../TipButton";
-import { chatHref, linkClick, repoHref } from "../fleetLinks";
+import { chatHref, itemHref, linkClick, repoHref } from "../fleetLinks";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
@@ -473,15 +473,20 @@ function AgentCard(props: {
       <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
         {chat ? (
           <>
-            <Button size="sm" onClick={() => setPopup(popupOf(chat))}>
+            <Button
+              size="sm"
+              render={<a href={chatHref(chat.threadId, chat.environmentId ?? null)} />}
+              onClick={linkClick(() => setPopup(popupOf(chat)))}
+            >
               <MessageSquareIcon /> Chat
             </Button>
             <Button
               size="sm"
               variant="outline"
-              onClick={() =>
-                openItem({ threadId: chat.threadId, environmentId: chat.environmentId ?? null })
-              }
+              render={<a href={itemHref(chat.threadId, chat.environmentId ?? null)} />}
+              onClick={linkClick(() =>
+                openItem({ threadId: chat.threadId, environmentId: chat.environmentId ?? null }),
+              )}
             >
               <ListChecksIcon /> Items
             </Button>
@@ -1131,9 +1136,9 @@ function WorkItemsList(props: {
   const agents = props.rows.filter((row) => row.muted);
   const row = (entry: RepoItemRow) => (
     <li key={`${entry.threadId}:${entry.item.id}`}>
-      <button
-        type="button"
-        onClick={() => openItem(entry, entry.item.number)}
+      <a
+        href={itemHref(entry.threadId, entry.environmentId, entry.item.number)}
+        onClick={linkClick(() => openItem(entry, entry.item.number))}
         className={cn(
           "flex w-full cursor-pointer items-center gap-2 border-b py-2 text-left text-sm last:border-b-0 hover:bg-muted/50",
           entry.muted && "opacity-55 grayscale",
@@ -1153,7 +1158,7 @@ function WorkItemsList(props: {
           wontDo={entry.item.summary.wontDo}
           changeable={false}
         />
-      </button>
+      </a>
     </li>
   );
   return (

@@ -17,6 +17,16 @@ export const chatHref = (threadId: string, environmentId: string | null): string
     ? `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`
     : undefined;
 
+/** A Work Item's address: its chat with the item open. */
+export const itemHref = (
+  threadId: string,
+  environmentId: string | null,
+  item?: number,
+): string | undefined => {
+  const chat = chatHref(threadId, environmentId);
+  return chat && item !== undefined ? `${chat}?item=${item}` : chat;
+};
+
 /** A repo page's address, with a ticket open when given. */
 export const repoHref = (app: string, ticket?: string): string =>
   `/hub/repos?path=${encodeURIComponent(`/fleet/project?app=${encodeURIComponent(app)}`)}${
