@@ -24,7 +24,7 @@ import { cn } from "~/lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { clearReminder, refreshNeeds } from "../needs/needsData";
+import { clearReminder, needSource, refreshNeeds } from "../needs/needsData";
 import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
@@ -200,7 +200,7 @@ export function PhoneNowPage() {
             <span className="flex w-full items-center gap-1.5 text-xs">
               <TypeChip type={needType(need)} label={needLabel(need)} />
               <span className="min-w-0 truncate text-muted-foreground">
-                {[need.chat ?? need.app, need.item ? `#${need.item.number}` : null]
+                {[...needSource(need), need.item ? `#${need.item.number}` : null]
                   .filter(Boolean)
                   .join(" · ")}
               </span>

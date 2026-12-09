@@ -14,8 +14,18 @@ self.addEventListener("push", (event) => {
         const needs = Array.isArray(data.needs) ? data.needs : [];
         const newest = needs.toSorted((a, b) => String(b.at).localeCompare(String(a.at)))[0];
         const title = needs.length > 1 ? `${needs.length} things need you` : "Something needs you";
+        // Who is asking first (repo › agent › Work Item), then the ask itself.
+        const source = newest
+          ? [
+              newest.app,
+              newest.chat && newest.chat !== newest.app ? newest.chat : null,
+              newest.item ? `#${newest.item.number} ${newest.item.title}` : null,
+            ]
+              .filter(Boolean)
+              .join(" › ")
+          : "";
         const body = newest
-          ? `${newest.text}${newest.chat ? ` (${newest.chat})` : ""}`
+          ? `${source ? `${source}\n` : ""}${newest.text}`
           : "Open Now to see it.";
         return self.registration.showNotification(title, {
           body,

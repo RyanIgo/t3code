@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { needAnswerBody, needContext, needSnoozeBody, needSource } from "./needsData";
+
+describe("Needs you entries", () => {
+  it("lead with repo, then agent, then Work Item", () => {
+    const need = {
+      app: "Dev platform (T3 + agents)",
+      chat: "Front-end developer",
+      item: { number: 53, title: "Screen: Hub test sheet" },
+    };
+    expect(needContext(need)).toBe(
+      "Dev platform (T3 + agents) › Front-end developer › #53 Screen: Hub test sheet",
+    );
+    expect(needSource({ app: "Precon", chat: "Precon" })).toEqual(["Precon"]);
+    expect(needSource({ app: null, chat: "A chat" })).toEqual(["A chat"]);
+  });
+
+  it("answer and snooze a Work Item question as that question", () => {
+    const need = { question: "q1", item: { id: "i1" } };
+    expect(needAnswerBody(need, "Yes")).toEqual({
+      op: "answer",
+      item: "i1",
+      question: "q1",
+      answer: "Yes",
+    });
+    expect(needSnoozeBody(need, new Date("2026-12-09T12:00:00Z"))).toMatchObject({
+      op: "question-snooze",
+      question: "q1",
+    });
+  });
+});

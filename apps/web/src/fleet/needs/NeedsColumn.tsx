@@ -24,6 +24,7 @@ import {
   NEED_LABEL,
   type Need,
   needAnswerBody,
+  needContext,
   needSnoozeBody,
   type Reminder,
   refreshNeeds,
@@ -105,12 +106,8 @@ function NeedRow(props: {
           {timeAgo(need.at, props.now)}
         </span>
       </div>
-      <p className="mt-1 text-sm leading-snug font-medium">{need.text}</p>
-      <p className="mt-0.5 truncate text-2xs text-muted-foreground">
-        {[need.chat ?? need.app, need.item ? `#${need.item.number} ${need.item.title}` : null]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
+      <p className="mt-1 text-2xs leading-snug text-muted-foreground">{needContext(need)}</p>
+      <p className="mt-0.5 text-sm leading-snug font-medium">{need.text}</p>
       <div className="mt-1.5 flex flex-wrap gap-1">
         {need.options.map((option) => (
           <Button key={option} size="xs" disabled={busy} onClick={() => answer(option)}>

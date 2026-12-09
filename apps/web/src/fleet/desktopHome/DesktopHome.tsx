@@ -42,7 +42,7 @@ import { useIssuesSupported, usePullRequestsSupported } from "~/state/environmen
 import type { FleetHubSearch } from "../FleetHubPage";
 import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { needAnswerBody, refreshNeeds } from "../needs/needsData";
+import { needAnswerBody, needSource, refreshNeeds } from "../needs/needsData";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
@@ -1147,7 +1147,7 @@ function UrgentCard(props: {
     row.kind === "need"
       ? {
           context: [
-            row.need.chat ?? row.need.app,
+            ...needSource(row.need),
             row.need.item ? `#${row.need.item.number}` : null,
             onMachine(machineOf(row.need.environmentId, row.need.machine, row.need.threadId)),
           ]

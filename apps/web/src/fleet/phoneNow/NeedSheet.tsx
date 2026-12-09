@@ -20,6 +20,7 @@ import {
   NEED_LABEL,
   type Need,
   needAnswerBody,
+  needSource,
   needSnoozeBody,
   refreshNeeds,
   reminderKey,
@@ -578,7 +579,7 @@ function NeedSheetBody({
         label={needLabel(need)}
         context={
           [
-            need.chat ?? need.app,
+            ...needSource(need),
             need.item ? `Work Item #${need.item.number}` : null,
             onMachine(machineOf(need.environmentId, need.machine, need.threadId)),
           ]
