@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 
+import { itemHref } from "../fleetLinks";
 import { createHubResource } from "../hubResource";
 
 /**
@@ -179,4 +180,21 @@ export function needContext(need: {
   return [...needSource(need), need.item ? `#${need.item.number} ${need.item.title}` : null]
     .filter(Boolean)
     .join(" › ");
+}
+
+/** Where a Needs you entry's "Open" link goes (#58): its Work Item, else its chat. */
+export interface NeedLink {
+  readonly href: string;
+  readonly label: "Open item" | "Open chat" | "Open ticket";
+}
+
+/** The entry's Work Item (or chat, for a chat-only ask); null while its machine is unknown. */
+export function needLink(need: {
+  readonly threadId: string;
+  readonly environmentId: string | null;
+  readonly item: { readonly number: number } | null;
+}): NeedLink | null {
+  const href = itemHref(need.threadId, need.environmentId, need.item?.number);
+  if (!href) return null;
+  return { href, label: need.item ? "Open item" : "Open chat" };
 }

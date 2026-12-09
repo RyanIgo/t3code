@@ -19,12 +19,14 @@ import { ItemClosePopover } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { MaybeSettledTag } from "./MaybeSettledTag";
+import { OpenNeedLink } from "./OpenNeedLink";
 import {
   clearReminder,
   NEED_LABEL,
   type Need,
   needAnswerBody,
   needContext,
+  needLink,
   needSnoozeBody,
   type Reminder,
   refreshNeeds,
@@ -142,6 +144,7 @@ function NeedRow(props: {
             onClosed={() => void refreshNeeds()}
           />
         ) : null}
+        <OpenNeedLink link={needLink(need)} />
         {props.onMoreInfo ? (
           <Tip tip="Open the item and its chat">
             <Button size="xs" variant="ghost" onClick={() => props.onMoreInfo?.(need)}>
@@ -247,6 +250,17 @@ function ReminderRow(props: {
             <InfoIcon /> Open
           </Button>
         ) : null}
+        <OpenNeedLink
+          link={
+            reminder.threadId
+              ? needLink({
+                  threadId: reminder.threadId,
+                  environmentId: reminder.environmentId,
+                  item: reminder.number === null ? null : { number: reminder.number },
+                })
+              : null
+          }
+        />
         <Button
           size="xs"
           variant="ghost"
@@ -339,8 +353,8 @@ export function NeedsColumn(props: {
 
 /**
  * #38: Needs you in the Review window, folded to one alert ("3 need you") beside the chat's Work
- * Items. It opens a pop-up with every need, its answers, Snooze and Close; nothing in it opens
- * another chat.
+ * Items. It opens a pop-up with every need, its answers, Snooze and Close; "Open item" (#58)
+ * opens an entry's Work Item in a new tab, leaving this window as it is.
  */
 export function NeedsAlert(props: { readonly now: Date }) {
   const { needs, snoozed, reminders = [] } = useNeeds();

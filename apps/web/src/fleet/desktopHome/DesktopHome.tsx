@@ -43,6 +43,7 @@ import type { FleetHubSearch } from "../FleetHubPage";
 import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { needAnswerBody, needSource, refreshNeeds } from "../needs/needsData";
+import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
@@ -56,6 +57,7 @@ import {
   ticketNext,
   toTestByChat,
   type UrgentRow,
+  urgentRowLink,
 } from "../phoneNow/phoneNowData";
 import {
   AtComputerProvider,
@@ -1229,6 +1231,7 @@ function UrgentCard(props: {
             {option}
           </Button>
         ))}
+        <OpenNeedLink link={urgentRowLink(row)} />
         <span className="ms-auto flex items-center gap-2 text-xs text-muted-foreground">
           {timeAgo(row.at, now)}
         </span>
@@ -1281,22 +1284,27 @@ function AnswerCard(props: {
           : null;
   if (!view) return null;
   return (
-    <button
-      type="button"
+    <div
       aria-current={props.selected ? "true" : undefined}
-      onClick={props.onOpen}
       className={cn(
-        "flex w-full cursor-pointer items-center gap-2 rounded-lg border border-l-4 border-l-guest bg-card px-2.5 py-2 text-left hover:bg-muted/60",
+        "flex w-full items-center gap-1 rounded-lg border border-l-4 border-l-guest bg-card pe-1.5 hover:bg-muted/60",
         props.selected && SELECTED,
       )}
     >
-      <TypeBadge type={urgentRowType(row)} />
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm leading-snug font-semibold">{view.title}</span>
-        <span className="block truncate text-xs text-muted-foreground">{view.detail}</span>
-        {view.settled ? <MaybeSettledTag /> : null}
-      </span>
-    </button>
+      <button
+        type="button"
+        onClick={props.onOpen}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-2 ps-2.5 text-left"
+      >
+        <TypeBadge type={urgentRowType(row)} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm leading-snug font-semibold">{view.title}</span>
+          <span className="block truncate text-xs text-muted-foreground">{view.detail}</span>
+          {view.settled ? <MaybeSettledTag /> : null}
+        </span>
+      </button>
+      <OpenNeedLink link={urgentRowLink(row)} />
+    </div>
   );
 }
 

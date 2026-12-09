@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { needAnswerBody, needContext, needSnoozeBody, needSource } from "./needsData";
+import { needAnswerBody, needContext, needLink, needSnoozeBody, needSource } from "./needsData";
 
 describe("Needs you entries", () => {
   it("lead with repo, then agent, then Work Item", () => {
@@ -32,5 +32,19 @@ describe("Needs you entries", () => {
       op: "question-snooze",
       question: "q1",
     });
+  });
+});
+
+describe("Open item (#58)", () => {
+  it("goes to the Work Item, else the chat, else nowhere", () => {
+    expect(needLink({ threadId: "t 1", environmentId: "env", item: { number: 58 } })).toEqual({
+      href: "/env/t%201?item=58",
+      label: "Open item",
+    });
+    expect(needLink({ threadId: "t1", environmentId: "env", item: null })).toEqual({
+      href: "/env/t1",
+      label: "Open chat",
+    });
+    expect(needLink({ threadId: "t1", environmentId: null, item: { number: 58 } })).toBeNull();
   });
 });

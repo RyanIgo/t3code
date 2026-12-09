@@ -29,7 +29,8 @@ import {
   type NowReason,
 } from "./fleetSidebar.logic";
 import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
-import { clearReminder, NEED_LABEL, needContext, useNeeds } from "../needs/needsData";
+import { clearReminder, NEED_LABEL, needContext, needLink, useNeeds } from "../needs/needsData";
+import { OpenNeedLink } from "../needs/OpenNeedLink";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
@@ -220,6 +221,7 @@ export function FleetSidebarList({
                     {needContext(need)}
                   </div>
                   <div className="line-clamp-2">{need.text}</div>
+                  <OpenNeedLink look="text" link={needLink(need)} />
                 </div>
               </li>
             ))}
@@ -252,6 +254,18 @@ export function FleetSidebarList({
                       {reminder.number !== null ? ` · #${reminder.number}` : ""} · {reminder.text}
                       {thread ? "" : ` · ${reminder.chat ?? reminder.app ?? reminder.title}`}
                     </span>
+                    <OpenNeedLink
+                      look="text"
+                      link={
+                        reminder.threadId
+                          ? needLink({
+                              threadId: reminder.threadId,
+                              environmentId: reminder.environmentId,
+                              item: reminder.number === null ? null : { number: reminder.number },
+                            })
+                          : null
+                      }
+                    />
                     <button
                       type="button"
                       aria-label="Clear this reminder"
