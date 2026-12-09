@@ -97,6 +97,9 @@ export function SteerButton(props: { readonly onClick: () => void; readonly comp
  * Fleet fork (#8): the phone's Repos tab, one card per repo, sorted by what's waiting on Rigo
  * (most first); a tap opens its page, 🎙 Steer gives the repo a direction without opening it.
  */
+/** #48: other chats shown per repo before "All N". */
+const OTHER_SHOWN = 3;
+
 export function PhoneReposList() {
   const home = useHubHome();
   const phone = usePhoneNow();
@@ -213,6 +216,46 @@ export function PhoneReposList() {
                         </button>
                       );
                     })}
+                  </span>
+                ) : null}
+                {/* #48: the repo's other open chats, so "not set" never reads as "no chats". */}
+                {(repo.otherChats?.length ?? 0) > 0 ? (
+                  <span className="flex flex-col border-t pt-1">
+                    <span className="text-2xs text-muted-foreground">
+                      Other chats · {repo.otherChats?.length} (not set as an agent)
+                    </span>
+                    {repo.otherChats?.slice(0, OTHER_SHOWN).map((other) => (
+                      <button
+                        type="button"
+                        key={other.threadId}
+                        onClick={() => openChat(other.threadId, other.environmentId)}
+                        className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg text-left text-xs active:bg-muted"
+                      >
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "size-2 shrink-0 rounded-full",
+                            other.working ? "bg-info" : "bg-muted-foreground/40",
+                          )}
+                        />
+                        <span className="min-w-0 flex-1 truncate">
+                          {other.title || other.threadId.slice(0, 8)}
+                        </span>
+                        <ChevronRightIcon
+                          aria-hidden
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                      </button>
+                    ))}
+                    {(repo.otherChats?.length ?? 0) > OTHER_SHOWN ? (
+                      <button
+                        type="button"
+                        onClick={open}
+                        className="min-h-9 cursor-pointer text-left text-xs text-primary"
+                      >
+                        All {repo.otherChats?.length} on the repo page ›
+                      </button>
+                    ) : null}
                   </span>
                 ) : null}
               </li>

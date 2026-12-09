@@ -780,6 +780,8 @@ export function homeView(doc, nowMs = Date.now(), openChats = []) {
         tickets: view.tickets.filter((t) => t.state !== "closed"),
         closedThisWeek: view.tickets.filter((t) => t.state === "closed").length,
         olderChats: olderChats(doc, app, openChats).length,
+        // #48: open chats not set as one of the agents, so the list can show them.
+        otherChats: otherChats(doc, app, openChats),
       };
     });
   const hotfixFirst = (a, b) => (a.type === "hotfix" ? 0 : 1) - (b.type === "hotfix" ? 0 : 1);

@@ -340,6 +340,15 @@ it("lists a repo's older chats and drops them once reconciled", () => {
   reconcileChat(doc, "b", "Backlog b7", at);
   expect(olderChats(doc, "A", open).map((c) => c.threadId)).toEqual(["d"]);
   expect(homeView(doc, Date.parse(at), open).repos.find((r) => r.app === "A").olderChats).toBe(1);
+  // #48: Your repos lists the open chats that aren't one of the agents, not "No chat yet".
+  expect(
+    homeView(doc, Date.parse(at), open)
+      .repos.find((r) => r.app === "A")
+      .otherChats.map((c) => c.threadId),
+  ).toEqual(otherChats(doc, "A", open).map((c) => c.threadId));
+  expect(
+    homeView(doc, Date.parse(at), open).repos.find((r) => r.app === "A").otherChats.length,
+  ).toBeGreaterThan(0);
   doc.apps = { C: {} };
   const withC = homeView(doc, Date.parse(at), [...open, chat("y", "C"), chat("z", "admin")]);
   expect(withC.repos.map((r) => [r.app, r.olderChats])).toEqual([

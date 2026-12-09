@@ -71,6 +71,17 @@ const Ticket = Schema.Struct({
   createdAt: Schema.String,
   updatedAt: Schema.String,
 });
+/** #16: an open chat on the repo that isn't one of its agents; a ticket's chat names it. */
+const OtherChat = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  machine: Schema.NullOr(Schema.String),
+  environmentId: Schema.NullOr(Schema.String),
+  working: Schema.optional(Schema.Boolean),
+  ticket: Schema.NullOr(
+    Schema.Struct({ id: Schema.String, title: Schema.String, state: Schema.String }),
+  ),
+});
 const HomeRepo = Schema.Struct({
   app: Schema.String,
   now: Schema.NullOr(Schema.String),
@@ -78,6 +89,8 @@ const HomeRepo = Schema.Struct({
   inNow: Schema.Number,
   roster: Schema.Array(Agent),
   tickets: Schema.Array(Ticket),
+  /** #48: open chats not set as an agent; older hubs leave it out. */
+  otherChats: Schema.optional(Schema.Array(OtherChat)),
 });
 const Waiting = Schema.Struct({
   app: Schema.String,
@@ -106,17 +119,6 @@ const BacklogItem = Schema.Struct({
   /** #15: the chat the hub handed it to, as Work Item #number. */
   handedTo: Schema.optional(
     Schema.NullOr(Schema.Struct({ threadId: Schema.String, number: Schema.Number })),
-  ),
-});
-/** #16: an open chat on the repo that isn't one of its agents; a ticket's chat names it. */
-const OtherChat = Schema.Struct({
-  threadId: Schema.String,
-  title: Schema.String,
-  machine: Schema.NullOr(Schema.String),
-  environmentId: Schema.NullOr(Schema.String),
-  working: Schema.optional(Schema.Boolean),
-  ticket: Schema.NullOr(
-    Schema.Struct({ id: Schema.String, title: Schema.String, state: Schema.String }),
   ),
 });
 /** #32: a Support chat (a short-term fixer), with the day it started and its open ticket. */
@@ -377,10 +379,11 @@ export const agentLook = (agent: Agent, nowMs = Date.now()): AgentLook => {
   return state === "waiting" || state === "working" || state === "idle" ? state : "none";
 };
 
-/** "Waiting on you", "On: alternates export", "Idle", "No live chat", "No chat yet". */
+/** "Waiting on you", "On: alternates export", "Idle", "No live chat", "No chat set as this agent". */
 export function agentLine(agent: Agent, nowMs = Date.now()): string {
   const chat = agentChat(agent, nowMs);
-  if (!chat) return agent.chats.length > 0 ? "No live chat" : "No chat yet";
+  // #48: the repo may well have chats; none of them is set as this agent yet.
+  if (!chat) return agent.chats.length > 0 ? "No live chat" : "No chat set as this agent";
   const look = agentLook(agent, nowMs);
   if (look === "waiting") return "Waiting on you";
   if (chat.on) return `On: ${chat.on}`;
