@@ -79,3 +79,22 @@ it("names every open ticket's chat, even one no machine lists (#62)", () => {
     { threadId: "t-ticket", app: "Precon", label: "Hot fix: Export drops alternates" },
   ]);
 });
+
+it("#71: Project and Monitoring threads sit in Other, named by type and feature", () => {
+  const view = sidebarView(
+    {
+      work: {
+        p: { app: "Precon", role: "project", feature: "Bid leveling" },
+        m: { app: "Precon", role: "monitoring" },
+      },
+    },
+    [
+      { environmentId: "e1", threadId: "p", app: null },
+      { environmentId: "e1", threadId: "m", app: null },
+    ],
+  );
+  expect(view.threads.map((t) => [t.app, t.group, t.label])).toEqual([
+    ["Precon", "other", "Project: Bid leveling"],
+    ["Precon", "other", "Monitoring"],
+  ]);
+});

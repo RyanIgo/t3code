@@ -26,6 +26,8 @@ const Need = Schema.Struct({
   /** A question the agent left only in its chat reply (#54); older hubs leave it out. */
   chatAsk: Schema.optional(Schema.String),
   question: Schema.optional(Schema.String),
+  /** #80: an auditor finding (contract break or false claim); older hubs leave it out. */
+  finding: Schema.optional(Schema.String),
   /** Which of the repo's agents asked ("Front-end developer"); older hubs leave it out. */
   agent: Schema.optional(Schema.NullOr(Schema.String)),
   kind: Schema.Literals(["stuck", "approval", "question", "issue"]),
@@ -119,6 +121,7 @@ export const reminderKey = {
 /** The Work Items change that answers a Needs you entry (#54: a chat question has its own). */
 export function needAnswerBody(
   need: {
+    readonly finding?: string | undefined;
     readonly deploy?: string | undefined;
     readonly batch?: string | undefined;
     readonly stalled?: boolean | undefined;
@@ -128,6 +131,13 @@ export function needAnswerBody(
   },
   answer: string,
 ): Record<string, unknown> {
+  // #80: Wrong tunes the auditor; anything else (Resolved, Got it) marks it handled.
+  if (need.finding !== undefined)
+    return {
+      op: "finding-resolve",
+      finding: need.finding,
+      outcome: answer === "Wrong" ? "wrong" : "resolved",
+    };
   if (need.stalled === true) return { op: "stall-ack", item: need.item?.id };
   if (need.deploy !== undefined) return { op: "deploy-ack", deploy: need.deploy };
   if (need.batch !== undefined)

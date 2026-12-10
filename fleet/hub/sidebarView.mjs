@@ -4,6 +4,7 @@
 import { projectList, projectView } from "./projects.mjs";
 
 const ROLES = ["frontend", "developer", "maintenance"];
+const TYPED_LABELS = { support: "Support", project: "Project", monitoring: "Monitoring" };
 const TYPE_NAMES = {
   hotfix: "Hot fix",
   question: "Question",
@@ -36,12 +37,14 @@ export function sidebarView(doc, chats) {
         label: null,
         waitingFor: work.waitingOnRigo ?? null,
       };
-    // #32: a Support chat without a ticket sits in Other, named so it reads as short-term work.
+    // #32: a Support chat without a ticket sits in Other, named so it reads as short-term work;
+    // #71: so do Project and Monitoring threads, named by type (and feature, when it has one).
+    const typed = TYPED_LABELS[work?.role];
     return {
       ...base,
-      app: (work?.role === "support" ? work.app : null) ?? chat.app ?? null,
+      app: (typed ? work.app : null) ?? chat.app ?? null,
       group: "other",
-      label: work?.role === "support" ? "Support" : null,
+      label: typed ? (work.feature ? `${typed}: ${work.feature}` : typed) : null,
       waitingFor: work?.waitingOnRigo ?? null,
     };
   });

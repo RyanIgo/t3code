@@ -571,3 +571,25 @@ it("#32: a ticket's chat becomes the repo's Support agent, kept off the roster",
   updateTicket(doc, "s2", { agent: "thread-d" }, at);
   expect(doc.work["thread-d"].role).toBe("developer");
 });
+
+it("#71: Project and Monitoring threads are typed chats off the roster, with no record", () => {
+  const doc = {};
+  expect(setAgentRole(doc, "Precon", "thread-p", "project", at)).toEqual({
+    agent: { threadId: "thread-p", role: "project" },
+  });
+  doc.work["thread-p"].feature = "Bid leveling";
+  setAgentRole(doc, "Precon", "thread-m", "monitoring", at);
+  expect(doc.records?.["Precon|project"]).toBeUndefined();
+  expect(doc.records?.["Precon|monitoring"]).toBeUndefined();
+  const view = projectView(doc, "Precon");
+  expect(view.roster.map((a) => a.role)).toEqual(["frontend", "developer", "maintenance"]);
+  expect(view.project).toMatchObject([{ threadId: "thread-p", feature: "Bid leveling" }]);
+  expect(view.monitoring).toMatchObject([{ threadId: "thread-m", feature: null }]);
+  // Typed chats aren't "other chats" on the repo.
+  const open = [
+    { threadId: "thread-p", app: "Precon", title: "Go-live" },
+    { threadId: "thread-m", app: "Precon", title: "Watch" },
+  ];
+  expect(otherChats(doc, "Precon", open)).toEqual([]);
+  expect(setAgentRole(doc, "Precon", "thread-x", "watcher", at).error).toMatch(/type must be/);
+});

@@ -1,6 +1,6 @@
 ---
 name: dev-desk
-description: Repo pages on the T3 fleet hub - each repo's About, Objectives, backlog, the three repo agents (front-end developer, developer, maintenance), tickets, the front-end workspace (chat, repo page, app) and reconciling older chats. Use when you are a repo agent or ticket agent, when asked about a repo's page, backlog or tickets, or when filing a bug, idea or feedback for a repo.
+description: Repo pages on the T3 fleet hub - each repo's About, Objectives, backlog, the three repo agents (front-end developer, developer, maintenance), Project and Monitoring threads, tickets, the front-end workspace (chat, repo page, app) and reconciling older chats. Use when you are a repo agent or ticket agent, when asked about a repo's page, backlog or tickets, or when filing a bug, idea or feedback for a repo.
 ---
 
 # Repo pages (T3 Code fleet fork)
@@ -134,6 +134,25 @@ Each repo's agent chat (front-end developer, developer, maintenance) is that rep
   Every propose, approval, decline, override and deploy is logged on the batch with who and when. A Bash guard hook (installed by `install-client.sh`) blocks, without an approved batch of this chat: the fleet release scripts, `items deploy start`, `gh pr merge`, a push to `main`/`master` (an app deploys on push) and `doctl apps create-deployment|update|create`. It always blocks `items status <n> done` (Rigo marks Done), approving a batch, `git push --force` and work-destroying git (`git clean`, `git checkout -- .`, `git restore .`, `git branch -D`). `fleet/install-client.sh --check` and `--skills-only` always run; reinstalling or rolling back the client is allowed under an approved batch and for an hour after one deploys. A helper's own chat holds no batch, so it can't release.
 
 - Each repo's own preview address and release steps live in that repo's `AGENTS.md` / `CLAUDE.md` (the Dev platform's: the fleet section of t3code's `AGENTS.md`).
+- **After each release report, the dev thread runs the auditor** (below) as a Codex child (`delegate_task`, Codex, background) with the prompt "Run an auditor pass: follow ~/.claude/skills/dev-desk/AUDITOR.md." It also runs hourly as a scheduled task.
+
+## Auditor: holding the agents to what they say (#80)
+
+One fleet-wide **auditor** (not per repo) checks what agents said against what happened: merge shas and "it's live" claims against git and the live build, the release contract (batches, only Rigo marks Done, asks filed on items, cards on the preview), promises made in replies, silent helpers, and rule drift. It runs on **Codex** in a fresh session, hourly (a T3 scheduled task) and after each release report, following `AUDITOR.md` beside this file.
+
+- **Read-only.** It records itself with `role auditor` (no `--app`), reads with `audit context`, and its one write is `audit finding`. It never edits, merges, deploys, messages a chat or answers for Rigo; the hub refuses its Work Items writes.
+- **Findings** go on the hub's **Accountability** list (`<hub>/fleet/accountability`) with their evidence and origin, stamped actor `auditor`: never Rigo, never the audited agent. The same origin and claim again only counts again.
+- **Contract breaks and false claims** also go on Rigo's Needs you list and phone at once; unkept promises, drift and notes stay on the list. Rigo marks each **Resolved** or **Wrong** (wrong tunes the auditor); resolving clears its Needs you entry.
+- **A finding about your chat:** fix what it names (post the missing card, file the ask, correct the claim in an `items note`), then tell Rigo in one line. Don't argue with the auditor or close its findings; only Rigo does.
+- The Friday review reads `GET <hub>/fleet/accountability/summary?since=<iso>` (counts by chat, rule and severity).
+
+```sh
+node <skill>/desk.mjs role auditor
+node <skill>/desk.mjs audit context [--since <iso>] [--repo <t3code checkout>]   # one JSON bundle; records the run
+node <skill>/desk.mjs audit finding <contract-break|false-claim|unkept-promise|drift|note> "<one line>" --evidence "<cmd/result or file:line>" --origin <repo#n or chat id> [--chat <audited chat id>] [--rule "<a few words>"]
+node <skill>/desk.mjs audit list                      # open findings
+node <skill>/desk.mjs audit summary [--since <iso>]
+```
 
 ## Pictures
 
@@ -153,6 +172,18 @@ Then say one line: "Open the Review window: pages and app status on top, the app
 ## Support agent: short-term fixes (#32)
 
 Besides the three standing agents, a repo has **Support** chats: short-term fixers for a ticket or a one-off fix. A ticket's chat becomes one when it takes the ticket; any other one-off chat on a repo runs `node <skill>/desk.mjs role support --app "<app>"` at its start (Rigo can also pick Support in a chat's type dropdown on the repo page). A Support chat does its one job, puts anything left over on the backlog, and asks Rigo to archive it. The audit flags one still open after a week.
+
+## Project and Monitoring threads (#71)
+
+Two more chat types on a repo page, started from its **Project and monitoring** section (each has a start link that fills in the first message). Like Support they are typed chats off the roster: no record, no dev branch, no preview, no batch of their own.
+
+| Type           | Is                                                                                               | Does                                                                                                                                                                                                                                                                                                                                            | Never                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **project**    | one chat per feature go-live: `role project --app "<app>" --feature "<feature>"`                 | owns the go-live checklist, its dates, which Work Items and release batches the feature needs, and readiness beyond code (who is trained, what is announced, data loaded, support ready); keeps **one status line** (`on "<where the go-live stands>"`) true at the end of every turn; puts gaps on the backlog or asks the dev thread for them | change code, merge, deploy, turn on a release flag in live, or contact users |
+| **monitoring** | a standing chat per live feature or app: `role monitoring --app "<app>" [--feature "<feature>"]` | wakes on a schedule (T3 `schedule_task`) or an alert; checks errors, usage and sync health against the app's thresholds; files each finding on the backlog (`backlog add … --kind error --source "Monitoring"`; a repeat raises its count); flags Rigo (`waiting`) only past a threshold                                                        | change code, deploy, or touch live services (read-only checks only)          |
+
+- A Project thread works through the repo's own agents: it asks the dev thread for items and batches; it doesn't build them. When the feature is live and its checklist done, it says so in its status line and asks Rigo to archive it.
+- **Thresholds are an open setting (Rigo's call, not decided):** who sets them for each app is still open, and there are **no default thresholds**. Until an app has them, a Monitoring thread files what it finds on the backlog and flags nothing to Rigo; it never invents a threshold of its own.
 
 ## Tickets: one expedited agent per ticket
 
