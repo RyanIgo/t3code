@@ -5,6 +5,11 @@
       "stage": "me",
       "what": "Work Items view in the Review tab (Chat | Page | Items)",
       "item": "Dev platform: front-end with Rigo #2 Work Items in the Review window"
+    },
+    "b01e1da62773": {
+      "stage": "dev",
+      "what": "One place for agent questions (decide and the chat waiting line retired) and one Needs you number with its groups on the sidebar, home and phone",
+      "item": "#95 Simplify homes, repo links and agent questions (mockup first)"
     }
   }
 }

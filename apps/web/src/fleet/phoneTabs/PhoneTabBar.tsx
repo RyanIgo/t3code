@@ -10,6 +10,7 @@ import { useVisibleThreadShells } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
+import { useNeedsYouCount } from "../needs/needsCount";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { urgentCount, usePhoneNow } from "../phoneNow/phoneNowData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
@@ -51,6 +52,8 @@ export function PhoneTabBar() {
   const threads = useVisibleThreadShells();
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const phone = usePhoneNow();
+  // #95: the Now badge is the one Needs you number, the same on every screen.
+  const needsYou = useNeedsYouCount();
   const typing = useTyping();
   // Focus inside a hub page's frame never reaches this document; the keyboard itself does (#5).
   const keyboardOpen = useSoftwareKeyboardOpen();
@@ -113,7 +116,7 @@ export function PhoneTabBar() {
         "Now",
         <BellIcon />,
         go(() => void navigate({ to: "/hub/$page", params: { page: "now" } })),
-        { count: urgentCount(phone), className: "bg-destructive" },
+        { count: needsYou ? needsYou.total : urgentCount(phone), className: "bg-destructive" },
       )}
       {tab(
         "answer",

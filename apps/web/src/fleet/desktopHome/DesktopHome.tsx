@@ -47,6 +47,7 @@ import type { FleetHubSearch } from "../FleetHubPage";
 import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { needAnswerBody, needSource, refreshNeeds } from "../needs/needsData";
+import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
@@ -879,12 +880,17 @@ function ForYou(props: {
   readonly onOpen: (key: string) => void;
 }) {
   const { groups, now } = props;
-  const total = groups.urgent.length + groups.answers.length + props.toTest.length;
+  // #95: the one Needs you number (the same as the sidebar and the phone), with its groups.
+  const needsYou = useNeedsYouCount();
+  const total = needsYou
+    ? needsYou.total
+    : groups.urgent.length + groups.answers.length + props.toTest.length;
   return (
     <section className="flex flex-col gap-4">
-      <h2 className="flex items-baseline gap-2 text-sm font-semibold">
-        For you
+      <h2 className="flex flex-wrap items-baseline gap-2 text-sm font-semibold">
+        {needsYou ? "Needs you" : "For you"}
         <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{total}</span>
+        {needsYou ? <NeedsGroupsLine count={needsYou} /> : null}
         <span className="ms-auto text-xs font-normal text-muted-foreground">
           <kbd className="rounded border px-1">J</kbd> <kbd className="rounded border px-1">K</kbd>{" "}
           to step

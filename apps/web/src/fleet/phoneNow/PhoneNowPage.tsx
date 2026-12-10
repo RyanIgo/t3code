@@ -24,6 +24,7 @@ import { cn } from "~/lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
+import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { clearReminder, needSource, refreshNeeds } from "../needs/needsData";
 import { ItemStatusSheet, type StatusTarget, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
@@ -127,6 +128,8 @@ export function PhoneNowPage() {
   const [statusOf, setStatusOf] = useState<StatusTarget | null>(null);
   const held = data.held ?? [];
   const now = new Date(useNowMinute());
+  // #95: the one Needs you number, the same as the computer's, with its groups.
+  const needsYou = useNeedsYouCount();
 
   const snoozedTickets = data.snoozedTickets ?? [];
   const snoozedCount = data.snoozedNeeds.length + snoozedTickets.length + snoozedRows.length;
@@ -348,6 +351,15 @@ export function PhoneNowPage() {
       />
       {/* Room at the end so the last row clears the New ticket button. */}
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-2 pb-24 *:shrink-0">
+        {needsYou ? (
+          <div aria-label="Needs you" className="flex flex-wrap items-baseline gap-2">
+            <span className="text-base font-semibold">Needs you</span>
+            <span className="rounded-full bg-destructive px-2 text-xs leading-5 text-white">
+              {needsYou.total}
+            </span>
+            <NeedsGroupsLine count={needsYou} />
+          </div>
+        ) : null}
         <PhoneAlertsCard />
         <Section
           title="Urgent"

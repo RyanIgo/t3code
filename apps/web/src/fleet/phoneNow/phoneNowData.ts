@@ -2,7 +2,14 @@ import { Option, Schema } from "effect";
 
 import { createHubResource } from "../hubResource";
 import { repoHref } from "../fleetLinks";
-import { type Need, type NeedLink, needLink, NeedSchema, ReminderSchema } from "../needs/needsData";
+import {
+  type Need,
+  type NeedLink,
+  needLink,
+  NeedsCountSchema,
+  NeedSchema,
+  ReminderSchema,
+} from "../needs/needsData";
 
 /**
  * Fleet fork (#2): the hub's GET /fleet/phone-now (fleet/hub/phoneNow.mjs) — the Needs you list
@@ -108,6 +115,8 @@ const Held = Schema.Struct({
 const PhoneNow = Schema.Struct({
   needs: Schema.Array(NeedSchema),
   snoozed: Schema.Number,
+  /** #95: the one Needs you number; older hubs leave it out. */
+  count: Schema.optional(NeedsCountSchema),
   snoozedNeeds: Schema.Array(SnoozedNeed),
   asks: Schema.Array(Ask),
   hotfixes: Schema.Array(Hotfix),
