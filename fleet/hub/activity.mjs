@@ -1,7 +1,6 @@
-// Fleet hub (#67): who did what on each Work Item. Every op a chat's items take is logged with its
-// actor: Rigo, the chat that owns the items (its dev thread) or another chat (a helper). Stored as
-// state.activity on the chat's Work Items, newest last. Records from before #67 have no actor and
-// read as "agent". Pure.
+// Fleet hub (#67): who did what on each Work Item, as state.activity on the chat's items. #70:
+// each line carries the hub's own stamp, never the caller's: actor (Rigo only when signed in;
+// else an agent's chat, else unattributed), environment (preview or live) and build. Pure.
 
 export const MAX_ACTIVITY = 400;
 // What the Work Items view sends each read: enough for every open card, light on the wire.
@@ -22,6 +21,37 @@ export function actorOf(body) {
   return THREAD_ID.test(actor) ? actor : null;
 }
 
+export const ENVIRONMENTS = ["preview", "live"];
+
+/** Which hub this is: HUB_ENV when set, else a hub mirroring another's chats is a preview. */
+export function hubEnvironment(env) {
+  if (ENVIRONMENTS.includes(env.HUB_ENV)) return env.HUB_ENV;
+  return env.HUB_MIRROR_CHATS_FROM ? "preview" : "live";
+}
+
+/** The commit a hub runs, from HUB_BUILD or its hub-commit file; null when unknown. */
+export function hubBuild(env, fileText) {
+  const build = String(env.HUB_BUILD ?? fileText ?? "")
+    .trim()
+    .split("\n")[0];
+  return /^[\w.+-]{4,80}$/.test(build) ? build : null;
+}
+
+/** The hub's own stamp on a write. `rigo` is true only for Rigo's signed-in browser. */
+export function writeStamp(body, { rigo = false, environment, build = null }) {
+  const chat = rigo ? null : actorOf(body);
+  const actor = rigo ? "rigo" : chat ? "agent" : "unattributed";
+  return { actor, chat, environment, build };
+}
+
+/** The Activity filter a stamped line belongs to, or null (unattributed, or from before #70). */
+export function stampFilter(stamp) {
+  if (!stamp || !ENVIRONMENTS.includes(stamp.environment)) return null;
+  if (stamp.actor === "agent") return stamp.environment === "preview" ? "agent-testing" : null;
+  if (stamp.actor === "rigo") return `rigo-${stamp.environment}`;
+  return null;
+}
+
 const DEPLOY_WHAT = {
   "deploy-request": () => "asked for a deploy",
   "deploy-cancel": () => "cancelled the deploy",
@@ -35,6 +65,7 @@ const DEPLOY_WHAT = {
   "release-approve": () => "approved a release batch",
   "release-decline": () => "declined a release batch",
   "release-withdraw": () => "withdrew a release batch",
+  "release-override": (text) => withText("overrode the batch step", text),
 };
 
 const COMMENT_WHAT = {
@@ -49,7 +80,7 @@ const COMMENT_WHAT = {
 /** What an op did, in a few words; null for ops that aren't worth an audit line (reads, snoozes). */
 export function activityWhat(body, result) {
   const op = body?.op;
-  if (DEPLOY_WHAT[op]) return DEPLOY_WHAT[op](body.text);
+  if (DEPLOY_WHAT[op]) return DEPLOY_WHAT[op](body.text ?? body.reason);
   const item = result?.item;
   switch (op) {
     case "create":
@@ -102,7 +133,7 @@ export function activityWhat(body, result) {
 }
 
 /** The log line for an op that succeeded, or null when the op isn't logged. */
-export function activityEntry(body, result, { at, by, actor = null }) {
+export function activityEntry(body, result, { at, by, actor = null, stamp = null }) {
   const what = activityWhat(body, result);
   if (!what) return null;
   const items = result?.deploy?.items ?? null;
@@ -113,8 +144,9 @@ export function activityEntry(body, result, { at, by, actor = null }) {
     ...(items ? { items: [...items] } : {}),
     by,
     // Only an agent speaks for a chat: Rigo's windows send no actor.
-    actor: by === "agent" ? actor : null,
+    actor: stamp ? stamp.chat : by === "agent" ? actor : null,
     what: what.slice(0, 160),
+    ...(stamp ? { stamp } : {}),
   };
 }
 
@@ -125,8 +157,16 @@ export function recordActivity(state, entry) {
   return state;
 }
 
-/** Who did it: "rigo", "dev" (the chat that owns the items), "helper" (another chat) or "agent". */
+/**
+ * Who did it: "rigo", "dev" (the chat that owns the items), "helper" (another chat), "agent" or,
+ * on a stamped line, "unattributed" (no sign-in and no chat: never Rigo).
+ */
 export function actorKind(entry, ownerThread) {
+  if (entry.stamp) {
+    if (entry.stamp.actor === "rigo") return "rigo";
+    if (entry.stamp.actor !== "agent" || !entry.stamp.chat) return "unattributed";
+    return entry.stamp.chat === ownerThread ? "dev" : "helper";
+  }
   if (entry.by !== "agent") return "rigo";
   if (!entry.actor) return "agent";
   return entry.actor === ownerThread ? "dev" : "helper";
@@ -134,9 +174,11 @@ export function actorKind(entry, ownerThread) {
 
 /** The chat's latest log lines, each with its actor kind: what the Work Items view sends. */
 export function activityView(state, ownerThread, limit = VIEW_ACTIVITY) {
-  return (state?.activity ?? [])
-    .slice(-limit)
-    .map((entry) => ({ ...entry, kind: actorKind(entry, ownerThread) }));
+  return (state?.activity ?? []).slice(-limit).map((entry) => ({
+    ...entry,
+    kind: actorKind(entry, ownerThread),
+    filter: stampFilter(entry.stamp),
+  }));
 }
 
 /**
@@ -151,6 +193,7 @@ export function auditActivity(state, ownerThread, since = null) {
     .map((entry) => ({
       ...entry,
       kind: actorKind(entry, ownerThread),
+      filter: stampFilter(entry.stamp),
       title: entry.item === null ? null : (titles.get(entry.item) ?? null),
     }));
 }

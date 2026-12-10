@@ -93,6 +93,7 @@ token="$(gh auth token 2>/dev/null || true)"
 mkdir -p "$state/hub"
 find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! -name '*.test.mjs' \
   -exec cp {} "$state/hub/" \;
+git -C "$repo_root" describe --always --dirty --abbrev=12 > "$state/hub/hub-commit"
 node --input-type=module -e '
   const shared = await import(process.argv[1]);
   const { writeFileSync } = await import("node:fs");
@@ -104,7 +105,7 @@ node --input-type=module -e '
 url="${DEV_REVIEW_URL:-http://localhost:$port}"
 echo "$url" > "$state/url"
 
-HUB_MIRROR_CHATS_FROM="$hub_url" HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
+HUB_ENV=preview HUB_MIRROR_CHATS_FROM="$hub_url" HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
   HUB_GITHUB_TOKEN="$token" setsid node "$state/hub/server.mjs" > "$state/hub.log" 2>&1 < /dev/null &
 echo $! > "$state/hub.pid"
 

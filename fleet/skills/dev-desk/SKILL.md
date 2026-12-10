@@ -118,6 +118,7 @@ The loop is **strict**: every step below has a check-in that Rigo's Items page s
 
 Each repo's agent chat (front-end developer, developer, maintenance) is that repo's **dev thread**: it owns the repo's dev branch, its preview and its releases. A ticket chat is its own dev thread, with its own dev branch, preview and batch (Tickets, below).
 
+- **The dev thread merges and releases on its own (decided 2026-12-10).** Never ask Rigo to review or merge a PR. His only touchpoints are the test cards on the preview and the one Deploy or Approve tap on a batch. Every release report lists each item with its merge commit and whether it is live (in the build production runs) or only on the preview.
 - **Helpers merge into the dev branch only** (pull, merge, push; on a rejected push, pull and retry; never force). They don't deploy, release or post test cards.
 - **The preview** is the repo's running app from the dev branch on its home machine, reachable from Rigo's computers over Tailscale (the `t3-app-review` skill). Refresh it after each merge, then post the test cards pointing at it.
 - **A deploy is one release batch Rigo approved: the dev branch at one commit and the passed items it carries.** Only the dev thread proposes and deploys it, and the hub enforces it (#65, #68):

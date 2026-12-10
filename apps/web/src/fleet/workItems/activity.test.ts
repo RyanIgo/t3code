@@ -52,3 +52,49 @@ describe("work item activity (#67)", () => {
     expect(parseItemsMeta({}).activity).toEqual([]);
   });
 });
+
+describe("who/where stamps (#70)", () => {
+  const stamped = {
+    activity: [
+      {
+        at: "2026-12-10T11:00:00Z",
+        item: 3,
+        kind: "unattributed",
+        what: "added bug: B",
+        stamp: { actor: "unattributed", environment: "live", build: "abc1234def56" },
+        filter: null,
+      },
+      {
+        at: "2026-12-10T11:01:00Z",
+        item: 3,
+        kind: "helper",
+        actor: HELPER,
+        what: "note: tried it",
+        stamp: { actor: "agent", chat: HELPER, environment: "preview", build: "abc1234def56" },
+        filter: "agent-testing",
+      },
+      {
+        at: "2026-12-10T11:02:00Z",
+        item: 3,
+        kind: "rigo",
+        what: "passed a card",
+        stamp: { actor: "rigo", environment: "live", build: null },
+        filter: "rigo-live",
+      },
+      { at: "2026-12-10T11:03:00Z", item: 3, kind: "rigo", what: "old line", filter: "bogus" },
+    ],
+  };
+
+  it("never shows an unsigned write as Rigo and carries each line's filter and where", () => {
+    const rows = itemActivityRows(
+      parseActivity({ ...stamped, activityChats: body.activityChats }),
+      3,
+    );
+    expect(rows.map((row) => [row.who, row.filter, row.where])).toEqual([
+      ["Rigo", null, null],
+      ["Rigo", "rigo-live", "live"],
+      ['helper "Activity log"', "agent-testing", "preview · abc1234"],
+      ["not signed in", null, "live · abc1234"],
+    ]);
+  });
+});
