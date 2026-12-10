@@ -1843,6 +1843,7 @@ async function handleWorkItems(pathname, req, res, login) {
       id,
       actor: actorOf(body),
       owner: threadId,
+      comment: result.comment ?? null,
     });
     doc.workItems ??= {};
     result.state.app ??= chatAppFor(doc, threadId);

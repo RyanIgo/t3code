@@ -115,6 +115,10 @@ export function activityWhat(body, result) {
       return withText("withdrew a card", body.reason);
     case "withdraw-question":
       return withText("withdrew a question", body.reason);
+    case "escalate":
+      return "escalated a helper's question to Rigo";
+    case "decided":
+      return withText("Decided", body.text);
     case "foryou":
       return body.clear === true ? "cleared For you" : withText("set For you", body.next);
     case "handback":

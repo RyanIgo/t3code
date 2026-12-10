@@ -3,7 +3,7 @@
 // web's Now and the desktop's Needs you, and leave by themselves once the check has a result or
 // what was raised is answered (or the item is closed); Rigo can clear one by hand.
 
-import { testResults } from "./workItems.mjs";
+import { raisedToRigo, testResults } from "./workItems.mjs";
 
 const MAX_REMINDERS = 200;
 const clip = (value, max) => String(value ?? "").slice(0, max);
@@ -20,7 +20,7 @@ function stillOpen(reminder, workItems) {
     const results = testResults(item);
     return results.has(reminder.testId) && results.get(reminder.testId) === null;
   }
-  return Boolean(item.blocked && !item.blocked.answeredAt);
+  return raisedToRigo(item);
 }
 
 /** The reminders still waiting, oldest first. `chats` maps a thread id to { environmentId }. */

@@ -913,6 +913,9 @@ async function items(sub, allArgs) {
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
+  items answer <#n> <question id> "<answer>"     # dev thread (#74): answer a helper's question that is yours to decide; never Rigo's
+  items escalate <#n> <question id>|block        # dev thread (#74): pass a helper's question on to Rigo (his call: scope, security, cost, anything users see)
+  items decided <#n> "<decision>" [--source "<where Rigo said it>"]   # #75: record a decision Rigo made anywhere, before anyone acts on it
   items progress <#n> planned|helper|building|merged "<one line: what's happening>"
   items foryou <#n> --next "<one or two plain lines: what Rigo does next>" [--answer "<short answer to his latest note>"]   |   items foryou <#n> --clear
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
@@ -971,6 +974,9 @@ async function items(sub, allArgs) {
             ? "nothing open for Rigo: post a check or move it"
             : "",
           item.summary?.blocked ? `RAISED TO RIGO (${item.summary.blocked})` : "",
+          item.summary?.withDev
+            ? `${item.summary.withDev} HELPER QUESTION(S) WITH YOU: answer or escalate`
+            : "",
           item.progress ? `progress ${item.progress.stage} ${item.progress.at.slice(11, 16)}Z` : "",
           item.pinned ? "pinned" : "",
           item.urgent ? "urgent" : "",
@@ -1004,10 +1010,26 @@ async function items(sub, allArgs) {
           const state = card.withdrawnAt ? "withdrawn" : (result?.outcome ?? "not tested");
           console.log(`      test card ${card.id.slice(0, 8)} (${state}): ${card.text}`);
         }
+        // #75: Rigo's decisions are the record: read them before acting on the item.
+        for (const entry of item.comments.filter((c) => c.kind === "decided"))
+          console.log(
+            `      DECIDED ${entry.at.slice(0, 10)}: ${entry.text}${entry.source ? ` (${entry.source})` : ""}`,
+          );
         for (const card of item.comments.filter(
           (c) => c.kind === "question" && !c.answer && !c.withdrawnAt,
         ))
-          console.log(`      open question ${card.id.slice(0, 8)}: ${card.text}`);
+          console.log(
+            `      ${card.routed && !card.escalatedAt ? "HELPER QUESTION (with you: answer or escalate)" : "open question"} ${card.id.slice(0, 8)}: ${card.text}${card.options?.length ? `  [${card.options.join(" | ")}]` : ""}`,
+          );
+        if (
+          item.blocked &&
+          !item.blocked.answeredAt &&
+          item.blocked.routed &&
+          !item.blocked.escalatedAt
+        )
+          console.log(
+            `      HELPER QUESTION (raised; with you: unblock with your answer, or escalate ${item.number} block): ${item.blocked.text}`,
+          );
         for (const comment of item.comments.filter((c) => c.kind !== "test").slice(-3)) {
           const what = comment.kind === "result" ? `${comment.outcome}` : comment.kind;
           console.log(
@@ -1284,6 +1306,19 @@ async function items(sub, allArgs) {
       kind: "question",
       text: positional[1],
       options: positional.slice(2),
+    }),
+    answer: () => ({
+      op: "answer",
+      item: ref,
+      question: positional[1],
+      answer: positional.slice(2).join(" "),
+    }),
+    escalate: () => ({ op: "escalate", item: ref, question: positional[1] }),
+    decided: () => ({
+      op: "decided",
+      item: ref,
+      text: positional.slice(1).join(" "),
+      ...(options.source ? { source: options.source } : {}),
     }),
     unask: () => ({
       op: "withdraw-question",

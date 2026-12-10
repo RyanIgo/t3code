@@ -51,8 +51,13 @@ describe("the Needs you list", () => {
 
     const answered = step(a, { op: "block-answer", item: 1, answer: "%" }, "2026-12-04T10:12:00Z");
     expect(needsList({ a: answered }, chats, now).needs).toHaveLength(0);
-    expect(answered.items[0].comments.at(-1).text).toBe("Re: Trade or %?\n%");
-    expect(answered.items[0].changes.at(-1).what).toMatch(/answered what you raised/);
+    expect(answered.items[0].comments.at(-2).text).toBe("Re: Trade or %?\n%");
+    // #75: his answer to a raised question lands on the item as a Decided entry.
+    expect(answered.items[0].comments.at(-1)).toMatchObject({
+      kind: "decided",
+      text: "Trade or %? → %",
+    });
+    expect(answered.items[0].changes.at(-1).what).toBe('Decided: "Trade or %?" → %');
   });
 
   it("lists a failed deploy until Rigo dismisses it", () => {

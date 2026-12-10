@@ -1706,10 +1706,24 @@ function CommentCard(props: {
       </div>
     );
   }
+  if (comment.kind === "decided") {
+    // #75: a decision Rigo made, wherever he made it; the item is the record.
+    return (
+      <div className="mb-2 rounded-lg border border-l-4 border-success/30 border-l-success bg-success/5 px-3 py-2">
+        <Kicker tone="text-success">Decided</Kicker>
+        <div className="whitespace-pre-wrap">
+          <Linked text={comment.text} />
+        </div>
+        {comment.source ? (
+          <div className="mt-1 text-xs text-muted-foreground">Where: {comment.source}</div>
+        ) : null}
+      </div>
+    );
+  }
   if (comment.kind === "question") {
     return (
       <div className="mb-2 rounded-lg border border-l-4 border-l-warning px-3 py-2">
-        <Kicker>Question</Kicker>
+        <Kicker>{comment.withDev ? "Helper question · with the dev thread" : "Question"}</Kicker>
         <div>
           <Linked text={comment.text} />
         </div>

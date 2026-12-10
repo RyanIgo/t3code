@@ -21,6 +21,10 @@ const helperOn = (item) =>
   item.status === "agent" &&
   HELPER_STAGES.has(item.progress?.stage) &&
   !(item.blocked && !item.blocked.answeredAt) &&
+  // #74: a helper waiting on its dev thread's answer to its question isn't stalled.
+  !(item.comments ?? []).some(
+    (c) => c.kind === "question" && c.routed && !c.answer && !c.withdrawnAt,
+  ) &&
   !item.stashed;
 
 /** The item's stall now: none, "wake" (tell the dev thread) or "flag" (still stuck: tell Rigo). */
@@ -89,7 +93,7 @@ function hubActivity(state, item, at, what) {
 
 /**
  * #72: what a helper's write means for the dev thread: "merged" (its merge note), "blocked" (it
- * raised a block) or null. The dev thread's own writes (actor is the owner) and writes with no
+ * raised a block), "asked" (#74: a question card) or null. The dev thread's own writes (actor is the owner) and writes with no
  * calling chat are never a helper's.
  */
 export function helperEvent(body, { actor, owner }) {
@@ -100,23 +104,58 @@ export function helperEvent(body, { actor, owner }) {
     MERGED_NOTE.test(body.text ?? "")
   )
     return "merged";
+  if (body.op === "comment" && body.kind === "question") return "asked";
   if (body.op === "block" && body.clear !== true) return "blocked";
   return null;
+}
+
+const DESK = "node ~/.claude/skills/dev-desk/desk.mjs items";
+
+/**
+ * #74: the dev thread's wake for a helper's question, with the whole question: it answers what is
+ * its own call and escalates only Rigo's (scope, security, cost, anything users see).
+ */
+function questionWake(item, { text, options = [], ref }) {
+  const n = item.number;
+  const answer =
+    ref === "block"
+      ? `${DESK} unblock ${n}, then tell the helper your answer`
+      : `${DESK} answer ${n} ${ref} "<answer>", then tell the helper`;
+  return [
+    `[Hub] Helper question on #${n} (with you first; it is NOT on Rigo's Needs you):`,
+    text,
+    ...(options.length ? [`Choices: ${options.join(" | ")}`] : []),
+    `Answer it yourself if it's yours: ${answer}.`,
+    `Escalate only Rigo's calls (scope, security, cost, anything users see): ${DESK} escalate ${n} ${ref}`,
+  ].join("\n");
 }
 
 /**
  * Queues one wake on the dev thread for a helper that finished or blocked, keyed by the write's
  * id so a repeat never wakes twice, and logs it on the item. Returns whether it queued one.
  */
-export function planHelperWake(state, body, item, { at, id, actor, owner }) {
+export function planHelperWake(state, body, item, { at, id, actor, owner, comment = null }) {
   const event = helperEvent(body, { actor, owner });
   if (!event || !state || !item) return false;
   const wakeId = `fleet-wake:helper-${owner}-${id}`;
   if ((state.phoneWakes ?? []).some((wake) => wake.id === wakeId)) return false;
+  const routedBlock = event === "blocked" && item.blocked?.routed && !item.blocked.escalatedAt;
   const text =
     event === "merged"
       ? `[Hub] Helper finished #${item.number}: ${firstLine(body.text)}. Next: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.`
-      : `[Hub] Helper blocked on #${item.number}: ${firstLine(body.text)}. Decide it yourself if it's yours; otherwise file it for Rigo.`;
+      : event === "asked"
+        ? questionWake(item, {
+            text: comment?.text ?? String(body.text ?? ""),
+            options: comment?.options ?? body.options ?? [],
+            ref: String(comment?.id ?? "<question id>").slice(0, 8),
+          })
+        : routedBlock
+          ? questionWake(item, {
+              text: item.blocked.text,
+              options: item.blocked.options ?? [],
+              ref: "block",
+            })
+          : `[Hub] Helper blocked on #${item.number}: ${firstLine(body.text)}. Decide it yourself if it's yours; otherwise file it for Rigo.`;
   state.phoneWakes = [...(state.phoneWakes ?? []), { id: wakeId, at, mode: "queue", text }].slice(
     -MAX_WAKES,
   );
@@ -126,7 +165,9 @@ export function planHelperWake(state, body, item, { at, id, actor, owner }) {
     at,
     event === "merged"
       ? "woke the dev thread: helper merged"
-      : "woke the dev thread: helper blocked",
+      : event === "asked" || routedBlock
+        ? "woke the dev thread: helper question"
+        : "woke the dev thread: helper blocked",
   );
   return true;
 }

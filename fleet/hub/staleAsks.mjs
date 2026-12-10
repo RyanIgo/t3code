@@ -18,7 +18,10 @@ const oneLine = (text, max = 140) => {
     .trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 };
-const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
+const afterHandBack = (item, comment) =>
+  (comment.escalatedAt ?? comment.at) > (item.handedBackAt ?? "");
+// #74: a helper's question is with its dev thread (not in Rigo's court) until escalated.
+const withDev = (entry) => Boolean(entry?.routed && !entry.escalatedAt);
 
 /** The item asks still open on a chat's Work Items: raised blocks and question cards. */
 export function itemAsks(state) {
@@ -27,7 +30,7 @@ export function itemAsks(state) {
     if (item.stashed || item.status === "done") continue;
     const n = `#${item.number}`;
     const raised = item.blocked;
-    if (raised && !raised.answeredAt)
+    if (raised && !raised.answeredAt && !withDev(raised))
       asks.push({
         key: `block:${item.id}:${raised.at}`,
         kind: "block",
@@ -40,7 +43,7 @@ export function itemAsks(state) {
       });
     for (const card of item.comments ?? []) {
       if (card.kind !== "question" || card.answer || card.withdrawnAt) continue;
-      if (!afterHandBack(item, card)) continue;
+      if (withDev(card) || !afterHandBack(item, card)) continue;
       asks.push({
         key: `question:${item.id}:${card.id}`,
         kind: "question",
@@ -80,17 +83,19 @@ export function waitingItemNumbers(state) {
     if (item.stashed) continue;
     // A raised approval still waits on Rigo after he closed the item; its cards don't.
     if (item.status === "done") {
-      if (item.blocked && !item.blocked.answeredAt) numbers.push(item.number);
+      if (item.blocked && !item.blocked.answeredAt && !withDev(item.blocked))
+        numbers.push(item.number);
       continue;
     }
     const comments = item.comments ?? [];
     const tested = new Set(comments.filter((c) => c.kind === "result").map((c) => c.testId));
     const waiting =
-      (item.blocked && !item.blocked.answeredAt) ||
+      (item.blocked && !item.blocked.answeredAt && !withDev(item.blocked)) ||
       comments.some(
         (c) =>
           afterHandBack(item, c) &&
           !c.withdrawnAt &&
+          !withDev(c) &&
           ((c.kind === "test" && !tested.has(c.id)) || (c.kind === "question" && !c.answer)),
       );
     if (waiting) numbers.push(item.number);
