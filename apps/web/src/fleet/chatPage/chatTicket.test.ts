@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { repoHref } from "../fleetLinks";
-import { chatTicketOf, chatTicketPlacement } from "./chatTicket";
+import { chatTicketOf, chatTicketPlacement, repoLineParts } from "./chatTicket";
 
 const ticket = (overrides: Partial<Parameters<typeof chatTicketOf>[0]["tickets"][number]>) => ({
   id: "ab12cd34",
@@ -85,25 +85,62 @@ describe("chatTicketOf", () => {
 });
 
 describe("chatTicketPlacement", () => {
-  const at = (isTicketChat: boolean, detailsMode: "inline" | "popover", detailsOpen: boolean) =>
-    chatTicketPlacement({ isTicketChat, detailsMode, detailsOpen });
+  const base = {
+    isTicketChat: true,
+    narrowWindow: false,
+    surfacePanelOpen: false,
+    detailsMode: "inline" as const,
+    detailsOpen: false,
+  };
+  const at = (input: Partial<Parameters<typeof chatTicketPlacement>[0]>) =>
+    chatTicketPlacement({ ...base, ...input });
 
   it("puts the ticket at the top of the details box when it is open beside the chat", () => {
-    expect(at(true, "inline", true)).toBe("details");
+    expect(at({ detailsOpen: true })).toBe("details");
+    expect(at({ detailsOpen: true, surfacePanelOpen: true })).toBe("details");
   });
 
   it("gives the ticket the box's place when the box is closed", () => {
-    expect(at(true, "inline", false)).toBe("column");
+    expect(at({})).toBe("column");
   });
 
-  it("shows a Ticket chip when the window is too narrow for the box, open or not", () => {
-    expect(at(true, "popover", false)).toBe("chip");
-    expect(at(true, "popover", true)).toBe("chip");
+  it("puts the ticket at the top of the surface panel when that panel squeezes the box out", () => {
+    expect(at({ surfacePanelOpen: true, detailsMode: "popover" })).toBe("panel");
+    expect(at({ surfacePanelOpen: true, detailsMode: "popover", detailsOpen: true })).toBe("panel");
+  });
+
+  it("gives the ticket its own column when the chat is too narrow for the box", () => {
+    expect(at({ detailsMode: "popover" })).toBe("aside");
+    expect(at({ detailsMode: "popover", detailsOpen: true })).toBe("aside");
+  });
+
+  it("uses the chip only on a narrow window, whatever is open", () => {
+    expect(at({ narrowWindow: true })).toBe("chip");
+    expect(at({ narrowWindow: true, detailsMode: "popover", surfacePanelOpen: true })).toBe("chip");
   });
 
   it("shows nothing extra on a chat that isn't a ticket's", () => {
-    expect(at(false, "inline", true)).toBe("none");
-    expect(at(false, "inline", false)).toBe("none");
-    expect(at(false, "popover", false)).toBe("none");
+    expect(at({ isTicketChat: false, detailsOpen: true })).toBe("none");
+    expect(at({ isTicketChat: false, detailsMode: "popover", surfacePanelOpen: true })).toBe(
+      "none",
+    );
+    expect(at({ isTicketChat: false, narrowWindow: true })).toBe("none");
+  });
+});
+
+describe("repoLineParts", () => {
+  it("shows everything on a wide line", () => {
+    expect(repoLineParts(1200, true)).toEqual({ status: true, who: true, workItems: true });
+  });
+
+  it("drops the status first, then who asked, then the Work Items count", () => {
+    expect(repoLineParts(800, true)).toEqual({ status: false, who: true, workItems: true });
+    expect(repoLineParts(640, true)).toEqual({ status: false, who: false, workItems: true });
+    expect(repoLineParts(500, true)).toEqual({ status: false, who: false, workItems: false });
+  });
+
+  it("keeps a role chat's Work Items count until the line is very narrow", () => {
+    expect(repoLineParts(500, false).workItems).toBe(true);
+    expect(repoLineParts(400, false).workItems).toBe(false);
   });
 });

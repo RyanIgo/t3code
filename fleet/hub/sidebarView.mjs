@@ -54,6 +54,15 @@ export function sidebarView(doc, chats) {
       waitingFor: t.waitingFor ?? "your move",
       at: t.updatedAt ?? null,
     }));
+  // #62: every open ticket's chat, listed or not (settled, snoozed, its machine not heard from),
+  // so that chat still shows its repo line and ticket.
+  const ticketChats = tickets
+    .filter((t) => t.agent)
+    .map((t) => ({
+      threadId: t.agent,
+      app: t.app,
+      label: `${TYPE_NAMES[t.type] ?? t.type}: ${t.title}`,
+    }));
   const repos = projectList(doc).map(({ app }) => ({ app, repo: projectView(doc, app).repo }));
-  return { repos, threads, waiting };
+  return { repos, threads, waiting, ticketChats };
 }

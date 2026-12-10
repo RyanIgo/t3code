@@ -144,6 +144,8 @@ export interface RightPanelTabsProps {
   defaultWidth?: number;
   inlineSize?: PreviewPanelInlineSize;
   layoutControls?: ReactNode;
+  /** Fleet fork (#62): shown above the surface, such as a ticket chat's ticket. */
+  top?: ReactNode;
   selectionScope?: string | null;
   surfaces: readonly RightPanelSurface[];
   environmentId: EnvironmentId | null;
@@ -1851,6 +1853,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           />
         ) : null}
       </div>
+      {props.top ? (
+        <div className="max-h-[45%] shrink-0 overflow-y-auto empty:hidden">{props.top}</div>
+      ) : null}
       <div className="flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
         {props.activeSurfaceId === null ? (
           <RightPanelEmptyState
