@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   CalendarClockIcon,
@@ -34,7 +35,9 @@ import {
 import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
+import { useVisibleThreadShells } from "~/state/entities";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import type { FleetHubSearch } from "../FleetHubPage";
 import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
@@ -67,7 +70,6 @@ import {
 import { isRed, useUrgentRows } from "../phoneNow/urgentRows";
 import { urgentRowType } from "../rowTypes/rowTypes";
 import { TypeBadge, TypeChip } from "../rowTypes/TypeChip";
-import { PhoneItemsPage } from "../phoneItems/PhoneItemsPage";
 import {
   agentChat,
   agentLine,
@@ -94,6 +96,7 @@ import {
   testKey,
 } from "./desktopHomeData";
 import { DesktopRepoPage } from "./DesktopRepoPage";
+import { itemsChatPlace } from "./itemsChat";
 import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
 import { FOR_YOU_LIST_ID, resetHomeView, showHomeChats } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
@@ -360,6 +363,38 @@ function LeftHeader(props: {
   );
 }
 
+/** A chat's Work Items on the machine that has it, or hub-only when none does (#61). */
+function HomeItems(props: {
+  readonly open: Extract<HomeOpen, { kind: "items" }>;
+  readonly title: string;
+  readonly working: boolean;
+}) {
+  const { open } = props;
+  const place = itemsChatPlace(
+    open,
+    useVisibleThreadShells(open.environmentId === null),
+    useAtomValue(primaryEnvironmentIdAtom),
+  );
+  if (place === null)
+    return <p className="p-6 text-sm text-muted-foreground">Connecting to this machine…</p>;
+  return (
+    <div className="flex min-h-0 flex-1">
+      <WorkItemsPanel
+        key={`${open.threadId}:${open.item ?? ""}`}
+        threadRef={{
+          environmentId: place.environmentId as EnvironmentId,
+          threadId: open.threadId as ThreadId,
+        }}
+        offline={!place.live}
+        title={props.title}
+        working={props.working}
+        item={open.item}
+        linksBeside
+      />
+    </div>
+  );
+}
+
 /** The right of the home: what is open, or the summary. */
 function RightPane(props: {
   readonly open: HomeOpen | null;
@@ -407,42 +442,21 @@ function RightPane(props: {
   // #15: a repo opens full width, in place of the whole home (DesktopHome).
   if (open.kind === "repo") return null;
   if (open.kind === "ticket") return <PhoneNewTicket panel="inline" onClose={close} />;
-  // #14: a chat's full Work Items page, the Review window's own, with the item open. A chat whose
-  // machine hasn't reported (no environment) keeps the phone's item card.
-  if (open.kind === "items" && open.environmentId !== null)
+  // #14, #61: a chat's full Work Items page, the Review window's own, with the item open; hub-only
+  // when no machine has the chat.
+  if (open.kind === "items")
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-background">
         <PaneHeader className="border-b">
           <h2 className="min-w-0 flex-1 truncate text-base font-semibold">Work Items</h2>
           {closeButton}
         </PaneHeader>
-        <div className="flex min-h-0 flex-1">
-          <WorkItemsPanel
-            key={`${open.threadId}:${open.item ?? ""}`}
-            threadRef={{
-              environmentId: open.environmentId as EnvironmentId,
-              threadId: open.threadId as ThreadId,
-            }}
-            title={props.chatTitle(open.threadId) ?? ""}
-            working={props.workingThreads.includes(open.threadId)}
-            item={open.item}
-            linksBeside
-          />
-        </div>
+        <HomeItems
+          open={open}
+          title={props.chatTitle(open.threadId) ?? ""}
+          working={props.workingThreads.includes(open.threadId)}
+        />
       </div>
-    );
-  if (open.kind === "items")
-    return (
-      <PhoneItemsPage
-        key={open.threadId}
-        threadId={open.threadId}
-        environmentId={open.environmentId}
-        embedded={{
-          item: open.item,
-          onItem: (item) => props.onShow({ ...open, item }),
-          onClose: close,
-        }}
-      />
     );
   if (open.kind === "steer")
     return (

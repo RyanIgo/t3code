@@ -95,8 +95,13 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
     return <DesktopHome search={search} />;
   if (page === "now") return <PhoneNowPage />;
   if (page === "answer") return <PhoneAnswerPage />;
+  // #61: on a computer an item opens the full Work Items screen, never the phone's card.
   if (page === "items" && search.thread)
-    return <PhoneItemsPage threadId={search.thread} environmentId={search.env ?? null} />;
+    return isMobile ? (
+      <PhoneItemsPage threadId={search.thread} environmentId={search.env ?? null} />
+    ) : (
+      <DesktopHome search={{ ...search, open: "items" }} />
+    );
   if (page === "repos" && isMobile) {
     const app = appFromPath(search.path);
     return app ? <PhoneRepoPage key={app} app={app} /> : <PhoneReposList />;

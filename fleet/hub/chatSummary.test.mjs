@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  chatPlaces,
   chatPresence,
   chatSummary,
   projectApp,
@@ -205,5 +206,36 @@ describe("projectApp (#61)", () => {
   it("keeps the project's own name when no repo page claims it, and null for none", () => {
     expect(projectApp(apps, "cfe-bizdev")).toBe("cfe-bizdev");
     expect(projectApp(apps, null)).toBeNull();
+  });
+});
+
+describe("chatPlaces", () => {
+  const report = {
+    environmentId: "env-hp",
+    machine: "HP",
+    at: minutesAgo(1),
+    threads: [{ id: "t1", title: "Front-end" }],
+  };
+
+  it("maps each reported chat to its machine", () => {
+    expect(chatPlaces([report]).get("t1")).toEqual({
+      environmentId: "env-hp",
+      title: "Front-end",
+      machine: "HP",
+    });
+  });
+
+  it("fills an unreported chat's machine from its repo-page record (#61)", () => {
+    const records = [
+      { app: "t3code", chat: { threadId: "gone", environmentId: "env-mac" } },
+      { app: "precon", chat: { threadId: "t1", environmentId: "env-old" } },
+      { app: "custom", chat: { threadId: "no-env", environmentId: null } },
+      { app: "empty", chat: null },
+    ];
+    const chats = chatPlaces([report], records);
+    expect(chats.get("gone")).toEqual({ environmentId: "env-mac", title: null, machine: null });
+    // A machine's report wins over the record's saved environment.
+    expect(chats.get("t1")?.environmentId).toBe("env-hp");
+    expect(chats.has("no-env")).toBe(false);
   });
 });

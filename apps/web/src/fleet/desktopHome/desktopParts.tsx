@@ -5,7 +5,7 @@ import { openReviewWindow } from "~/components/review/reviewWindow";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
-import { useOpenChat } from "../phoneNow/phoneParts";
+import { itemHref } from "../fleetLinks";
 import { repoInitials } from "./desktopHomeData";
 
 /** Fleet fork (#11): pieces the desktop home and the desktop repo page share. */
@@ -32,22 +32,20 @@ export function RepoBadge(props: { readonly app: string; readonly large?: boolea
 }
 
 /**
- * Opens a chat's Work Item (or the chat's items) in the Review window; the chat itself when its
- * machine hasn't reported in.
+ * Opens a chat's Work Item (or the chat's items) in the Review window; the hub's Work Items page
+ * when its machine hasn't reported in (#61).
  */
 export function useOpenItem() {
   const router = useRouter();
-  const openChat = useOpenChat();
   return (
     target: { readonly threadId: string; readonly environmentId: string | null },
     item?: number,
   ) => {
-    if (target.environmentId === null) {
-      openChat(target.threadId, null);
-      return;
-    }
-    const path = `/${encodeURIComponent(target.environmentId)}/${encodeURIComponent(target.threadId)}${item === undefined ? "" : `?item=${item}`}`;
-    if (!openReviewWindow(router.history.createHref(path)))
+    if (
+      !openReviewWindow(
+        router.history.createHref(itemHref(target.threadId, target.environmentId, item)),
+      )
+    )
       toastManager.add({
         type: "error",
         title: "The browser blocked the new window",

@@ -183,3 +183,26 @@ export function rosterWithPresence(roster, presence) {
     }),
   }));
 }
+
+/**
+ * Thread id → { environmentId, title, machine } from the machines' reports, plus each repo-page
+ * record's chat no machine reports now, with the environment saved when it was linked (#61), so
+ * Home can still open its Work Items on the right machine.
+ */
+export function chatPlaces(reports, records = []) {
+  const chats = new Map();
+  for (const report of reports)
+    for (const thread of Array.isArray(report.threads) ? report.threads : [])
+      if (thread?.id)
+        chats.set(thread.id, {
+          environmentId: report.environmentId,
+          title: thread.title ?? null,
+          machine: report.machine ?? null,
+        });
+  for (const record of records) {
+    const chat = record?.chat;
+    if (!chat?.threadId || !chat.environmentId || chats.has(chat.threadId)) continue;
+    chats.set(chat.threadId, { environmentId: chat.environmentId, title: null, machine: null });
+  }
+  return chats;
+}

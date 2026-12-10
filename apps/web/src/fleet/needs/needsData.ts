@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
 
-import { itemHref } from "../fleetLinks";
+import { chatHref, itemHref } from "../fleetLinks";
 import { createHubResource } from "../hubResource";
 
 /**
@@ -194,9 +194,13 @@ export function needLink(need: {
   readonly environmentId: string | null;
   readonly item: { readonly number: number } | null;
 }): NeedLink | null {
-  const href = itemHref(need.threadId, need.environmentId, need.item?.number);
-  if (!href) return null;
-  return { href, label: need.item ? "Open item" : "Open chat" };
+  if (need.item)
+    return {
+      href: itemHref(need.threadId, need.environmentId, need.item.number),
+      label: "Open item",
+    };
+  const href = chatHref(need.threadId, need.environmentId);
+  return href ? { href, label: "Open chat" } : null;
 }
 
 /** #59: what one chat raised to Rigo; the snoozed count is every chat's, so it is left out. */
