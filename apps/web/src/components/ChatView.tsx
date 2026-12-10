@@ -153,7 +153,8 @@ import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
 import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
-import { ChatTicketPanel } from "../fleet/chatPage/ChatTicketPanel";
+import { ChatTicketPanel, useTicketChatShown } from "../fleet/chatPage/ChatTicketPanel";
+import { chatTicketPlacement } from "../fleet/chatPage/chatTicket";
 import { useTabAttention } from "../fleet/review/useTabAttention";
 import { isReviewWindow, lendAppMessageSender, useReviewView } from "./review/reviewWindow";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
@@ -2170,6 +2171,11 @@ export default function ChatView(props: ChatViewProps) {
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, activeThreadRef, "inline"),
   );
+  // Fleet fork (#62): a ticket chat keeps its ticket in the details card's place when it is closed.
+  const isTicketChat = useTicketChatShown(
+    activeThreadRef?.environmentId ?? "",
+    activeThreadRef?.threadId ?? "",
+  );
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
   const threadPanelPresentation = useStore(
@@ -2180,9 +2186,14 @@ export default function ChatView(props: ChatViewProps) {
         detailsCardMeasurement: state.detailsCardMeasurement,
         threadRef: activeThreadRef,
         preview: canvasPreview,
-        detailsCardInlineOpen: threadPanelInlineOpen,
+        detailsCardInlineOpen: threadPanelInlineOpen || isTicketChat,
       }).detailsCardMode,
   );
+  const ticketPlacement = chatTicketPlacement({
+    isTicketChat,
+    detailsMode: threadPanelPresentation,
+    detailsOpen: threadPanelInlineOpen,
+  });
   const threadPanelOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(
       state.threadPanelVisibilityByThreadKey,
@@ -3706,7 +3717,11 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
         {!embedded && !isReviewWindow() && isServerThread ? (
-          <ChatRepoLine environmentId={activeThread.environmentId} threadId={activeThread.id} />
+          <ChatRepoLine
+            environmentId={activeThread.environmentId}
+            threadId={activeThread.id}
+            ticketChip={ticketPlacement === "chip"}
+          />
         ) : null}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -3719,6 +3734,7 @@ export default function ChatView(props: ChatViewProps) {
             }}
             store={chatCanvasStore}
             rightPanelOpen={rightPanelOpen}
+            holdsDetailsCard={isTicketChat}
             threadRef={activeThreadRef}
             preview={canvasPreview}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
@@ -4254,6 +4270,16 @@ export default function ChatView(props: ChatViewProps) {
                       threadId={activeThread.id}
                     />
                   }
+                  {...(ticketPlacement === "column"
+                    ? {
+                        pinned: (
+                          <ChatTicketPanel
+                            environmentId={activeThread.environmentId}
+                            threadId={activeThread.id}
+                          />
+                        ),
+                      }
+                    : {})}
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
                   forceNewWorktree={multipleModelSelections !== null}

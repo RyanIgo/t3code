@@ -1,13 +1,14 @@
-import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, TicketIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { useSidebar } from "~/components/ui/sidebar";
 import { useNowMinute } from "~/hooks/useNowMinute";
 
 import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoPage } from "../phoneRepos/phoneReposData";
-import { useFleetChat } from "../sidebar/fleetSidebarData";
+import { useFleetChat, useIsTicketChat } from "../sidebar/fleetSidebarData";
 import { timeAgo } from "../workItems/workItems";
 import { type ChatTicket, chatTicketOf } from "./chatTicket";
 
@@ -21,9 +22,17 @@ const readCollapsed = () => {
   }
 };
 
+/** #62: whether this chat shows a ticket: a ticket's chat, on a computer, outside the chat pop-up. */
+export function useTicketChatShown(environmentId: string, threadId: string): boolean {
+  const { isMobile } = useSidebar();
+  const isTicketChat = useIsTicketChat(environmentId, threadId);
+  return isTicketChat && !isMobile && !isChatPopup;
+}
+
 /**
  * Fleet fork (#62): a ticket chat's ticket at the top of the right-hand box, above the machine,
- * branch and changes. Computer only, and not in the repo page's chat pop-up; other chats show nothing.
+ * branch and changes, or in the box's place when it is closed. Computer only, and not in the repo
+ * page's chat pop-up; other chats show nothing.
  */
 export function ChatTicketPanel(props: {
   readonly environmentId: string;
@@ -41,10 +50,40 @@ function TicketOfChat(props: { readonly app: string; readonly threadId: string }
   return ticket ? <TicketPanel ticket={ticket} /> : null;
 }
 
-function TicketPanel(props: { readonly ticket: ChatTicket }) {
+/**
+ * #62: on a window too narrow for the right-hand box, the ticket line's chip opens the ticket
+ * without going through T3's details button.
+ */
+export function ChatTicketChip(props: { readonly ticket: ChatTicket }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label="Show the ticket"
+        render={
+          <button
+            type="button"
+            className="flex shrink-0 items-center gap-1 rounded-full border border-border px-1.5 leading-4 font-medium text-foreground hover:bg-accent"
+          >
+            <TicketIcon className="size-3" />
+            Ticket
+          </button>
+        }
+      />
+      <PopoverPopup align="start" width="lg" padding="none">
+        <div className="max-h-[min(32rem,calc(var(--available-height,100dvh)-1rem))] overflow-y-auto">
+          <TicketPanel ticket={props.ticket} foldable={false} />
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function TicketPanel(props: { readonly ticket: ChatTicket; readonly foldable?: boolean }) {
   const { ticket } = props;
+  const foldable = props.foldable !== false;
   const now = new Date(useNowMinute());
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [storedCollapsed, setCollapsed] = useState(readCollapsed);
+  const collapsed = foldable && storedCollapsed;
   const toggle = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -67,18 +106,24 @@ function TicketPanel(props: { readonly ticket: ChatTicket }) {
       className="border-b border-border/65 px-3 pt-2 pb-2.5 text-xs"
     >
       <div className="flex min-h-8 items-center gap-1">
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={!collapsed}
-          className="-ms-1 flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-start text-2xs font-medium text-muted-foreground hover:text-foreground"
-        >
-          <Chevron className="size-3.5 shrink-0" />
-          <span className="truncate">
+        {foldable ? (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={!collapsed}
+            className="-ms-1 flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-start text-2xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            <Chevron className="size-3.5 shrink-0" />
+            <span className="truncate">
+              Ticket · {ticket.type}
+              {collapsed ? ` · ${ticket.title}` : ""}
+            </span>
+          </button>
+        ) : (
+          <span className="min-w-0 flex-1 truncate px-1 text-2xs font-medium text-muted-foreground">
             Ticket · {ticket.type}
-            {collapsed ? ` · ${ticket.title}` : ""}
           </span>
-        </button>
+        )}
         <OpenNeedLink look="text" link={{ href: ticket.href, label: "Open ticket" }} />
       </div>
       {collapsed ? null : (

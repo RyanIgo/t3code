@@ -68,6 +68,13 @@ export function createHubResource<T>(
         () => value,
         () => value,
       ),
+    /** One derived value; re-renders only when it changes, so return a primitive. */
+    useSelect: <S>(select: (value: T) => S): S =>
+      useSyncExternalStore(
+        subscribe,
+        () => select(value),
+        () => select(value),
+      ),
     refresh: load,
   };
 }

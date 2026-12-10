@@ -8,6 +8,7 @@ import { useVisibleThreadShells } from "~/state/entities";
 
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { type ChatTicket, chatTicketOf } from "./chatTicket";
+import { ChatTicketChip } from "./ChatTicketPanel";
 import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { chatRoleOf } from "../chatRole/chatRole";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
@@ -29,17 +30,30 @@ import { useWorkItems } from "../workItems/workItemsStore";
  * chat's open Work Items, and what it raised to Rigo. Computer only (the phone has Items in the bar and Needs you on Now), and not in the
  * repo page's chat pop-up, which shows the chat alone.
  */
-export function ChatRepoLine(props: { readonly environmentId: string; readonly threadId: string }) {
+export function ChatRepoLine(props: {
+  readonly environmentId: string;
+  readonly threadId: string;
+  /** #62: the window is too narrow for the right-hand box, so the ticket opens from a chip here. */
+  readonly ticketChip?: boolean;
+}) {
   const { isMobile } = useSidebar();
   const chat = useFleetChat(props.environmentId, props.threadId);
   if (isMobile || isChatPopup || !chat?.app) return null;
-  return <RepoLine app={chat.app} environmentId={props.environmentId} threadId={props.threadId} />;
+  return (
+    <RepoLine
+      app={chat.app}
+      environmentId={props.environmentId}
+      threadId={props.threadId}
+      ticketChip={props.ticketChip === true}
+    />
+  );
 }
 
 function RepoLine(props: {
   readonly app: string;
   readonly environmentId: string;
   readonly threadId: string;
+  readonly ticketChip: boolean;
 }) {
   const navigate = useNavigate();
   const openItem = useOpenItem();
@@ -90,7 +104,7 @@ function RepoLine(props: {
         }
       />
       {ticket ? (
-        <TicketLine ticket={ticket} />
+        <TicketLine ticket={ticket} chip={props.ticketChip} />
       ) : (
         <ChatRoleLine app={props.app} threadId={props.threadId} className="shrink" />
       )}
@@ -121,12 +135,13 @@ function RepoLine(props: {
 }
 
 /** #62: a ticket chat's ticket, in place of the role drop-down, which doesn't apply to it. */
-function TicketLine(props: { readonly ticket: ChatTicket }) {
+function TicketLine(props: { readonly ticket: ChatTicket; readonly chip: boolean }) {
   const { ticket } = props;
   return (
     <span data-chat-ticket={ticket.id} className="flex min-w-0 items-center gap-2 text-2xs">
+      {props.chip ? <ChatTicketChip ticket={ticket} /> : null}
       <span className="truncate text-foreground">
-        <span className="text-muted-foreground">Ticket: </span>
+        {props.chip ? null : <span className="text-muted-foreground">Ticket: </span>}
         {ticket.type} · {ticket.title}
       </span>
       {ticket.who ? (

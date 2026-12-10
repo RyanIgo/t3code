@@ -69,3 +69,22 @@ export function chatTicketOf(page: Pick<RepoPage, "tickets">, threadId: string):
     notes,
   };
 }
+
+/** #62: where a ticket chat's ticket shows on a computer, given T3's details box. */
+export type ChatTicketPlacement = "none" | "details" | "column" | "chip";
+
+/**
+ * The ticket stays on screen whatever T3's details box does: at the top of the box when it is
+ * open beside the chat, in the box's place when it is closed, and behind a chip in the ticket
+ * line when the window is too narrow for the box (it is then a pop-up behind the details button).
+ */
+export function chatTicketPlacement(input: {
+  readonly isTicketChat: boolean;
+  /** T3's details box: beside the chat ("inline") or a pop-up ("popover"). */
+  readonly detailsMode: "inline" | "popover";
+  readonly detailsOpen: boolean;
+}): ChatTicketPlacement {
+  if (!input.isTicketChat) return "none";
+  if (input.detailsMode === "popover") return "chip";
+  return input.detailsOpen ? "details" : "column";
+}

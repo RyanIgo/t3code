@@ -100,6 +100,8 @@ interface ThreadDetailsPanelProps extends Pick<
   taskList: TaskListPlan | null;
   /** Fleet fork (#62): shown above the blocks, such as a ticket chat's ticket. */
   top?: ReactNode;
+  /** Fleet fork (#62): shown in the panel's place while it is closed beside the chat. */
+  pinned?: ReactNode;
 }
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
@@ -165,6 +167,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
       anchor={props.anchor}
       handle={props.handle}
+      pinned={props.pinned}
       contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
         .map((item) => item.id)
         .join()}`}

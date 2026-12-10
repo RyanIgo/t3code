@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { repoHref } from "../fleetLinks";
-import { chatTicketOf } from "./chatTicket";
+import { chatTicketOf, chatTicketPlacement } from "./chatTicket";
 
 const ticket = (overrides: Partial<Parameters<typeof chatTicketOf>[0]["tickets"][number]>) => ({
   id: "ab12cd34",
@@ -81,5 +81,29 @@ describe("chatTicketOf", () => {
   it("picks the open ticket when the chat also worked a closed one", () => {
     const tickets = [ticket({ id: "old", state: "closed" }), ticket({ id: "new" })];
     expect(chatTicketOf({ tickets }, "chat-1")?.id).toBe("new");
+  });
+});
+
+describe("chatTicketPlacement", () => {
+  const at = (isTicketChat: boolean, detailsMode: "inline" | "popover", detailsOpen: boolean) =>
+    chatTicketPlacement({ isTicketChat, detailsMode, detailsOpen });
+
+  it("puts the ticket at the top of the details box when it is open beside the chat", () => {
+    expect(at(true, "inline", true)).toBe("details");
+  });
+
+  it("gives the ticket the box's place when the box is closed", () => {
+    expect(at(true, "inline", false)).toBe("column");
+  });
+
+  it("shows a Ticket chip when the window is too narrow for the box, open or not", () => {
+    expect(at(true, "popover", false)).toBe("chip");
+    expect(at(true, "popover", true)).toBe("chip");
+  });
+
+  it("shows nothing extra on a chat that isn't a ticket's", () => {
+    expect(at(false, "inline", true)).toBe("none");
+    expect(at(false, "inline", false)).toBe("none");
+    expect(at(false, "popover", false)).toBe("none");
   });
 });

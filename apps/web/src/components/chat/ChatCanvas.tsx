@@ -53,6 +53,7 @@ export function ChatCanvas({
   composerOverlayElement,
   detailsCardTopInset = 0,
   rightPanelOpen,
+  holdsDetailsCard = false,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "className" | "style" | "ref"> & {
@@ -65,6 +66,8 @@ export function ChatCanvas({
   preview: ChatCanvasPreview | null;
   composerOverlayElement: HTMLElement | null;
   detailsCardTopInset?: number;
+  /** Fleet fork (#62): something stays in the details card's place while it is closed. */
+  holdsDetailsCard?: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement | null>(null);
   const widthProbeRef = useRef<HTMLDivElement | null>(null);
@@ -150,11 +153,12 @@ export function ChatCanvas({
       stopObserving();
     };
   }, [store, composerOverlayElement, timelineElement, detailsCardTopInset, rightPanelOpen]);
-  const detailsCardInlineOpen = useRightPanelStore((state) =>
-    threadRef === null
-      ? false
-      : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
-  );
+  const detailsCardInlineOpen =
+    useRightPanelStore((state) =>
+      threadRef === null
+        ? false
+        : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
+    ) || holdsDetailsCard;
   const model = resolveChatCanvasModel({
     measurements,
     detailsCardMeasurement,

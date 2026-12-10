@@ -53,6 +53,16 @@ export const FLEET_GROUP_NAMES: Record<FleetGroup, string> = {
   other: "Other chats",
 };
 
+/** #62: whether the hub files this chat under Tickets; re-renders only when that changes. */
+export const useIsTicketChat = (environmentId: string, threadId: string): boolean =>
+  sidebar.useSelect(
+    (hub) =>
+      hub?.threads.some(
+        (t) =>
+          t.environmentId === environmentId && t.threadId === threadId && t.group === "tickets",
+      ) ?? false,
+  );
+
 /** What the hub knows about one chat: its repo and which agent it is. Null off the hub. */
 export function useFleetChat(environmentId: string, threadId: string): HubSidebarThread | null {
   const hub = useHubSidebar();
