@@ -45,11 +45,11 @@ export function helperBrief(item, { chat, worktree, branch, dev } = {}) {
     "",
     "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",
     `1. Now, before anything else: ${desk} progress ${num} building "<what you're about to do>" ${at}`,
-    `2. If you can't go on (stuck, need an approval, or a question only Rigo can answer): ${desk} block ${num} stuck|approval|question "<what you need>" ${at}`,
+    `2. If you can't go on (stuck, need an approval, or a question): ${desk} block ${num} stuck|approval|question "<what you need>" ${at}`,
     `   Then stop and report back; don't guess.`,
     `3. Every 15 minutes of work, or at each milestone: ${desk} progress ${num} building "<where you are>" ${at}`,
     `4. Once merged: ${desk} note ${num} "Merged into the dev branch at <sha>: <what changed, what to look at>" ${at}`,
-    "   The hub tells the dev thread when you merge or block; you needn't message it. Then end with: the merge sha, checks run and their result, and what passing looks like for Rigo.",
+    "   The hub tells the dev thread when you merge or block; it answers what it can and asks Rigo only his calls. You needn't message it. Then end with: the merge sha, checks run and their result, and what passing looks like for Rigo.",
     "",
     "Never mark the item done, never post test cards, never deploy, never answer for Rigo.",
   ]
