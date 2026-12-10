@@ -6,8 +6,8 @@
 #   fleet/dev-review.sh stop
 #   fleet/dev-review.sh status
 #
-# Open http://localhost:<port>/hub/repos (Windows forwards localhost to WSL). Notes and artifacts
-# saved there stay in the copy; Desk lane and field edits go to GitHub for real.
+# Open the DEV_REVIEW_URL address (localhost forwards to it). Everything saved there stays in the
+# copy: it reads GitHub but never writes to it, and never alerts the real phone (#92).
 set -euo pipefail
 
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
