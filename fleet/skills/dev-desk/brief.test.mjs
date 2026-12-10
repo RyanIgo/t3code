@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { helperBrief, MODE_BANNERS, releaseBrief, releaseStepsFrom } from "./brief.mjs";
+import {
+  auditMark,
+  flagMark,
+  helperBrief,
+  MODE_BANNERS,
+  releaseBrief,
+  releaseStepsFrom,
+} from "./brief.mjs";
 
 const item = {
   id: "wi_1",
@@ -41,7 +48,7 @@ describe("helperBrief", () => {
     expect(on).toContain('"wi_1": { "stage": "dev"');
     expect(on).toContain(`items flag 9 none "<why>" --chat ${chat}`);
     expect(on).not.toContain("Ship the change as is");
-    const off = helperBrief(item, { chat });
+    const off = helperBrief({ ...item, flagged: false, flagOff: "rigo" }, { chat });
     expect(off).toContain("Release flag: OFF (Rigo switched it off");
     expect(off).toContain("blocks every release batch until it passes or is reverted");
     const none = helperBrief(
@@ -49,6 +56,38 @@ describe("helperBrief", () => {
       { chat },
     );
     expect(none).toContain("Release flag: NONE (named by the dev thread: schema)");
+  });
+
+  it("#91: a legacy item with no flag change by Rigo says so, not that he switched it off", () => {
+    const legacy = helperBrief({ ...item, flagged: false, flagOff: "legacy" }, { chat });
+    expect(legacy).toContain("Release flag: NONE (the item was made before release flags existed)");
+    expect(legacy).not.toContain("Rigo switched it off");
+    expect(legacy).toContain("blocks every release batch until it passes or is reverted");
+  });
+
+  it("#91: the brief says how the item passes: ui by Rigo's card, plumbing by check + auditor", () => {
+    expect(helperBrief({ ...item, flagged: true }, { chat })).toContain("Kind: UI.");
+    const plumbing = helperBrief({ ...item, flagged: true, kind: "plumbing" }, { chat });
+    expect(plumbing).toContain("Kind: PLUMBING (no card for Rigo)");
+    expect(plumbing).toContain("Never record the check yourself");
+  });
+
+  it("#91: items show marks: legacy flag, plumbing audit states", () => {
+    expect(flagMark({ id: "x", flagged: false, flagOff: "legacy" })).toBe(
+      "no release flag (made before flags existed): blocks every batch until it passes or is reverted",
+    );
+    expect(flagMark({ id: "x", flagged: false, flagOff: "rigo" })).toMatch(
+      /^flag switched off by Rigo/,
+    );
+    expect(flagMark({ id: "x", flagged: true })).toBe("flag #x");
+    expect(auditMark({ status: "agent", summary: { audit: "awaiting" } })).toContain(
+      "AWAITING AUDIT",
+    );
+    expect(auditMark({ status: "done", summary: { audit: "confirmed" } })).toContain(
+      "auditor-confirmed",
+    );
+    expect(auditMark({ status: "agent", summary: { audit: "disputed" } })).toContain("DISPUTED");
+    expect(auditMark({ status: "agent", summary: { audit: null } })).toContain("items verify");
   });
 
   it("keeps Rigo's feedback and the flag rule", () => {

@@ -126,6 +126,14 @@ export function activityWhat(body, result) {
       return withText("Decided", body.text);
     case "foryou":
       return body.clear === true ? "cleared For you" : withText("set For you", body.next);
+    case "kind":
+      return `kind → ${body.kind}`;
+    case "verify":
+      return withText(`agent check at ${String(body.build ?? "").slice(0, 12)}`, body.text);
+    case "audit-confirm":
+      return withText("auditor confirmed the agent check", body.text);
+    case "audit-dispute":
+      return withText("auditor disputed the agent check", body.text);
     case "handback":
       return "handed back to the agent";
     case "flag":

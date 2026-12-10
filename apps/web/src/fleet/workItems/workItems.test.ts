@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  auditLine,
   chatItemCounts,
   deployHeldBack,
   parseItemsMeta,
@@ -350,6 +351,51 @@ describe("itemsChangedMessage", () => {
       ["schema change", true],
       [null, false],
     ]);
+  });
+});
+
+describe("#91: plumbing items and legacy flags on the card", () => {
+  it("reads the kind (ui by default), the agent check and the audit state", () => {
+    const [ui, plumbing] = parseWorkItems({
+      items: [
+        raw({ id: "u" }),
+        raw({
+          id: "p",
+          kind: "plumbing",
+          check: {
+            what: "guard refuses",
+            result: "650 passed",
+            build: "abc1234",
+            at: "x",
+            audit: { outcome: "confirmed", text: "re-ran it" },
+          },
+          summary: { audit: "confirmed" },
+        }),
+      ],
+    });
+    expect(ui!.kind).toBe("ui");
+    expect(auditLine(ui!)).toBeNull();
+    expect(plumbing!.check?.audit).toEqual({ outcome: "confirmed", text: "re-ran it" });
+    expect(auditLine(plumbing!)).toBe(
+      "Passed, auditor-confirmed: re-ran it. Comment to reopen it.",
+    );
+    const awaiting = parseWorkItems({
+      items: [
+        raw({
+          kind: "plumbing",
+          check: { what: "wakes once", build: "def5678", audit: null },
+          summary: { audit: "awaiting" },
+        }),
+      ],
+    })[0]!;
+    expect(auditLine(awaiting)).toBe("Checked by the agent at def5678, awaiting audit: wakes once");
+  });
+
+  it("tells a legacy item (no flag) from one Rigo switched off", () => {
+    const items = parseWorkItems({
+      items: [raw({ id: "l", flagOff: "legacy" }), raw({ id: "r", flagOff: "rigo" }), raw({})],
+    });
+    expect(items.map((item) => item.flagOff)).toEqual(["legacy", "rigo", null]);
   });
 });
 

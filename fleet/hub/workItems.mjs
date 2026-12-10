@@ -11,6 +11,22 @@ import {
 } from "./releaseBatches.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
+/**
+ * #91 (Rigo, 2026-12-10): what passes an item. `ui` gets Rigo's test card (as before); `plumbing`
+ * (guards, wakes, rules, hub logic) passes by the dev thread's recorded check plus the auditor's
+ * confirmation. Items without one (older items) are `ui`.
+ */
+export const ITEM_KINDS = ["ui", "plumbing"];
+export const kindOf = (item) => (item?.kind === "plumbing" ? "plumbing" : "ui");
+/** #91: the agent check waiting on the auditor, or null. */
+export const awaitingAudit = (item) =>
+  kindOf(item) === "plumbing" && Boolean(item?.check) && !item.check.audit ? item.check : null;
+/** #91: passed by the auditor's confirmation of the agent check, and not reopened since. */
+export const auditConfirmed = (item) =>
+  kindOf(item) === "plumbing" &&
+  item?.check?.audit?.outcome === "confirmed" &&
+  !item.check.reopenedAt &&
+  item.status === "done";
 export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "waiting", "parked", "done"];
 // #7: an item on hold. Waiting names who or what it waits on; Parked says when to pick it up. Both
 // carry a one-line reason (item.hold) and fold away from Now, Needs you and Ready to test.
@@ -300,7 +316,18 @@ export function itemSummary(item) {
     hold: isHeld(item) ? (item.hold?.reason ?? null) : null,
     // #7 round 2: closed as "Won't do" — still Done, with the reason as its label.
     wontDo: item.status === "done" ? (item.wontDo?.reason ?? null) : null,
+    // #91: a plumbing item's agent check: awaiting the auditor, confirmed, or disputed.
+    audit: auditState(item),
   };
+}
+
+/** #91: "awaiting" | "confirmed" | "disputed" | "reopened" | null for a plumbing item's check. */
+export function auditState(item) {
+  if (kindOf(item) !== "plumbing" || !item.check) return null;
+  if (!item.check.audit) return "awaiting";
+  if (item.check.audit.outcome === "confirmed")
+    return item.check.reopenedAt || item.status !== "done" ? "reopened" : "confirmed";
+  return "disputed";
 }
 
 /** Whose move the item is (ITEM_MOVES); `needsYou` from itemSummary when already known. */
@@ -336,6 +363,14 @@ function lastFeedbackAt(item) {
 function settleStatus(item) {
   // Waiting and Parked are set by hand (#7); the cards don't move an item off hold.
   if (isHeld(item)) return;
+  // #91 + #83: a plumbing item the auditor confirmed reopens when Rigo comments on it after the
+  // confirmation; it goes back to the agent for a new check.
+  const confirmedAt = auditConfirmed(item) ? item.check.audit.at : "";
+  if (confirmedAt && lastFeedbackAt(item) > confirmedAt) {
+    item.check = { ...item.check, reopenedAt: lastFeedbackAt(item) };
+    item.status = "agent";
+    return;
+  }
   const results = testResults(item);
   if (results.size === 0) return;
   const lastFailAt = item.comments
@@ -481,6 +516,8 @@ export function changeItems(
       right: optional(body.right, MAX.field),
       images: images(body.images),
       urgent: body.urgent === true,
+      // #91: ui (a card for Rigo) unless the dev thread says plumbing.
+      kind: ITEM_KINDS.includes(body.kind) ? body.kind : "ui",
       // #69, contract decision 4: every item merges into the dev branch behind its own flag, off
       // on live until its batch's release branch turns it on. Rigo's Flag switch opts one out.
       flagged: body.flagged !== false,
@@ -491,6 +528,10 @@ export function changeItems(
       updatedBy: by,
       comments: [],
     };
+    if (body.kind !== undefined && !ITEM_KINDS.includes(body.kind))
+      return { error: `kind is ${ITEM_KINDS.join(" or ")}` };
+    // #91: Rigo's Flag switch set off at creation is his flag change, in the item's history.
+    if (body.flagged === false && !isAgent(by)) item.flagOffBy = { by, at };
     if (body.tell !== undefined && !TELL_MODES.includes(body.tell))
       return { error: `tell is ${TELL_MODES.join(" or ")}` };
     if (body.tell !== undefined && isAgent(by))
@@ -875,6 +916,9 @@ export function changeItems(
       if (isAgent(by) && body.flagged !== true)
         return { error: "Only Rigo turns an item's release flag off." };
       item.flagged = body.flagged === true;
+      // #91: who switched it off, so a legacy item (no flag at all) doesn't read as Rigo's.
+      if (item.flagged) delete item.flagOffBy;
+      else item.flagOffBy = { by, at };
       what = item.flagged
         ? "flag on: build it behind its release flag"
         : "flag off: no release flag";
@@ -917,6 +961,55 @@ export function changeItems(
     }
     item.flag = flag;
     touch(state, item, at, by, what);
+    return { state, item };
+  }
+  if (op === "kind") {
+    // #91: the dev thread says whether the item passes by Rigo's card (ui) or by an agent check
+    // and the auditor (plumbing). A helper never sets it.
+    if (helper) return { error: "The dev thread sets an item's kind, not a helper." };
+    if (!ITEM_KINDS.includes(body.kind)) return { error: `kind is ${ITEM_KINDS.join(" or ")}` };
+    if (item.status === "done" && kindOf(item) !== body.kind)
+      return { error: "That item already passed; reopen it before changing its kind." };
+    const was = kindOf(item);
+    item.kind = body.kind;
+    // A check waiting on the auditor no longer applies to a ui item.
+    if (body.kind === "ui" && awaitingAudit(item)) delete item.check;
+    touch(state, item, at, by, was === body.kind ? null : `kind: ${body.kind}`);
+    return { state, item };
+  }
+  if (op === "verify") {
+    // #91: the dev thread records the check it ran on a plumbing item; the auditor re-checks it.
+    if (!isAgent(by)) return { error: "The dev thread records an agent check; Rigo tests cards." };
+    if (helper)
+      return {
+        error:
+          "A helper never records the agent check; it merges and leaves its note. The dev thread verifies.",
+      };
+    if (kindOf(item) !== "plumbing")
+      return {
+        error: `#${item.number} is a ui item: it passes by Rigo's test card. Set it plumbing first (items kind ${item.number} plumbing) if it has nothing a user sees.`,
+      };
+    if (item.status === "done") return { error: "That item already passed." };
+    const what = clip(body.text, MAX.field);
+    if (!what) return { error: "Say what was checked." };
+    const result = String(body.result ?? "")
+      .trim()
+      .slice(0, MAX.text);
+    if (!result) return { error: "A check needs its command and output (--result)." };
+    const build = String(body.build ?? "").trim();
+    if (!BUILD.test(build)) return { error: "A check names the commit it ran on (--build <sha>)." };
+    item.check = { what, result, build, at, by, actor: actor ?? null, audit: null };
+    unhold(item, "agent");
+    item.comments.push({
+      id,
+      kind: "note",
+      by,
+      at,
+      text: `Agent check at ${build}: ${what}\n${result}`,
+      images: [],
+      via: "verify",
+    });
+    touch(state, item, at, by);
     return { state, item };
   }
   if (op === "progress") {
@@ -1150,8 +1243,96 @@ export function changeItems(
   }
   return {
     error:
-      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, stall-ack, not-phone, replace-test, withdraw-test or withdraw-question, escalate, decided, foryou, deploy-*, release-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, stall-ack, not-phone, replace-test, withdraw-test or withdraw-question, escalate, decided, foryou, kind, verify, deploy-*, release-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
   };
+}
+
+/**
+ * #91: the auditor's confirm (the item passes: Done, auditor-confirmed; Rigo reopens by commenting)
+ * or dispute (back to the dev thread as a wake) on a plumbing item's agent check.
+ * Body: { item, outcome: confirm|dispute, text }. Returns { state, item } or { error }.
+ */
+export function auditCheck(current, body, { at, id, auditor }) {
+  if (!auditor) return { error: "Only the auditor confirms or disputes a check." };
+  const state = structuredClone(current ?? emptyItems());
+  state.items ??= [];
+  const item = findItem(state, body?.item);
+  if (!item) return { error: `No work item ${body?.item ?? ""} in that chat.` };
+  const outcome =
+    body?.outcome === "confirm" ? "confirmed" : body?.outcome === "dispute" ? "disputed" : null;
+  if (!outcome) return { error: "outcome is confirm or dispute" };
+  const check = awaitingAudit(item);
+  if (!check) return { error: `#${item.number} has no agent check awaiting audit.` };
+  const text = clip(body?.text, MAX.field);
+  if (!text)
+    return {
+      error:
+        outcome === "confirmed" ? "Say what you re-checked." : "Say why the check doesn't hold.",
+    };
+  item.check = { ...check, audit: { outcome, text, at, auditor } };
+  if (outcome === "confirmed") {
+    unhold(item, "done");
+    delete item.wontDo;
+    item.passed = { by: "auditor-confirmed", at, build: check.build };
+  } else {
+    unhold(item, "agent");
+    delete item.passed;
+  }
+  item.comments.push({
+    id,
+    kind: "note",
+    by: "agent",
+    at,
+    text:
+      outcome === "confirmed"
+        ? `Auditor confirmed (passed, auditor-confirmed): ${text}\nThe agent check at ${check.build}: ${check.what}`
+        : `Auditor disputed the agent check at ${check.build}: ${text}`,
+    images: [],
+    via: "audit",
+  });
+  if (outcome === "disputed") {
+    state.phoneWakes = [
+      ...(state.phoneWakes ?? []),
+      {
+        id: `fleet-wake:audit-${item.id}-${id}`,
+        at,
+        mode: "queue",
+        kind: "audit-dispute",
+        text: [
+          `[Hub] The auditor disputed the agent check on #${item.number} ${item.title}.`,
+          `Your check (at ${check.build}): ${check.what}`,
+          `Why it doesn't hold: ${relayText(text)}`,
+          `Fix what it names, run the check again, then record it: node ~/.claude/skills/dev-desk/desk.mjs items verify ${item.number} "<what was checked>" --result "<command and its output>" --build <sha>`,
+        ].join("\n"),
+      },
+    ].slice(-20);
+  }
+  state.version = (state.version ?? 0) + 1;
+  item.updatedAt = at;
+  item.updatedBy = "auditor";
+  return { state, item };
+}
+
+/** #91: whether Rigo switched the item's release flag off: on the item, or in its log. */
+function flagOffByRigo(state, item) {
+  if (item.flagOffBy && !isAgent(item.flagOffBy.by)) return true;
+  return (state?.activity ?? []).some(
+    (entry) =>
+      entry.op === "flag" &&
+      entry.item === item.number &&
+      entry.what === "flag off" &&
+      (entry.stamp ? entry.stamp.actor === "rigo" : !isAgent(entry.by) && entry.by !== "hub"),
+  );
+}
+
+/**
+ * #91: why an item ships with no release flag: "unflaggable" (named by the dev thread), "rigo"
+ * (he switched it off), "legacy" (made before flags existed, #69), or null (behind its flag).
+ */
+export function flagOffReason(state, item) {
+  if (item.unflaggable) return "unflaggable";
+  if (item.flagged === true) return null;
+  return flagOffByRigo(state, item) ? "rigo" : "legacy";
 }
 
 /** Rigo's changes to an item the agent hasn't read yet, oldest first. */
@@ -1874,6 +2055,10 @@ export function itemsView(state) {
         ...rest,
         handedAt: item.handedAt ?? null,
         flagged: item.flagged === true,
+        // #91: why it has no flag (legacy items never had one; that isn't Rigo's switch).
+        flagOff: flagOffReason(current, item),
+        kind: kindOf(item),
+        check: item.check ?? null,
         summary: itemSummary(item),
         forYou: forYouView(item),
         unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),

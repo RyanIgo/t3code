@@ -17,6 +17,55 @@ export const ACCOUNTABILITY_THREAD = "accountability";
 export const MAX_FINDINGS = 500;
 const THREAD_ID = /^[\w:%.-]{8,200}$/;
 
+/** #91: a plumbing item's agent check that no auditor has confirmed or disputed yet. */
+const awaiting = (item) =>
+  item?.kind === "plumbing" && Boolean(item.check) && !item.check.audit && item.status !== "done";
+
+/**
+ * #91: every plumbing item whose agent check waits on the auditor, across all chats (whatever the
+ * window): the chat, the item and the check to re-check against git, the hub and the preview.
+ */
+export function awaitingAuditList(doc) {
+  const out = [];
+  for (const [threadId, state] of Object.entries(doc?.workItems ?? {}))
+    for (const item of state?.items ?? [])
+      if (awaiting(item))
+        out.push({
+          threadId,
+          app: state?.app ?? null,
+          number: item.number,
+          title: item.title,
+          check: {
+            what: item.check.what,
+            result: item.check.result,
+            build: item.check.build,
+            at: item.check.at,
+          },
+          confirm: `node ~/.claude/skills/dev-desk/desk.mjs audit confirm ${item.number} "<what you re-checked>" --chat ${threadId}`,
+          dispute: `node ~/.claude/skills/dev-desk/desk.mjs audit dispute ${item.number} "<why it doesn't hold>" --chat ${threadId}`,
+        });
+  return out;
+}
+
+/**
+ * #91: which chat an auditor's confirm or dispute is for: `chat` when given, else the one chat
+ * with item `number` awaiting audit. Returns { threadId } or { error }.
+ */
+export function auditTarget(doc, { chat = null, number }) {
+  if (chat) {
+    if (!THREAD_ID.test(chat)) return { error: "--chat is the dev thread's id." };
+    if (!doc?.workItems?.[chat]) return { error: `No Work Items for chat ${chat}.` };
+    return { threadId: chat };
+  }
+  const matches = awaitingAuditList(doc).filter((entry) => entry.number === Number(number));
+  if (matches.length === 1) return { threadId: matches[0].threadId };
+  return {
+    error: matches.length
+      ? `#${number} awaits audit in ${matches.length} chats: name one with --chat (${matches.map((m) => m.threadId).join(", ")}).`
+      : `No item #${number} awaits audit; name its chat with --chat.`,
+  };
+}
+
 const clip = (value, max) =>
   typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
 const block = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -217,6 +266,7 @@ export function auditContext(doc, { since = null, nowMs, chats = new Map(), role
         title: item.title,
         status: item.status,
         progress: item.progress ?? null,
+        kind: item.kind === "plumbing" ? "plumbing" : "ui",
         blocked: item.blocked && after(item.blocked.at) ? item.blocked : null,
         comments: (item.comments ?? [])
           .filter((comment) => after(comment.at))
@@ -262,6 +312,8 @@ export function auditContext(doc, { since = null, nowMs, chats = new Map(), role
     since: new Date(start).toISOString(),
     lastRunAt: doc?.accountability?.lastRunAt ?? null,
     chats: out,
+    // #91: plumbing items passed by an agent check, each waiting on your confirm or dispute.
+    awaitingAudit: awaitingAuditList(doc),
     bypasses,
     bypassNote:
       "Deploy anyway (bypass) is Rigo's logged choice: count it as information, never file it as a contract break.",
