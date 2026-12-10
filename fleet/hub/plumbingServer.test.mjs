@@ -144,3 +144,23 @@ describe("#91: the auditor's verdict on a plumbing check, through the hub", () =
     expect((await auditPost(AUDITOR, { item: 1, outcome: "dispute", text: "x" })).status).toBe(400);
   });
 });
+
+describe("#99 old inbox-note pictures", () => {
+  it("still serves a picture the notes link at /fleet/files, and takes no new uploads", async () => {
+    NodeFS.mkdirSync(NodePath.join(data, "files"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(data, "files", "7f58d2f4b31a8f873b.png"), "png-bytes");
+    const headers = { "tailscale-user-login": "rigo@example.com" };
+    const got = await fetch(`http://127.0.0.1:${port}/fleet/files/7f58d2f4b31a8f873b.png`, {
+      headers,
+    });
+    expect(got.status).toBe(200);
+    expect(got.headers.get("content-type")).toBe("image/png");
+    expect(await got.text()).toBe("png-bytes");
+    const upload = await fetch(`http://127.0.0.1:${port}/fleet/files`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "image/png" },
+      body: "x",
+    });
+    expect(upload.status).not.toBe(200);
+  });
+});
