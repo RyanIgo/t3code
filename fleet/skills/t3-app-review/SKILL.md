@@ -30,7 +30,7 @@ retired). Each check is one card on the item it tests, with Pass / Fail and a no
      machine, with the folder, the secret provider and the port, e.g.
      `cd ~/code/app/.t3/worktrees/fix-42 && doppler run -- npm run dev -- --port 5190`.
 2. **Post one test card per check** with dev-desk, only what this change touched:
-   `items test <#n> "<what to do>" --pass "<what passing looks like>" --where computer|phone`.
+   `items test <#n> "<what to do>" --build <sha> --preview <url> --pass "<what passing looks like>" --where computer|phone`.
    - Start "what to do" with the exact page: the deepest localhost route that lands on the thing
      to check (path and record id included), never the app's home page. If the screen, record,
      tab or modal has no address of its own, say so and propose making it routable.

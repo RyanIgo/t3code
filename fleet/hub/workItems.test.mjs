@@ -70,7 +70,18 @@ describe("work items", () => {
   it("limits what each side can post", () => {
     const { state } = apply(emptyItems(), { op: "create", title: "x" });
     expect(
-      changeItems(state, { op: "comment", item: 1, kind: "test", text: "t" }, ctx()).error,
+      changeItems(
+        state,
+        {
+          op: "comment",
+          item: 1,
+          kind: "test",
+          build: "abc1234",
+          preview: "http://localhost:5173/",
+          text: "t",
+        },
+        ctx(),
+      ).error,
     ).toMatch(/You can post/);
     expect(
       changeItems(state, { op: "comment", item: 1, kind: "voice", text: "t" }, ctx("agent")).error,
@@ -88,11 +99,30 @@ describe("work items", () => {
     let { state } = apply(emptyItems(), { op: "create", title: "x" });
     const t1 = apply(
       state,
-      { op: "comment", item: 1, kind: "test", text: "Bar hides", pass: "no bar" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Bar hides",
+        pass: "no bar",
+      },
       "agent",
     );
     state = t1.state;
-    const t2 = apply(state, { op: "comment", item: 1, kind: "test", text: "Bar returns" }, "agent");
+    const t2 = apply(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Bar returns",
+      },
+      "agent",
+    );
     state = t2.state;
     expect(state.items[0].status).toBe("test");
     expect(itemSummary(state.items[0])).toMatchObject({ tests: 2, toTest: 2, needsYou: true });
@@ -114,7 +144,18 @@ describe("work items", () => {
 
   it("only Rigo passes or fails a check", () => {
     let { state } = apply(emptyItems(), { op: "create", title: "x" });
-    const t = apply(state, { op: "comment", item: 1, kind: "test", text: "t" }, "agent");
+    const t = apply(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "t",
+      },
+      "agent",
+    );
     expect(
       changeItems(
         t.state,
@@ -126,7 +167,18 @@ describe("work items", () => {
 
   it("an open question keeps a passed item waiting on Rigo until answered", () => {
     let { state } = apply(emptyItems(), { op: "create", title: "x" });
-    const t = apply(state, { op: "comment", item: 1, kind: "test", text: "t" }, "agent");
+    const t = apply(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "t",
+      },
+      "agent",
+    );
     state = apply(t.state, { op: "result", item: 1, test: t.comment.id, outcome: "pass" }).state;
     const q = apply(
       state,
@@ -214,7 +266,14 @@ describe("work items", () => {
     let { state } = apply(emptyItems(), { op: "create", title: "Header" });
     const test = apply(
       state,
-      { op: "comment", item: 1, kind: "test", text: "Header fits" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Header fits",
+      },
       "agent",
     );
     state = { ...test.state, agentSeen: test.state.version };
@@ -365,6 +424,8 @@ describe("work items", () => {
         op: "comment",
         item: 1,
         kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
         text: "Open http://box.ts.net:8447/x",
         pass: "Loads",
       },
@@ -372,7 +433,14 @@ describe("work items", () => {
     );
     const kept = apply(
       old.state,
-      { op: "comment", item: 1, kind: "test", text: "Second" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Second",
+      },
       "agent",
     );
     state = kept.state;
@@ -391,7 +459,13 @@ describe("work items", () => {
     const card = state.items[0].comments.find((c) => c.id === old.comment.id);
     expect(card).toMatchObject({ text: "Open http://localhost:5293/x", pass: "Loads" });
     expect(card.history).toEqual([
-      { at: old.comment.at, text: "Open http://box.ts.net:8447/x", pass: "Loads" },
+      {
+        at: old.comment.at,
+        text: "Open http://box.ts.net:8447/x",
+        pass: "Loads",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+      },
     ]);
     state = apply(
       state,
@@ -422,10 +496,28 @@ describe("work items", () => {
       return changeItems(current, body, { at, by, id: `hb${minute}` });
     };
     let { state } = step(emptyItems(), { op: "create", title: "A" });
-    const failed = step(state, { op: "comment", item: 1, kind: "test", text: "One" }, "agent");
+    const failed = step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "One",
+      },
+      "agent",
+    );
     const untested = step(
       failed.state,
-      { op: "comment", item: 1, kind: "test", text: "Two" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Two",
+      },
       "agent",
     );
     state = step(untested.state, {
@@ -441,7 +533,18 @@ describe("work items", () => {
     expect(itemSummary(state.items[0])).toMatchObject({ toTest: 0, needsYou: false });
     expect(state.items[0].status).toBe("agent");
     expect(state.items[0].changes.at(-1).what).toMatch(/back to you/);
-    const fresh = step(state, { op: "comment", item: 1, kind: "test", text: "Three" }, "agent");
+    const fresh = step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Three",
+      },
+      "agent",
+    );
     expect(fresh.state.items[0].status).toBe("test");
     expect(itemSummary(fresh.state.items[0])).toMatchObject({ toTest: 1, needsYou: true });
     expect(step(state, { op: "handback", item: 1 }, "agent").error).toMatch(/Only Rigo/);
@@ -458,7 +561,14 @@ describe("work items", () => {
     let state = step(undefined, { op: "create", type: "bug", title: "Reopen" }, "10:00:00").state;
     const first = step(
       state,
-      { op: "comment", item: 1, kind: "test", text: "Reopen works" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Reopen works",
+      },
       "10:01:00",
       "agent",
     );
@@ -471,7 +581,14 @@ describe("work items", () => {
     // A check Rigo never ran, then he hands the item back: it's parked.
     state = step(
       state,
-      { op: "comment", item: 1, kind: "test", text: "Old check" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Old check",
+      },
       "10:03:00",
       "agent",
     ).state;
@@ -479,7 +596,14 @@ describe("work items", () => {
     // The fix: a new check, which he passes.
     const fixed = step(
       state,
-      { op: "comment", item: 1, kind: "test", text: "Reopen works now" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Reopen works now",
+      },
       "10:05:00",
       "agent",
     );
@@ -500,13 +624,37 @@ describe("work items", () => {
       return result;
     };
     let state = step(undefined, { op: "create", type: "bug", title: "X" }, "11:00:00").state;
-    const a = step(state, { op: "comment", item: 1, kind: "test", text: "A" }, "11:01:00", "agent");
+    const a = step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "A",
+      },
+      "11:01:00",
+      "agent",
+    );
     state = step(
       a.state,
       { op: "result", item: 1, test: a.comment.id, outcome: "pass" },
       "11:02:00",
     ).state;
-    const b = step(state, { op: "comment", item: 1, kind: "test", text: "B" }, "11:03:00", "agent");
+    const b = step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "B",
+      },
+      "11:03:00",
+      "agent",
+    );
     state = step(
       b.state,
       { op: "result", item: 1, test: b.comment.id, outcome: "fail" },
@@ -1085,6 +1233,8 @@ describe("messages from the phone (#8)", () => {
         op: "comment",
         item: item.id,
         kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
         text: "Open the Excel file",
         where: "computer",
       },
@@ -1166,7 +1316,20 @@ describe("the For you box (#9)", () => {
 
   it("a pass or fail makes it stale too", () => {
     let state = step(null, { op: "create", title: "Header" }, rigo, 1);
-    state = step(state, { op: "comment", item: 1, kind: "test", text: "Fits" }, "agent", 2, "t1");
+    state = step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Fits",
+      },
+      "agent",
+      2,
+      "t1",
+    );
     state = step(state, { op: "foryou", item: 1, next: "Pass or fail Fits" }, "agent", 3);
     expect(view(state).stale).toBe(false);
     state = step(state, { op: "result", item: 1, test: "t1", outcome: "fail" }, rigo, 4);
@@ -1176,7 +1339,20 @@ describe("the For you box (#9)", () => {
   it("lists the agent's posts Rigo hasn't opened, newest first, until he opens the item", () => {
     let state = step(null, { op: "create", title: "Header" }, rigo, 1);
     state = step(state, { op: "comment", item: 1, text: "Fixed\nmore" }, "agent", 2, "n1");
-    state = step(state, { op: "comment", item: 1, kind: "test", text: "Fits" }, "agent", 3, "t1");
+    state = step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Fits",
+      },
+      "agent",
+      3,
+      "t1",
+    );
     expect(view(state).unopened).toEqual([
       { id: "t1", kind: "test", at: at(3), text: "Fits" },
       { id: "n1", kind: "note", at: at(2), text: "Fixed" },

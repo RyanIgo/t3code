@@ -31,7 +31,7 @@ artifact in the chat. If the script says there's no hub address, ask the user fo
 
 Test sheets are retired (Rigo, 2026-12-09): he wants every check as a **test card on the Work
 Item**, not a separate page. Post each check with dev-desk:
-`items test <#n> "<what to do, with the exact link>" --pass "<what passing looks like>" --where computer|phone`.
+`items test <#n> "<what to do, with the exact link>" --build <sha> --preview <url> --pass "<what passing looks like>" --where computer|phone`.
 `publish` refuses a spec with `rows`, and old sheet links say the page was removed.
 
 ## HTML pages

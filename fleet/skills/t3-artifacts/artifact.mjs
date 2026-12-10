@@ -69,7 +69,7 @@ function readSpec(arg) {
   if (typeof spec.title !== "string" || !spec.title.trim()) fail("The spec needs a title.");
   if (Array.isArray(spec.rows)) {
     fail(
-      'Test sheets are retired: post each check as a test card on the Work Item instead (dev-desk: items test <#n> "<what to do>" --pass "<what passing looks like>").',
+      'Test sheets are retired: post each check as a test card on the Work Item instead (dev-desk: items test <#n> "<what to do>" --build <sha> --preview <url> --pass "<what passing looks like>").',
     );
   }
   if (typeof spec.html !== "string") fail('Give "html" or "htmlFile" (the page).');

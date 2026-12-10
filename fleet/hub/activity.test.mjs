@@ -40,7 +40,15 @@ describe("work item activity (#67)", () => {
       text: "fixed\nmore",
       actor: HELPER,
     });
-    state = run(state, { op: "comment", item: 1, kind: "test", text: "Header fits", actor: OWNER });
+    state = run(state, {
+      op: "comment",
+      item: 1,
+      kind: "test",
+      build: "abc1234",
+      preview: "http://localhost:5173/",
+      text: "Header fits",
+      actor: OWNER,
+    });
     state = run(state, { op: "status", item: 1, status: "test" });
     const view = activityView(state, OWNER);
     expect(view.map((entry) => [entry.kind, entry.what])).toEqual([

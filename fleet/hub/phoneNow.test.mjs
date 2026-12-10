@@ -116,7 +116,14 @@ describe("the phone's Now", () => {
     let s = step(emptyItems(), { op: "create", title: "Review page" }, "2026-12-07T10:00:00Z");
     s = step(
       s,
-      { op: "comment", item: 1, kind: "test", text: "Opens on Items" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Opens on Items",
+      },
       "2026-12-07T10:01:00Z",
       "agent",
     );
@@ -134,7 +141,14 @@ describe("the phone's Now", () => {
     let s = step(emptyItems(), { op: "create", title: "Phone bar" }, "2026-12-07T10:00:00Z");
     s = step(
       s,
-      { op: "comment", item: 1, kind: "test", text: "Mic shows" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Mic shows",
+      },
       "2026-12-07T10:01:00Z",
       "agent",
     );

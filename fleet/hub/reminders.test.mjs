@@ -19,7 +19,14 @@ function chatWithCheck() {
   let state = apply(emptyItems(), { op: "create", title: "Export" }).state;
   const posted = apply(
     state,
-    { op: "comment", item: 1, kind: "test", text: "Open the Excel file" },
+    {
+      op: "comment",
+      item: 1,
+      kind: "test",
+      build: "abc1234",
+      preview: "http://localhost:5173/",
+      text: "Open the Excel file",
+    },
     "agent",
   );
   state = posted.state;

@@ -204,6 +204,9 @@ export interface ItemComment {
   readonly images: ReadonlyArray<string>;
   /** test: what passing looks like */
   readonly pass: string | null;
+  /** test (#82): the commit it checks and the preview it runs on; null on cards before #82. */
+  readonly build: string | null;
+  readonly preview: string | null;
   /** test (#8): whether it can be checked on the phone; null when the agent didn't say. */
   readonly where: "phone" | "computer" | null;
   /** question: the choices, and the answer once given */
@@ -347,6 +350,8 @@ function parseComment(raw: unknown): ItemComment | null {
     text: str(entry.text),
     images: strings(entry.images),
     pass: strOrNull(entry.pass),
+    build: strOrNull(entry.build),
+    preview: strOrNull(entry.preview),
     where: entry.where === "phone" || entry.where === "computer" ? entry.where : null,
     options: strings(entry.options),
     answer:

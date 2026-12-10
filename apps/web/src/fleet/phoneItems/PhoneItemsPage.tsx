@@ -275,6 +275,11 @@ function CheckCard(props: {
               Passing: <Linked text={check.test.pass} />
             </span>
           ) : null}
+          {check.test.build ? (
+            <span className="mt-1 block text-xs text-muted-foreground">
+              Build {check.test.build.slice(0, 7)}
+            </span>
+          ) : null}
         </span>
         {atComputer ? null : <WhereTag where={check.where} short />}
       </div>

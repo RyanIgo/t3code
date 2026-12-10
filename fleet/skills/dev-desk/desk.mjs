@@ -909,7 +909,7 @@ async function items(sub, allArgs) {
   items status <#n> waiting|parked "<reason>"   # Waiting: on whom/what. Parked: when to pick it up.
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
   items note <#n> "<text>"                      # what you did, with the link to look at
-  items test <#n> "<what to check>" [--pass "<what passing looks like>"] [--where phone|computer] [--replace <card id>]
+  items test <#n> "<what to check>" --build <commit sha> --preview <url> [--pass "<what passing looks like>"] [--where phone|computer] [--replace <card id>]
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
@@ -1259,6 +1259,8 @@ async function items(sub, allArgs) {
             test: options.replace,
             text: positional[1],
             pass: options.pass,
+            ...(options.build ? { build: options.build } : {}),
+            ...(options.preview ? { preview: options.preview } : {}),
           }
         : {
             op: "comment",
@@ -1266,6 +1268,8 @@ async function items(sub, allArgs) {
             kind: "test",
             text: positional[1],
             pass: options.pass,
+            build: options.build,
+            preview: options.preview,
             ...(options.where ? { where: options.where } : {}),
           },
     withdraw: () => ({
