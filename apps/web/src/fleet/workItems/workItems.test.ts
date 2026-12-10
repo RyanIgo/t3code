@@ -375,7 +375,23 @@ describe("item tracker", () => {
     ]);
     expect(track[3]?.label).toBe("With a helper");
     expect(stalledMinutes(item!, new Date("2026-12-04T15:10:00Z"))).toBeNull();
-    expect(stalledMinutes(item!, new Date("2026-12-04T15:30:00Z"))).toBe(28);
+    // #68: quiet alone isn't stalled for Rigo; the hub wakes the dev thread first.
+    expect(stalledMinutes(item!, new Date("2026-12-04T15:30:00Z"))).toBeNull();
+  });
+
+  it("#68: flags a stall only 20 minutes after the hub woke the dev thread about it", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          status: "agent",
+          pickedUpAt: "2026-12-04T15:01:00Z",
+          progress: { stage: "helper", text: "Helper on it", at: "2026-12-04T15:02:00Z" },
+          stallWokeAt: "2026-12-04T15:22:00Z",
+        }),
+      ],
+    });
+    expect(stalledMinutes(item!, new Date("2026-12-04T15:30:00Z"))).toBeNull();
+    expect(stalledMinutes(item!, new Date("2026-12-04T15:42:00Z"))).toBe(40);
   });
 
   it("shows unread changes as waiting to be picked up, and Later's saved ones as saved", () => {

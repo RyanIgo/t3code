@@ -296,6 +296,8 @@ export interface WorkItem {
   /** Rigo's latest change, when the agent last read his changes, and when he read its replies. */
   readonly lastHumanAt: string | null;
   readonly pickedUpAt: string | null;
+  /** #68: when the hub woke the dev thread about this item's quiet helper. */
+  readonly stallWokeAt: string | null;
   readonly rigoSeenAt: string | null;
   readonly forYou: ForYou;
   /** The agent's latest report of where it is with this item. */
@@ -418,6 +420,8 @@ export interface ReleaseBatch {
   readonly decidedBy: string | null;
   readonly deploy: string | null;
   readonly usedAt: string | null;
+  /** #68: Rigo approved it with the override, skipping the proposal. */
+  readonly override: boolean;
 }
 
 const numbers = (value: unknown): ReadonlyArray<number> =>
@@ -443,6 +447,7 @@ function parseBatch(raw: unknown): ReleaseBatch | null {
     decidedBy: strOrNull(entry.decidedBy),
     deploy: strOrNull(entry.deploy),
     usedAt: strOrNull(entry.usedAt),
+    override: entry.override === true,
   };
 }
 
@@ -603,13 +608,18 @@ function lastAgentActivity(item: WorkItem): string | null {
   return times.length === 0 ? null : times.toSorted().at(-1)!;
 }
 
-/** Minutes since the agent's last check-in on an item it is working, or null if it isn't stalled. */
+/**
+ * Minutes since the agent's last check-in on an item it is working, or null if it isn't stalled.
+ * #68: the hub wakes the dev thread first; Rigo sees the flag only if the item stays quiet 20
+ * minutes after that wake (fleet/hub/stalls.mjs).
+ */
 export function stalledMinutes(item: WorkItem, now: Date): number | null {
   if (item.status !== "agent" || item.block !== null || item.unread.length > 0) return null;
   const last = lastAgentActivity(item);
-  if (last === null) return null;
-  const idle = now.getTime() - new Date(last).getTime();
-  return idle >= STALL_MS ? Math.round(idle / 60_000) : null;
+  if (last === null || item.stallWokeAt === null || item.stallWokeAt <= last) return null;
+  const sinceWake = now.getTime() - new Date(item.stallWokeAt).getTime();
+  if (sinceWake < STALL_MS) return null;
+  return Math.round((now.getTime() - new Date(last).getTime()) / 60_000);
 }
 
 function parseProgress(raw: unknown): ItemProgress | null {
@@ -772,6 +782,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         deployedAt: strOrNull(entry.deployedAt),
         lastHumanAt: strOrNull(entry.lastHumanAt),
         pickedUpAt: strOrNull(entry.pickedUpAt),
+        stallWokeAt: strOrNull(entry.stallWokeAt),
         rigoSeenAt: strOrNull(entry.rigoSeenAt),
         forYou: parseForYou(entry.forYou, oneOf(entry.status, STATUS_IDS, "added")),
         progress: parseProgress(entry.progress),

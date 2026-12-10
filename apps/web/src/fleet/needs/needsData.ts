@@ -19,6 +19,10 @@ const Need = Schema.Struct({
     Schema.Struct({ id: Schema.String, number: Schema.Number, title: Schema.String }),
   ),
   deploy: Schema.optional(Schema.String),
+  /** #68: a release batch waiting for Rigo's Approve; older hubs leave it out. */
+  batch: Schema.optional(Schema.String),
+  /** #68: a helper still quiet after its dev thread was woken; older hubs leave it out. */
+  stalled: Schema.optional(Schema.Boolean),
   /** A question the agent left only in its chat reply (#54); older hubs leave it out. */
   chatAsk: Schema.optional(Schema.String),
   question: Schema.optional(Schema.String),
@@ -116,13 +120,18 @@ export const reminderKey = {
 export function needAnswerBody(
   need: {
     readonly deploy?: string | undefined;
+    readonly batch?: string | undefined;
+    readonly stalled?: boolean | undefined;
     readonly chatAsk?: string | undefined;
     readonly question?: string | undefined;
     readonly item: { readonly id: string } | null;
   },
   answer: string,
 ): Record<string, unknown> {
+  if (need.stalled === true) return { op: "stall-ack", item: need.item?.id };
   if (need.deploy !== undefined) return { op: "deploy-ack", deploy: need.deploy };
+  if (need.batch !== undefined)
+    return { op: answer === "Approve" ? "release-approve" : "release-decline", batch: need.batch };
   if (need.chatAsk !== undefined) return { op: "chat-ask-answer", chatAsk: need.chatAsk, answer };
   if (need.question !== undefined)
     return {
@@ -139,10 +148,13 @@ export function needSnoozeBody(
   need: {
     readonly chatAsk?: string | undefined;
     readonly question?: string | undefined;
+    readonly stalled?: boolean | undefined;
     readonly item: { readonly id: string } | null;
   },
   until: Date,
 ): Record<string, unknown> {
+  if (need.stalled === true)
+    return { op: "stall-ack", item: need.item?.id, until: until.toISOString() };
   if (need.chatAsk !== undefined)
     return { op: "chat-ask-snooze", chatAsk: need.chatAsk, until: until.toISOString() };
   if (need.question !== undefined)

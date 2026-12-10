@@ -90,6 +90,7 @@ function BatchCard(props: {
         <span className="text-sm font-semibold">Batch #{batch.number}</span>
         <span className={cn("rounded-full px-1.5 text-2xs", BATCH_TONE[batch.status])}>
           {BATCH_LABEL[batch.status]}
+          {batch.override ? " · override" : ""}
         </span>
         <span className="text-muted-foreground">
           {batch.decidedAt ? clock(batch.decidedAt) : clock(batch.proposedAt)}
@@ -175,6 +176,8 @@ export function DeploysView(props: {
   readonly deploys: ReadonlyArray<Deploy>;
   readonly batches: ReadonlyArray<ReleaseBatch>;
   readonly onDecide: (batchId: string, decision: "approve" | "decline") => Promise<void>;
+  /** #68: Rigo's logged override: approves his passed items without a proposal. */
+  readonly onOverride: (reason: string) => Promise<void>;
   readonly items: ReadonlyArray<WorkItem>;
   readonly now: Date;
   readonly onRequest: (urgency: "wait" | "now") => Promise<void>;
@@ -207,12 +210,18 @@ export function DeploysView(props: {
       return;
     run(() => props.onDecide(batch.id, decision));
   };
+  const override = () => {
+    const reason = window.prompt(
+      "Override: approve a batch of your passed items without the dev thread's proposal. It's logged. Why?",
+    );
+    if (reason?.trim()) run(() => props.onOverride(reason.trim()));
+  };
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-xl border border-t-4 border-t-primary bg-background p-3.5">
       <div className="flex flex-wrap items-center gap-2">
         <RocketIcon className="size-5 text-primary" />
         <h2 className="flex-1 text-base font-semibold">Deploys</h2>
-        <Tip tip="The agent finishes what it's doing, then deploys before starting anything new">
+        <Tip tip="Approves the batch waiting below (or your passed items); the agent finishes what it's doing, then deploys it">
           <Button
             size="sm"
             variant="outline"
@@ -226,7 +235,7 @@ export function DeploysView(props: {
           tip={
             canExpedite
               ? "Hurry the deploy already asked for: the agent pauses at the next safe point"
-              : "The agent pauses at the next safe point, deploys, then picks its work back up"
+              : "Approves the batch waiting below (or your passed items); the agent pauses at the next safe point and deploys it"
           }
         >
           <Button
@@ -240,9 +249,16 @@ export function DeploysView(props: {
       </div>
 
       <section className="mt-3">
-        <h3 className="mb-1 flex items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          <PackageCheckIcon className="size-3.5" /> Release batches
-        </h3>
+        <div className="mb-1 flex items-center gap-1">
+          <h3 className="flex flex-1 items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <PackageCheckIcon className="size-3.5" /> Release batches
+          </h3>
+          <Tip tip="For when the batch step can't run (the dev thread can't propose): approves your passed items, logged as an override">
+            <Button size="xs" variant="ghost" disabled={busy || open !== null} onClick={override}>
+              Override…
+            </Button>
+          </Tip>
+        </div>
         {pending.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             Nothing to approve. The agent deploys only a batch you approve here.

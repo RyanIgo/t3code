@@ -4,9 +4,9 @@ export const MODE_BANNERS = {
   handson:
     "Mode: HANDS-ON. Work each item yourself in this chat, one at a time; wait for his answers.",
   realtime:
-    "Mode: REALTIME. Rigo keeps giving feedback: plan, hand items to helpers who merge into your dev branch, and stay free for his next message; you post test cards on your preview; deploy in batches when Rigo says. Stop each at test.",
+    "Mode: REALTIME. Rigo keeps giving feedback: plan, hand items to helpers who merge into your dev branch (a small UI change on one screen you make yourself), and stay free for his next message; refresh your preview and post the test cards on it; deploy only a release batch Rigo approved. Stop each at test.",
   later:
-    "Mode: LATER. Rigo saves feedback for later. Work only items marked HANDED OVER (he pressed Send, or the daily pickup ran): plan them, hand them to helpers who merge into your dev branch, post test cards on your preview, stop each at test, leave a summary note. Leave saved items alone.",
+    "Mode: LATER. Rigo saves feedback for later. Work only items marked HANDED OVER (he pressed Send, or the daily pickup ran): plan them, hand them to helpers who merge into your dev branch (a small UI change on one screen you make yourself), refresh your preview and post the test cards on it, stop each at test, leave a summary note; deploy only a release batch Rigo approved. Leave saved items alone.",
 };
 
 /**
@@ -41,7 +41,7 @@ export function helperBrief(item, { chat, worktree, branch, dev } = {}) {
       : `Release flag: ON. Gate the visible change with useReleaseFlag("${item.flag?.name ?? item.id}") and add "${item.flag?.name ?? item.id}" to release-flags.json at stage "${item.flag?.approved ?? "dev"}".`,
     worktree ? `Work only in: ${worktree}` : "Work in your own worktree.",
     `Commit on ${branch ? `branch ${branch}` : "your own branch"}. When the project's checks pass, merge it into ${into}: pull, merge, push. If the push is rejected, pull and retry; never force-push.`,
-    "No deploy or release, and no test cards: the dev thread refreshes its preview, posts the cards and releases in batches when Rigo says.",
+    "No deploy or release, and no test cards: the dev thread refreshes its preview, posts the cards and deploys only a release batch Rigo approved.",
     "",
     "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",
     `1. Now, before anything else: ${desk} progress ${num} building "<what you're about to do>" ${at}`,

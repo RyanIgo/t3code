@@ -45,7 +45,21 @@ describe("helperBrief", () => {
 describe("MODE_BANNERS", () => {
   it("tells a Realtime dev thread helpers merge, it posts cards on its preview, deploys batch", () => {
     expect(MODE_BANNERS.realtime).toContain("helpers who merge into your dev branch");
-    expect(MODE_BANNERS.realtime).toContain("you post test cards on your preview");
-    expect(MODE_BANNERS.realtime).toContain("deploy in batches when Rigo says");
+    expect(MODE_BANNERS.realtime).toContain("post the test cards on it");
+    expect(MODE_BANNERS.realtime).toContain("deploy only a release batch Rigo approved");
+  });
+
+  it("#68: says the same as the hub's Realtime and Later wake text", async () => {
+    const { MODE_ASK } = await import("../../hub/workItems.mjs");
+    for (const mode of ["realtime", "later"])
+      for (const words of [
+        "merge into your dev branch",
+        "a small UI change on one screen you make yourself",
+        "post the test cards on it",
+        "release batch Rigo approved",
+      ]) {
+        expect(MODE_BANNERS[mode], `${mode} banner`).toContain(words);
+        expect(MODE_ASK[mode], `${mode} hub text`).toContain(words);
+      }
   });
 });

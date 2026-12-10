@@ -842,6 +842,166 @@ describe("work items", () => {
       expect(itemsView(state).deploys.at(-1).batch).toBe(itemsView(state).batches[1].id);
     });
   });
+
+  describe("contract gates (#68)", () => {
+    const at = (time) => `2026-12-10T${time}.000Z`;
+    const step = (state, body, time, by = "Rigo", extra = {}) => {
+      const result = changeItems(state, body, {
+        at: at(time),
+        by,
+        id: `g${time}`,
+        actor: "dev-thread-1",
+        owner: "dev-thread-1",
+        ...extra,
+      });
+      if (result.error) throw new Error(result.error);
+      return result.state;
+    };
+    const error = (state, body, by = "agent", extra = {}) =>
+      changeItems(state, body, {
+        at: at("23:00:00"),
+        by,
+        id: "x",
+        actor: "dev-thread-1",
+        owner: "dev-thread-1",
+        ...extra,
+      }).error;
+    // #1 and #3 passed, #2 open, #4 closed as Won't do.
+    const fourItems = () => {
+      let state = emptyItems();
+      for (const title of ["Header", "Footer", "Sidebar", "Menu"])
+        state = step(state, { op: "create", title }, "09:00:00");
+      state = step(state, { op: "status", item: 1, status: "done" }, "09:00:01");
+      state = step(state, { op: "status", item: 3, status: "done" }, "09:00:02");
+      return step(
+        state,
+        { op: "status", item: 4, status: "done", outcome: "wontdo", reason: "dropped" },
+        "09:00:03",
+      );
+    };
+
+    it("G6: pressing Deploy approves the dev thread's proposed batch and nothing else", () => {
+      let state = step(
+        fourItems(),
+        { op: "release-propose", items: [1], summary: "Header" },
+        "10:00:00",
+        "agent",
+      );
+      const asked = changeItems(
+        state,
+        { op: "deploy-request", urgency: "wait" },
+        { at: at("10:01:00"), by: "Rigo", id: "r1" },
+      );
+      state = asked.state;
+      const view = itemsView(state);
+      expect(view.batches).toHaveLength(1);
+      expect(view.batches[0]).toMatchObject({ status: "approved", decidedBy: "rigo", items: [1] });
+      expect(view.deploys[0].items).toEqual([1]);
+      expect(asked.message).toContain("release batch #1");
+      expect(asked.message).not.toContain("#3 Sidebar");
+      // Cancelling hands the proposal back to wait for Rigo, not withdrawn.
+      state = step(state, { op: "deploy-cancel" }, "10:02:00");
+      expect(itemsView(state).batches[0].status).toBe("proposed");
+    });
+
+    it("G6: a proposal carrying unpassed work isn't approved by Deploy; with none, only passed items go", () => {
+      let state = step(
+        fourItems(),
+        { op: "release-propose", items: [1, 2], summary: "Header and footer" },
+        "10:00:00",
+        "agent",
+      );
+      expect(error(state, { op: "deploy-request", urgency: "wait" }, "Rigo")).toMatch(
+        /#2, which hasn't passed/,
+      );
+      state = step(state, { op: "release-withdraw", batch: 1 }, "10:01:00", "agent");
+      state = step(state, { op: "deploy-request", urgency: "wait" }, "10:02:00");
+      expect(itemsView(state).batches.at(-1)).toMatchObject({ status: "approved", items: [1, 3] });
+      let nothing = emptyItems();
+      nothing = step(nothing, { op: "create", title: "Open" }, "09:00:00");
+      expect(error(nothing, { op: "deploy-request", urgency: "wait" }, "Rigo")).toMatch(
+        /Nothing has passed/,
+      );
+    });
+
+    it("C10: deploy done marks only the batch's items deployed", () => {
+      let state = step(
+        fourItems(),
+        { op: "release-propose", items: [1], summary: "Header" },
+        "10:00:00",
+        "agent",
+      );
+      state = step(state, { op: "release-approve", batch: 1 }, "10:01:00");
+      state = step(state, { op: "deploy-start" }, "10:02:00", "agent");
+      state = step(state, { op: "deploy-done", text: "live" }, "10:03:00", "agent");
+      const view = itemsView(state);
+      expect(view.items.map((item) => [item.number, item.deployedAt ?? null])).toEqual([
+        [1, at("10:03:00")],
+        [2, null],
+        [3, null],
+        [4, null],
+      ]);
+      expect(view.deploys[0].items).toEqual([1]);
+    });
+
+    it("G4: a helper can't propose, start or finish a release on the dev thread's items", () => {
+      let state = step(
+        fourItems(),
+        { op: "release-propose", items: [1], summary: "Header" },
+        "10:00:00",
+        "agent",
+      );
+      state = step(state, { op: "release-approve", batch: 1 }, "10:01:00");
+      const helper = { actor: "helper-thread-9" };
+      expect(
+        error(state, { op: "release-propose", items: [1], summary: "x" }, "agent", helper),
+      ).toMatch(/helper never/);
+      expect(error(state, { op: "deploy-start" }, "agent", helper)).toMatch(/helper never/);
+      state = step(state, { op: "deploy-start" }, "10:02:00", "agent");
+      expect(error(state, { op: "deploy-done", text: "x" }, "agent", helper)).toMatch(
+        /helper never/,
+      );
+      // A helper's check-ins still land.
+      step(
+        state,
+        { op: "progress", item: 2, stage: "building", text: "x" },
+        "10:03:00",
+        "agent",
+        helper,
+      );
+    });
+
+    it("one release per repo: a deploy can't start while another chat on the repo is deploying", () => {
+      let state = step(
+        fourItems(),
+        { op: "release-propose", items: [1], summary: "Header" },
+        "10:00:00",
+        "agent",
+      );
+      state = step(state, { op: "release-approve", batch: 1 }, "10:01:00");
+      expect(error(state, { op: "deploy-start" }, "agent", { repoBusy: "ticket-chat-2" })).toMatch(
+        /Another chat on this repo is deploying \(ticket-chat-2\)/,
+      );
+    });
+
+    it("Rigo's override: his alone, with a reason, approved at once and logged as an override", () => {
+      const state = fourItems();
+      expect(error(state, { op: "release-override", reason: "hub down" })).toMatch(
+        /Only Rigo overrides/,
+      );
+      expect(error(state, { op: "release-override" }, "Rigo")).toMatch(/Say why/);
+      const next = step(state, { op: "release-override", reason: "hub was down" }, "10:00:00");
+      const [batch] = itemsView(next).batches;
+      expect(batch).toMatchObject({
+        status: "approved",
+        override: true,
+        items: [1, 3],
+        reason: "hub was down",
+        decidedBy: "rigo",
+      });
+      expect(batch.log.at(-1)).toMatchObject({ what: "override", note: "hub was down" });
+    });
+  });
 });
 
 describe("messages from the phone (#8)", () => {

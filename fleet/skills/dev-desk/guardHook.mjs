@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// The release guard (#65): a Claude PreToolUse hook on Bash (installed by install-client.sh).
-// Blocks releases and `items deploy start` without a release batch Rigo approved, marking an
-// item Done, approving a batch, and `git push --force`. classify/guardDecision are pure.
+// The release guard (#65, #68): a Claude PreToolUse hook on Bash (installed by install-client.sh).
+// Blocks releases (fleet scripts, `items deploy start`, `gh pr merge`, pushes to main, doctl
+// deploys) without a release batch Rigo approved for this chat, marking an item Done, approving a
+// batch, `git push --force` and destructive git. classify/guardDecision are pure.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -11,8 +12,10 @@ const RELEASE_SCRIPTS = new Map([
   ["deploy-hub.sh", "deploying the hub"],
   ["build-server.sh", "releasing the fleet's server build"],
   ["update-machines.sh", "updating every fleet machine"],
-  ["install-client.sh", "running the fleet installer"],
 ]);
+// #68: after a batch deploys, the dev thread may reinstall or roll back the client for an hour.
+export const REINSTALL_WINDOW_MS = 60 * 60_000;
+const DEPLOY_BRANCH = /(^|:|\/)(main|master)$/;
 const PREFIXES = new Set(["sudo", "bash", "sh", "exec", "env", "time", "nohup", "command"]);
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
@@ -43,6 +46,39 @@ function program(words) {
   return { env, words: words.slice(index) };
 }
 
+/** The git subcommand and its arguments, past global options like `-C <dir>`. */
+function gitCommand(rest) {
+  let index = 0;
+  while (index < rest.length && rest[index].startsWith("-"))
+    index += ["-C", "-c", "--git-dir", "--work-tree"].includes(rest[index]) ? 2 : 1;
+  return { sub: rest[index] ?? "", args: rest.slice(index + 1) };
+}
+
+function gitFindings(rest) {
+  const { sub, args } = gitCommand(rest);
+  const destroys = (what) => [{ rule: "destructive", what, block: true }];
+  if (sub === "push") {
+    if (args.some((word) => isForceFlag(word) || /^\+[^\s]/.test(word)))
+      return [{ rule: "force-push", what: "git push --force", block: true }];
+    if (args.some((word) => /(^|:|\/)fleet\/main$/.test(word)))
+      return [{ rule: "release", what: "pushing fleet/main (the machines' release)" }];
+    if (args.slice(1).some((word) => DEPLOY_BRANCH.test(word)))
+      return [{ rule: "release", what: "pushing to main (an app deploys on push)" }];
+    return [];
+  }
+  if (sub === "clean" && !args.some((w) => w === "-n" || w === "--dry-run" || /^-[a-z]*n/.test(w)))
+    return destroys("git clean");
+  if ((sub === "checkout" || sub === "restore") && args.includes("."))
+    return destroys(`git ${sub} .`);
+  if (
+    sub === "branch" &&
+    (args.includes("-D") ||
+      (args.some((w) => w === "-d" || w === "--delete") && args.some(isForceFlag)))
+  )
+    return destroys("git branch -D");
+  return [];
+}
+
 const isForceFlag = (word) =>
   word === "--force" ||
   word.startsWith("--force-with-lease") ||
@@ -67,14 +103,23 @@ export function classify(command) {
     };
     const named = flagValue("--batch") ?? env.T3_RELEASE_BATCH;
     if (base === "git") {
-      const push = rest.indexOf("push");
-      if (push !== -1) {
-        const args = rest.slice(push + 1);
-        if (args.some((word) => isForceFlag(word) || /^\+[^\s]/.test(word)))
-          findings.push({ rule: "force-push", what: "git push --force", block: true });
-        else if (args.some((word) => /(^|:|\/)fleet\/main$/.test(word)))
-          findings.push({ rule: "release", what: "pushing fleet/main (the machines' release)" });
-      }
+      findings.push(...gitFindings(rest));
+      continue;
+    }
+    if (base === "gh") {
+      if (rest[0] === "pr" && rest[1] === "merge")
+        findings.push({ rule: "release", what: "merging a pull request (gh pr merge)" });
+      continue;
+    }
+    if (base === "doctl") {
+      if (rest[0] === "apps" && ["create-deployment", "update", "create"].includes(rest[1]))
+        findings.push({ rule: "release", what: `a DigitalOcean deploy (doctl apps ${rest[1]})` });
+      continue;
+    }
+    if (base === "install-client.sh") {
+      // Reading what a machine runs, or refreshing skills and hooks, changes no app.
+      if (!rest.some((w) => ["--check", "--skills-only", "-h", "--help"].includes(w)))
+        findings.push({ rule: "reinstall", what: "reinstalling the fleet client" });
       continue;
     }
     if (RELEASE_SCRIPTS.has(base)) {
@@ -117,6 +162,8 @@ const REASONS = {
     "Blocked: git push --force is never allowed for agents. Pull (or rebase onto) the remote, then push normally; if the history really must be rewritten, ask Rigo.",
   "mark-done":
     "Blocked: agents never mark a Work Item Done. Stop at test (items status <#n> test) with test cards; Rigo marks Done when his checks pass.",
+  destructive:
+    "Blocked: this throws away work (git clean, git checkout -- ., git restore ., git branch -D). Commit or stash it with a unique tag instead; if it really must go, ask Rigo.",
   approve:
     "Blocked: only Rigo approves or declines a release batch, on the hub's Deploys view. Propose it (items release propose) and tell him it's waiting.",
 };
@@ -138,20 +185,45 @@ export function batchCleared(view, batchId) {
   );
 }
 
+/** #68: a batch of this chat deployed (or failed and was rolled back) within the last hour. */
+export function recentlyDeployed(view, nowMs) {
+  return (view?.deploys ?? []).some(
+    (deploy) =>
+      deploy.batch &&
+      (deploy.status === "done" || deploy.status === "failed") &&
+      nowMs - Date.parse(deploy.finishedAt ?? "") <= REINSTALL_WINDOW_MS,
+  );
+}
+
+/**
+ * Whether a gated finding may run, from the calling chat's Work Items view (null: the hub
+ * couldn't be asked). A batch counts only when it is this chat's: another chat's id is refused.
+ */
+export function findingCleared(finding, view, nowMs) {
+  if (!view) return undefined;
+  if (finding.rule === "reinstall")
+    return batchCleared(view) !== null || recentlyDeployed(view, nowMs);
+  return batchCleared(view, finding.batch) !== null;
+}
+
+const GATED = new Set(["release", "reinstall"]);
+
 /**
  * The hook's answer: null to let the command run, or the reason it's blocked. `cleared` says
- * whether the needed release batch is approved (undefined: the hub couldn't be asked).
+ * whether a gated finding may run: true, false, undefined (the hub couldn't be asked), or a
+ * function of the finding giving one of those.
  */
 export function guardDecision(findings, cleared) {
   const blocked = findings.find((finding) => finding.block);
   if (blocked) return REASONS[blocked.rule];
-  const release = findings.find((finding) => finding.rule === "release");
-  if (!release || cleared === true) return null;
-  const why =
-    cleared === undefined
-      ? "the hub couldn't be reached to check for an approved release batch"
-      : "this chat has no release batch Rigo approved";
-  return `Blocked: ${release.what} needs Rigo's approval, and ${why}. Releases go out in batches: run \`node ~/.claude/skills/dev-desk/desk.mjs items release propose --items <n,n> "<summary>"\`, tell Rigo it's waiting on the Deploys view, and deploy only after he approves (items deploy start, then the script with --batch <id>). A helper never deploys.`;
+  const answer = (finding) => (typeof cleared === "function" ? cleared(finding) : cleared);
+  const stopped = findings.find((finding) => GATED.has(finding.rule) && answer(finding) !== true);
+  if (!stopped) return null;
+  if (answer(stopped) === undefined)
+    return `Blocked: ${stopped.what} needs a release batch Rigo approved, and the hub couldn't be reached to check. Wait for the hub to come back; only Rigo can override (it's logged), so tell him what's waiting.`;
+  if (stopped.rule === "reinstall")
+    return "Blocked: reinstalling or rolling back the fleet client is allowed only while this chat has an approved release batch, or within an hour after one deploys. `fleet/install-client.sh --check` and `--skills-only` always run.";
+  return `Blocked: ${stopped.what} needs Rigo's approval, and this chat has no release batch he approved. Releases go out in batches: run \`node ~/.claude/skills/dev-desk/desk.mjs items release propose --items <n,n> "<summary>"\`, tell Rigo it's waiting on the Deploys view, and deploy only after he approves (items deploy start, then the script with --batch <id>). A batch belongs to the dev thread that proposed it; a helper never deploys.`;
 }
 
 function hubUrl() {
@@ -174,25 +246,17 @@ async function getJson(url) {
   return { status: response.status, body: await response.json().catch(() => null) };
 }
 
-/** Whether the release the command needs is cleared: true, false, or undefined (hub unreachable). */
-async function lookUp(finding) {
+/** The calling chat's Work Items view (its batches and deploys), or null if the hub can't be asked. */
+async function chatView() {
   const hub = hubUrl();
-  if (!hub) return undefined;
+  const chat = process.env.T3CODE_THREAD_ID;
+  if (!chat) return { batches: [], deploys: [] };
+  if (!hub) return null;
   try {
-    if (finding.batch && /^[\w-]{6,}$/.test(finding.batch) && !/^\d+$/.test(finding.batch)) {
-      const answer = await getJson(
-        `${hub}/fleet/release/batches/${encodeURIComponent(finding.batch)}`,
-      );
-      if (answer.status === 200 && answer.body?.ok) return true;
-      if (answer.status !== 403) return undefined;
-    }
-    const chat = process.env.T3CODE_THREAD_ID;
-    if (!chat) return false;
     const answer = await getJson(`${hub}/fleet/workitems/${encodeURIComponent(chat)}`);
-    if (answer.status !== 200) return undefined;
-    return batchCleared(answer.body, finding.batch) !== null;
+    return answer.status === 200 ? answer.body : null;
   } catch {
-    return undefined;
+    return null;
   }
 }
 
@@ -208,10 +272,10 @@ async function main() {
   if (event?.tool_name !== "Bash") return;
   const findings = classify(event.tool_input?.command);
   if (findings.length === 0) return;
-  const release = findings.find((finding) => finding.rule === "release");
-  const cleared =
-    findings.some((finding) => finding.block) || !release ? false : await lookUp(release);
-  const reason = guardDecision(findings, cleared);
+  const gated =
+    !findings.some((finding) => finding.block) && findings.some((f) => GATED.has(f.rule));
+  const view = gated ? await chatView() : null;
+  const reason = guardDecision(findings, (finding) => findingCleared(finding, view, Date.now()));
   if (!reason) return;
   process.stdout.write(
     JSON.stringify({

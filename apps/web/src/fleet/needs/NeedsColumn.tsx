@@ -100,9 +100,11 @@ function NeedRow(props: {
         >
           {need.deploy !== undefined
             ? "Deploy failed"
-            : need.chatAsk !== undefined
-              ? "From chat"
-              : NEED_LABEL[need.kind]}
+            : need.batch !== undefined
+              ? "Release batch"
+              : need.chatAsk !== undefined
+                ? "From chat"
+                : NEED_LABEL[need.kind]}
         </span>
         {need.maybeSettled ? <MaybeSettledTag /> : null}
         <span className="ms-auto text-2xs text-muted-foreground">
@@ -117,11 +119,11 @@ function NeedRow(props: {
             {option}
           </Button>
         ))}
-        {need.kind === "issue" ? (
+        {need.kind === "issue" || need.stalled === true ? (
           <Button size="xs" variant="outline" disabled={busy} onClick={() => answer("got it")}>
             <CheckIcon /> Got it
           </Button>
-        ) : need.item || need.chatAsk !== undefined ? (
+        ) : (need.item || need.chatAsk !== undefined) && need.batch === undefined ? (
           <Button
             size="xs"
             variant="outline"

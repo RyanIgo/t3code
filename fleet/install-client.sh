@@ -165,6 +165,10 @@ install_agent_skills() {
       mkdir -p "$target/$name"
       cp -a "$skill/." "$target/$name/"
     done
+    # Files a skill dropped (#68 retired the old Desk flow) would linger after a copy.
+    [[ "$name" == dev-desk ]] && for target in "$HOME/.claude/skills" "$HOME/.codex/skills"; do
+      rm -f "$target/dev-desk/OLD-FLOW.md" "$target/dev-desk/doForm.mjs" "$target/dev-desk/doForm.test.mjs"
+    done
     echo "Installed agent skill $name."
   done
 }
@@ -469,7 +473,7 @@ if [[ "$detached" != 1 ]]; then
   echo "This install will:"
   [[ "$build" == 1 ]] && echo "  - install dependencies from the lockfile and build the web client"
   echo "  - copy the fleet's agent skills into ~/.claude/skills (and ~/.codex/skills), replacing them"
-  echo "  - make sure ~/.claude/settings.json has the turn-report Stop hook"
+  echo "  - make sure ~/.claude/settings.json has the end-of-turn questions hook and the release guard"
   echo "  - turn on the fleet updater (every 2 minutes; pulls and refreshes skills, never restarts)"
   [[ "$needs_update" == 1 ]] && echo "  - move t3 $machine_version up to $fork_version"
   echo "  - swap in the fleet client and, when the hub has one for this machine, the fleet's T3 server"

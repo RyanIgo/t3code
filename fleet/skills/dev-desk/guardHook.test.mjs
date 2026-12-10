@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { batchCleared, classify, guardDecision } from "./guardHook.mjs";
+import {
+  batchCleared,
+  classify,
+  findingCleared,
+  guardDecision,
+  recentlyDeployed,
+} from "./guardHook.mjs";
 
 const desk = "node ~/.claude/skills/dev-desk/desk.mjs";
 const rules = (command) => classify(command).map((finding) => finding.rule);
@@ -46,14 +52,15 @@ describe("the release guard (#65)", () => {
       "bash fleet/deploy-hub.sh t3hub --hub-only",
       "cd ~/t3code && ./fleet/build-server.sh",
       "fleet/update-machines.sh",
-      "bash fleet/install-client.sh --skills-only",
       `${desk} items deploy start "merging"`,
       "git push origin fleet/main",
       "curl -X POST https://hub/fleet/updates/request",
     ]) {
       expect(rules(command), command).toContain("release");
       expect(decide(command, false), command).toMatch(/needs Rigo's approval.*no release batch/);
-      expect(decide(command, undefined), command).toMatch(/couldn't be reached/);
+      expect(decide(command, undefined), command).toMatch(
+        /couldn't be reached.*only Rigo can override/,
+      );
       expect(decide(command, true), command).toBeNull();
     }
   });
@@ -85,5 +92,104 @@ describe("the release guard (#65)", () => {
     expect(
       batchCleared(view([{ id: "a", number: 1, status: "approved", deploy: null }]), "2"),
     ).toBeNull();
+  });
+
+  it("#68: the installer's --check and --skills-only always run; a reinstall waits for a batch", () => {
+    for (const command of [
+      "fleet/install-client.sh --check",
+      "bash fleet/install-client.sh --skills-only",
+      "fleet/install-client.sh --help",
+    ])
+      expect(decide(command), command).toBeNull();
+    for (const command of [
+      "fleet/install-client.sh",
+      "fleet/install-client.sh --restore",
+      "fleet/install-client.sh --update --no-build",
+    ]) {
+      expect(rules(command), command).toEqual(["reinstall"]);
+      expect(decide(command, false), command).toMatch(/within an hour after one deploys/);
+      expect(decide(command, true), command).toBeNull();
+    }
+  });
+
+  it("#68: a reinstall or rollback clears for an hour after a batch deploys, or under an approved batch", () => {
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    const reinstall = classify("fleet/install-client.sh --restore")[0];
+    const deployed = (status, finishedAt, batch = "b1") => ({
+      batches: [],
+      deploys: [{ id: "d", status, batch, finishedAt }],
+    });
+    expect(findingCleared(reinstall, deployed("done", "2026-12-10T11:30:00Z"), now)).toBe(true);
+    expect(findingCleared(reinstall, deployed("failed", "2026-12-10T11:01:00Z"), now)).toBe(true);
+    expect(findingCleared(reinstall, deployed("done", "2026-12-10T10:59:00Z"), now)).toBe(false);
+    expect(findingCleared(reinstall, deployed("done", "2026-12-10T11:30:00Z", null), now)).toBe(
+      false,
+    );
+    expect(recentlyDeployed(deployed("running", null), now)).toBe(false);
+    expect(
+      findingCleared(
+        reinstall,
+        { batches: [{ id: "a", number: 1, status: "approved", deploy: null }], deploys: [] },
+        now,
+      ),
+    ).toBe(true);
+    expect(findingCleared(reinstall, null, now)).toBeUndefined();
+  });
+
+  it("#68: a batch counts only when it is the calling chat's own", () => {
+    const deploy = classify("fleet/deploy-hub.sh t3hub --batch other-chat-batch")[0];
+    const mine = { batches: [{ id: "mine-1", number: 1, status: "approved", deploy: null }] };
+    expect(findingCleared(deploy, mine, 0)).toBe(false);
+    expect(findingCleared(classify("fleet/deploy-hub.sh t3hub --batch mine-1")[0], mine, 0)).toBe(
+      true,
+    );
+    // A helper's own chat has no batches, so it can't deploy under the dev thread's.
+    expect(findingCleared(deploy, { batches: [], deploys: [] }, 0)).toBe(false);
+  });
+
+  it("#68: gh pr merge, pushes to main and doctl deploys need an approved batch", () => {
+    for (const command of [
+      "gh pr merge 89 --squash",
+      "git push origin main",
+      "git -C ~/apps/precon push origin HEAD:main",
+      "git push -u origin master",
+      "doctl apps create-deployment abc123",
+      "doctl apps update abc123 --spec .do/app.yaml",
+    ]) {
+      expect(rules(command), command).toEqual(["release"]);
+      expect(decide(command, false), command).toMatch(/needs Rigo's approval/);
+      expect(decide(command, true), command).toBeNull();
+    }
+    for (const command of [
+      "gh pr view 89",
+      "gh pr create --base fleet/dev",
+      "git push origin feat/main-menu",
+      "doctl apps list",
+      "doctl apps get-deployment abc 123",
+      "git pull origin main",
+    ])
+      expect(rules(command), command).toEqual([]);
+  });
+
+  it("#68: destructive git is always blocked; dry runs and single files are not", () => {
+    for (const command of [
+      "git clean -fd",
+      "git -C ../x clean -fdx",
+      "git checkout -- .",
+      "git checkout .",
+      "git restore .",
+      "git branch -D helper/62",
+      "git branch --delete --force helper/62",
+    ])
+      expect(decide(command, true), command).toMatch(/throws away work/);
+    for (const command of [
+      "git clean -n",
+      "git clean --dry-run -d",
+      "git checkout -- src/app.ts",
+      "git checkout fleet/dev",
+      "git branch -d helper/62",
+      "git branch --show-current",
+    ])
+      expect(decide(command, true), command).toBeNull();
   });
 });

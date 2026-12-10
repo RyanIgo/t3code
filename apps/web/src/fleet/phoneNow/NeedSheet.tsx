@@ -63,9 +63,11 @@ import { Tip } from "../TipButton";
 export const needLabel = (need: Need) =>
   need.deploy !== undefined
     ? "Deploy failed"
-    : need.chatAsk !== undefined
-      ? "From chat"
-      : NEED_LABEL[need.kind];
+    : need.batch !== undefined
+      ? "Release batch"
+      : need.chatAsk !== undefined
+        ? "From chat"
+        : NEED_LABEL[need.kind];
 
 /**
  * Fleet fork (#2): any Urgent row on the phone's Now opens this sheet: what it is, Snooze (1 h,
@@ -632,7 +634,7 @@ function NeedSheetBody({
           ))}
         </div>
       ) : null}
-      {need.item || need.chatAsk !== undefined ? (
+      {(need.item || need.chatAsk !== undefined) && need.stalled !== true ? (
         <ReplyBox busy={busy} onSend={answer} placeholder="Or reply in your own words…" />
       ) : null}
       <SnoozeButtons
@@ -692,9 +694,11 @@ function NeedSheetBody({
         />
       ) : null}
       <div className="grid grid-cols-2 gap-1.5">
-        <Button variant="outline" size="lg" className="h-11" disabled={busy} onClick={dismiss}>
-          <XIcon /> Dismiss
-        </Button>
+        {need.batch === undefined ? (
+          <Button variant="outline" size="lg" className="h-11" disabled={busy} onClick={dismiss}>
+            <XIcon /> Dismiss
+          </Button>
+        ) : null}
         <Button
           variant="secondary"
           size="lg"

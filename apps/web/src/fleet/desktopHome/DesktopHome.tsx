@@ -1219,9 +1219,10 @@ function UrgentCard(props: {
   if (!view) return null;
   // Choices answer the item's block right from the card; anything else opens on the right.
   const need = row.kind === "need" ? row.need : null;
-  const choices = need?.item && need.deploy === undefined ? need.options : [];
+  const answerable = need !== null && (need.item !== null || need.batch !== undefined);
+  const choices = answerable && need.deploy === undefined ? need.options : [];
   const choose = (option: string) => {
-    if (!need?.item) return;
+    if (!need || !answerable) return;
     setBusy(true);
     void changeWorkItems(need.threadId, needAnswerBody(need, option))
       .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))

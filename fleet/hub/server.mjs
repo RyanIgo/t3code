@@ -47,6 +47,7 @@ import {
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { batchClearance } from "./releaseBatches.mjs";
+import { planStallWake, stallWakeDue } from "./stalls.mjs";
 import {
   AGENT_MODES,
   applySeeds,
@@ -945,6 +946,8 @@ function planWakes() {
     ([threadId, state]) =>
       hubWakes(threadId) &&
       (wakeDue(state, now) !== null ||
+        // #68: a helper gone quiet wakes its dev thread before Rigo hears of it.
+        stallWakeDue(state, now) ||
         // #6: an ask whose chat moved on since; its agent is asked once to confirm or clear it.
         planSettleWake(state, threadId, threads.get(threadId), nowIso) !== null),
   );
@@ -967,6 +970,8 @@ function planWakes() {
       if (next) doc.workItems[threadId] = next;
       const settle = planSettleWake(doc.workItems?.[threadId], threadId, threads.get(threadId), at);
       if (settle) doc.workItems[threadId] = settle;
+      const stall = planStallWake(doc.workItems?.[threadId], threadId, at);
+      if (stall) doc.workItems[threadId] = stall;
     }
   }, "hub");
 }
@@ -1539,6 +1544,27 @@ async function handlePageImages(pathname, req, res) {
   return (send(res, 405, { error: "method-not-allowed" }), true);
 }
 
+const RIGO_PAGE_OPS = new Set([
+  "release-approve",
+  "release-decline",
+  "release-override",
+  "deploy-request",
+]);
+
+/** #68: another chat on the same repo with a deploy running (one release per repo at a time). */
+function repoDeploying(doc, threadId) {
+  const apps = projectAppsNow();
+  const appOf = (id) => chatAppFor(doc, id) ?? itemsApp(doc.workItems?.[id], apps);
+  const app = appOf(threadId);
+  if (!app) return null;
+  for (const [other, state] of Object.entries(doc.workItems ?? {})) {
+    if (other === threadId) continue;
+    if (!(state?.deploys ?? []).some((deploy) => deploy.status === "running")) continue;
+    if (appOf(other) === app) return other;
+  }
+  return null;
+}
+
 const fromHubPage = (req) =>
   req.headers["sec-fetch-site"] === "same-origin" && req.headers["sec-fetch-mode"] === "cors";
 
@@ -1591,10 +1617,11 @@ async function handleWorkItems(pathname, req, res, login) {
   const body = await readJsonBody(req);
   const by = cleanBy(body?.by, login);
   // #65: agents share Rigo's Tailscale login, so approving a release batch is taken only from
-  // the hub's own page in a browser (an agent's curl or desk.mjs sends no Sec-Fetch-Site).
-  if ((body?.op === "release-approve" || body?.op === "release-decline") && !fromHubPage(req))
+  // the hub's own page in a browser (an agent's curl or desk.mjs sends no Sec-Fetch-Site). #68:
+  // pressing Deploy approves the proposed batch, and the override skips the proposal: both too.
+  if (RIGO_PAGE_OPS.has(body?.op) && !fromHubPage(req))
     return (
-      send(res, 403, { error: "Approve or decline a release batch on the hub's Deploys view." }),
+      send(res, 403, { error: "Approve, deploy or override a release batch on the hub's page." }),
       true
     );
   const id = NodeCrypto.randomBytes(6).toString("hex");
@@ -1605,6 +1632,8 @@ async function handleWorkItems(pathname, req, res, login) {
       id,
       // #65: a release batch's log names who acted: the calling chat (a helper), else this one.
       actor: actorOf(body) ?? threadId,
+      owner: threadId,
+      repoBusy: body?.op === "deploy-start" ? repoDeploying(doc, threadId) : null,
     });
     if (result.error) return result;
     recordActivity(result.state, activityEntry(body, result, { at, by, actor: actorOf(body) }));

@@ -403,6 +403,12 @@ function WorkItemsOnHub(props: {
                     (error: unknown) => void fail(error),
                   )
                 }
+                onOverride={(reason) =>
+                  changeWorkItems(threadId, { op: "release-override", reason }).then(
+                    () => undefined,
+                    (error: unknown) => void fail(error),
+                  )
+                }
                 items={items}
                 now={now}
                 onRequest={requestDeploy}

@@ -214,9 +214,11 @@ export function FleetSidebarList({
                   <div className="truncate font-medium">
                     {need.deploy !== undefined
                       ? "Deploy failed"
-                      : need.chatAsk !== undefined
-                        ? "From chat"
-                        : NEED_LABEL[need.kind]}
+                      : need.batch !== undefined
+                        ? "Release batch"
+                        : need.chatAsk !== undefined
+                          ? "From chat"
+                          : NEED_LABEL[need.kind]}
                     {" · "}
                     {needContext(need)}
                   </div>

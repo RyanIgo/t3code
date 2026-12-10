@@ -1,9 +1,11 @@
 // The global Needs you list (#27): everything agents raised to Rigo across every chat (an
-// approval, a question, being stuck, an issue) and failed deploys, newest first. Normal
+// approval, a question, being stuck, an issue), release batches waiting for his approval (#68)
+// and failed deploys, newest first. Normal
 // back-and-forth stays on each chat's Work Items and never shows here.
 
 import { projectApp } from "./chatSummary.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
+import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks } from "./workItems.mjs";
 
 /** Which of the repo's agents a chat is ("Front-end developer"), from its record; else null. */
@@ -69,6 +71,27 @@ export function needsList(workItems, chats, nowMs, apps = new Map()) {
         at: raised.at,
       });
     }
+    // #68: a helper still quiet 20 minutes after its dev thread was woken about it.
+    for (const item of state?.items ?? []) {
+      if (stallOf(item, nowMs) !== "flag") continue;
+      if (item.stallSnoozedUntil && Date.parse(item.stallSnoozedUntil) > nowMs) {
+        snoozed += 1;
+        continue;
+      }
+      const quiet = Math.round((nowMs - Date.parse(lastAgentAt(item))) / 60_000);
+      needs.push({
+        id: `${threadId}:${item.id}:stall-${item.stallWokeAt}`,
+        ...where,
+        item: { id: item.id, number: item.number, title: item.title },
+        stalled: true,
+        kind: "stuck",
+        urgent: true,
+        where: "computer",
+        text: `Stalled: the helper on #${item.number} hasn't checked in for ${quiet} min, and the dev thread didn't move it after being told${item.progress?.text ? ` (last: ${item.progress.text})` : ""}. To move it: open the dev thread and have it restart the helper or hand the item to a new one.`,
+        options: [],
+        at: item.stallWokeAt,
+      });
+    }
     // Questions the agent asked on a Work Item (`items ask`): each one is his to answer.
     for (const item of state?.items ?? []) {
       if (item.stashed || item.status === "done") continue;
@@ -110,6 +133,25 @@ export function needsList(workItems, chats, nowMs, apps = new Map()) {
         text: ask.text,
         options: [],
         at: ask.at,
+      });
+    }
+    // #68: a release batch the dev thread proposed waits on Rigo's Approve, on the phone too.
+    for (const batch of state?.batches ?? []) {
+      if (batch.status !== "proposed") continue;
+      const unpassed = batch.notPassed?.length
+        ? ` ${batch.notPassed.map((n) => `#${n}`).join(", ")} hasn't passed.`
+        : "";
+      needs.push({
+        id: `${threadId}:batch-${batch.id}`,
+        ...where,
+        item: null,
+        batch: batch.id,
+        kind: "approval",
+        urgent: true,
+        where: "phone",
+        text: `Release batch #${batch.number} waiting for your approval: ${batch.summary} (${batch.items.map((n) => `#${n}`).join(", ")}).${unpassed}`,
+        options: ["Approve", "Decline"],
+        at: batch.proposedAt,
       });
     }
     for (const deploy of state?.deploys ?? []) {

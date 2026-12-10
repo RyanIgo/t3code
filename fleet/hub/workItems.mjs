@@ -1,7 +1,7 @@
 // Work Items: a chat's bugs, fixes and features, each with its own comments; beside the Page.
 // Stored as doc.workItems[threadId]. Pure (state, op, context) -> result, so the hub previews
 // a change before saving it.
-import { approvedByRequest, bindBatch, changeBatches, finishBatch } from "./releaseBatches.mjs";
+import { approveForDeploy, bindBatch, changeBatches, finishBatch } from "./releaseBatches.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
 export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "waiting", "parked", "done"];
@@ -262,7 +262,7 @@ const firstLine = (text) => String(text ?? "").split("\n")[0];
  * One change to a chat's items: create, update, status, comment, result (pass/fail a test card),
  * answer (a question card) or remove. Returns { state, item?, comment? } or { error }.
  */
-export function changeItems(current, body, { at, by, id, actor }) {
+export function changeItems(current, body, { at, by, id, actor, owner = null, repoBusy = null }) {
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
   const op = body?.op;
@@ -363,13 +363,17 @@ export function changeItems(current, body, { at, by, id, actor }) {
     return { state };
   }
 
-  if (op.startsWith("deploy-")) return changeDeploys(state, body, { at, by, id, actor });
+  // #68: another chat acting on these items (a helper) never proposes, starts or ends a release.
+  const helper = isAgent(by) && Boolean(actor && owner && actor !== owner);
+  if (op.startsWith("deploy-"))
+    return changeDeploys(state, body, { at, by, id, actor, helper, repoBusy });
   if (op.startsWith("release-")) {
     const result = changeBatches(state, body, {
       at,
       id,
       who: isAgent(by) ? (actor ?? "agent") : "rigo",
       rigo: !isAgent(by),
+      helper,
     });
     if (!result.error) touch(state, null, at, by);
     return result;
@@ -643,6 +647,16 @@ export function changeItems(current, body, { at, by, id, actor }) {
     touch(state, item, at, by);
     return { state, item };
   }
+  if (op === "stall-ack") {
+    // #68: Rigo saw the Stalled flag: dismisses it for this stall, or snoozes it until a time.
+    if (isAgent(by)) return { error: "Only Rigo dismisses a stalled flag." };
+    if (body.until !== undefined) {
+      const until = Date.parse(String(body.until ?? ""));
+      if (!Number.isFinite(until)) return { error: "until is a date and time" };
+      item.stallSnoozedUntil = new Date(until).toISOString();
+    } else item.stallAckedAt = at;
+    return { state, item };
+  }
   if (op === "block-answer" || op === "snooze") {
     // Rigo answers what was raised from the Needs you list (a choice, a reply, or "got it"), or
     // snoozes it until a time; a snoozed alert leaves the list until then.
@@ -789,7 +803,7 @@ export function changeItems(current, body, { at, by, id, actor }) {
   }
   return {
     error:
-      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question, foryou, deploy-*, release-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, stall-ack, not-phone, replace-test, withdraw-test or withdraw-question, foryou, deploy-*, release-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
   };
 }
 
@@ -886,13 +900,13 @@ export function pickupSlot(laterTime, zone, nowMs) {
   return wall - zoneOffsetMs(where, wall - zoneOffsetMs(where, nowMs));
 }
 
-const MODE_ASK = {
+export const MODE_ASK = {
   handson:
     "Hands-on: work the top item yourself, here in the chat, and wait for Rigo's answer when you ask.",
   later:
-    "Later: Rigo saved this feedback and is handing over only the items above; he may not be watching. Leave his other saved feedback alone until it's handed over. Plan these items, hand items (or groups of related items) to background helpers in their own worktrees, skip items blocked on a question, stop each at Test (never production, never Done), and finish with one summary note on the top item.",
+    "Later: Rigo saved this feedback and is handing over only the items above; he may not be watching. Leave his other saved feedback alone until it's handed over. Plan these items, hand items (or groups of related items) to background helpers in their own worktrees (helpers merge into your dev branch; a small UI change on one screen you make yourself), skip items blocked on a question, refresh your preview and post the test cards on it, stop each at Test (never Done), and finish with one summary note on the top item. Deploy only a release batch Rigo approved.",
   realtime:
-    "Realtime: Rigo keeps giving feedback while you work. Plan, post the plan on the items, hand each item (or group of related items) to a background helper in its own worktree, and reply in a line or two so you're free for his next message. Results come back on the items as test cards; stop each at Test (never production, never Done).",
+    "Realtime: Rigo keeps giving feedback while you work. Plan, post the plan on the items, hand each item (or group of related items) to a background helper in its own worktree (helpers merge into your dev branch; a small UI change on one screen you make yourself), and reply in a line or two so you're free for his next message. Refresh your preview after each merge and post the test cards on it; stop each at Test (never Done). Deploy only a release batch Rigo approved.",
 };
 
 /** The message that tells the chat's agent what Rigo changed (same words as the web's). */
@@ -1059,21 +1073,21 @@ export const waitingToDeploy = (state) =>
 
 /** What the agent is told when Rigo presses Deploy. */
 export function deployMessage(state, deploy) {
-  const waiting = waitingToDeploy(state);
+  const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
+  const waiting = deploy.items.map((n) => byNumber.get(n)).filter(Boolean);
+  const batch = (state.batches ?? []).find((entry) => entry.id === deploy.requestBatch);
   const desk = "node ~/.claude/skills/dev-desk/desk.mjs items deploy";
   return [
     deploy.urgency === "now"
       ? "Rigo pressed Deploy now: pause what you're doing at the next safe point (don't leave a half-done edit), deploy, then pick your work back up."
       : "Rigo pressed Deploy when free: finish what you're doing now, then deploy before starting anything new.",
-    waiting.length > 0
-      ? `Done items waiting to go out: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ")}.`
-      : "No Done items are waiting; deploy what's on the dev branch.",
+    `Rigo's press approved release batch #${batch?.number ?? "?"}${batch ? ` (id ${batch.id})` : ""}: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ") || "no items"}. Deploy exactly that batch: the dev branch at one commit.`,
     "",
-    `1. \`${desk} start\` (the Work Items page shows the deploy running). It runs under the release batch this Deploy press approved; release scripts take its id (\`--batch <id>\`, from \`node ~/.claude/skills/dev-desk/desk.mjs items release show\`).`,
+    `1. \`${desk} start\` (the Work Items page shows the deploy running). Release scripts take the batch id (\`--batch <id>\`).`,
     "2. Follow this repo's release steps (its CLAUDE.md / your notes). After each step: " +
       `\`${desk} step "<what just happened>"\`.`,
-    `3. When it's live: \`${desk} done "<one line: what went out>" [--pr <url>]...\` (marks the waiting items as deployed). If it fails: \`${desk} failed "<why>"\` and say what you need.`,
-    "Pressing Deploy is Rigo's go-ahead: merge once checks pass and go live without asking again. " +
+    `3. When it's live: \`${desk} done "<one line: what went out>" [--pr <url>]...\` (marks the batch's items as deployed). If it fails: \`${desk} failed "<why>"\` and say what you need.`,
+    "Pressing Deploy is Rigo's go-ahead for this batch: go live without asking again. " +
       `Only a critical change (a migration or production data; login, permissions or security; secrets, hosting or cost; a failing or skipped check) waits: \`${desk} wait "<why>" --item <#n>\`. ` +
       `If the app doesn't come up, put the last good release back, then \`${desk} rollback "<what happened>"\`.`,
   ].join("\n");
@@ -1142,7 +1156,7 @@ function changeChatAsks(state, body, { at, by, id }) {
   return { error: "op is chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear" };
 }
 
-function changeDeploys(state, body, { at, by, id, actor }) {
+function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBusy = null }) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
   state.deploys ??= [];
@@ -1175,8 +1189,13 @@ function changeDeploys(state, body, { at, by, id, actor }) {
       prs: [],
       summary: null,
     };
-    // Pressing Deploy is Rigo's approval (#65): it records an approved batch of what's waiting.
-    deploy.requestBatch = approvedByRequest(state, { at, id: `${id}-b`, items: deploy.items }).id;
+    // #68, G6: pressing Deploy is Rigo's one tap: it approves the proposed batch, nothing else.
+    const approved = approveForDeploy(state, { at, id: `${id}-b` });
+    if (approved.error) return approved;
+    deploy.requestBatch = approved.batch.id;
+    if (approved.fromProposal) deploy.approvedProposal = true;
+    if (approved.reused) deploy.reusedBatch = true;
+    deploy.items = [...approved.batch.items];
     touch(state, null, at, by);
     deploy.version = state.version;
     state.deploys = [...state.deploys, deploy].slice(-MAX_DEPLOYS);
@@ -1199,7 +1218,13 @@ function changeDeploys(state, body, { at, by, id, actor }) {
     current.status = "cancelled";
     current.finishedAt = at;
     const asked = (state.batches ?? []).find((batch) => batch.id === current.requestBatch);
-    if (asked?.status === "approved" && !asked.deploy)
+    // The press approved the dev thread's proposal: cancelling hands it back to wait for Rigo.
+    if (asked?.status === "approved" && !asked.deploy && current.approvedProposal) {
+      asked.status = "proposed";
+      asked.decidedAt = null;
+      asked.decidedBy = null;
+      asked.log = [...(asked.log ?? []), { at, by: who, what: "deploy cancelled; waiting again" }];
+    } else if (asked?.status === "approved" && !asked.deploy && !current.reusedBatch)
       changeBatches(
         state,
         { op: "release-withdraw", batch: asked.id },
@@ -1209,6 +1234,7 @@ function changeDeploys(state, body, { at, by, id, actor }) {
     return { state, deploy: current };
   }
   if (!isAgent(by)) return { error: "The agent reports a deploy's progress." };
+  if (helper) return { error: "A helper never deploys; the dev thread runs the release." };
   const text = optional(body.text, MAX.field);
   if (op === "deploy-start") {
     // The agent may also deploy on its own (Rigo said push in the chat): that starts one too.
@@ -1230,9 +1256,15 @@ function changeDeploys(state, body, { at, by, id, actor }) {
     };
     // #65: only under a batch Rigo approved (or the one his Deploy press recorded).
     if (deploy.status !== "running") {
+      // One release per repo at a time: a later batch is rebuilt on the live commit first.
+      if (repoBusy)
+        return {
+          error: `Another chat on this repo is deploying (${repoBusy}). Wait for it, then rebuild this batch on the live commit.`,
+        };
       let bound = bindBatch(state, deploy, body.batch ?? deploy.requestBatch, { at, who });
       if (bound.error && !body.batch) bound = bindBatch(state, deploy, undefined, { at, who });
       if (bound.error) return bound;
+      deploy.items = [...bound.batch.items];
     }
     if (!current) state.deploys = [...state.deploys, deploy].slice(-MAX_DEPLOYS);
     deploy.status = "running";
@@ -1300,9 +1332,10 @@ function changeDeploys(state, body, { at, by, id, actor }) {
     const prs = Array.isArray(body.prs) ? body.prs.filter((pr) => typeof pr === "string") : [];
     current.prs = [...new Set([...current.prs, ...prs])].slice(0, 10);
     if (op === "deploy-done") {
-      const shipped = waitingToDeploy(state);
-      current.items = [...new Set([...current.items, ...shipped.map((item) => item.number)])];
-      for (const item of shipped) item.deployedAt = at;
+      // #68, C10: only the batch's items went out.
+      const batch = (state.batches ?? []).find((entry) => entry.id === current.batch);
+      const carried = new Set(batch?.items ?? current.items);
+      for (const item of state.items ?? []) if (carried.has(item.number)) item.deployedAt ??= at;
     }
     touch(state, null, at, by);
     return { state, deploy: current };
