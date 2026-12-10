@@ -188,9 +188,12 @@ export function FleetSidebarList({
   const links = useRepoLinks();
   const navRules = useNavRules();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const openRepoPage = (app: string, ticket?: string) => {
-    // On the phone a pick closes the drawer, as the tab bar's Home and Answer do.
+  // On the phone a pick closes the drawer, as the tab bar's Home and Answer do.
+  const closeDrawer = () => {
     if (navRules && isMobile) setOpenMobile(false);
+  };
+  const openRepoPage = (app: string, ticket?: string) => {
+    closeDrawer();
     links.open(app, ticket);
   };
   const toggleFold = (app: string) =>
@@ -239,7 +242,10 @@ export function FleetSidebarList({
                     {needContext(need)}
                   </div>
                   <div className="line-clamp-2">{need.text}</div>
-                  <OpenNeedLink look="text" link={needLink(need)} />
+                  {/* Any pick closes the drawer, whether the link opens here or in a new tab. */}
+                  <span className="contents" onClickCapture={closeDrawer}>
+                    <OpenNeedLink look="text" link={needLink(need)} />
+                  </span>
                 </div>
               </li>
             ))}
@@ -272,18 +278,20 @@ export function FleetSidebarList({
                       {reminder.number !== null ? ` · #${reminder.number}` : ""} · {reminder.text}
                       {thread ? "" : ` · ${reminder.chat ?? reminder.app ?? reminder.title}`}
                     </span>
-                    <OpenNeedLink
-                      look="text"
-                      link={
-                        reminder.threadId
-                          ? needLink({
-                              threadId: reminder.threadId,
-                              environmentId: reminder.environmentId,
-                              item: reminder.number === null ? null : { number: reminder.number },
-                            })
-                          : null
-                      }
-                    />
+                    <span className="contents" onClickCapture={closeDrawer}>
+                      <OpenNeedLink
+                        look="text"
+                        link={
+                          reminder.threadId
+                            ? needLink({
+                                threadId: reminder.threadId,
+                                environmentId: reminder.environmentId,
+                                item: reminder.number === null ? null : { number: reminder.number },
+                              })
+                            : null
+                        }
+                      />
+                    </span>
                     <button
                       type="button"
                       aria-label="Clear this reminder"

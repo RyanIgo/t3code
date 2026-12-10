@@ -38,8 +38,12 @@ describe("phoneTab", () => {
     // A hub page (/a/<id>) is not a chat.
     expect(phoneTab("/a/0123abcd", false, false, true)).toBeNull();
     expect(phoneTab("/hub/machines", false, false, true)).toBeNull();
-    // The Repos tab opens the drawer's repo list over any page.
-    expect(phoneTab("/hub/overview", false, true, true)).toBe("repos");
+    // An open Repos drawer keeps the route's tab lit.
+    expect(phoneTab("/hub/overview", false, true, true)).toBe("now");
+    // Routes are matched by pattern, not by counting parts.
+    expect(phoneTab("/projects/abc", false, false, true)).toBeNull();
+    expect(phoneTab("/settings/general", false, false, true)).toBeNull();
+    expect(phoneTab("/linked/via/env-1/thread-1", false, false, true)).toBe("chat");
   });
 
   it("flag off: unchanged, a hub page still reads as Chat", () => {

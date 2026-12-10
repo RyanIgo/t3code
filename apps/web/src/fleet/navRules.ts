@@ -20,12 +20,42 @@ export function phoneHidesSidebarButton(pathname: string, rules: boolean): boole
 }
 
 /**
- * Where ‹ goes on a page with no in-app page behind it (a link opened directly): the parent
- * (R6), here a chat's Work Items → the chat. `canGoBack` is the app's own history, so a fresh tab
- * never leaves the app.
+ * Where a chat's Work Items ‹ goes on the phone. With the rules it is always the parent chat
+ * (R6), whatever page came before; before, it was browser Back.
  */
-export function backTarget(canGoBack: boolean, rules: boolean): "history" | "parent" {
-  return rules && !canGoBack ? "parent" : "history";
+export function workItemsBack(rules: boolean): "history" | "parent" {
+  return rules ? "parent" : "history";
+}
+
+/** History state on the entry a repo page's ticket panel pushed when it opened. */
+const SHEET_MARK = "fleetTicketSheet";
+
+/** The bits of TanStack's RouterHistory a ticket move needs (a memory history in tests). */
+export interface TicketHistory {
+  readonly location: { readonly state: unknown };
+  push(path: string, state?: Record<string, unknown>): void;
+  replace(path: string, state?: Record<string, unknown>): void;
+  back(): void;
+}
+
+/**
+ * Moves the repo page's ticket panel in the address. Flag off: every move pushes, as before.
+ * With the rules (R6) the panel takes one history entry: opening pushes it (marked), moves inside
+ * it (list ↔ ticket) replace it, and dismissing steps back off it, so Back never reopens a ticket.
+ * A panel opened from a link (no marked entry behind it) is dismissed by replacing.
+ */
+export function moveTicket(
+  history: TicketHistory,
+  to: string,
+  current: string | null,
+  next: string | null,
+  rules: boolean,
+): void {
+  if (!rules) return history.push(to);
+  const marked = (history.location.state as Record<string, unknown> | null)?.[SHEET_MARK] === true;
+  if (next === null) return marked ? history.back() : history.replace(to);
+  if (current === null) return history.push(to, { [SHEET_MARK]: true });
+  return history.replace(to, marked ? { [SHEET_MARK]: true } : {});
 }
 
 /**
@@ -44,7 +74,7 @@ export function columnSearch<S extends { readonly open?: string }>(
 }
 
 /**
- * How a panel's Close (Home's right side) or a ticket's dismiss changes the address. With the
+ * How a panel's Close (Home's right side) changes the address. With the
  * rules it replaces, so Back never reopens what was closed (R6); opening still pushes.
  */
 export function historyFor(change: "open" | "close", rules: boolean): "push" | "replace" {

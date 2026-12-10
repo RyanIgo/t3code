@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import flagsFile from "../../../../release-flags.json";
+import { createMemoryHistory } from "@tanstack/react-router";
+
 import {
-  backTarget,
   columnSearch,
   historyFor,
+  moveTicket,
   NAV_RULES_FLAG,
   phoneHidesSidebarButton,
+  workItemsBack,
 } from "./navRules";
 import { parseFlags } from "./releaseFlags";
 
@@ -40,8 +43,8 @@ describe("phone ☰ per route (R5)", () => {
   });
 });
 
-describe("Close and dismiss (R6)", () => {
-  it("replace the address with the rules on, so Back never reopens", () => {
+describe("Close on Home (R6)", () => {
+  it("replaces the address with the rules on, so Back never reopens", () => {
     expect(historyFor("close", true)).toBe("replace");
     expect(historyFor("open", true)).toBe("push");
   });
@@ -51,14 +54,48 @@ describe("Close and dismiss (R6)", () => {
   });
 });
 
-describe("Work Items ‹ on the phone (R6)", () => {
-  it("goes to the chat when the app has nothing behind it", () => {
-    expect(backTarget(false, true)).toBe("parent");
-    expect(backTarget(true, true)).toBe("history");
+describe("a repo page's ticket panel in history (R6)", () => {
+  const repo = "/repos/cfe-drawings";
+  const all = `${repo}/tickets/all`;
+  const one = `${repo}/tickets/k1`;
+  /** Repo → All tickets → a ticket → "All tickets" in it → dismiss, then Back. */
+  const walk = (rules: boolean) => {
+    const history = createMemoryHistory({ initialEntries: ["/hub/overview", repo] });
+    moveTicket(history, all, null, "all", rules);
+    moveTicket(history, one, "all", "k1", rules);
+    moveTicket(history, all, "k1", "all", rules);
+    moveTicket(history, repo, "all", null, rules);
+    const afterDismiss = history.location.pathname;
+    history.back();
+    return { afterDismiss, afterBack: history.location.pathname };
+  };
+  it("dismiss lands on the repo and Back leaves it, never reopening a ticket", () => {
+    expect(walk(true)).toEqual({ afterDismiss: repo, afterBack: "/hub/overview" });
   });
-  it("flag off: always browser Back", () => {
-    expect(backTarget(false, false)).toBe("history");
-    expect(backTarget(true, false)).toBe("history");
+  it("a ticket's ‹ (dismiss) goes to the repo, not the list", () => {
+    const history = createMemoryHistory({ initialEntries: [repo] });
+    moveTicket(history, one, null, "k1", true);
+    moveTicket(history, repo, "k1", null, true);
+    expect(history.location.pathname).toBe(repo);
+  });
+  it("a ticket opened from a link is dismissed in place", () => {
+    const history = createMemoryHistory({ initialEntries: ["/hub/overview", one] });
+    moveTicket(history, repo, "k1", null, true);
+    expect(history.location.pathname).toBe(repo);
+    history.back();
+    expect(history.location.pathname).toBe("/hub/overview");
+  });
+  it("flag off: every move pushes, as before", () => {
+    expect(walk(false)).toEqual({ afterDismiss: repo, afterBack: all });
+  });
+});
+
+describe("Work Items ‹ on the phone (R6)", () => {
+  it("always goes to the parent chat with the rules on", () => {
+    expect(workItemsBack(true)).toBe("parent");
+  });
+  it("flag off: browser Back", () => {
+    expect(workItemsBack(false)).toBe("history");
   });
 });
 
