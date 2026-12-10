@@ -147,21 +147,8 @@ const HUB_BUILD = hubBuild(
     }
   })(),
 );
-// #93: who may do what (whoMay.mjs), behind release flag b0364b8c1e0b: on a preview hub, and on
-// live once a release batch turned the flag on. HUB_WHO_MAY=on|off overrides (tests).
-const RULES_ON = rulesOn({
-  environment: HUB_ENVIRONMENT,
-  override: process.env.HUB_WHO_MAY,
-  flags: (() => {
-    for (const where of ["./release-flags.json", "../../release-flags.json"])
-      try {
-        return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
-      } catch {
-        // Next place.
-      }
-    return null;
-  })(),
-});
+// #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
+const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
 const OWNERS = new Set(
   (process.env.HUB_OWNERS ?? "")
     .split(",")

@@ -51,8 +51,6 @@ import {
   type FlagStage,
   RELEASE_FLAGS,
   useFlagMark,
-  NEVER_HANG_FLAG,
-  useReleaseFlag,
   WORK_ITEMS_FLAG,
 } from "../releaseFlags";
 import {
@@ -195,10 +193,9 @@ export function WorkItemsPanel(props: {
 }) {
   const onHub = useHubSidebar() !== null;
   const sidebarStatus = useHubSidebarStatus();
-  const neverHang = useReleaseFlag(NEVER_HANG_FLAG);
   if (onHub) return <WorkItemsOnHub {...props} />;
   // #94: the hub's sidebar read failed (not "not on a hub"): say so, never a blank panel.
-  if (neverHang && sidebarStatus.error !== null)
+  if (sidebarStatus.error !== null)
     return (
       <div
         data-work-items=""
@@ -228,7 +225,6 @@ function WorkItemsOnHub(props: {
   const [paneUrl, setPaneUrl] = useState<string | null>(null);
   const openLink = props.linksBeside ? setPaneUrl : openInBrowser;
   const { items, loaded, app, meta, error, lastOkAt } = useWorkItems(threadId);
-  const neverHang = useReleaseFlag(NEVER_HANG_FLAG);
   const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
   // A review link (?panel=deploys|create) opens on Deploys or the Create panel.
   // #90: item 0 (from Needs you or the phone) is the pinned Agent asks entry.
@@ -360,13 +356,11 @@ function WorkItemsOnHub(props: {
               }
             />
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-              {neverHang ? (
-                <HubLoadState
-                  className="px-1 py-2 text-xs"
-                  status={{ loaded, error, lastOkAt }}
-                  onRetry={() => void retryWorkItems(threadId)}
-                />
-              ) : null}
+              <HubLoadState
+                className="px-1 py-2 text-xs"
+                status={{ loaded, error, lastOkAt }}
+                onRetry={() => void retryWorkItems(threadId)}
+              />
               {loaded ? (
                 <DeploysRow
                   deploys={meta.deploys}

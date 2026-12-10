@@ -1,5 +1,5 @@
-// #93: the running hub, with the who-may-do-what rules on (HUB_WHO_MAY=on, as on a preview hub
-// or once a batch turns flag b0364b8c1e0b on): Rigo only from his page, the raw notes write
+// #93: the running hub, with the who-may-do-what rules on (on everywhere since batch #4;
+// HUB_WHO_MAY=on here): Rigo only from his page, the raw notes write
 // guarded, the auditor set by Rigo, machine updates gated on an approved batch.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";

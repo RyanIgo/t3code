@@ -5,7 +5,6 @@ import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
 import type { HubReadStatus } from "../hubResource";
-import { NEVER_HANG_FLAG, useReleaseFlag } from "../releaseFlags";
 import { timeAgo } from "./workItems";
 
 /**
@@ -29,24 +28,19 @@ export function hubLoadLine(
   return { text: `Couldn't refresh (${status.error})${asOf}`, retry: true };
 }
 
-/** The line from hubLoadLine with a Retry button. Behind flag #94; off, it is the old Loading…. */
+/** The line from hubLoadLine with a Retry button (#94). */
 export function HubLoadState(props: {
   readonly status: HubReadStatus;
   readonly onRetry: () => void;
   readonly className?: string;
 }) {
-  const on = useReleaseFlag(NEVER_HANG_FLAG);
   const [now, setNow] = useState(() => new Date());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a clock for "as of 5 min ago"
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  const line = on
-    ? hubLoadLine(props.status, now)
-    : props.status.loaded
-      ? null
-      : { text: "Loading…", retry: false };
+  const line = hubLoadLine(props.status, now);
   if (line === null) return null;
   return (
     <p

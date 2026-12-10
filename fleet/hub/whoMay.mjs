@@ -1,11 +1,10 @@
 // Fleet hub (#93, Rigo 2026-12-10): who may do what, one role x op table checked before every
 // Work Items op. Roles: Rigo (his signed-in hub page), the dev thread, a helper, a release helper
 // and the auditor Rigo set. Pure; the hub works out the role from the request, never the body.
-// Behind release flag b0364b8c1e0b: with it off the hub passes no role and nothing here runs.
+// Shipped in release batch #4; HUB_WHO_MAY=off turns it off (tests only).
 
 import { handedBatch } from "./releaseBatches.mjs";
 
-export const FLAG = "b0364b8c1e0b";
 export const ROLES = ["rigo", "dev", "helper", "release", "auditor"];
 export const ROLE_LABEL = {
   rigo: "Rigo",
@@ -199,13 +198,9 @@ export function checkOp(role, body, { item = null, proof = null } = {}) {
   };
 }
 
-/** Whether the rules are on: always on a preview hub; on live once a batch turned the flag on. */
-export function rulesOn({ environment, flags, override }) {
-  if (override === "on") return true;
-  if (override === "off") return false;
-  if (environment === "preview") return true;
-  const stage = flags?.flags?.[FLAG]?.stage;
-  return stage === "everyone" || stage === "me";
+/** Whether the rules are on: always, unless HUB_WHO_MAY=off (tests). */
+export function rulesOn({ override } = {}) {
+  return override !== "off";
 }
 
 // The notes document's sections only the hub's own routes change (#93): an agent's raw notes

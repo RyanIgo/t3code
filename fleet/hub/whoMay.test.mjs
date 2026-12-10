@@ -54,13 +54,10 @@ describe("#93: who is who", () => {
     expect(roleOf({ ...base, auditor: null, actor: AUDITOR })).toBe("helper");
   });
 
-  it("is on on a preview hub, and on live only once a batch turned the flag on", () => {
-    const flags = (stage) => ({ flags: { b0364b8c1e0b: { stage } } });
-    expect(rulesOn({ environment: "preview", flags: flags("dev") })).toBe(true);
-    expect(rulesOn({ environment: "live", flags: flags("dev") })).toBe(false);
-    expect(rulesOn({ environment: "live", flags: flags("everyone") })).toBe(true);
-    expect(rulesOn({ environment: "live", flags: null })).toBe(false);
-    expect(rulesOn({ environment: "live", flags: null, override: "on" })).toBe(true);
+  it("is on everywhere unless HUB_WHO_MAY=off", () => {
+    expect(rulesOn({})).toBe(true);
+    expect(rulesOn({ override: "on" })).toBe(true);
+    expect(rulesOn({ override: "off" })).toBe(false);
   });
 });
 

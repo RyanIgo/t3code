@@ -2,7 +2,6 @@ import { useSyncExternalStore } from "react";
 
 import { readErrorOf, type HubReadStatus } from "../hubResource";
 import { onHubChange, signalHubChange } from "../hubEvents";
-import { NEVER_HANG_FLAG, releaseFlagOnNow } from "../releaseFlags";
 import {
   optimisticItems,
   parseItemsMeta,
@@ -207,20 +206,20 @@ export async function changeWorkItems(
   }
   let answer: { error?: string; item?: { id: string; number: number }; message?: string | null };
   // #94: a change the hub never answers is given up after 15 s, so its buttons never stay grey.
-  const timeout = releaseFlagOnNow(NEVER_HANG_FLAG) ? new AbortController() : null;
-  const timer = timeout === null ? null : setTimeout(() => timeout.abort(), WRITE_TIMEOUT_MS);
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), WRITE_TIMEOUT_MS);
   try {
     const response = await fetch(pathOf(threadId), {
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ by: "Rigo", ...body }),
-      ...(timeout ? { signal: timeout.signal } : {}),
+      signal: timeout.signal,
     });
     answer = (await response.json().catch(() => ({}))) as typeof answer;
     if (!response.ok) throw new Error(answer.error ?? `The hub answered ${response.status}`);
   } catch (caught) {
-    const error = timeout?.signal.aborted === true ? new Error(WRITE_TIMEOUT_MESSAGE) : caught;
+    const error = timeout.signal.aborted ? new Error(WRITE_TIMEOUT_MESSAGE) : caught;
     // Refused or unreachable: put back what the hub still has (unless a later change moved on).
     if (guess !== null && store.items === guess) {
       store.items = before;
@@ -229,7 +228,7 @@ export async function changeWorkItems(
     void load(threadId);
     throw error;
   } finally {
-    if (timer !== null) clearTimeout(timer);
+    clearTimeout(timer);
     store.pending -= 1;
   }
   await load(threadId);

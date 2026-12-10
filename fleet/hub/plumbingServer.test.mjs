@@ -54,6 +54,8 @@ beforeAll(async () => {
         HUB_DATA: data,
         HUB_WEB: data,
         HUB_OWNERS: "rigo@example.com",
+        // #91 sets the auditor through the raw notes; #93 closes that path (whoMayServer covers it).
+        HUB_WHO_MAY: "off",
         HUB_GITHUB_TOKEN: "",
       },
       stdio: ["ignore", "pipe", "pipe"],

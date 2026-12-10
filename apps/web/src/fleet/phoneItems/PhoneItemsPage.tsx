@@ -56,7 +56,6 @@ import {
 } from "../workItems/workItems";
 import { changeWorkItems, retryWorkItems, useWorkItems } from "../workItems/workItemsStore";
 import { HubLoadState } from "../workItems/HubLoadState";
-import { NEVER_HANG_FLAG, useReleaseFlag } from "../releaseFlags";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { AgentAsksRow, AgentAsksView } from "../workItems/AgentAsksView";
 import {
@@ -600,7 +599,6 @@ export function PhoneItemsPage(props: {
   const { threadId, embedded } = props;
   const { isMobile } = useSidebar();
   const { items, loaded, app, agent, meta, error, lastOkAt } = useWorkItems(threadId);
-  const neverHang = useReleaseFlag(NEVER_HANG_FLAG);
   const threads = useVisibleThreadShells();
   const chatTitle = threads.find((thread) => thread.id === threadId)?.title ?? null;
   const title = chatTitle ?? "Work Items";
@@ -618,7 +616,7 @@ export function PhoneItemsPage(props: {
     ? null
     : ((embedded
         ? items.find((item) => item.number === embedded.item)
-        : phoneOpenItem(items, ownOpenId, neverHang ? linked : null)) ?? null);
+        : phoneOpenItem(items, ownOpenId, linked)) ?? null);
   const setOpenId = (id: string | null) => {
     if (!embedded) {
       setLinked(null);

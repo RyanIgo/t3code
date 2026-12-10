@@ -54,9 +54,6 @@ export function flagOn(
   return stage === "everyone" || (stage === "me" && viewer.owner);
 }
 
-/** Work Item #94 "Screens never hang: Pass/Fail, errors, phone links". */
-export const NEVER_HANG_FLAG = "ecd073ff3225";
-
 const Whoami = Schema.Struct({ owner: Schema.optional(Schema.Boolean) });
 const decodeWhoami = Schema.decodeUnknownOption(Whoami);
 /** #94: re-read every minute, so a failed first read recovers without a reload. */
@@ -66,16 +63,7 @@ const whoami = createHubResource(
   (body) => Option.getOrNull(decodeWhoami(body))?.owner === true,
   false,
   WHOAMI_REFRESH_MS,
-  { refreshWhen: () => releaseFlagOnNow(NEVER_HANG_FLAG) },
 );
-
-/** Whether flag `name` is on now, outside React (store code). Same rule as useReleaseFlag. */
-export function releaseFlagOnNow(name: string): boolean {
-  return flagOn(RELEASE_FLAGS.get(name)?.stage, {
-    devBuild: import.meta.env.DEV,
-    owner: whoami.current(),
-  });
-}
 
 /** Whether the release flag `name` is on here. Off the hub, only Everyone flags are on. */
 export function useReleaseFlag(name: string): boolean {
