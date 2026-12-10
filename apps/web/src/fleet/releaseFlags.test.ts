@@ -24,7 +24,6 @@ describe("release flags", () => {
 
   it("knows the repo's flags file", () => {
     const stages = FLAG_STAGES.map((stage) => stage.id);
-    expect(RELEASE_FLAGS.size).toBeGreaterThan(0);
     for (const flag of RELEASE_FLAGS.values()) expect(stages).toContain(flag.stage);
   });
 });

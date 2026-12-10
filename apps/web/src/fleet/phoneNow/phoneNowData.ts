@@ -235,9 +235,6 @@ export function asksByChat(asks: ReadonlyArray<Ask>): ReadonlyArray<AskChat> {
   return chats;
 }
 
-/** Work Item #98 "Agent hand-offs: close the gaps". */
-export const HANDOFFS_FLAG = "6f4e344c8150";
-
 /**
  * #98 gap 7: where a chat's questions come from, for its Needs you row: repo › chat, then the
  * items they sit on ("Agent asks" for the pinned entry, never "#0"). "A chat" when nothing

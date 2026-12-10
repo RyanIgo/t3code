@@ -151,23 +151,8 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
-// Release flags of work still being turned on (release-flags.json).
-const RELEASE_FLAGS = (() => {
-  for (const where of ["./release-flags.json", "../../release-flags.json"])
-    try {
-      return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
-    } catch {
-      // Next place.
-    }
-  return null;
-})();
-// #98: agents own their hand-offs (handoffs.mjs), behind release flag 6f4e344c8150: on a preview
-// hub, and on live once a release batch turns the flag on. HUB_HANDOFFS=on|off overrides (tests).
-const HANDOFFS_ON = handoffsOn({
-  environment: HUB_ENVIRONMENT,
-  override: process.env.HUB_HANDOFFS,
-  flags: RELEASE_FLAGS,
-});
+// #98: agents own their hand-offs (handoffs.mjs); HUB_HANDOFFS=off turns them off (tests only).
+const HANDOFFS_ON = handoffsOn({ override: process.env.HUB_HANDOFFS });
 const OWNERS = new Set(
   (process.env.HUB_OWNERS ?? "")
     .split(",")

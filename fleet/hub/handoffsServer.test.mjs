@@ -1,5 +1,5 @@
-// #98: the running hub with the hand-off rules on (HUB_HANDOFFS=on, as on a preview hub) and off
-// (as on live until a batch turns flag 6f4e344c8150 on).
+// #98: the running hub with the hand-off rules on (as everywhere since batch #7) and off
+// (HUB_HANDOFFS=off, the old behavior).
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";

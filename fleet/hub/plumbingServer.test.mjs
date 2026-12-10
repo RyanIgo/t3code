@@ -125,7 +125,13 @@ describe("#91: the auditor's verdict on a plumbing check, through the hub", () =
     const self = await auditPost(DEV, { item: 1, outcome: "confirm", text: "fine" });
     expect(self.status).toBe(403);
     await makeAuditor();
-    const confirmed = await auditPost(AUDITOR, { item: 1, outcome: "confirm", text: "re-ran it" });
+    // #98: a verdict names the build it checked.
+    const confirmed = await auditPost(AUDITOR, {
+      item: 1,
+      outcome: "confirm",
+      text: "re-ran it",
+      build: "abc1234",
+    });
     expect(confirmed.status).toBe(200);
     expect(confirmed.body).toMatchObject({ chat: DEV, item: { status: "done" } });
     expect(confirmed.body.item.passed.by).toBe("auditor-confirmed");

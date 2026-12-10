@@ -1,4 +1,4 @@
-// #98: agents own their hand-offs. Each gap closed behind flag 6f4e344c8150, and nothing changes
+// #98: agents own their hand-offs. Each gap closed, and nothing changes
 // with the flag off.
 import { describe, expect, it } from "vite-plus/test";
 
@@ -46,16 +46,11 @@ function oneItem(kind = "ui") {
   return state;
 }
 
-describe("#98 the flag", () => {
-  it("is on on a preview hub, on live only once a batch turned it on, and overridable", () => {
-    const flags = (stage) => ({ flags: { "6f4e344c8150": { stage } } });
-    expect(handoffsOn({ environment: "preview", flags: flags("dev") })).toBe(true);
-    expect(handoffsOn({ environment: "live", flags: flags("dev") })).toBe(false);
-    expect(handoffsOn({ environment: "live", flags: flags("everyone") })).toBe(true);
-    expect(handoffsOn({ environment: "live", flags: flags("me") })).toBe(true);
-    expect(handoffsOn({ environment: "live", flags: null })).toBe(false);
-    expect(handoffsOn({ environment: "preview", override: "off" })).toBe(false);
-    expect(handoffsOn({ environment: "live", override: "on" })).toBe(true);
+describe("#98 the hand-off rules", () => {
+  it("are on (shipped in batch #7) unless a test turns them off", () => {
+    expect(handoffsOn()).toBe(true);
+    expect(handoffsOn({ override: "on" })).toBe(true);
+    expect(handoffsOn({ override: "off" })).toBe(false);
   });
 });
 

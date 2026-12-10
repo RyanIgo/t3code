@@ -62,7 +62,10 @@ const whoami = createHubResource(
   WHOAMI_REFRESH_MS,
 );
 
-/** Whether the release flag `name` is on here. Off the hub, only Everyone flags are on. */
+/**
+ * Whether the release flag `name` is on here. Off the hub, only Everyone flags are on.
+ * @public Kept between batches: the next flagged item gates on it.
+ */
 export function useReleaseFlag(name: string): boolean {
   const owner = whoami.useValue();
   return flagOn(RELEASE_FLAGS.get(name)?.stage, { devBuild: import.meta.env.DEV, owner });

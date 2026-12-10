@@ -623,7 +623,7 @@ export function changeItems(current, body, context) {
     productionHosts = [],
     role = null,
     proof = null,
-    // #98: the hand-off rules (handoffs.mjs), behind release flag 6f4e344c8150.
+    // #98: the hand-off rules (handoffs.mjs).
     handoffs = false,
   } = context;
   const state = structuredClone(current ?? emptyItems());

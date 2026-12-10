@@ -64,7 +64,6 @@ import {
   type UrgentRow,
   urgentRowLink,
   askChatSource,
-  HANDOFFS_FLAG,
 } from "../phoneNow/phoneNowData";
 import {
   AtComputerProvider,
@@ -84,7 +83,6 @@ import {
   useHubHome,
   waitingFor,
 } from "../phoneRepos/phoneReposData";
-import { useReleaseFlag } from "../releaseFlags";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { timeAgo } from "../workItems/workItems";
 import { WorkItemsPanel } from "../workItems/WorkItemsPanel";
@@ -1297,20 +1295,10 @@ function AnswerCard(props: {
   const machineOf = useMachineOf();
   const links = useRepoLinks();
   // #98 gap 7: name the chat or repo, and "Agent asks" for the pinned entry (not "#0").
-  const namedAsks = useReleaseFlag(HANDOFFS_FLAG);
   const view =
     row.kind === "asks"
       ? {
-          title: `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"} · ${
-            namedAsks
-              ? askChatSource(row.chat)
-              : [
-                  ...needSource(row.chat.asks[0] ?? row.chat),
-                  [...new Set(row.chat.asks.map((ask) => `#${ask.item.number}`))].join(", "),
-                ]
-                  .filter(Boolean)
-                  .join(" › ") || "A chat"
-          }`,
+          title: `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"} · ${askChatSource(row.chat)}`,
           detail: `${onMachine(
             machineOf(
               row.chat.asks[0]?.environmentId,

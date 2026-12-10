@@ -1,17 +1,10 @@
 // Fleet hub (#98, agents own their hand-offs): the gaps between the dev thread, its helpers, the
-// release helper, the auditor and Rigo, closed without asking Rigo again. Behind release flag
-// 6f4e344c8150: on a preview hub, and on live once a release batch turns the flag on.
-// HUB_HANDOFFS=on|off overrides (tests). Pure.
+// release helper, the auditor and Rigo, closed without asking Rigo again. Shipped in batch #7:
+// always on; HUB_HANDOFFS=off turns them off (tests only). Pure.
 
-export const HANDOFFS_FLAG = "6f4e344c8150";
-
-/** Whether #98's hand-off rules are on (oneAskOn's pattern). */
-export function handoffsOn({ environment, flags, override }) {
-  if (override === "on") return true;
-  if (override === "off") return false;
-  if (environment === "preview") return true;
-  const stage = flags?.flags?.[HANDOFFS_FLAG]?.stage;
-  return stage === "everyone" || stage === "me";
+/** Whether #98's hand-off rules are on. */
+export function handoffsOn({ override } = {}) {
+  return override !== "off";
 }
 
 const SHA = /^[0-9a-f]{7,40}$/i;
