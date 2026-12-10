@@ -922,7 +922,7 @@ async function items(sub, allArgs) {
   items release show | withdraw <batch #> ["<why>"]
   items release cut <batch #> [--at <dev commit, default HEAD>] [--push no]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
   items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
-  items flag <#n> none "<why: schema change, shared refactor>" | flagged | reverted | merged-again   # #69: name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
+  items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted | merged-again   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
   items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
@@ -1296,9 +1296,13 @@ async function items(sub, allArgs) {
         ? { op: "flag", item: ref, none: positional.slice(2).join(" ") }
         : positional[1] === "flagged"
           ? { op: "flag", item: ref, none: null }
-          : positional[1] === "reverted" || positional[1] === "merged-again"
-            ? { op: "flag", item: ref, reverted: positional[1] === "reverted" }
-            : { op: "flag", item: ref, name: positional[1] ?? null },
+          : positional[1] === "on"
+            ? { op: "flag", item: ref, flagged: true }
+            : positional[1] === "live"
+              ? { op: "flag", item: ref, live: positional[2] ?? "" }
+              : positional[1] === "reverted" || positional[1] === "merged-again"
+                ? { op: "flag", item: ref, reverted: positional[1] === "reverted" }
+                : { op: "flag", item: ref, name: positional[1] ?? null },
     progress: () => ({
       op: "progress",
       item: ref,
