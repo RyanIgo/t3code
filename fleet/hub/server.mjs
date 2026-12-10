@@ -38,6 +38,7 @@ import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
 import { artifactResponse } from "./artifactRoute.mjs";
 import { itemsHome } from "./itemsHome.mjs";
+import { howItWorks, howItWorksIndex } from "./howItWorks.mjs";
 import {
   cleanSubscription,
   loadVapid,
@@ -58,6 +59,8 @@ import {
   planWake,
   resettleAll,
   wakeDue,
+  MODE_ASK,
+  modeOf,
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { batchClearance } from "./releaseBatches.mjs";
@@ -1425,6 +1428,8 @@ const HUB_PAGES = [
     nav: { label: "Your repos", icon: "repos", pinned: true },
   },
   { path: "/fleet/machines", file: "machines.html", nav: { label: "Machines", icon: "machines" } },
+  // #66: per chat, its mode, rules, helpers (running or not, from the machines) and releases.
+  { path: "/fleet/how", file: "how.html", nav: { label: "How it works", icon: "how" } },
   // Drawn by T3 itself (apps/web/src/fleet/FleetHubPage.tsx): no hub file, only the nav entry.
   { path: "/fleet/scheduled", nav: { label: "Scheduled tasks", icon: "scheduled" } },
   { path: "/fleet/project", file: "project.html" },
@@ -1926,6 +1931,43 @@ async function handleProjects(pathname, req, res, login) {
     });
     return true;
   }
+  if (pathname === "/fleet/how-it-works" && req.method === "GET") {
+    // #66: what the system says about a chat, so Rigo can check it without asking the agent.
+    const doc = notesDocument();
+    const asked = new URL(req.url, "http://hub").searchParams.get("chat");
+    const reports = [...chatReports.values()];
+    if (!asked) {
+      send(res, 200, {
+        chats: howItWorksIndex({
+          workItems: doc.workItems,
+          work: doc.work,
+          reports,
+          nowMs: Date.now(),
+          modeOf,
+        }).map((chat) => ({
+          ...chat,
+          title: chat.title ?? reportedChats().get(chat.threadId)?.title ?? null,
+        })),
+      });
+      return true;
+    }
+    if (!/^[\w:.%-]{1,300}$/.test(asked))
+      return (send(res, 400, { error: "chat is a thread id" }), true);
+    const threadId = currentChat(doc, asked);
+    const view = howItWorks({
+      threadId,
+      state: doc.workItems?.[threadId],
+      work: doc.work,
+      reports,
+      nowMs: Date.now(),
+      modeAsk: MODE_ASK,
+      modeOf,
+      roleNames: ROLE_NAMES,
+    });
+    view.chat.title ??= reportedChats().get(threadId)?.title ?? null;
+    send(res, 200, { ...view, ...(threadId !== asked ? { movedFrom: asked } : {}) });
+    return true;
+  }
   if (pathname === "/fleet/items-home" && req.method === "GET") {
     send(res, 200, itemsHome(notesDocument().workItems, reportedChats(), Date.now()));
     return true;
@@ -2116,6 +2158,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/phone-now" ||
         pathname === "/fleet/reminders" ||
         pathname === "/fleet/items-home" ||
+        pathname === "/fleet/how-it-works" ||
         pathname.startsWith("/fleet/asks/") ||
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages/images") ||

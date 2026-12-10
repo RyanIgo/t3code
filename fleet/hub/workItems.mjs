@@ -33,7 +33,7 @@ const LATER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** #8: how a message from the phone lands: after what the agent is on, or right away. */
 export const TELL_MODES = ["next", "now"];
 const MAX_PHONE_WAKES = 10;
-const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
+export const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
 

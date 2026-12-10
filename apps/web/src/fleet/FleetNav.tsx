@@ -7,6 +7,7 @@ import {
   CalendarClockIcon,
   FolderGit2Icon,
   HomeIcon,
+  ListChecksIcon,
   LayoutDashboardIcon,
   PanelLeftIcon,
   ServerIcon,
@@ -22,6 +23,7 @@ const ICONS: Record<string, ReactNode> = {
   repos: <FolderGit2Icon />,
   machines: <ServerIcon />,
   scheduled: <CalendarClockIcon />,
+  how: <ListChecksIcon />,
 };
 
 /**

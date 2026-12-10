@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <title>How it works</title>
+    <style>
+      :root {
+        --bg: #fafaf9;
+        --card: #fff;
+        --ink: #1c1b19;
+        --quiet: #6b6862;
+        --line: #e4e2dd;
+        --accent: #2f6fd1;
+        --ok: #2e7d4f;
+        --warn: #b26b00;
+        --bad: #c2372f;
+        --info-bg: #eef4fd;
+        --warn-bg: #fdf4e6;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 18px 0 8px;
+      }
+      a {
+        color: var(--accent);
+      }
+      .muted {
+        color: var(--quiet);
+      }
+      select,
+      button {
+        font: inherit;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 10px;
+      }
+      select {
+        max-width: 100%;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 10px;
+      }
+      .note {
+        background: var(--info-bg);
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 10px;
+      }
+      .alert {
+        background: var(--warn-bg);
+        border: 1px solid #efd3a6;
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 10px;
+      }
+      .line {
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+        flex-wrap: wrap;
+        margin-top: 4px;
+      }
+      .line > span:first-child {
+        width: 110px;
+        flex: none;
+        color: var(--quiet);
+      }
+      .badge {
+        font-size: 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 1px 8px;
+        color: var(--quiet);
+        white-space: nowrap;
+      }
+      .badge.running {
+        color: var(--ok);
+        border-color: var(--ok);
+      }
+      .badge.needs-you,
+      .badge.offline {
+        color: var(--warn);
+        border-color: var(--warn);
+      }
+      .badge.error,
+      .badge.unreported {
+        color: var(--bad);
+        border-color: var(--bad);
+      }
+      .rules {
+        white-space: pre-wrap;
+        font-size: 13px;
+        background: #f3f2ef;
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin: 6px 0 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      td,
+      th {
+        text-align: left;
+        padding: 5px 6px;
+        border-top: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        color: var(--quiet);
+        font-weight: 500;
+        border-top: none;
+      }
+      code {
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>How it works</h1>
+        <select id="chat" aria-label="Chat"></select>
+        <span id="updated" class="muted"></span>
+      </header>
+      <div class="note">
+        Each chat as the system records it: helper states come from the machines' own reports of
+        their chats, check-ins and merges from the Work Items log, never from what an agent said.
+      </div>
+      <div id="body"><p class="muted">Loading…</p></div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+      const time = (iso) =>
+        iso
+          ? new Date(iso).toLocaleString([], {
+              weekday: "short",
+              hour: "numeric",
+              minute: "2-digit",
+            })
+          : "—";
+      const ago = (iso) => {
+        if (!iso) return "never";
+        const min = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+        if (min < 1) return "just now";
+        if (min < 60) return `${min} min ago`;
+        const h = Math.round(min / 60);
+        return h < 48 ? `${h} h ago` : time(iso);
+      };
+      const MODES = { handson: "Hands-on", realtime: "Realtime", later: "Later" };
+      const RUN = {
+        running: "Running",
+        "needs-you": "Waiting on you",
+        idle: "Not running",
+        error: "Stopped with an error",
+        closed: "Archived",
+        offline: "Machine not reporting",
+        unreported: "No machine reports it",
+      };
+      const chatLink = (c) =>
+        c.environmentId
+          ? `/${encodeURIComponent(c.environmentId)}/${encodeURIComponent(c.threadId)}`
+          : null;
+      const name = (c) => c.title || c.threadId.slice(0, 18);
+      const linked = (c) => {
+        const href = chatLink(c);
+        return href
+          ? `<a href="${href}" target="_top">${esc(name(c))}</a>`
+          : `<b>${esc(name(c))}</b>`;
+      };
+      const runBadge = (run) =>
+        `<span class="badge ${esc(run.state)}" title="${esc(run.reportAt ? `Machine reported ${time(run.reportAt)}` : "")}">${esc(RUN[run.state] ?? run.state)}</span>`;
+      const runDetail = (run) => {
+        if (run.state === "running") return `since ${time(run.since)} on ${esc(run.machine)}`;
+        if (run.state === "offline")
+          return `${esc(run.machine)} last reported ${ago(run.since)} (it was ${esc(run.lastKnown)})`;
+        if (run.state === "unreported") return "no machine lists this chat";
+        if (run.state === "error")
+          return `${esc(run.error ?? "")} ${run.since ? `· ${time(run.since)}` : ""}`;
+        return run.since ? `last run ended ${ago(run.since)} on ${esc(run.machine)}` : "";
+      };
+
+      let chats = [];
+      const params = new URLSearchParams(location.search);
+      let current = params.get("chat");
+
+      function renderPicker() {
+        const options = chats.map(
+          (c) =>
+            `<option value="${esc(c.threadId)}" ${c.threadId === current ? "selected" : ""}>${esc(name(c))} · ${esc(MODES[c.mode] ?? c.mode)} · ${c.helpersRunning}/${c.helpers} helpers running${c.mismatches ? ` · ${c.mismatches} to check` : ""}</option>`,
+        );
+        if (current && !chats.some((c) => c.threadId === current))
+          options.unshift(`<option value="${esc(current)}" selected>${esc(current)}</option>`);
+        $("chat").innerHTML = options.join("") || "<option>No chats with open Work Items</option>";
+      }
+
+      function helperCard(h) {
+        const items = h.items.length
+          ? `<table><tr><th>Item</th><th>Its last check-in</th><th>When</th></tr>${h.items
+              .map(
+                (line) =>
+                  `<tr><td>#${line.item} ${esc(line.title ?? "")}</td><td>${esc(line.what)}</td><td>${ago(line.at)}</td></tr>`,
+              )
+              .join("")}</table>`
+          : `<div class="muted">No check-ins on this chat's items yet.</div>`;
+        return `<div class="card">
+          <div class="line" style="justify-content: space-between"><span style="width:auto;color:inherit">${linked(h)}</span>${runBadge(h.run)}</div>
+          <div class="line"><span>Thread</span><span>${runDetail(h.run)}</span></div>
+          <div class="line"><span>Last check-in</span><span>${
+            h.lastCheckIn
+              ? `${ago(h.lastCheckIn.at)}${h.lastCheckIn.item !== null ? ` on #${h.lastCheckIn.item}` : ""}: ${esc(h.lastCheckIn.what)}`
+              : "none"
+          }</span></div>
+          <div class="line"><span>Known from</span><span class="muted">${esc(h.sources.join(", "))}</span></div>
+          <div style="margin-top: 8px">${items}</div>
+        </div>`;
+      }
+
+      function render(view) {
+        const c = view.chat;
+        const parts = [];
+        parts.push(`<div class="card">
+          <div class="line" style="justify-content: space-between"><span style="width:auto;color:inherit">${linked(c)}</span>${runBadge(c.run)}</div>
+          <div class="line"><span>Thread</span><span>${runDetail(c.run)}</span></div>
+          <div class="line"><span>Mode</span><span><b>${esc(MODES[view.mode] ?? view.mode)}</b></span></div>
+          ${c.roleName ? `<div class="line"><span>Role</span><span>${esc(c.roleName)}${c.app ? ` for ${esc(c.app)}` : ""}</span></div>` : ""}
+        </div>`);
+
+        if (view.mismatches.length)
+          parts.push(
+            `<div class="alert"><b>Record and machines disagree</b><ul style="margin: 6px 0 0; padding-left: 18px">${view.mismatches
+              .map((m) => `<li>${m.item ? `#${m.item} ${esc(m.title)}: ` : ""}${esc(m.text)}</li>`)
+              .join("")}</ul></div>`,
+          );
+
+        const running = view.helpers.filter((h) => h.run.state === "running").length;
+        parts.push(
+          `<h2>Helpers <span class="muted">· ${running} of ${view.helpers.length} running</span></h2>`,
+        );
+        parts.push(
+          view.helpers.length
+            ? view.helpers.map(helperCard).join("")
+            : `<div class="card muted">This chat has no helper chats.</div>`,
+        );
+
+        parts.push(`<h2>Rules this chat runs under</h2><div class="card">
+          <div class="muted">Each time Rigo changes its Work Items, the hub wakes the agent with the changes and these words (${esc(MODES[view.mode] ?? view.mode)} mode):</div>
+          <pre class="rules">${esc(view.rules.mode ?? "")}\n${esc(view.rules.followUp)}</pre>
+          <div class="muted" style="margin-top: 6px">The rest comes from the dev-desk skill and the repo's AGENTS.md. The brief each helper got is in that helper's chat.</div>
+        </div>`);
+
+        parts.push(`<h2>Merges</h2>`);
+        parts.push(
+          view.merges.length
+            ? `<div class="card"><table><tr><th>When</th><th>Commit</th><th>Item</th><th>By</th></tr>${view.merges
+                .map(
+                  (m) =>
+                    `<tr><td>${time(m.at)}</td><td><code>${esc(m.sha ?? "")}</code></td><td>${m.item !== null ? `#${m.item} ${esc(m.title ?? "")}` : ""}</td><td>${m.by === "helper" ? `helper <code>${esc((m.actor ?? "").slice(-8))}</code>` : "this chat"}</td></tr>`,
+                )
+                .join("")}</table></div>`
+            : `<div class="card muted">No merges recorded on this chat's items.</div>`,
+        );
+
+        parts.push(`<h2>Releases</h2>`);
+        const batches = view.batches.length
+          ? `<table><tr><th>Batch</th><th>Status</th><th>Items</th><th>Proposed</th><th>Decided</th></tr>${view.batches
+              .map(
+                (b) =>
+                  `<tr><td>#${b.number} ${esc(b.summary ?? "")}</td><td>${esc(b.status)}</td><td>${b.items.map((n) => `#${n}`).join(", ")}</td><td>${time(b.proposedAt)}</td><td>${b.decidedAt ? `${time(b.decidedAt)} by ${esc(b.decidedBy)}` : "—"}</td></tr>`,
+              )
+              .join("")}</table>`
+          : `<div class="muted">No release batches.</div>`;
+        const deploys = view.deploys.length
+          ? `<table style="margin-top: 10px"><tr><th>Deploy</th><th>Status</th><th>Items</th><th>Started</th><th>Finished</th><th>Last step</th></tr>${view.deploys
+              .map(
+                (d) =>
+                  `<tr><td>#${d.number}</td><td>${esc(d.status)}</td><td>${d.items.map((n) => `#${n}`).join(", ")}</td><td>${time(d.startedAt)}</td><td>${time(d.finishedAt)}</td><td>${esc(d.summary ?? d.lastStep ?? "")}</td></tr>`,
+              )
+              .join("")}</table>`
+          : `<div class="muted" style="margin-top: 6px">No deploys.</div>`;
+        parts.push(`<div class="card">${batches}${deploys}</div>`);
+
+        $("body").innerHTML = parts.join("");
+        $("updated").textContent =
+          `as of ${new Date(view.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}`;
+      }
+
+      async function load() {
+        try {
+          const list = await fetch("/fleet/how-it-works").then((r) => r.json());
+          chats = list.chats ?? [];
+          if (!current && chats.length) current = chats[0].threadId;
+          renderPicker();
+          if (!current) {
+            $("body").innerHTML = `<p class="muted">No chats with open Work Items.</p>`;
+            return;
+          }
+          const answer = await fetch(`/fleet/how-it-works?chat=${encodeURIComponent(current)}`);
+          if (!answer.ok) throw new Error(`the hub answered ${answer.status}`);
+          render(await answer.json());
+        } catch (error) {
+          $("body").innerHTML = `<div class="alert">Couldn't load: ${esc(error.message)}</div>`;
+        }
+      }
+
+      $("chat").addEventListener("change", (event) => {
+        current = event.target.value;
+        const url = new URL(location.href);
+        url.searchParams.set("chat", current);
+        history.replaceState(null, "", url);
+        load();
+      });
+      load();
+      setInterval(() => {
+        if (!document.hidden) load();
+      }, 30_000);
+    </script>
+  </body>
+</html>

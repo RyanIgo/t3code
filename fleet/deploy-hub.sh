@@ -115,6 +115,7 @@ done
 cp "$repo_root/fleet/hub/project.html" "$out_dir/project.html"
 cp "$repo_root/fleet/hub/repos.html" "$out_dir/repos.html"
 cp "$repo_root/fleet/hub/machines.html" "$out_dir/machines.html"
+cp "$repo_root/fleet/hub/how.html" "$out_dir/how.html"
 # Artifact pages (test sheet, page theme) come from packages/shared so they match T3's look.
 node --input-type=module -e '
   const shared = await import(process.argv[1]);
