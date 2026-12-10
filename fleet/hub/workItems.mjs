@@ -588,7 +588,9 @@ export function changeItems(current, body, { at, by, id, actor, owner = null, re
     }
     let what = null;
     if ("flagged" in body) {
-      if (isAgent(by)) return { error: "Only Rigo decides whether an item ships behind a flag." };
+      // An agent may put an item behind its flag (the safe direction); only Rigo turns one off.
+      if (isAgent(by) && body.flagged !== true)
+        return { error: "Only Rigo turns an item's release flag off." };
       item.flagged = body.flagged === true;
       what = item.flagged
         ? "flag on: build it behind its release flag"
@@ -605,6 +607,14 @@ export function changeItems(current, body, { at, by, id, actor, owner = null, re
       if (why) item.unflaggable = { reason: why, at, by };
       else delete item.unflaggable;
       what = why ? `can't sit behind a flag: ${why}` : "back behind its flag";
+    }
+    if ("live" in body) {
+      // Already live at a build (it went out before batches, or with another batch), untested.
+      const build = body.live === null ? null : clip(body.live, MAX.field);
+      if (body.live !== null && !build) return { error: "Name the live build it went out in." };
+      if (build) item.live = { build, at, by };
+      else delete item.live;
+      what = build ? `already live at build ${build}` : "not live after all";
     }
     if ("reverted" in body) {
       // #69: its merge was reverted from the dev branch, so it no longer holds a batch back.

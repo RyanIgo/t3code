@@ -28,7 +28,11 @@ export const unflaggedBlockers = (state) =>
       onDevBranch(item) &&
       !itemPassed(item) &&
       !item.reverted &&
-      !item.stashed,
+      !item.stashed &&
+      // Already live (a deploy carried it, or it went out before batches existed): another batch
+      // can't make it any more live, so it no longer holds batches back. It still needs its card.
+      !item.deployedAt &&
+      !item.live,
   );
 const blockerError = (blockers) =>
   `${blockers.map((item) => `#${item.number} ${item.title}`).join("; ")} can't sit behind a flag and hasn't passed, so it would ship live with any batch. It blocks the batch until it passes, or its merge is reverted from the dev branch (then: items flag <n> --reverted).`;

@@ -91,6 +91,10 @@ describe("#69: unpassed work ships dark; unflaggable work blocks the batch", () 
     expect(unflaggedBlockers(stateWith({ ...blocked, status: "done" }))).toEqual([]);
     expect(unflaggedBlockers(stateWith({ ...blocked, reverted: { at } }))).toEqual([]);
     expect(unflaggedBlockers(stateWith({ ...blocked, stashed: true }))).toEqual([]);
+    expect(unflaggedBlockers(stateWith({ ...blocked, deployedAt: at }))).toEqual([]);
+    expect(unflaggedBlockers(stateWith({ flagged: false, live: { build: "a1c5f6ae53" } }))).toEqual(
+      [],
+    );
     expect(unflaggedBlockers(stateWith({ ...blocked, status: "agent" }))).toEqual([]);
     expect(
       unflaggedBlockers(stateWith({ ...blocked, status: "agent", progress: { stage: "merged" } })),
