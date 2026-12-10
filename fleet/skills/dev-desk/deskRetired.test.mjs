@@ -1,5 +1,5 @@
-// #95: where the hub has one place for questions on, `decide`, `decisions` and setting the
-// chat's "waiting on you" line are refused with where to ask instead; an older hub keeps them.
+// #95: `decide`, `decisions` and setting the chat's "waiting on you" line are refused with where
+// to ask instead.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeHttp from "node:http";
 import * as NodeUtil from "node:util";
@@ -9,7 +9,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 const DESK = new URL("./desk.mjs", import.meta.url).pathname;
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
-let oneAsk = true;
 const writes = [];
 const hub = NodeHttp.createServer((req, res) => {
   let body = "";
@@ -18,7 +17,7 @@ const hub = NodeHttp.createServer((req, res) => {
     res.setHeader("content-type", "application/json");
     if (req.url === "/fleet/desknotes" && req.method === "GET") {
       const record = { version: 3, document: JSON.stringify({ work: {} }) };
-      res.end(JSON.stringify(oneAsk ? { ...record, oneAsk: true } : record));
+      res.end(JSON.stringify(record));
       return;
     }
     if (req.url === "/fleet/desknotes" && req.method === "PUT") {
@@ -50,7 +49,6 @@ async function desk(...args) {
 
 describe("#95: one place to ask Rigo", () => {
   it("refuses decide and points at items ask / ask-general", async () => {
-    oneAsk = true;
     const result = await desk("decide", "Ship it?", "--options", "Yes|No");
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/"decide" is retired/);
@@ -59,14 +57,12 @@ describe("#95: one place to ask Rigo", () => {
   });
 
   it("refuses decisions", async () => {
-    oneAsk = true;
     const result = await desk("decisions");
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/"decisions" is retired/);
   });
 
   it("refuses setting the waiting line, and writes nothing", async () => {
-    oneAsk = true;
     writes.length = 0;
     const result = await desk("waiting", "Approve the restart");
     expect(result.status).toBe(1);
@@ -75,20 +71,9 @@ describe("#95: one place to ask Rigo", () => {
   });
 
   it("still clears the waiting line", async () => {
-    oneAsk = true;
     writes.length = 0;
     const result = await desk("waiting", "off");
     expect(result.status).toBe(0);
     expect(writes).toHaveLength(1);
-  });
-
-  it("keeps the waiting line where the hub doesn't have #95 on", async () => {
-    oneAsk = false;
-    writes.length = 0;
-    const result = await desk("waiting", "Approve the restart");
-    expect(result.status).toBe(0);
-    expect(JSON.parse(writes[0].document).work["thread:chat-0001"].waitingOnRigo).toBe(
-      "Approve the restart",
-    );
   });
 });

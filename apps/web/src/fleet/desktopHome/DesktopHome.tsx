@@ -6,7 +6,6 @@ import {
   CircleDotIcon,
   FolderGit2Icon,
   GaugeIcon,
-  ListChecksIcon,
   MenuIcon,
   MessagesSquareIcon,
   MicIcon,
@@ -85,7 +84,6 @@ import {
   useHubHome,
   waitingFor,
 } from "../phoneRepos/phoneReposData";
-import { ONE_HOME_FLAG } from "../homeForwards";
 import { useReleaseFlag } from "../releaseFlags";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { timeAgo } from "../workItems/workItems";
@@ -151,7 +149,7 @@ export function useHomeWalk(search: FleetHubSearch) {
   const { groups, listed, testsInOrder, keys, total } = homeWalk(rows, data.toTest);
   const show = (next: HomeOpen | null, replace = false) => {
     // #95: a repo opens at its own address, /repos/<name>.
-    if (next?.kind === "repo" && links.on) return links.open(next.app, null, replace);
+    if (next?.kind === "repo") return links.open(next.app, null, replace);
     void navigate({
       to: "/hub/$page",
       params: { page: "overview" },
@@ -744,12 +742,8 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
   const issues = useIssuesSupported();
   const { setView } = useFleetSidebarView();
   // #95: Classic home and the Repos board retired; the left panel's Repos covers the board.
-  const oneHome = useReleaseFlag(ONE_HOME_FLAG);
   const links = useRepoLinks();
-  const hub = (page: string, search: Record<string, string> = {}) =>
-    void navigate({ to: "/hub/$page", params: { page }, search });
-  const openRepo = (app: string) =>
-    links.on ? links.open(app) : hub("overview", { open: `repo:${app}` });
+  const hub = (page: string) => void navigate({ to: "/hub/$page", params: { page } });
   const items: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void } | "-"> = [
     {
       label: "Machines",
@@ -772,15 +766,6 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
         showHomeChats(true);
       },
     },
-    ...(oneHome
-      ? []
-      : [
-          {
-            label: "Work Items by chat",
-            icon: <ListChecksIcon />,
-            open: () => hub("overview", { view: "classic" }),
-          },
-        ]),
     ...(pullRequests
       ? [
           {
@@ -827,16 +812,10 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
           </MenuSubTrigger>
           <MenuSubPopup>
             {props.apps.map((app) => (
-              <MenuItem key={app} onClick={() => openRepo(app)}>
+              <MenuItem key={app} onClick={() => links.open(app)}>
                 {app}
               </MenuItem>
             ))}
-            {oneHome ? null : (
-              <>
-                {props.apps.length > 0 ? <MenuSeparator /> : null}
-                <MenuItem onClick={() => hub("repos")}>All repos (the hub's list)</MenuItem>
-              </>
-            )}
           </MenuSubPopup>
         </MenuSub>
         {items.map((item, index) =>

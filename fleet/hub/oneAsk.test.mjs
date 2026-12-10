@@ -3,14 +3,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { needsList } from "./needs.mjs";
-import {
-  moveRetiredAsks,
-  needsYouCount,
-  ONE_ASK_FLAG,
-  oneAskOn,
-  retiredAskError,
-  testCardsWaiting,
-} from "./oneAsk.mjs";
+import { moveRetiredAsks, needsYouCount, retiredAskError, testCardsWaiting } from "./oneAsk.mjs";
 import { phoneNow } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
@@ -57,19 +50,6 @@ function busyChat() {
   state = step(state, { op: "ask-general", text: "Push to production?", options: ["Yes", "No"] });
   return state;
 }
-
-describe("the flag (#95)", () => {
-  it("is on for a preview hub and on live only once a batch turns it on", () => {
-    const at = (stage) => ({ flags: { [ONE_ASK_FLAG]: { stage } } });
-    expect(oneAskOn({ environment: "preview", flags: at("dev") })).toBe(true);
-    expect(oneAskOn({ environment: "live", flags: at("dev") })).toBe(false);
-    expect(oneAskOn({ environment: "live", flags: null })).toBe(false);
-    expect(oneAskOn({ environment: "live", flags: at("me") })).toBe(true);
-    expect(oneAskOn({ environment: "live", flags: at("everyone") })).toBe(true);
-    expect(oneAskOn({ environment: "preview", override: "off" })).toBe(false);
-    expect(oneAskOn({ environment: "live", override: "on" })).toBe(true);
-  });
-});
 
 describe("one Needs you number (#95)", () => {
   it("counts questions, approvals, problems and test cards, with the groups inside it", () => {

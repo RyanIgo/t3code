@@ -86,7 +86,7 @@ import {
 import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
-import { moveRetiredAsks, oneAskOn, retiredAskError } from "./oneAsk.mjs";
+import { moveRetiredAsks, retiredAskError } from "./oneAsk.mjs";
 import { handoffsOn } from "./handoffs.mjs";
 import { checkFlagProof, githubReader, needsProof } from "./flagProof.mjs";
 import {
@@ -151,8 +151,7 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
-// #95: one place for agent questions (oneAsk.mjs), behind release flag b01e1da62773: on a preview
-// hub, and on live once a release batch turns the flag on. HUB_ONE_ASK=on|off overrides (tests).
+// Release flags of work still being turned on (release-flags.json).
 const RELEASE_FLAGS = (() => {
   for (const where of ["./release-flags.json", "../../release-flags.json"])
     try {
@@ -162,11 +161,6 @@ const RELEASE_FLAGS = (() => {
     }
   return null;
 })();
-const ONE_ASK_ON = oneAskOn({
-  environment: HUB_ENVIRONMENT,
-  override: process.env.HUB_ONE_ASK,
-  flags: RELEASE_FLAGS,
-});
 // #98: agents own their hand-offs (handoffs.mjs), behind release flag 6f4e344c8150: on a preview
 // hub, and on live once a release batch turns the flag on. HUB_HANDOFFS=on|off overrides (tests).
 const HANDOFFS_ON = handoffsOn({
@@ -339,8 +333,7 @@ let writeQueue = Promise.resolve();
 async function handleDocument(name, req, res, login) {
   if (req.method === "GET") {
     const record = name === "desknotes" ? notes.read() : await readDocument(name);
-    // #95: desk.mjs reads whether decide and the "waiting" line are retired here.
-    send(res, 200, name === "desknotes" && ONE_ASK_ON ? { ...record, oneAsk: true } : record);
+    send(res, 200, record);
     return;
   }
   if (req.method !== "PUT") {
@@ -363,12 +356,10 @@ async function handleDocument(name, req, res, login) {
     const sender = senderOf(req.headers);
     // #95: nor files a "decide" card or sets the chat's "waiting on you" line.
     const agent = !rigoFrom(req);
-    const check =
-      agent && (RULES_ON || ONE_ASK_ON)
-        ? (changes) =>
-            (RULES_ON ? notesWriteError(changes, { sender }) : null) ??
-            (ONE_ASK_ON ? retiredAskError(changes) : null)
-        : null;
+    const check = agent
+      ? (changes) =>
+          (RULES_ON ? notesWriteError(changes, { sender }) : null) ?? retiredAskError(changes)
+      : null;
     const outcome = notes.save({
       baseVersion: body.baseVersion,
       document: parsed,
@@ -2737,7 +2728,7 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
   log("work items resettled", { resettled });
 }
 // #95: decide cards still open and chats' "waiting on you" lines move to Agent asks, once.
-if (ONE_ASK_ON) {
+{
   const moved = moveRetiredAsks(structuredClone(notesDocument()), new Date().toISOString());
   if (moved.decisions + moved.waiting > 0) {
     let done = null;

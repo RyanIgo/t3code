@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 
 import { isElectron } from "../../env";
-import { useReleaseFlag, WORK_ITEMS_FLAG } from "../../fleet/releaseFlags";
 
 /**
  * Fleet fork: Review mode shows one chat with no sidebar and its pages, PRs and links on the
@@ -175,8 +174,7 @@ export function toggleReviewItems(): void {
 
 /** Whether the Review tab shows the chat alone or with its Work Items. */
 export function useReviewView(): ReviewView {
-  const itemsOn = useReleaseFlag(WORK_ITEMS_FLAG);
-  const view = useSyncExternalStore<ReviewView>(
+  return useSyncExternalStore<ReviewView>(
     (listener) => {
       viewListeners.add(listener);
       return () => viewListeners.delete(listener);
@@ -184,6 +182,4 @@ export function useReviewView(): ReviewView {
     () => reviewView,
     () => "chat",
   );
-  // Behind its release flag, the Items view falls back to the chat.
-  return view === "items" && !itemsOn ? "chat" : view;
 }

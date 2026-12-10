@@ -174,7 +174,7 @@ export function DesktopRepoPage(props: {
         <Button size="sm" variant="outline" onClick={() => setSteer({ app: props.app, text: "" })}>
           <MicIcon /> Steer {props.app}
         </Button>
-        <RepoMenu app={props.app} />
+        <RepoMenu />
       </WorkspacePageHeader>
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
@@ -224,12 +224,9 @@ export function DesktopRepoPage(props: {
   );
 }
 
-/** ☰ on the repo page: the hub's own repo page (the old one) and the list of all repos. */
-function RepoMenu(props: { readonly app: string }) {
+/** ☰ on the repo page: all repos, and the home. */
+function RepoMenu() {
   const navigate = useNavigate();
-  // #95: the hub's old page forwards to this one once the repo has its one address.
-  const { on: oneAddress } = useRepoLinks();
-  const path = `/fleet/project?app=${encodeURIComponent(props.app)}`;
   return (
     <Menu>
       <MenuTrigger
@@ -244,22 +241,6 @@ function RepoMenu(props: { readonly app: string }) {
         <MenuIcon className="size-5" />
       </MenuTrigger>
       <MenuPopup align="end">
-        {oneAddress ? null : (
-          <>
-            <MenuItem
-              onClick={() =>
-                void navigate({
-                  to: "/hub/$page",
-                  params: { page: "repos" },
-                  search: { path, view: "classic" },
-                })
-              }
-            >
-              The full repo page (old)
-            </MenuItem>
-            <MenuSeparator />
-          </>
-        )}
         <MenuItem onClick={() => void navigate({ to: "/hub/$page", params: { page: "repos" } })}>
           All repos
         </MenuItem>

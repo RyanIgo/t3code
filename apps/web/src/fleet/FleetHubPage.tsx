@@ -16,18 +16,14 @@ import { SettingsScopeProvider } from "../components/settings/SettingsScopeConte
 import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
 import { DesktopHome } from "./desktopHome/DesktopHome";
-import { DesktopRepoPage } from "./desktopHome/DesktopRepoPage";
-import { ItemsHome } from "./home/ItemsHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
-import { PhoneNowPage } from "./phoneNow/PhoneNowPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
-import { appFromPath, useHubHomeStatus } from "./phoneRepos/phoneReposData";
-import { PhoneRepoPage, PhoneReposList } from "./phoneRepos/PhoneReposPage";
-import { homeForward, ONE_HOME_FLAG } from "./homeForwards";
+import { useHubHomeStatus } from "./phoneRepos/phoneReposData";
+import { PhoneReposList } from "./phoneRepos/PhoneReposPage";
+import { homeForward } from "./homeForwards";
 import { installLinkMenu } from "./linkMenu";
 import { PhoneHome } from "./phoneHome/PhoneHome";
-import { useReleaseFlag } from "./releaseFlags";
 import { legacyRepoLink } from "./repoAddress";
 import { useRepoLinks } from "./useRepoLinks";
 
@@ -43,19 +39,15 @@ function ScheduledHubPage() {
 
 /** Hub pages T3 draws itself; the rest are the hub's own html in a frame. */
 function NativeHubPage({ page }: { page: string }) {
-  if (page === "overview") return <ItemsHome />;
   if (page === "machines") return <MachinesPage />;
   if (page === "scheduled") return <ScheduledHubPage />;
   return null;
 }
-const NATIVE = new Set(["overview", "machines", "scheduled"]);
+const NATIVE = new Set(["machines", "scheduled"]);
 
 export interface FleetHubSearch {
   readonly path?: string;
-  /**
-   * "classic": the home before #11 (Work Items by chat), kept in the new home's menu; with a repo
-   * path, the hub's own repo page instead of the desktop one (#11 pass 2).
-   */
+  /** "classic": the retired Classic home or the hub's own repo page; both forward (#95). */
   readonly view?: "classic";
   /** The phone's Work Items page (#8): the chat, and its machine when known. */
   readonly thread?: string;
@@ -96,13 +88,10 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
  * Pages that draw their own top bar: the phone's own pages (#2, #8), the desktop home and repo
  * page (#11); null for a page with the usual header.
  */
-function phonePage(page: string, search: FleetHubSearch, isMobile: boolean, oneHome: boolean) {
-  if (page === "overview" && !isMobile && !search.path && search.view !== "classic")
-    return <DesktopHome search={search} />;
-  // #95: the phone's home is the computer's list.
-  if (oneHome && page === "overview" && isMobile && !search.path)
-    return <PhoneHome search={search} />;
-  if (page === "now") return <PhoneNowPage />;
+function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
+  // #95: one home; the phone's is the computer's list.
+  if (page === "overview" && !search.path)
+    return isMobile ? <PhoneHome search={search} /> : <DesktopHome search={search} />;
   if (page === "answer") return <PhoneAnswerPage />;
   // #61: on a computer an item opens the full Work Items screen, never the phone's card.
   if (page === "items" && search.thread)
@@ -115,15 +104,8 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean, oneH
     ) : (
       <DesktopHome search={{ ...search, open: "items" }} />
     );
-  if (page === "repos" && isMobile) {
-    const app = appFromPath(search.path);
-    return app ? <PhoneRepoPage key={app} app={app} /> : <PhoneReposList />;
-  }
-  // #11 pass 2: a repo on a computer opens the desktop repo page; ☰ keeps the hub's own page.
-  if (page === "repos" && search.view !== "classic") {
-    const app = appFromPath(search.path);
-    if (app) return <DesktopRepoPage key={app} app={app} />;
-  }
+  // A repo page's older address forwarded above (#95).
+  if (page === "repos" && isMobile) return <PhoneReposList />;
   return null;
 }
 
@@ -131,14 +113,13 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean, oneH
 export function FleetHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
   const item = useFleetNavItem(page);
   const { isMobile } = useSidebar();
-  const oneHome = useReleaseFlag(ONE_HOME_FLAG);
   const path = search.path;
   // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,
   // once the repo list says the page's name.
   const router = useRouter();
   const links = useRepoLinks();
   const home = useHubHomeStatus();
-  const legacy = links.on ? legacyRepoLink(page, search) : null;
+  const legacy = legacyRepoLink(page, search);
   const forward =
     legacy && (home.loaded || home.error !== null) ? links.href(legacy.app, legacy.ticket) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- swaps an older address for the repo's own once the repo list is in
@@ -155,12 +136,12 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
       </SidebarInset>
     );
   // #95: the retired homes' addresses open the one home (a link naming a repo went above).
-  const homeTo = oneHome ? homeForward(page, search) : null;
+  const homeTo = homeForward(page, search);
   if (homeTo)
     return <Navigate to="/hub/$page" params={{ page: "overview" }} search={homeTo} replace />;
   // #2, #8: the phone's own Now, Answer, Repos and Work Items; the bottom bar is their
   // navigation, so no header. Repos on a computer stays the hub's page.
-  const phone = phonePage(page, search, isMobile, oneHome);
+  const phone = phonePage(page, search, isMobile);
   if (phone)
     return (
       <SidebarInset

@@ -143,8 +143,7 @@ async function changeNotes(change) {
 }
 
 // #95 (Rigo, 2026-12-10): Rigo is asked only on a Work Item or on the chat's Agent asks entry.
-// `decide`, `decisions` and the "waiting on you" line are retired where the hub says so (its
-// release flag b01e1da62773 is on there); an older hub keeps them working.
+// `decide`, `decisions` and the "waiting on you" line are retired.
 const ASK_INSTEAD = [
   "Ask Rigo on the Work Item instead (#95):",
   '  about one item:      node ~/.claude/skills/dev-desk/desk.mjs items ask <#n> "<question>" "<choice>" "<choice>"',
@@ -152,204 +151,15 @@ const ASK_INSTEAD = [
   '  not about one item:  node ~/.claude/skills/dev-desk/desk.mjs items ask-general "<question>" "<choice>" "<choice>"',
 ].join("\n");
 
-/** Refuses a retired way of asking when the hub has #95 on. */
-async function refuseIfRetired(what) {
-  if ((await call("/fleet/desknotes")).body?.oneAsk === true)
-    fail(`${what} is retired: one place for questions.\n${ASK_INSTEAD}`);
+/** Refuses a retired way of asking, with where to ask instead. */
+function refuseRetired(what) {
+  fail(`${what} is retired: one place for questions.\n${ASK_INSTEAD}`);
 }
 
 function thisThread() {
   const threadId = process.env.T3CODE_THREAD_ID;
   if (!threadId) fail("This only works inside a T3 chat (T3CODE_THREAD_ID isn't set).");
   return threadId;
-}
-
-/**
- * `decide "<question>" --options "Yes|No|…" [--rec Yes] [--why "<reason>"] [--item <url>] [--app "<app>"]`:
- * a question for Rigo, shown in the planning session's Decisions, on Now and on his phone. His
- * answer comes back to this chat as a message ("Decision: … → Yes").
- */
-/** Every value of a repeatable `--name value` flag. */
-function many(list, name) {
-  const out = [];
-  for (let index = 0; index < list.length; index += 1) {
-    if (list[index] === `--${name}` && list[index + 1] !== undefined) out.push(list[index + 1]);
-  }
-  return out;
-}
-
-/**
- * Rigo reads a card's background as a manager: headings and short bullets. Returns what's wrong
- * with it, or null. His own words (`> ` lines) are exempt.
- */
-function proseProblems(text) {
-  const lines = text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const bullet = /^([-*•]|\d+[.)])\s/;
-  const heading = (line) =>
-    /^(#+\s|\*\*[^*]+\*\*:?$)/.test(line) || (line.length <= 40 && line.endsWith(":"));
-  const prose = lines.filter(
-    (line, index) =>
-      !line.startsWith(">") &&
-      !bullet.test(line) &&
-      !heading(line) &&
-      !(index === 0 && line.length <= 140),
-  );
-  const long = lines.filter((line) => !line.startsWith(">") && line.length > 200);
-  if (!prose.length && !long.length) return null;
-  return [
-    'The background must be headings and short bullets for a manager (see SKILL: "Write the background on the card for a manager"):',
-    ...prose.slice(0, 3).map((line) => `  not a bullet: "${line.slice(0, 80)}…"`),
-    ...long.slice(0, 3).map((line) => `  over 200 characters: "${line.slice(0, 80)}…"`),
-    "Rewrite it under **What it is** / **Why now** / **If you approve** / **Risk** / **Done so far**, outcomes not mechanics.",
-  ].join("\n");
-}
-
-async function decide(question, options) {
-  await refuseIfRetired('"decide"');
-  // A flag where the question goes (`decide --help`) would be filed as a question to Rigo.
-  if (!question?.trim() || question.trim().startsWith("-")) {
-    fail(
-      'Usage: node desk.mjs decide "<question>" --options "Yes|No" [--rec Yes] [--why "<reason>"] [--item <url>] [--link <url|repo#n>]… [--effect "<option>=><what happens>"]… [--final "<option>"]… [--context "<background>" | --context-file <file|->] [--id <id to update>] [--app "<app>"] --fallback "<by when>: <what happens if no answer>"',
-    );
-  }
-  const threadId = thisThread();
-  const given = flags(options);
-  const doc = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
-  const appName = given.app
-    ? resolveApp((await call("/fleet/desk")).body, given.app)
-    : (doc.work?.[threadId]?.app ?? null);
-  if (!appName)
-    fail(
-      'Which app is this for? Add --app "<app>" (or record this chat: role <frontend|developer|…> --app …).',
-    );
-  const choices = (given.options ?? "Yes|No")
-    .split("|")
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .slice(0, 6);
-  if (given.rec && !choices.includes(given.rec))
-    fail(`--rec must be one of: ${choices.join(", ")}`);
-  const deskItems = (await call("/fleet/desk")).body?.items ?? [];
-  const links = many(options, "link").map((ref) => linkUrl(ref, deskItems, "--link"));
-  const finals = new Set(many(options, "final"));
-  const outcomes = many(options, "effect").map((entry) => {
-    const [option, ...rest] = entry.split("=>");
-    const name = option.trim();
-    if (!choices.includes(name) || !rest.join("=>").trim()) {
-      fail(`--effect takes "<option>=><what happens>", with an option from: ${choices.join(", ")}`);
-    }
-    return {
-      option: name,
-      effect: rest.join("=>").trim().slice(0, 500),
-      undoable: !finals.has(name),
-    };
-  });
-  for (const name of finals) {
-    if (!outcomes.some((entry) => entry.option === name)) {
-      fail(`--final "${name}" needs an --effect for it, saying what can't be undone.`);
-    }
-  }
-  const context = given["context-file"]
-    ? NodeFS.readFileSync(given["context-file"] === "-" ? 0 : given["context-file"], "utf8")
-    : (given.context ?? null);
-  const problems = context?.trim() ? proseProblems(context) : null;
-  if (problems) await bounce(problems);
-  // The Decide form (Board contract): every option says what happens, the card links what it's
-  // about, and says what happens if he doesn't answer by when. New cards only; goals are exempt.
-  if (!given.id) {
-    const missing = [];
-    const unexplained = choices.filter((name) => !outcomes.some((entry) => entry.option === name));
-    if (unexplained.length > 0)
-      missing.push(
-        `--effect for ${unexplained.map((name) => `"${name}"`).join(", ")} (what happens if he picks it)`,
-      );
-    if (links.length === 0 && !given.item)
-      missing.push("--link or --item (what the card is about)");
-    if (!given.fallback?.trim())
-      missing.push('--fallback "<by when>: <what happens if he doesn\'t answer>"');
-    if (missing.length > 0)
-      await bounce(`This card isn't on the Decide form. Add:\n- ${missing.join("\n- ")}`);
-  }
-  const id = given.id ?? Math.random().toString(36).slice(2, 12);
-  // Never ask twice: point at a waiting or recently answered decision about the same items.
-  if (!given.id) {
-    const touched = new Set([...(given.item ? [given.item] : []), ...links]);
-    const recent = Date.now() - 14 * 86_400_000;
-    const earlier = Object.values(doc.decisions ?? {}).filter(
-      (entry) =>
-        entry.app === appName &&
-        (!entry.answer || Date.parse(entry.answer.at) > recent) &&
-        [entry.itemUrl, ...(entry.links ?? [])].some((url) => url && touched.has(url)),
-    );
-    for (const entry of earlier) {
-      console.log(
-        `Already ${entry.answer ? `answered: "${entry.question}" → ${entry.answer.choice}${entry.answer.note ? ` (${entry.answer.note})` : ""}` : `waiting: "${entry.question}" (${entry.id})`}. Act on it, or update it with --id ${entry.id}; ask anew only if something changed, and say what in --why.`,
-      );
-    }
-  }
-  await changeNotes((next, at) => {
-    next.decisions ??= {};
-    if (given.id && !next.decisions[given.id]) fail(`No decision ${given.id} to update.`);
-    next.decisions[id] = {
-      id,
-      threadId,
-      app: appName,
-      question: question.trim().slice(0, 500),
-      why: given.why?.trim() ? given.why.trim().slice(0, 1000) : null,
-      options: choices,
-      links,
-      outcomes,
-      context: context?.trim() ? context.trim().slice(0, 4000) : null,
-      recommended: given.rec ?? null,
-      itemUrl: given.item ?? null,
-      ...(given.fallback?.trim() ? { fallback: given.fallback.trim().slice(0, 300) } : {}),
-      createdAt: at,
-      updatedAt: at,
-      answer: null,
-    };
-  });
-  console.log(
-    `${given.id ? "Updated" : "Asked Rigo"} (${id}): ${context ? "background, " : "no background, "}${links.length} links, ${outcomes.length} of ${choices.length} options explained. It's in his plan, on Now and on his phone; his answer comes back here as a message.`,
-  );
-  if (!context?.trim()) {
-    console.log(
-      "Add --context (or --context-file -): **What it is** / **Why now** / **If you approve** / **Risk** / **Done so far**, short bullets for a manager.",
-    );
-  }
-  if (outcomes.length < choices.length) {
-    console.log("Explain every option with --effect so Rigo can decide without asking.");
-  }
-}
-
-async function decisions(given) {
-  await refuseIfRetired('"decisions"');
-  const doc = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
-  const app = given ? resolveApp((await call("/fleet/desk")).body, given) : null;
-  const all = Object.values(doc.decisions ?? {}).filter((entry) => !app || entry.app === app);
-  for (const entry of all.sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
-    console.log(
-      `- ${entry.id} ${entry.answer ? `answered ${entry.answer.choice}${entry.answer.note ? ` (${entry.answer.note})` : ""}` : "waiting"}: ${entry.question}`,
-    );
-  }
-  if (all.length === 0) console.log("No decisions.");
-}
-
-/** A link as given: a URL, or repo#n / owner/repo#n resolved to the Desk item's URL. */
-function linkUrl(ref, deskItems, what) {
-  if (/^https:\/\//.test(ref)) return ref;
-  const match = ref.match(/^(?:([\w.-]+)\/)?([\w.-]+)#(\d+)$/);
-  const item = match
-    ? deskItems.find(
-        (entry) =>
-          entry.number === Number(match[3]) &&
-          (entry.repo === `${match[1]}/${match[2]}` || entry.repo?.split("/")[1] === match[2]),
-      )
-    : null;
-  if (!item?.url) fail(`${what} ${ref} isn't a URL or an item on the Desk.`);
-  return item.url;
 }
 
 /** Reads `--name value` flags after the positional arguments. */
@@ -912,7 +722,7 @@ async function rosterField(field, text) {
   const threadId = thisThread();
   const value = text?.trim() && text.trim() !== "off" ? text.trim().slice(0, 200) : null;
   // Clearing the line ("waiting off") still works, so an old one can be taken down.
-  if (field === "waiting" && value) await refuseIfRetired('The chat\'s "waiting on you" line');
+  if (field === "waiting" && value) refuseRetired('The chat\'s "waiting on you" line');
   await changeNotes((doc, at) => {
     const mine = doc.work[threadId] ?? { items: [] };
     const next = { ...mine, updatedAt: at };
@@ -1700,9 +1510,9 @@ else if (command === "chats") await olderChats(first, rest);
 else if (command === "on" || command === "ask" || command === "waiting")
   await rosterField(command, [first, ...rest].join(" "));
 else if (command === "role") await role(first, rest);
-else if (command === "decide") await decide(first, rest);
+else if (command === "decide") refuseRetired('"decide"');
 else if (command === "audit") await audit(first, rest);
-else if (command === "decisions") await decisions(first);
+else if (command === "decisions") refuseRetired('"decisions"');
 // The retired turn-report Stop hook may linger in an old settings.json: do nothing for it.
 else if (command === "report" && first === "--hook") process.exit(0);
 else if (command === "asks")
@@ -1712,5 +1522,5 @@ else if (command === "asks")
   });
 else
   fail(
-    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | role <level> … | audit [context|finding|list|summary|confirm|dispute …] | decide "<question>" … | decisions [app]',
+    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting off | role <level> … | audit [context|finding|list|summary|confirm|dispute …]',
   );

@@ -4,9 +4,6 @@
  * older repo address forwards here so bookmarks and past links still land.
  */
 
-/** Release flag of Work Item #95 (Simplify homes, repo links and agent questions). */
-export const REPO_ADDRESS_FLAG = "b01e1da62773";
-
 /** What a repo page is known by: its title, and its GitHub repo ("owner/name") when set. */
 export interface RepoNaming {
   readonly app: string;
@@ -94,9 +91,3 @@ export function legacyRepoLink(
   const fromHash = /^ticket-([\w-]{1,40})$/.exec(hash)?.[1] ?? null;
   return { app, ticket: search.ticket ?? fromHash };
 }
-
-/** The hub's older repo page address, for builds where the flag is off. */
-export const legacyRepoHref = (app: string, ticket?: string | null): string =>
-  `/hub/repos?path=${encodeURIComponent(`/fleet/project?app=${encodeURIComponent(app)}`)}${
-    ticket ? `&ticket=${encodeURIComponent(ticket)}` : ""
-  }`;

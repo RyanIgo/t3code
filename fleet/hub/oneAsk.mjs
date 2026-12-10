@@ -1,20 +1,8 @@
 // #95 (Rigo, 2026-12-10, choice 3 "A"): agents ask Rigo only on a Work Item or the chat's Agent asks
 // entry. `decide` and the chat's "waiting on you" line are refused, the open ones move to Agent
 // asks, and one Needs you number counts questions, approvals, problems and test cards.
-// Behind release flag b01e1da62773: on a preview hub, and on live once a batch turns it on.
 
 import { changeItems, HOLD_STATUSES, itemSummary, withAsks } from "./workItems.mjs";
-
-export const ONE_ASK_FLAG = "b01e1da62773";
-
-/** Whether #95's one place for questions is on: always on a preview hub; on live once released. */
-export function oneAskOn({ environment, flags, override }) {
-  if (override === "on") return true;
-  if (override === "off") return false;
-  if (environment === "preview") return true;
-  const stage = flags?.flags?.[ONE_ASK_FLAG]?.stage;
-  return stage === "everyone" || stage === "me";
-}
 
 const DESK = "node ~/.claude/skills/dev-desk/desk.mjs";
 /** Where to ask instead: printed by desk.mjs and by the hub's refusal. */
