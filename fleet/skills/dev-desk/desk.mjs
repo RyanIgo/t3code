@@ -59,7 +59,11 @@ async function call(path, init = {}) {
   try {
     response = await fetch(`${hubUrl()}${path}`, {
       ...init,
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        // #86: the chat T3 runs this in, so the hub can refuse a write that names another chat.
+        ...(process.env.T3CODE_THREAD_ID ? { "x-t3-thread": process.env.T3CODE_THREAD_ID } : {}),
+      },
       signal: AbortSignal.timeout(20_000),
     });
   } catch (error) {
@@ -968,6 +972,12 @@ async function items(sub, allArgs) {
   // #67: the chat making the change (this one, or --as), so the item's log says which chat did it.
   const actor = options.as || process.env.T3CODE_THREAD_ID || undefined;
   if (actor && !THREAD_ID.test(actor)) fail("--as needs a chat's thread id.");
+  // #86: a chat acts only as itself; --chat still names whose items it writes to.
+  const own = process.env.T3CODE_THREAD_ID;
+  if (own && options.as && options.as !== own)
+    fail(
+      `--as names another chat (${options.as}); this chat is ${own}. A chat acts only as itself: drop --as (use --chat <dev thread> to write to its items).`,
+    );
 
   if (!sub || sub === "show") {
     const answer = await call(`${path}?reader=agent`);

@@ -103,6 +103,7 @@ import {
 } from "./records.mjs";
 import { createConnector } from "./connector.mjs";
 import { createDesk } from "./desk.mjs";
+import { knownHelpers, senderError, senderOf, withSender } from "./sender.mjs";
 import { openNotesDb } from "./notesDb.mjs";
 import {
   addBacklogItem,
@@ -1855,9 +1856,27 @@ async function handleWorkItems(pathname, req, res, login) {
     return true;
   }
   if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
-  const body = await readJsonBody(req);
+  // #86: the chat T3 ran the desk command in; a write that names no chat is that chat's.
+  const sender = senderOf(req.headers);
+  const body = withSender(await readJsonBody(req), sender);
   // #80: Needs you answers an auditor finding through this pseudo chat (Resolved / Wrong).
   if (asked === ACCOUNTABILITY_THREAD) return (closeFindingFrom(req, res, body, login), true);
+  // #86: a chat acts only as itself, and only the dev thread hands its batch to a release helper.
+  const refused = senderError({
+    sender,
+    body,
+    owner: threadId,
+    helpers: knownHelpers({
+      owner: threadId,
+      state: notesDocument().workItems?.[threadId],
+      work: notesDocument().work,
+      threads: reportedThreads(),
+    }),
+  });
+  if (refused) {
+    log("refused sender", { owner: threadId, sender, actor: actorOf(body), op: body?.op });
+    return (send(res, 403, { error: refused }), true);
+  }
   // #80: the auditor is read-only; it never changes a chat's Work Items.
   if (notesDocument().work?.[actorOf(body)]?.role === "auditor")
     return (send(res, 403, { error: "The auditor only files findings." }), true);
@@ -1972,7 +1991,15 @@ async function handleAccountability(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/accountability/findings" && req.method === "POST") {
-    const body = await readJsonBody(req);
+    const body = withSender(await readJsonBody(req), senderOf(req.headers));
+    // #86: the auditor files as itself, never as another chat.
+    const refused = senderError({
+      sender: senderOf(req.headers),
+      body,
+      owner: null,
+      helpers: new Set(),
+    });
+    if (refused) return (send(res, 403, { error: refused }), true);
     const stamp = auditorStamp(actorOf(body), {
       environment: HUB_ENVIRONMENT,
       build: HUB_BUILD,

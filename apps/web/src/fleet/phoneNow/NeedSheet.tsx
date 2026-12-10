@@ -9,7 +9,7 @@ import {
   MonitorIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetClose, SheetPopup } from "~/components/ui/sheet";
@@ -26,6 +26,7 @@ import {
   refreshNeeds,
   reminderKey,
 } from "../needs/needsData";
+import { useSeenOnScreen } from "../needs/seenOnScreen";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
 import { Linked } from "../workItems/LinkedText";
@@ -575,19 +576,21 @@ function NeedSheetBody({
       .finally(() => setBusy(false));
   };
   const [closing, setClosing] = useState(false);
-  // #84: the deployed notice is an FYI: opening it is seeing it, so it clears.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the hub (outside React) the notice was on screen, once per notice
-  useEffect(() => {
+  // #84, #87: the deployed notice is an FYI that clears once Rigo has actually seen it: the
+  // page visible and the sheet on screen a few seconds.
+  const seenRef = useRef<HTMLSpanElement>(null);
+  useSeenOnScreen(seenRef, need.deployed !== undefined, need.deployed, () => {
     if (need.deployed === undefined) return;
     void changeWorkItems(need.threadId, { op: "deploy-ack", deploy: need.deployed }).catch(
       () => undefined,
     );
-  }, [need.deployed, need.threadId]);
+  });
   const answer = (text: string) => act(needAnswerBody(need, text));
   const dismiss = () =>
     act(needAnswerBody(need, need.chatAsk !== undefined ? "got it" : "Dismissed from the phone"));
   return (
     <SheetFrame ref={ref}>
+      <span ref={seenRef} aria-hidden="true" className="block h-px" />
       <SheetHead
         type={needType(need)}
         label={needLabel(need)}

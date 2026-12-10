@@ -1,5 +1,5 @@
 import { BellIcon, BellOffIcon, CheckIcon, InfoIcon, MonitorIcon, XIcon } from "lucide-react";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -33,6 +33,7 @@ import {
   refreshNeeds,
   useNeeds,
 } from "./needsData";
+import { useSeenOnScreen } from "./seenOnScreen";
 
 function Tip(props: { readonly tip: string; readonly children: ReactElement }) {
   return (
@@ -84,17 +85,19 @@ function NeedRow(props: {
       .finally(() => setBusy(false));
   };
   const answer = (text: string) => act(needAnswerBody(need, text));
-  // #84: the deployed notice is an FYI that clears once it has been on screen; it stays until
-  // the list next refreshes, so it doesn't vanish under his eyes.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the hub (outside React) the notice was on screen, once per notice
-  useEffect(() => {
+  // #84, #87: the deployed notice is an FYI that clears once Rigo has actually seen it: the
+  // page visible and the row on screen a few seconds. It stays until the list next refreshes,
+  // so it doesn't vanish under his eyes.
+  const rowRef = useRef<HTMLLIElement>(null);
+  useSeenOnScreen(rowRef, need.deployed !== undefined, need.deployed, () => {
     if (need.deployed === undefined) return;
     void changeWorkItems(need.threadId, { op: "deploy-ack", deploy: need.deployed }).catch(
       () => undefined,
     );
-  }, [need.deployed, need.threadId]);
+  });
   return (
     <li
+      ref={rowRef}
       className={cn(
         "rounded-lg border border-l-4 bg-background px-2.5 py-2 text-xs",
         need.urgent ? "border-l-destructive" : "border-l-warning",
