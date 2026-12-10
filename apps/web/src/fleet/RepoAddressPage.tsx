@@ -1,5 +1,5 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { FolderGit2Icon, HouseIcon } from "lucide-react";
+import { FolderGit2Icon, HouseIcon, RotateCwIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -9,7 +9,7 @@ import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
 import { SidebarInset, useSidebar } from "../components/ui/sidebar";
 import { DesktopRepoPage } from "./desktopHome/DesktopRepoPage";
-import { useHubHome, useHubHomeStatus } from "./phoneRepos/phoneReposData";
+import { refreshHubHome, useHubHome, useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { PhoneRepoPage } from "./phoneRepos/PhoneReposPage";
 import { RepoTicketAddress, type RepoTicketState } from "./phoneRepos/RepoTicketPanel";
 import { appForName, repoAddressOf } from "./repoAddress";
@@ -49,7 +49,12 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
         {isMobile ? <PhoneRepoPage key={app} app={app} /> : <DesktopRepoPage key={app} app={app} />}
       </RepoTicketAddress.Provider>
     ) : navRules && loaded && !forward ? (
-      <UnknownRepo name={props.name} />
+      <RepoProblem message={`No repo page is called “${props.name}”.`} />
+    ) : navRules && !loaded && error ? (
+      <RepoProblem
+        message={`Can't read the hub's list of repos (${error}).`}
+        onRetry={() => void refreshHubHome()}
+      />
     ) : (
       <div className="p-6 text-muted-foreground text-sm">
         {forward
@@ -71,8 +76,11 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
   );
 }
 
-/** A repo address that names no repo: still a page, with its heading and the ways on (R8). */
-function UnknownRepo(props: { readonly name: string }) {
+/**
+ * A repo address that can't show its page (no such repo, or the repo list won't load): still a
+ * page, with its heading and the ways on (R8), and Retry when the list failed.
+ */
+function RepoProblem(props: { readonly message: string; readonly onRetry?: () => void }) {
   const navigate = useNavigate();
   const { isMobile, setOpen } = useSidebar();
   const openReposPanel = useOpenReposPanel();
@@ -82,8 +90,13 @@ function UnknownRepo(props: { readonly name: string }) {
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">Repos</h1>
       </WorkspacePageHeader>
       <div className="flex flex-col gap-3 p-6">
-        <p className="text-sm text-muted-foreground">No repo page is called “{props.name}”.</p>
+        <p className="text-sm text-muted-foreground">{props.message}</p>
         <div className="flex gap-2">
+          {props.onRetry ? (
+            <Button size="sm" variant="outline" onClick={props.onRetry}>
+              <RotateCwIcon /> Retry
+            </Button>
+          ) : null}
           <Button
             size="sm"
             onClick={() => void navigate({ to: "/hub/$page", params: { page: "overview" } })}

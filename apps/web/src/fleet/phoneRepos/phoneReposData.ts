@@ -212,6 +212,8 @@ const home = createHubResource(
   { live: true },
 );
 export const useHubHome = home.useValue;
+/** Reads the repo list again now (a repo page's Retry). */
+export const refreshHubHome = () => home.refresh();
 /** #95: whether the home list has loaded, so a `/repos/<name>` address can wait for it. */
 export const useHubHomeStatus = home.useStatus;
 

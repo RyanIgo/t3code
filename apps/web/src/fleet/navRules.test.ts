@@ -9,7 +9,7 @@ import {
   moveTicket,
   NAV_RULES_FLAG,
   phoneHidesSidebarButton,
-  workItemsBack,
+  upFromWorkItems,
 } from "./navRules";
 import { parseFlags } from "./releaseFlags";
 
@@ -91,11 +91,35 @@ describe("a repo page's ticket panel in history (R6)", () => {
 });
 
 describe("Work Items ‹ on the phone (R6)", () => {
-  it("always goes to the parent chat with the rules on", () => {
-    expect(workItemsBack(true)).toBe("parent");
+  const chat = "/env-1/thread-1";
+  const items = "/hub/items?thread=thread-1&env=env-1";
+  /** Chat → Work Items → ‹, then browser Back. */
+  const walk = (chatPath: string | null, rules: boolean) => {
+    const history = createMemoryHistory({ initialEntries: ["/hub/overview", chat] });
+    history.push(items);
+    upFromWorkItems(history, chatPath, rules);
+    const afterUp = history.location.pathname;
+    history.back();
+    return { afterUp, afterBack: history.location.pathname };
+  };
+  it("goes to the chat and Back never returns to Work Items", () => {
+    expect(walk(chat, true)).toEqual({ afterUp: chat, afterBack: chat });
   });
-  it("flag off: browser Back", () => {
-    expect(workItemsBack(false)).toBe("history");
+  it("goes Home when no machine has the chat, and Back still skips Work Items", () => {
+    expect(walk(null, true)).toEqual({ afterUp: "/hub/overview", afterBack: chat });
+  });
+  it("from Home → Ready to test, ‹ still opens the parent chat", () => {
+    const history = createMemoryHistory({ initialEntries: ["/hub/overview"] });
+    history.push(items);
+    upFromWorkItems(history, chat, true);
+    expect(history.location.pathname).toBe(chat);
+  });
+  it("flag off: browser Back, as before", () => {
+    expect(walk(chat, false).afterUp).toBe(chat);
+    const history = createMemoryHistory({ initialEntries: ["/hub/overview"] });
+    history.push(items);
+    upFromWorkItems(history, chat, false);
+    expect(history.location.pathname).toBe("/hub/overview");
   });
 });
 

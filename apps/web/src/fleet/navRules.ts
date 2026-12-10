@@ -20,11 +20,17 @@ export function phoneHidesSidebarButton(pathname: string, rules: boolean): boole
 }
 
 /**
- * Where a chat's Work Items ‹ goes on the phone. With the rules it is always the parent chat
- * (R6), whatever page came before; before, it was browser Back.
+ * A chat's Work Items ‹ on the phone. With the rules (R6) it goes to the parent chat, or Home
+ * when no machine here has it, and replaces the address so Back never returns to Work Items.
+ * Flag off: browser Back, as before.
  */
-export function workItemsBack(rules: boolean): "history" | "parent" {
-  return rules ? "parent" : "history";
+export function upFromWorkItems(
+  history: Pick<TicketHistory, "replace" | "back">,
+  chatPath: string | null,
+  rules: boolean,
+): void {
+  if (!rules) return history.back();
+  history.replace(chatPath ?? "/hub/overview");
 }
 
 /** History state on the entry a repo page's ticket panel pushed when it opened. */
