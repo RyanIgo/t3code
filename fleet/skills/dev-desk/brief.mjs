@@ -193,7 +193,7 @@ export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}
       ? `Deploy it from release branch ${release.branch} at ${release.commit}${release.flags?.length ? ` (flags on: ${release.flags.join(", ")})` : ""}.`
       : "Its release branch isn't cut: stop and tell the dev thread (items release cut).",
     release
-      ? `Check it out on its own: git worktree add ${worktree ?? "<a path next to the repo>"} ${release.branch}. Work only there.`
+      ? `Check it out on its own: git worktree add ${worktree ?? "<a path next to the repo>"} ${release.branch}. Work only there, and run pnpm install --frozen-lockfile in it before any build (a new checkout has no packages).`
       : "",
     "",
     "Steps (this repo's release steps, exactly):",

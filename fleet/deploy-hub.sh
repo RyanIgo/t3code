@@ -172,9 +172,17 @@ echo "Switching to the new release…"
 ssh "$host" "cd $remote_root && ln -sfn releases/$release current && systemctl --user restart t3-fleet-hub \
   && ls -1dt releases/* | tail -n +4 | xargs -r rm -rf"
 
-sleep 1
 login="$(ssh "$host" "systemctl --user show t3-fleet-hub -p Environment" | tr ' ' '\n' | sed -n 's/^HUB_OWNERS=\([^,]*\).*/\1/p')"
-if ssh "$host" "curl -sf -H 'Tailscale-User-Login: $login' http://127.0.0.1:$port/fleet/whoami" >/dev/null; then
+# A full UI build takes the hub a while to start: wait up to 60 s, not 1 s (batch #7's false alarm).
+up=""
+for _ in $(seq 1 30); do
+  sleep 2
+  if ssh "$host" "curl -sf -H 'Tailscale-User-Login: $login' http://127.0.0.1:$port/fleet/whoami" >/dev/null; then
+    up=1
+    break
+  fi
+done
+if [ -n "$up" ]; then
   echo "Hub is up: $hub_url"
 else
   echo "The hub service did not answer. Check: ssh $host journalctl --user -u t3-fleet-hub -n 50" >&2
