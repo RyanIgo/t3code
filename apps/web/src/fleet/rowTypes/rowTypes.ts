@@ -24,6 +24,7 @@ export type RowType =
   | "stuck"
   | "issue"
   | "deploy"
+  | "deployed"
   | "test"
   | "ticket";
 
@@ -42,13 +43,14 @@ export const ROW_TYPES: Record<RowType, RowTypeLook> = {
   stuck: { label: "Stuck", icon: OctagonAlertIcon, tone: "red" },
   issue: { label: "Issue", icon: BugIcon, tone: "amber" },
   deploy: { label: "Deploy", icon: RocketIcon, tone: "red" },
+  deployed: { label: "Deployed", icon: RocketIcon, tone: "blue" },
   test: { label: "Ready to test", icon: FlaskConicalIcon, tone: "blue" },
   ticket: { label: "Ticket", icon: TicketIcon, tone: "muted" },
 };
 
-/** A raised need's type: a failed deploy, else its kind. */
-export const needType = (need: Pick<Need, "kind" | "deploy">): RowType =>
-  need.deploy !== undefined ? "deploy" : need.kind;
+/** A raised need's type: a failed deploy, a deploy that went live (#84), else its kind. */
+export const needType = (need: Pick<Need, "kind" | "deploy" | "deployed">): RowType =>
+  need.deploy !== undefined ? "deploy" : need.deployed !== undefined ? "deployed" : need.kind;
 
 /** An Urgent / For-you row's type. */
 export function urgentRowType(row: UrgentRow): RowType {

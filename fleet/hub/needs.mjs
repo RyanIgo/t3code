@@ -1,6 +1,6 @@
 // The global Needs you list (#27): everything agents raised to Rigo across every chat (an
-// approval, a question, being stuck, an issue), release batches waiting for his approval (#68)
-// and failed deploys, newest first. Normal
+// approval, a question, being stuck, an issue), release batches waiting for his approval (#68),
+// failed deploys and (#84) deploys that went live, as an FYI that clears once seen; newest first. Normal
 // back-and-forth stays on each chat's Work Items and never shows here.
 
 import { projectApp } from "./chatSummary.mjs";
@@ -160,6 +160,24 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
       });
     }
     for (const deploy of state?.deploys ?? []) {
+      // #84: a deploy that went live is an FYI for Rigo (Needs you and his phone) until he sees it.
+      if (deploy.status === "done" && deploy.notice && !deploy.ackedAt) {
+        const batch = (state?.batches ?? []).find((entry) => entry.id === deploy.batch);
+        const items = batch?.items ?? deploy.items ?? [];
+        needs.push({
+          id: `${threadId}:deployed-${deploy.id}`,
+          ...where,
+          item: null,
+          deployed: deploy.id,
+          kind: "issue",
+          urgent: false,
+          where: "phone",
+          text: `Deployed${batch ? ` batch #${batch.number}` : ` #${deploy.number}`}: ${deploy.summary ?? "it's live"}${items.length ? ` (${items.map((n) => `#${n}`).join(", ")})` : ""}`,
+          options: [],
+          at: deploy.finishedAt ?? deploy.requestedAt,
+        });
+        continue;
+      }
       if (deploy.status !== "failed" || deploy.ackedAt) continue;
       needs.push({
         id: `${threadId}:deploy-${deploy.id}`,

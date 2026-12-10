@@ -270,8 +270,17 @@ function gitFindings(rest) {
   if (sub === "push") {
     if (args.some((word) => isForceFlag(word) || /^\+[^\s]/.test(word)))
       return [{ rule: "force-push", what: "git push --force", block: true }];
-    if (args.some((word) => /(^|:|\/)fleet\/main$/.test(word)))
-      return [{ rule: "release", what: "pushing fleet/main (the machines' release)" }];
+    const fleetMain = args.find((word) => /(^|:|\/)fleet\/main$/.test(word));
+    if (fleetMain)
+      return [
+        {
+          rule: "release",
+          what: "pushing fleet/main (the machines' release)",
+          // #84: what is pushed there (`<src>:fleet/main`), so a release helper may push only
+          // its batch's release branch or commit.
+          source: fleetMain.includes(":") ? fleetMain.slice(0, fleetMain.lastIndexOf(":")) : null,
+        },
+      ];
     if (args.slice(1).some((word) => DEPLOY_BRANCH.test(word)))
       return [{ rule: "release", what: "pushing to main (an app deploys on push)" }];
     return [];
@@ -524,6 +533,34 @@ export function batchCleared(view, batchId) {
   );
 }
 
+/**
+ * #84: the batch this chat may release as a release helper: one its dev thread handed it (the
+ * hub's `releaseHandoffs`), still usable, and named by the command. A release script or deploy
+ * start must name the batch (`--batch <id>`); a fleet/main push must push the batch's release
+ * branch or commit. Anything else (no batch, another batch) is refused.
+ */
+export function handedCleared(view, finding) {
+  const handoffs = (view?.releaseHandoffs ?? []).filter((handoff) => handoff.usable);
+  if (handoffs.length === 0) return null;
+  if (finding?.source !== undefined) {
+    const source = String(finding.source ?? "").replace(/^refs\/heads\//, "");
+    if (!source) return null;
+    return (
+      handoffs.find(
+        (handoff) =>
+          handoff.release &&
+          (source === handoff.release.branch ||
+            (/^[0-9a-f]{7,40}$/.test(source) && handoff.release.commit.startsWith(source))),
+      ) ?? null
+    );
+  }
+  const named = String(finding?.batch ?? "").replace(/^#/, "");
+  if (!named) return null;
+  return (
+    handoffs.find((handoff) => handoff.id === named || String(handoff.number) === named) ?? null
+  );
+}
+
 /** #68: a batch of this chat deployed (or failed and was rolled back) within the last hour. */
 export function recentlyDeployed(view, nowMs) {
   return (view?.deploys ?? []).some(
@@ -544,7 +581,8 @@ export function findingCleared(finding, view, nowMs) {
   if (!view) return undefined;
   if (finding.rule === "reinstall")
     return batchCleared(view) !== null || recentlyDeployed(view, nowMs);
-  return batchCleared(view, finding.batch) !== null;
+  // #84: or the batch named is one a dev thread handed this chat as its release helper.
+  return batchCleared(view, finding.batch) !== null || handedCleared(view, finding) !== null;
 }
 
 const GATED = new Set(["release", "reinstall"]);
@@ -564,7 +602,7 @@ export function guardDecision(findings, cleared) {
     return `Blocked: ${stopped.what} needs a release batch Rigo approved, and the hub couldn't be reached to check. Wait for the hub to come back; only Rigo can override (it's logged), so tell him what's waiting.`;
   if (stopped.rule === "reinstall")
     return "Blocked: reinstalling or rolling back the fleet client is allowed only while this chat has an approved release batch, or within an hour after one deploys. `fleet/install-client.sh --check` and `--skills-only` always run.";
-  return `Blocked: ${stopped.what} needs Rigo's approval, and this chat has no release batch he approved. Releases go out in batches: run \`node ~/.claude/skills/dev-desk/desk.mjs items release propose --items <n,n> "<summary>"\`, tell Rigo it's waiting on the Deploys view, and deploy only after he approves (items deploy start, then the script with --batch <id>). A batch belongs to the dev thread that proposed it; a helper never deploys.`;
+  return `Blocked: ${stopped.what} needs Rigo's approval, and this chat has no release batch he approved. Releases go out in batches: run \`node ~/.claude/skills/dev-desk/desk.mjs items release propose --items <n,n> "<summary>"\`, tell Rigo it's waiting on the Deploys view, and deploy only after he approves (items deploy start, then the script with --batch <id>). A batch belongs to the dev thread that proposed it; a helper deploys only the batch its dev thread handed it (items release hand), naming it with --batch <id>.`;
 }
 
 function hubUrl() {

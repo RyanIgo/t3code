@@ -15,7 +15,7 @@ import {
   turnStartedAt,
   unfiledQuestions,
 } from "./asksHook.mjs";
-import { helperBrief, MODE_BANNERS } from "./brief.mjs";
+import { helperBrief, MODE_BANNERS, releaseBrief, releaseStepsFrom } from "./brief.mjs";
 import { batchFlags, cutReleaseBranch, FLAGS_FILE, shippedFlags } from "./releaseCut.mjs";
 
 function fail(message) {
@@ -941,9 +941,11 @@ async function items(sub, allArgs) {
   items foryou <#n> --next "<one or two plain lines: what Rigo does next>" [--answer "<short answer to his latest note>"]   |   items foryou <#n> --clear
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
-  items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards
+  items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>] [--fix]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards; --fix (#85): after a failed card, for the helper that built it (the failure, the card, what passing looks like)
+  items brief release <batch #> [--worktree <path>]   # #84: the release helper's brief: deploy exactly this approved, cut batch, nothing else
   items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view)
   items release show | withdraw <batch #> ["<why>"]
+  items release hand <batch #> --helper <thread id>   # #84: hand the approved, cut batch to its release helper (a background child); only it may deploy it
   items release cut <batch #> [--at <dev commit, default HEAD>] [--push no]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
   items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
   items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted | merged-again   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
@@ -951,6 +953,9 @@ async function items(sub, allArgs) {
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
   items remove <#n>`;
+  // `--fix` (#85, items brief) takes no value: drop it before the --name value pairs are read.
+  const fix = (allArgs ?? []).includes("--fix");
+  allArgs = (allArgs ?? []).filter((arg) => arg !== "--fix");
   const options = flags(allArgs ?? []);
   const positional = [];
   for (let index = 0; index < (allArgs ?? []).length; index += 1) {
@@ -1000,6 +1005,7 @@ async function items(sub, allArgs) {
             : "",
           item.progress ? `progress ${item.progress.stage} ${item.progress.at.slice(11, 16)}Z` : "",
           item.pinned ? "pinned" : "",
+          item.helper ? `helper chat ${item.helper.thread}` : "",
           item.urgent ? "urgent" : "",
           item.unflaggable
             ? `NO FLAG (${item.unflaggable.reason}): blocks every batch until it passes or is reverted`
@@ -1200,13 +1206,19 @@ async function items(sub, allArgs) {
               .filter(Boolean),
             summary: positional.slice(1).join(" "),
           }
-        : action === "withdraw"
+        : action === "hand"
           ? {
-              op: "release-withdraw",
+              op: "release-hand",
               batch: String(positional[1] ?? "").replace(/^#/, ""),
-              reason: positional.slice(2).join(" ") || undefined,
+              helper: options.helper,
             }
-          : fail(usage);
+          : action === "withdraw"
+            ? {
+                op: "release-withdraw",
+                batch: String(positional[1] ?? "").replace(/^#/, ""),
+                reason: positional.slice(2).join(" ") || undefined,
+              }
+            : fail(usage);
     const answer = await call(path, {
       method: "POST",
       body: JSON.stringify({ ...body, by: "agent", actor }),
@@ -1214,6 +1226,10 @@ async function items(sub, allArgs) {
     if (answer.status !== 200)
       fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
     if (action === "withdraw") return console.log("Batch withdrawn.");
+    if (action === "hand")
+      return console.log(
+        `Batch handed to release helper ${options.helper}. Brief it with: node ~/.claude/skills/dev-desk/desk.mjs items brief release ${positional[1]} --chat ${chat}, and start it as a background child; the hub tells you when it's live.`,
+      );
     const after = await call(path);
     const batch = (after.body?.batches ?? []).findLast((b) => b.status === "proposed");
     console.log(
@@ -1258,6 +1274,36 @@ async function items(sub, allArgs) {
   if (sub === "brief") {
     const answer = await call(`${path}?reader=agent`);
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    if (ref === "release") {
+      // #84: the release helper's brief for one approved, cut batch.
+      const wanted = String(positional[1] ?? "").replace(/^#/, "");
+      const batch = (answer.body.batches ?? []).find(
+        (b) => String(b.number) === wanted || b.id === wanted,
+      );
+      if (!batch) fail(`No release batch ${wanted} in this chat.\n${usage}`);
+      if (batch.status !== "approved")
+        fail(
+          `Batch #${batch.number} is ${batch.status}; brief a release helper only for an approved one.`,
+        );
+      if (!batch.release)
+        fail(
+          `Cut batch #${batch.number}'s release branch first: items release cut ${batch.number}.`,
+        );
+      let steps = null;
+      for (const name of ["AGENTS.md", "CLAUDE.md"]) {
+        try {
+          steps ??= releaseStepsFrom(
+            NodeFS.readFileSync(NodePath.join(process.cwd(), name), "utf8"),
+          );
+        } catch {}
+      }
+      console.log(releaseBrief(batch, { chat, steps, worktree: options.worktree }));
+      if (!batch.releaseHelper)
+        console.log(
+          `\n(Not handed over yet: once the helper's chat exists, run items release hand ${batch.number} --helper <its thread id>; the guard lets only that chat release this batch.)`,
+        );
+      return;
+    }
     const item = (answer.body.items ?? []).find(
       (entry) => entry.id === ref || `#${entry.number}` === ref || String(entry.number) === ref,
     );
@@ -1268,8 +1314,11 @@ async function items(sub, allArgs) {
         worktree: options.worktree,
         branch: options.branch,
         dev: options.dev,
+        fix,
       }),
     );
+    if (fix && !item.comments.some((c) => c.kind === "result" && c.outcome === "fail"))
+      console.log("\n(No failed check on this item: this is the usual brief.)");
     return;
   }
   const bodies = {

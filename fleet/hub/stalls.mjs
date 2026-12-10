@@ -242,3 +242,46 @@ export function mergeWakesNow(state, owner, { busy }) {
   }
   return { send, drop };
 }
+
+/**
+ * #85: a failed card on a helper's item wakes the dev thread with that helper's chat (gone or
+ * archived said so), the whole note and screenshots, and `items brief <n> --fix`.
+ */
+export function planFailedCardWake(state, body, item, comment, { at, id, helperChat = null }) {
+  if (!state || !item?.helper || body?.op !== "result" || body.outcome !== "fail") return false;
+  if (!comment || comment.kind !== "result") return false;
+  const card = (item.comments ?? []).find((entry) => entry.id === comment.testId);
+  const thread = item.helper.thread;
+  const gone = !helperChat || helperChat.archived;
+  const n = item.number;
+  const where = helperChat
+    ? `"${helperChat.title ?? "untitled"}"${helperChat.machine ? ` on ${helperChat.machine}` : ""}`
+    : "";
+  const text = [
+    `[Hub] Rigo failed a check on #${n} ${item.title}.`,
+    `Check: ${card?.text ?? "(withdrawn)"}`,
+    ...(card?.pass ? [`Passing looks like: ${card.pass}`] : []),
+    `His note: ${comment.text || "(no note)"}`,
+    ...(comment.images?.length
+      ? [
+          `Screenshots: ${comment.images.join(", ")} (save one with: node ~/.claude/skills/dev-desk/desk.mjs image <id> <file>, then read it)`,
+        ]
+      : []),
+    gone
+      ? `Built by helper chat ${thread}, which is ${helperChat?.archived ? "archived" : "gone (no machine reports it)"}. Brief a fresh helper with the history: ${DESK} brief ${n} --fix, and hand it over as a new background helper.`
+      : `Built by helper chat ${thread} ${where}. Send the fix back to that same chat: ${DESK} brief ${n} --fix, and send that brief to it.`,
+  ].join("\n");
+  state.phoneWakes = [
+    ...(state.phoneWakes ?? []),
+    { id: `fleet-wake:failed-${item.id}-${id}`, at, mode: "queue", kind: "failed-card", text },
+  ].slice(-MAX_WAKES);
+  hubActivity(
+    state,
+    item,
+    at,
+    gone
+      ? "woke the dev thread: card failed, helper chat gone"
+      : "woke the dev thread: card failed, back to its helper",
+  );
+  return true;
+}

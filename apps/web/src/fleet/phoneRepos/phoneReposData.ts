@@ -426,7 +426,10 @@ export function waitingFor(
   const deploys = needs.filter((need) => need.deploy !== undefined).length;
   const approvals = needs.filter((need) => need.deploy === undefined && need.kind === "approval");
   const stuck = needs.filter(
-    (need) => need.deploy === undefined && (need.kind === "stuck" || need.kind === "issue"),
+    (need) =>
+      need.deploy === undefined &&
+      need.deployed === undefined &&
+      (need.kind === "stuck" || need.kind === "issue"),
   ).length;
   add(deploys, plural(deploys, "failed deploy"), "red");
   add(approvals.length, plural(approvals.length, "approval"), "red");

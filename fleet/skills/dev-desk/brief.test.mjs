@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { helperBrief, MODE_BANNERS } from "./brief.mjs";
+import { helperBrief, MODE_BANNERS, releaseBrief, releaseStepsFrom } from "./brief.mjs";
 
 const item = {
   id: "wi_1",
@@ -77,5 +77,93 @@ describe("MODE_BANNERS", () => {
         expect(MODE_BANNERS[mode], `${mode} banner`).toContain(words);
         expect(MODE_ASK[mode], `${mode} hub text`).toContain(words);
       }
+  });
+});
+
+describe("#84: the release helper's brief", () => {
+  const batch = {
+    id: "b-handed",
+    number: 4,
+    status: "approved",
+    summary: "Header and footer",
+    items: [61, 62],
+    release: { branch: "release/b4-handed", commit: "feed1234beef", flags: ["wi_61"] },
+  };
+
+  it("names the batch, its release branch and commit, the steps, and what it must never do", () => {
+    const text = releaseBrief(batch, {
+      chat,
+      steps: "cut the batch's release branch … the hub deploy script with `--batch <id>` …",
+      worktree: "/w/release-b4",
+    });
+    expect(text).toContain("release batch #4 (id b-handed)");
+    expect(text).toContain("release branch release/b4-handed at feed1234beef");
+    expect(text).toContain("git worktree add /w/release-b4 release/b4-handed");
+    expect(text).toContain("the hub deploy script with `--batch <id>`");
+    expect(text).toContain("Every release script takes --batch b-handed");
+    expect(text).toContain(`items deploy start "<first step>" --batch b-handed --chat ${chat}`);
+    expect(text).toContain(`items deploy done "<one line: what went out>" --chat ${chat}`);
+    expect(text).toMatch(
+      /Never: deploy anything but this batch, change code.*merge anything.*ask Rigo to approve anything/,
+    );
+  });
+
+  it("reads the repo's release steps from its AGENTS.md line", () => {
+    expect(
+      releaseStepsFrom(
+        "# x\n- Preview: y. Its production is z, so one release is: cut it, deploy it.\n- other",
+      ),
+    ).toBe("Preview: y. Its production is z, so one release is: cut it, deploy it.");
+    expect(releaseStepsFrom("nothing here")).toBeNull();
+  });
+});
+
+describe("#85: the fix brief after a failed card", () => {
+  const failedItem = {
+    ...item,
+    helper: { thread: "helper-builder-5" },
+    pastHelpers: [{ thread: "helper-old-2" }],
+    comments: [
+      {
+        by: "agent",
+        kind: "note",
+        at: "2026-12-10T09:40:00Z",
+        text: "Merged into the dev branch at abc1234: header",
+      },
+      {
+        id: "t1",
+        by: "agent",
+        kind: "test",
+        text: "Open Home; the header sits above the list",
+        pass: "No overlap",
+      },
+      {
+        id: "r1",
+        by: "rigo",
+        kind: "result",
+        testId: "t1",
+        outcome: "fail",
+        text: "Still overlaps.\nOn the phone.",
+        images: ["0123456789abcdef01234567.png"],
+      },
+    ],
+  };
+
+  it("carries the failure, the card, what passing looks like, the helper and the history", () => {
+    const text = helperBrief(failedItem, { chat, fix: true });
+    expect(text.startsWith("FIX: Rigo failed a check on #9.")).toBe(true);
+    expect(text).toContain("The check: Open Home; the header sits above the list");
+    expect(text).toContain("Passing looks like: No overlap");
+    expect(text).toContain("His failure note (whole): Still overlaps.\nOn the phone.");
+    expect(text).toContain("0123456789abcdef01234567.png");
+    expect(text).toContain("Built by helper chat helper-builder-5 (before it: helper-old-2)");
+    expect(text).toContain("Merged into the dev branch at abc1234: header");
+    // The usual rules follow.
+    expect(text).toContain("No deploy or release, and no test cards");
+  });
+
+  it("is the usual brief without --fix, or with no failed card", () => {
+    expect(helperBrief(failedItem, { chat })).not.toContain("FIX:");
+    expect(helperBrief(item, { chat, fix: true })).not.toContain("FIX:");
   });
 });

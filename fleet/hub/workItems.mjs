@@ -1,7 +1,13 @@
 // Work Items: a chat's bugs, fixes and features, each with its own comments; beside the Page.
 // Stored as doc.workItems[threadId]. Pure (state, op, context) -> result, so the hub previews
 // a change before saving it.
-import { approveForDeploy, bindBatch, changeBatches, finishBatch } from "./releaseBatches.mjs";
+import {
+  approveForDeploy,
+  bindBatch,
+  changeBatches,
+  finishBatch,
+  handedBatch,
+} from "./releaseBatches.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
 export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "waiting", "parked", "done"];
@@ -420,6 +426,19 @@ const quoteShort = (text, max = 120) => {
 // Room for a short quote plus the relayed text and its pointer.
 const MAX_WHAT = RELAY_MAX + 200;
 
+const MAX_PAST_HELPERS = 5;
+/** #85: records `actor` as the item's helper chat (the one before it moves to `pastHelpers`). */
+export function noteHelper(item, actor, at) {
+  if (!actor) return;
+  if (item.helper?.thread === actor) {
+    item.helper.lastAt = at;
+    return;
+  }
+  if (item.helper)
+    item.pastHelpers = [...(item.pastHelpers ?? []), item.helper].slice(-MAX_PAST_HELPERS);
+  item.helper = { thread: actor, since: at, lastAt: at };
+}
+
 /**
  * One change to a chat's items: create, update, status, comment, result (pass/fail a test card),
  * answer (a question card) or remove. Returns { state, item?, comment? } or { error }.
@@ -548,6 +567,9 @@ export function changeItems(
 
   const item = findItem(state, body?.item);
   if (!item) return { error: `No work item ${body?.item ?? ""} in this chat.` };
+  // #85: the helper chat building this item, from its check-ins (the write's actor stamp), so a
+  // failed card goes back to the same helper.
+  if (helper) noteHelper(item, actor, at);
 
   if (op === "update") {
     if ("title" in body) {
@@ -697,7 +719,10 @@ export function changeItems(
       item,
       at,
       by,
-      `${body.outcome === "pass" ? "passed" : "failed"} "${quoteShort(test.text)}"${comment.text ? `: ${relayText(comment.text)}` : ""}`,
+      // #85: a fail on a helper's item comes whole in the hub's failed-card wake, with its helper.
+      body.outcome === "fail" && item.helper
+        ? `failed "${quoteShort(test.text)}" (the full note and the helper's chat are in the hub's failed-card message)`
+        : `${body.outcome === "pass" ? "passed" : "failed"} "${quoteShort(test.text)}"${comment.text ? `: ${relayText(comment.text)}` : ""}`,
     );
     return { state, item, comment };
   }
@@ -1389,6 +1414,7 @@ export function deployMessage(state, deploy) {
       ? "Rigo pressed Deploy now: pause what you're doing at the next safe point (don't leave a half-done edit), deploy, then pick your work back up."
       : "Rigo pressed Deploy when free: finish what you're doing now, then deploy before starting anything new.",
     `Rigo's press approved release batch #${batch?.number ?? "?"}${batch ? ` (id ${batch.id})` : ""}: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ") || "no items"}. Deploy exactly that batch from its release branch: \`node ~/.claude/skills/dev-desk/desk.mjs items release cut ${batch?.number ?? "<batch #>"}\` cuts it from the dev branch at one commit with only this batch's flags on; run the release from a checkout of that branch, so the dev branch keeps taking merges.`,
+    `To stay free, hand it to a release helper (#84): after the cut, start a background child with exactly \`node ~/.claude/skills/dev-desk/desk.mjs items brief release ${batch?.number ?? "<batch #>"}\`, then \`node ~/.claude/skills/dev-desk/desk.mjs items release hand ${batch?.number ?? "<batch #>"} --helper <its thread id>\`; it runs steps 1-3 and the hub tells you when it's live. Or run them yourself:`,
     "",
     `1. \`${desk} start\` (the Work Items page shows the deploy running). Release scripts take the batch id (\`--batch <id>\`).`,
     "2. Follow this repo's release steps (its CLAUDE.md / your notes). After each step: " +
@@ -1469,6 +1495,39 @@ function changeChatAsks(state, body, { at, by, id }) {
   return { error: "op is chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear" };
 }
 
+/**
+ * #84: the dev thread's wake when its release helper reports the batch live: what went out, each
+ * item with the commit it merged at, and the dev thread's follow-up (merge back, flag cleanup).
+ */
+export function deployedWake(state, deploy, batch, { at, id, actor }) {
+  const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
+  const numbers = batch?.items ?? deploy.items ?? [];
+  const lines = numbers.map((n) => {
+    const item = byNumber.get(n);
+    const sha = item?.mergeWakes?.findLast((entry) => entry.sha)?.sha;
+    return `- #${n} ${item?.title ?? "(removed)"}: ${sha ? `merged at ${sha.slice(0, 10)}` : "no merge commit on record"}`;
+  });
+  const release = batch?.release
+    ? `${batch.release.branch} at ${batch.release.commit.slice(0, 10)}`
+    : "no release branch on record";
+  const desk = "node ~/.claude/skills/dev-desk/desk.mjs items";
+  state.phoneWakes = [
+    ...(state.phoneWakes ?? []),
+    {
+      id: `fleet-wake:deployed-${deploy.id}-${id}`,
+      at,
+      mode: "queue",
+      kind: "deployed",
+      text: [
+        `[Hub] Deployed: release helper ${actor} reports deploy #${deploy.number} live${batch ? ` (batch #${batch.number})` : ""}: ${deploy.summary ?? "no summary"}`,
+        `Release: ${release}`,
+        ...lines,
+        `Next: check it from the system (the live build), merge the release branch back into the dev branch, then remove the shipped flags in one cleanup commit (${desk} release cleanup ${batch?.number ?? "<batch #>"}).`,
+      ].join("\n"),
+    },
+  ].slice(-MAX_PHONE_WAKES);
+}
+
 function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBusy = null }) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
@@ -1515,12 +1574,14 @@ function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBus
     return { state, deploy, message: deployMessage(state, deploy) };
   }
   if (op === "deploy-ack") {
-    // Rigo saw a failed deploy on the Needs you list.
+    // Rigo saw a failed deploy on the Needs you list, or (#84) the deployed notice.
     if (isAgent(by)) return { error: "Only Rigo dismisses a failed deploy." };
     const failed = state.deploys.find(
-      (deploy) => deploy.id === body.deploy && deploy.status === "failed",
+      (deploy) =>
+        deploy.id === body.deploy &&
+        (deploy.status === "failed" || (deploy.status === "done" && deploy.notice)),
     );
-    if (!failed) return { error: "No such failed deploy." };
+    if (!failed) return { error: "No such failed or deployed notice." };
     failed.ackedAt = at;
     return { state, deploy: failed };
   }
@@ -1547,7 +1608,30 @@ function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBus
     return { state, deploy: current };
   }
   if (!isAgent(by)) return { error: "The agent reports a deploy's progress." };
-  if (helper) return { error: "A helper never deploys; the dev thread runs the release." };
+  // #84: a helper deploys only the approved batch its dev thread handed it (items release hand).
+  const handed = helper ? handedBatch(state, actor) : null;
+  if (helper && !handed)
+    return {
+      error:
+        "A helper never deploys unless its dev thread handed it an approved batch (items release hand <batch #> --helper <thread id>).",
+    };
+  if (handed) {
+    const named = body.batch === undefined ? null : String(body.batch).replace(/^#/, "");
+    if (op === "deploy-start" && named !== handed.id && named !== String(handed.number))
+      return {
+        error: `Start the deploy with the batch you were handed: --batch ${handed.id} (batch #${handed.number}).`,
+      };
+    if (op !== "deploy-start" && current?.batch && current.batch !== handed.id)
+      return {
+        error: `The running deploy isn't batch #${handed.number}, the one you were handed.`,
+      };
+    // #74 stays: a release helper never asks Rigo for a go-ahead; its dev thread does.
+    if (op === "deploy-wait")
+      return {
+        error:
+          'A release helper never asks for a go-ahead. Stop before going live, record it (items deploy step "Stopped: <why>"), and report back to the dev thread; it raises the wait.',
+      };
+  }
   const text = optional(body.text, MAX.field);
   if (op === "deploy-start") {
     // The agent may also deploy on its own (Rigo said push in the chat): that starts one too.
@@ -1574,8 +1658,12 @@ function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBus
         return {
           error: `Another chat on this repo is deploying (${repoBusy}). Wait for it, then rebuild this batch on the live commit.`,
         };
-      let bound = bindBatch(state, deploy, body.batch ?? deploy.requestBatch, { at, who });
-      if (bound.error && !body.batch) bound = bindBatch(state, deploy, undefined, { at, who });
+      let bound = bindBatch(state, deploy, handed?.id ?? body.batch ?? deploy.requestBatch, {
+        at,
+        who,
+      });
+      if (bound.error && !body.batch && !handed)
+        bound = bindBatch(state, deploy, undefined, { at, who });
       if (bound.error) return bound;
       deploy.items = [...bound.batch.items];
     }
@@ -1649,6 +1737,10 @@ function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBus
       const batch = (state.batches ?? []).find((entry) => entry.id === current.batch);
       const carried = new Set(batch?.items ?? current.items);
       for (const item of state.items ?? []) if (carried.has(item.number)) item.deployedAt ??= at;
+      // #84: Rigo hears it went live (Needs you as an FYI that clears on view, and his phone).
+      current.notice = true;
+      // #84: a release helper finished it: its dev thread hears with the item → commit list.
+      if (handed) deployedWake(state, current, batch, { at, id, actor });
     }
     touch(state, null, at, by);
     return { state, deploy: current };

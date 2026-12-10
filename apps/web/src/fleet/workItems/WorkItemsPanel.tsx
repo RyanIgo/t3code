@@ -455,6 +455,9 @@ function WorkItemsOnHub(props: {
                   threadRef={props.threadRef}
                   item={active}
                   activity={itemActivityRows(meta, active.number)}
+                  helperTitle={
+                    active.helper ? (meta.activityChats[active.helper.thread]?.title ?? null) : null
+                  }
                   onKeep={() => setSelected(active.id)}
                   next={next}
                   onNext={goNext}
@@ -1093,6 +1096,8 @@ function ItemCard(props: {
   readonly item: WorkItem;
   /** #67: who did what on the item, newest first. */
   readonly activity: ReadonlyArray<ActivityRow>;
+  /** #85: the title of the helper chat building it, when a machine reports it. */
+  readonly helperTitle?: string | null;
   /** Keeps this card open when pinning or stashing moves it in the list. */
   readonly onKeep: () => void;
   /** The item "Send & next" opens after this one, if any. */
@@ -1241,6 +1246,12 @@ function ItemCard(props: {
         <div className="mt-1 mb-1.5 text-base leading-snug font-semibold">{item.title}</div>
         <LinkRow link={item.link} onSave={(link) => void change({ op: "update", link })} />
         <Steps status={item.status} />
+        {item.helper ? (
+          <p className="mt-1 text-2xs text-muted-foreground">
+            Built by helper chat {props.helperTitle ? `“${props.helperTitle}”` : item.helper.thread}
+            {" · a failed check goes back to it"}
+          </p>
+        ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
         <ForYouBox key={item.id} item={item} />

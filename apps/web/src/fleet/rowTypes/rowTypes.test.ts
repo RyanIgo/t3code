@@ -33,11 +33,24 @@ const hotfix: Hotfix = {
 describe("row types", () => {
   it("has the one set, each with a label and an icon", () => {
     expect(Object.keys(ROW_TYPES).toSorted()).toEqual(
-      ["approval", "deploy", "hotfix", "issue", "question", "stuck", "test", "ticket"].toSorted(),
+      [
+        "approval",
+        "deploy",
+        "deployed",
+        "hotfix",
+        "issue",
+        "question",
+        "stuck",
+        "test",
+        "ticket",
+      ].toSorted(),
     );
     expect(ROW_TYPES.hotfix.label).toBe("Hot fix");
     expect(ROW_TYPES.test.label).toBe("Ready to test");
     for (const look of Object.values(ROW_TYPES)) expect(look.icon).toBeTruthy();
+    // #84: a deploy that went live is its own row type, apart from a failed one.
+    expect(needType(need({ deployed: "d1" }))).toBe("deployed");
+    expect(needType(need({ deploy: "d1" }))).toBe("deploy");
   });
 
   it("types a raised need by its kind, a failed deploy as Deploy", () => {

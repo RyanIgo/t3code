@@ -334,3 +334,64 @@ describe("#79: gh pr merge is gated only where a merge deploys", () => {
     expect(runHook("gh pr merge 7", NodeOS.tmpdir())).toMatch(/couldn't tell/);
   });
 });
+
+describe("#84: a release helper may release only the batch its dev thread handed it", () => {
+  const handoff = (over = {}) => ({
+    devThread: "dev-thread-1",
+    id: "b-handed",
+    number: 4,
+    status: "approved",
+    usable: true,
+    release: { branch: "release/b4-handed", commit: "feed1234beef5678" },
+    ...over,
+  });
+  // The helper's own chat has no batches; the hub lists what was handed to it.
+  const helperView = (...handoffs) => ({ batches: [], deploys: [], releaseHandoffs: handoffs });
+  const allowed = (command, view) => {
+    const findings = classify(command);
+    return guardDecision(findings, (finding) => findingCleared(finding, view, 0));
+  };
+
+  it("allows the release scripts, deploy start and the fleet/main push for that batch", () => {
+    const view = helperView(handoff());
+    expect(allowed("fleet/deploy-hub.sh t3hub --batch b-handed", view)).toBeNull();
+    expect(allowed("fleet/update-machines.sh --batch b-handed", view)).toBeNull();
+    expect(
+      allowed(
+        "node ~/.claude/skills/dev-desk/desk.mjs items deploy start --batch b-handed --chat dev-thread-1",
+        view,
+      ),
+    ).toBeNull();
+    expect(allowed("git push origin feed1234beef:fleet/main", view)).toBeNull();
+    expect(allowed("git push origin release/b4-handed:fleet/main", view)).toBeNull();
+  });
+
+  it("refuses another batch, no batch, and pushing anything else to fleet/main", () => {
+    const view = helperView(handoff());
+    expect(allowed("fleet/deploy-hub.sh t3hub --batch b-other", view)).toMatch(
+      /needs Rigo's approval/,
+    );
+    expect(allowed("fleet/deploy-hub.sh t3hub", view)).toMatch(/needs Rigo's approval/);
+    expect(allowed("git push origin HEAD:fleet/main", view)).toMatch(/needs Rigo's approval/);
+    expect(allowed("git push origin fleet/main", view)).toMatch(/needs Rigo's approval/);
+    expect(allowed("git push origin 0000000:fleet/main", view)).toMatch(/needs Rigo's approval/);
+    // A reinstall stays the dev thread's (its own batch or the hour after a deploy).
+    expect(allowed("fleet/install-client.sh", view)).toMatch(/reinstalling or rolling back/);
+  });
+
+  it("refuses a non-helper chat, and a handed batch that's used or bound to another deploy", () => {
+    expect(allowed("fleet/deploy-hub.sh t3hub --batch b-handed", helperView())).toMatch(
+      /needs Rigo's approval/,
+    );
+    expect(
+      allowed("fleet/deploy-hub.sh t3hub --batch b-handed", helperView(handoff({ usable: false }))),
+    ).toMatch(/needs Rigo's approval/);
+    expect(
+      allowed("fleet/deploy-hub.sh t3hub --batch b-handed", { batches: [], deploys: [] }),
+    ).toMatch(/needs Rigo's approval/);
+  });
+
+  it("the blocked reason tells a helper it needs the batch handed to it", () => {
+    expect(allowed("fleet/deploy-hub.sh t3hub", helperView())).toContain("items release hand");
+  });
+});

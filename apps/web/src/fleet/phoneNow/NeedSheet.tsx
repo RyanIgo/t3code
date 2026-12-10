@@ -9,7 +9,7 @@ import {
   MonitorIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, type Ref, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetClose, SheetPopup } from "~/components/ui/sheet";
@@ -63,11 +63,13 @@ import { Tip } from "../TipButton";
 export const needLabel = (need: Need) =>
   need.deploy !== undefined
     ? "Deploy failed"
-    : need.batch !== undefined
-      ? "Release batch"
-      : need.chatAsk !== undefined
-        ? "From chat"
-        : NEED_LABEL[need.kind];
+    : need.deployed !== undefined
+      ? "Deployed"
+      : need.batch !== undefined
+        ? "Release batch"
+        : need.chatAsk !== undefined
+          ? "From chat"
+          : NEED_LABEL[need.kind];
 
 /**
  * Fleet fork (#2): any Urgent row on the phone's Now opens this sheet: what it is, Snooze (1 h,
@@ -573,6 +575,14 @@ function NeedSheetBody({
       .finally(() => setBusy(false));
   };
   const [closing, setClosing] = useState(false);
+  // #84: the deployed notice is an FYI: opening it is seeing it, so it clears.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the hub (outside React) the notice was on screen, once per notice
+  useEffect(() => {
+    if (need.deployed === undefined) return;
+    void changeWorkItems(need.threadId, { op: "deploy-ack", deploy: need.deployed }).catch(
+      () => undefined,
+    );
+  }, [need.deployed, need.threadId]);
   const answer = (text: string) => act(needAnswerBody(need, text));
   const dismiss = () =>
     act(needAnswerBody(need, need.chatAsk !== undefined ? "got it" : "Dismissed from the phone"));

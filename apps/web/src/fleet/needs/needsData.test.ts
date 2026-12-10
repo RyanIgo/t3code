@@ -55,6 +55,15 @@ describe("Auditor findings (#80)", () => {
   });
 });
 
+describe("Deployed notice (#84)", () => {
+  it("seeing it clears it on the hub (deploy-ack), not a block answer", () => {
+    expect(needAnswerBody({ deployed: "d7", item: null }, "seen")).toEqual({
+      op: "deploy-ack",
+      deploy: "d7",
+    });
+  });
+});
+
 describe("Open item (#58)", () => {
   it("goes to the Work Item, else the chat, else nowhere", () => {
     expect(needLink({ threadId: "t 1", environmentId: "env", item: { number: 58 } })).toEqual({

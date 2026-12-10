@@ -31,7 +31,7 @@ export function flagRule(item, nameUnflaggable) {
  * dev thread's id; `worktree`, `branch` (the helper's own) and `dev` (the branch it merges into)
  * are optional.
  */
-export function helperBrief(item, { chat, worktree, branch, dev } = {}) {
+export function helperBrief(item, { chat, worktree, branch, dev, fix = false } = {}) {
   const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
   const at = `--chat ${chat}`;
   // Commands take the bare number: an unquoted "#9" starts a shell comment.
@@ -46,6 +46,7 @@ export function helperBrief(item, { chat, worktree, branch, dev } = {}) {
     ? `the dev branch ${dev}`
     : "the repo's dev branch (its CLAUDE.md or `desk.mjs records` says which)";
   return [
+    ...(fix ? fixSection(item) : []),
     `You are a helper on Work Item #${num} (${item.type}): ${item.title}`,
     "",
     item.details ? `Details:\n${item.details}` : "",
@@ -77,4 +78,84 @@ export function helperBrief(item, { chat, worktree, branch, dev } = {}) {
   ]
     .filter((line) => line !== "")
     .join("\n");
+}
+
+/**
+ * #85: the head of a follow-up brief after Rigo failed a card: the card, his whole note and
+ * screenshots, what passing looks like, which helper chat built it, and the item's history (so
+ * a fresh helper can take over when that chat is gone). Empty when no card has failed.
+ */
+export function fixSection(item) {
+  const comments = item.comments ?? [];
+  const failed = comments.findLast((c) => c.kind === "result" && c.outcome === "fail");
+  if (!failed) return [];
+  const card = comments.find((c) => c.id === failed.testId);
+  const history = comments
+    .filter((c) => c.by === "agent" && (c.kind ?? "note") === "note" && c.text)
+    .slice(-6);
+  return [
+    `FIX: Rigo failed a check on #${item.number}. Fix what he found, then merge again; the dev thread re-tests it with a new card.`,
+    `The check: ${card?.text ?? "(withdrawn)"}`,
+    card?.pass ? `Passing looks like: ${card.pass}` : "",
+    `His failure note (whole): ${failed.text || "(no note)"}`,
+    failed.images?.length
+      ? `His screenshots (save one with: node ~/.claude/skills/dev-desk/desk.mjs image <id> <file>, then read it): ${failed.images.join(", ")}`
+      : "",
+    item.helper
+      ? `Built by helper chat ${item.helper.thread}${item.pastHelpers?.length ? ` (before it: ${item.pastHelpers.map((h) => h.thread).join(", ")})` : ""}. If you are that chat, carry on in your worktree and branch; if you are a fresh helper, start from the dev branch and the history below.`
+      : "",
+    history.length
+      ? `History (the latest notes on the item):\n${history.map((c) => `- ${c.at ? `${String(c.at).slice(0, 16)} ` : ""}${c.text}`).join("\n")}`
+      : "",
+  ].filter(Boolean);
+}
+
+/**
+ * #84: the release helper's brief: deploy exactly the approved batch the dev thread handed it,
+ * from its release branch, by this repo's release steps; report each step; never anything else.
+ * `batch` is the hub's batch (with `release`), `chat` the dev thread, `steps` the repo's release
+ * steps when found (AGENTS.md / CLAUDE.md), `worktree` where to check out the release branch.
+ */
+export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}) {
+  const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
+  const at = `--chat ${chat}`;
+  const release = batch.release;
+  const items = (batch.items ?? []).map((n) => `#${n}`).join(", ");
+  return [
+    `You are the release helper for release batch #${batch.number} (id ${batch.id}) of the dev thread ${chat}.`,
+    `Rigo approved it: ${batch.summary} (${items || "no items"}).`,
+    release
+      ? `Deploy it from release branch ${release.branch} at ${release.commit}${release.flags?.length ? ` (flags on: ${release.flags.join(", ")})` : ""}.`
+      : "Its release branch isn't cut: stop and tell the dev thread (items release cut).",
+    release
+      ? `Check it out on its own: git worktree add ${worktree ?? "<a path next to the repo>"} ${release.branch}. Work only there.`
+      : "",
+    "",
+    "Steps (this repo's release steps, exactly):",
+    steps ??
+      "Follow the release steps in this repo's AGENTS.md / CLAUDE.md (the Dev platform's: AGENTS.md, Fleet section).",
+    `Every release script takes --batch ${batch.id}. Fast-forward fleet/main (or the repo's deploy branch) with the release commit or branch, never HEAD: git push origin ${release?.commit ?? "<release commit>"}:<branch>. The guard allows only this batch.`,
+    "",
+    "Report as you go (the Deploys view shows it to Rigo):",
+    `1. ${desk} deploy start "<first step>" --batch ${batch.id} ${at}`,
+    `2. After each step: ${desk} deploy step "<what just happened>" ${at}`,
+    `3. Live and verified from the system (the hub answers, the machines report the new commit): ${desk} deploy done "<one line: what went out>" ${at}. The hub tells Rigo and the dev thread.`,
+    `   It failed: ${desk} deploy failed "<why>" ${at}. The app didn't come up: put the last good release back, then ${desk} deploy rollback "<what happened>" ${at}.`,
+    "4. Then end with: what went out (each item and its commit), what you verified and how, and anything left (a machine still to install).",
+    "",
+    "Never: deploy anything but this batch, change code (a fix found during the release goes back to the dev thread), merge anything (the dev thread merges the release branch back and cleans up the flags), ask Rigo to approve anything (you were handed an approved batch; a critical change that needs his go-ahead: record it with deploy step, stop, and report to the dev thread), mark items done or post test cards.",
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+}
+
+/**
+ * #84: this repo's release steps from its AGENTS.md (or CLAUDE.md) text: the line that says what
+ * one release is ("one release is:"), or null.
+ */
+export function releaseStepsFrom(text) {
+  const line = String(text ?? "")
+    .split("\n")
+    .find((entry) => /\bone release is:/i.test(entry));
+  return line ? line.replace(/^\s*[-*]\s*/, "").trim() : null;
 }

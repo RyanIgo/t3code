@@ -19,6 +19,8 @@ const Need = Schema.Struct({
     Schema.Struct({ id: Schema.String, number: Schema.Number, title: Schema.String }),
   ),
   deploy: Schema.optional(Schema.String),
+  /** #84: a deploy that went live, an FYI that clears once Rigo has seen it; older hubs leave it out. */
+  deployed: Schema.optional(Schema.String),
   /** #68: a release batch waiting for Rigo's Approve; older hubs leave it out. */
   batch: Schema.optional(Schema.String),
   /** #68: a helper still quiet after its dev thread was woken; older hubs leave it out. */
@@ -123,6 +125,7 @@ export function needAnswerBody(
   need: {
     readonly finding?: string | undefined;
     readonly deploy?: string | undefined;
+    readonly deployed?: string | undefined;
     readonly batch?: string | undefined;
     readonly stalled?: boolean | undefined;
     readonly chatAsk?: string | undefined;
@@ -140,6 +143,8 @@ export function needAnswerBody(
     };
   if (need.stalled === true) return { op: "stall-ack", item: need.item?.id };
   if (need.deploy !== undefined) return { op: "deploy-ack", deploy: need.deploy };
+  // #84: seeing the deployed notice clears it.
+  if (need.deployed !== undefined) return { op: "deploy-ack", deploy: need.deployed };
   if (need.batch !== undefined)
     return { op: answer === "Approve" ? "release-approve" : "release-decline", batch: need.batch };
   if (need.chatAsk !== undefined) return { op: "chat-ask-answer", chatAsk: need.chatAsk, answer };

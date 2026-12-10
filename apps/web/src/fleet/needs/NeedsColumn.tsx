@@ -1,5 +1,5 @@
 import { BellIcon, BellOffIcon, CheckIcon, InfoIcon, MonitorIcon, XIcon } from "lucide-react";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -84,6 +84,15 @@ function NeedRow(props: {
       .finally(() => setBusy(false));
   };
   const answer = (text: string) => act(needAnswerBody(need, text));
+  // #84: the deployed notice is an FYI that clears once it has been on screen; it stays until
+  // the list next refreshes, so it doesn't vanish under his eyes.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the hub (outside React) the notice was on screen, once per notice
+  useEffect(() => {
+    if (need.deployed === undefined) return;
+    void changeWorkItems(need.threadId, { op: "deploy-ack", deploy: need.deployed }).catch(
+      () => undefined,
+    );
+  }, [need.deployed, need.threadId]);
   return (
     <li
       className={cn(
@@ -100,11 +109,13 @@ function NeedRow(props: {
         >
           {need.deploy !== undefined
             ? "Deploy failed"
-            : need.batch !== undefined
-              ? "Release batch"
-              : need.chatAsk !== undefined
-                ? "From chat"
-                : NEED_LABEL[need.kind]}
+            : need.deployed !== undefined
+              ? "Deployed"
+              : need.batch !== undefined
+                ? "Release batch"
+                : need.chatAsk !== undefined
+                  ? "From chat"
+                  : NEED_LABEL[need.kind]}
         </span>
         {need.maybeSettled ? <MaybeSettledTag /> : null}
         <span className="ms-auto text-2xs text-muted-foreground">

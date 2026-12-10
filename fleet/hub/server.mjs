@@ -82,8 +82,14 @@ import {
   modeOf,
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
-import { batchClearance } from "./releaseBatches.mjs";
-import { mergeWakesNow, planHelperWake, planStallWake, stallWakeDue } from "./stalls.mjs";
+import { batchClearance, releaseHandoffs } from "./releaseBatches.mjs";
+import {
+  mergeWakesNow,
+  planFailedCardWake,
+  planHelperWake,
+  planStallWake,
+  stallWakeDue,
+} from "./stalls.mjs";
 import {
   AGENT_MODES,
   applySeeds,
@@ -1838,6 +1844,8 @@ async function handleWorkItems(pathname, req, res, login) {
       ...itemsView(doc.workItems?.[threadId]),
       ...activityWithChats(doc.workItems?.[threadId], threadId),
       hubWakes: hubWakes(threadId),
+      // #84: batches other chats' dev threads handed this chat as their release helper (the guard).
+      releaseHandoffs: releaseHandoffs(doc.workItems, threadId),
     });
     if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId]) {
       notes.change((current) => {
@@ -1894,6 +1902,15 @@ async function handleWorkItems(pathname, req, res, login) {
       actor: actorOf(body),
       owner: threadId,
       comment: result.comment ?? null,
+    });
+    // #85: a failed card on a helper's item goes back to that helper, through the dev thread.
+    const helperThread = result.item?.helper?.thread;
+    planFailedCardWake(result.state, body, result.item, result.comment ?? null, {
+      at,
+      id,
+      helperChat: helperThread
+        ? (chatPresence(chatReports.values()).get(helperThread) ?? null)
+        : null,
     });
     doc.workItems ??= {};
     result.state.app ??= chatAppFor(doc, threadId);

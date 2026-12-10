@@ -314,6 +314,8 @@ export interface WorkItem {
   readonly forYou: ForYou;
   /** The agent's latest report of where it is with this item. */
   readonly progress: ItemProgress | null;
+  /** #85: the helper chat building this item (from its check-ins); a failed card goes back to it. */
+  readonly helper: { readonly thread: string; readonly since: string } | null;
   /** Raised to Rigo by the agent or a helper, until he answers on the item. */
   readonly block: ItemBlock | null;
   /** Rigo's changes the agent hasn't read yet, oldest first ("failed: …", "note: …"). */
@@ -639,6 +641,12 @@ export function stalledMinutes(item: WorkItem, now: Date): number | null {
   return Math.round((now.getTime() - new Date(last).getTime()) / 60_000);
 }
 
+function parseHelper(raw: unknown): WorkItem["helper"] {
+  const entry = raw as Record<string, unknown> | null;
+  const thread = entry && typeof entry === "object" ? str(entry.thread) : "";
+  return thread ? { thread, since: str(entry?.since) } : null;
+}
+
 function parseProgress(raw: unknown): ItemProgress | null {
   const entry = raw as Record<string, unknown> | null;
   if (!entry || typeof entry !== "object") return null;
@@ -805,6 +813,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         rigoSeenAt: strOrNull(entry.rigoSeenAt),
         forYou: parseForYou(entry.forYou, oneOf(entry.status, STATUS_IDS, "added")),
         progress: parseProgress(entry.progress),
+        helper: parseHelper(entry.helper),
         block: parseBlock(entry.blocked),
         unread: strings(entry.unread),
         status: oneOf(entry.status, STATUS_IDS, "added"),

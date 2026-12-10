@@ -7,6 +7,7 @@ const MAX_LOG = 20;
 const MAX_ITEMS = 40;
 const MAX_TEXT = 500;
 
+const HELPER_THREAD = /^[\w:%.-]{8,200}$/;
 const text = (value) =>
   typeof value === "string" ? value.trim().slice(0, MAX_TEXT) || null : null;
 
@@ -171,6 +172,33 @@ export function changeBatches(state, body, { at, id, who, rigo, helper = false }
     log(batch, at, who, "release branch cut", `${branch} at ${commit.slice(0, 10)}`);
     return { state, batch };
   }
+  if (op === "release-hand") {
+    // #84: the dev thread hands the approved, cut batch to a release helper (a background child),
+    // so it isn't blocked while the release runs. The helper may deploy this batch and no other.
+    if (rigo) return { error: "The dev thread hands a batch to its release helper." };
+    if (batch.status !== "approved")
+      return {
+        error: `Batch #${batch.number} is ${batch.status}; hand over only an approved one.`,
+      };
+    if (!batch.release)
+      return {
+        error: `Cut batch #${batch.number}'s release branch first (items release cut ${batch.number}); the helper deploys from it.`,
+      };
+    const thread = typeof body.helper === "string" ? body.helper.trim() : "";
+    if (!HELPER_THREAD.test(thread))
+      return { error: "Name the release helper's chat (--helper <thread id>)." };
+    if (thread === who) return { error: "The release helper is another chat than the dev thread." };
+    const before = batch.releaseHelper?.thread;
+    batch.releaseHelper = { thread, at, by: who };
+    log(
+      batch,
+      at,
+      who,
+      before && before !== thread ? "handed to a new release helper" : "handed to release helper",
+      thread,
+    );
+    return { state, batch };
+  }
   if (op === "release-withdraw") {
     // Either side takes back a batch no deploy has used.
     if (batch.status !== "proposed" && !(batch.status === "approved" && !batch.deploy))
@@ -181,7 +209,7 @@ export function changeBatches(state, body, { at, id, who, rigo, helper = false }
   }
   return {
     error:
-      "release op is release-propose, release-approve, release-decline, release-cut, release-withdraw or release-override",
+      "release op is release-propose, release-approve, release-decline, release-cut, release-hand, release-withdraw or release-override",
   };
 }
 
@@ -290,4 +318,41 @@ export function batchClearance(workItems, batchId) {
     };
   }
   return { ok: false, error: `No release batch ${batchId}.` };
+}
+
+/** #84: the approved batch of this chat its dev thread handed to release helper `actor`, or null. */
+export function handedBatch(state, actor) {
+  if (!actor) return null;
+  return (
+    (state?.batches ?? []).findLast(
+      (batch) => batch.status === "approved" && batch.releaseHelper?.thread === actor,
+    ) ?? null
+  );
+}
+
+/**
+ * #84: for the release guard, the batches across every chat handed to release helper `thread`:
+ * each with its dev thread, release branch and whether it may release now (approved and either
+ * unused or bound to the deploy that's running).
+ */
+export function releaseHandoffs(workItems, thread) {
+  const out = [];
+  if (!thread) return out;
+  for (const [devThread, state] of Object.entries(workItems ?? {})) {
+    const running = (state?.deploys ?? []).find(
+      (deploy) => deploy.status === "requested" || deploy.status === "running",
+    );
+    for (const batch of state?.batches ?? []) {
+      if (batch.releaseHelper?.thread !== thread) continue;
+      out.push({
+        devThread,
+        id: batch.id,
+        number: batch.number,
+        status: batch.status,
+        release: batch.release ?? null,
+        usable: batch.status === "approved" && (!batch.deploy || batch.deploy === running?.id),
+      });
+    }
+  }
+  return out;
 }
