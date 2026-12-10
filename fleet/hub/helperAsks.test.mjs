@@ -258,6 +258,30 @@ describe("#75: decisions land on the Work Item, wherever they're made", () => {
     );
   });
 
+  it("a skip is not a decision: no Decided entry, the question stays open", () => {
+    const asked = step(
+      withItem(),
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        text: "Schedule how?",
+        options: ["A", "Skip / decide later"],
+      },
+      1,
+    );
+    const state = step(
+      asked.state,
+      { op: "answer", item: 1, question: asked.comment.id, answer: "Skip / decide later" },
+      2,
+      asRigo,
+    ).state;
+    const question = state.items[0].comments.find((c) => c.id === asked.comment.id);
+    expect(question.answer ?? null).toBeNull();
+    expect(question.skipped).toBeTruthy();
+    expect(state.items[0].comments.some((c) => c.kind === "decided")).toBe(false);
+  });
+
   it("Rigo's answer to a question is recorded as a Decided entry and reaches the dev thread's wake", () => {
     let state = withItem();
     const asked = step(

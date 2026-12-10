@@ -408,6 +408,9 @@ function touch(state, item, at, by, what) {
 /** The last change version the agent has read on this item. */
 const seenOf = (state, item) => item.agentSeen ?? state.agentSeen ?? 0;
 const firstLine = (text) => String(text ?? "").split("\n")[0];
+/** "Skip / decide later" and the like: Rigo put the question off, he didn't decide it. */
+export const isSkip = (answer) =>
+  /^\s*(skip\b|decide later\b|later\b|not now\b)/i.test(String(answer ?? ""));
 
 // #73: a wake relays Rigo's words whole (an answer, a note, why a check failed): up to 1,000
 // characters, then a pointer to the item. The question it answers is only quoted short.
@@ -752,6 +755,12 @@ export function changeItems(
     }
     const answer = clip(body.answer, MAX.field);
     if (!answer) return { error: "An answer needs text." };
+    // A skip is not a decision: the question stays open on his Needs you list.
+    if (!isAgent(by) && isSkip(answer)) {
+      question.skipped = { at, by };
+      touch(state, item, at, by, `skipped for now: "${quoteShort(question.text)}"`);
+      return { state, item, comment: question };
+    }
     question.answer = { text: answer, by, at };
     // #75: Rigo's answer is a decision: it lands on the item as a Decided entry.
     if (!isAgent(by))
@@ -993,7 +1002,8 @@ export function changeItems(
     // #75: his answer to a question or an approval is a decision; "got it" only acknowledges.
     const decision =
       (item.blocked.kind === "question" || item.blocked.kind === "approval") &&
-      answer.toLowerCase() !== "got it";
+      answer.toLowerCase() !== "got it" &&
+      !isSkip(answer);
     if (decision)
       item.comments.push(
         decidedEntry({
