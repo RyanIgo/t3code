@@ -50,6 +50,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/fleet/release-gate.sh"
 if [[ "$plan" == 0 ]]; then
   require_release_batch "$batch" "$([[ "$setup" == 1 ]] && echo allow-unreachable)"
+  [[ "$setup" == 1 ]] || require_release_checkout "$repo_root"
 fi
 remote_root='$HOME/t3-fleet-hub'
 if [[ "$setup" == 1 && "$hub_only" == 1 ]]; then
@@ -112,10 +113,10 @@ for module in "$repo_root"/fleet/hub/*.mjs; do
   case "$module" in *.test.mjs) continue ;; esac
   cp "$module" "$out_dir/$(basename "$module")"
 done
-cp "$repo_root/fleet/hub/project.html" "$out_dir/project.html"
-cp "$repo_root/fleet/hub/repos.html" "$out_dir/repos.html"
-cp "$repo_root/fleet/hub/machines.html" "$out_dir/machines.html"
-cp "$repo_root/fleet/hub/how.html" "$out_dir/how.html"
+# Every hub page too (#66: a new page, like accountability.html, was left behind otherwise).
+for page in "$repo_root"/fleet/hub/*.html; do
+  cp "$page" "$out_dir/$(basename "$page")"
+done
 # Artifact pages (test sheet, page theme) come from packages/shared so they match T3's look.
 node --input-type=module -e '
   const shared = await import(process.argv[1]);

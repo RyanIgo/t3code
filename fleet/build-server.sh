@@ -20,6 +20,7 @@ done
 # shellcheck source=fleet/release-gate.sh
 source "$repo_root/fleet/release-gate.sh"
 require_release_batch "$batch"
+require_release_checkout "$repo_root"
 # This branch's builds live in their own folder on the hub (/fleet/server/main/), apart from the
 # older fleet branch's, so machines on either branch only ever take a server built from their own.
 channel=main

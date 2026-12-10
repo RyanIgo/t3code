@@ -15,6 +15,7 @@ import {
   unfiledQuestions,
 } from "./asksHook.mjs";
 import { helperBrief, MODE_BANNERS } from "./brief.mjs";
+import { batchFlags, cutReleaseBranch, FLAGS_FILE, shippedFlags } from "./releaseCut.mjs";
 
 function fail(message) {
   console.error(message);
@@ -337,9 +338,15 @@ const ROLES = [
   "developer",
   "maintenance",
   "support",
+  "project",
+  "monitoring",
+  "auditor",
 ];
-/** The three agents of a repo page, and Support (#32, a short-term fixer); each needs --app. */
-const REPO_ROLES = ["frontend", "developer", "maintenance", "support"];
+/**
+ * The three agents of a repo page, Support (#32, a short-term fixer), and the Project and
+ * Monitoring threads (#71); each needs --app. A Project thread also names its feature.
+ */
+const REPO_ROLES = ["frontend", "developer", "maintenance", "support", "project", "monitoring"];
 // T3 thread ids: a UUID for chats started from the sidebar, longer ids with ":" and "%" for chats
 // another chat started (mcp:launch:…, thread:delegated-task:…). The Board reads the same pattern.
 const THREAD_ID = /^[\w:%.-]{8,200}$/;
@@ -348,7 +355,7 @@ const THREAD_ID = /^[\w:%.-]{8,200}$/;
 async function role(value, options) {
   if (!ROLES.includes(value)) {
     fail(
-      'Usage: node desk.mjs role <frontend|developer|maintenance|support|planner|work|helper|today> [--app "<app>"] [--parent <thread id>] [--thread <thread id>]',
+      'Usage: node desk.mjs role <frontend|developer|maintenance|support|project|monitoring|auditor|planner|work|helper|today> [--app "<app>"] [--feature "<feature>"] [--parent <thread id>] [--thread <thread id>]',
     );
   }
   const given = flags(options);
@@ -358,6 +365,9 @@ async function role(value, options) {
   if (value === "planner" && !given.app) fail("A planner needs --app: the application it plans.");
   if (REPO_ROLES.includes(value) && !given.app)
     fail(`A ${value} agent needs --app: its repo page.`);
+  if (value === "project" && !given.feature?.trim())
+    fail('A Project thread is one feature\'s go-live: give it --feature "<feature>".');
+  const feature = given.feature?.replace(/\s+/g, " ").trim().slice(0, 120) || null;
   if (value === "helper" && !given.parent && !given.thread) {
     fail("A helper names its parent chat: --parent <thread id>.");
   }
@@ -388,11 +398,13 @@ async function role(value, options) {
       ...(carried.length && !current.plan?.length ? { plan: carried.slice(0, 40) } : {}),
       // Support is short-term (#32): the day it started, for the audit's week check.
       ...(value === "support" ? { supportSince: current.supportSince ?? at } : {}),
+      // #71: the feature a Project thread takes live, or a Monitoring thread watches.
+      ...(feature && ["project", "monitoring"].includes(value) ? { feature } : {}),
       updatedAt: at,
     };
   });
   console.log(
-    `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value}${app ? ` for ${app}` : ""}${sprint ? ` (${sprint})` : ""}.`,
+    `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value}${app ? ` for ${app}` : ""}${feature && ["project", "monitoring"].includes(value) ? ` (${feature})` : ""}${sprint ? ` (${sprint})` : ""}.`,
   );
   for (const old of handedOver) {
     console.log(
@@ -878,7 +890,10 @@ function batchLine(batch) {
   const decided = batch.decidedAt
     ? ` (${batch.status} by ${batch.decidedBy} ${batch.decidedAt})`
     : ` (${batch.status})`;
-  return `batch #${batch.number} [id ${batch.id}]${decided}: ${items}${unpassed} · ${batch.summary}`;
+  const cut = batch.release
+    ? ` · release branch ${batch.release.branch} at ${batch.release.commit.slice(0, 10)}`
+    : "";
+  return `batch #${batch.number} [id ${batch.id}]${decided}: ${items}${unpassed} · ${batch.summary}${cut}`;
 }
 
 /**
@@ -905,6 +920,9 @@ async function items(sub, allArgs) {
   items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards
   items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view)
   items release show | withdraw <batch #> ["<why>"]
+  items release cut <batch #> [--at <dev commit, default HEAD>] [--push no]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
+  items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
+  items flag <#n> none "<why: schema change, shared refactor>" | flagged | reverted | merged-again   # #69: name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
   items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
@@ -956,9 +974,12 @@ async function items(sub, allArgs) {
           item.progress ? `progress ${item.progress.stage} ${item.progress.at.slice(11, 16)}Z` : "",
           item.pinned ? "pinned" : "",
           item.urgent ? "urgent" : "",
-          item.flagged === false
-            ? "no flag: ship to the dev branch as is"
-            : `flag #${item.flag?.name ?? item.id}${item.flag?.approved ? `=${item.flag.approved}` : ""}`,
+          item.unflaggable
+            ? `NO FLAG (${item.unflaggable.reason}): blocks every batch until it passes or is reverted`
+            : item.flagged === false
+              ? "flag switched off by Rigo: blocks every batch until it passes or is reverted"
+              : `flag #${item.flag?.name ?? item.id}${item.flag?.approved ? `=${item.flag.approved}` : ""}`,
+          item.reverted ? "merge reverted from the dev branch" : "",
           item.summary.toTest ? `${item.summary.toTest} to test` : "",
           item.summary.failed ? `${item.summary.failed} failed` : "",
           item.summary.questions ? `${item.summary.questions} open question(s)` : "",
@@ -1009,6 +1030,122 @@ async function items(sub, allArgs) {
       const batches = answer.body.batches ?? [];
       if (batches.length === 0) return console.log("No release batches in this chat yet.");
       for (const batch of batches.slice(-8)) console.log(batchLine(batch));
+      return;
+    }
+    if (action === "cut" || action === "cleanup") {
+      const answer = await call(`${path}?reader=agent`);
+      if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+      const wanted = String(positional[1] ?? "").replace(/^#/, "");
+      const batch = (answer.body.batches ?? []).find(
+        (b) => String(b.number) === wanted || b.id === wanted,
+      );
+      if (!batch) fail(`No release batch ${wanted} in this chat.\n${usage}`);
+      const cwd = process.cwd();
+      if (action === "cleanup") {
+        const names = batch.release?.flags ?? batchFlags(answer.body.items, batch.items);
+        let fileText = null;
+        try {
+          fileText = NodeFS.readFileSync(NodePath.join(cwd, FLAGS_FILE), "utf8");
+        } catch {}
+        const left = fileText === null ? names : shippedFlags(fileText, names);
+        if (left.length === 0)
+          return console.log(`Batch #${batch.number}: no shipped flags left to remove here.`);
+        console.log(
+          `Batch #${batch.number} shipped these flags; remove them on the dev branch in ONE cleanup commit ("Remove flags shipped in batch #${batch.number}"):`,
+        );
+        for (const name of left) {
+          console.log(
+            `  ${name}: its ${FLAGS_FILE} entry, and every gate on it (the code keeps the on path):`,
+          );
+          let hits = "";
+          try {
+            hits = NodeChildProcess.execFileSync(
+              "git",
+              ["grep", "-n", "-F", name, "--", ".", `:!${FLAGS_FILE}`],
+              { cwd, encoding: "utf8" },
+            );
+          } catch {}
+          for (const line of hits.split("\n").filter(Boolean)) console.log(`    ${line}`);
+        }
+        console.log(
+          "First merge the release branch back into the dev branch (with any fix made on it), so the two don't drift.",
+        );
+        return;
+      }
+      if (batch.status !== "approved")
+        fail(
+          `Batch #${batch.number} is ${batch.status}; cut a release branch only for one Rigo approved.`,
+        );
+      if (batch.release)
+        fail(
+          `Batch #${batch.number} already has release branch ${batch.release.branch} at ${batch.release.commit}. Deploy from a checkout of it.`,
+        );
+      const blocked = (answer.body.items ?? []).filter(
+        (item) => batch.items.includes(item.number) && (item.flagged === false || item.unflaggable),
+      );
+      const names = batchFlags(answer.body.items, batch.items);
+      // Batch numbers are per chat; the id keeps two chats on one repo apart.
+      const branch = `release/b${batch.number}-${String(batch.id)
+        .replace(/[^\w-]/g, "")
+        .slice(-6)}`;
+      const base = options.at || "HEAD";
+      let cut;
+      try {
+        cut = cutReleaseBranch({
+          cwd,
+          base,
+          branch,
+          names,
+          message: `Release batch #${batch.number}: flags on for ${batch.items.map((n) => `#${n}`).join(", ")}\n\n${batch.summary}\n`,
+          tmpIndex: NodePath.join(NodeOS.tmpdir(), `release-cut-${process.pid}.index`),
+        });
+      } catch (error) {
+        fail(`Couldn't cut ${branch}: ${String(error?.stderr || error?.message || error).trim()}`);
+      }
+      if (options.push !== "no") {
+        try {
+          NodeChildProcess.execFileSync(
+            "git",
+            ["push", "origin", `${branch}:refs/heads/${branch}`],
+            { cwd, stdio: "inherit" },
+          );
+        } catch {
+          fail(
+            `Cut ${branch} at ${cut.commit} locally, but the push failed. Push it, then run this again with the hub record (the branch exists, so delete it locally first).`,
+          );
+        }
+      }
+      const recorded = await call(path, {
+        method: "POST",
+        body: JSON.stringify({
+          op: "release-cut",
+          batch: batch.id,
+          branch,
+          commit: cut.commit,
+          from: cut.from,
+          flags: cut.on.length ? [...cut.on] : names.filter((n) => !cut.missing.includes(n)),
+          by: "agent",
+          actor,
+        }),
+      });
+      if (recorded.status !== 200)
+        fail(
+          `Cut ${branch} at ${cut.commit}, but the hub didn't record it: ${recorded.body?.error ?? recorded.status}`,
+        );
+      console.log(`Cut ${branch} at ${cut.commit} from the dev branch at ${cut.from}.`);
+      if (cut.noFile)
+        console.log(
+          `This repo has no ${FLAGS_FILE}: nothing was switched; gate its flags the repo's own way.`,
+        );
+      else
+        console.log(
+          `Flags on: ${cut.on.join(", ") || "none changed"}${cut.missing.length ? ` · NOT IN ${FLAGS_FILE} (ungated in the code?): ${cut.missing.join(", ")}` : ""}`,
+        );
+      if (blocked.length)
+        console.log(`Ship as is (no flag): ${blocked.map((item) => `#${item.number}`).join(", ")}`);
+      console.log(
+        `Deploy from a checkout of it (git worktree add <path> ${branch}), with --batch ${batch.id}; the release scripts refuse any other commit. A fix found during the release goes on ${branch} and is merged back into the dev branch.`,
+      );
       return;
     }
     const body =
@@ -1150,7 +1287,14 @@ async function items(sub, allArgs) {
       question: positional[1],
       reason: positional.slice(2).join(" ") || undefined,
     }),
-    flag: () => ({ op: "flag", item: ref, name: positional[1] ?? null }),
+    flag: () =>
+      positional[1] === "none"
+        ? { op: "flag", item: ref, none: positional.slice(2).join(" ") }
+        : positional[1] === "flagged"
+          ? { op: "flag", item: ref, none: null }
+          : positional[1] === "reverted" || positional[1] === "merged-again"
+            ? { op: "flag", item: ref, reverted: positional[1] === "reverted" }
+            : { op: "flag", item: ref, name: positional[1] ?? null },
     progress: () => ({
       op: "progress",
       item: ref,
@@ -1200,6 +1344,96 @@ async function items(sub, allArgs) {
   );
 }
 
+const AUDIT_USAGE = `Usage (the auditor, #80; see AUDITOR.md):
+  node desk.mjs audit context [--since <iso>] [--repo <path of the t3code checkout>]
+  node desk.mjs audit finding <contract-break|false-claim|unkept-promise|drift|note> "<one line>" --evidence "<command and result, or file:line>" --origin <repo#n or chat id> [--chat <audited chat id>] [--rule "<rule, a few words>"]
+  node desk.mjs audit list
+  node desk.mjs audit summary [--since <iso>]`;
+
+/** The heads of the dev and production branches of the fleet repo, as its remote has them. */
+function fleetHeads(repo) {
+  const candidates = [repo, NodePath.join(NodeOS.homedir(), "t3code"), "."].filter(Boolean);
+  for (const dir of candidates) {
+    try {
+      const out = NodeChildProcess.execFileSync(
+        "git",
+        ["-C", dir, "ls-remote", "origin", "refs/heads/fleet/dev", "refs/heads/fleet/main"],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 20_000 },
+      );
+      const heads = {};
+      for (const line of out.trim().split("\n").filter(Boolean)) {
+        const [sha, ref] = line.split(/\s+/);
+        heads[ref.replace("refs/heads/", "")] = sha;
+      }
+      if (Object.keys(heads).length) return { repo: NodePath.resolve(dir), ...heads };
+    } catch {
+      // Not a checkout of the fleet repo, or offline: try the next place.
+    }
+  }
+  return { error: "Couldn't read fleet/dev and fleet/main (pass --repo <t3code checkout>)." };
+}
+
+/** `audit context|finding|list|summary`: the auditor's reads and its one kind of write (#80). */
+async function audit(sub, args) {
+  const options = flags(args);
+  const positional = [];
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index].startsWith("--")) index += 1;
+    else positional.push(args[index]);
+  }
+  const since = options.since ? `since=${encodeURIComponent(options.since)}` : "";
+  if (sub === "context") {
+    const answer = await call(
+      `/fleet/accountability/context?reader=auditor${since ? `&${since}` : ""}`,
+    );
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    return console.log(
+      JSON.stringify({ ...answer.body, branches: fleetHeads(options.repo) }, null, 2),
+    );
+  }
+  if (sub === "summary") {
+    const answer = await call(`/fleet/accountability/summary${since ? `?${since}` : ""}`);
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    return console.log(JSON.stringify(answer.body, null, 2));
+  }
+  if (sub === "list") {
+    const answer = await call("/fleet/accountability/findings");
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    const open = answer.body.open ?? [];
+    if (!open.length) return console.log("No open findings.");
+    for (const f of open)
+      console.log(
+        `${f.id} · ${f.severity}${f.seen > 1 ? ` ×${f.seen}` : ""} · ${f.claim}\n    origin ${f.origin}${f.chatTitle ? ` · chat ${f.chatTitle}` : ""}`,
+      );
+    return;
+  }
+  if (sub === "finding") {
+    const [severity, claim] = positional;
+    if (!severity || !claim || !options.evidence || !options.origin) fail(AUDIT_USAGE);
+    const answer = await call("/fleet/accountability/findings", {
+      method: "POST",
+      body: JSON.stringify({
+        severity,
+        claim,
+        evidence: options.evidence,
+        origin: options.origin,
+        chat: options.chat || undefined,
+        rule: options.rule || undefined,
+        actor: thisThread(),
+      }),
+    });
+    if (answer.status !== 200)
+      fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}`);
+    const f = answer.body.finding;
+    return console.log(
+      answer.body.repeated
+        ? `Already filed (${f.id}, ${f.status}); counted again (×${f.seen}).`
+        : `Filed ${f.id}: ${f.severity} · ${f.claim}`,
+    );
+  }
+  fail(AUDIT_USAGE);
+}
+
 const [command, first, ...rest] = process.argv.slice(2);
 if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
@@ -1212,6 +1446,7 @@ else if (command === "on" || command === "ask" || command === "waiting")
   await rosterField(command, [first, ...rest].join(" "));
 else if (command === "role") await role(first, rest);
 else if (command === "decide") await decide(first, rest);
+else if (command === "audit") await audit(first, rest);
 else if (command === "decisions") await decisions(first);
 // The retired turn-report Stop hook may linger in an old settings.json: do nothing for it.
 else if (command === "report" && first === "--hook") process.exit(0);
@@ -1222,5 +1457,5 @@ else if (command === "asks")
   });
 else
   fail(
-    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | role <level> … | decide "<question>" … | decisions [app]',
+    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | role <level> … | audit [context|finding|list|summary …] | decide "<question>" … | decisions [app]',
   );

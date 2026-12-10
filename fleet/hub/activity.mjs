@@ -158,12 +158,15 @@ export function recordActivity(state, entry) {
 }
 
 /**
- * Who did it: "rigo", "dev" (the chat that owns the items), "helper" (another chat), "hub", "agent" or,
+ * Who did it: "rigo", "dev" (the chat that owns the items), "helper" (another chat), "hub", "agent",
+ * "auditor" (#80) or,
  * on a stamped line, "unattributed" (no sign-in and no chat: never Rigo).
  */
 export function actorKind(entry, ownerThread) {
   if (entry.stamp) {
     if (entry.stamp.actor === "rigo") return "rigo";
+    // #80: the auditor only reads and files findings; never Rigo, never the audited agent.
+    if (entry.stamp.actor === "auditor") return "auditor";
     if (entry.stamp.actor !== "agent" || !entry.stamp.chat) return "unattributed";
     return entry.stamp.chat === ownerThread ? "dev" : "helper";
   }
