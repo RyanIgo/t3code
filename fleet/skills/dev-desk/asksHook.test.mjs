@@ -226,7 +226,6 @@ describe("#98 gap 8: asks the hub already lists for Rigo", () => {
     ).toEqual(["Show closed RFIs by default?"]);
   });
   it("reads a batch number as no Work Item", () => {
-    expect(itemRefs("approve batch #6 for #95", { skipBatches: true })).toEqual([95]);
     expect(itemRefs("approve batch #6 for #95")).toEqual([6, 95]);
   });
   it("from an older hub (no batches), flags it as before", () => {
@@ -236,17 +235,17 @@ describe("#98 gap 8: asks the hub already lists for Rigo", () => {
 
 describe("#98 auditor dispute: a separate question beside a batch approval", () => {
   const args = (reply) => ({ asks: [], startedAt: null, reply, waiting: [], batches: [6] });
-  it("keeps the other question on the same line", () => {
+  it("flags the whole line when another question shares it", () => {
     expect(
       unfiledQuestions(
         args("Needs you:\n1. Approve batch #6? Should closed RFIs show by default?"),
       ),
-    ).toEqual(["Should closed RFIs show by default?"]);
+    ).toEqual(["Approve batch #6? Should closed RFIs show by default?"]);
     expect(
       unfiledQuestions(
         args("Needs you:\n1. Approve batch #6 on the hub, and should we keep the old link?"),
       ),
-    ).toEqual(["should we keep the old link?"]);
+    ).toEqual(["Approve batch #6 on the hub, and should we keep the old link?"]);
     // Not split on a dash: when unsure, the whole line stays flagged.
     expect(
       unfiledQuestions(args("Needs you:\n1. Approve batch #6 — then pick a name for the new tab")),
@@ -298,5 +297,27 @@ describe("#98 auditor dispute round 2: only a pure approval of a listed batch is
     expect(unfiledQuestions({ ...args("Needs you:\n1. Approve batch #7."), batches: [6] })).toEqual(
       ["Approve batch #7."],
     );
+  });
+});
+
+describe("#98 auditor dispute round 5: markdown or bare item lists never hide a question", () => {
+  const args = (reply) => ({ asks: [], startedAt: null, reply, waiting: [95, 96], batches: [6] });
+  it("flags a separate ask beside a bolded batch or items listed without parentheses", () => {
+    for (const line of [
+      "Approve **batch #6**; do we need an extra check?",
+      "Approve **batch #6 (#95, #96)** - should #95 also get a card?",
+      "Approve batch #6: #95, #96; do we need an extra check?",
+      "Approve batch #6 #95 #96 and should I start #97?",
+      "Approve `batch #6`, and also pick a name?",
+    ])
+      expect(unfiledQuestions(args(`Needs you:\n1. ${line}`))).toEqual([line]);
+  });
+  it("still skips a plain or bolded approval of a listed batch", () => {
+    for (const line of [
+      "Approve batch #6.",
+      "**Approve batch #6** on the hub.",
+      "Approve _batch #6_ (#95, #96).",
+    ])
+      expect(unfiledQuestions(args(`Needs you:\n1. ${line}`))).toEqual([]);
   });
 });

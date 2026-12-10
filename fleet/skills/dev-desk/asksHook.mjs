@@ -106,16 +106,12 @@ export function questionsInReply(reply) {
 }
 
 /**
- * The Work Item numbers a line points at, ignoring the numbers inside PR and issue links (and,
- * with `skipBatches`, #98, release batch numbers: "batch #6" is no Work Item).
+ * The Work Item numbers a line points at, ignoring the numbers inside PR and issue links.
  */
-export function itemRefs(text, { skipBatches = false } = {}) {
-  let plain = String(text ?? "").replace(/\[(?:PR|Issue)\b[^\]]*\]/gi, "");
-  if (skipBatches) plain = plain.replace(BATCH_REF, " ");
+export function itemRefs(text) {
+  const plain = String(text ?? "").replace(/\[(?:PR|Issue)\b[^\]]*\]/gi, "");
   return [...plain.matchAll(/(?<![\w/])#(\d+)\b/g)].map((match) => Number(match[1]));
 }
-
-const BATCH_REF = /\bbatch(?:es)?\s+#?\d+/gi;
 
 /**
  * The questions in this turn's reply that the turn filed nowhere (#54). A line that only points
@@ -130,19 +126,14 @@ export function unfiledQuestions({ asks, startedAt, reply, waiting = [], batches
   // #98 gap 8: release batches already on Rigo's list for his Approve (`null`: an older hub).
   const proposed = Array.isArray(batches) ? new Set(batches) : null;
   const open = (text, refs) => refs.length === 0 || !refs.every((number) => already.has(number));
-  return questionsInReply(reply).flatMap((text) => {
-    if (!proposed) return open(text, itemRefs(text)) ? [text] : [];
-    // Only a part that is purely "approve batch #N" for a batch he already has is filed (the
-    // hub lists each for his Approve). Anything else on the line stays an ask; when unsure, flag.
-    const rest = lineParts(text)
-      .filter((part) => !approvalOnly(part, proposed))
-      .join(" ")
-      .trim();
-    if (!rest) return [];
-    const kept = rest === text.trim() ? text : rest;
-    // Items a batch approval lists (its parentheses) say nothing about the other ask on the line.
-    const own = kept.replace(BATCH_ITEMS, "");
-    return open(kept, itemRefs(own, { skipBatches: true })) ? [kept] : [];
+  return questionsInReply(reply).filter((text) => {
+    const plain = withoutMarkdown(text);
+    // #98: a line that names any release batch is filed only when every part of it is purely
+    // "approve batch #N" for a batch already on his list (the hub lists each for his Approve).
+    // Anything else on that line keeps the whole line an ask; when unsure, flag.
+    if (proposed && BATCH_MENTION.test(plain))
+      return !lineParts(plain).every((part) => approvalOnly(part, proposed));
+    return open(text, itemRefs(text));
   });
 }
 
@@ -158,7 +149,12 @@ export function lineParts(text) {
     .filter(Boolean);
 }
 
-const BATCH_ITEMS = /\bbatch\s+#?\d+\s*\([^()]*\)/gi;
+const BATCH_MENTION = /\bbatch(?:es)?\b/i;
+
+/** Bold, italics and code marks dropped, so "**batch #6**" reads as "batch #6". */
+function withoutMarkdown(text) {
+  return String(text ?? "").replace(/[*`]|(?<!\w)_+|_+(?!\w)/g, "");
+}
 
 const APPROVAL_ONLY =
   /^(?:please\s+)?approve\s+(?:the\s+)?(?:release\s+)?batch\s+#?(\d+)(?:\s*\(\s*#\d+(?:\s*[,+&]\s*#\d+)*\s*\))?(?:\s+(?:on|in|from)\s+(?:the\s+|your\s+)?(?:hub|phone|deploys(?:\s+view)?|needs you(?:\s+list)?))?\s*[.?!;,]?$/i;
