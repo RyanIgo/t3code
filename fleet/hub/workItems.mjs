@@ -68,6 +68,67 @@ const images = (list) =>
     : [];
 const isAgent = (by) => by === "agent";
 
+// #82: every test card names the build it checks and the preview it runs on. Production hosts:
+// the live hub (`t3-hub`, any domain) plus the apps' live hosts the server passes in. A link to
+// a public host counts as production too; previews run on localhost or the tailnet.
+export const DEFAULT_PRODUCTION_HOSTS = ["t3-hub"];
+const BUILD = /^[0-9a-f]{7,40}$/i;
+const TAILNET_V4 = /^(?:100)\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/;
+
+/** Whether a test card's link points at production rather than a preview. */
+export function isProductionUrl(raw, productionHosts = []) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const named = [...DEFAULT_PRODUCTION_HOSTS, ...productionHosts].map((h) => h.toLowerCase());
+  if (named.some((name) => host === name || host.startsWith(`${name}.`))) return true;
+  if (host === "localhost" || host.endsWith(".localhost") || host === "::1") return false;
+  if (/^127\./.test(host) || host === "0.0.0.0") return false;
+  if (host.endsWith(".ts.net")) return false;
+  const v4 = TAILNET_V4.exec(host);
+  if (v4 && Number(v4[1]) >= 64 && Number(v4[1]) <= 127) return false;
+  if (/^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host)) return false;
+  return true;
+}
+
+/** Whether the item went out in a release batch whose deploy finished. */
+const deployedItem = (state, item) =>
+  (state.batches ?? []).some(
+    (batch) => batch.status === "used" && (batch.items ?? []).includes(item.number),
+  );
+
+/**
+ * A test card's build (commit) and preview link, or the error saying what's missing. `previous`
+ * is the card being replaced (its values stand unless the body changes them).
+ */
+function testTarget(state, item, body, previous, productionHosts) {
+  const build = "build" in body ? clip(body.build, 40) : (previous?.build ?? "");
+  const preview = "preview" in body ? clip(body.preview, MAX.field) : (previous?.preview ?? "");
+  const missing = [];
+  if (!build) missing.push("the build it checks (--build <commit sha>)");
+  if (!preview) missing.push("the preview it runs on (--preview <url>)");
+  if (missing.length > 0) return { error: `A test card needs ${missing.join(" and ")}.` };
+  if (!BUILD.test(build))
+    return { error: `--build is a commit sha (7 to 40 hex characters), not "${build}".` };
+  let url;
+  try {
+    url = new URL(preview);
+  } catch {
+    url = null;
+  }
+  if (!url || (url.protocol !== "http:" && url.protocol !== "https:"))
+    return { error: `--preview is a link (http:// or https://), not "${preview}".` };
+  if (isProductionUrl(preview, productionHosts) && !deployedItem(state, item))
+    return {
+      error: `${url.host} is production, and #${item.number} isn't in a deployed release batch. Point the card at the preview (the dev branch's test build) instead.`,
+    };
+  return { build: build.toLowerCase(), preview };
+}
+
 export function emptyItems() {
   return {
     nextNumber: 1,
@@ -262,7 +323,11 @@ const firstLine = (text) => String(text ?? "").split("\n")[0];
  * One change to a chat's items: create, update, status, comment, result (pass/fail a test card),
  * answer (a question card) or remove. Returns { state, item?, comment? } or { error }.
  */
-export function changeItems(current, body, { at, by, id, actor, owner = null, repoBusy = null }) {
+export function changeItems(
+  current,
+  body,
+  { at, by, id, actor, owner = null, repoBusy = null, productionHosts = [] },
+) {
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
   const op = body?.op;
@@ -487,7 +552,13 @@ export function changeItems(current, body, { at, by, id, actor, owner = null, re
       comment.answer = null;
     }
     if (kind === "test" && !text) return { error: "A test card needs what to check." };
-    if (kind === "test") comment.pass = optional(body.pass, MAX.field);
+    if (kind === "test") {
+      const target = testTarget(state, item, body, null, productionHosts);
+      if (target.error) return { error: target.error };
+      comment.build = target.build;
+      comment.preview = target.preview;
+      comment.pass = optional(body.pass, MAX.field);
+    }
     // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
     if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
     // A new check or question is Rigo's move again: it takes the item off hold.
@@ -751,11 +822,21 @@ export function changeItems(current, body, { at, by, id, actor, owner = null, re
     } else {
       const text = "text" in body ? clip(body.text, MAX.text) : test.text;
       if (!text) return { error: "A test card needs what to check." };
+      const target = testTarget(state, item, body, test, productionHosts);
+      if (target.error) return { error: target.error };
       test.history = [
         ...(test.history ?? []),
-        { at: test.editedAt ?? test.at, text: test.text, pass: test.pass ?? null },
+        {
+          at: test.editedAt ?? test.at,
+          text: test.text,
+          pass: test.pass ?? null,
+          build: test.build ?? null,
+          preview: test.preview ?? null,
+        },
       ].slice(-10);
       test.text = text;
+      test.build = target.build;
+      test.preview = target.preview;
       if ("pass" in body) test.pass = optional(body.pass, MAX.field);
       test.editedAt = at;
     }

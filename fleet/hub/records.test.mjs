@@ -49,7 +49,14 @@ function hub() {
   );
   items = step(
     items,
-    { op: "comment", item: 30, kind: "test", text: "Open a To Do link" },
+    {
+      op: "comment",
+      item: 30,
+      kind: "test",
+      build: "abc1234",
+      preview: "http://localhost:5173/",
+      text: "Open a To Do link",
+    },
     at(3),
     "agent",
   );

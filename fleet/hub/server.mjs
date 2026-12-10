@@ -34,6 +34,7 @@ import {
 import {
   clearedCookie,
   createLimiter,
+  createSetupCode,
   endSession,
   sessionCookie,
   sessionToken,
@@ -742,7 +743,7 @@ async function publishArtifact(id, create, req, reply, login) {
   if (kind === "sheet") {
     reply(410, {
       error:
-        'Test sheets are retired: post each check as a test card on the Work Item (dev-desk: items test <#n> "<what to do>" --pass "<what passing looks like>").',
+        'Test sheets are retired: post each check as a test card on the Work Item (dev-desk: items test <#n> "<what to do>" --build <sha> --preview <url> --pass "<what passing looks like>").',
     });
     return true;
   }
@@ -825,6 +826,23 @@ const liveApps = () => {
   } catch {
     return DEFAULT_LIVE_APPS;
   }
+};
+
+// #82: test cards may not point at production. The apps' live hosts (from their health pages) and
+// any extra in HUB_PRODUCTION_HOSTS; the live hub itself is built in (workItems.mjs).
+const productionHosts = () => {
+  const hosts = (process.env.HUB_PRODUCTION_HOSTS ?? "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter(Boolean);
+  for (const health of Object.values(liveApps())) {
+    try {
+      hosts.push(new URL(health).hostname);
+    } catch {
+      // not a link; skip
+    }
+  }
+  return hosts;
 };
 
 async function readNotesDocument() {
@@ -1633,6 +1651,16 @@ let rigoAuth = (() => {
   }
 })();
 const signInLimit = createLimiter();
+// #81: while no password exists, the first one needs this one-time code. It lives only in memory
+// and in this log line (read it on t3-hub over SSH); no API ever returns it.
+const setupCode = createSetupCode();
+function ensureSetupCode() {
+  if (rigoAuth.hash || setupCode.live()) return;
+  log("first-password setup code (one use; enter it on the hub page)", {
+    setupCode: setupCode.issue(),
+  });
+}
+ensureSetupCode();
 
 function saveAuth(next) {
   NodeFS.mkdirSync(DATA_ROOT, { recursive: true, mode: 0o700 });
@@ -1646,8 +1674,8 @@ function saveAuth(next) {
 const rigoSignedIn = (req) => sessionValid(rigoAuth, sessionToken(req.headers.cookie));
 
 // GET /fleet/signin: { passwordSet, signedIn }. POST /fleet/signin { password } signs in;
-// POST /fleet/signin/password { current?, password } sets it (set-once, then needs the current
-// one); POST /fleet/signout ends the session. Only from the hub page in a browser: no CLI or
+// POST /fleet/signin/password { current?, setupCode?, password } sets it (the first time only with
+// the setup code from the server log, #81; then only with the current one); POST /fleet/signout ends the session. Only from the hub page in a browser: no CLI or
 // desk.mjs path takes a password.
 async function handleSignIn(pathname, req, res) {
   if (
@@ -1686,9 +1714,17 @@ async function handleSignIn(pathname, req, res) {
   const body = await readJsonBody(req);
   const next = structuredClone(rigoAuth);
   if (pathname === "/fleet/signin/password") {
-    const outcome = setPassword(next, { current: body?.current, password: body?.password });
+    ensureSetupCode();
+    const outcome = setPassword(
+      next,
+      { current: body?.current, password: body?.password, setupCode: body?.setupCode },
+      setupCode,
+    );
     if (outcome.failed) signInLimit.fail();
-    if (outcome.error) return (send(res, outcome.status, { error: outcome.error }), true);
+    if (outcome.error) {
+      if (!rigoAuth.hash) log("first password refused", { reason: outcome.error });
+      return (send(res, outcome.status, { error: outcome.error }), true);
+    }
     log(rigoAuth.hash ? "password changed" : "password set");
   } else {
     if (!next.hash) return (send(res, 409, { error: "Set your password first." }), true);
@@ -1794,6 +1830,7 @@ async function handleWorkItems(pathname, req, res, login) {
       actor: actorOf(body) ?? threadId,
       owner: threadId,
       repoBusy: body?.op === "deploy-start" ? repoDeploying(doc, threadId) : null,
+      productionHosts: productionHosts(),
     });
     if (result.error) return result;
     recordActivity(

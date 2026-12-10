@@ -20,7 +20,18 @@ const chats = new Map([["a", { environmentId: "e1", title: "Precon" }]]);
 const now = Date.parse("2026-12-07T12:00:00Z");
 const created = () => step(emptyItems(), { op: "create", title: "Export drops alternates" });
 const withCheck = () =>
-  step(created(), { op: "comment", item: 1, kind: "test", text: "Export a bid" }, "agent");
+  step(
+    created(),
+    {
+      op: "comment",
+      item: 1,
+      kind: "test",
+      build: "abc1234",
+      preview: "http://localhost:5173/",
+      text: "Export a bid",
+    },
+    "agent",
+  );
 
 describe("whose move", () => {
   it("is Rigo's with an open check, and the agent's at Test with nothing open", () => {
@@ -102,7 +113,18 @@ describe("waiting and parked", () => {
     const check = state.items[0].comments.find((c) => c.kind === "test");
     state = step(state, { op: "result", item: 1, test: check.id, outcome: "pass" });
     expect(state.items[0].status).toBe("parked");
-    state = step(state, { op: "comment", item: 1, kind: "test", text: "Try again" }, "agent");
+    state = step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Try again",
+      },
+      "agent",
+    );
     expect(state.items[0].status).toBe("test");
     expect(state.items[0].hold).toBeUndefined();
     expect(itemMove(state.items[0])).toBe("you");
@@ -216,7 +238,14 @@ describe("closing (#7 round 2)", () => {
     expect(itemSummary(reopened.items[0]).wontDo).toBeNull();
     const checked = step(
       wont(),
-      { op: "comment", item: 1, kind: "test", text: "Try again" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Try again",
+      },
       "agent",
     );
     expect(checked.items[0].status).toBe("test");

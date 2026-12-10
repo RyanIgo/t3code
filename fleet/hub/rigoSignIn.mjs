@@ -1,6 +1,7 @@
 // Fleet hub (#70): Rigo's password sign-in. Agents share his Tailscale login, so a write counts as
 // Rigo only with this session cookie. The password is set once on the hub page (changing it needs
-// the current one); only a salted scrypt hash is kept. Sessions are stored as sha256 of the token.
+// the current one; the first one needs the one-time setup code from the server log, #81); only a
+// salted scrypt hash is kept. Sessions are stored as sha256 of the token.
 
 import * as NodeCrypto from "node:crypto";
 
@@ -85,19 +86,59 @@ export function sessionCookie(token, expires) {
 export const clearedCookie = () =>
   `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
 
+export const SETUP_CODE_MISSING =
+  "Enter the setup code. It is printed only in the hub's server log: on t3-hub, run `journalctl --user -u t3-fleet-hub | grep setupCode`.";
+
 /**
- * Sets the password (in place): only while none exists, or with the right current one. Ends every
- * other session. Answers { ok } or { error, status, failed } (`failed`: a wrong password, for the
- * rate limit).
+ * #81: the one-time setup code for the first password. Page headers alone can be faked by an agent
+ * sharing Rigo's login, so the first password also needs this code, which exists only in the hub's
+ * memory and its server log. It is never returned by any API, and it is used up by one success.
  */
-export function setPassword(auth, { current, password }) {
+export function createSetupCode() {
+  let code = null;
+  return {
+    /** A fresh code (replaces any earlier one); the caller logs it. */
+    issue() {
+      code = NodeCrypto.randomBytes(9).toString("base64url");
+      return code;
+    },
+    /** Whether a code is waiting to be used. */
+    live: () => code !== null,
+    matches(given) {
+      if (code === null || typeof given !== "string") return false;
+      const a = NodeCrypto.createHash("sha256").update(given.trim()).digest();
+      const b = NodeCrypto.createHash("sha256").update(code).digest();
+      return NodeCrypto.timingSafeEqual(a, b);
+    },
+    clear() {
+      code = null;
+    },
+  };
+}
+
+/**
+ * Sets the password (in place): the first one only with the setup code (#81), later ones only with
+ * the right current one. Ends every other session. Answers { ok } or { error, status, failed }
+ * (`failed`: a wrong password or code, for the rate limit). A successful first set uses up the code.
+ */
+export function setPassword(auth, { current, password, setupCode }, setup) {
   if (typeof password !== "string" || password.length < MIN_PASSWORD)
     return { error: `Use at least ${MIN_PASSWORD} characters.`, status: 400 };
   if (password.length > 200) return { error: "That password is too long.", status: 400 };
-  if (auth.hash && !verifyPassword(current ?? "", auth.hash))
-    return { error: "The current password is wrong.", status: 403, failed: true };
+  if (auth.hash) {
+    if (!verifyPassword(current ?? "", auth.hash))
+      return { error: "The current password is wrong.", status: 403, failed: true };
+  } else if (!setup?.matches(setupCode)) {
+    return {
+      error: setupCode ? "That setup code is wrong or already used." : SETUP_CODE_MISSING,
+      status: 403,
+      failed: Boolean(setupCode),
+    };
+  }
+  const first = !auth.hash;
   auth.hash = hashPassword(password);
   auth.sessions = [];
+  if (first) setup.clear();
   return { ok: true };
 }
 
