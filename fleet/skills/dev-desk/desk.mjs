@@ -25,7 +25,13 @@ import {
   releaseBrief,
   releaseStepsFrom,
 } from "./brief.mjs";
-import { batchFlags, cutReleaseBranch, FLAGS_FILE, shippedFlags } from "./releaseCut.mjs";
+import {
+  batchFlags,
+  cutReleaseBranch,
+  FLAGS_FILE,
+  shippedFlags,
+  unbatchedUnflagged,
+} from "./releaseCut.mjs";
 
 function fail(message) {
   console.error(message);
@@ -1194,6 +1200,11 @@ async function items(sub, allArgs) {
       if (batch.release)
         fail(
           `Batch #${batch.number} already has release branch ${batch.release.branch} at ${batch.release.commit}. Deploy from a checkout of it.`,
+        );
+      const riders = unbatchedUnflagged(answer.body.items, batch);
+      if (riders.length)
+        await bounce(
+          `Not cut: the dev branch carries work with no release flag that isn't in batch #${batch.number}, so it would ship live without Rigo's approval: ${riders.map((item) => `#${item.number} ${item.title}`).join("; ")}. Propose a batch that includes it (items release propose), or revert its merge from the dev branch (then: items flag <n> reverted <revert commit sha>).`,
         );
       const blocked = (answer.body.items ?? []).filter(
         (item) => batch.items.includes(item.number) && (item.flagged === false || item.unflaggable),

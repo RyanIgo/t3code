@@ -5,7 +5,13 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { batchFlags, cutReleaseBranch, releaseFlagsText, shippedFlags } from "./releaseCut.mjs";
+import {
+  batchFlags,
+  cutReleaseBranch,
+  releaseFlagsText,
+  shippedFlags,
+  unbatchedUnflagged,
+} from "./releaseCut.mjs";
 
 const file = (flags) => JSON.stringify({ about: "x", flags }, null, 2);
 
@@ -19,6 +25,25 @@ describe("#69 release cut", () => {
       { id: "wi_5", number: 5, flagged: true },
     ];
     expect(batchFlags(items, [1, 2, 3, 4])).toEqual(["wi_1", "named"]);
+  });
+
+  it("refuses a cut while unflaggable merged work outside the batch would ride along (0fecf16fd5b6)", () => {
+    const merged = { progress: { stage: "merged" } };
+    const items = [
+      { number: 1, ...merged, flagged: true },
+      { number: 2, ...merged, unflaggable: { reason: "cleanup" } },
+      { number: 3, status: "done", flagged: false },
+      { number: 4, status: "agent", unflaggable: { reason: "not merged yet" } },
+      { number: 5, ...merged, unflaggable: { reason: "x" }, reverted: { at: "t" } },
+      { number: 6, status: "done", flagged: false, deployedAt: "t" },
+      { number: 7, status: "test", flagged: false, live: { build: "abc" } },
+      { number: 8, ...merged, unflaggable: { reason: "x" }, stashed: true },
+      { number: 9, status: "test", unflaggable: { reason: "in the batch" } },
+      { number: 10, ...merged, unflaggable: { reason: "carried by Deploy anyway" } },
+    ];
+    const batch = { items: [1, 9], bypass: { carried: [10] } };
+    expect(unbatchedUnflagged(items, batch).map((item) => item.number)).toEqual([2, 3]);
+    expect(unbatchedUnflagged(items, { items: [1, 2, 3, 9, 10] })).toEqual([]);
   });
 
   it("only the named flags go to everyone; the rest keep their stage (dark on live)", () => {

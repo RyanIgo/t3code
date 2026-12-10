@@ -23,6 +23,26 @@ export function batchFlags(items, numbers) {
 }
 
 /**
+ * Auditor contract break 0fecf16fd5b6: a cut at a dev commit carries every merge on it, and work
+ * with no release flag ships live. So the cut refuses while the dev branch carries such work
+ * (merged, test or done; not reverted, stashed or already live) that isn't in the approved batch
+ * and that Rigo's "Deploy anyway" didn't carry. Passed or not: it isn't in what he approved.
+ */
+export function unbatchedUnflagged(items, batch) {
+  const inBatch = new Set([...(batch?.items ?? []), ...(batch?.bypass?.carried ?? [])]);
+  return (items ?? []).filter(
+    (item) =>
+      !itemBehindFlag(item) &&
+      !inBatch.has(item.number) &&
+      (item.progress?.stage === "merged" || item.status === "test" || item.status === "done") &&
+      !item.reverted &&
+      !item.stashed &&
+      !item.deployedAt &&
+      !item.live,
+  );
+}
+
+/**
  * The release-flags.json text for the release branch: each of `names` at stage "everyone" (on for
  * everyone on live); every other flag keeps its stage, so unpassed work stays at "dev" (dark).
  * `missing` lists names the file doesn't have (that item's work isn't gated in the code).
