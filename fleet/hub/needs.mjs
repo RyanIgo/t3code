@@ -203,3 +203,23 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
   // #95: the one Needs you number (with its groups), the same on every screen.
   return { needs, snoozed, count: needsYouCount(needs, testCardsWaiting(workItems)) };
 }
+
+const SNOOZE_OPS = new Set(["snooze", "question-snooze", "chat-ask-snooze"]);
+
+/** #99: whether a Work Items write is a snooze, which goes through POST /fleet/snooze instead. */
+export const isSnoozeWrite = (body) =>
+  SNOOZE_OPS.has(body?.op) || (body?.op === "stall-ack" && body?.until != null);
+
+/**
+ * #99: the Work Items change that snoozes a Needs you entry until a time (POST /fleet/snooze
+ * { need }): a stall, a chat's question, an item's question card, else what was raised.
+ */
+export function needSnoozeBody(need, until) {
+  const item = need?.item?.id ?? need?.item ?? undefined;
+  if (need?.stalled === true) return { op: "stall-ack", item, until };
+  if (typeof need?.chatAsk === "string")
+    return { op: "chat-ask-snooze", chatAsk: need.chatAsk, until };
+  if (typeof need?.question === "string")
+    return { op: "question-snooze", item, question: need.question, until };
+  return { op: "snooze", item, until };
+}

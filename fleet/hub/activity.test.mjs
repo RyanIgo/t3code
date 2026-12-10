@@ -6,7 +6,6 @@ import {
   activityWhat,
   actorKind,
   actorOf,
-  auditActivity,
   hubBuild,
   hubEnvironment,
   MAX_ACTIVITY,
@@ -114,18 +113,6 @@ describe("work item activity (#67)", () => {
       recordActivity(state, { at: String(i), by: "rigo", what: "x" });
     expect(state.activity).toHaveLength(MAX_ACTIVITY);
     expect(state.activity[0].at).toBe("5");
-  });
-
-  it("audits a chat since a time, with each item's title", () => {
-    let state = run(emptyItems(), { op: "create", title: "Header overlaps" }, "rigo");
-    state.activity[0].at = "2026-12-01T00:00:00Z";
-    state = run(state, { op: "comment", item: 1, kind: "note", text: "done", actor: HELPER });
-    const all = auditActivity(state, OWNER);
-    expect(all).toHaveLength(2);
-    const recent = auditActivity(state, OWNER, "2026-12-05T00:00:00Z");
-    expect(recent).toEqual([
-      expect.objectContaining({ kind: "helper", title: "Header overlaps", what: "note: done" }),
-    ]);
   });
 });
 

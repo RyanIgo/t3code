@@ -14,11 +14,8 @@ const chat = (threadId: string, status: string, extra: Partial<FleetChat> = {}):
   ...extra,
 });
 
+const apps = ["BizDev Leads", "Precon"];
 const hub: HubSidebar = {
-  repos: [
-    { app: "BizDev Leads", repo: null },
-    { app: "Precon", repo: "cfevans/precon" },
-  ],
   threads: [
     {
       environmentId: "e1",
@@ -138,6 +135,7 @@ describe("buildByRepo", () => {
         chat("busy", "working"),
       ],
       hub,
+      apps,
     );
     expect(
       sections.map((s) => [s.app, s.needsYou, s.groups.map((g) => g.group), s.done.length]),
@@ -148,11 +146,11 @@ describe("buildByRepo", () => {
   });
 
   it("puts repos with nothing open last", () => {
-    const sections = buildByRepo([chat("ticket", "ready")], hub);
+    const sections = buildByRepo([chat("ticket", "ready")], hub, apps);
     expect(sections.map((s) => s.app)).toEqual(["Precon", "BizDev Leads"]);
   });
 
   it("shows nothing until the hub answers", () => {
-    expect(buildByRepo([chat("front", "input")], null)).toEqual([]);
+    expect(buildByRepo([chat("front", "input")], null, apps)).toEqual([]);
   });
 });

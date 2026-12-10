@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
+import { repoPages } from "./projects.mjs";
 import { sidebarView } from "./sidebarView.mjs";
 
 const chats = [
@@ -55,7 +56,7 @@ it("puts each chat in its repo's group: ticket, agent role or other", () => {
   ]);
 });
 
-it("lists tickets waiting on Rigo that have no open chat, and every repo with its GitHub repo", () => {
+it("lists tickets waiting on Rigo that have no open chat", () => {
   const view = sidebarView(structuredClone(doc), chats);
   expect(view.waiting).toEqual([
     {
@@ -66,7 +67,9 @@ it("lists tickets waiting on Rigo that have no open chat, and every repo with it
       at: null,
     },
   ]);
-  expect(view.repos).toEqual([
+  // #99: the repo list is GET /fleet/home's, not the sidebar's.
+  expect("repos" in view).toBe(false);
+  expect(repoPages(structuredClone(doc))).toEqual([
     { app: "BizDev Leads", repo: null },
     { app: "Precon", repo: "cfevans/precon" },
   ]);

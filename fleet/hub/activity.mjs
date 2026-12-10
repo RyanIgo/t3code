@@ -208,20 +208,3 @@ export function activityView(state, ownerThread, limit = VIEW_ACTIVITY) {
     filter: stampFilter(entry.stamp),
   }));
 }
-
-/**
- * GET /fleet/audit: the chat's actor-tagged log since a time (all of it without one), oldest
- * first, each line with its item's number and title.
- */
-export function auditActivity(state, ownerThread, since = null) {
-  const from = since ? Date.parse(since) : Number.NaN;
-  const titles = new Map((state?.items ?? []).map((item) => [item.number, item.title]));
-  return (state?.activity ?? [])
-    .filter((entry) => !Number.isFinite(from) || Date.parse(entry.at) >= from)
-    .map((entry) => ({
-      ...entry,
-      kind: actorKind(entry, ownerThread),
-      filter: stampFilter(entry.stamp),
-      title: entry.item === null ? null : (titles.get(entry.item) ?? null),
-    }));
-}

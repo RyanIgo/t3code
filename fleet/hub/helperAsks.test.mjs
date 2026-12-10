@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { activityEntry } from "./activity.mjs";
 import { needsList } from "./needs.mjs";
-import { phoneNow } from "./phoneNow.mjs";
+import { needsView } from "./phoneNow.mjs";
 import { itemAsks, waitingItemNumbers } from "./staleAsks.mjs";
 import { planHelperWake, stallOf } from "./stalls.mjs";
 import {
@@ -61,7 +61,7 @@ describe("#74: a helper's question goes to its dev thread first", () => {
     expect(needs(state)).toEqual([]);
     expect(waitingItemNumbers(state)).toEqual([]);
     expect(itemAsks(state)).toEqual([]);
-    expect(phoneNow({ [DEV]: state }, new Map(), [], Date.parse(at(59))).asks).toEqual([]);
+    expect(needsView({ [DEV]: state }, new Map(), [], Date.parse(at(59))).asks).toEqual([]);
 
     expect(
       planHelperWake(state, body, state.items[0], {
@@ -146,7 +146,7 @@ describe("#74: a helper's question goes to its dev thread first", () => {
     ).state;
     expect(itemSummary(state.items[0])).toMatchObject({ questions: 1, withDev: 0, needsYou: true });
     expect(needs(state)).toMatchObject([{ kind: "question", text: "Change the login screen?" }]);
-    expect(phoneNow({ [DEV]: state }, new Map(), [], Date.parse(at(59))).asks).toHaveLength(1);
+    expect(needsView({ [DEV]: state }, new Map(), [], Date.parse(at(59))).asks).toHaveLength(1);
     expect(waitingItemNumbers(state)).toEqual([1]);
     expect(
       activityEntry(

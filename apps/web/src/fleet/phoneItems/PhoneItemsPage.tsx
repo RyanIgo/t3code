@@ -595,17 +595,8 @@ export function PhoneItemsPage(props: {
   readonly environmentId: string | null;
   /** #94: the item a link named (&item=<number>), opened first. */
   readonly item?: number | null;
-  /**
-   * #11 pass 3: drawn in the desktop home's right-hand area. The open item is the home's (it is in
-   * the address), and Back closes the panel instead of leaving the page.
-   */
-  readonly embedded?: {
-    readonly item: number | null;
-    readonly onItem: (number: number | null) => void;
-    readonly onClose: () => void;
-  };
 }) {
-  const { threadId, embedded } = props;
+  const { threadId } = props;
   const { isMobile } = useSidebar();
   const { items, loaded, app, agent, meta, error, lastOkAt } = useWorkItems(threadId);
   const threads = useVisibleThreadShells();
@@ -620,32 +611,21 @@ export function PhoneItemsPage(props: {
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
   // #90: the pinned Agent asks entry opens like an item (number 0 in the desktop home's address).
-  const asksOpen = embedded ? embedded.item === 0 : ownOpenId === AGENT_ASKS_ID;
-  const open = asksOpen
-    ? null
-    : ((embedded
-        ? items.find((item) => item.number === embedded.item)
-        : phoneOpenItem(items, ownOpenId, linked)) ?? null);
+  const asksOpen = ownOpenId === AGENT_ASKS_ID;
+  const open = asksOpen ? null : phoneOpenItem(items, ownOpenId, linked);
   const setOpenId = (id: string | null) => {
-    if (!embedded) {
-      setLinked(null);
-      return setOwnOpenId(id);
-    }
-    embedded.onItem(
-      id === AGENT_ASKS_ID ? 0 : (items.find((item) => item.id === id)?.number ?? null),
-    );
+    setLinked(null);
+    setOwnOpenId(id);
   };
   const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
 
   const back = (
-    <Tip tip={open || asksOpen ? "All items" : embedded ? "Close" : "Back"}>
+    <Tip tip={open || asksOpen ? "All items" : "Back"}>
       <Button
         size="icon-lg"
         variant="ghost"
-        aria-label={open || asksOpen ? "All items" : embedded ? "Close" : "Back"}
-        onClick={() =>
-          open || asksOpen ? setOpenId(null) : embedded ? embedded.onClose() : router.history.back()
-        }
+        aria-label={open || asksOpen ? "All items" : "Back"}
+        onClick={() => (open || asksOpen ? setOpenId(null) : router.history.back())}
       >
         <ChevronLeftIcon />
       </Button>
@@ -692,14 +672,9 @@ export function PhoneItemsPage(props: {
         start={back}
         end={chatButton}
         bordered
-        noSidebar={!embedded && isMobile}
+        noSidebar={isMobile}
       />
-      <div
-        className={cn(
-          "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3",
-          embedded ? "pb-8 *:mx-auto *:w-full *:max-w-3xl" : "pb-24",
-        )}
-      >
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-24">
         {asksOpen ? (
           <AgentAsksView
             phone

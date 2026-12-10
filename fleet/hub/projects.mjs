@@ -391,6 +391,11 @@ export function projectList(doc) {
   return [...apps.values()].sort((a, b) => a.app.localeCompare(b.app));
 }
 
+/** Each repo page's app and GitHub repo, for matching a chat's project to its page. */
+export function repoPages(doc) {
+  return projectList(doc).map(({ app }) => ({ app, repo: projectView(doc, app).repo }));
+}
+
 /** Where an agent is: working (changed in the last 10 minutes), waiting on Rigo, or idle. */
 function agentState(work, nowMs) {
   if (work.waitingOnRigo) return "waiting";
@@ -415,7 +420,7 @@ function agentChat(threadId, work, nowMs, queued = []) {
  * Sets one chat's agent type for an app (frontend, developer, maintenance), or clears it with
  * null so the chat is a plain chat again. Other chats of the same type keep theirs.
  */
-export function setAgentRole(doc, appName, threadId, role, at) {
+export function setAgentRole(doc, appName, threadId, role, at, feature = null) {
   const app = appKey(appName);
   if (!app) return { error: "app required" };
   if (typeof threadId !== "string" || !threadId.trim()) return { error: "chat required" };
@@ -442,6 +447,10 @@ export function setAgentRole(doc, appName, threadId, role, at) {
   // Support is short-term (#32): it keeps the day it started, so the audit can flag one left open.
   if (role === "support") doc.work[threadId].supportSince ??= at;
   else delete doc.work[threadId].supportSince;
+  // #71: the feature a Project thread takes live, or a Monitoring thread watches.
+  const named =
+    typeof feature === "string" ? feature.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+  if (WATCH_ROLES.includes(role) && named) doc.work[threadId].feature = named;
   // The first chat of a type becomes its record's chat; moving a record is a records change.
   const key = recordKey(app, role);
   if (STANDING_ROLES.includes(role) && !doc.records?.[key]?.chat) {

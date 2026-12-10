@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { fleetChatOf, type HubSidebar } from "./fleetSidebarData";
 
 const hub: HubSidebar = {
-  repos: [{ app: "Precon", repo: "cfevans/precon" }],
   threads: [
     {
       environmentId: "e1",

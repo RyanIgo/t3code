@@ -4,31 +4,22 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { ArchiveIcon, Trash2Icon } from "lucide-react";
-import { type ReactElement, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { toastManager } from "~/components/ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useThreadActions } from "~/hooks/useThreadActions";
 
 import type { WorkItem } from "./workItems";
 import { changeWorkItems } from "./workItemsStore";
 import { settle } from "../settle";
+import { Tip } from "../TipButton";
 
 /**
  * Fleet fork (#29): delete a Work Item, and archive or delete the chat, from the top of the Items
  * panel. Stash stays the way to set an item aside; Delete removes it for good.
  */
-
-function Tip(props: { readonly tip: string; readonly children: ReactElement }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={props.children} />
-      <TooltipPopup>{props.tip}</TooltipPopup>
-    </Tooltip>
-  );
-}
 
 const iconButton =
   "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-4";

@@ -1,5 +1,4 @@
 import { refreshNeeds } from "../needs/needsData";
-import { refreshPhoneNow } from "../phoneNow/phoneNowData";
 import { changeWorkItems, freshWorkItems } from "../workItems/workItemsStore";
 import { messageAgent, moveBacklogItem } from "./phoneReposData";
 import { chipLabel, type SteerChip } from "./steer";
@@ -95,6 +94,6 @@ export async function sendSteer(
       });
     }
   }
-  await Promise.all([refreshPhoneNow(), refreshNeeds()]).catch(() => undefined);
+  await refreshNeeds().catch(() => undefined);
   return { sent, failed, switched };
 }

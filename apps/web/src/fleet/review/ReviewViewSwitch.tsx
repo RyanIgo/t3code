@@ -5,7 +5,7 @@ import {
   type ReviewView,
   useReviewView,
 } from "../../components/review/reviewWindow";
-import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { useOnHub } from "../onHub";
 
 const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string }> = [
   { value: "chat", label: "Chat" },
@@ -18,7 +18,7 @@ const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string 
  */
 export function ReviewViewSwitch() {
   const view = useReviewView();
-  const onHub = useHubSidebar() !== null;
+  const onHub = useOnHub();
   if (!onHub) return null;
   return (
     <div

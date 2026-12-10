@@ -6,10 +6,9 @@ import {
   XIcon,
   ZapIcon,
 } from "lucide-react";
-import { type ReactElement, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
 import {
@@ -23,18 +22,10 @@ import {
   waitingToDeploy,
   type WorkItem,
 } from "./workItems";
+import { Tip } from "../TipButton";
 
 /** The list's id for the Deploys entry, so it can be selected like an item. */
 export const DEPLOYS_ID = "deploys";
-
-function Tip(props: { readonly tip: string; readonly children: ReactElement }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={props.children} />
-      <TooltipPopup>{props.tip}</TooltipPopup>
-    </Tooltip>
-  );
-}
 
 const STATUS_LABEL: Record<DeployStatus, string> = {
   requested: "asked for",

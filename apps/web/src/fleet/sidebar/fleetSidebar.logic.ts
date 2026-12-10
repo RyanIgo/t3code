@@ -111,10 +111,14 @@ const GROUP_ORDER: readonly FleetGroup[] = [
  * Each repo with its chats in Tickets, the three agents and Other. Repos the hub knows come
  * first in its order; a chat the hub hasn't placed yet (new, or off the hub) isn't listed.
  */
-export function buildByRepo(chats: readonly FleetChat[], hub: HubSidebar | null): RepoSection[] {
+export function buildByRepo(
+  chats: readonly FleetChat[],
+  hub: HubSidebar | null,
+  repoApps: readonly string[],
+): RepoSection[] {
   if (!hub) return [];
   const byKey = hubThreads(hub);
-  const apps = hub.repos.map((r) => r.app);
+  const apps = [...repoApps];
   const sections = new Map<
     string,
     { groups: Map<FleetGroup, RepoGroup["chats"][number][]>; done: FleetChat[] }

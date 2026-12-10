@@ -17,12 +17,13 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import {
-  NEED_LABEL,
+  needTag,
   type Need,
-  needAnswerBody,
+  answerNeed,
   needLink,
   needSource,
-  needSnoozeBody,
+  snooze,
+  snoozeTimes,
   refreshNeeds,
   reminderKey,
 } from "../needs/needsData";
@@ -34,15 +35,11 @@ import { TICKET_ENDINGS, timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import {
   needWhere,
-  phoneSnoozeTimes,
-  refreshPhoneNow,
   rowSnoozeKey,
   shortLinks,
-  snoozeRow,
   closeTicket,
   type Hotfix,
   onMachine,
-  snoozeTicket,
   ticketNext,
   type UrgentRow,
 } from "./phoneNowData";
@@ -61,17 +58,6 @@ import { PanelTitle, useInlinePanel } from "./panelTitle";
 import { RemindAtComputer } from "./RemindAtComputer";
 import { Tip } from "../TipButton";
 import { useRepoLinks } from "../useRepoLinks";
-
-const needLabel = (need: Need) =>
-  need.deploy !== undefined
-    ? "Deploy failed"
-    : need.deployed !== undefined
-      ? "Deployed"
-      : need.batch !== undefined
-        ? "Release batch"
-        : need.chatAsk !== undefined
-          ? "From chat"
-          : NEED_LABEL[need.kind];
 
 /**
  * Fleet fork (#2): any Urgent row on the phone's Now opens this sheet: what it is, Snooze (1 h,
@@ -137,8 +123,8 @@ export function NeedSheetContent({
 /** Snooze a row by its own record (a Work Item block, a ticket) or by its row key. */
 function snoozeFor(row: UrgentRow, until: Date): Promise<unknown> {
   if (row.kind === "need" && (row.need.item || row.need.chatAsk !== undefined))
-    return changeWorkItems(row.need.threadId, needSnoozeBody(row.need, until));
-  if (row.kind === "hotfix") return snoozeTicket(row.ticket, until);
+    return snooze({ need: row.need }, until);
+  if (row.kind === "hotfix") return snooze({ ticket: row.ticket }, until);
   const key = rowSnoozeKey(row)!;
   const [title, detail] =
     row.kind === "chat"
@@ -149,7 +135,7 @@ function snoozeFor(row: UrgentRow, until: Date): Promise<unknown> {
             `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"}`,
           ]
         : [row.need.chat ?? row.need.app ?? "A deploy", shortLinks(row.need.text)];
-  return snoozeRow({ key, until, rowAt: row.at, title, detail });
+  return snooze({ row: { key, rowAt: row.at, title, detail } }, until);
 }
 
 export function SheetFrame({
@@ -224,7 +210,7 @@ export function SnoozeButtons(props: {
         <AlarmClockIcon className="size-3.5" /> Snooze
       </span>
       <div className="flex gap-1.5">
-        {phoneSnoozeTimes(props.now).map((time) => (
+        {snoozeTimes(props.now).map((time) => (
           <Button
             key={time.label}
             variant="outline"
@@ -259,7 +245,7 @@ function RowSheetBody({
   const snooze = (until: Date) => {
     setBusy(true);
     void snoozeFor(row, until)
-      .then(() => refreshPhoneNow())
+      .then(() => refreshNeeds())
       .then(props.onClose)
       .catch(failToast)
       .finally(() => setBusy(false));
@@ -344,7 +330,7 @@ function TicketSheetBody({
   const after = (change: Promise<unknown>) => {
     setBusy(true);
     void change
-      .then(() => refreshPhoneNow())
+      .then(() => refreshNeeds())
       .then(props.onClose)
       .catch(failToast)
       .finally(() => setBusy(false));
@@ -374,7 +360,7 @@ function TicketSheetBody({
       <SnoozeButtons
         now={props.now}
         busy={busy}
-        onSnooze={(until) => after(snoozeTicket(ticket, until))}
+        onSnooze={(until) => after(snooze({ ticket }, until))}
       />
       <TicketClose busy={busy} onClose={(outcome) => after(closeTicket(ticket, outcome))} />
       <Button
@@ -560,10 +546,10 @@ function NeedSheetBody({
   const [busy, setBusy] = useState(false);
   const openChat = useOpenChat();
   const machineOf = useMachineOf();
-  const act = (body: Record<string, unknown>) => {
+  const act = (work: Promise<unknown>) => {
     setBusy(true);
-    void changeWorkItems(need.threadId, body)
-      .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))
+    void work
+      .then(() => refreshNeeds())
       .then(props.onClose)
       .catch(failToast)
       .finally(() => setBusy(false));
@@ -578,15 +564,15 @@ function NeedSheetBody({
       () => undefined,
     );
   });
-  const answer = (text: string) => act(needAnswerBody(need, text));
+  const answer = (text: string) => act(answerNeed(need, text));
   const dismiss = () =>
-    act(needAnswerBody(need, need.chatAsk !== undefined ? "got it" : "Dismissed from the phone"));
+    act(answerNeed(need, need.chatAsk !== undefined ? "got it" : "Dismissed from the phone"));
   return (
     <SheetFrame ref={ref}>
       <span ref={seenRef} aria-hidden="true" className="block h-px" />
       <SheetHead
         type={needType(need)}
-        label={needLabel(need)}
+        label={needTag(need)}
         context={
           [
             ...needSource(need),
@@ -653,7 +639,7 @@ function NeedSheetBody({
         onSnooze={(until) => {
           setBusy(true);
           void snoozeFor(props.row, until)
-            .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))
+            .then(() => refreshNeeds())
             .then(props.onClose)
             .catch(failToast)
             .finally(() => setBusy(false));
@@ -664,7 +650,9 @@ function NeedSheetBody({
           variant="ghost"
           className="h-11"
           disabled={busy}
-          onClick={() => act({ op: "not-phone", item: need.item?.id })}
+          onClick={() =>
+            act(changeWorkItems(need.threadId, { op: "not-phone", item: need.item?.id }))
+          }
         >
           <MonitorIcon /> Not doable from my phone
         </Button>
@@ -677,7 +665,7 @@ function NeedSheetBody({
               target={{ threadId: need.threadId, item: need.item }}
               touch
               onDone={() => {
-                void Promise.all([refreshPhoneNow(), refreshNeeds()]).catch(failToast);
+                void refreshNeeds().catch(failToast);
                 props.onClose();
               }}
             />

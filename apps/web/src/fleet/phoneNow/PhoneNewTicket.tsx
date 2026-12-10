@@ -18,7 +18,6 @@ import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
 
-import { canvasFile, uploadPicture } from "../markup/markupOutput";
 import { hubRepos, useFileTicket, useTicketTarget } from "../quickTicket/QuickTicketButton";
 import {
   type HubRepo,
@@ -28,31 +27,12 @@ import {
 } from "../quickTicket/quickTicket";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
 import { useDictation } from "../workItems/dictation";
-import { PhoneMarkup } from "./PhoneMarkup";
+import { usePictureUploads } from "./phonePictures";
+import { repoInitials } from "../desktopHome/desktopHomeData";
 import { titleFromSaid } from "./phoneNowData";
-import { failToast } from "./phoneParts";
 import { Tip } from "../TipButton";
 import { settle } from "../settle";
-
-interface Picture {
-  readonly key: string;
-  /** The hub's picture id once uploaded. */
-  readonly id: string | null;
-  readonly preview: string;
-}
-
-/** Phone photos run to 10+ MB; the hub takes pictures up to 8 MB. Big ones are scaled down. */
-async function shrink(file: File): Promise<File> {
-  if (file.size <= 3_000_000) return file;
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvasFile(canvas, file.name.replace(/\.[^.]+$/, "") || "photo");
-}
+import { Field } from "../formParts";
 
 /**
  * Fleet fork (#2): a new ticket on the phone, full screen. Pick the repo (nothing preselected),
@@ -86,53 +66,21 @@ export function PhoneNewTicket(props: {
   const [who, setWho] = useState("");
   const [said, setSaid] = useState("");
   const [title, setTitle] = useState<string | null>(null);
-  const [pictures, setPictures] = useState<ReadonlyArray<Picture>>([]);
-  const [marking, setMarking] = useState<Picture | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const camera = useRef<HTMLInputElement>(null);
   const screenshot = useRef<HTMLInputElement>(null);
   const file = useRef<HTMLInputElement>(null);
-  const markNext = useRef(false);
+  const uploads = usePictureUploads({
+    onNotImage: () => setError("Pictures only for now (photos, screenshots, PNG or JPEG)."),
+  });
+  const { pictures, add, uploading } = uploads;
   const { project, template, cantStart } = useTicketTarget(repo);
   const fileTicket = useFileTicket();
   const dictation = useDictation((spoken) =>
     setSaid((current) => (current ? `${current} ${spoken}` : spoken)),
   );
   const shownTitle = title ?? titleFromSaid(said);
-  const uploading = pictures.some((picture) => picture.id === null);
-
-  const add = (files: ReadonlyArray<File>) => {
-    for (const raw of files) {
-      if (!raw.type.startsWith("image/")) {
-        setError("Pictures only for now (photos, screenshots, PNG or JPEG).");
-        continue;
-      }
-      const key = `${Date.now()}-${Math.random()}`;
-      const preview = URL.createObjectURL(raw);
-      const picture = { key, id: null, preview };
-      setPictures((list) => [...list, picture]);
-      if (markNext.current) {
-        markNext.current = false;
-        setMarking(picture);
-      }
-      void shrink(raw)
-        .then(uploadPicture)
-        .then((id) => setPictures((list) => list.map((p) => (p.key === key ? { ...p, id } : p))))
-        .catch((cause) => {
-          setPictures((list) => list.filter((p) => p.key !== key));
-          failToast(cause);
-        });
-    }
-  };
-  const replace = (old: Picture, marked: File) => {
-    const key = `${Date.now()}-m`;
-    const preview = URL.createObjectURL(marked);
-    setPictures((list) => list.map((p) => (p.key === old.key ? { key, id: null, preview } : p)));
-    void uploadPicture(marked)
-      .then((id) => setPictures((list) => list.map((p) => (p.key === key ? { ...p, id } : p))))
-      .catch(failToast);
-  };
 
   const submit = async () => {
     if (!repo) return setError("Choose a repo.");
@@ -151,7 +99,7 @@ export function PhoneNewTicket(props: {
             who,
             channel: null,
             said,
-            images: pictures.flatMap((picture) => (picture.id ? [picture.id] : [])),
+            images: uploads.ids,
           });
           props.onClose();
         } catch (cause) {
@@ -318,14 +266,7 @@ export function PhoneNewTicket(props: {
             <AttachButton
               icon={<PencilIcon />}
               label="Mark up"
-              onClick={() => {
-                const last = pictures.at(-1);
-                if (last) setMarking(last);
-                else {
-                  markNext.current = true;
-                  screenshot.current?.click();
-                }
-              }}
+              onClick={() => uploads.markLast(() => screenshot.current?.click())}
             />
           </div>
           {fileInput(camera, true)}
@@ -338,7 +279,7 @@ export function PhoneNewTicket(props: {
                   <button
                     type="button"
                     aria-label="Mark up this picture"
-                    onClick={() => setMarking(picture)}
+                    onClick={() => uploads.mark(picture)}
                     className="block size-20 cursor-pointer overflow-hidden rounded-lg border"
                   >
                     <img src={picture.preview} alt="" className="size-full object-cover" />
@@ -351,7 +292,7 @@ export function PhoneNewTicket(props: {
                   <button
                     type="button"
                     aria-label="Remove"
-                    onClick={() => setPictures((list) => list.filter((p) => p.key !== picture.key))}
+                    onClick={() => uploads.remove(picture.key)}
                     className="absolute -top-2 -right-2 flex size-6 cursor-pointer items-center justify-center rounded-full bg-foreground text-background"
                   >
                     <XIcon className="size-3.5" />
@@ -410,27 +351,7 @@ export function PhoneNewTicket(props: {
           </Button>
         </div>
       </footer>
-      {marking ? (
-        <PhoneMarkup
-          src={marking.preview}
-          onCancel={() => setMarking(null)}
-          onDone={(marked) => {
-            replace(marking, marked);
-            setMarking(null);
-          }}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function Field(props: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {props.label}
-      </span>
-      {props.children}
+      {uploads.markup}
     </div>
   );
 }
@@ -476,14 +397,6 @@ function AttachButton(props: {
   );
 }
 
-const initials = (app: string) =>
-  app
-    .split(/\s+/)
-    .map((word) => word[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-
 /** Choose a repo: search, the repos with the latest chats, then all. Nothing picked until a tap. */
 function RepoPicker(props: {
   readonly repos: ReadonlyArray<HubRepo>;
@@ -522,7 +435,7 @@ function RepoPicker(props: {
         className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2.5 text-left active:bg-muted"
       >
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-xs font-bold">
-          {initials(repo.app)}
+          {repoInitials(repo.app)}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{repo.app}</span>

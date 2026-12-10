@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 
+import { postHub } from "../hubPost";
+
 /**
  * Fleet fork (#55): phone alerts. One tap turns on a push to this phone whenever something new
  * lands on Rigo's Needs you list (the hub sends it; fleet-push-sw.js shows it). An iPhone only
@@ -66,13 +68,7 @@ async function turnOn(): Promise<AlertsState> {
       userVisibleOnly: true,
       applicationServerKey: keyBytes(publicKey),
     }));
-  const saved = await fetch("/fleet/push/subscribe", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(subscription.toJSON()),
-  });
-  if (!saved.ok) throw new Error(`The hub answered ${saved.status}`);
+  await postHub("/fleet/push/subscribe", subscription.toJSON());
   return "on";
 }
 

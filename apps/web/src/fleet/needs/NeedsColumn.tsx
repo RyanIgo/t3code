@@ -1,5 +1,5 @@
 import { BellIcon, BellOffIcon, CheckIcon, InfoIcon, MonitorIcon, XIcon } from "lucide-react";
-import { type ReactElement, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -12,7 +12,6 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
 import { ItemClosePopover } from "../workItems/ItemStatusPicker";
@@ -23,26 +22,21 @@ import { OpenNeedLink } from "./OpenNeedLink";
 import {
   needsOfChat,
   clearReminder,
-  NEED_LABEL,
+  needTag,
+  reminderLink,
+  reminderTag,
   type Need,
-  needAnswerBody,
+  answerNeed,
   needContext,
   needLink,
-  needSnoozeBody,
+  snooze,
+  snoozeTimes,
   type Reminder,
   refreshNeeds,
   useNeeds,
 } from "./needsData";
 import { useSeenOnScreen } from "./seenOnScreen";
-
-function Tip(props: { readonly tip: string; readonly children: ReactElement }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={props.children} />
-      <TooltipPopup>{props.tip}</TooltipPopup>
-    </Tooltip>
-  );
-}
+import { Tip } from "../TipButton";
 
 const fail = (error: unknown) =>
   toastManager.add({
@@ -50,21 +44,6 @@ const fail = (error: unknown) =>
     title: "Couldn't send that",
     description: error instanceof Error ? error.message : String(error),
   });
-
-/** 1 hour from now, tonight at 7 pm (or in an hour if that's passed), tomorrow at 8 am. */
-function snoozeTimes(now: Date): ReadonlyArray<{ readonly label: string; readonly until: Date }> {
-  const hour = new Date(now.getTime() + 60 * 60_000);
-  const tonight = new Date(now);
-  tonight.setHours(19, 0, 0, 0);
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  tomorrow.setHours(8, 0, 0, 0);
-  return [
-    { label: "1 hour", until: hour },
-    ...(tonight > hour ? [{ label: "Tonight", until: tonight }] : []),
-    { label: "Tomorrow", until: tomorrow },
-  ];
-}
 
 function NeedRow(props: {
   readonly need: Need;
@@ -77,14 +56,14 @@ function NeedRow(props: {
   const [replying, setReplying] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
   const [reply, setReply] = useState("");
-  const act = (body: Record<string, unknown>) => {
+  const run = (work: Promise<unknown>) => {
     setBusy(true);
-    void changeWorkItems(need.threadId, body)
+    void work
       .then(() => refreshNeeds())
       .catch(fail)
       .finally(() => setBusy(false));
   };
-  const answer = (text: string) => act(needAnswerBody(need, text));
+  const answer = (text: string) => run(answerNeed(need, text));
   // #84, #87: the deployed notice is an FYI that clears once Rigo has actually seen it: the
   // page visible and the row on screen a few seconds. It stays until the list next refreshes,
   // so it doesn't vanish under his eyes.
@@ -110,15 +89,7 @@ function NeedRow(props: {
             need.urgent ? "bg-destructive/15 text-destructive" : "bg-warning/15 text-warning",
           )}
         >
-          {need.deploy !== undefined
-            ? "Deploy failed"
-            : need.deployed !== undefined
-              ? "Deployed"
-              : need.batch !== undefined
-                ? "Release batch"
-                : need.chatAsk !== undefined
-                  ? "From chat"
-                  : NEED_LABEL[need.kind]}
+          {needTag(need)}
         </span>
         {need.maybeSettled ? <MaybeSettledTag /> : null}
         <span className="ms-auto text-2xs text-muted-foreground">
@@ -180,7 +151,7 @@ function NeedRow(props: {
               disabled={busy}
               onClick={() => {
                 setSnoozing(false);
-                act(needSnoozeBody(need, time.until));
+                run(snooze({ need }, time.until));
               }}
             >
               {time.label}
@@ -246,7 +217,7 @@ function ReminderRow(props: {
     <li className="rounded-lg border border-l-4 border-l-info bg-background px-2.5 py-2 text-xs">
       <div className="flex items-center gap-1.5">
         <span className="rounded-full bg-info/15 px-1.5 text-2xs font-semibold text-info-foreground">
-          {reminder.kind === "check" ? "Check" : "Raised"}
+          {reminderTag(reminder)}
         </span>
         <span className="ms-auto text-2xs text-muted-foreground">
           {timeAgo(reminder.at, props.now)}
@@ -267,17 +238,7 @@ function ReminderRow(props: {
             <InfoIcon /> Open
           </Button>
         ) : null}
-        <OpenNeedLink
-          link={
-            reminder.threadId
-              ? needLink({
-                  threadId: reminder.threadId,
-                  environmentId: reminder.environmentId,
-                  item: reminder.number === null ? null : { number: reminder.number },
-                })
-              : null
-          }
-        />
+        <OpenNeedLink link={reminderLink(reminder)} />
         <Button
           size="xs"
           variant="ghost"

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { postHub } from "../hubPost";
 import { readErrorOf, type HubReadStatus } from "../hubResource";
 import { onHubChange, signalHubChange } from "../hubEvents";
 import {
@@ -209,15 +210,11 @@ export async function changeWorkItems(
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), WRITE_TIMEOUT_MS);
   try {
-    const response = await fetch(pathOf(threadId), {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ by: "Rigo", ...body }),
-      signal: timeout.signal,
-    });
-    answer = (await response.json().catch(() => ({}))) as typeof answer;
-    if (!response.ok) throw new Error(answer.error ?? `The hub answered ${response.status}`);
+    answer = await postHub<typeof answer>(
+      pathOf(threadId),
+      { by: "Rigo", ...body },
+      { signal: timeout.signal },
+    );
   } catch (caught) {
     const error = timeout.signal.aborted ? new Error(WRITE_TIMEOUT_MESSAGE) : caught;
     // Refused or unreachable: put back what the hub still has (unless a later change moved on).

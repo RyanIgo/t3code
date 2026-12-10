@@ -2,10 +2,13 @@ import { Option, Schema } from "effect";
 
 import { chatHref, itemHref } from "../fleetLinks";
 import { createHubResource } from "../hubResource";
+import { postHub } from "../hubPost";
+import { changeWorkItems } from "../workItems/workItemsStore";
 
 /**
- * Fleet fork (#27): the hub's GET /fleet/needs (fleet/hub/needs.mjs), everything agents raised to
- * Rigo across every chat — approvals, questions, being stuck, issues, failed deploys.
+ * Fleet fork (#27, #99): the hub's GET /fleet/needs (fleet/hub/phoneNow.mjs), everything agents
+ * raised to Rigo across every chat — approvals, questions, being stuck, issues, failed deploys —
+ * and what the phone shows around it.
  */
 const Need = Schema.Struct({
   id: Schema.String,
@@ -68,18 +71,132 @@ const NeedsCount = Schema.Struct({
 export type NeedsCount = typeof NeedsCount.Type;
 export { NeedsCount as NeedsCountSchema };
 
+const ItemRef = Schema.Struct({ id: Schema.String, number: Schema.Number, title: Schema.String });
+const Where = {
+  threadId: Schema.String,
+  environmentId: Schema.NullOr(Schema.String),
+  chat: Schema.NullOr(Schema.String),
+  app: Schema.NullOr(Schema.String),
+  /** Which of the repo's agents the chat is; older hubs leave it out. */
+  agent: Schema.optional(Schema.NullOr(Schema.String)),
+  /** The machine the chat runs on (#13); older hubs leave it out. */
+  machine: Schema.optional(Schema.NullOr(Schema.String)),
+};
+const Ask = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  /** The question card's id; null for a question the agent raised on the item. */
+  question: Schema.NullOr(Schema.String),
+  text: Schema.String,
+  options: Schema.Array(Schema.String),
+  at: Schema.String,
+  /** The chat moved on since this was asked (#6); older hubs leave it out. */
+  maybeSettled: Schema.optional(Schema.Boolean),
+});
+const SnoozedNeed = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  kind: Schema.String,
+  where: Schema.Literals(["phone", "computer"]),
+  text: Schema.String,
+  until: Schema.String,
+});
+const TicketSummary = Schema.Struct({
+  issue: Schema.NullOr(Schema.String),
+  resolution: Schema.NullOr(Schema.String),
+  procore: Schema.NullOr(Schema.String),
+  at: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type TicketSummary = typeof TicketSummary.Type;
+export { TicketSummary as TicketSummarySchema };
+
+const Hotfix = Schema.Struct({
+  id: Schema.String,
+  app: Schema.String,
+  title: Schema.String,
+  who: Schema.NullOr(Schema.String),
+  state: Schema.String,
+  waitingFor: Schema.NullOr(Schema.String),
+  at: Schema.String,
+  /** The ticket's details (#13); older hubs leave them out. */
+  branch: Schema.optional(Schema.NullOr(Schema.String)),
+  link: Schema.optional(Schema.NullOr(Schema.String)),
+  steps: Schema.optional(Schema.Array(Schema.Struct({ text: Schema.String, at: Schema.String }))),
+  messages: Schema.optional(
+    Schema.Array(Schema.Struct({ from: Schema.String, text: Schema.String, at: Schema.String })),
+  ),
+  /** The agent's three short summaries (#13); drafted replies are retired. */
+  summary: Schema.optional(Schema.NullOr(TicketSummary)),
+  agent: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        threadId: Schema.String,
+        environmentId: Schema.NullOr(Schema.String),
+        chat: Schema.NullOr(Schema.String),
+        machine: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
+});
+const SnoozedTicket = Schema.Struct({ ...Hotfix.fields, until: Schema.String });
+/** A snoozed row the hub keeps no record of: a chat's approval or questions, a failed deploy. */
+const RowSnooze = Schema.Struct({
+  key: Schema.String,
+  until: Schema.String,
+  /** The row's time when snoozed; a row that has moved on since shows again. */
+  rowAt: Schema.String,
+  title: Schema.String,
+  detail: Schema.String,
+});
+const ToTest = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  toTest: Schema.Number,
+  /** The item's status (#7); older hubs leave it out. */
+  status: Schema.optional(Schema.String),
+});
+/** An item waiting on someone else or parked (#7), with its reason. */
+const Held = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  status: Schema.Literals(["waiting", "parked"]),
+  reason: Schema.NullOr(Schema.String),
+  at: Schema.String,
+});
+
+/**
+ * #99: the one Needs you read, for the computer and the phone. Everything past the list itself
+ * is what the phone shows around it (phoneNowData); older hubs leave those out.
+ */
 const Needs = Schema.Struct({
   needs: Schema.Array(Need),
   snoozed: Schema.Number,
   count: Schema.optional(NeedsCount),
-  /** Older hubs leave it out. */
   reminders: Schema.optional(Schema.Array(Reminder)),
+  snoozedNeeds: Schema.optional(Schema.Array(SnoozedNeed)),
+  asks: Schema.optional(Schema.Array(Ask)),
+  hotfixes: Schema.optional(Schema.Array(Hotfix)),
+  snoozedTickets: Schema.optional(Schema.Array(SnoozedTicket)),
+  rowSnoozes: Schema.optional(Schema.Array(RowSnooze)),
+  toTest: Schema.optional(Schema.Array(ToTest)),
+  held: Schema.optional(Schema.Array(Held)),
 });
 export type Need = typeof Need.Type;
 export type Reminder = typeof Reminder.Type;
 export { Reminder as ReminderSchema };
 export { Need as NeedSchema };
 export type NeedsList = typeof Needs.Type;
+export type Ask = typeof Ask.Type;
+export type SnoozedNeed = typeof SnoozedNeed.Type;
+export type Hotfix = typeof Hotfix.Type;
+export type SnoozedTicket = typeof SnoozedTicket.Type;
+export type RowSnooze = typeof RowSnooze.Type;
+export type HeldItem = typeof Held.Type;
+export type ToTestRow = typeof ToTest.Type;
 
 const EMPTY: NeedsList = { needs: [], snoozed: 0, reminders: [] };
 const decode = Schema.decodeUnknownOption(Needs);
@@ -95,7 +212,7 @@ const resource = createHubResource(
 export const useNeeds = resource.useValue;
 export const refreshNeeds = resource.refresh;
 
-export const NEED_LABEL: Record<Need["kind"], string> = {
+const NEED_LABEL: Record<Need["kind"], string> = {
   approval: "Approval",
   question: "Question",
   stuck: "Stuck",
@@ -105,17 +222,7 @@ export const NEED_LABEL: Record<Need["kind"], string> = {
 /** What a reminder needs to be saved: everything but when (the hub stamps it). */
 export type ReminderInput = Omit<Reminder, "at">;
 
-async function postReminder(body: Record<string, unknown>): Promise<void> {
-  const response = await fetch("/fleet/reminders", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (response.ok) return;
-  const answer = (await response.json().catch(() => ({}))) as { error?: string };
-  throw new Error(answer.error ?? `The hub answered ${response.status}`);
-}
+const postReminder = (body: Record<string, unknown>) => postHub("/fleet/reminders", body);
 
 /** Saves "Remind me at my computer" on the hub (#8). */
 export const saveReminder = (reminder: ReminderInput) =>
@@ -146,13 +253,6 @@ export function needAnswerBody(
   },
   answer: string,
 ): Record<string, unknown> {
-  // #80: Wrong tunes the auditor; anything else (Resolved, Got it) marks it handled.
-  if (need.finding !== undefined)
-    return {
-      op: "finding-resolve",
-      finding: need.finding,
-      outcome: answer === "Wrong" ? "wrong" : "resolved",
-    };
   if (need.stalled === true) return { op: "stall-ack", item: need.item?.id };
   if (need.deploy !== undefined) return { op: "deploy-ack", deploy: need.deploy };
   // #84: seeing the deployed notice clears it.
@@ -170,28 +270,80 @@ export function needAnswerBody(
   return { op: "block-answer", item: need.item?.id, answer };
 }
 
-/** The Work Items change that snoozes a Needs you entry until a time. */
-export function needSnoozeBody(
-  need: {
-    readonly chatAsk?: string | undefined;
-    readonly question?: string | undefined;
-    readonly stalled?: boolean | undefined;
-    readonly item: { readonly id: string } | null;
-  },
-  until: Date,
-): Record<string, unknown> {
-  if (need.stalled === true)
-    return { op: "stall-ack", item: need.item?.id, until: until.toISOString() };
-  if (need.chatAsk !== undefined)
-    return { op: "chat-ask-snooze", chatAsk: need.chatAsk, until: until.toISOString() };
-  if (need.question !== undefined)
-    return {
-      op: "question-snooze",
-      item: need.item?.id,
-      question: need.question,
-      until: until.toISOString(),
-    };
-  return { op: "snooze", item: need.item?.id, until: until.toISOString() };
+/** #99, choice 3: 1 hour, tonight at 7 pm (only while that's over an hour away), tomorrow at 8 am. */
+export function snoozeTimes(
+  now: Date,
+): ReadonlyArray<{ readonly label: string; readonly until: Date }> {
+  const hour = new Date(now.getTime() + 60 * 60_000);
+  const tonight = new Date(now);
+  tonight.setHours(19, 0, 0, 0);
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(8, 0, 0, 0);
+  return [
+    { label: "1 hour", until: hour },
+    ...(tonight > hour ? [{ label: "Tonight", until: tonight }] : []),
+    { label: "Tomorrow 8 am", until: tomorrow },
+  ];
+}
+
+/**
+ * Answers a Needs you entry (Got it, a choice, a reply): an auditor finding closes on its own
+ * record (#80, #99), anything else is a change to its chat's Work Items.
+ */
+export function answerNeed(
+  need: Parameters<typeof needAnswerBody>[0] & { readonly threadId: string },
+  answer: string,
+): Promise<unknown> {
+  // #80: Wrong tunes the auditor; anything else (Resolved, Got it) marks it handled.
+  if (need.finding !== undefined)
+    return postHub(`/fleet/accountability/findings/${encodeURIComponent(need.finding)}`, {
+      outcome: answer === "Wrong" ? "wrong" : "resolved",
+    });
+  return changeWorkItems(need.threadId, needAnswerBody(need, answer));
+}
+
+/**
+ * #99: what one snooze is of: a Needs you entry (the hub picks its Work Items op), a row the hub
+ * keeps no record of (a chat's approval or questions, a failed deploy) or a ticket.
+ */
+export type SnoozeTarget =
+  | {
+      readonly need: {
+        readonly threadId: string;
+        readonly item: { readonly id: string } | null;
+        readonly chatAsk?: string | undefined;
+        readonly question?: string | undefined;
+        readonly stalled?: boolean | undefined;
+        readonly finding?: string | undefined;
+      };
+    }
+  | {
+      readonly row: {
+        readonly key: string;
+        readonly rowAt: string;
+        readonly title: string;
+        readonly detail: string;
+      };
+    }
+  | { readonly ticket: { readonly app: string; readonly id: string } };
+
+/** The one snooze write (POST /fleet/snooze) until a time; null (or a past time) un-snoozes. */
+export function snooze(target: SnoozeTarget, until: Date | null): Promise<unknown> {
+  const body =
+    "need" in target
+      ? {
+          need: {
+            threadId: target.need.threadId,
+            item: target.need.item ? { id: target.need.item.id } : null,
+            chatAsk: target.need.chatAsk,
+            question: target.need.question,
+            stalled: target.need.stalled,
+            finding: target.need.finding,
+          },
+        }
+      : target;
+  return postHub("/fleet/snooze", { ...body, until: until ? until.toISOString() : null });
 }
 
 /**
@@ -220,7 +372,26 @@ export function needContext(need: {
   readonly chat?: string | null | undefined;
   readonly item: { readonly number: number; readonly title: string } | null;
 }): string {
-  return [...needSource(need), need.item ? itemLabel(need.item) : null].filter(Boolean).join(" › ");
+  return needSourceText(need, { item: "label", fallback: "" });
+}
+
+/**
+ * #99: who's asking, as one line: repo › agent (or chat), then the item when asked for ("#12",
+ * or its label), else `fallback` ("A chat").
+ */
+export function needSourceText(
+  need: Parameters<typeof needSource>[0] & {
+    readonly item?: { readonly number: number; readonly title: string } | null | undefined;
+  },
+  options: { readonly item?: "number" | "label"; readonly fallback?: string } = {},
+): string {
+  const item =
+    need.item && options.item
+      ? options.item === "number"
+        ? `#${need.item.number}`
+        : itemLabel(need.item)
+      : null;
+  return [...needSource(need), item].filter(Boolean).join(" › ") || (options.fallback ?? "A chat");
 }
 
 /** Where a Needs you entry's "Open" link goes (#58): its Work Item, else its chat. */
@@ -230,6 +401,27 @@ export interface NeedLink {
 }
 
 /** The entry's Work Item (or chat, for a chat-only ask); null while its machine is unknown. */
+/** The tag on a Needs you row: what kind of ask it is. */
+export function needTag(need: Need): string {
+  if (need.deploy !== undefined) return "Deploy failed";
+  if (need.deployed !== undefined) return "Deployed";
+  if (need.batch !== undefined) return "Release batch";
+  if (need.chatAsk !== undefined) return "From chat";
+  return NEED_LABEL[need.kind];
+}
+
+export const reminderTag = (reminder: Reminder) => (reminder.kind === "check" ? "Check" : "Raised");
+
+/** Where a reminder's Open goes: its chat, at its item when it has one. */
+export const reminderLink = (reminder: Reminder): NeedLink | null =>
+  reminder.threadId
+    ? needLink({
+        threadId: reminder.threadId,
+        environmentId: reminder.environmentId,
+        item: reminder.number === null ? null : { number: reminder.number },
+      })
+    : null;
+
 export function needLink(need: {
   readonly threadId: string;
   readonly environmentId: string | null;
