@@ -44,6 +44,7 @@ import {
 } from "./steer";
 import { type SteerMode, sendSteer } from "./steerSend";
 import { Tip } from "../TipButton";
+import { settle } from "../settle";
 
 /** What Steer steers: a whole repo, or one of its chats. */
 export interface SteerTarget {
@@ -280,33 +281,36 @@ export function SteerBody({
   const send = async () => {
     if (chosen.length === 0 || busy) return;
     setBusy(true);
-    try {
-      const outcome = await run(current);
-      if (outcome.failed.length === 0) {
+    await settle(
+      async () => {
+        const outcome = await run(current);
+        if (outcome.failed.length === 0) {
+          toastManager.add({
+            type: "success",
+            title:
+              current === "later"
+                ? `Saved ${outcome.sent} for the pickup`
+                : `Sent ${outcome.sent} to ${props.chat?.name ?? props.app}`,
+            ...(outcome.switched > 0
+              ? {
+                  description: `${outcome.switched} chat${outcome.switched === 1 ? "" : "s"} switched to Later.`,
+                }
+              : {}),
+          });
+          props.onClose();
+          return;
+        }
+        // Only what failed is left ticked, so Send again retries just those.
         toastManager.add({
-          type: "success",
-          title:
-            current === "later"
-              ? `Saved ${outcome.sent} for the pickup`
-              : `Sent ${outcome.sent} to ${props.chat?.name ?? props.app}`,
-          ...(outcome.switched > 0
-            ? {
-                description: `${outcome.switched} chat${outcome.switched === 1 ? "" : "s"} switched to Later.`,
-              }
-            : {}),
+          type: "error",
+          title: `${outcome.failed.length} didn't go through`,
+          description: outcome.failed.map((entry) => `${entry.label}: ${entry.error}`).join("\n"),
         });
-        props.onClose();
-        return;
-      }
-      // Only what failed is left ticked, so Send again retries just those.
-      toastManager.add({
-        type: "error",
-        title: `${outcome.failed.length} didn't go through`,
-        description: outcome.failed.map((entry) => `${entry.label}: ${entry.error}`).join("\n"),
-      });
-    } finally {
-      setBusy(false);
-    }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
 
   // Who a message can go to: every live chat of the repo's agents, and the steered chat.

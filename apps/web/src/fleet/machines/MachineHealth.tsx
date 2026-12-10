@@ -31,6 +31,7 @@ import {
   useHubUpdates,
   workingChats,
 } from "./machineUpdates";
+import { settle } from "../settle";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
@@ -283,22 +284,18 @@ function useFleetUpdates() {
   }, []);
 
   const post = async (path: string, body?: unknown) => {
-    try {
-      const response = await fetch(path, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      if (!response.ok) {
-        const error = (await response.json().catch(() => ({}))) as { error?: string };
-        throw new Error(error.error ?? String(response.status));
-      }
-      setUpdates(parseUpdates(await response.json()));
-    } catch (error) {
-      setStatus(`Didn't go through: ${errorText(error)}`);
-    } finally {
-      reload.current();
-    }
+    await settle(
+      async () => {
+        try {
+          setUpdates(parseUpdates(await postHub(path, body)));
+        } catch (error) {
+          setStatus(`Didn't go through: ${errorText(error)}`);
+        }
+      },
+      () => {
+        reload.current();
+      },
+    );
   };
 
   return { updates, chats, status, post, now: checkedAt };
@@ -516,4 +513,18 @@ export function MachinesPage() {
       </div>
     </div>
   );
+}
+
+/** POSTs to the hub and returns its JSON answer; a refusal throws with the hub's reason. */
+async function postHub(path: string, body?: unknown): Promise<unknown> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    const error = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(error.error ?? String(response.status));
+  }
+  return response.json();
 }

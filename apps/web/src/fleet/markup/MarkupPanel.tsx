@@ -509,8 +509,7 @@ function MarkupEditor(props: {
         toastManager.add({ type: "success", title: `Added to ${workItem.label}` });
         finish();
       } else if (to === "chat") {
-        if (!sendMarkupToChat(props.threadRef, file))
-          throw new Error("The chat did not take the picture");
+        chatTook(sendMarkupToChat(props.threadRef, file));
         setStatus({ kind: "done", text: "Attached to your next message" });
         setSent(true);
       }
@@ -711,4 +710,9 @@ function MarkupEditor(props: {
       </div>
     </div>
   );
+}
+
+/** Fails the send when the chat didn't take the picture (a plain function: see settle.ts). */
+function chatTook(took: boolean): void {
+  if (!took) throw new Error("The chat did not take the picture");
 }

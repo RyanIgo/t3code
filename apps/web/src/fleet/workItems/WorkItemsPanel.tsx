@@ -46,11 +46,7 @@ import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import {
-  FLAG_STAGES,
-  type FlagStage,
-  RELEASE_FLAGS,
-} from "../releaseFlags";
+import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
 import {
   FLEET_GROUP_NAMES,
   retryHubSidebar,
@@ -111,6 +107,7 @@ import {
 import { changeWorkItems, freshWorkItems, retryWorkItems, useWorkItems } from "./workItemsStore";
 import { useItemsNotifier } from "./useItemsNotifier";
 import { useRepoHref } from "../useRepoLinks";
+import { settle } from "../settle";
 
 const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
   bug: { tag: "bg-orange-600/10 text-orange-600", edge: "border-t-orange-600" },
@@ -1973,31 +1970,39 @@ function FeedbackBox(props: {
     dictation.stop();
     if (speech.state.phase === "recording") await speech.stop();
     setBusy(true);
-    try {
-      const taken = markup === "attach" ? await takePendingMarkup(props.threadRef) : null;
-      const images = taken ? [...pictures, taken.id] : pictures;
-      const note = [text.trim(), taken?.note ?? ""].filter(Boolean).join("\n\n");
-      if (!note && images.length === 0 && !andNext) return;
-      if (note || images.length > 0) {
-        await changeWorkItems(props.threadRef.threadId, {
-          op: "comment",
-          item: props.item.id,
-          kind: images.length > 0 ? "shot" : "note",
-          text: note,
-          images,
-        });
-        setText("");
-        setPictures([]);
-      }
-      // Moving on means he's done here for now: hand it back so it leaves Needs you.
-      if (andNext && props.item.summary.needsYou)
-        await changeWorkItems(props.threadRef.threadId, { op: "handback", item: props.item.id });
-      if (andNext) props.onNext();
-    } catch (error) {
-      fail(error);
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        try {
+          const taken = markup === "attach" ? await takePendingMarkup(props.threadRef) : null;
+          const images = taken ? [...pictures, taken.id] : pictures;
+          const note = [text.trim(), taken?.note ?? ""].filter(Boolean).join("\n\n");
+          if (!note && images.length === 0 && !andNext) return;
+          if (note || images.length > 0) {
+            await changeWorkItems(props.threadRef.threadId, {
+              op: "comment",
+              item: props.item.id,
+              kind: images.length > 0 ? "shot" : "note",
+              text: note,
+              images,
+            });
+            setText("");
+            setPictures([]);
+          }
+          // Moving on means he's done here for now: hand it back so it leaves Needs you.
+          if (andNext && props.item.summary.needsYou)
+            await changeWorkItems(props.threadRef.threadId, {
+              op: "handback",
+              item: props.item.id,
+            });
+          if (andNext) props.onNext();
+        } catch (error) {
+          fail(error);
+        }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
   const tool =
     "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground";

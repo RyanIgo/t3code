@@ -66,6 +66,7 @@ import {
   rowMove,
 } from "./phoneItemsData";
 import { Tip } from "../TipButton";
+import { settle } from "../settle";
 
 const MODES: ReadonlyArray<{
   readonly id: WorkMode;
@@ -173,15 +174,20 @@ function NoteBox(props: {
     if (pictures.uploading || (props.required !== false && empty)) return;
     dictation.stop();
     setBusy(true);
-    try {
-      await props.onSend(text.trim(), pictures.ids);
-      setText("");
-      pictures.clear();
-    } catch (error) {
-      failToast(error);
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        try {
+          await props.onSend(text.trim(), pictures.ids);
+          setText("");
+          pictures.clear();
+        } catch (error) {
+          failToast(error);
+        }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
   return (
     <div className="flex flex-col gap-2">
@@ -253,18 +259,21 @@ function CheckCard(props: {
     images: ReadonlyArray<string> = [],
   ) => {
     setBusy(true);
-    try {
-      await sendFromPhone(props.threadId, props.item.id, {
-        op: "result",
-        test: check.test.id,
-        outcome,
-        ...(text ? { text } : {}),
-        ...(images.length > 0 ? { images } : {}),
-      });
-      setFailing(false);
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        await sendFromPhone(props.threadId, props.item.id, {
+          op: "result",
+          test: check.test.id,
+          outcome,
+          ...(text ? { text } : {}),
+          ...(images.length > 0 ? { images } : {}),
+        });
+        setFailing(false);
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
   // On the desktop every check can be run here: no tag, no greying, no reminder.
   const atComputer = useAtComputer();

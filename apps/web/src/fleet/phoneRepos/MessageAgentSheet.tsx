@@ -13,6 +13,7 @@ import { failToast } from "../phoneNow/phoneParts";
 import { usePhonePictures } from "../phoneNow/phonePictures";
 import { type Delivery, messageAgent } from "./phoneReposData";
 import { Tip } from "../TipButton";
+import { settle } from "../settle";
 
 export interface MessageTarget {
   readonly app: string;
@@ -77,23 +78,28 @@ function MessageBody({
     if (!ready) return;
     dictation.stop();
     setBusy(true);
-    try {
-      await messageAgent({
-        app: target.app,
-        threadId: target.threadId,
-        text: text.trim(),
-        delivery,
-        images: pictures.ids,
-      });
-      toastManager.add({ type: "success", title: SENT[delivery] });
-      setText("");
-      pictures.clear();
-      props.onClose();
-    } catch (error) {
-      failToast(error);
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        try {
+          await messageAgent({
+            app: target.app,
+            threadId: target.threadId,
+            text: text.trim(),
+            delivery,
+            images: pictures.ids,
+          });
+          toastManager.add({ type: "success", title: SENT[delivery] });
+          setText("");
+          pictures.clear();
+          props.onClose();
+        } catch (error) {
+          failToast(error);
+        }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
   return (
     <SheetFrame ref={ref}>

@@ -21,6 +21,7 @@ import { emptyDraft, imageUrl, ITEM_TYPES, type ItemDraft, parseShorthand } from
 import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } from "./pictures";
 import { changeWorkItems } from "./workItemsStore";
 import { Tip } from "../TipButton";
+import { settle } from "../settle";
 
 const joinNote = (current: string, added: string) =>
   [current.trim(), added.trim()].filter(Boolean).join("\n");
@@ -97,29 +98,34 @@ export function CreateItemForm(props: {
     if (speech.state.phase === "recording") await speech.stop();
     setBusy(true);
     setError(null);
-    try {
-      const taken = markup === "attach" ? await takePendingMarkup(props.threadRef) : null;
-      const { item } = await changeWorkItems(threadId, {
-        op: "create",
-        ...final,
-        details: taken?.note ? joinNote(final.details, taken.note) : final.details,
-        images: taken ? [...pictures, taken.id] : pictures,
-      });
-      toastManager.add({
-        type: "success",
-        title: `#${item?.number ?? ""} ${final.title.trim()} added`,
-      });
-      if (item) props.onCreated(item.id);
-      if (another) {
-        setDraft(emptyDraft());
-        setShorthand("");
-        setPictures([]);
-      } else props.onClose();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "That didn't save");
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        try {
+          const taken = markup === "attach" ? await takePendingMarkup(props.threadRef) : null;
+          const { item } = await changeWorkItems(threadId, {
+            op: "create",
+            ...final,
+            details: taken?.note ? joinNote(final.details, taken.note) : final.details,
+            images: taken ? [...pictures, taken.id] : pictures,
+          });
+          toastManager.add({
+            type: "success",
+            title: `#${item?.number ?? ""} ${final.title.trim()} added`,
+          });
+          if (item) props.onCreated(item.id);
+          if (another) {
+            setDraft(emptyDraft());
+            setShorthand("");
+            setPictures([]);
+          } else props.onClose();
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : "That didn't save");
+        }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
 
   const noBrowser = () => setError("Open a page in the browser on the right first.");

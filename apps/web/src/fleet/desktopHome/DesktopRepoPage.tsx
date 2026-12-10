@@ -103,6 +103,7 @@ import { Tip } from "../TipButton";
 import { chatHref, itemHref, linkClick } from "../fleetLinks";
 import { useRepoLinks } from "../useRepoLinks";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
+import { settle } from "../settle";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -1321,16 +1322,21 @@ function TicketCard(props: {
   const [open, setOpen] = useState(false);
   const close = async (outcome: string) => {
     setBusy(true);
-    try {
-      await closeTicket(ticket, outcome);
-      await refreshRepoPage(ticket.app);
-      toastManager.add({ type: "success", title: `Ticket closed: ${outcome}` });
-      setOpen(false);
-    } catch (error) {
-      failToast(error);
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        try {
+          await closeTicket(ticket, outcome);
+          await refreshRepoPage(ticket.app);
+          toastManager.add({ type: "success", title: `Ticket closed: ${outcome}` });
+          setOpen(false);
+        } catch (error) {
+          failToast(error);
+        }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
   return (
     <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-2 transition-colors hover:border-ring/60">

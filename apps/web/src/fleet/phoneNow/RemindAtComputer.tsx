@@ -7,6 +7,7 @@ import { toastManager } from "~/components/ui/toast";
 import { clearReminder, type ReminderInput, saveReminder } from "../needs/needsData";
 import { refreshPhoneNow, usePhoneNow } from "./phoneNowData";
 import { failToast } from "./phoneParts";
+import { settle } from "../settle";
 
 /**
  * Fleet fork (#8 stage B): "Remind me at my computer" on something the phone can't do (a check
@@ -19,20 +20,25 @@ export function RemindAtComputer(props: { readonly reminder: ReminderInput }) {
   const set = (phone.reminders ?? []).some((entry) => entry.key === props.reminder.key);
   const change = async (on: boolean) => {
     setBusy(true);
-    try {
-      await (on ? saveReminder(props.reminder) : clearReminder(props.reminder.key));
-      await refreshPhoneNow();
-      if (on)
-        toastManager.add({
-          type: "success",
-          title: "Reminder saved",
-          description: "It waits under At your computer on Now.",
-        });
-    } catch (error) {
-      failToast(error);
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        try {
+          await (on ? saveReminder(props.reminder) : clearReminder(props.reminder.key));
+          await refreshPhoneNow();
+          if (on)
+            toastManager.add({
+              type: "success",
+              title: "Reminder saved",
+              description: "It waits under At your computer on Now.",
+            });
+        } catch (error) {
+          failToast(error);
+        }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
   if (set)
     return (

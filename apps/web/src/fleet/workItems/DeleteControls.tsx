@@ -14,6 +14,7 @@ import { useThreadActions } from "~/hooks/useThreadActions";
 
 import type { WorkItem } from "./workItems";
 import { changeWorkItems } from "./workItemsStore";
+import { settle } from "../settle";
 
 /**
  * Fleet fork (#29): delete a Work Item, and archive or delete the chat, from the top of the Items
@@ -52,11 +53,14 @@ function DeletePopover(props: {
   const [busy, setBusy] = useState(false);
   const confirm = async () => {
     setBusy(true);
-    try {
-      if (await props.onConfirm()) setOpen(false);
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        if (await props.onConfirm()) setOpen(false);
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>

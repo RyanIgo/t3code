@@ -48,6 +48,7 @@ import {
   type TicketType,
   ticketStartLine,
 } from "./quickTicket";
+import { settle } from "../settle";
 
 export const hubRepos = createHubResource("/fleet/projects", parseHubRepos, [], 5 * 60_000);
 
@@ -262,24 +263,29 @@ function QuickTicketDialog(props: {
     }
     setBusy(true);
     setError(null);
-    try {
-      await fileTicket({
-        repo: repo!,
-        project: start ? project : null,
-        template: start ? template : null,
-        type,
-        title: title.trim(),
-        who,
-        channel,
-        said,
-        images: [],
-      });
-      props.onClose();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        try {
+          await fileTicket({
+            repo: repo!,
+            project: start ? project : null,
+            template: start ? template : null,
+            type,
+            title: title.trim(),
+            who,
+            channel,
+            said,
+            images: [],
+          });
+          props.onClose();
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
 
   return (

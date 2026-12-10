@@ -32,6 +32,7 @@ import { PhoneMarkup } from "./PhoneMarkup";
 import { titleFromSaid } from "./phoneNowData";
 import { failToast } from "./phoneParts";
 import { Tip } from "../TipButton";
+import { settle } from "../settle";
 
 interface Picture {
   readonly key: string;
@@ -138,24 +139,29 @@ export function PhoneNewTicket(props: {
     if (!shownTitle.trim()) return setError("Give it a short title, or say what they said.");
     setBusy(true);
     setError(null);
-    try {
-      await fileTicket({
-        repo,
-        project,
-        template,
-        type,
-        title: shownTitle.trim(),
-        who,
-        channel: null,
-        said,
-        images: pictures.flatMap((picture) => (picture.id ? [picture.id] : [])),
-      });
-      props.onClose();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
+    await settle(
+      async () => {
+        try {
+          await fileTicket({
+            repo,
+            project,
+            template,
+            type,
+            title: shownTitle.trim(),
+            who,
+            channel: null,
+            said,
+            images: pictures.flatMap((picture) => (picture.id ? [picture.id] : [])),
+          });
+          props.onClose();
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   };
 
   if (picking)
