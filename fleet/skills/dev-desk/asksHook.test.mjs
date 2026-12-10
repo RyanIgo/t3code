@@ -309,6 +309,8 @@ describe("#98 auditor dispute round 5: markdown or bare item lists never hide a 
       "Approve batch #6: #95, #96; do we need an extra check?",
       "Approve batch #6 #95 #96 and should I start #97?",
       "Approve `batch #6`, and also pick a name?",
+      "Approve **batch #6** (#95, #96); do we need an extra check?",
+      "Approve batch #6 for #95 and #96; do we need an extra check?",
     ])
       expect(unfiledQuestions(args(`Needs you:\n1. ${line}`))).toEqual([line]);
   });
