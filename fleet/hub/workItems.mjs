@@ -5,12 +5,15 @@ import {
   approveForDeploy,
   bindBatch,
   changeBatches,
+  proposalItems,
   deployGate,
   finishBatch,
   handedBatch,
 } from "./releaseBatches.mjs";
 import {
   hasMergeNote,
+  mergeHelperFor,
+  noteMerge,
   helperPart,
   mergeNoteSha,
   mergeNoteText,
@@ -764,7 +767,12 @@ export function changeItems(current, body, context) {
   if (op.startsWith("release-")) {
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
     if (handoffs && op === "release-propose" && Array.isArray(body.items)) {
-      const numbers = body.items.map((n) => Number(String(n).replace(/^#/, "")));
+      // Exactly the list the hub would save (changeBatches refuses one it would cut short).
+      const { items: numbers, over, max } = proposalItems(body.items);
+      if (over > 0)
+        return {
+          error: `A batch carries at most ${max} items; this names ${max + over}. Split it into two batches.`,
+        };
       const riders = propositionRiders(state.items, numbers);
       if (riders.length) return { error: ridersError(riders) };
     }
@@ -775,6 +783,7 @@ export function changeItems(current, body, context) {
       rigo: !isAgent(by),
       helper,
       by,
+      handoffs,
     });
     if (!result.error) touch(state, null, at, by);
     return result;
@@ -928,7 +937,10 @@ export function changeItems(current, body, context) {
     // #98 gap 5: a merge note from any agent records the merge on the item too (the cut guard
     // and the batch checks read it), as `progress merged` does.
     const merged = handoffs && isAgent(by) && kind === "note" ? mergeNoteSha(text) : null;
-    if (merged) item.progress = { stage: "merged", text: clip(text, MAX.field), at };
+    if (merged) {
+      item.progress = { stage: "merged", text: clip(text, MAX.field), at };
+      noteMerge(item, merged, actor ?? null, at);
+    }
     settleStatus(item);
     touch(state, item, at, by, `${kind}: ${relayText(text) || "a picture"}`);
     return { state, item, comment };
@@ -1224,6 +1236,7 @@ export function changeItems(current, body, context) {
     if (item.status === "added" || item.status === "sorted" || isHeld(item)) unhold(item, "agent");
     if (text)
       item.comments.push({ id, kind: "note", by, at, text: `${body.stage}: ${text}`, images: [] });
+    if (merge) noteMerge(item, merge.sha, actor ?? null, at);
     let mergeNote = null;
     if (merge && !hasMergeNote(item, merge.sha)) {
       mergeNote = {
@@ -1493,7 +1506,12 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
       error:
         outcome === "confirmed" ? "Say what you re-checked." : "Say why the check doesn't hold.",
     };
-  item.check = { ...check, audit: { outcome, text, at, auditor } };
+  // #98: a dispute names only the helper whose merge the check is about.
+  const builtBy = handoffs ? mergeHelperFor(item, check) : null;
+  item.check = {
+    ...check,
+    audit: { outcome, text, at, auditor, ...(builtBy ? { helper: builtBy } : {}) },
+  };
   if (outcome === "confirmed") {
     unhold(item, "done");
     delete item.wontDo;
@@ -1528,9 +1546,9 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
           `Why it doesn't hold: ${relayText(text)}`,
           `Fix what it names, run the check again, then record it: node ~/.claude/skills/dev-desk/desk.mjs items verify ${item.number} "<what was checked>" --result "<command and its output>" --build <sha>`,
           // #98: a helper built it: the fix goes back to that same helper, like a failed card.
-          ...(handoffs && item.helper?.thread
+          ...(builtBy
             ? [
-                `A helper built it (chat ${item.helper.thread}): send it node ~/.claude/skills/dev-desk/desk.mjs items brief ${item.number} --fix as a follow-up (t3_thread_send), then verify the new build; the standing auditor re-checks that build.`,
+                `A helper built it (chat ${builtBy}): send it node ~/.claude/skills/dev-desk/desk.mjs items brief ${item.number} --fix as a follow-up (t3_thread_send), then verify the new build; the standing auditor re-checks that build.`,
               ]
             : []),
         ].join("\n"),

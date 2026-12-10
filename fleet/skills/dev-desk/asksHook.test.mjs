@@ -233,3 +233,27 @@ describe("#98 gap 8: asks the hub already lists for Rigo", () => {
     expect(unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [] })).toHaveLength(1);
   });
 });
+
+describe("#98 auditor dispute: a separate question beside a batch approval", () => {
+  const args = (reply) => ({ asks: [], startedAt: null, reply, waiting: [], batches: [6] });
+  it("keeps the other question on the same line", () => {
+    expect(
+      unfiledQuestions(
+        args("Needs you:\n1. Approve batch #6? Should closed RFIs show by default?"),
+      ),
+    ).toEqual(["Should closed RFIs show by default?"]);
+    expect(
+      unfiledQuestions(
+        args("Needs you:\n1. Approve batch #6 on the hub, and should we keep the old link?"),
+      ),
+    ).toEqual(["should we keep the old link?"]);
+    expect(
+      unfiledQuestions(args("Needs you:\n1. Approve batch #6 — then pick a name for the new tab")),
+    ).toEqual(["then pick a name for the new tab"]);
+  });
+  it("still drops a line that is only the approval", () => {
+    expect(
+      unfiledQuestions(args("Needs you:\n1. Approve release batch #6 (#95 + #96) on the hub.")),
+    ).toEqual([]);
+  });
+});

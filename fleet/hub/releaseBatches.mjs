@@ -21,7 +21,30 @@ export const itemPassed = (item) => item?.status === "done" && !item.wontDo;
  */
 export const shipsUnflagged = (item) => item?.flagged === false || Boolean(item?.unflaggable);
 const onDevBranch = (item) =>
-  item.progress?.stage === "merged" || item.status === "test" || item.status === "done";
+  item.progress?.stage === "merged" ||
+  // #98: a merge noted on the item counts even after a later check-in (a shared item).
+  (item.merges ?? []).length > 0 ||
+  item.status === "test" ||
+  item.status === "done";
+
+/**
+ * #98: the item numbers a proposal carries, exactly as the hub saves them (numbers, "#n", once
+ * each), and how many it would drop past the limit.
+ */
+export function proposalItems(raw) {
+  const all = [
+    ...new Set(
+      (Array.isArray(raw) ? raw : [])
+        .map((n) => Number(String(n).replace(/^#/, "")))
+        .filter((n) => Number.isInteger(n) && n > 0),
+    ),
+  ];
+  return {
+    items: all.slice(0, MAX_ITEMS),
+    over: Math.max(0, all.length - MAX_ITEMS),
+    max: MAX_ITEMS,
+  };
+}
 export const unflaggedBlockers = (state, batch = null) =>
   (state?.items ?? []).filter(
     (item) =>
@@ -87,7 +110,11 @@ function newBatch(state, { at, id, by, items, summary }) {
  * The batch ops. `who` is the actor for the audit: the chat's thread id for the agent, "rigo"
  * for Rigo. `rigo` says whether the request is Rigo's (the hub's owner check).
  */
-export function changeBatches(state, body, { at, id, who, rigo, helper = false, by = "Rigo" }) {
+export function changeBatches(
+  state,
+  body,
+  { at, id, who, rigo, helper = false, by = "Rigo", handoffs = false },
+) {
   state.batches ??= [];
   const op = body.op;
   if (helper && op !== "release-withdraw")
@@ -117,13 +144,12 @@ export function changeBatches(state, body, { at, id, who, rigo, helper = false, 
   }
   if (op === "release-propose") {
     if (rigo) return { error: "The dev thread proposes a batch; Rigo approves it." };
-    const items = [
-      ...new Set(
-        (Array.isArray(body.items) ? body.items : [])
-          .map((n) => Number(String(n).replace(/^#/, "")))
-          .filter((n) => Number.isInteger(n) && n > 0),
-      ),
-    ].slice(0, MAX_ITEMS);
+    const { items, over } = proposalItems(body.items);
+    // #98: never save a shorter batch than the one proposed (the guard checked the whole list).
+    if (handoffs && over > 0)
+      return {
+        error: `A batch carries at most ${MAX_ITEMS} items; this names ${MAX_ITEMS + over}. Split it into two batches.`,
+      };
     const known = new Set((state.items ?? []).map((item) => item.number));
     const unknown = items.filter((n) => !known.has(n));
     if (unknown.length)

@@ -33,7 +33,11 @@ export function unbatchedUnflagged(items, batch) {
     (item) =>
       !itemBehindFlag(item) &&
       !inBatch.has(item.number) &&
-      (item.progress?.stage === "merged" || item.status === "test" || item.status === "done") &&
+      // #98: a merge noted on the item counts even after a later check-in (a shared item).
+      (item.progress?.stage === "merged" ||
+        (item.merges ?? []).length > 0 ||
+        item.status === "test" ||
+        item.status === "done") &&
       !item.reverted &&
       !item.deployedAt &&
       !item.live,

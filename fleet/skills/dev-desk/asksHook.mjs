@@ -132,18 +132,36 @@ export function unfiledQuestions({ asks, startedAt, reply, waiting = [], batches
   const already = new Set(waiting);
   // #98 gap 8: release batches already on Rigo's list for his Approve (`null`: an older hub).
   const proposed = Array.isArray(batches) ? new Set(batches) : null;
-  return questionsInReply(reply).filter((text) => {
-    if (proposed) {
-      // About batches he already has to approve: filed (the hub lists each for his Approve),
-      // whatever items the line names as the batch's contents.
-      const named = batchRefs(text);
-      if (named.length > 0 && named.every((number) => proposed.has(number))) return false;
-      const refs = itemRefs(text, { skipBatches: true });
-      return refs.length === 0 || !refs.every((number) => already.has(number));
-    }
-    const refs = itemRefs(text);
-    return refs.length === 0 || !refs.every((number) => already.has(number));
+  const open = (text, refs) => refs.length === 0 || !refs.every((number) => already.has(number));
+  return questionsInReply(reply).flatMap((text) => {
+    if (!proposed) return open(text, itemRefs(text)) ? [text] : [];
+    // Only the part of the line that asks him to approve a batch he already has is filed (the
+    // hub lists each for his Approve); a separate question on the same line still counts.
+    const rest = lineParts(text)
+      .filter((part) => {
+        const named = batchRefs(part);
+        return !(named.length > 0 && named.every((number) => proposed.has(number)));
+      })
+      .join(" ")
+      .trim();
+    if (!rest) return [];
+    const kept = rest === text.trim() ? text : rest;
+    // What's left beside an approval is an ask only if it asks something ("…?", or a request
+    // of a few words), not a trailing "on the hub" or "thanks".
+    if (kept !== text && !kept.includes("?") && kept.split(/\s+/).length < 4) return [];
+    return open(kept, itemRefs(kept, { skipBatches: true })) ? [kept] : [];
   });
+}
+
+/**
+ * #98: a reply line split into its separate asks: sentences, and clauses joined by a dash, a
+ * semicolon or ", and" / ", also" / ", plus".
+ */
+export function lineParts(text) {
+  return String(text ?? "")
+    .split(/(?<=[?!.;])\s+|\s+[—–-]\s+|,\s*(?:and|also|plus)\s+/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 /**

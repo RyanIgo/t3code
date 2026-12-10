@@ -100,6 +100,37 @@ export function hasMergeNote(item, sha) {
   );
 }
 
+/**
+ * #98 (auditor dispute): each merge into the dev branch, kept on the item so a later check-in
+ * (another helper's "building" on a shared item) never clears it. In place on `item`.
+ */
+export function noteMerge(item, sha, actor, at) {
+  if (!sha) return;
+  const merges = (item.merges ?? []).filter((entry) => !sameBuild(entry.sha, sha));
+  merges.push({ sha: String(sha).toLowerCase(), actor: actor ?? null, at });
+  item.merges = merges.slice(-10);
+}
+
+/** Whether the item's work is on the dev branch by its check-ins: a merge noted, or progress. */
+export const hasMerged = (item) =>
+  item?.progress?.stage === "merged" || (item?.merges ?? []).length > 0;
+
+/**
+ * #98 (auditor dispute): the helper whose merge a plumbing check is about: the helper merge at
+ * the check's build, else the newest helper merge made before the check; else the item's helper
+ * when no merge was noted. Never another helper sharing the item.
+ */
+export function mergeHelperFor(item, check) {
+  const helpers = itemHelpers(item);
+  const merges = (item?.merges ?? []).filter((entry) => entry.actor && helpers.has(entry.actor));
+  const exact = merges.findLast((entry) => sameBuild(entry.sha, check?.build));
+  if (exact) return exact.actor;
+  const before = merges.filter((entry) => !check?.at || String(entry.at) <= String(check.at));
+  if (before.length) return before.at(-1).actor;
+  if (merges.length) return merges.at(-1).actor;
+  return item?.helper?.thread ?? null;
+}
+
 /** The note the hub writes for a reported merge (#98 gap 5). */
 export const mergeNoteText = (sha, rest) => `${MERGE_PREFIX}${sha}${rest ? `: ${rest}` : ""}`;
 
@@ -117,7 +148,7 @@ export function propositionRiders(items, numbers) {
       (item?.flagged !== true || Boolean(item?.unflaggable)) &&
       !inBatch.has(item.number) &&
       !item.general &&
-      (item.progress?.stage === "merged" || item.status === "test" || item.status === "done") &&
+      (hasMerged(item) || item.status === "test" || item.status === "done") &&
       !item.reverted &&
       !item.deployedAt &&
       !item.live,
