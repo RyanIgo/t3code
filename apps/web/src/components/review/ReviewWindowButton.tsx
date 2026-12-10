@@ -3,8 +3,14 @@ import { useRouter } from "@tanstack/react-router";
 import { PanelsLeftRightIcon } from "lucide-react";
 
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { toastManager } from "../ui/toast";
-import { isReviewWindow, openReviewWindow, supportsReviewWindow } from "./reviewWindow";
+import {
+  isReviewWindow,
+  openReviewWindow,
+  supportsReviewWindow,
+  useIsReview,
+  useOneAddress,
+  useReviewNavigation,
+} from "./reviewWindow";
 
 /** Fleet fork: shows this chat in Review mode, beside its pages, PRs and links. */
 export function ReviewWindowButton(props: {
@@ -12,17 +18,20 @@ export function ReviewWindowButton(props: {
   readonly threadId: ThreadId;
 }) {
   const router = useRouter();
+  // Review opens in place by its address, in the desktop app too.
+  const oneAddress = useOneAddress();
+  const isReview = useIsReview();
+  const review = useReviewNavigation();
+  const path = `/${encodeURIComponent(props.environmentId)}/${encodeURIComponent(props.threadId)}`;
+  if (oneAddress) {
+    if (isReview) return null;
+    return <ReviewButtonLook onClick={() => review.open(path)} />;
+  }
   if (!supportsReviewWindow() || isReviewWindow()) return null;
-  const open = () => {
-    const path = `/${encodeURIComponent(props.environmentId)}/${encodeURIComponent(props.threadId)}`;
-    if (!openReviewWindow(router.history.createHref(path))) {
-      toastManager.add({
-        type: "error",
-        title: "The browser blocked the Review tab",
-        description: "Allow pop-ups for this site, then try again.",
-      });
-    }
-  };
+  return <ReviewButtonLook onClick={() => openReviewWindow(router.history.createHref(path))} />;
+}
+
+function ReviewButtonLook(props: { readonly onClick: () => void }) {
   return (
     <SharedTooltipTrigger
       side="bottom"
@@ -30,7 +39,7 @@ export function ReviewWindowButton(props: {
         <button
           type="button"
           aria-label="Open in Review"
-          onClick={open}
+          onClick={props.onClick}
           className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-md px-1.5 text-muted-foreground/70 outline-hidden hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         />
       }

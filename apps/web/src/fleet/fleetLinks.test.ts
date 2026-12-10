@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatHref, itemHref, repoHref } from "./fleetLinks";
+import { needLink } from "./needs/needsData";
+import {
+  chatHref,
+  frameLinkInPlace,
+  isOutsideLink,
+  itemAddress,
+  itemHref,
+  repoHref,
+  withReview,
+} from "./fleetLinks";
 
 describe("fleet link addresses", () => {
   it("gives a chat and a Work Item a real address, so right-click can open them", () => {
@@ -21,5 +30,68 @@ describe("fleet link addresses", () => {
   it("links a repo page, with a ticket open when given", () => {
     expect(repoHref("Precon", "abc")).toBe("/repos/precon/tickets/abc");
     expect(repoHref("Custom portal")).toBe("/repos/custom-portal");
+  });
+});
+
+// One address per Work Item, the chat's Review with the item open; every entry point.
+describe("#101 one Work Item address", () => {
+  const ON = true;
+
+  it("is the chat's Review with the item, including item 0 (Agent asks)", () => {
+    expect(itemHref("t:1", "env 1", 34, ON)).toBe("/env%201/t%3A1?review&item=34");
+    expect(itemHref("t:1", "env 1", 0, ON)).toBe("/env%201/t%3A1?review&item=0");
+    expect(itemHref("t:1", "env 1", undefined, ON)).toBe("/env%201/t%3A1?review&items");
+  });
+
+  it("keeps the hub's Work Items page for a chat no machine has, item 0 included", () => {
+    expect(itemHref("t:1", null, 0, ON)).toBe("/hub/items?thread=t%3A1&item=0");
+    expect(itemHref("t:1", null, 5, ON)).toBe("/hub/items?thread=t%3A1&item=5");
+  });
+
+  it("gives Needs you (computer, phone, sidebar, sheet) the same address", () => {
+    const need = { threadId: "t1", environmentId: "e1", item: { number: 7 } };
+    expect(itemAddress(needLink(need)!.href)).toBe(itemHref("t1", "e1", 7, ON));
+    const asks = { threadId: "t1", environmentId: "e1", item: { number: 0 } };
+    expect(itemAddress(needLink(asks)!.href)).toBe(itemHref("t1", "e1", 0, ON));
+    // A chat-only ask opens the plain chat.
+    expect(itemAddress(needLink({ ...need, item: null })!.href)).toBe("/e1/t1");
+  });
+
+  it("leaves repo, ticket, hub and outside links as they are", () => {
+    expect(itemAddress("/repos/precon/tickets/abc")).toBe("/repos/precon/tickets/abc");
+    expect(itemAddress("/hub/items?thread=t1&item=0")).toBe("/hub/items?thread=t1&item=0");
+    expect(itemAddress("https://example.com/x?item=1")).toBe("https://example.com/x?item=1");
+  });
+
+  it("sets and clears Review without touching the rest", () => {
+    expect(withReview("/e/t?item=3#a", true)).toBe("/e/t?review&item=3#a");
+    expect(withReview("/e/t?review&item=3", false)).toBe("/e/t?item=3");
+  });
+
+  it("opens only other sites in a new tab", () => {
+    const origin = "https://hub.example";
+    expect(isOutsideLink("/repos/precon", origin)).toBe(false);
+    expect(isOutsideLink("https://hub.example/e/t", origin)).toBe(false);
+    expect(isOutsideLink("https://github.com/x", origin)).toBe(true);
+  });
+
+  it("opens a hub page's chat links in place, not the hub's own framed pages", () => {
+    const origin = "https://hub.example";
+    expect(frameLinkInPlace({ href: "/e/t", target: "_top" }, origin)).toBe("/e/t");
+    expect(frameLinkInPlace({ href: "/e/t", target: "_blank" }, origin)).toBe("/e/t");
+    expect(frameLinkInPlace({ href: "/e/t?item=2", target: "_blank" }, origin)).toBe(
+      "/e/t?review&item=2",
+    );
+    expect(frameLinkInPlace({ href: "/fleet/how", target: "_top" }, origin)).toBeNull();
+    expect(frameLinkInPlace({ href: "/e/t", target: "" }, origin)).toBeNull();
+    expect(frameLinkInPlace({ href: "https://github.com/x", target: "_blank" }, origin)).toBeNull();
+  });
+});
+
+describe("#101 flag off: today's addresses", () => {
+  it("keeps the old Work Item address", () => {
+    expect(itemHref("t1", "e1", 3)).toBe("/e1/t1?item=3");
+    expect(itemHref("t1", "e1", 0)).toBe("/e1/t1?item=0");
+    expect(itemHref("t1", "e1")).toBe("/e1/t1");
   });
 });

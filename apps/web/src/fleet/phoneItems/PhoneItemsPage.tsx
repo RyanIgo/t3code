@@ -14,6 +14,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useOneAddress } from "~/components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
 import { useSidebar } from "~/components/ui/sidebar";
 import { Textarea } from "~/components/ui/textarea";
@@ -613,7 +614,11 @@ export function PhoneItemsPage(props: {
   const title = chatTitle ?? "Work Items";
   const router = useRouter();
   const openChat = useOpenChat();
-  const [ownOpenId, setOwnOpenId] = useState<string | null>(null);
+  // A link to item 0 opens the chat's Agent asks, as on the computer.
+  const oneAddress = useOneAddress();
+  const [ownOpenId, setOwnOpenId] = useState<string | null>(() =>
+    oneAddress && props.item === 0 ? AGENT_ASKS_ID : null,
+  );
   // #94: a link's &item= opens that item until the person taps another or goes back.
   const [linked, setLinked] = useState<number | null>(() => props.item ?? null);
   const [status, setStatus] = useState<{ target: StatusTarget; closing: boolean } | null>(null);

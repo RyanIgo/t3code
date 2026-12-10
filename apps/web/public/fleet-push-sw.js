@@ -33,7 +33,7 @@ self.addEventListener("push", (event) => {
           renotify: true,
           icon: "/icon-192x192.png",
           badge: "/favicon-32x32.png",
-          data: { url: "/hub/now" },
+          data: { url: "/hub/overview" },
         });
       }),
   );
@@ -41,7 +41,7 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = event.notification.data?.url ?? "/hub/now";
+  const url = event.notification.data?.url ?? "/hub/overview";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       const open = windows.find((client) => new URL(client.url).pathname.startsWith("/hub"));

@@ -1,8 +1,10 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
 import {
   BoldIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ArrowRightIcon,
   CameraIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -11,6 +13,7 @@ import {
   CopyIcon,
   FlagIcon,
   ExternalLinkIcon,
+  EyeIcon,
   LinkIcon,
   ListIcon,
   MessageSquareIcon,
@@ -39,7 +42,8 @@ import {
 
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
-import { linkedItemNumber, linkedPanel } from "../../components/review/reviewWindow";
+import { linkClick } from "../fleetLinks";
+import { linkedItemNumber, linkedPanel, useOneAddress } from "../../components/review/reviewWindow";
 import { ChatPopup } from "../chatPopup/ChatPopup";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { NeedsAlert } from "../needs/NeedsColumn";
@@ -567,6 +571,9 @@ function ChatHeader(props: {
 }) {
   const openLink = use(OpenLinkContext);
   const repoLinks = useRepoHref();
+  // The repo page opens in place at /repos/<name>; the chat pop-up is a labelled Quick look.
+  const oneAddress = useOneAddress();
+  const router = useRouter();
   const [chatOpen, setChatOpen] = useState(false);
   const chat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
   const state = props.offline
@@ -586,7 +593,7 @@ function ChatHeader(props: {
         disabled={props.offline}
         onClick={() => setChatOpen(true)}
       >
-        <MessageSquareIcon /> Chat
+        {oneAddress ? <EyeIcon /> : <MessageSquareIcon />} {oneAddress ? "Quick look" : "Chat"}
       </Button>
       <ChatPopup
         chat={
@@ -627,19 +634,32 @@ function ChatHeader(props: {
       {/* #38: Needs you as one alert that opens a pop-up, not a column on the left. */}
       <NeedsAlert now={props.now} />
       <ReviewViewSwitch />
-      <Button
-        size="xs"
-        variant="outline"
-        onClick={() =>
-          openLink(
-            app
-              ? `${window.location.origin}${repoLinks.href(app)}`
-              : `${window.location.origin}/hub/repos`,
-          )
-        }
-      >
-        <ExternalLinkIcon /> {app ? "Repo page" : "Repos"}
-      </Button>
+      {oneAddress ? (
+        app ? (
+          <Button
+            size="xs"
+            variant="outline"
+            render={<a href={repoLinks.href(app)} />}
+            onClick={linkClick(() => router.history.push(repoLinks.href(app)))}
+          >
+            <ArrowRightIcon /> Repo page
+          </Button>
+        ) : null
+      ) : (
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() =>
+            openLink(
+              app
+                ? `${window.location.origin}${repoLinks.href(app)}`
+                : `${window.location.origin}/hub/repos`,
+            )
+          }
+        >
+          <ExternalLinkIcon /> {app ? "Repo page" : "Repos"}
+        </Button>
+      )}
     </div>
   );
 }

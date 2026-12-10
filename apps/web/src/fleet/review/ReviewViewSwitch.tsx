@@ -1,8 +1,13 @@
+import { LogOutIcon } from "lucide-react";
+
+import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
 import {
   setReviewView,
   type ReviewView,
+  useOneAddress,
+  useReviewNavigation,
   useReviewView,
 } from "../../components/review/reviewWindow";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
@@ -19,7 +24,35 @@ const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string 
 export function ReviewViewSwitch() {
   const view = useReviewView();
   const onHub = useHubSidebar() !== null;
+  const exitShown = useOneAddress();
   if (!onHub) return null;
+  return (
+    <>
+      <ViewTabs view={view} />
+      {/* Exit Review sits beside the switch, so it shows in Chat and in Items. */}
+      {exitShown ? <ExitReviewButton /> : null}
+    </>
+  );
+}
+
+/** Leaves Review for the same chat with its sidebar; Back returns to Review. */
+function ExitReviewButton() {
+  const review = useReviewNavigation();
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      className="shrink-0 [-webkit-app-region:no-drag]"
+      onClick={review.leave}
+    >
+      <LogOutIcon aria-hidden />
+      Exit Review
+    </Button>
+  );
+}
+
+function ViewTabs(props: { readonly view: ReviewView }) {
+  const { view } = props;
   return (
     <div
       role="tablist"

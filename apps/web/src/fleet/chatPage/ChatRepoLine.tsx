@@ -1,6 +1,7 @@
 import { ListChecksIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useOneAddress } from "~/components/review/reviewWindow";
 import { MenuItem } from "~/components/ui/menu";
 import { useSidebar } from "~/components/ui/sidebar";
 import { observeResize } from "~/lib/observeResize";
@@ -13,8 +14,8 @@ import { ChatTicketChip } from "./ChatTicketPanel";
 import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { chatRoleOf } from "../chatRole/chatRole";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
-import { useOpenItem } from "../desktopHome/desktopParts";
-import { itemHref, linkClick } from "../fleetLinks";
+import { useItemHref, useOpenItem } from "../desktopHome/desktopParts";
+import { linkClick } from "../fleetLinks";
 import { NeedsAlert } from "../needs/NeedsColumn";
 import { needsOfChat, useNeeds } from "../needs/needsData";
 import { useOpenChat } from "../phoneNow/phoneParts";
@@ -58,6 +59,8 @@ function RepoLine(props: {
   readonly ticketChip: boolean;
 }) {
   const openItem = useOpenItem();
+  const itemLink = useItemHref();
+  const oneAddress = useOneAddress();
   const now = new Date(useNowMinute());
   const { items, loaded } = useWorkItems(props.threadId);
   const counts = chatItemCounts(items);
@@ -83,6 +86,7 @@ function RepoLine(props: {
   const openChat = useOpenChat();
   const switchTo = (app: string) => {
     const target = switchTarget({
+      oneAddress,
       repos: home.repos,
       app,
       role: page ? chatRoleOf(page, props.threadId).role : null,
@@ -118,11 +122,15 @@ function RepoLine(props: {
       )}
       {loaded && parts.workItems ? (
         <a
-          href={itemHref(props.threadId, props.environmentId)}
+          href={itemLink(props.threadId, props.environmentId)}
           onClick={linkClick(() =>
             openItem({ threadId: props.threadId, environmentId: props.environmentId }),
           )}
-          aria-label="Open this chat's Work Items in a Review tab"
+          aria-label={
+            oneAddress
+              ? "Open this chat's Work Items in Review"
+              : "Open this chat's Work Items in a Review tab"
+          }
           className="flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground hover:text-foreground hover:underline"
         >
           <ListChecksIcon className="size-3.5" />

@@ -42,7 +42,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
-import { isReviewWindow } from "./review/reviewWindow";
+import { useIsReview } from "./review/reviewWindow";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -331,6 +331,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       location.pathname === "/hub/repos" ||
       location.pathname.startsWith("/repos/"),
   });
+  const isReview = useIsReview();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { toggleSidebar, isMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
@@ -403,7 +404,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
         // Fleet fork: the Review window has no sidebar to toggle.
-        isReviewWindow() && "hidden",
+        isReview && "hidden",
         // #50, #48: nor do a chat's Work Items and the Repos pages on the phone.
         isMobile && phoneNoSidebarPage && "hidden",
       )}
@@ -444,8 +445,10 @@ export function AppSidebarLayout({
   const sidebarContent = useSidebarContent();
   // #34: right-click on a fleet link offers Open in your browser and Copy link.
   useLinkMenu();
-  // The Review window and (#35) a chat in the repo page's pop-up show the chat alone.
-  const showSidebar = showSidebarProp && !isReviewWindow() && !isChatPopup;
+  // The Review window and (#35) a chat in the repo page's pop-up show the chat alone. Review
+  // is the address's, so leaving it (Back, another page) brings the sidebar back.
+  const isReview = useIsReview();
+  const showSidebar = showSidebarProp && !isReview && !isChatPopup;
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({

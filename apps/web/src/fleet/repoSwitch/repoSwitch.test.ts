@@ -100,4 +100,15 @@ describe("switchTarget", () => {
       app: "Ops",
     });
   });
+
+  // One address: the switcher always opens the repo page; off, it keeps today's chat pick.
+  it("opens the repo page with one address on, even when the agent has a chat", () => {
+    expect(switchTarget({ ...base, app: "Precon", role: "frontend", oneAddress: true })).toEqual({
+      kind: "repo",
+      app: "Precon",
+    });
+    expect(switchTarget({ ...base, app: "Precon", role: "frontend", oneAddress: false }).kind).toBe(
+      "chat",
+    );
+  });
 });

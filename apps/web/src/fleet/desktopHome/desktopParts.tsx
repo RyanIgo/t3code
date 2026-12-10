@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 
-import { openReviewWindow } from "~/components/review/reviewWindow";
-import { toastManager } from "~/components/ui/toast";
+import { openReviewWindow, useOneAddress } from "~/components/review/reviewWindow";
 import { cn } from "~/lib/utils";
 
 import { itemHref } from "../fleetLinks";
@@ -33,25 +32,28 @@ export function RepoBadge(props: { readonly app: string; readonly large?: boolea
 
 /**
  * Opens a chat's Work Item (or the chat's items) in the Review window; the hub's Work Items page
- * when its machine hasn't reported in (#61).
+ * when its machine hasn't reported in (#61). In place at the item's one address, the same
+ * on the web and in the desktop app.
  */
 export function useOpenItem() {
   const router = useRouter();
+  const href = useItemHref();
+  const oneAddress = useOneAddress();
   return (
     target: { readonly threadId: string; readonly environmentId: string | null },
     item?: number,
   ) => {
-    if (
-      !openReviewWindow(
-        router.history.createHref(itemHref(target.threadId, target.environmentId, item)),
-      )
-    )
-      toastManager.add({
-        type: "error",
-        title: "The browser blocked the new window",
-        description: "Allow pop-ups for this site.",
-      });
+    const address = href(target.threadId, target.environmentId, item);
+    if (oneAddress) router.history.push(address);
+    else openReviewWindow(router.history.createHref(address));
   };
+}
+
+/** itemHref as every link should use it here: the one Review address with the flag on. */
+export function useItemHref() {
+  const oneAddress = useOneAddress();
+  return (threadId: string, environmentId: string | null, item?: number): string =>
+    itemHref(threadId, environmentId, item, oneAddress);
 }
 
 /**

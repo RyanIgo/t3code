@@ -1,6 +1,77 @@
-import { useSyncExternalStore } from "react";
+import { useRouter, useLocation } from "@tanstack/react-router";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { isElectron } from "../../env";
+import { hasReviewParam, withReview } from "../../fleet/fleetLinks";
+import { useReleaseFlag } from "../../fleet/releaseFlags";
+
+/**
+ * One address (rules R1-R4, R10): Review is set by the address (`?review`) alone, opens in place, and
+ * Back or leaving the chat leaves it. Off, Review keeps the tab's name as before.
+ */
+export const ONE_ADDRESS_FLAG = "3e1f46bd6bae";
+/** @public Whether the one-address rules are on here. */
+export const useOneAddress = (): boolean => useReleaseFlag(ONE_ADDRESS_FLAG);
+
+/** Where the Review button goes from a chat's path: the same chat, with `?review`. */
+export const reviewOpenAddress = (path: string): string => withReview(path, true);
+
+/** Where Exit Review goes: this address without `?review` (the item and the rest kept). */
+export const reviewLeaveAddress = (location: {
+  readonly pathname: string;
+  readonly searchStr: string;
+  readonly hash: string;
+}): string =>
+  withReview(
+    `${location.pathname}${location.searchStr}${location.hash ? `#${location.hash}` : ""}`,
+    false,
+  );
+
+/** Whether this page shows Review: by the address with the one-address flag on, else by the tab's name. */
+export function useIsReview(): boolean {
+  const byAddress = useOneAddress();
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  return byAddress ? hasReviewParam(searchStr) : isReviewWindow();
+}
+
+/**
+ * Open and leave Review. With the flag on both stay in this tab's history (no reload):
+ * open pushes the chat's Review address, so Back returns to where Rigo was with its sidebar;
+ * leave replaces it with the plain chat. Off, they are today's openReviewWindow and leaveReviewWindow.
+ */
+export function useReviewNavigation() {
+  const router = useRouter();
+  const byAddress = useOneAddress();
+  return {
+    /** Review is offered here: everywhere with the one-address flag on, else on the web only. */
+    supported: byAddress || supportsReviewWindow(),
+    open: (path: string) => {
+      if (byAddress) router.history.push(reviewOpenAddress(path));
+      else openReviewWindow(router.history.createHref(path));
+    },
+    leave: () => {
+      if (!byAddress) return leaveReviewWindow();
+      router.history.replace(reviewLeaveAddress(router.state.location));
+    },
+  };
+}
+
+/**
+ * A link to an item (`?item=`) shows the Items when Review opens on it in place. Returns the
+ * link's item as a key, so a new link to another item of the same chat opens it too.
+ */
+export function useLinkedItemOpensItems(isReview: boolean): string | undefined {
+  const byAddress = useOneAddress();
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  const params = new URLSearchParams(searchStr);
+  const linked = byAddress && isReview && (params.has("item") || params.has("items"));
+  const itemKey = linked ? (params.get("item") ?? "items") : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the address picks the view once per link; the switch still flips it after
+  useEffect(() => {
+    if (itemKey !== undefined) setReviewView("items");
+  }, [itemKey]);
+  return itemKey;
+}
 
 /**
  * Fleet fork: Review mode shows one chat with no sidebar and its pages, PRs and links on the
@@ -40,11 +111,10 @@ export function reviewUrl(href: string, base: string): string {
  * Opens the chat at `href` in Review mode in this tab (Rigo, 2026-12-09: no new page). Back
  * returns to where he was.
  */
-export function openReviewWindow(href: string): boolean {
+export function openReviewWindow(href: string): void {
   const url = reviewUrl(href, window.location.href);
   window.name = `${REVIEW_WINDOW_NAME}:${new URL(url).pathname}`;
   window.location.assign(url);
-  return true;
 }
 
 /** Turns this window back into a normal T3 window. */

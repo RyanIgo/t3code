@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { reviewUrl, initialReviewView, linkedPanelFrom, linkedSurfaceFrom } from "./reviewWindow";
+import { createMemoryHistory } from "@tanstack/react-router";
+
+import { hasReviewParam } from "../../fleet/fleetLinks";
+import {
+  reviewUrl,
+  initialReviewView,
+  linkedPanelFrom,
+  linkedSurfaceFrom,
+  reviewLeaveAddress,
+  reviewOpenAddress,
+} from "./reviewWindow";
 
 describe("initialReviewView", () => {
   it("opens on the Work Items by default", () => {
@@ -48,5 +58,53 @@ describe("reviewUrl", () => {
     expect(reviewUrl("/env/thread#x", "https://hub.example/home")).toBe(
       "https://hub.example/env/thread?review=#x",
     );
+  });
+});
+
+describe("#101 Review by address", () => {
+  it("is on only while the address has ?review", () => {
+    expect(hasReviewParam("?review")).toBe(true);
+    expect(hasReviewParam("?item=3&review=")).toBe(true);
+    expect(hasReviewParam("?item=3")).toBe(false);
+    expect(hasReviewParam("")).toBe(false);
+  });
+
+  it("opens a chat's Review at its own address and leaves it for the plain chat", () => {
+    expect(reviewOpenAddress("/env/t1")).toBe("/env/t1?review");
+    expect(reviewLeaveAddress({ pathname: "/env/t1", searchStr: "?review&item=3", hash: "" })).toBe(
+      "/env/t1?item=3",
+    );
+    expect(reviewLeaveAddress({ pathname: "/env/t1", searchStr: "?review", hash: "x" })).toBe(
+      "/env/t1#x",
+    );
+  });
+
+  it("Back after Review returns to the page it was opened from, out of Review", () => {
+    const history = createMemoryHistory({ initialEntries: ["/repos/precon"] });
+    history.push(reviewOpenAddress("/env/t1"));
+    expect(history.location.pathname).toBe("/env/t1");
+    expect(hasReviewParam(history.location.search)).toBe(true);
+    history.back();
+    expect(history.location.pathname).toBe("/repos/precon");
+    expect(hasReviewParam(history.location.search)).toBe(false);
+  });
+
+  it("leaving the chat for another page leaves Review", () => {
+    const history = createMemoryHistory({ initialEntries: ["/env/t1?review&item=2"] });
+    expect(hasReviewParam(history.location.search)).toBe(true);
+    history.push("/repos/precon");
+    expect(hasReviewParam(history.location.search)).toBe(false);
+  });
+
+  it("Exit Review replaces the entry, so Back doesn't reopen it", () => {
+    const history = createMemoryHistory({ initialEntries: ["/hub/overview"] });
+    history.push(reviewOpenAddress("/env/t1"));
+    history.replace(
+      reviewLeaveAddress({ pathname: "/env/t1", searchStr: history.location.search, hash: "" }),
+    );
+    expect(history.location.pathname).toBe("/env/t1");
+    expect(hasReviewParam(history.location.search)).toBe(false);
+    history.back();
+    expect(history.location.pathname).toBe("/hub/overview");
   });
 });

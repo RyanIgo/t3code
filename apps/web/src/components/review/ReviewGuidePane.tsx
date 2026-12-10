@@ -60,7 +60,7 @@ import {
   type ReviewPage,
   type ReviewPullRequest,
 } from "./reviewItems.logic";
-import { leaveReviewWindow, useAppMessageSender } from "./reviewWindow";
+import { leaveReviewWindow, useAppMessageSender, useOneAddress } from "./reviewWindow";
 
 const GUIDE_HEIGHT_KEY = "t3-fleet:review-guide-height";
 const MIN_GUIDE = 160;
@@ -94,6 +94,7 @@ function sessionUrl(snapshot: { readonly navStatus: { readonly _tag: string } })
  */
 export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) {
   const threadKey = scopedThreadKey(props.threadRef);
+  const oneAddress = useOneAddress();
   const thread = useQuietThreadShell(props.threadRef);
   const turnItems = useThreadVisibleTurnItems(props.threadRef);
   const pages = collectReviewPages(turnItems);
@@ -203,10 +204,13 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
                     .join(" · ")}
           </span>
         </span>
-        <Button size="xs" variant="ghost" onClick={leaveReviewWindow}>
-          <LogOutIcon aria-hidden />
-          Normal window
-        </Button>
+        {/* Exit Review moved beside the Chat | Items switch, shown in both views. */}
+        {oneAddress ? null : (
+          <Button size="xs" variant="ghost" onClick={leaveReviewWindow}>
+            <LogOutIcon aria-hidden />
+            Normal window
+          </Button>
+        )}
       </header>
       <AppBar
         url={appUrl}

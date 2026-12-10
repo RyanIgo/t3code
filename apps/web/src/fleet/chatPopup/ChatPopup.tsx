@@ -2,6 +2,8 @@ import { Maximize2Icon, XIcon } from "lucide-react";
 
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 
+import { useOneAddress } from "~/components/review/reviewWindow";
+
 import { chatHref } from "../fleetLinks";
 import { useOpenChat } from "../phoneNow/phoneParts";
 import { TipButton } from "../TipButton";
@@ -21,6 +23,8 @@ export function ChatPopup(props: {
   readonly onClose: () => void;
 }) {
   const openChat = useOpenChat();
+  // Chats open in place; this pop-up is only a labelled Quick look.
+  const quickLook = useOneAddress();
   const { chat } = props;
   const href = chat ? chatHref(chat.threadId, chat.environmentId) : undefined;
   return (
@@ -33,11 +37,16 @@ export function ChatPopup(props: {
         {chat ? (
           <>
             <div className="flex items-center gap-1 border-b px-3 py-1.5">
-              <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{chat.title}</h2>
+              <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
+                {quickLook ? (
+                  <span className="me-1.5 font-normal text-muted-foreground">Quick look ·</span>
+                ) : null}
+                {chat.title}
+              </h2>
               <TipButton
                 size="icon-sm"
                 variant="ghost"
-                label="Open full screen"
+                label={quickLook ? "Open the chat" : "Open full screen"}
                 onClick={() => {
                   props.onClose();
                   openChat(chat.threadId, chat.environmentId);

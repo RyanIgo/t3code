@@ -29,15 +29,18 @@ export type SwitchTarget =
 
 /**
  * From a chat that is `role` on its repo, picking `app`: that repo's chat for the same agent when
- * it has a live one this browser can open (the agent cards' own pick), otherwise its page.
+ * it has a live one this browser can open (the agent cards' own pick), otherwise its page. With
+ * `oneAddress`, always its page, as on the repo page.
  */
 export function switchTarget(input: {
+  readonly oneAddress?: boolean;
   readonly repos: ReadonlyArray<SwitchRepo>;
   readonly app: string;
   readonly role: ChatRoleType | null;
   readonly nowMs: number;
   readonly reachable: (threadId: string) => boolean;
 }): SwitchTarget {
+  if (input.oneAddress) return { kind: "repo", app: input.app };
   const agent = input.repos
     .find((repo) => repo.app === input.app)
     ?.roster.find((entry) => entry.role === input.role);

@@ -2,7 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { PenToolIcon } from "lucide-react";
 import { useEffect } from "react";
 
-import { isReviewWindow } from "../../components/review/reviewWindow";
+import { useIsReview } from "../../components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
 import {
@@ -19,13 +19,14 @@ export function BrowserMarkupButton(props: {
   readonly title: string;
 }) {
   const onHub = useHubSidebar() !== null;
+  const isReview = useIsReview();
   const { threadRef, canvas, title } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets a Page line capture this browser while its toolbar is shown
   useEffect(() => {
     if (!onHub) return;
     return registerBrowserFrame(threadRef, { canvas, title });
   }, [onHub, threadRef, canvas, title]);
-  if (!onHub || !isReviewWindow()) return null;
+  if (!onHub || !isReview) return null;
   const capture = () => {
     void captureBrowser(threadRef).then((shot) => {
       if (shot) openMarkup(threadRef, shot);
@@ -51,8 +52,9 @@ export function ViewerMarkupButton(props: {
   readonly onOpened: () => void;
 }) {
   const onHub = useHubSidebar() !== null;
+  const isReview = useIsReview();
   const threadRef = markupReviewThread();
-  if (!onHub || !threadRef || !props.src || !isReviewWindow()) return null;
+  if (!onHub || !threadRef || !props.src || !isReview) return null;
   const src = props.src;
   return (
     <Button

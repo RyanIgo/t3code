@@ -21,13 +21,55 @@ export const chatHref = (threadId: string, environmentId: string | null): string
 
 /**
  * A Work Item's address: its chat with the item open; a chat no machine has opens hub-only on the
- * hub's Work Items page (#61).
+ * hub's Work Items page (#61). With `review`, the chat's Review with its Items open
+ * (`?review&item=N`, or `?review&items` for the chat's list), the one address every link uses;
+ * item 0 is the chat's Agent asks.
  */
-export const itemHref = (threadId: string, environmentId: string | null, item?: number): string => {
+export const itemHref = (
+  threadId: string,
+  environmentId: string | null,
+  item?: number,
+  review = false,
+): string => {
   const chat = chatHref(threadId, environmentId);
+  if (chat && review) return `${chat}?review&${item === undefined ? "items" : `item=${item}`}`;
   if (chat) return item === undefined ? chat : `${chat}?item=${item}`;
   return `/hub/items?thread=${encodeURIComponent(threadId)}${item === undefined ? "" : `&item=${item}`}`;
 };
+
+/** Whether an address's search string asks for Review. */
+export const hasReviewParam = (search: string): boolean =>
+  new URLSearchParams(search).has("review");
+
+/** `href` (an in-app path) with Review on or off; everything else on it is kept. */
+export function withReview(href: string, on: boolean): string {
+  const url = new URL(href, "http://x");
+  url.searchParams.delete("review");
+  const rest = url.searchParams.toString();
+  // Review leads, so every link to the same item is the same address.
+  const search = on ? (rest ? `review&${rest}` : "review") : rest;
+  return `${url.pathname}${search ? `?${search}` : ""}${url.hash}`;
+}
+
+/**
+ * An in-app link as the one address. A chat link to an item (`?item=N`) becomes its Review
+ * Items address; everything else is unchanged.
+ */
+export function itemAddress(href: string): string {
+  if (!href.startsWith("/") || href.startsWith("//")) return href;
+  const url = new URL(href, "http://x");
+  if (url.pathname.startsWith("/hub/") || url.pathname.startsWith("/repos/")) return href;
+  return url.searchParams.has("item") ? withReview(href, true) : href;
+}
+
+/** Whether a link leaves T3 (another site), the only kind that opens a new tab. */
+export function isOutsideLink(href: string, origin: string): boolean {
+  try {
+    return new URL(href, origin).origin !== origin;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A repo page's address by its title, with a ticket open when given (#95). Links on screen use
@@ -35,3 +77,49 @@ export const itemHref = (threadId: string, environmentId: string | null, item?: 
  */
 export const repoHref = (app: string, ticket?: string | null): string =>
   repoAddressOf([], app, ticket);
+
+/**
+ * A link in a hub page's frame that leaves the frame (`target=_top` or `_blank`) to one
+ * of T3's own pages, as the in-app path to open in place; null for another site, the hub's own
+ * framed pages (/fleet/…) and links that stay in the frame.
+ */
+export function frameLinkInPlace(
+  anchor: { readonly href: string; readonly target: string },
+  origin: string,
+): string | null {
+  if (anchor.target !== "_top" && anchor.target !== "_blank" && anchor.target !== "_parent")
+    return null;
+  let url: URL;
+  try {
+    url = new URL(anchor.href, origin);
+  } catch {
+    return null;
+  }
+  if (url.origin !== origin || url.pathname.startsWith("/fleet/")) return null;
+  return itemAddress(`${url.pathname}${url.search}${url.hash}`);
+}
+
+const inPlaceDocs = new WeakSet<Document>();
+/** Plain clicks on such links in a hub frame open in place through `open`. */
+export function installFrameLinksInPlace(
+  doc: Document | null | undefined,
+  open: (path: string) => void,
+): void {
+  if (!doc || inPlaceDocs.has(doc)) return;
+  inPlaceDocs.add(doc);
+  doc.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as Element | null)?.closest?.(
+      "a[href]",
+    ) as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const path = frameLinkInPlace(
+      { href: anchor.getAttribute("href") ?? "", target: anchor.target },
+      window.location.origin,
+    );
+    if (path === null) return;
+    event.preventDefault();
+    open(path);
+  });
+}

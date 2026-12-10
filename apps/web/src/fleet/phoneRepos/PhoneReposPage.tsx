@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
+import { useOneAddress } from "~/components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { useSidebar } from "~/components/ui/sidebar";
@@ -19,6 +20,7 @@ import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
+import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { SheetFrame } from "../phoneNow/NeedSheet";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { usePhoneNow } from "../phoneNow/phoneNowData";
@@ -466,12 +468,17 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   const [filing, setFiling] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
   const { isMobile } = useSidebar();
+  // ‹ opens the Repos drawer (the phone's repo list) instead of landing on Home.
+  const oneAddress = useOneAddress();
+  const openRepos = useOpenReposPanel();
   const back = (
     <Button
       size="icon-lg"
       variant="ghost"
       aria-label="All repos"
-      onClick={() => void navigate({ to: "/hub/$page", params: { page: "repos" } })}
+      onClick={() =>
+        oneAddress ? openRepos() : void navigate({ to: "/hub/$page", params: { page: "repos" } })
+      }
     >
       <ChevronLeftIcon />
     </Button>

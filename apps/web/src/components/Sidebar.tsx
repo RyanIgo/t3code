@@ -301,7 +301,12 @@ import {
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
-import { isReviewWindow, openReviewWindow, supportsReviewWindow } from "./review/reviewWindow";
+import {
+  isReviewWindow,
+  openReviewWindow,
+  supportsReviewWindow,
+  useOneAddress,
+} from "./review/reviewWindow";
 
 function sameSidebarProviderEntries(
   left: ReadonlyMap<string, SidebarProviderEntry>,
@@ -3159,12 +3164,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     !isSearchingThreads && fleetSidebar.view !== "all" ? fleetSidebar.view : null;
   const fleetQuietKeys = new Set([...settledThreadKeys, ...snoozedThreadKeys]);
   // On the web, Now and By repo open each chat in its own Review tab (the dedicated window);
-  // phones and the desktop app stay in place. A blocked pop-up falls back to opening it here.
+  // phones and the desktop app stay in place. With one address on, every row opens its chat in place;
+  // Review only opens from its own button.
+  const oneAddress = useOneAddress();
   const openFleetThread = (threadRef: ScopedThreadRef) => {
-    if (!isMobile && supportsReviewWindow() && !isReviewWindow()) {
+    if (!oneAddress && !isMobile && supportsReviewWindow() && !isReviewWindow()) {
       const path = `/${encodeURIComponent(threadRef.environmentId)}/${encodeURIComponent(threadRef.threadId)}`;
-      const href = router.history.createHref(path);
-      if (openReviewWindow(href)) return;
+      openReviewWindow(router.history.createHref(path));
+      return;
     }
     void navigateToThread(threadRef);
   };

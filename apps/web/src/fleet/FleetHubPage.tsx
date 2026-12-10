@@ -1,6 +1,7 @@
 import { Navigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import { useOneAddress } from "~/components/review/reviewWindow";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
@@ -22,6 +23,7 @@ import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
 import { useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { PhoneReposList } from "./phoneRepos/PhoneReposPage";
 import { homeForward } from "./homeForwards";
+import { installFrameLinksInPlace } from "./fleetLinks";
 import { installLinkMenu } from "./linkMenu";
 import { PhoneHome } from "./phoneHome/PhoneHome";
 import { legacyRepoLink } from "./repoAddress";
@@ -71,12 +73,14 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
   const thread = text(search.thread);
   const env = text(search.env);
   const open = text(search.open);
-  const item = Number(search.item);
+  const rawItem = text(String(search.item ?? ""));
+  const item = rawItem === undefined ? Number.NaN : Number(rawItem);
   const ticket = text(search.ticket);
   return {
     ...(ticket && /^[\w-]{1,40}$/.test(ticket) ? { ticket } : {}),
     ...(open ? { open } : {}),
-    ...(Number.isInteger(item) && item > 0 ? { item } : {}),
+    // Item 0 is the chat's Agent asks; FleetHubPage keeps it only with its flag on.
+    ...(Number.isInteger(item) && item >= 0 ? { item } : {}),
     ...(path?.startsWith("/fleet/") ? { path } : {}),
     ...(search.view === "classic" ? { view: "classic" as const } : {}),
     ...(thread ? { thread } : {}),
@@ -109,8 +113,18 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
   return null;
 }
 
+/** Before one address, the address dropped item 0 (Agent asks). */
+export function withoutAgentAsks(search: FleetHubSearch): FleetHubSearch {
+  if (search.item !== 0) return search;
+  const { item: _item, ...rest } = search;
+  return rest;
+}
+
 /** Fleet fork: one of the hub's admin pages, full width beside the sidebar. */
-export function FleetHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
+export function FleetHubPage({ page, search: parsed }: { page: string; search: FleetHubSearch }) {
+  // A link to item 0 (Agent asks) lands on it; off, it opens the chat's list as before.
+  const oneAddress = useOneAddress();
+  const search = oneAddress ? parsed : withoutAgentAsks(parsed);
   const item = useFleetNavItem(page);
   const { isMobile } = useSidebar();
   const path = search.path;
@@ -174,9 +188,14 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
           title={item.label}
           allow="clipboard-write"
           className="min-h-0 w-full flex-1 border-0 bg-background"
-          onLoad={(event) =>
-            installLinkMenu(event.currentTarget.contentDocument, event.currentTarget)
-          }
+          onLoad={(event) => {
+            installLinkMenu(event.currentTarget.contentDocument, event.currentTarget);
+            // Its links to chats and repo pages open in place, not a new tab.
+            if (oneAddress)
+              installFrameLinksInPlace(event.currentTarget.contentDocument, (to) =>
+                router.history.push(to),
+              );
+          }}
         />
       ) : (
         <div className="p-6 text-muted-foreground text-sm">

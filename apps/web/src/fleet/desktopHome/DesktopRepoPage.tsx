@@ -8,6 +8,7 @@ import {
   CircleCheckBigIcon,
   ClockIcon,
   EllipsisIcon,
+  EyeIcon,
   GripVerticalIcon,
   ListChecksIcon,
   MenuIcon,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 
+import { useOneAddress } from "~/components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -96,11 +98,11 @@ import {
   nudged,
   repoWorkItems,
 } from "./desktopRepoData";
-import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
+import { LOOK_DOT, RepoBadge, useItemHref, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
 import { Tip } from "../TipButton";
-import { chatHref, itemHref, linkClick } from "../fleetLinks";
+import { chatHref, linkClick } from "../fleetLinks";
 import { useRepoLinks } from "../useRepoLinks";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { settle } from "../settle";
@@ -224,9 +226,10 @@ export function DesktopRepoPage(props: {
   );
 }
 
-/** ☰ on the repo page: all repos, and the home. */
+/** ☰ on the repo page: the home (the repo switcher lists the repos). */
 function RepoMenu() {
   const navigate = useNavigate();
+  const oneAddress = useOneAddress();
   return (
     <Menu>
       <MenuTrigger
@@ -241,9 +244,11 @@ function RepoMenu() {
         <MenuIcon className="size-5" />
       </MenuTrigger>
       <MenuPopup align="end">
-        <MenuItem onClick={() => void navigate({ to: "/hub/$page", params: { page: "repos" } })}>
-          All repos
-        </MenuItem>
+        {oneAddress ? null : (
+          <MenuItem onClick={() => void navigate({ to: "/hub/$page", params: { page: "repos" } })}>
+            All repos
+          </MenuItem>
+        )}
         <MenuItem onClick={() => void navigate({ to: "/hub/$page", params: { page: "overview" } })}>
           Home
         </MenuItem>
@@ -344,9 +349,15 @@ function AgentCard(props: {
   const look = agentLook(agent, nowMs);
   const where = agentWhere(agent, nowMs);
   const openItem = useOpenItem();
+  const itemLink = useItemHref();
   const router = useRouter();
   const start = startAgentLink(page, agent);
   const [popup, setPopup] = useState<PopupChat | null>(null);
+  // The agent's chats open in place, as from the role list; the pop-up is a Quick look.
+  const oneAddress = useOneAddress();
+  const openChat = useOpenChat();
+  const openAgentChat = (entry: AgentChat) =>
+    oneAddress ? openChat(entry.threadId, entry.environmentId ?? null) : setPopup(popupOf(entry));
   // #35: every chat of this agent that's open on a machine, not just the best one.
   const live = agent.chats.filter((entry) => entry.archived !== true && entry.state !== "none");
   const asks = look === "waiting" ? (chat?.ask ?? chat?.waitingFor ?? null) : null;
@@ -441,7 +452,7 @@ function AgentCard(props: {
             <li key={entry.threadId}>
               <a
                 href={chatHref(entry.threadId, entry.environmentId ?? null)}
-                onClick={linkClick(() => setPopup(popupOf(entry)))}
+                onClick={linkClick(() => openAgentChat(entry))}
                 className="flex min-h-7 cursor-pointer items-center gap-2 rounded px-1 text-xs hover:bg-muted"
               >
                 <span
@@ -470,14 +481,19 @@ function AgentCard(props: {
             <Button
               size="sm"
               render={<a href={chatHref(chat.threadId, chat.environmentId ?? null)} />}
-              onClick={linkClick(() => setPopup(popupOf(chat)))}
+              onClick={linkClick(() => openAgentChat(chat))}
             >
               <MessageSquareIcon /> Chat
             </Button>
+            {oneAddress ? (
+              <Button size="sm" variant="outline" onClick={() => setPopup(popupOf(chat))}>
+                <EyeIcon /> Quick look
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="outline"
-              render={<a href={itemHref(chat.threadId, chat.environmentId ?? null)} />}
+              render={<a href={itemLink(chat.threadId, chat.environmentId ?? null)} />}
               onClick={linkClick(() =>
                 openItem({ threadId: chat.threadId, environmentId: chat.environmentId ?? null }),
               )}
@@ -1126,12 +1142,13 @@ function WorkItemsList(props: {
   readonly loading: boolean;
 }) {
   const openItem = useOpenItem();
+  const itemLink = useItemHref();
   const mine = props.rows.filter((row) => !row.muted);
   const agents = props.rows.filter((row) => row.muted);
   const row = (entry: RepoItemRow) => (
     <li key={`${entry.threadId}:${entry.item.id}`}>
       <a
-        href={itemHref(entry.threadId, entry.environmentId, entry.item.number)}
+        href={itemLink(entry.threadId, entry.environmentId, entry.item.number)}
         onClick={linkClick(() => openItem(entry, entry.item.number))}
         className={cn(
           "flex w-full cursor-pointer items-center gap-2 border-b py-2 text-left text-sm last:border-b-0 hover:bg-muted/50",

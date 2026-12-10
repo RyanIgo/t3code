@@ -1,14 +1,17 @@
 import { useRouter } from "@tanstack/react-router";
-import { ExternalLinkIcon } from "lucide-react";
+import { ArrowRightIcon, ExternalLinkIcon } from "lucide-react";
 
+import { useOneAddress } from "~/components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
 
-import { linkClick } from "../fleetLinks";
+import { isOutsideLink, itemAddress, linkClick } from "../fleetLinks";
 import type { NeedLink } from "./needsData";
 
 /**
  * Fleet fork (#58): a Needs you entry's link to its Work Item (or chat, or ticket). A real link, so
- * right-click works. On a computer it opens a new tab; on the phone it opens in place.
+ * right-click works. On a computer it opens a new tab; on the phone it opens in place. With one address on,
+ * an item opens at its one Review address, and every in-app link opens in place; only another
+ * site gets a new tab.
  */
 export function OpenNeedLink(props: {
   readonly link: NeedLink | null;
@@ -22,10 +25,15 @@ export function OpenNeedLink(props: {
   readonly onOpen?: () => void;
 }) {
   const router = useRouter();
-  const { link } = props;
-  if (!link) return null;
+  const oneAddress = useOneAddress();
+  if (!props.link) return null;
+  const link = oneAddress ? { ...props.link, href: itemAddress(props.link.href) } : props.link;
+  const inPlace = oneAddress
+    ? !isOutsideLink(link.href, window.location.origin)
+    : props.inPlace === true;
   const href = router.history.createHref(link.href);
-  const anchorProps = props.inPlace
+  const Icon = oneAddress && inPlace ? ArrowRightIcon : ExternalLinkIcon;
+  const anchorProps = inPlace
     ? {
         href,
         onClick: linkClick(() => {
@@ -40,7 +48,7 @@ export function OpenNeedLink(props: {
         {...anchorProps}
         className="inline-flex shrink-0 items-center gap-0.5 font-medium underline-offset-2 hover:underline"
       >
-        <ExternalLinkIcon className="size-3" /> {link.label}
+        <Icon className="size-3" /> {link.label}
       </a>
     );
   return (
@@ -50,7 +58,7 @@ export function OpenNeedLink(props: {
       className={props.className}
       render={<a {...anchorProps} />}
     >
-      <ExternalLinkIcon /> {link.label}
+      <Icon /> {link.label}
     </Button>
   );
 }
