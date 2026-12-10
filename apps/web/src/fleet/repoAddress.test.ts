@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   appForName,
-  legacyRepoHref,
   legacyRepoLink,
   nameFromRepo,
   nameFromTitle,
@@ -101,7 +100,10 @@ describe("older addresses forward to /repos/<name>", () => {
   });
 
   it("round-trips the old address it replaces", () => {
-    const old = new URL(legacyRepoHref("Precon", "k1"), "http://hub");
+    const old = new URL(
+      `/hub/repos?path=${encodeURIComponent("/fleet/project?app=Precon")}&ticket=k1`,
+      "http://hub",
+    );
     expect(old.pathname).toBe("/hub/repos");
     expect(
       forward("repos", {

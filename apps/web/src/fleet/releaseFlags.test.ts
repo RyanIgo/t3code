@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { flagMarkStage, flagOn, parseFlags, RELEASE_FLAGS, WORK_ITEMS_FLAG } from "./releaseFlags";
+import { FLAG_STAGES, flagOn, parseFlags, RELEASE_FLAGS } from "./releaseFlags";
 
 describe("release flags", () => {
   it("turns a flag on by stage: dev builds see everything, Me is the owner only", () => {
@@ -23,15 +23,8 @@ describe("release flags", () => {
   });
 
   it("knows the repo's flags file", () => {
-    expect(RELEASE_FLAGS.get(WORK_ITEMS_FLAG)?.stage).toBeDefined();
-  });
-
-  it("marks work on screen only while it is on here but not released to everyone", () => {
-    const owner = { devBuild: false, owner: true };
-    expect(flagMarkStage("me", owner)).toBe("me");
-    expect(flagMarkStage("me", { devBuild: false, owner: false })).toBeNull();
-    expect(flagMarkStage("dev", { devBuild: true, owner: false })).toBe("dev");
-    expect(flagMarkStage("everyone", owner)).toBeNull();
-    expect(flagMarkStage(undefined, owner)).toBeNull();
+    const stages = FLAG_STAGES.map((stage) => stage.id);
+    expect(RELEASE_FLAGS.size).toBeGreaterThan(0);
+    for (const flag of RELEASE_FLAGS.values()) expect(stages).toContain(flag.stage);
   });
 });

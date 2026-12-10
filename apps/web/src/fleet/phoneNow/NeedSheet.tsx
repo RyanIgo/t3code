@@ -62,7 +62,7 @@ import { RemindAtComputer } from "./RemindAtComputer";
 import { Tip } from "../TipButton";
 import { useRepoLinks } from "../useRepoLinks";
 
-export const needLabel = (need: Need) =>
+const needLabel = (need: Need) =>
   need.deploy !== undefined
     ? "Deploy failed"
     : need.deployed !== undefined

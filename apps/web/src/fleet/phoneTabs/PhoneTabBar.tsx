@@ -1,12 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import {
-  BellIcon,
-  CircleHelpIcon,
-  FolderGit2Icon,
-  HouseIcon,
-  MessageSquareIcon,
-} from "lucide-react";
+import { CircleHelpIcon, FolderGit2Icon, HouseIcon, MessageSquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { useSidebar } from "~/components/ui/sidebar";
@@ -16,12 +10,10 @@ import { useVisibleThreadShells } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
-import { ONE_HOME_FLAG } from "../homeForwards";
 import { useNeedsYouCount } from "../needs/needsCount";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { urgentCount, usePhoneNow } from "../phoneNow/phoneNowData";
-import { useReleaseFlag } from "../releaseFlags";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { phoneTab } from "./phoneTabs";
 
@@ -61,7 +53,6 @@ export function PhoneTabBar() {
   const threads = useVisibleThreadShells();
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const phone = usePhoneNow();
-  const oneHome = useReleaseFlag(ONE_HOME_FLAG);
   const openRepos = useOpenReposPanel();
   // #95: the Now badge is the one Needs you number, the same on every screen.
   const needsYou = useNeedsYouCount();
@@ -79,11 +70,7 @@ export function PhoneTabBar() {
   }, [shown]);
 
   if (!shown) return null;
-  const active = phoneTab(
-    pathname,
-    openMobile && view === "now",
-    oneHome ? { reposListOpen: openMobile && view === "repos" } : null,
-  );
+  const active = phoneTab(pathname, openMobile && view === "now", openMobile && view === "repos");
   const go = (to: () => void) => () => {
     setOpenMobile(false);
     to();
@@ -127,22 +114,14 @@ export function PhoneTabBar() {
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-40 flex h-(--fleet-tabbar-height) border-t bg-background pb-safe"
     >
-      {oneHome
-        ? // #95: Home, the computer's list.
-          tab(
-            "now",
-            "Home",
-            <HouseIcon />,
-            go(() => void navigate({ to: "/hub/$page", params: { page: "overview" } })),
-            { count: badge, className: "bg-destructive" },
-          )
-        : tab(
-            "now",
-            "Now",
-            <BellIcon />,
-            go(() => void navigate({ to: "/hub/$page", params: { page: "now" } })),
-            { count: badge, className: "bg-destructive" },
-          )}
+      {/* #95: Home, the computer's list. */}
+      {tab(
+        "now",
+        "Home",
+        <HouseIcon />,
+        go(() => void navigate({ to: "/hub/$page", params: { page: "overview" } })),
+        { count: badge, className: "bg-destructive" },
+      )}
       {tab(
         "answer",
         "Answer",
@@ -154,10 +133,8 @@ export function PhoneTabBar() {
         "repos",
         "Repos",
         <FolderGit2Icon />,
-        oneHome
-          ? // #95: the Repos board retired; the left panel's repo list covers it.
-            openRepos
-          : go(() => void navigate({ to: "/hub/$page", params: { page: "repos" } })),
+        // #95: the Repos board retired; the left panel's repo list covers it.
+        openRepos,
       )}
       {tab(
         "chat",

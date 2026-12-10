@@ -1,8 +1,5 @@
 import type { FleetHubSearch } from "./FleetHubPage";
 
-/** Work Item #95 "Simplify homes, repo links and agent questions": one home on every device. */
-export const ONE_HOME_FLAG = "b01e1da62773";
-
 /**
  * #95 choice 1: the desktop home is the one home. The phone's Now page, the Classic home and the
  * Repos board as a page of its own retire; their old addresses open the home instead, so

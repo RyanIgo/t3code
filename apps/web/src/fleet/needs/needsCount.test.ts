@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { RELEASE_FLAGS } from "../releaseFlags";
-import { needsGroups, needsGroupsText, ONE_ASK_FLAG } from "./needsCount";
+import { needsGroups, needsGroupsText } from "./needsCount";
 
 describe("#95: one Needs you number with its groups", () => {
   it("names the groups in order and leaves out the empty ones", () => {
@@ -12,9 +11,5 @@ describe("#95: one Needs you number with its groups", () => {
 
   it("says nothing when nothing waits", () => {
     expect(needsGroupsText({ total: 0, answer: 0, approve: 0, problems: 0, test: 0 })).toBe("");
-  });
-
-  it("sits behind its own release flag", () => {
-    expect(RELEASE_FLAGS.get(ONE_ASK_FLAG)?.item).toMatch(/^#95 /);
   });
 });

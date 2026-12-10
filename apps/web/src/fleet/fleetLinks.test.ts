@@ -19,8 +19,7 @@ describe("fleet link addresses", () => {
   });
 
   it("links a repo page, with a ticket open when given", () => {
-    expect(repoHref("Precon", "abc")).toBe(
-      "/hub/repos?path=%2Ffleet%2Fproject%3Fapp%3DPrecon&ticket=abc",
-    );
+    expect(repoHref("Precon", "abc")).toBe("/repos/precon/tickets/abc");
+    expect(repoHref("Custom portal")).toBe("/repos/custom-portal");
   });
 });

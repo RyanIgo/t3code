@@ -1,14 +1,12 @@
 import { cn } from "~/lib/utils";
 
-import { useReleaseFlag } from "../releaseFlags";
 import { type NeedsCount, useNeeds } from "./needsData";
 
 /**
  * Fleet fork (#95 choice 3, Rigo 2026-12-10): one Needs you number everywhere (the sidebar, the
  * desktop home, the phone's Now and its tab badge): questions + approvals + problems + test cards,
- * counted once by the hub, with the groups shown inside it. Behind release flag b01e1da62773.
+ * counted once by the hub, with the groups shown inside it.
  */
-export const ONE_ASK_FLAG = "b01e1da62773";
 
 /** The groups inside the number, in reading order; empty ones are left out. */
 export function needsGroups(
@@ -29,13 +27,11 @@ export const needsGroupsText = (count: NeedsCount): string =>
     .join(" · ");
 
 /**
- * The one Needs you count while #95 is on here and the hub gives it; null otherwise (the screens
- * keep their own counts). Every screen reads the same hub list, so they show the same number.
+ * The one Needs you count once the hub gives it; null until then (the screens keep their own
+ * counts). Every screen reads the same hub list, so they show the same number.
  */
 export function useNeedsYouCount(): NeedsCount | null {
-  const on = useReleaseFlag(ONE_ASK_FLAG);
-  const { count } = useNeeds();
-  return on && count ? count : null;
+  return useNeeds().count ?? null;
 }
 
 /** The groups line under a Needs you heading. */

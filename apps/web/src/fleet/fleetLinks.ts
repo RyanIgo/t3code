@@ -1,6 +1,6 @@
 import type { MouseEvent } from "react";
 
-import { legacyRepoHref } from "./repoAddress";
+import { repoAddressOf } from "./repoAddress";
 
 /**
  * Fleet fork (#34): controls that open a page are real links, so right-click → Open in new tab
@@ -30,7 +30,8 @@ export const itemHref = (threadId: string, environmentId: string | null, item?: 
 };
 
 /**
- * A repo page's older hub address, with a ticket open when given. #95: links on screen use
- * useRepoLinks, which gives `/repos/<name>` while its flag is on.
+ * A repo page's address by its title, with a ticket open when given (#95). Links on screen use
+ * useRepoLinks, which knows each page's GitHub name; the repo page swaps a title's address for its own.
  */
-export const repoHref = legacyRepoHref;
+export const repoHref = (app: string, ticket?: string | null): string =>
+  repoAddressOf([], app, ticket);
