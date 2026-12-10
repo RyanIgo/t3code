@@ -322,7 +322,7 @@ export function FleetHomeColumn() {
           navRules ? setSteer({ app: null, text: "" }) : show({ kind: "steer", app: null })
         }
         onNewTicket={() => (navRules ? setFiling(true) : show({ kind: "ticket" }))}
-        menu={!navRules}
+        rules={navRules}
         onHome={() => {
           // #33: Home resets the whole page: nothing open, list at the top.
           resetHomeView();
@@ -369,29 +369,41 @@ function LeftHeader(props: {
   readonly onSteer: () => void;
   readonly onNewTicket: () => void;
   readonly onHome: () => void;
-  /** The ☰ left; the footer under the column has every page it had. */
-  readonly menu: boolean;
+  /**
+   * With the rules the heading is a plain label (the brand is the one Home) and the ☰ is gone
+   * (the footer under the column has every page it had).
+   */
+  readonly rules: boolean;
 }) {
+  const heading = (
+    <>
+      <span className="text-base leading-tight font-semibold">Home</span>
+      <span className="truncate text-xs text-muted-foreground">
+        {props.machines} machine{props.machines === 1 ? "" : "s"} · {props.working} chat
+        {props.working === 1 ? "" : "s"} working
+      </span>
+    </>
+  );
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-      <button
-        type="button"
-        onClick={props.onHome}
-        className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
-      >
-        <span className="text-base leading-tight font-semibold">Home</span>
-        <span className="truncate text-xs text-muted-foreground">
-          {props.machines} machine{props.machines === 1 ? "" : "s"} · {props.working} chat
-          {props.working === 1 ? "" : "s"} working
-        </span>
-      </button>
+      {props.rules ? (
+        <div className="flex min-w-0 flex-1 flex-col">{heading}</div>
+      ) : (
+        <button
+          type="button"
+          onClick={props.onHome}
+          className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
+        >
+          {heading}
+        </button>
+      )}
       <TipButton size="icon-sm" variant="ghost" label="Steer (/)" onClick={props.onSteer}>
         <MicIcon />
       </TipButton>
       <TipButton size="icon-sm" variant="ghost" label="New ticket" onClick={props.onNewTicket}>
         <PlusIcon />
       </TipButton>
-      {props.menu ? <HomeMenu apps={props.apps} /> : null}
+      {props.rules ? null : <HomeMenu apps={props.apps} />}
     </div>
   );
 }
@@ -465,6 +477,8 @@ function RightPane(props: {
 }) {
   const { open } = props;
   const navRules = useNavRules();
+  // The summary's New ticket opens the same side panel as the column's +.
+  const [filing, setFiling] = useState(false);
   // Close replaces the address, so Back never opens it again.
   const close = () => props.onShow(null, historyFor("close", navRules) === "replace");
   const closeButton = (
@@ -472,8 +486,8 @@ function RightPane(props: {
       <XIcon />
     </TipButton>
   );
-  if (open === null)
-    return (
+  if (open === null) {
+    const summary = (
       <HomeSummary
         groups={props.groups}
         toTestCount={props.toTestCount}
@@ -481,13 +495,22 @@ function RightPane(props: {
         machines={props.machines}
         working={props.working}
         onSteer={props.onSteer}
-        onNewTicket={() => props.onShow({ kind: "ticket" })}
+        onNewTicket={() => (navRules ? setFiling(true) : props.onShow({ kind: "ticket" }))}
         onFirst={props.onFirst}
         repos={props.repos}
         nowMs={props.nowMs}
         onOpenRepo={(app) => props.onShow({ kind: "repo", app })}
       />
     );
+    return filing ? (
+      <>
+        {summary}
+        <PhoneNewTicket panel onClose={() => setFiling(false)} />
+      </>
+    ) : (
+      summary
+    );
+  }
   // #15: a repo opens full width, in place of the whole home (DesktopHome).
   if (open.kind === "repo") return null;
   if (open.kind === "ticket") return <PhoneNewTicket panel="inline" onClose={close} />;

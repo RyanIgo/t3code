@@ -26,6 +26,7 @@ import {
   useTicketArchive,
 } from "./phoneReposData";
 import { TICKET_STATE } from "../quickTicket/quickTicket";
+import { useNavRules } from "../navRules";
 
 /** "all": the panel shows the repo's ticket list instead of one ticket. */
 export const ALL_TICKETS = "all";
@@ -107,7 +108,18 @@ function OneTicket(props: {
   readonly onTicket: (ticket: string | null) => void;
 }) {
   const ticket = props.page?.tickets.find((entry) => entry.id === props.id);
-  const allButton = (
+  const navRules = useNavRules();
+  // R6: a ticket's ‹ goes to its repo; the list is a plain link beside it.
+  const allButton = navRules ? (
+    <div className="flex items-center justify-between gap-2">
+      <Button variant="ghost" size="sm" onClick={() => props.onTicket(null)}>
+        <ChevronLeftIcon /> {props.app}
+      </Button>
+      <Button variant="link" size="sm" onClick={() => props.onTicket(ALL_TICKETS)}>
+        All tickets
+      </Button>
+    </div>
+  ) : (
     <Button
       variant="ghost"
       size="sm"

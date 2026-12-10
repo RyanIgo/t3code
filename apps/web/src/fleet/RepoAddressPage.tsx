@@ -1,6 +1,10 @@
-import { useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { FolderGit2Icon, HouseIcon } from "lucide-react";
 import { useEffect } from "react";
 
+import { Button } from "~/components/ui/button";
+import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
+import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
 import { SidebarInset, useSidebar } from "../components/ui/sidebar";
@@ -9,7 +13,8 @@ import { useHubHome, useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { PhoneRepoPage } from "./phoneRepos/PhoneReposPage";
 import { RepoTicketAddress, type RepoTicketState } from "./phoneRepos/RepoTicketPanel";
 import { appForName, repoAddressOf } from "./repoAddress";
-import { historyFor, useNavRules } from "./navRules";
+import { moveTicket, useNavRules } from "./navRules";
+import { useOpenReposPanel } from "./phoneHome/PhoneHome";
 
 /**
  * Fleet fork (#95): a repo page at its one address, `/repos/<name>[/tickets/<id>]`. The same page
@@ -34,11 +39,8 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
     props.ticket,
     (next) => {
       if (!app) return;
-      // Dismissing a ticket replaces the address, so Back never reopens it.
-      const to = repoAddressOf(repos, app, next);
-      if (historyFor(next === null ? "close" : "open", navRules) === "replace")
-        router.history.replace(to);
-      else router.history.push(to);
+      // The panel takes one history entry, so Back never reopens a dismissed ticket.
+      moveTicket(router.history, repoAddressOf(repos, app, next), props.ticket, next, navRules);
     },
   ];
   const body =
@@ -46,6 +48,8 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
       <RepoTicketAddress.Provider value={ticket}>
         {isMobile ? <PhoneRepoPage key={app} app={app} /> : <DesktopRepoPage key={app} app={app} />}
       </RepoTicketAddress.Provider>
+    ) : navRules && loaded && !forward ? (
+      <UnknownRepo name={props.name} />
     ) : (
       <div className="p-6 text-muted-foreground text-sm">
         {forward
@@ -64,5 +68,37 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
     >
       {body}
     </SidebarInset>
+  );
+}
+
+/** A repo address that names no repo: still a page, with its heading and the ways on (R8). */
+function UnknownRepo(props: { readonly name: string }) {
+  const navigate = useNavigate();
+  const { isMobile, setOpen } = useSidebar();
+  const openReposPanel = useOpenReposPanel();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <WorkspacePageHeader electron={isElectron} className="border-b">
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">Repos</h1>
+      </WorkspacePageHeader>
+      <div className="flex flex-col gap-3 p-6">
+        <p className="text-sm text-muted-foreground">No repo page is called “{props.name}”.</p>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            onClick={() => void navigate({ to: "/hub/$page", params: { page: "overview" } })}
+          >
+            <HouseIcon /> Home
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => (isMobile ? openReposPanel() : setOpen(true))}
+          >
+            <FolderGit2Icon /> Repos
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }

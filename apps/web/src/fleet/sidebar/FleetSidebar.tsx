@@ -199,14 +199,13 @@ export function FleetSidebarList({
   const links = useRepoLinks();
   const navRules = useNavRules();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const openRepoPage = (app: string, ticket?: string) => {
-    // On the phone a pick closes the drawer, as the tab bar's Home and Answer do.
-    if (navRules && isMobile) setOpenMobile(false);
-    links.open(app, ticket);
-  };
-  // A Needs you link opens in place; on the phone it closes the drawer first.
+  // On the phone a pick closes the drawer, as the tab bar's Home and Answer do.
   const closeDrawer = () => {
-    if (isMobile) setOpenMobile(false);
+    if (navRules && isMobile) setOpenMobile(false);
+  };
+  const openRepoPage = (app: string, ticket?: string) => {
+    closeDrawer();
+    links.open(app, ticket);
   };
   const toggleFold = (app: string) =>
     setCollapsed((list) => (list.includes(app) ? list.filter((a) => a !== app) : [...list, app]));
@@ -248,7 +247,10 @@ export function FleetSidebarList({
                     {needContext(need)}
                   </div>
                   <div className="line-clamp-2">{need.text}</div>
-                  <OpenNeedLink look="text" link={needLink(need)} onOpen={closeDrawer} />
+                  {/* Any pick closes the drawer, whether the link opens here or in a new tab. */}
+                  <span className="contents" onClickCapture={closeDrawer}>
+                    <OpenNeedLink look="text" link={needLink(need)} />
+                  </span>
                 </div>
               </li>
             ))}
@@ -281,7 +283,9 @@ export function FleetSidebarList({
                       {reminder.number !== null ? ` · #${reminder.number}` : ""} · {reminder.text}
                       {thread ? "" : ` · ${reminder.chat ?? reminder.app ?? reminder.title}`}
                     </span>
-                    <OpenNeedLink look="text" onOpen={closeDrawer} link={reminderLink(reminder)} />
+                    <span className="contents" onClickCapture={closeDrawer}>
+                      <OpenNeedLink look="text" link={reminderLink(reminder)} />
+                    </span>
                     <button
                       type="button"
                       aria-label="Clear this reminder"

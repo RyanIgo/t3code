@@ -1,4 +1,4 @@
-import { useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -68,7 +68,7 @@ import {
 } from "./phoneItemsData";
 import { Tip } from "../TipButton";
 import { settle } from "../settle";
-import { backTarget, useNavRules } from "../navRules";
+import { useNavRules, workItemsBack } from "../navRules";
 
 const MODES: ReadonlyArray<{
   readonly id: WorkMode;
@@ -605,6 +605,7 @@ export function PhoneItemsPage(props: {
   const chatTitle = threads.find((thread) => thread.id === threadId)?.title ?? null;
   const title = chatTitle ?? "Work Items";
   const router = useRouter();
+  const navigate = useNavigate();
   const openChat = useOpenChat();
   // A link to item 0 opens the chat's Agent asks, as on the computer.
   const oneAddress = useOneAddress();
@@ -635,9 +636,11 @@ export function PhoneItemsPage(props: {
         onClick={() =>
           open || asksOpen
             ? setOpenId(null)
-            : // A direct link has nothing behind it in the app; ‹ goes to the chat.
-              backTarget(router.history.canGoBack(), navRules) === "parent"
-              ? openChat(threadId, props.environmentId, true)
+            : // ‹ goes to the parent chat, or Home when that chat can't open.
+              workItemsBack(navRules) === "parent"
+              ? openChat(threadId, props.environmentId, {
+                  orElse: () => void navigate({ to: "/hub/$page", params: { page: "overview" } }),
+                })
               : router.history.back()
         }
       >
