@@ -126,27 +126,35 @@ export const failToast = (error: unknown) =>
 export function useOpenChat() {
   const navigate = useNavigate();
   const threads = useVisibleThreadShells();
-  return (
-    threadId: string,
-    environmentId: string | null,
-    /** `orElse`: where to go instead of a toast when the chat isn't reachable. */
-    options: { readonly replace?: boolean; readonly orElse?: () => void } = {},
-  ) => {
+  return (threadId: string, environmentId: string | null) => {
     const found = threads.find(
       (thread) =>
         thread.id === threadId &&
         (environmentId === null || thread.environmentId === environmentId),
     );
     if (!found) {
-      if (options.orElse) return options.orElse();
       toastManager.add({ type: "warning", title: "That chat isn't on a machine you can reach" });
       return;
     }
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(scopeThreadRef(found.environmentId, found.id)),
-      replace: options.replace ?? false,
     });
+  };
+}
+
+/** A chat's address among the chats this T3 knows; null when no machine here has it. */
+export function useChatPath() {
+  const threads = useVisibleThreadShells();
+  return (threadId: string, environmentId: string | null): string | null => {
+    const found = threads.find(
+      (thread) =>
+        thread.id === threadId &&
+        (environmentId === null || thread.environmentId === environmentId),
+    );
+    return found
+      ? `/${encodeURIComponent(found.environmentId)}/${encodeURIComponent(found.id)}`
+      : null;
   };
 }
 
