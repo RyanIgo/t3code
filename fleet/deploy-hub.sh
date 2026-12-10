@@ -105,6 +105,8 @@ else
   )
 fi
 if [[ "$hub_only" == 1 ]]; then printf '%s\n' "${web_commit:-unknown}" > "$out_dir/web-commit"; else printf '%s\n' "$head_commit" > "$out_dir/web-commit"; fi
+# #70: the commit the hub runs, stamped on every Work Items write.
+git -C "$repo_root" describe --always --dirty --abbrev=12 > "$out_dir/hub-commit"
 # Every hub module (not tests), so a new one can't be left behind.
 for module in "$repo_root"/fleet/hub/*.mjs; do
   case "$module" in *.test.mjs) continue ;; esac

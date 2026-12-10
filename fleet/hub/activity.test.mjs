@@ -7,8 +7,12 @@ import {
   actorKind,
   actorOf,
   auditActivity,
+  hubBuild,
+  hubEnvironment,
   MAX_ACTIVITY,
   recordActivity,
+  stampFilter,
+  writeStamp,
 } from "./activity.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
@@ -114,5 +118,75 @@ describe("work item activity (#67)", () => {
     expect(recent).toEqual([
       expect.objectContaining({ kind: "helper", title: "Header overlaps", what: "note: done" }),
     ]);
+  });
+});
+
+describe("who/where stamps (#70)", () => {
+  const LIVE = { environment: "live", build: "abc1234def56" };
+
+  it("the hub, not the caller, sets environment and build", () => {
+    expect(hubEnvironment({})).toBe("live");
+    expect(hubEnvironment({ HUB_MIRROR_CHATS_FROM: "https://hub" })).toBe("preview");
+    expect(hubEnvironment({ HUB_ENV: "live", HUB_MIRROR_CHATS_FROM: "https://hub" })).toBe("live");
+    expect(hubEnvironment({ HUB_ENV: "staging" })).toBe("live");
+    expect(hubBuild({}, "abc1234def56-dirty\n")).toBe("abc1234def56-dirty");
+    expect(hubBuild({ HUB_BUILD: "feed1234" }, "abc1234def56")).toBe("feed1234");
+    expect(hubBuild({}, null)).toBeNull();
+    const stamp = writeStamp({ environment: "preview", build: "x", actor: OWNER }, LIVE);
+    expect(stamp).toEqual({
+      actor: "agent",
+      chat: OWNER,
+      environment: "live",
+      build: "abc1234def56",
+    });
+  });
+
+  it("counts a write as Rigo only with his sign-in; a page claiming Rigo is unattributed", () => {
+    expect(writeStamp({ by: "Rigo" }, LIVE).actor).toBe("unattributed");
+    expect(writeStamp({ by: "agent" }, LIVE).actor).toBe("unattributed");
+    expect(writeStamp({ by: "Rigo" }, { ...LIVE, rigo: true })).toMatchObject({
+      actor: "rigo",
+      chat: null,
+    });
+  });
+
+  it("logs the stamp and files each line under its Activity filter", () => {
+    const log = (body, by, stamp) => {
+      const at = `2026-12-10T11:00:${String(++n).padStart(2, "0")}Z`;
+      const result = changeItems(state, body, { at, by, id: `id${n}` });
+      if (result.error) throw new Error(result.error);
+      recordActivity(
+        result.state,
+        activityEntry(body, result, { at, by, actor: actorOf(body), stamp }),
+      );
+      return result.state;
+    };
+    let state = emptyItems();
+    const preview = { environment: "preview", build: "abc1234def56" };
+    const create = { op: "create", title: "Stamped" };
+    state = log(create, "Rigo", writeStamp(create, preview));
+    const testing = { op: "comment", item: 1, text: "tried it", actor: HELPER };
+    state = log(testing, "agent", writeStamp(testing, preview));
+    const onPreview = { op: "comment", item: 1, text: "looks right" };
+    state = log(onPreview, "Rigo", writeStamp(onPreview, { ...preview, rigo: true }));
+    const onLive = { op: "comment", item: 1, text: "ship it" };
+    state = log(onLive, "Rigo", writeStamp(onLive, { ...LIVE, rigo: true }));
+    const agentLive = { op: "comment", item: 1, text: "merged", actor: OWNER };
+    state = log(agentLive, "agent", writeStamp(agentLive, LIVE));
+    const view = activityView(state, OWNER);
+    expect(view.map((entry) => [entry.kind, entry.filter])).toEqual([
+      ["unattributed", null],
+      ["helper", "agent-testing"],
+      ["rigo", "rigo-preview"],
+      ["rigo", "rigo-live"],
+      ["dev", null],
+    ]);
+    expect(view[0].stamp).toEqual({
+      actor: "unattributed",
+      chat: null,
+      environment: "preview",
+      build: "abc1234def56",
+    });
+    expect(stampFilter(undefined)).toBeNull();
   });
 });

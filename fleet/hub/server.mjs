@@ -16,7 +16,10 @@ import {
   activityView,
   actorOf,
   auditActivity,
+  hubBuild,
+  hubEnvironment,
   recordActivity,
+  writeStamp,
 } from "./activity.mjs";
 import { chatPlaces, chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
@@ -86,6 +89,18 @@ const PORT = Number(process.env.HUB_PORT ?? 3790);
 const CONNECTOR_PORT = Number(process.env.HUB_CONNECTOR_PORT ?? 3791);
 const WEB_ROOT = NodePath.resolve(process.env.HUB_WEB ?? "./web");
 const DATA_ROOT = NodePath.resolve(process.env.HUB_DATA ?? "./data");
+// #70: preview or live and the commit this hub runs, set here and stamped on every Work Items write.
+const HUB_ENVIRONMENT = hubEnvironment(process.env);
+const HUB_BUILD = hubBuild(
+  process.env,
+  (() => {
+    try {
+      return NodeFS.readFileSync(new URL("./hub-commit", import.meta.url), "utf8");
+    } catch {
+      return null;
+    }
+  })(),
+);
 const OWNERS = new Set(
   (process.env.HUB_OWNERS ?? "")
     .split(",")
@@ -1539,6 +1554,9 @@ async function handlePageImages(pathname, req, res) {
   return (send(res, 405, { error: "method-not-allowed" }), true);
 }
 
+// #70: Rigo's browser sign-in decides this; until it lands no write counts as Rigo.
+const rigoSignedIn = (_req) => false;
+
 const fromHubPage = (req) =>
   req.headers["sec-fetch-site"] === "same-origin" && req.headers["sec-fetch-mode"] === "cors";
 
@@ -1598,6 +1616,11 @@ async function handleWorkItems(pathname, req, res, login) {
       true
     );
   const id = NodeCrypto.randomBytes(6).toString("hex");
+  const stamp = writeStamp(body, {
+    rigo: rigoSignedIn(req),
+    environment: HUB_ENVIRONMENT,
+    build: HUB_BUILD,
+  });
   const apply = (doc, at) => {
     const result = changeItems(doc.workItems?.[threadId], body, {
       at,
@@ -1607,7 +1630,10 @@ async function handleWorkItems(pathname, req, res, login) {
       actor: actorOf(body) ?? threadId,
     });
     if (result.error) return result;
-    recordActivity(result.state, activityEntry(body, result, { at, by, actor: actorOf(body) }));
+    recordActivity(
+      result.state,
+      activityEntry(body, result, { at, by, actor: actorOf(body), stamp }),
+    );
     doc.workItems ??= {};
     result.state.app ??= chatAppFor(doc, threadId);
     const owner = recordOfChat(doc, threadId);
@@ -1993,7 +2019,7 @@ const server = NodeHttp.createServer(async (req, res) => {
     }
     if (pathname === "/fleet/whoami") {
       // owner: the app's "Me" release stage turns a flag on for the hub's owners only.
-      send(res, 200, { login, owner });
+      send(res, 200, { login, owner, environment: HUB_ENVIRONMENT, build: HUB_BUILD });
       return;
     }
     const documentName = pathname.match(/^\/fleet\/(\w+)$/)?.[1];
