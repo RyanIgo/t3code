@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { needsList } from "./needs.mjs";
-import { phoneNow, snoozeRow } from "./phoneNow.mjs";
+import { isSnoozeWrite, needSnoozeBody, needsList } from "./needs.mjs";
+import { needsView, rowSnoozesOf, snoozeRow } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
 const step = (state, body, at, by = "Rigo") => {
@@ -45,15 +45,15 @@ describe("phone or computer", () => {
 
   it("'Not doable from my phone' moves a question to the computer and out of Answer, and back", () => {
     const asked = raised("question", { options: ["A", "B"] });
-    expect(phoneNow({ a: asked }, chats, [], now).asks).toHaveLength(1);
+    expect(needsView({ a: asked }, chats, [], now).asks).toHaveLength(1);
     const parked = step(asked, { op: "not-phone", item: 1 }, "2026-12-07T10:02:00Z");
     expect(parked.items[0].blocked.answeredAt).toBeNull();
     expect(parked.items[0].changes).toEqual(asked.items[0].changes);
-    const view = phoneNow({ a: parked }, chats, [], now);
+    const view = needsView({ a: parked }, chats, [], now);
     expect(view.asks).toEqual([]);
     expect(view.needs[0].where).toBe("computer");
     const back = step(parked, { op: "not-phone", item: 1, on: false }, "2026-12-07T10:03:00Z");
-    expect(phoneNow({ a: back }, chats, [], now).asks).toHaveLength(1);
+    expect(needsView({ a: back }, chats, [], now).asks).toHaveLength(1);
     expect(
       changeItems(asked, { op: "not-phone", item: 1 }, { at: "x", by: "agent", id: "q" }).error,
     ).toMatch(/Only Rigo/);
@@ -75,14 +75,14 @@ describe("the phone's Now", () => {
       "2026-12-07T10:02:00Z",
       "agent",
     );
-    const { asks } = phoneNow({ a: s }, chats, [], now);
+    const { asks } = needsView({ a: s }, chats, [], now);
     expect(asks.map((ask) => [ask.text, ask.chat, ask.item.number])).toEqual([
       ["Which round?", "Precon", 1],
       ["Own column?", "Precon", 1],
     ]);
     const first = asks[0].question;
     const parked = step(s, { op: "not-phone", item: 1, question: first }, "2026-12-07T10:03:00Z");
-    expect(phoneNow({ a: parked }, chats, [], now).asks.map((ask) => ask.text)).toEqual([
+    expect(needsView({ a: parked }, chats, [], now).asks.map((ask) => ask.text)).toEqual([
       "Own column?",
     ]);
     const answered = step(
@@ -90,7 +90,7 @@ describe("the phone's Now", () => {
       { op: "answer", item: 1, question: asks[1].question, answer: "Yes" },
       "2026-12-07T10:04:00Z",
     );
-    expect(phoneNow({ a: answered }, chats, [], now).asks).toEqual([]);
+    expect(needsView({ a: answered }, chats, [], now).asks).toEqual([]);
   });
 
   it("lists snoozed alerts with when they come back, and un-snoozing brings them back", () => {
@@ -99,7 +99,7 @@ describe("the phone's Now", () => {
       { op: "snooze", item: 1, until: "2026-12-07T13:00:00Z" },
       "2026-12-07T10:05:00Z",
     );
-    const view = phoneNow({ a: snoozed }, chats, [], now);
+    const view = needsView({ a: snoozed }, chats, [], now);
     expect(view.needs).toEqual([]);
     expect(view.snoozedNeeds).toMatchObject([
       { text: "Needs a reboot", where: "computer", until: "2026-12-07T13:00:00.000Z" },
@@ -109,7 +109,7 @@ describe("the phone's Now", () => {
       { op: "snooze", item: 1, until: "2026-12-07T10:06:00Z" },
       "2026-12-07T10:06:00Z",
     );
-    expect(phoneNow({ a: back }, chats, [], now).needs).toHaveLength(1);
+    expect(needsView({ a: back }, chats, [], now).needs).toHaveLength(1);
   });
 
   it("shows open hot fix tickets and items with checks to test", () => {
@@ -132,7 +132,7 @@ describe("the phone's Now", () => {
       { id: "t2", app: "Precon", type: "hotfix", title: "Old", state: "closed" },
       { id: "t3", app: "Precon", type: "request", title: "Small", state: "open" },
     ];
-    const view = phoneNow({ a: s }, chats, tickets, now);
+    const view = needsView({ a: s }, chats, tickets, now);
     expect(view.hotfixes.map((t) => t.id)).toEqual(["t1"]);
     expect(view.toTest).toMatchObject([{ chat: "Precon", item: { number: 1 }, toTest: 1 }]);
   });
@@ -155,7 +155,7 @@ describe("the phone's Now", () => {
     const apps = new Map([["t3code", "Dev platform (T3 + agents)"]]);
     const unreported = { ...s, app: "t3code (fleet fork)" };
     const recorded = { ...s, app: "t3code (fleet fork)", record: "Precon|frontend" };
-    const view = phoneNow({ x: unreported, y: recorded }, chats, [], now, {}, apps);
+    const view = needsView({ x: unreported, y: recorded }, chats, [], now, {}, apps);
     expect(view.toTest.map((row) => [row.app, row.agent, row.chat])).toEqual([
       ["Dev platform (T3 + agents)", null, null],
       ["Precon", "Front-end developer", null],
@@ -181,7 +181,7 @@ describe("the phone's Now", () => {
         snoozedUntil: "2026-12-07T10:00:00.000Z",
       },
     ];
-    const view = phoneNow({}, chats, tickets, now);
+    const view = needsView({}, chats, tickets, now);
     expect(view.hotfixes.map((t) => t.id)).toEqual(["t2"]);
     expect(view.snoozedTickets).toMatchObject([
       { id: "t1", title: "Export broken", until: "2026-12-07T11:10:00.000Z" },
@@ -199,21 +199,104 @@ describe("the phone's Now", () => {
       detail: "Approval",
     };
     expect(snoozeRow(doc, body, at).snoozes).toMatchObject([{ key: "chat:e1:a", title: "Precon" }]);
-    expect(phoneNow({}, chats, [], now, doc.phoneSnoozes).rowSnoozes).toMatchObject([
+    expect(needsView({}, chats, [], now, rowSnoozesOf(doc)).rowSnoozes).toMatchObject([
       { key: "chat:e1:a", until: "2026-12-07T11:05:00.000Z", rowAt: "2026-12-07T10:00:00Z" },
     ]);
     // Past its time it is gone from the feed, and the next change drops it.
     expect(
-      phoneNow({}, chats, [], Date.parse("2026-12-07T12:00:00Z"), doc.phoneSnoozes).rowSnoozes,
+      needsView({}, chats, [], Date.parse("2026-12-07T12:00:00Z"), rowSnoozesOf(doc)).rowSnoozes,
     ).toEqual([]);
     expect(
       snoozeRow(doc, { key: "asks:a", until: null }, "2026-12-07T12:00:00.000Z").snoozes,
     ).toEqual([]);
-    expect(doc.phoneSnoozes).toEqual({});
+    expect(doc.rowSnoozes).toEqual({});
     snoozeRow(doc, body, at);
     expect(snoozeRow(doc, { key: "chat:e1:a", until: null }, at).snoozes).toEqual([]);
     expect(snoozeRow(doc, { ...body, by: "agent" }, at).error).toMatch(/Only Rigo/);
     expect(snoozeRow(doc, { ...body, key: "nope" }, at).error).toMatch(/key/);
+  });
+
+  it("#99: keeps honoring a row the phone snoozed before the one snooze write", () => {
+    const older = { until: "2026-12-07T11:00:00.000Z", rowAt: "x", title: "Old", detail: "" };
+    const doc = {
+      phoneSnoozes: {
+        "asks:a": older,
+        "need:gone": { ...older, until: "2026-12-07T09:00:00.000Z" },
+      },
+    };
+    expect(needsView({}, chats, [], now, rowSnoozesOf(doc)).rowSnoozes).toEqual([
+      { key: "asks:a", ...older },
+    ]);
+    // Another row's snooze keeps it (dropping only the expired one); its own new snooze replaces it.
+    const at = "2026-12-07T10:05:00.000Z";
+    snoozeRow(doc, { key: "chat:e1:a", until: "2026-12-07T12:00:00Z", rowAt: "y" }, at);
+    expect(doc.phoneSnoozes).toEqual({ "asks:a": older });
+    expect(needsView({}, chats, [], now, rowSnoozesOf(doc)).rowSnoozes.map((s) => s.key)).toEqual([
+      "asks:a",
+      "chat:e1:a",
+    ]);
+    snoozeRow(doc, { key: "asks:a", until: null }, at);
+    expect(doc.phoneSnoozes).toBeUndefined();
+    expect(rowSnoozesOf(doc)).toEqual({ "chat:e1:a": expect.objectContaining({ rowAt: "y" }) });
+  });
+});
+
+describe("one Needs you (#99)", () => {
+  it("serves the computer and the phone: every need, item questions included, and the phone's rows", () => {
+    let s = step(emptyItems(), { op: "create", title: "Header" }, "2026-12-07T10:00:00Z");
+    s = step(
+      s,
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        text: "Blue or green?",
+        options: ["Blue", "Green"],
+      },
+      "2026-12-07T10:02:00Z",
+      "agent",
+    );
+    const view = needsView({ a: s }, chats, [], now);
+    expect(Object.keys(view).toSorted()).toEqual(
+      [
+        "asks",
+        "count",
+        "held",
+        "hotfixes",
+        "needs",
+        "rowSnoozes",
+        "snoozed",
+        "snoozedNeeds",
+        "snoozedTickets",
+        "toTest",
+      ].toSorted(),
+    );
+    expect(view.needs).toEqual(needsList({ a: s }, chats, now).needs);
+    expect(view.needs.some((need) => need.question !== undefined)).toBe(true);
+    expect(view.asks.map((ask) => ask.text)).toEqual(["Blue or green?"]);
+  });
+
+  it("turns a Needs you entry into its one snooze op; direct snooze ops are refused elsewhere", () => {
+    const until = "2026-12-07T12:00:00.000Z";
+    const item = { id: "i1" };
+    expect(needSnoozeBody({ item, stalled: true }, until)).toEqual({
+      op: "stall-ack",
+      item: "i1",
+      until,
+    });
+    expect(needSnoozeBody({ item: null, chatAsk: "c1" }, until)).toMatchObject({
+      op: "chat-ask-snooze",
+      chatAsk: "c1",
+    });
+    expect(needSnoozeBody({ item, question: "q1" }, until)).toMatchObject({
+      op: "question-snooze",
+      question: "q1",
+    });
+    expect(needSnoozeBody({ item }, until)).toEqual({ op: "snooze", item: "i1", until });
+    expect(isSnoozeWrite({ op: "snooze" })).toBe(true);
+    expect(isSnoozeWrite({ op: "stall-ack", until })).toBe(true);
+    expect(isSnoozeWrite({ op: "stall-ack" })).toBe(false);
+    expect(isSnoozeWrite({ op: "answer" })).toBe(false);
   });
 });
 
@@ -247,7 +330,7 @@ describe("a ticket opened from the panel (#13)", () => {
   };
 
   it("carries the summaries, what was said (no old drafts), steps, branch, link and the agent chat with its machine", () => {
-    const [row] = phoneNow({}, onMachine, [ticket], now).hotfixes;
+    const [row] = needsView({}, onMachine, [ticket], now).hotfixes;
     expect(row).toMatchObject({
       waitingFor: "Review the resolution and close",
       branch: "fix/ap-004",
@@ -265,13 +348,15 @@ describe("a ticket opened from the panel (#13)", () => {
   });
 
   it("keeps the agent chat when its machine hasn't reported, and has none without an agent", () => {
-    expect(phoneNow({}, new Map(), [ticket], now).hotfixes[0].agent).toEqual({
+    expect(needsView({}, new Map(), [ticket], now).hotfixes[0].agent).toEqual({
       threadId: "agent-1",
       environmentId: null,
       chat: null,
       machine: null,
     });
-    expect(phoneNow({}, onMachine, [{ ...ticket, agent: null }], now).hotfixes[0].agent).toBe(null);
+    expect(needsView({}, onMachine, [{ ...ticket, agent: null }], now).hotfixes[0].agent).toBe(
+      null,
+    );
   });
 
   it("names the machine of every chat row", () => {

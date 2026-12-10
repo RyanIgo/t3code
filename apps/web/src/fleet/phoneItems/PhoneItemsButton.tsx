@@ -3,7 +3,7 @@ import { ListChecksIcon } from "lucide-react";
 
 import { useSidebar } from "~/components/ui/sidebar";
 
-import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { useOnHub } from "../onHub";
 import { useWorkItems } from "../workItems/workItemsStore";
 import { useNavRules } from "../navRules";
 
@@ -13,7 +13,7 @@ export function PhoneItemsButton(props: {
   readonly threadId: string;
 }) {
   const { isMobile } = useSidebar();
-  const onHub = useHubSidebar() !== null;
+  const onHub = useOnHub();
   return isMobile && onHub ? <ItemsButton {...props} /> : null;
 }
 

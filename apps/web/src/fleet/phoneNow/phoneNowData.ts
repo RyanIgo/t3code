@@ -1,201 +1,76 @@
-import { Option, Schema } from "effect";
-
-import { createHubResource } from "../hubResource";
+import { postHub } from "../hubPost";
 import { repoHref } from "../fleetLinks";
 import {
+  type Ask,
+  type HeldItem,
+  type Hotfix,
   type Need,
   type NeedLink,
   needLink,
-  NeedsCountSchema,
-  NeedSchema,
+  type NeedsCount,
+  type NeedsList,
   needSource,
-  ReminderSchema,
+  type Reminder,
+  type RowSnooze,
+  type SnoozedNeed,
+  type SnoozedTicket,
+  type ToTestRow,
+  useNeeds,
 } from "../needs/needsData";
 
+export type {
+  Ask,
+  HeldItem,
+  Hotfix,
+  RowSnooze,
+  SnoozedNeed,
+  SnoozedTicket,
+  TicketSummary,
+  ToTestRow,
+} from "../needs/needsData";
+export { TicketSummarySchema } from "../needs/needsData";
+
 /**
- * Fleet fork (#2): the hub's GET /fleet/phone-now (fleet/hub/phoneNow.mjs) — the Needs you list
- * plus what the phone shows around it: questions for the Answer tab, open hot fix tickets, checks
- * waiting on a computer and what is snoozed.
+ * Fleet fork (#2, #99): the phone's Now, read from the one Needs you (GET /fleet/needs, the same
+ * read as the computer's): the list less the questions that walk one by one in the Answer tab,
+ * plus the open hot fix tickets, checks waiting on a computer and what is snoozed.
  */
-const ItemRef = Schema.Struct({ id: Schema.String, number: Schema.Number, title: Schema.String });
-const Where = {
-  threadId: Schema.String,
-  environmentId: Schema.NullOr(Schema.String),
-  chat: Schema.NullOr(Schema.String),
-  app: Schema.NullOr(Schema.String),
-  /** Which of the repo's agents the chat is; older hubs leave it out. */
-  agent: Schema.optional(Schema.NullOr(Schema.String)),
-  /** The machine the chat runs on (#13); older hubs leave it out. */
-  machine: Schema.optional(Schema.NullOr(Schema.String)),
-};
-const Ask = Schema.Struct({
-  id: Schema.String,
-  ...Where,
-  item: ItemRef,
-  /** The question card's id; null for a question the agent raised on the item. */
-  question: Schema.NullOr(Schema.String),
-  text: Schema.String,
-  options: Schema.Array(Schema.String),
-  at: Schema.String,
-  /** The chat moved on since this was asked (#6); older hubs leave it out. */
-  maybeSettled: Schema.optional(Schema.Boolean),
-});
-const SnoozedNeed = Schema.Struct({
-  id: Schema.String,
-  ...Where,
-  item: ItemRef,
-  kind: Schema.String,
-  where: Schema.Literals(["phone", "computer"]),
-  text: Schema.String,
-  until: Schema.String,
-});
-const TicketSummary = Schema.Struct({
-  issue: Schema.NullOr(Schema.String),
-  resolution: Schema.NullOr(Schema.String),
-  procore: Schema.NullOr(Schema.String),
-  at: Schema.optional(Schema.NullOr(Schema.String)),
-});
-export type TicketSummary = typeof TicketSummary.Type;
-export const TicketSummarySchema = TicketSummary;
-
-const Hotfix = Schema.Struct({
-  id: Schema.String,
-  app: Schema.String,
-  title: Schema.String,
-  who: Schema.NullOr(Schema.String),
-  state: Schema.String,
-  waitingFor: Schema.NullOr(Schema.String),
-  at: Schema.String,
-  /** The ticket's details (#13); older hubs leave them out. */
-  branch: Schema.optional(Schema.NullOr(Schema.String)),
-  link: Schema.optional(Schema.NullOr(Schema.String)),
-  steps: Schema.optional(Schema.Array(Schema.Struct({ text: Schema.String, at: Schema.String }))),
-  messages: Schema.optional(
-    Schema.Array(Schema.Struct({ from: Schema.String, text: Schema.String, at: Schema.String })),
-  ),
-  /** The agent's three short summaries (#13); drafted replies are retired. */
-  summary: Schema.optional(Schema.NullOr(TicketSummary)),
-  agent: Schema.optional(
-    Schema.NullOr(
-      Schema.Struct({
-        threadId: Schema.String,
-        environmentId: Schema.NullOr(Schema.String),
-        chat: Schema.NullOr(Schema.String),
-        machine: Schema.NullOr(Schema.String),
-      }),
-    ),
-  ),
-});
-const SnoozedTicket = Schema.Struct({ ...Hotfix.fields, until: Schema.String });
-/** A snoozed row the hub keeps no record of: a chat's approval or questions, a failed deploy. */
-const RowSnooze = Schema.Struct({
-  key: Schema.String,
-  until: Schema.String,
-  /** The row's time when snoozed; a row that has moved on since shows again. */
-  rowAt: Schema.String,
-  title: Schema.String,
-  detail: Schema.String,
-});
-const ToTest = Schema.Struct({
-  id: Schema.String,
-  ...Where,
-  item: ItemRef,
-  toTest: Schema.Number,
-  /** The item's status (#7); older hubs leave it out. */
-  status: Schema.optional(Schema.String),
-});
-/** An item waiting on someone else or parked (#7), with its reason. */
-const Held = Schema.Struct({
-  id: Schema.String,
-  ...Where,
-  item: ItemRef,
-  status: Schema.Literals(["waiting", "parked"]),
-  reason: Schema.NullOr(Schema.String),
-  at: Schema.String,
-});
-const PhoneNow = Schema.Struct({
-  needs: Schema.Array(NeedSchema),
-  snoozed: Schema.Number,
+export interface PhoneNow {
+  readonly needs: ReadonlyArray<Need>;
+  readonly snoozed: number;
   /** #95: the one Needs you number; older hubs leave it out. */
-  count: Schema.optional(NeedsCountSchema),
-  snoozedNeeds: Schema.Array(SnoozedNeed),
-  asks: Schema.Array(Ask),
-  hotfixes: Schema.Array(Hotfix),
-  /** Older hubs leave these two out. */
-  snoozedTickets: Schema.optional(Schema.Array(SnoozedTicket)),
-  rowSnoozes: Schema.optional(Schema.Array(RowSnooze)),
-  toTest: Schema.Array(ToTest),
-  /** Older hubs leave it out. */
-  held: Schema.optional(Schema.Array(Held)),
-  /** "Remind me at my computer" (#8); older hubs leave it out. */
-  reminders: Schema.optional(Schema.Array(ReminderSchema)),
-});
-export type PhoneNow = typeof PhoneNow.Type;
-export type Ask = typeof Ask.Type;
-export type SnoozedNeed = typeof SnoozedNeed.Type;
-export type Hotfix = typeof Hotfix.Type;
-export type SnoozedTicket = typeof SnoozedTicket.Type;
-export type RowSnooze = typeof RowSnooze.Type;
-export type HeldItem = typeof Held.Type;
-export type ToTestRow = typeof ToTest.Type;
-
-const EMPTY: PhoneNow = {
-  needs: [],
-  snoozed: 0,
-  snoozedNeeds: [],
-  asks: [],
-  hotfixes: [],
-  snoozedTickets: [],
-  rowSnoozes: [],
-  toTest: [],
-  held: [],
-  reminders: [],
-};
-const decode = Schema.decodeUnknownOption(PhoneNow);
-const resource = createHubResource(
-  "/fleet/phone-now",
-  (body) => Option.getOrElse(decode(body), () => EMPTY),
-  EMPTY,
-  15_000,
-  { live: true },
-);
-
-/** The phone's Now; empty off the hub. Refreshes every 15 s. */
-export const usePhoneNow = resource.useValue;
-export const refreshPhoneNow = resource.refresh;
-
-/** Snooze choices on the phone: 1 hour, 3 hours, tomorrow at 7 am. */
-export function phoneSnoozeTimes(
-  now: Date,
-): ReadonlyArray<{ readonly label: string; readonly until: Date }> {
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  tomorrow.setHours(7, 0, 0, 0);
-  return [
-    { label: "1 h", until: new Date(now.getTime() + 60 * 60_000) },
-    { label: "3 h", until: new Date(now.getTime() + 3 * 60 * 60_000) },
-    { label: "Tomorrow 7 am", until: tomorrow },
-  ];
+  readonly count?: NeedsCount | undefined;
+  readonly snoozedNeeds: ReadonlyArray<SnoozedNeed>;
+  readonly asks: ReadonlyArray<Ask>;
+  readonly hotfixes: ReadonlyArray<Hotfix>;
+  readonly snoozedTickets?: ReadonlyArray<SnoozedTicket> | undefined;
+  readonly rowSnoozes?: ReadonlyArray<RowSnooze> | undefined;
+  readonly toTest: ReadonlyArray<ToTestRow>;
+  readonly held?: ReadonlyArray<HeldItem> | undefined;
+  readonly reminders?: ReadonlyArray<Reminder> | undefined;
 }
 
-async function postHub(path: string, body: Record<string, unknown>): Promise<void> {
-  const response = await fetch(path, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (response.ok) return;
-  const answer = (await response.json().catch(() => ({}))) as { error?: string };
-  throw new Error(answer.error ?? `The hub answered ${response.status}`);
+/** The phone's view of the Needs you read. */
+function phoneNowOf(list: NeedsList): PhoneNow {
+  return {
+    needs: list.needs.filter((need) => need.question === undefined),
+    snoozed: list.snoozed,
+    count: list.count,
+    snoozedNeeds: list.snoozedNeeds ?? [],
+    asks: list.asks ?? [],
+    hotfixes: list.hotfixes ?? [],
+    snoozedTickets: list.snoozedTickets ?? [],
+    rowSnoozes: list.rowSnoozes ?? [],
+    toTest: list.toTest ?? [],
+    held: list.held ?? [],
+    reminders: list.reminders ?? [],
+  };
 }
 
-/** Snoozes a ticket off Urgent until a time; null un-snoozes it. */
-export const snoozeTicket = (ticket: { app: string; id: string }, until: Date | null) =>
-  postHub(
-    `/fleet/projects/${encodeURIComponent(ticket.app)}/tickets/${encodeURIComponent(ticket.id)}`,
-    { snooze: until ? until.toISOString() : null },
-  );
+/** The phone's Now; empty off the hub. Refreshes with the Needs you read (every 15 s). */
+export function usePhoneNow(): PhoneNow {
+  return phoneNowOf(useNeeds());
+}
 
 /** Closes a ticket with how it ended (#7 round 2); the hub files it on the backlog. */
 export const closeTicket = (ticket: { app: string; id: string }, outcome: string) =>
@@ -203,19 +78,6 @@ export const closeTicket = (ticket: { app: string; id: string }, outcome: string
     `/fleet/projects/${encodeURIComponent(ticket.app)}/tickets/${encodeURIComponent(ticket.id)}`,
     { close: outcome },
   );
-
-/** Snoozes an Urgent row the hub keeps no record of; until null un-snoozes it. */
-export const snoozeRow = (row: {
-  key: string;
-  until: Date | null;
-  rowAt: string;
-  title: string;
-  detail: string;
-}) =>
-  postHub("/fleet/phone-now", {
-    ...row,
-    until: row.until ? row.until.toISOString() : null,
-  });
 
 export interface AskChat {
   readonly threadId: string;

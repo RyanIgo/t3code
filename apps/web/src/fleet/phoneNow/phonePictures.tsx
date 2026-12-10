@@ -26,20 +26,21 @@ async function shrink(file: File): Promise<File> {
 }
 
 /**
- * Fleet fork (#8): Photo, Screenshot and Mark up for a note on the phone (a message to an agent,
- * a failed check), with thumbnails. Pictures upload as they're added; `ids` are the uploaded
- * ones and `uploading` holds the send button.
+ * #99: the pictures of a note or a new ticket, without their buttons: each upload as it's added
+ * (scaled down first), mark-up replacing one, and the mark-up screen. `onNotImage` hears of a
+ * file that isn't a picture (skipped either way).
  */
-export function usePhonePictures() {
+export function usePictureUploads(options: { readonly onNotImage?: () => void } = {}) {
   const [pictures, setPictures] = useState<ReadonlyArray<Picture>>([]);
   const [marking, setMarking] = useState<Picture | null>(null);
-  const camera = useRef<HTMLInputElement>(null);
-  const library = useRef<HTMLInputElement>(null);
   const markNext = useRef(false);
 
   const add = (files: ReadonlyArray<File>) => {
     for (const raw of files) {
-      if (!raw.type.startsWith("image/")) continue;
+      if (!raw.type.startsWith("image/")) {
+        options.onNotImage?.();
+        continue;
+      }
       const key = `${Date.now()}-${Math.random()}`;
       const picture = { key, id: null, preview: URL.createObjectURL(raw) };
       setPictures((list) => [...list, picture]);
@@ -64,6 +65,48 @@ export function usePhonePictures() {
       .then((id) => setPictures((list) => list.map((p) => (p.key === key ? { ...p, id } : p))))
       .catch(failToast);
   };
+  const markup = marking ? (
+    <PhoneMarkup
+      src={marking.preview}
+      onCancel={() => setMarking(null)}
+      onDone={(marked) => {
+        replace(marking, marked);
+        setMarking(null);
+      }}
+    />
+  ) : null;
+
+  return {
+    pictures,
+    add,
+    remove: (key: string) => setPictures((list) => list.filter((p) => p.key !== key)),
+    /** Opens one picture in mark-up. */
+    mark: setMarking,
+    /** Mark up the last picture; with none, `pick` opens a picker and the next one added opens. */
+    markLast: (pick: () => void) => {
+      const last = pictures.at(-1);
+      if (last) return setMarking(last);
+      markNext.current = true;
+      pick();
+    },
+    ids: pictures.flatMap((picture) => (picture.id ? [picture.id] : [])),
+    uploading: pictures.some((picture) => picture.id === null),
+    clear: () => setPictures([]),
+    markup,
+  };
+}
+
+/**
+ * Fleet fork (#8): Photo, Screenshot and Mark up for a note on the phone (a message to an agent,
+ * a failed check), with thumbnails. Pictures upload as they're added; `ids` are the uploaded
+ * ones and `uploading` holds the send button.
+ */
+export function usePhonePictures() {
+  const uploads = usePictureUploads();
+  const { pictures } = uploads;
+  const camera = useRef<HTMLInputElement>(null);
+  const library = useRef<HTMLInputElement>(null);
+
   const input = (ref: React.RefObject<HTMLInputElement | null>, capture: boolean) => (
     <input
       ref={ref}
@@ -73,7 +116,7 @@ export function usePhonePictures() {
       {...(capture ? { capture: "environment" as const } : {})}
       className="hidden"
       onChange={(event) => {
-        add([...(event.target.files ?? [])]);
+        uploads.add([...(event.target.files ?? [])]);
         event.target.value = "";
       }}
     />
@@ -90,14 +133,7 @@ export function usePhonePictures() {
       <AttachButton
         icon={<PencilIcon />}
         label="Mark up"
-        onClick={() => {
-          const last = pictures.at(-1);
-          if (last) setMarking(last);
-          else {
-            markNext.current = true;
-            library.current?.click();
-          }
-        }}
+        onClick={() => uploads.markLast(() => library.current?.click())}
       />
       {input(camera, true)}
       {input(library, false)}
@@ -111,7 +147,7 @@ export function usePhonePictures() {
             <button
               type="button"
               aria-label="Mark up this picture"
-              onClick={() => setMarking(picture)}
+              onClick={() => uploads.mark(picture)}
               className="block size-16 cursor-pointer overflow-hidden rounded-lg border"
             >
               <img src={picture.preview} alt="" className="size-full object-cover" />
@@ -124,7 +160,7 @@ export function usePhonePictures() {
             <button
               type="button"
               aria-label="Remove"
-              onClick={() => setPictures((list) => list.filter((p) => p.key !== picture.key))}
+              onClick={() => uploads.remove(picture.key)}
               className="absolute -top-2 -right-2 flex size-6 cursor-pointer items-center justify-center rounded-full bg-foreground text-background"
             >
               <XIcon className="size-3.5" />
@@ -133,25 +169,14 @@ export function usePhonePictures() {
         ))}
       </ul>
     ) : null;
-  const markup = marking ? (
-    <PhoneMarkup
-      src={marking.preview}
-      onCancel={() => setMarking(null)}
-      onDone={(marked) => {
-        replace(marking, marked);
-        setMarking(null);
-      }}
-    />
-  ) : null;
-
   return {
-    ids: pictures.flatMap((picture) => (picture.id ? [picture.id] : [])),
-    uploading: pictures.some((picture) => picture.id === null),
-    clear: () => setPictures([]),
+    ids: uploads.ids,
+    uploading: uploads.uploading,
+    clear: uploads.clear,
     /** The attach buttons, the thumbnails and the mark-up screen, in that order. */
     buttons,
     thumbnails,
-    markup,
+    markup: uploads.markup,
   };
 }
 

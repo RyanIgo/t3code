@@ -6,7 +6,6 @@ import {
   asksByChat,
   type Hotfix,
   onMachine,
-  phoneSnoozeTimes,
   rowSnoozeKey,
   shortLinks,
   ticketNext,
@@ -33,15 +32,6 @@ const ask = (id: string, threadId: string): Ask => ({
 });
 
 describe("phone Now", () => {
-  it("snoozes 1 hour, 3 hours or until 7 am tomorrow", () => {
-    const now = new Date(2026, 11, 7, 22, 30);
-    expect(phoneSnoozeTimes(now).map((t) => [t.label, t.until.getTime()])).toEqual([
-      ["1 h", new Date(2026, 11, 7, 23, 30).getTime()],
-      ["3 h", new Date(2026, 11, 8, 1, 30).getTime()],
-      ["Tomorrow 7 am", new Date(2026, 11, 8, 7, 0).getTime()],
-    ]);
-  });
-
   it("keeps each chat's questions together for the Answer tab", () => {
     const chats = asksByChat([ask("a1", "a"), ask("a2", "a"), ask("b1", "b")]);
     expect(chats.map((chat) => [chat.threadId, chat.asks.map((x) => x.id)])).toEqual([

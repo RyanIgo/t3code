@@ -27,40 +27,17 @@ describe("chatTicketOf", () => {
       askedAt: "2026-12-09T10:00:00Z",
       status: "Agent working",
       href: repoHref("Custom portal", "ab12cd34"),
-      issue: null,
-      resolution: null,
-      procore: null,
-      notes: [],
+      details: expect.objectContaining({ id: "ab12cd34", state: "working", summary: null }),
     });
   });
 
-  it("carries the summaries that exist, trimmed, and leaves the blank ones out", () => {
-    const summary = { issue: " Export drops alternates ", resolution: "  ", procore: null };
-    expect(chatTicketOf({ tickets: [ticket({ summary })] }, "chat-1")).toMatchObject({
-      issue: "Export drops alternates",
-      resolution: null,
-      procore: null,
-    });
-  });
-
-  it("lists the latest few updates and messages, newest first, without drafts", () => {
-    const steps = [
-      { text: "Found the cause", at: "2026-12-09T11:00:00Z" },
-      { text: "Fix on a branch", at: "2026-12-09T13:00:00Z" },
-      { text: "   ", at: "2026-12-09T15:00:00Z" },
-    ];
-    const messages = [
-      { from: "them", text: "It drops alternates", at: "2026-12-09T10:00:00Z" },
-      { from: "draft", text: "Old draft reply", at: "2026-12-09T14:00:00Z" },
-      { from: "sent", text: "On it", at: "2026-12-09T12:00:00Z" },
-      { from: "them", text: "Still broken?", at: "2026-12-09T09:00:00Z" },
-    ];
-    expect(chatTicketOf({ tickets: [ticket({ steps, messages })] }, "chat-1")?.notes).toEqual([
-      { from: "Update", text: "Fix on a branch", at: "2026-12-09T13:00:00Z" },
-      { from: "Sent", text: "On it", at: "2026-12-09T12:00:00Z" },
-      { from: "Update", text: "Found the cause", at: "2026-12-09T11:00:00Z" },
-      { from: "Dana", text: "It drops alternates", at: "2026-12-09T10:00:00Z" },
-    ]);
+  it("#99: carries the ticket for the shared ticket view, summaries, steps and messages as sent", () => {
+    const summary = { issue: "Export drops alternates", resolution: null, procore: null };
+    const steps = [{ text: "Found the cause", at: "2026-12-09T11:00:00Z" }];
+    const messages = [{ from: "them", text: "It drops alternates", at: "2026-12-09T10:00:00Z" }];
+    expect(
+      chatTicketOf({ tickets: [ticket({ summary, steps, messages })] }, "chat-1")?.details,
+    ).toMatchObject({ summary, steps, messages, who: "Dana", agent: { threadId: "chat-1" } });
   });
 
   it("uses the hub's names for each ticket type and status", () => {

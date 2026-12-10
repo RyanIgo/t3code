@@ -6,14 +6,14 @@ import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { needContext, needLink, needSource, refreshNeeds } from "../needs/needsData";
+import { needContext, needLink, needSourceText, refreshNeeds } from "../needs/needsData";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useDictation } from "../workItems/dictation";
 import { changeWorkItems } from "../workItems/workItemsStore";
-import { type Ask, asksByChat, refreshPhoneNow, usePhoneNow } from "./phoneNowData";
+import { type Ask, asksByChat, usePhoneNow } from "./phoneNowData";
 import { failToast, PhoneTopBar } from "./phoneParts";
 
-const refresh = () => Promise.all([refreshPhoneNow(), refreshNeeds()]);
+const refresh = () => refreshNeeds();
 
 /**
  * Fleet fork (#2): the phone's Answer tab. Questions agents are waiting on, one chat at a time and
@@ -59,7 +59,7 @@ export function PhoneAnswerPage() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">
-                      {needSource(chat.asks[0] ?? chat).join(" › ") || "A chat"}
+                      {needSourceText(chat.asks[0] ?? chat)}
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {chat.asks[0]?.text}
@@ -76,7 +76,7 @@ export function PhoneAnswerPage() {
   return (
     <AnswerRun
       key={picked.threadId}
-      title={needSource(picked.asks[0] ?? picked).join(" › ") || "A chat"}
+      title={needSourceText(picked.asks[0] ?? picked)}
       asks={picked.asks}
       onBack={chats.length > 1 ? () => setChosen(null) : null}
     />

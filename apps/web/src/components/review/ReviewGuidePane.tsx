@@ -30,7 +30,8 @@ import {
   type AppOnline,
   useAppLight,
 } from "~/fleet/review/useAppOnline";
-import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "~/fleet/sidebar/fleetSidebarData";
+import { useOnHub } from "~/fleet/onHub";
+import { FLEET_GROUP_NAMES, useFleetChat } from "~/fleet/sidebar/fleetSidebarData";
 import { appActionBlock, appActionLabel } from "~/fleet/review/appLinks";
 import { useMachineStatus } from "~/fleet/review/useMachineStatus";
 import { useThreadMessageSender } from "~/fleet/review/useThreadMessageSender";
@@ -137,7 +138,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
     }
   };
   const appUrl = appTarget?.url ?? null;
-  const onHub = useHubSidebar() !== null;
+  const onHub = useOnHub();
   const fleetChat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
   const send = useAppMessageSender(threadKey);
   const openPullRequest = (pr: ReviewPullRequest) => {

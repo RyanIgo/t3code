@@ -10,7 +10,8 @@ import { cn } from "~/lib/utils";
 
 import type { FleetHubSearch } from "../FleetHubPage";
 import { SheetFrame, SnoozeButtons, TicketClose, TicketDetails } from "../phoneNow/NeedSheet";
-import { closeTicket, snoozeTicket } from "../phoneNow/phoneNowData";
+import { snooze } from "../needs/needsData";
+import { closeTicket } from "../phoneNow/phoneNowData";
 import { failToast } from "../phoneNow/phoneParts";
 import { PanelTitle } from "../phoneNow/panelTitle";
 import { ticketType } from "../rowTypes/rowTypes";
@@ -193,7 +194,7 @@ function TicketView(props: { readonly ticket: RepoTicket; readonly allButton: Re
           <SnoozeButtons
             now={now}
             busy={busy}
-            onSnooze={(until) => after(snoozeTicket(ticket, until), "Ticket snoozed")}
+            onSnooze={(until) => after(snooze({ ticket }, until), "Ticket snoozed")}
           />
           <TicketClose
             busy={busy}

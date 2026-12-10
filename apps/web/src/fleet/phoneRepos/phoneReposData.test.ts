@@ -5,7 +5,6 @@ import {
   appFromPath,
   moved,
   shortTitle,
-  sortRepos,
   ticketFromPath,
   ticketInSource,
   waitingFor,
@@ -81,21 +80,6 @@ describe("phone Repos (#8)", () => {
     ]);
     expect(precon).toMatchObject({ total: 6, red: 1 });
     expect(waitingFor("Data warehouse", phone, undefined)).toEqual({ chips: [], total: 0, red: 0 });
-  });
-
-  it("sorts repos red first, then by how much waits, then by name", () => {
-    const counts: Record<string, { total: number; red: number }> = {
-      A: { total: 0, red: 0 },
-      B: { total: 5, red: 0 },
-      C: { total: 1, red: 1 },
-      D: { total: 0, red: 0 },
-    };
-    expect(
-      sortRepos(
-        [{ app: "D" }, { app: "A" }, { app: "B" }, { app: "C" }],
-        (r) => counts[r.app]!,
-      ).map((r) => r.app),
-    ).toEqual(["C", "B", "A", "D"]);
   });
 
   it("moves an item within a lane", () => {

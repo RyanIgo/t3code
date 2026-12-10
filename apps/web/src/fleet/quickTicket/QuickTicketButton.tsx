@@ -5,30 +5,10 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { TicketPlusIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { sortScopedProjectsForSidebar } from "~/components/Sidebar.logic";
-import { Button } from "~/components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "~/components/ui/dialog";
-import { Input } from "~/components/ui/input";
-import { Label } from "~/components/ui/label";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { useProjects, useThreadShell, useVisibleThreadShells } from "~/state/entities";
@@ -38,17 +18,16 @@ import { buildThreadRouteParams, resolveThreadRouteRef } from "~/threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 
 import { createHubResource } from "../hubResource";
+import { postHub } from "../hubPost";
 import {
-  CHANNELS,
   type Channel,
   type HubRepo,
   parseHubRepos,
   repoParts,
-  TICKET_TYPES,
   type TicketType,
   ticketStartLine,
 } from "./quickTicket";
-import { settle } from "../settle";
+import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 
 export const hubRepos = createHubResource("/fleet/projects", parseHubRepos, [], 5 * 60_000);
 
@@ -113,25 +92,18 @@ export function useFileTicket() {
     readonly images: ReadonlyArray<string>;
   }): Promise<void> => {
     const { app } = input.repo;
-    const response = await fetch(`/fleet/projects/${encodeURIComponent(app)}/tickets`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
+    const body = await postHub<{ ticket?: { id: string } }>(
+      `/fleet/projects/${encodeURIComponent(app)}/tickets`,
+      {
         type: input.type,
         title: input.title,
         who: input.who,
         channel: input.channel,
         said: input.said,
         images: input.images,
-      }),
-    });
-    const body = (await response.json().catch(() => ({}))) as {
-      ticket?: { id: string };
-      error?: string;
-    };
-    if (!response.ok || !body.ticket)
-      throw new Error(body.error ?? `hub answered ${response.status}`);
+      },
+    );
+    if (!body.ticket) throw new Error("The hub didn't open the ticket.");
     const ticket = {
       id: body.ticket.id,
       app,
@@ -193,9 +165,10 @@ export function useFileTicket() {
   };
 }
 
-/** Fleet fork: "+ Ticket" in the sidebar's top bar. Files a ticket, and can start its agent. */
+/** Fleet fork: "+ Ticket" in the sidebar's top bar opens the new-ticket panel (#99). */
 export function QuickTicketButton() {
   const repos = hubRepos.useValue();
+  const here = useHereApp(repos);
   const [open, setOpen] = useState(false);
   if (repos.length === 0) return null;
   return (
@@ -214,223 +187,23 @@ export function QuickTicketButton() {
       >
         <TicketPlusIcon />
       </SharedTooltipTrigger>
-      {open ? <QuickTicketDialog repos={repos} onClose={() => setOpen(false)} /> : null}
+      {open ? (
+        <PhoneNewTicket panel {...(here ? { app: here } : {})} onClose={() => setOpen(false)} />
+      ) : null}
     </>
   );
 }
 
-function QuickTicketDialog(props: {
-  readonly repos: ReadonlyArray<HubRepo>;
-  readonly onClose: () => void;
-}) {
-  const id = useId();
+/** The repo of the chat you're in, when it has a page. */
+function useHereApp(repos: ReadonlyArray<HubRepo>): string | undefined {
   const params = useParams({ strict: false });
   const current = useThreadShell(resolveThreadRouteRef(params));
-  const threads = useVisibleThreadShells();
-  const projects = sortScopedProjectsForSidebar(
-    useProjects().filter((project) => project.isScratch !== true),
-    threads,
-    "updated_at",
-  );
-
-  // Default to the repo of the chat you're in, when it has a page.
-  const [app, setApp] = useState(() => {
-    const here = current
-      ? projects.find(
-          (project) =>
-            project.id === current.projectId && project.environmentId === current.environmentId,
-        )
-      : undefined;
-    const match = here ? props.repos.find((repo) => projectFor(repo, [here]) !== null) : undefined;
-    return (match ?? props.repos[0]!).app;
-  });
-  const [type, setType] = useState<TicketType>("issue");
-  const [title, setTitle] = useState("");
-  const [who, setWho] = useState("");
-  const [channel, setChannel] = useState<Channel>("teams");
-  const [said, setSaid] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const repo = props.repos.find((entry) => entry.app === app) ?? null;
-  const { project, template, cantStart } = useTicketTarget(repo);
-
-  const fileTicket = useFileTicket();
-  const submit = async (start: boolean) => {
-    if (!title.trim()) {
-      setError("Give it a short title.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    await settle(
-      async () => {
-        try {
-          await fileTicket({
-            repo: repo!,
-            project: start ? project : null,
-            template: start ? template : null,
-            type,
-            title: title.trim(),
-            who,
-            channel,
-            said,
-            images: [],
-          });
-          props.onClose();
-        } catch (cause) {
-          setError(cause instanceof Error ? cause.message : String(cause));
-        }
-      },
-      () => {
-        setBusy(false);
-      },
-    );
-  };
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) props.onClose();
-      }}
-    >
-      <DialogPopup className="sm:max-w-lg">
-        <form
-          className="flex min-h-0 flex-col"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit(cantStart === null);
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>New ticket</DialogTitle>
-            <DialogDescription>
-              Someone is waiting on this. It goes on the repo's page; Open and start also starts its
-              agent in the background.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <Label htmlFor={`${id}-repo`}>Repo</Label>
-                  <Select
-                    value={app}
-                    items={Object.fromEntries(props.repos.map((entry) => [entry.app, entry.app]))}
-                    onValueChange={(value) => typeof value === "string" && setApp(value)}
-                  >
-                    <SelectTrigger id={`${id}-repo`} className="min-w-0">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {props.repos.map((entry) => (
-                        <SelectItem key={entry.app} value={entry.app}>
-                          {entry.app}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                </div>
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <Label htmlFor={`${id}-type`}>Type</Label>
-                  <Select
-                    value={type}
-                    items={Object.fromEntries(TICKET_TYPES.map((entry) => [entry.id, entry.label]))}
-                    onValueChange={(value) => {
-                      const next = TICKET_TYPES.find((entry) => entry.id === value);
-                      if (next) setType(next.id);
-                    }}
-                  >
-                    <SelectTrigger id={`${id}-type`} className="min-w-0">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {TICKET_TYPES.map((entry) => (
-                        <SelectItem key={entry.id} value={entry.id}>
-                          {entry.label}: {entry.hint}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                </div>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor={`${id}-title`}>Short title</Label>
-                <Input
-                  id={`${id}-title`}
-                  autoFocus
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  placeholder="What's wrong or wanted, in a few words"
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <Label htmlFor={`${id}-who`}>Who asked</Label>
-                  <Input
-                    id={`${id}-who`}
-                    value={who}
-                    onChange={(event) => setWho(event.target.value)}
-                  />
-                </div>
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <Label htmlFor={`${id}-channel`}>Where</Label>
-                  <Select
-                    value={channel}
-                    items={Object.fromEntries(CHANNELS.map((entry) => [entry.id, entry.label]))}
-                    onValueChange={(value) => {
-                      const next = CHANNELS.find((entry) => entry.id === value);
-                      if (next) setChannel(next.id);
-                    }}
-                  >
-                    <SelectTrigger id={`${id}-channel`} className="min-w-0">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {CHANNELS.map((entry) => (
-                        <SelectItem key={entry.id} value={entry.id}>
-                          {entry.label}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                </div>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor={`${id}-said`}>What they said</Label>
-                <Textarea
-                  id={`${id}-said`}
-                  value={said}
-                  onChange={(event) => setSaid(event.target.value)}
-                  placeholder="Paste their message"
-                  className="min-h-24"
-                />
-              </div>
-              {cantStart ? (
-                <p className="text-muted-foreground text-xs">Can't start its agent: {cantStart}</p>
-              ) : null}
-              {error ? <p className="text-destructive text-sm">{error}</p> : null}
-            </div>
-          </DialogPanel>
-          <DialogFooter>
-            <Button type="button" variant="ghost" disabled={busy} onClick={props.onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void submit(false)}
-            >
-              Open
-            </Button>
-            <Button type="submit" disabled={busy || cantStart !== null}>
-              Open and start
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
-  );
+  const projects = useProjects();
+  const here = current
+    ? projects.find(
+        (project) =>
+          project.id === current.projectId && project.environmentId === current.environmentId,
+      )
+    : undefined;
+  return here ? repos.find((repo) => projectFor(repo, [here]) !== null)?.app : undefined;
 }

@@ -45,7 +45,7 @@ import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import type { FleetHubSearch } from "../FleetHubPage";
 import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { needAnswerBody, needSource, refreshNeeds } from "../needs/needsData";
+import { answerNeed, needSourceText, refreshNeeds, snooze } from "../needs/needsData";
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
@@ -54,10 +54,7 @@ import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { InlinePanelProvider } from "../phoneNow/panelTitle";
 import {
   onMachine,
-  refreshPhoneNow,
   shortLinks,
-  snoozeRow,
-  snoozeTicket,
   ticketNext,
   testGroupLines,
   toTestByChat,
@@ -86,7 +83,6 @@ import {
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { timeAgo } from "../workItems/workItems";
 import { WorkItemsPanel } from "../workItems/WorkItemsPanel";
-import { changeWorkItems } from "../workItems/workItemsStore";
 import {
   agentsAtWork,
   forYouGroups,
@@ -560,7 +556,7 @@ function RightPane(props: {
     return (
       <AnswerRun
         key={row.chat.threadId}
-        title={needSource(row.chat.asks[0] ?? row.chat).join(" › ") || "A chat"}
+        title={needSourceText(row.chat.asks[0] ?? row.chat)}
         asks={row.chat.asks}
         onBack={null}
         desktop
@@ -1103,7 +1099,7 @@ function EverythingElse(props: { readonly now: Date }) {
 
   const afterUnsnooze = (change: Promise<unknown>) =>
     void change
-      .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))
+      .then(() => refreshNeeds())
       .then(() => toastManager.add({ type: "success", title: "Back in For you" }))
       .catch(failToast);
   const backAt = (until: string) =>
@@ -1158,13 +1154,7 @@ function EverythingElse(props: { readonly now: Date }) {
               detail={[need.app, backAt(need.until)].filter(Boolean).join(" · ")}
               action="Un-snooze"
               onClick={() =>
-                afterUnsnooze(
-                  changeWorkItems(need.threadId, {
-                    op: "snooze",
-                    item: need.item.id,
-                    until: new Date().toISOString(),
-                  }),
-                )
+                afterUnsnooze(snooze({ need: { threadId: need.threadId, item: need.item } }, null))
               }
             />
           ))}
@@ -1174,24 +1164,23 @@ function EverythingElse(props: { readonly now: Date }) {
               title={`Hot fix · ${ticket.title}`}
               detail={[ticket.app, backAt(ticket.until)].filter(Boolean).join(" · ")}
               action="Un-snooze"
-              onClick={() => afterUnsnooze(snoozeTicket(ticket, null))}
+              onClick={() => afterUnsnooze(snooze({ ticket }, null))}
             />
           ))}
-          {snoozedRows.map((snooze) => (
+          {snoozedRows.map((row) => (
             <ElseRow
-              key={snooze.key}
-              title={snooze.title}
-              detail={[snooze.detail, backAt(snooze.until)].filter(Boolean).join(" · ")}
+              key={row.key}
+              title={row.title}
+              detail={[row.detail, backAt(row.until)].filter(Boolean).join(" · ")}
               action="Un-snooze"
               onClick={() =>
                 afterUnsnooze(
-                  snoozeRow({
-                    key: snooze.key,
-                    until: null,
-                    rowAt: snooze.rowAt,
-                    title: snooze.title,
-                    detail: snooze.detail,
-                  }),
+                  snooze(
+                    {
+                      row: { key: row.key, rowAt: row.rowAt, title: row.title, detail: row.detail },
+                    },
+                    null,
+                  ),
                 )
               }
             />
@@ -1258,9 +1247,7 @@ function UrgentCard(props: {
     row.kind === "need"
       ? {
           context: [
-            [...needSource(row.need), row.need.item ? `#${row.need.item.number}` : null]
-              .filter(Boolean)
-              .join(" › "),
+            needSourceText(row.need, { item: "number", fallback: "" }),
             onMachine(machineOf(row.need.environmentId, row.need.machine, row.need.threadId)),
           ]
             .filter(Boolean)
@@ -1299,8 +1286,8 @@ function UrgentCard(props: {
   const choose = (option: string) => {
     if (!need || !answerable) return;
     setBusy(true);
-    void changeWorkItems(need.threadId, needAnswerBody(need, option))
-      .then(() => Promise.all([refreshPhoneNow(), refreshNeeds()]))
+    void answerNeed(need, option)
+      .then(() => refreshNeeds())
       .catch(failToast)
       .finally(() => setBusy(false));
   };

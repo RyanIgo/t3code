@@ -1,7 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 
-import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { useOnHub } from "../onHub";
 import { linkedSurfaceFrom } from "../../components/review/reviewWindow";
 import { openMarkup, setMarkupReviewThread } from "../markup/markupImage";
 import { usePageLinks } from "./usePageLinks";
@@ -17,7 +17,7 @@ const LINK_SETTLE_MS = 2500;
  * (`?browse=`, `?markup=`). Draws nothing.
  */
 export function ReviewWindowHooks(props: { readonly threadRef: ScopedThreadRef }) {
-  const onHub = useHubSidebar() !== null;
+  const onHub = useOnHub();
   useReviewViewKeys(onHub);
   const openLink = usePageLinks(onHub, props.threadRef);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- image viewers without a thread open markups in this Review tab's chat

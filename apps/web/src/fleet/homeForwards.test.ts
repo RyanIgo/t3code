@@ -19,6 +19,10 @@ describe("homeForward (#95: one home)", () => {
     expect(homeForward("repos", { view: "classic" })).toEqual({});
   });
 
+  it("#99: sends the retired Repos page on the phone and its own hub path to the home", () => {
+    expect(homeForward("repos", { path: "/fleet/repos" })).toEqual({});
+  });
+
   it("leaves a Repos link that names a repo to the repo page's own forward", () => {
     expect(homeForward("repos", { path: "/fleet/project?app=cfe-drawings" })).toBeNull();
     expect(
