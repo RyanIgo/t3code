@@ -32,11 +32,13 @@ export function whereFor(raised) {
 
 /**
  * `chats` maps a thread id to what the machines reported about it ({ environmentId, title,
- * machine }); `apps` names each project's repo page (chatSummary's projectApps).
+ * machine }); `apps` names each project's repo page (chatSummary's projectApps); `extra` are
+ * entries raised outside a chat's Work Items (the auditor's findings, #80).
  * Returns the alerts showing now and how many are snoozed.
  */
-export function needsList(workItems, chats, nowMs, apps = new Map()) {
-  const needs = [];
+export function needsList(workItems, chats, nowMs, apps = new Map(), extra = []) {
+  // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
+  const needs = [...extra];
   let snoozed = 0;
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const chat = chats.get(threadId) ?? null;

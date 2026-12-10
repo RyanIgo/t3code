@@ -12,6 +12,16 @@ import * as NodePath from "node:path";
 
 import { auditDesk, tidyChanges } from "./audit.mjs";
 import {
+  ACCOUNTABILITY_THREAD,
+  accountabilityNeeds,
+  auditContext,
+  auditorStamp,
+  closeFinding,
+  fileFinding,
+  findingsSummary,
+  findingsView,
+} from "./accountability.mjs";
+import {
   activityEntry,
   activityView,
   actorOf,
@@ -1018,11 +1028,14 @@ setInterval(() => {
   try {
     const subscriptions = readSubscriptions(DATA_ROOT);
     if (subscriptions.length === 0) return;
+    const doc = notesDocument();
+    const chats = reportedChats();
     const { needs } = needsList(
-      notesDocument().workItems,
-      reportedChats(),
+      doc.workItems,
+      chats,
       Date.now(),
       projectAppsNow(),
+      accountabilityNeeds(doc, chats),
     );
     const plan = planAlert(
       alertState,
@@ -1425,6 +1438,12 @@ const HUB_PAGES = [
     nav: { label: "Your repos", icon: "repos", pinned: true },
   },
   { path: "/fleet/machines", file: "machines.html", nav: { label: "Machines", icon: "machines" } },
+  // #80: what the auditor found (claims vs facts, contract breaks), with evidence and origin.
+  {
+    path: "/fleet/accountability",
+    file: "accountability.html",
+    nav: { label: "Accountability", icon: "accountability" },
+  },
   // Drawn by T3 itself (apps/web/src/fleet/FleetHubPage.tsx): no hub file, only the nav entry.
   { path: "/fleet/scheduled", nav: { label: "Scheduled tasks", icon: "scheduled" } },
   { path: "/fleet/project", file: "project.html" },
@@ -1731,6 +1750,11 @@ async function handleWorkItems(pathname, req, res, login) {
   }
   if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
   const body = await readJsonBody(req);
+  // #80: Needs you answers an auditor finding through this pseudo chat (Resolved / Wrong).
+  if (asked === ACCOUNTABILITY_THREAD) return (closeFindingFrom(req, res, body, login), true);
+  // #80: the auditor is read-only; it never changes a chat's Work Items.
+  if (notesDocument().work?.[actorOf(body)]?.role === "auditor")
+    return (send(res, 403, { error: "The auditor only files findings." }), true);
   const by = cleanBy(body?.by, login);
   // #65: agents share Rigo's Tailscale login, so approving a release batch is taken only from
   // the hub's own page in a browser (an agent's curl or desk.mjs sends no Sec-Fetch-Site). #68:
@@ -1793,6 +1817,88 @@ async function handleWorkItems(pathname, req, res, login) {
   }, login);
   send(res, outcome.error ? 400 : 200, outcome);
   return true;
+}
+
+/** #80: Rigo marks a finding resolved or wrong, only from his hub page (signed in once set up). */
+function closeFindingFrom(req, res, body, login) {
+  const rigo = fromHubPage(req) && (!rigoAuth.hash || rigoSignedIn(req));
+  // A snooze or any other row op never closes a finding.
+  if (body?.op !== undefined && body.op !== "finding-resolve" && body.op !== "block-answer")
+    return send(res, 400, { error: "Mark the finding Resolved or Wrong." });
+  // The Needs you row sends an outcome; its "Got it" (an answer) counts as resolved.
+  const outcome = body?.outcome ?? (body?.answer === "Wrong" ? "wrong" : "resolved");
+  const result = changeProjects(login, (doc, at) =>
+    closeFinding(doc, { ...body, outcome }, { at, rigo }),
+  );
+  send(res, result?.error ? (rigo ? 400 : 403) : 200, result);
+}
+
+// #80: the Accountability list. GET /fleet/accountability/findings (open + recent closed), POST
+// it to file one (the auditor only), POST /findings/<id> to close one (Rigo's page only), GET
+// /summary?since= (counts for the Friday review), GET /context?since= (an auditor run's bundle;
+// ?reader=auditor also records the run's time, the next run's default since).
+async function handleAccountability(pathname, req, res, login) {
+  const url = new URL(req.url, "http://hub");
+  const since = url.searchParams.get("since");
+  if (since && !Number.isFinite(Date.parse(since)))
+    return (send(res, 400, { error: "since is an ISO date and time" }), true);
+  if (pathname === "/fleet/accountability/findings" && req.method === "GET") {
+    const doc = notesDocument();
+    const chats = reportedChats();
+    const view = findingsView(doc);
+    const named = (finding) => ({
+      ...finding,
+      chatTitle: finding.chat ? (chats.get(finding.chat)?.title ?? null) : null,
+      chatEnvironmentId: finding.chat ? (chats.get(finding.chat)?.environmentId ?? null) : null,
+    });
+    send(res, 200, { open: view.open.map(named), closed: view.closed.map(named) });
+    return true;
+  }
+  if (pathname === "/fleet/accountability/findings" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const stamp = auditorStamp(actorOf(body), {
+      environment: HUB_ENVIRONMENT,
+      build: HUB_BUILD,
+    });
+    const id = NodeCrypto.randomBytes(6).toString("hex");
+    const result = changeProjects(login, (doc, at) => fileFinding(doc, body, { at, id, stamp }));
+    send(res, result?.error ? 400 : 200, result);
+    return true;
+  }
+  const close = /^\/fleet\/accountability\/findings\/([\w-]{1,40})$/.exec(pathname);
+  if (close && req.method === "POST") {
+    const body = await readJsonBody(req);
+    closeFindingFrom(req, res, { ...body, op: "finding-resolve", finding: close[1] }, login);
+    return true;
+  }
+  if (pathname === "/fleet/accountability/summary" && req.method === "GET") {
+    send(res, 200, findingsSummary(notesDocument(), since, reportedChats()));
+    return true;
+  }
+  if (pathname === "/fleet/accountability/context" && req.method === "GET") {
+    const doc = notesDocument();
+    const roles = Object.fromEntries(
+      Object.entries(doc.work ?? {}).map(([threadId, work]) => [threadId, work?.role ?? null]),
+    );
+    const context = auditContext(doc, {
+      since,
+      nowMs: Date.now(),
+      chats: reportedChats(),
+      roles,
+    });
+    send(res, 200, {
+      ...context,
+      hub: { environment: HUB_ENVIRONMENT, build: HUB_BUILD },
+      updates: await readUpdates(),
+    });
+    if (url.searchParams.get("reader") === "auditor")
+      notes.change((current, at) => {
+        current.accountability ??= { findings: [] };
+        current.accountability.lastRunAt = at;
+      }, login);
+    return true;
+  }
+  return false;
 }
 
 /** #67: a chat's Work Items log, and the title and machine of each other chat that acted in it. */
@@ -1867,11 +1973,19 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages/images")) return handlePageImages(pathname, req, res);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
   if (pathname === "/fleet/audit" && req.method === "GET") return (handleAudit(req, res), true);
+  if (pathname.startsWith("/fleet/accountability/"))
+    return handleAccountability(pathname, req, res, login);
   if (pathname.startsWith("/fleet/release/")) return handleReleaseBatch(pathname, req, res);
   if (pathname === "/fleet/needs" && req.method === "GET") {
     const doc = notesDocument();
     const chats = reportedChats();
-    const list = needsList(doc.workItems, chats, Date.now(), projectAppsNow());
+    const list = needsList(
+      doc.workItems,
+      chats,
+      Date.now(),
+      projectAppsNow(),
+      accountabilityNeeds(doc, chats),
+    );
     // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
     send(res, 200, {
       ...list,
@@ -1882,13 +1996,15 @@ async function handleProjects(pathname, req, res, login) {
   }
   if (pathname === "/fleet/phone-now" && req.method === "GET") {
     const doc = notesDocument();
+    const chats = reportedChats();
     const now = phoneNow(
       doc.workItems,
-      reportedChats(),
+      chats,
       ticketList(doc),
       Date.now(),
       doc.phoneSnoozes,
       projectAppsNow(),
+      accountabilityNeeds(doc, chats),
     );
     const threads = reportedThreads();
     send(res, 200, {
@@ -2121,6 +2237,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname.startsWith("/fleet/workpages/images") ||
         pathname.startsWith("/fleet/workitems/") ||
         pathname === "/fleet/audit" ||
+        pathname.startsWith("/fleet/accountability") ||
         pathname.startsWith("/fleet/release/") ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||

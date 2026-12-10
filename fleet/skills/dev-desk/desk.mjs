@@ -337,6 +337,7 @@ const ROLES = [
   "developer",
   "maintenance",
   "support",
+  "auditor",
 ];
 /** The three agents of a repo page, and Support (#32, a short-term fixer); each needs --app. */
 const REPO_ROLES = ["frontend", "developer", "maintenance", "support"];
@@ -348,7 +349,7 @@ const THREAD_ID = /^[\w:%.-]{8,200}$/;
 async function role(value, options) {
   if (!ROLES.includes(value)) {
     fail(
-      'Usage: node desk.mjs role <frontend|developer|maintenance|support|planner|work|helper|today> [--app "<app>"] [--parent <thread id>] [--thread <thread id>]',
+      'Usage: node desk.mjs role <frontend|developer|maintenance|support|auditor|planner|work|helper|today> [--app "<app>"] [--parent <thread id>] [--thread <thread id>]',
     );
   }
   const given = flags(options);
@@ -1200,6 +1201,96 @@ async function items(sub, allArgs) {
   );
 }
 
+const AUDIT_USAGE = `Usage (the auditor, #80; see AUDITOR.md):
+  node desk.mjs audit context [--since <iso>] [--repo <path of the t3code checkout>]
+  node desk.mjs audit finding <contract-break|false-claim|unkept-promise|drift|note> "<one line>" --evidence "<command and result, or file:line>" --origin <repo#n or chat id> [--chat <audited chat id>] [--rule "<rule, a few words>"]
+  node desk.mjs audit list
+  node desk.mjs audit summary [--since <iso>]`;
+
+/** The heads of the dev and production branches of the fleet repo, as its remote has them. */
+function fleetHeads(repo) {
+  const candidates = [repo, NodePath.join(NodeOS.homedir(), "t3code"), "."].filter(Boolean);
+  for (const dir of candidates) {
+    try {
+      const out = NodeChildProcess.execFileSync(
+        "git",
+        ["-C", dir, "ls-remote", "origin", "refs/heads/fleet/dev", "refs/heads/fleet/main"],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 20_000 },
+      );
+      const heads = {};
+      for (const line of out.trim().split("\n").filter(Boolean)) {
+        const [sha, ref] = line.split(/\s+/);
+        heads[ref.replace("refs/heads/", "")] = sha;
+      }
+      if (Object.keys(heads).length) return { repo: NodePath.resolve(dir), ...heads };
+    } catch {
+      // Not a checkout of the fleet repo, or offline: try the next place.
+    }
+  }
+  return { error: "Couldn't read fleet/dev and fleet/main (pass --repo <t3code checkout>)." };
+}
+
+/** `audit context|finding|list|summary`: the auditor's reads and its one kind of write (#80). */
+async function audit(sub, args) {
+  const options = flags(args);
+  const positional = [];
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index].startsWith("--")) index += 1;
+    else positional.push(args[index]);
+  }
+  const since = options.since ? `since=${encodeURIComponent(options.since)}` : "";
+  if (sub === "context") {
+    const answer = await call(
+      `/fleet/accountability/context?reader=auditor${since ? `&${since}` : ""}`,
+    );
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    return console.log(
+      JSON.stringify({ ...answer.body, branches: fleetHeads(options.repo) }, null, 2),
+    );
+  }
+  if (sub === "summary") {
+    const answer = await call(`/fleet/accountability/summary${since ? `?${since}` : ""}`);
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    return console.log(JSON.stringify(answer.body, null, 2));
+  }
+  if (sub === "list") {
+    const answer = await call("/fleet/accountability/findings");
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    const open = answer.body.open ?? [];
+    if (!open.length) return console.log("No open findings.");
+    for (const f of open)
+      console.log(
+        `${f.id} · ${f.severity}${f.seen > 1 ? ` ×${f.seen}` : ""} · ${f.claim}\n    origin ${f.origin}${f.chatTitle ? ` · chat ${f.chatTitle}` : ""}`,
+      );
+    return;
+  }
+  if (sub === "finding") {
+    const [severity, claim] = positional;
+    if (!severity || !claim || !options.evidence || !options.origin) fail(AUDIT_USAGE);
+    const answer = await call("/fleet/accountability/findings", {
+      method: "POST",
+      body: JSON.stringify({
+        severity,
+        claim,
+        evidence: options.evidence,
+        origin: options.origin,
+        chat: options.chat || undefined,
+        rule: options.rule || undefined,
+        actor: thisThread(),
+      }),
+    });
+    if (answer.status !== 200)
+      fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}`);
+    const f = answer.body.finding;
+    return console.log(
+      answer.body.repeated
+        ? `Already filed (${f.id}, ${f.status}); counted again (×${f.seen}).`
+        : `Filed ${f.id}: ${f.severity} · ${f.claim}`,
+    );
+  }
+  fail(AUDIT_USAGE);
+}
+
 const [command, first, ...rest] = process.argv.slice(2);
 if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
@@ -1212,6 +1303,7 @@ else if (command === "on" || command === "ask" || command === "waiting")
   await rosterField(command, [first, ...rest].join(" "));
 else if (command === "role") await role(first, rest);
 else if (command === "decide") await decide(first, rest);
+else if (command === "audit") await audit(first, rest);
 else if (command === "decisions") await decisions(first);
 // The retired turn-report Stop hook may linger in an old settings.json: do nothing for it.
 else if (command === "report" && first === "--hook") process.exit(0);
@@ -1222,5 +1314,5 @@ else if (command === "asks")
   });
 else
   fail(
-    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | role <level> … | decide "<question>" … | decisions [app]',
+    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | role <level> … | audit [context|finding|list|summary …] | decide "<question>" … | decisions [app]',
   );

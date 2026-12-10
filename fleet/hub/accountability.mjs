@@ -1,0 +1,262 @@
+// Fleet hub (#80): the Accountability list. The read-only auditor (role `auditor`, on Codex) files
+// findings with evidence and origin; contract breaks and false claims also go on Rigo's Needs you
+// until he marks them resolved or wrong. Stored as `accountability` in the desk notes. Pure.
+
+export const SEVERITIES = ["contract-break", "false-claim", "unkept-promise", "drift", "note"];
+/** The severities that raise a Needs you entry (Rigo, 2026-12-10: alerts from day one). */
+export const ALERTING = new Set(["contract-break", "false-claim"]);
+export const SEVERITY_LABEL = {
+  "contract-break": "Contract break",
+  "false-claim": "False claim",
+  "unkept-promise": "Unkept promise",
+  drift: "Rule drift",
+  note: "Note",
+};
+/** The pseudo chat the Needs you entries answer through: POST /fleet/workitems/accountability. */
+export const ACCOUNTABILITY_THREAD = "accountability";
+export const MAX_FINDINGS = 500;
+const THREAD_ID = /^[\w:%.-]{8,200}$/;
+
+const clip = (value, max) =>
+  typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+const block = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+
+/** Same claim, ignoring case, spacing and punctuation: the dedupe key with its origin. */
+export function findingKey(origin, claim) {
+  const plain = (text) =>
+    String(text ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9#]+/g, " ")
+      .trim();
+  return `${plain(origin)}|${plain(claim)}`;
+}
+
+/** The auditor's own stamp: never Rigo, never the audited agent (#70's stamp, actor "auditor"). */
+export function auditorStamp(chat, { environment, build = null }) {
+  return { actor: "auditor", chat: chat ?? null, environment, build };
+}
+
+function list(doc) {
+  doc.accountability ??= { findings: [] };
+  doc.accountability.findings ??= [];
+  return doc.accountability.findings;
+}
+
+/** Keeps the newest MAX_FINDINGS, dropping closed ones before open ones. */
+function trim(findings) {
+  if (findings.length <= MAX_FINDINGS) return findings;
+  const drop = new Set();
+  for (const finding of findings) {
+    if (findings.length - drop.size <= MAX_FINDINGS) break;
+    if (finding.status !== "open") drop.add(finding.id);
+  }
+  const kept = findings.filter((finding) => !drop.has(finding.id));
+  return kept.slice(-MAX_FINDINGS);
+}
+
+/**
+ * Files one finding. Body: { severity, claim, evidence, origin, chat?, rule? }. `stamp` is the
+ * hub's (auditorStamp); only a chat recorded as the auditor (`role auditor`) may file. The same
+ * (origin, claim) again is not added: an open one counts the repeat and takes the newer evidence,
+ * a closed one stays closed (Rigo's "wrong" tunes the auditor). Returns { finding, repeated }.
+ */
+export function fileFinding(doc, body, { at, id, stamp }) {
+  if (!stamp?.chat || doc.work?.[stamp.chat]?.role !== "auditor")
+    return { error: "Only the auditor files findings (desk.mjs role auditor first)." };
+  const severity = clip(body?.severity, 40);
+  if (!SEVERITIES.includes(severity))
+    return { error: `severity is one of ${SEVERITIES.join(", ")}` };
+  const claim = clip(body?.claim, 240);
+  if (!claim) return { error: "Say the finding in one line." };
+  const evidence = block(body?.evidence, 2000);
+  if (!evidence) return { error: "A finding needs its evidence (--evidence)." };
+  const origin = clip(body?.origin, 300);
+  if (!origin) return { error: "A finding needs its origin: an item (repo#n) or a chat id." };
+  const chat = clip(body?.chat, 300);
+  if (chat && !THREAD_ID.test(chat)) return { error: "--chat is the audited chat's thread id." };
+  const findings = list(doc);
+  const key = findingKey(origin, claim);
+  const same = findings.find((finding) => finding.key === key);
+  if (same) {
+    same.seen = (same.seen ?? 1) + 1;
+    same.lastSeenAt = at;
+    if (same.status === "open") same.evidence = evidence;
+    return { finding: same, repeated: true };
+  }
+  const finding = {
+    id,
+    key,
+    severity,
+    rule: clip(body?.rule, 60) || severity,
+    claim,
+    evidence,
+    origin,
+    chat: chat || null,
+    status: "open",
+    at,
+    lastSeenAt: at,
+    seen: 1,
+    stamp,
+  };
+  doc.accountability.findings = trim([...findings, finding]);
+  return { finding, repeated: false };
+}
+
+/**
+ * Rigo marks a finding resolved (it happened, it's handled) or wrong (the auditor misread; kept so
+ * its prompt can be tuned). Only from his hub page: `rigo` is the server's say. Clears its Needs
+ * you entry. Body: { finding, outcome: "resolved" | "wrong", note? }.
+ */
+export function closeFinding(doc, body, { at, rigo }) {
+  if (!rigo) return { error: "Only Rigo resolves a finding, on the hub's page." };
+  const outcome =
+    body?.outcome === "wrong" ? "wrong" : body?.outcome === "resolved" ? "resolved" : null;
+  if (!outcome) return { error: "outcome is resolved or wrong" };
+  const finding = list(doc).find((entry) => entry.id === body?.finding);
+  if (!finding) return { error: `No finding ${body?.finding ?? ""}.` };
+  finding.status = outcome;
+  finding.closedAt = at;
+  finding.note = clip(body?.note, 300) || null;
+  return { finding };
+}
+
+/** Open findings first (newest first), then the latest closed ones, without the dedupe key. */
+export function findingsView(doc, { closed = 50 } = {}) {
+  const findings = (doc?.accountability?.findings ?? []).map(({ key: _key, ...rest }) => rest);
+  const byNewest = (a, b) =>
+    String(b.lastSeenAt ?? b.at).localeCompare(String(a.lastSeenAt ?? a.at));
+  return {
+    open: findings.filter((f) => f.status === "open").toSorted(byNewest),
+    closed: findings
+      .filter((f) => f.status !== "open")
+      .toSorted((a, b) => String(b.closedAt).localeCompare(String(a.closedAt)))
+      .slice(0, closed),
+  };
+}
+
+/**
+ * The Needs you entries: each open contract break or false claim. `chats` maps a thread id to
+ * { environmentId, title, machine } for the audited chat's name.
+ */
+export function accountabilityNeeds(doc, chats = new Map()) {
+  return (doc?.accountability?.findings ?? [])
+    .filter((finding) => finding.status === "open" && ALERTING.has(finding.severity))
+    .map((finding) => {
+      const audited = finding.chat ? (chats.get(finding.chat) ?? null) : null;
+      return {
+        id: `${ACCOUNTABILITY_THREAD}:${finding.id}`,
+        threadId: ACCOUNTABILITY_THREAD,
+        environmentId: null,
+        chat: audited?.title ?? null,
+        auditedChat: finding.chat,
+        app: null,
+        agent: "Auditor",
+        machine: audited?.machine ?? null,
+        item: null,
+        finding: finding.id,
+        origin: finding.origin,
+        kind: "issue",
+        urgent: true,
+        where: "computer",
+        text: `Auditor · ${SEVERITY_LABEL[finding.severity]}: ${finding.claim}`.slice(0, 200),
+        options: ["Resolved", "Wrong"],
+        at: finding.at,
+      };
+    });
+}
+
+/**
+ * GET /fleet/accountability/summary?since=: counts of findings filed since a time, by audited
+ * chat, by rule and by severity, with how many Rigo marked wrong (for the Friday review).
+ */
+export function findingsSummary(doc, since = null, chats = new Map()) {
+  const from = since ? Date.parse(since) : Number.NaN;
+  const findings = (doc?.accountability?.findings ?? []).filter(
+    (finding) => !Number.isFinite(from) || Date.parse(finding.at) >= from,
+  );
+  const count = (keyOf) => {
+    const counts = new Map();
+    for (const finding of findings) {
+      const key = keyOf(finding);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts].map(([key, n]) => ({ key, count: n })).toSorted((a, b) => b.count - a.count);
+  };
+  return {
+    since: since ?? null,
+    total: findings.length,
+    open: findings.filter((f) => f.status === "open").length,
+    resolved: findings.filter((f) => f.status === "resolved").length,
+    wrong: findings.filter((f) => f.status === "wrong").length,
+    bySeverity: count((f) => f.severity),
+    byRule: count((f) => f.rule),
+    byChat: count((f) => f.chat ?? "(no chat)").map((row) => ({
+      ...row,
+      title: chats.get(row.key)?.title ?? null,
+    })),
+  };
+}
+
+const SINCE_DEFAULT_MS = 24 * 3_600_000;
+
+/**
+ * GET /fleet/accountability/context: one read-only bundle for an auditor run. Every chat's Work
+ * Items changes since a time (notes, progress, raised asks, cards, the actor-stamped log), its
+ * release batches and deploys, plus what the hub knows of its own build. `since` defaults to the
+ * last run's time (accountability.lastRunAt), else 24 hours ago.
+ */
+export function auditContext(doc, { since = null, nowMs, chats = new Map(), roles = {} }) {
+  const from = since ? Date.parse(since) : Date.parse(doc?.accountability?.lastRunAt ?? "");
+  const start = Number.isFinite(from) ? from : nowMs - SINCE_DEFAULT_MS;
+  const after = (at) => Number.isFinite(Date.parse(at ?? "")) && Date.parse(at) >= start;
+  const out = [];
+  for (const [threadId, state] of Object.entries(doc?.workItems ?? {})) {
+    const items = (state?.items ?? [])
+      .map((item) => ({
+        number: item.number,
+        title: item.title,
+        status: item.status,
+        progress: item.progress ?? null,
+        blocked: item.blocked && after(item.blocked.at) ? item.blocked : null,
+        comments: (item.comments ?? [])
+          .filter((comment) => after(comment.at))
+          .map(({ images: _images, ...comment }) => comment),
+      }))
+      .filter((item) => item.comments.length || item.blocked || after(item.progress?.at));
+    const activity = (state?.activity ?? []).filter((entry) => after(entry.at));
+    const batches = (state?.batches ?? []).filter(
+      (batch) => after(batch.proposedAt) || after(batch.decidedAt) || batch.status === "proposed",
+    );
+    const deploys = (state?.deploys ?? []).filter(
+      (deploy) => after(deploy.requestedAt) || after(deploy.finishedAt),
+    );
+    if (!items.length && !activity.length && !batches.length && !deploys.length) continue;
+    const chat = chats.get(threadId) ?? null;
+    out.push({
+      threadId,
+      title: chat?.title ?? null,
+      machine: chat?.machine ?? null,
+      app: state?.app ?? null,
+      role: roles[threadId] ?? null,
+      items,
+      activity,
+      batches,
+      deploys,
+    });
+  }
+  return {
+    since: new Date(start).toISOString(),
+    lastRunAt: doc?.accountability?.lastRunAt ?? null,
+    chats: out,
+    openFindings: findingsView(doc, { closed: 0 }).open.map(({ id, severity, claim, origin }) => ({
+      id,
+      severity,
+      claim,
+      origin,
+    })),
+    wrongFindings: (doc?.accountability?.findings ?? [])
+      .filter((finding) => finding.status === "wrong")
+      .slice(-30)
+      .map(({ claim, origin, note }) => ({ claim, origin, note: note ?? null })),
+  };
+}
