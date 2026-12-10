@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   changeItems,
+  deployMessage,
   emptyItems,
   itemSummary,
   itemsView,
@@ -227,10 +228,12 @@ describe("work items", () => {
     expect(itemsView(state).items[0].unread).toEqual(['failed "Header fits": still overlaps']);
   });
 
-  it("items ship unflagged by default (#22); only Rigo switches the flag or the mode", () => {
+  it("#69: every item ships behind its flag by default; only Rigo switches the flag or the mode", () => {
     let { state } = apply(emptyItems(), { op: "create", title: "A", type: "feature" });
     state = apply(state, { op: "create", title: "B", type: "bug" }).state;
-    expect(itemsView(state).items.map((item) => item.flagged)).toEqual([false, false]);
+    expect(itemsView(state).items.map((item) => item.flagged)).toEqual([true, true]);
+    state = apply(state, { op: "flag", item: 2, flagged: false }).state;
+    expect(itemsView(state).items[1].flagged).toBe(false);
     state = apply(state, { op: "flag", item: 2, flagged: true }).state;
     expect(itemsView(state).items[1].flagged).toBe(true);
     expect(changeItems(state, { op: "flag", item: 2, flagged: false }, ctx("agent")).error).toMatch(
@@ -243,6 +246,34 @@ describe("work items", () => {
     expect(changeItems(state, { op: "mode", mode: "realtime" }, ctx("agent")).error).toMatch(
       /Only Rigo/,
     );
+  });
+
+  it("#69: the agent names an item that can't sit behind a flag, and a reverted merge", () => {
+    let { state } = apply(emptyItems(), { op: "create", title: "Add jobs column" });
+    expect(changeItems(state, { op: "flag", item: 1, none: "  " }, ctx("agent")).error).toMatch(
+      /Say why/,
+    );
+    state = apply(state, { op: "flag", item: 1, none: "schema change" }, "agent").state;
+    expect(itemsView(state).items[0].unflaggable).toMatchObject({ reason: "schema change" });
+    state = apply(state, { op: "flag", item: 1, reverted: true }, "agent").state;
+    expect(itemsView(state).items[0].reverted).toBeTruthy();
+    state = apply(state, { op: "flag", item: 1, reverted: false }, "agent").state;
+    state = apply(state, { op: "flag", item: 1, none: null }, "agent").state;
+    expect(itemsView(state).items[0]).not.toHaveProperty("unflaggable");
+    expect(itemsView(state).items[0]).not.toHaveProperty("reverted");
+  });
+
+  it("#69: the deploy prompt names the release branch, not the dev branch", () => {
+    const state = {
+      items: [{ number: 1, title: "A" }],
+      batches: [{ id: "b1", number: 3, items: [1] }],
+    };
+    const text = deployMessage(state, { items: [1], requestBatch: "b1", urgency: "free" });
+    expect(text).toContain("from its release branch");
+    expect(text).toContain("items release cut 3");
+    expect(text).toContain("so the dev branch keeps taking merges");
+    expect(text).toContain("items release cleanup 3");
+    expect(text).not.toContain("the dev branch at one commit.");
   });
 
   it("Later keeps feedback saved until Rigo hands it over, one item or all", () => {

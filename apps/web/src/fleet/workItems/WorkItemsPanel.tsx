@@ -1387,8 +1387,8 @@ function Release(props: {
     <Tip
       tip={
         item.flagged
-          ? "Flag on: the agent builds this behind its release flag (Dev, Me, Everyone). Click to ship it without one."
-          : "Flag off: the agent ships this to the dev branch as is. Click to put it behind a release flag."
+          ? "Flag on (the default): the agent builds this behind its release flag. The preview shows it; live keeps it dark until a release batch with it goes out. Click to ship it without one."
+          : "Flag off: it ships as is, so it holds every release batch back until it passes. Click to put it behind its release flag."
       }
     >
       <button
@@ -1421,12 +1421,17 @@ function Release(props: {
       </button>
     </Tip>
   );
-  if (!item.flagged)
+  if (!item.flagged || item.unflaggable)
     return (
       <Section label="Release">
         <div className="flex flex-wrap items-center gap-2">{flagSwitch}</div>
         <p className="mt-1.5 text-xs text-muted-foreground">
-          No release flag: it ships to the dev branch as is, and to production with the next push.
+          {item.unflaggable
+            ? `Can't sit behind a flag (${item.unflaggable}). `
+            : "No release flag. "}
+          {item.reverted
+            ? "Its merge was reverted from the dev branch, so it doesn't hold a release back."
+            : "It ships as is, so every release batch waits until it passes or is reverted."}
         </p>
       </Section>
     );

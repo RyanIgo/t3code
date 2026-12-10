@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { batchClearance, itemPassed } from "./releaseBatches.mjs";
+import {
+  approveForDeploy,
+  batchClearance,
+  bindBatch,
+  changeBatches,
+  itemPassed,
+  shipsUnflagged,
+  unflaggedBlockers,
+} from "./releaseBatches.mjs";
 
 describe("release batch clearance (#65, the script gate)", () => {
   const chats = (batch, deploys = []) => ({ "chat-1": { batches: [batch], deploys } });
@@ -35,5 +43,82 @@ describe("release batch clearance (#65, the script gate)", () => {
     expect(itemPassed({ status: "done" })).toBe(true);
     expect(itemPassed({ status: "test" })).toBe(false);
     expect(itemPassed({ status: "done", wontDo: { reason: "x" } })).toBe(false);
+  });
+});
+
+describe("#69: unpassed work ships dark; unflaggable work blocks the batch", () => {
+  const at = "2026-12-10T10:00:00Z";
+  const agent = { at, id: "b-new", who: "chat-1", rigo: false };
+  const rigo = { at, id: "b-new", who: "rigo", rigo: true };
+  const stateWith = (...items) => ({
+    items: items.map((over, index) => ({
+      id: `wi_${index + 1}`,
+      number: index + 1,
+      title: `Item ${index + 1}`,
+      status: "test",
+      flagged: true,
+      ...over,
+    })),
+    batches: [],
+    deploys: [],
+  });
+
+  it("an item behind its flag never blocks, passed or not", () => {
+    const state = stateWith({ status: "done" }, { status: "test" });
+    expect(unflaggedBlockers(state)).toEqual([]);
+    expect(
+      changeBatches(state, { op: "release-propose", items: [1], summary: "A" }, agent).error,
+    ).toBeUndefined();
+  });
+
+  it("an unflaggable or flag-off item on the dev branch blocks propose, approve, Deploy and start", () => {
+    for (const over of [{ unflaggable: { reason: "schema" } }, { flagged: false }]) {
+      const state = stateWith({ status: "done" }, { status: "test", ...over });
+      expect(shipsUnflagged(state.items[1])).toBe(true);
+      expect(
+        changeBatches(state, { op: "release-propose", items: [1], summary: "A" }, agent).error,
+      ).toMatch(/#2 Item 2 can't sit behind a flag.*passes, or its merge is reverted/);
+      expect(approveForDeploy(state, { at, id: "x" }).error).toMatch(/#2 Item 2/);
+      state.batches = [{ id: "b1", number: 1, status: "proposed", items: [1], log: [] }];
+      expect(changeBatches(state, { op: "release-approve", batch: 1 }, rigo).error).toMatch(/#2/);
+      state.batches[0].status = "approved";
+      expect(bindBatch(state, { id: "d1" }, undefined, { at, who: "chat-1" }).error).toMatch(/#2/);
+    }
+  });
+
+  it("stops blocking once it passes, is reverted, is stashed, or hasn't merged yet", () => {
+    const blocked = { unflaggable: { reason: "schema" } };
+    expect(unflaggedBlockers(stateWith({ ...blocked, status: "done" }))).toEqual([]);
+    expect(unflaggedBlockers(stateWith({ ...blocked, reverted: { at } }))).toEqual([]);
+    expect(unflaggedBlockers(stateWith({ ...blocked, stashed: true }))).toEqual([]);
+    expect(unflaggedBlockers(stateWith({ ...blocked, status: "agent" }))).toEqual([]);
+    expect(
+      unflaggedBlockers(stateWith({ ...blocked, status: "agent", progress: { stage: "merged" } })),
+    ).toHaveLength(1);
+    expect(
+      unflaggedBlockers(stateWith({ ...blocked, status: "done", wontDo: { reason: "x" } })),
+    ).toHaveLength(1);
+  });
+
+  it("the dev thread records the release branch on an approved batch; the gate hands it to the scripts", () => {
+    const state = stateWith({ status: "done" });
+    state.batches = [{ id: "b1", number: 1, status: "proposed", items: [1], log: [] }];
+    const cut = {
+      op: "release-cut",
+      batch: 1,
+      branch: "release/b1-abc",
+      commit: "a".repeat(40),
+      from: "b".repeat(40),
+      flags: ["wi_1"],
+    };
+    expect(changeBatches(state, cut, agent).error).toMatch(/proposed/);
+    state.batches[0].status = "approved";
+    expect(changeBatches(state, cut, rigo).error).toMatch(/dev thread/);
+    expect(changeBatches(state, { ...cut, commit: "nope" }, agent).error).toMatch(
+      /branch and commit/,
+    );
+    expect(changeBatches(state, cut, agent).error).toBeUndefined();
+    expect(state.batches[0].release).toMatchObject({ branch: "release/b1-abc", flags: ["wi_1"] });
+    expect(batchClearance({ "chat-1": state }, "b1").batch.release.commit).toBe("a".repeat(40));
   });
 });

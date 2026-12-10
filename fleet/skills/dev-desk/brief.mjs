@@ -10,6 +10,23 @@ export const MODE_BANNERS = {
 };
 
 /**
+ * #69, contract decision 4: every item merges behind its own flag, off on live by default; the
+ * preview (a dev build) shows every flag on, and the batch's release branch turns on only the
+ * passed items' flags. An item that can't sit behind one blocks every batch until it passes.
+ */
+export function flagRule(item, nameUnflaggable) {
+  const name = item.flag?.name ?? item.id;
+  if (item.unflaggable)
+    return `Release flag: NONE (named by the dev thread: ${item.unflaggable.reason}). Ship the change as is; it blocks every release batch until it passes or is reverted, so keep it small.`;
+  if (item.flagged === false)
+    return "Release flag: OFF (Rigo switched it off for this item). Ship the change as is; it blocks every release batch until it passes or is reverted.";
+  return [
+    `Release flag: ON (the default for every item). Put the whole change behind flag "${name}": add "${name}": { "stage": "${item.flag?.approved ?? "dev"}", "what": "<one line>", "item": "#${item.number} ${item.title}" } to release-flags.json and gate what it changes with useReleaseFlag("${name}") (a repo without release-flags.json: its own flag, off on live by default). The preview shows it; live keeps it dark until a release batch with this item turns it on.`,
+    `If it can't sit behind a flag (a schema change, a shared refactor), say why before you merge: ${nameUnflaggable}. Such an item blocks every release batch until it passes or is reverted.`,
+  ].join("\n");
+}
+
+/**
  * A helper's instructions for one Work Item. `item` is the hub's agent view of it; `chat` is the
  * dev thread's id; `worktree`, `branch` (the helper's own) and `dev` (the branch it merges into)
  * are optional.
@@ -36,9 +53,7 @@ export function helperBrief(item, { chat, worktree, branch, dev } = {}) {
     images.length
       ? `Screenshots (save one with: node ~/.claude/skills/dev-desk/desk.mjs image <id> <file>, then read it): ${images.join(", ")}`
       : "",
-    item.flagged === false
-      ? "Release flag: OFF. Ship the change as is."
-      : `Release flag: ON. Gate the visible change with useReleaseFlag("${item.flag?.name ?? item.id}") and add "${item.flag?.name ?? item.id}" to release-flags.json at stage "${item.flag?.approved ?? "dev"}".`,
+    flagRule(item, `${desk} flag ${num} none "<why>" ${at}`),
     worktree ? `Work only in: ${worktree}` : "Work in your own worktree.",
     `Commit on ${branch ? `branch ${branch}` : "your own branch"}. When the project's checks pass, merge it into ${into}: pull, merge, push. If the push is rejected, pull and retry; never force-push.`,
     "No deploy or release, and no test cards: the dev thread refreshes its preview, posts the cards and deploys only a release batch Rigo approved.",

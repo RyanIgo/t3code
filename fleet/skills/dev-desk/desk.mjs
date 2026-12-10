@@ -15,6 +15,7 @@ import {
   unfiledQuestions,
 } from "./asksHook.mjs";
 import { helperBrief, MODE_BANNERS } from "./brief.mjs";
+import { batchFlags, cutReleaseBranch, FLAGS_FILE, shippedFlags } from "./releaseCut.mjs";
 
 function fail(message) {
   console.error(message);
@@ -878,7 +879,10 @@ function batchLine(batch) {
   const decided = batch.decidedAt
     ? ` (${batch.status} by ${batch.decidedBy} ${batch.decidedAt})`
     : ` (${batch.status})`;
-  return `batch #${batch.number} [id ${batch.id}]${decided}: ${items}${unpassed} · ${batch.summary}`;
+  const cut = batch.release
+    ? ` · release branch ${batch.release.branch} at ${batch.release.commit.slice(0, 10)}`
+    : "";
+  return `batch #${batch.number} [id ${batch.id}]${decided}: ${items}${unpassed} · ${batch.summary}${cut}`;
 }
 
 /**
@@ -905,6 +909,9 @@ async function items(sub, allArgs) {
   items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards
   items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view)
   items release show | withdraw <batch #> ["<why>"]
+  items release cut <batch #> [--at <dev commit, default HEAD>] [--push no]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
+  items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
+  items flag <#n> none "<why: schema change, shared refactor>" | flagged | reverted | merged-again   # #69: name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
   items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
@@ -956,9 +963,12 @@ async function items(sub, allArgs) {
           item.progress ? `progress ${item.progress.stage} ${item.progress.at.slice(11, 16)}Z` : "",
           item.pinned ? "pinned" : "",
           item.urgent ? "urgent" : "",
-          item.flagged === false
-            ? "no flag: ship to the dev branch as is"
-            : `flag #${item.flag?.name ?? item.id}${item.flag?.approved ? `=${item.flag.approved}` : ""}`,
+          item.unflaggable
+            ? `NO FLAG (${item.unflaggable.reason}): blocks every batch until it passes or is reverted`
+            : item.flagged === false
+              ? "flag switched off by Rigo: blocks every batch until it passes or is reverted"
+              : `flag #${item.flag?.name ?? item.id}${item.flag?.approved ? `=${item.flag.approved}` : ""}`,
+          item.reverted ? "merge reverted from the dev branch" : "",
           item.summary.toTest ? `${item.summary.toTest} to test` : "",
           item.summary.failed ? `${item.summary.failed} failed` : "",
           item.summary.questions ? `${item.summary.questions} open question(s)` : "",
@@ -1009,6 +1019,122 @@ async function items(sub, allArgs) {
       const batches = answer.body.batches ?? [];
       if (batches.length === 0) return console.log("No release batches in this chat yet.");
       for (const batch of batches.slice(-8)) console.log(batchLine(batch));
+      return;
+    }
+    if (action === "cut" || action === "cleanup") {
+      const answer = await call(`${path}?reader=agent`);
+      if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+      const wanted = String(positional[1] ?? "").replace(/^#/, "");
+      const batch = (answer.body.batches ?? []).find(
+        (b) => String(b.number) === wanted || b.id === wanted,
+      );
+      if (!batch) fail(`No release batch ${wanted} in this chat.\n${usage}`);
+      const cwd = process.cwd();
+      if (action === "cleanup") {
+        const names = batch.release?.flags ?? batchFlags(answer.body.items, batch.items);
+        let fileText = null;
+        try {
+          fileText = NodeFS.readFileSync(NodePath.join(cwd, FLAGS_FILE), "utf8");
+        } catch {}
+        const left = fileText === null ? names : shippedFlags(fileText, names);
+        if (left.length === 0)
+          return console.log(`Batch #${batch.number}: no shipped flags left to remove here.`);
+        console.log(
+          `Batch #${batch.number} shipped these flags; remove them on the dev branch in ONE cleanup commit ("Remove flags shipped in batch #${batch.number}"):`,
+        );
+        for (const name of left) {
+          console.log(
+            `  ${name}: its ${FLAGS_FILE} entry, and every gate on it (the code keeps the on path):`,
+          );
+          let hits = "";
+          try {
+            hits = NodeChildProcess.execFileSync(
+              "git",
+              ["grep", "-n", "-F", name, "--", ".", `:!${FLAGS_FILE}`],
+              { cwd, encoding: "utf8" },
+            );
+          } catch {}
+          for (const line of hits.split("\n").filter(Boolean)) console.log(`    ${line}`);
+        }
+        console.log(
+          "First merge the release branch back into the dev branch (with any fix made on it), so the two don't drift.",
+        );
+        return;
+      }
+      if (batch.status !== "approved")
+        fail(
+          `Batch #${batch.number} is ${batch.status}; cut a release branch only for one Rigo approved.`,
+        );
+      if (batch.release)
+        fail(
+          `Batch #${batch.number} already has release branch ${batch.release.branch} at ${batch.release.commit}. Deploy from a checkout of it.`,
+        );
+      const blocked = (answer.body.items ?? []).filter(
+        (item) => batch.items.includes(item.number) && (item.flagged === false || item.unflaggable),
+      );
+      const names = batchFlags(answer.body.items, batch.items);
+      // Batch numbers are per chat; the id keeps two chats on one repo apart.
+      const branch = `release/b${batch.number}-${String(batch.id)
+        .replace(/[^\w-]/g, "")
+        .slice(-6)}`;
+      const base = options.at || "HEAD";
+      let cut;
+      try {
+        cut = cutReleaseBranch({
+          cwd,
+          base,
+          branch,
+          names,
+          message: `Release batch #${batch.number}: flags on for ${batch.items.map((n) => `#${n}`).join(", ")}\n\n${batch.summary}\n`,
+          tmpIndex: NodePath.join(NodeOS.tmpdir(), `release-cut-${process.pid}.index`),
+        });
+      } catch (error) {
+        fail(`Couldn't cut ${branch}: ${String(error?.stderr || error?.message || error).trim()}`);
+      }
+      if (options.push !== "no") {
+        try {
+          NodeChildProcess.execFileSync(
+            "git",
+            ["push", "origin", `${branch}:refs/heads/${branch}`],
+            { cwd, stdio: "inherit" },
+          );
+        } catch {
+          fail(
+            `Cut ${branch} at ${cut.commit} locally, but the push failed. Push it, then run this again with the hub record (the branch exists, so delete it locally first).`,
+          );
+        }
+      }
+      const recorded = await call(path, {
+        method: "POST",
+        body: JSON.stringify({
+          op: "release-cut",
+          batch: batch.id,
+          branch,
+          commit: cut.commit,
+          from: cut.from,
+          flags: cut.on.length ? [...cut.on] : names.filter((n) => !cut.missing.includes(n)),
+          by: "agent",
+          actor,
+        }),
+      });
+      if (recorded.status !== 200)
+        fail(
+          `Cut ${branch} at ${cut.commit}, but the hub didn't record it: ${recorded.body?.error ?? recorded.status}`,
+        );
+      console.log(`Cut ${branch} at ${cut.commit} from the dev branch at ${cut.from}.`);
+      if (cut.noFile)
+        console.log(
+          `This repo has no ${FLAGS_FILE}: nothing was switched; gate its flags the repo's own way.`,
+        );
+      else
+        console.log(
+          `Flags on: ${cut.on.join(", ") || "none changed"}${cut.missing.length ? ` · NOT IN ${FLAGS_FILE} (ungated in the code?): ${cut.missing.join(", ")}` : ""}`,
+        );
+      if (blocked.length)
+        console.log(`Ship as is (no flag): ${blocked.map((item) => `#${item.number}`).join(", ")}`);
+      console.log(
+        `Deploy from a checkout of it (git worktree add <path> ${branch}), with --batch ${batch.id}; the release scripts refuse any other commit. A fix found during the release goes on ${branch} and is merged back into the dev branch.`,
+      );
       return;
     }
     const body =
@@ -1150,7 +1276,14 @@ async function items(sub, allArgs) {
       question: positional[1],
       reason: positional.slice(2).join(" ") || undefined,
     }),
-    flag: () => ({ op: "flag", item: ref, name: positional[1] ?? null }),
+    flag: () =>
+      positional[1] === "none"
+        ? { op: "flag", item: ref, none: positional.slice(2).join(" ") }
+        : positional[1] === "flagged"
+          ? { op: "flag", item: ref, none: null }
+          : positional[1] === "reverted" || positional[1] === "merged-again"
+            ? { op: "flag", item: ref, reverted: positional[1] === "reverted" }
+            : { op: "flag", item: ref, name: positional[1] ?? null },
     progress: () => ({
       op: "progress",
       item: ref,
