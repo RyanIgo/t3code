@@ -1367,3 +1367,89 @@ describe("the For you box (#9)", () => {
     expect(view(state).missing).toBe(false);
   });
 });
+
+describe("Done needs a passed card newer than Rigo's feedback (#83)", () => {
+  const at = (s) => `2026-12-10T${s}Z`;
+  const run = (state, body, time, by = "rigo@example.com") => {
+    const result = changeItems(state, body, { at: at(time), by, id: `f${time}` });
+    if (result.error) throw new Error(result.error);
+    return result;
+  };
+  const card = (state, time) =>
+    run(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        build: "abc1234",
+        preview: "http://localhost:5173/",
+        text: "Header fits",
+      },
+      time,
+      "agent",
+    );
+  const passedItem = () => {
+    let { state } = run(emptyItems(), { op: "create", title: "x" }, "11:00:00");
+    const t = card(state, "11:10:00");
+    state = run(
+      t.state,
+      { op: "result", item: 1, test: t.comment.id, outcome: "pass" },
+      "11:20:00",
+    ).state;
+    expect(state.items[0].status).toBe("done");
+    return state;
+  };
+
+  it("a screenshot from Rigo after the last card reopens it to Test, and agent notes keep it there", () => {
+    let state = passedItem();
+    state = run(
+      state,
+      { op: "comment", item: 1, kind: "shot", images: ["0123456789abcdef01234567.png"] },
+      "11:58:00",
+    ).state;
+    expect(state.items[0].status).toBe("test");
+    state = run(
+      state,
+      { op: "comment", item: 1, kind: "note", text: "fixed the header" },
+      "12:10:00",
+      "agent",
+    ).state;
+    expect(state.items[0].status).toBe("test");
+    expect(resettleAll({ chat: state })).toBe(0);
+    expect(state.items[0].status).toBe("test");
+  });
+
+  it("a new card passed after the feedback makes it Done again", () => {
+    let state = passedItem();
+    state = run(
+      state,
+      { op: "comment", item: 1, kind: "note", text: "still wraps on my phone" },
+      "11:58:00",
+    ).state;
+    expect(state.items[0].status).toBe("test");
+    const t = card(state, "12:15:00");
+    state = run(
+      t.state,
+      { op: "result", item: 1, test: t.comment.id, outcome: "pass" },
+      "12:20:00",
+    ).state;
+    expect(state.items[0].status).toBe("done");
+  });
+
+  it("Rigo's status-change reasons and block answers aren't feedback", () => {
+    let state = passedItem();
+    state = run(
+      state,
+      { op: "status", item: 1, status: "agent", reason: "one more tweak" },
+      "11:30:00",
+    ).state;
+    state = run(
+      state,
+      { op: "comment", item: 1, kind: "note", text: "tweaked" },
+      "11:40:00",
+      "agent",
+    ).state;
+    expect(state.items[0].status).toBe("done");
+  });
+});
