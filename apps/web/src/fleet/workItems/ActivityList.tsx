@@ -17,6 +17,7 @@ const WHO_TONE: Record<ActorKind, string> = {
   rigo: "text-foreground",
   dev: "text-info",
   helper: "text-warning",
+  hub: "text-muted-foreground",
   agent: "text-muted-foreground",
   unattributed: "text-muted-foreground italic",
 };

@@ -53,6 +53,25 @@ describe("work item activity (#67)", () => {
   });
 });
 
+describe("hub wakes (#72)", () => {
+  it("shows the hub's wake as the hub's line on the item", () => {
+    const log = parseActivity({
+      activity: [
+        {
+          at: "2026-12-10T14:07:00Z",
+          item: 5,
+          kind: "hub",
+          actor: null,
+          what: "woke the dev thread: helper merged",
+        },
+      ],
+    });
+    expect(itemActivityRows(log, 5).map((row) => [row.kind, row.who, row.what])).toEqual([
+      ["hub", "hub", "woke the dev thread: helper merged"],
+    ]);
+  });
+});
+
 describe("who/where stamps (#70)", () => {
   const stamped = {
     activity: [

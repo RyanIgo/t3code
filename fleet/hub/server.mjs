@@ -61,7 +61,7 @@ import {
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { batchClearance } from "./releaseBatches.mjs";
-import { planStallWake, stallWakeDue } from "./stalls.mjs";
+import { planHelperWake, planStallWake, stallWakeDue } from "./stalls.mjs";
 import {
   AGENT_MODES,
   applySeeds,
@@ -1764,6 +1764,13 @@ async function handleWorkItems(pathname, req, res, login) {
       result.state,
       activityEntry(body, result, { at, by, actor: actorOf(body), stamp }),
     );
+    // #72: a helper that merged or blocked wakes the dev thread with the next step.
+    planHelperWake(result.state, { ...body, by }, result.item, {
+      at,
+      id,
+      actor: actorOf(body),
+      owner: threadId,
+    });
     doc.workItems ??= {};
     result.state.app ??= chatAppFor(doc, threadId);
     const owner = recordOfChat(doc, threadId);

@@ -158,7 +158,7 @@ export function recordActivity(state, entry) {
 }
 
 /**
- * Who did it: "rigo", "dev" (the chat that owns the items), "helper" (another chat), "agent" or,
+ * Who did it: "rigo", "dev" (the chat that owns the items), "helper" (another chat), "hub", "agent" or,
  * on a stamped line, "unattributed" (no sign-in and no chat: never Rigo).
  */
 export function actorKind(entry, ownerThread) {
@@ -167,6 +167,8 @@ export function actorKind(entry, ownerThread) {
     if (entry.stamp.actor !== "agent" || !entry.stamp.chat) return "unattributed";
     return entry.stamp.chat === ownerThread ? "dev" : "helper";
   }
+  // #72: the hub's own lines (a wake it sent the dev thread).
+  if (entry.by === "hub" && entry.op === "wake") return "hub";
   if (entry.by !== "agent") return "rigo";
   if (!entry.actor) return "agent";
   return entry.actor === ownerThread ? "dev" : "helper";

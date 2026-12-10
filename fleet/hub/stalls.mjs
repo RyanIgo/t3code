@@ -1,6 +1,7 @@
 // Stalled helpers (#68, C11): a helper that misses its check-ins for 20 minutes wakes the dev
 // thread first, which restarts or reassigns it. Rigo is flagged on Needs you only when it stays
-// quiet 20 minutes after that wake. Pure.
+// quiet 20 minutes after that wake. #72: a helper that merges or blocks wakes the dev thread too,
+// with the next step. Each wake is logged on the item's Activity as the hub's. Pure.
 
 export const STALL_MS = 20 * 60_000;
 const HELPER_STAGES = new Set(["helper", "building"]);
@@ -50,7 +51,10 @@ export function planStallWake(state, threadId, at) {
     const minutes = Math.round((nowMs - Date.parse(lastAgentAt(item))) / 60_000);
     return `- #${item.number} ${item.title}: no check-in for ${minutes} min${item.progress?.text ? ` (last: ${item.progress.text})` : ""}`;
   });
-  for (const item of stalled) item.stallWokeAt = at;
+  for (const item of stalled) {
+    item.stallWokeAt = at;
+    hubActivity(state, item, at, "woke the dev thread: helper stopped checking in");
+  }
   state.phoneWakes = [
     ...(state.phoneWakes ?? []),
     {
@@ -66,4 +70,63 @@ export function planStallWake(state, threadId, at) {
     },
   ].slice(-10);
   return state;
+}
+
+const MAX_WAKES = 10;
+const MERGED_NOTE = /^Merged into the dev branch at /;
+const firstLine = (text) =>
+  String(text ?? "")
+    .split("\n")[0]
+    .trim()
+    .slice(0, 300);
+
+function hubActivity(state, item, at, what) {
+  state.activity = [
+    ...(state.activity ?? []),
+    { at, op: "wake", item: item.number, by: "hub", actor: null, what },
+  ].slice(-400);
+}
+
+/**
+ * #72: what a helper's write means for the dev thread: "merged" (its merge note), "blocked" (it
+ * raised a block) or null. The dev thread's own writes (actor is the owner) and writes with no
+ * calling chat are never a helper's.
+ */
+export function helperEvent(body, { actor, owner }) {
+  if (!actor || actor === owner || body?.by !== "agent") return null;
+  if (
+    body.op === "comment" &&
+    (body.kind ?? "note") === "note" &&
+    MERGED_NOTE.test(body.text ?? "")
+  )
+    return "merged";
+  if (body.op === "block" && body.clear !== true) return "blocked";
+  return null;
+}
+
+/**
+ * Queues one wake on the dev thread for a helper that finished or blocked, keyed by the write's
+ * id so a repeat never wakes twice, and logs it on the item. Returns whether it queued one.
+ */
+export function planHelperWake(state, body, item, { at, id, actor, owner }) {
+  const event = helperEvent(body, { actor, owner });
+  if (!event || !state || !item) return false;
+  const wakeId = `fleet-wake:helper-${owner}-${id}`;
+  if ((state.phoneWakes ?? []).some((wake) => wake.id === wakeId)) return false;
+  const text =
+    event === "merged"
+      ? `[Hub] Helper finished #${item.number}: ${firstLine(body.text)}. Next: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.`
+      : `[Hub] Helper blocked on #${item.number}: ${firstLine(body.text)}. Decide it yourself if it's yours; otherwise file it for Rigo.`;
+  state.phoneWakes = [...(state.phoneWakes ?? []), { id: wakeId, at, mode: "queue", text }].slice(
+    -MAX_WAKES,
+  );
+  hubActivity(
+    state,
+    item,
+    at,
+    event === "merged"
+      ? "woke the dev thread: helper merged"
+      : "woke the dev thread: helper blocked",
+  );
+  return true;
 }

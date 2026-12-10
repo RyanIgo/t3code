@@ -5,10 +5,11 @@
 
 /**
  * Rigo (signed in, #70), the chat that owns the items, another chat (a helper), an agent from
- * before #67, or a write with neither sign-in nor chat (never counted as Rigo).
+ * before #67, the hub itself (#72: a wake it sent the dev thread), or a write with neither sign-in
+ * nor chat (never counted as Rigo).
  */
-export type ActorKind = "rigo" | "dev" | "helper" | "agent" | "unattributed";
-const KINDS: ReadonlyArray<ActorKind> = ["rigo", "dev", "helper", "agent", "unattributed"];
+export type ActorKind = "rigo" | "dev" | "helper" | "hub" | "agent" | "unattributed";
+const KINDS: ReadonlyArray<ActorKind> = ["rigo", "dev", "helper", "hub", "agent", "unattributed"];
 
 /** #70: where the hub that took the write runs, and the commit it runs. */
 interface ActivityStamp {
@@ -113,6 +114,7 @@ function whoOf(entry: ActivityEntry, chats: ActivityLog["activityChats"]): strin
   if (entry.kind === "rigo") return "Rigo";
   if (entry.kind === "unattributed") return "not signed in";
   if (entry.kind === "dev") return "this chat";
+  if (entry.kind === "hub") return "hub";
   if (entry.kind === "agent" || !entry.actor) return "agent";
   const title = chats[entry.actor]?.title;
   return title ? `helper "${title}"` : `helper ${entry.actor.slice(-8)}`;
