@@ -857,6 +857,8 @@ const desk = createDesk({
   dataRoot: DATA_ROOT,
   project: readSetting("desk-project", "HUB_DESK_PROJECT"),
   token: readSetting("github-token", "HUB_GITHUB_TOKEN"),
+  // #92: the preview reads GitHub but never writes to it.
+  readOnly: HUB_ENVIRONMENT === "preview",
   log,
   onSynced: () => {
     broadcast("desk");
@@ -1120,7 +1122,8 @@ let pushVapid = null;
 let alertState = null;
 let alerting = false;
 setInterval(() => {
-  if (alerting) return;
+  // #92: the preview hub runs on a copy of live data; it never alerts Rigo's real phone.
+  if (alerting || HUB_ENVIRONMENT === "preview") return;
   try {
     const subscriptions = readSubscriptions(DATA_ROOT);
     if (subscriptions.length === 0) return;

@@ -239,7 +239,10 @@ const recentlyClosed = (item, now) =>
   item.state === "draft" ||
   (item.closedAt && now - Date.parse(item.closedAt) < KEEP_CLOSED_DAYS * 86_400_000);
 
-export function createDesk({ dataRoot, project, token, log, onSynced }) {
+/** #92: a GraphQL mutation writes to GitHub; the preview hub (a copy of live data) never does. */
+export const isGithubWrite = (query) => /^\s*mutation\b/.test(String(query ?? ""));
+
+export function createDesk({ dataRoot, project, token, log, onSynced, readOnly = false }) {
   const [owner, number] = (project ?? "").split("/");
   const file = NodePath.join(dataRoot, "desk.json");
   let snapshot = { syncedAt: null, error: null, project: null, fields: {}, items: [] };
@@ -251,6 +254,8 @@ export function createDesk({ dataRoot, project, token, log, onSynced }) {
    * accessible"). With `partial`, keep the data and return those refusals instead of failing.
    */
   async function graphql(query, variables, partial = false) {
+    if (readOnly && isGithubWrite(query))
+      throw new Error("The preview hub doesn't write to GitHub (#92).");
     const response = await fetch("https://api.github.com/graphql", {
       method: "POST",
       headers: {

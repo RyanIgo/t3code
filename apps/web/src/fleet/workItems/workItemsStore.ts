@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 
+import { readErrorOf, type HubReadStatus } from "../hubResource";
 import { onHubChange, signalHubChange } from "../hubEvents";
+import { NEVER_HANG_FLAG, releaseFlagOnNow } from "../releaseFlags";
 import {
   optimisticItems,
   parseItemsMeta,
@@ -30,7 +32,20 @@ interface Store {
   pending: number;
   /** Bumped by each change, so a read that started before it is dropped. */
   generation: number;
+  /** #94: the last read's failure ("500", "bad answer", "unreachable"), null after a good one. */
+  error: string | null;
+  /** #94: when a read last worked (ms). */
+  lastOkAt: number | null;
+  /** Bumped on every emit, so views re-render on an error as well as on new items. */
+  version: number;
 }
+
+/** #94: a change the hub hasn't answered in this long is given up and put back. */
+export const WRITE_TIMEOUT_MS = 15_000;
+
+/** #94: what a timed-out change says (the store re-reads, so the screen shows what the hub has). */
+export const WRITE_TIMEOUT_MESSAGE =
+  "The hub didn't answer in 15 s. Showing what it has now; try again if your change isn't there.";
 
 const REFRESH_MS = 4000;
 const stores = new Map<string, Store>();
@@ -53,6 +68,9 @@ function storeOf(threadId: string): Store {
       stopLive: null,
       pending: 0,
       generation: 0,
+      error: null,
+      lastOkAt: null,
+      version: 0,
     };
     stores.set(threadId, store);
   }
@@ -60,19 +78,29 @@ function storeOf(threadId: string): Store {
 }
 
 function emit(store: Store) {
+  store.version += 1;
   for (const listener of store.listeners) listener();
+}
+
+function failed(store: Store, error: string) {
+  if (store.error === error) return;
+  store.error = error;
+  emit(store);
 }
 
 async function load(threadId: string): Promise<void> {
   const store = storeOf(threadId);
   const generation = store.generation;
+  let response: Response | null = null;
   try {
-    const response = await fetch(pathOf(threadId), {
+    response = await fetch(pathOf(threadId), {
       cache: "no-store",
       credentials: "same-origin",
       signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return;
+    if (!response.ok) return failed(store, readErrorOf(response));
+    if (!response.headers.get("content-type")?.includes("application/json"))
+      return failed(store, "bad answer");
     const body = (await response.json()) as { app?: unknown; agent?: unknown };
     // A change went out while this read was on its way: its answer reads again.
     if (store.pending > 0 || generation !== store.generation) return;
@@ -81,11 +109,23 @@ async function load(threadId: string): Promise<void> {
     store.app = typeof body.app === "string" && body.app ? body.app : null;
     store.agent = typeof body.agent === "string" && body.agent ? body.agent : null;
     store.loaded = true;
+    store.error = null;
+    store.lastOkAt = Date.now();
     emit(store);
   } catch {
-    // Not on a hub, or it can't be reached: keep what we had.
+    // Not on a hub, or it can't be reached: keep what we had, and say so (#94).
+    failed(store, response?.ok === true ? "bad answer" : readErrorOf(null));
   }
 }
+
+/** #94: how the last read of this chat's items went. */
+export function workItemsStatus(threadId: string): HubReadStatus {
+  const store = storeOf(threadId);
+  return { loaded: store.loaded, error: store.error, lastOkAt: store.lastOkAt };
+}
+
+/** #94: Retry after a failed read. */
+export const retryWorkItems = (threadId: string): Promise<void> => load(threadId);
 
 function subscribe(threadId: string, listener: () => void) {
   const store = storeOf(threadId);
@@ -123,15 +163,20 @@ export function useWorkItems(threadId: string): {
   readonly app: string | null;
   readonly agent: string | null;
   readonly meta: ItemsMeta;
+  readonly error: string | null;
+  readonly lastOkAt: number | null;
 } {
-  const items = useSyncExternalStore(
+  useSyncExternalStore(
     (listener) => subscribe(threadId, listener),
-    () => storeOf(threadId).items,
-    () => EMPTY,
+    () => storeOf(threadId).version,
+    () => 0,
   );
+  const store = storeOf(threadId);
   return {
-    items,
-    loaded: storeOf(threadId).loaded,
+    items: store.items,
+    error: store.error,
+    lastOkAt: store.lastOkAt,
+    loaded: store.loaded,
     app: storeOf(threadId).app,
     agent: storeOf(threadId).agent,
     meta: storeOf(threadId).meta,
@@ -161,16 +206,21 @@ export async function changeWorkItems(
     emit(store);
   }
   let answer: { error?: string; item?: { id: string; number: number }; message?: string | null };
+  // #94: a change the hub never answers is given up after 15 s, so its buttons never stay grey.
+  const timeout = releaseFlagOnNow(NEVER_HANG_FLAG) ? new AbortController() : null;
+  const timer = timeout === null ? null : setTimeout(() => timeout.abort(), WRITE_TIMEOUT_MS);
   try {
     const response = await fetch(pathOf(threadId), {
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ by: "Rigo", ...body }),
+      ...(timeout ? { signal: timeout.signal } : {}),
     });
     answer = (await response.json().catch(() => ({}))) as typeof answer;
     if (!response.ok) throw new Error(answer.error ?? `The hub answered ${response.status}`);
-  } catch (error) {
+  } catch (caught) {
+    const error = timeout?.signal.aborted === true ? new Error(WRITE_TIMEOUT_MESSAGE) : caught;
     // Refused or unreachable: put back what the hub still has (unless a later change moved on).
     if (guess !== null && store.items === guess) {
       store.items = before;
@@ -179,6 +229,7 @@ export async function changeWorkItems(
     void load(threadId);
     throw error;
   } finally {
+    if (timer !== null) clearTimeout(timer);
     store.pending -= 1;
   }
   await load(threadId);

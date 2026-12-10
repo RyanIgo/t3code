@@ -10,6 +10,11 @@
       "stage": "dev",
       "what": "Hub enforces who may do what: one role x op table, Rigo only from his signed-in page, Rigo-OK ops wait for his Allow",
       "item": "#93 Hub enforces who may do what"
+    },
+    "ecd073ff3225": {
+      "stage": "dev",
+      "what": "Hub writes time out and roll back, hub errors show Retry instead of endless Loading, phone honours &item=, Work Items never blank",
+      "item": "#94 Screens never hang: Pass/Fail, errors, phone links"
     }
   }
 }

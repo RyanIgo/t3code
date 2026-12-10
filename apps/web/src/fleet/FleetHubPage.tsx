@@ -98,7 +98,11 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
   // #61: on a computer an item opens the full Work Items screen, never the phone's card.
   if (page === "items" && search.thread)
     return isMobile ? (
-      <PhoneItemsPage threadId={search.thread} environmentId={search.env ?? null} />
+      <PhoneItemsPage
+        threadId={search.thread}
+        environmentId={search.env ?? null}
+        item={search.item ?? null}
+      />
     ) : (
       <DesktopHome search={{ ...search, open: "items" }} />
     );

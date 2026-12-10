@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { changeWorkItems, freshWorkItems } from "./workItemsStore";
+import {
+  changeWorkItems,
+  freshWorkItems,
+  WRITE_TIMEOUT_MESSAGE,
+  WRITE_TIMEOUT_MS,
+  workItemsStatus,
+} from "./workItemsStore";
 
 // #7: Won't do then Reopen. The tap shows at once, a refusal puts it back, and a read that left
 // before the change can't paint the old status over it.
@@ -17,7 +23,10 @@ const item = (status: string, summary: Record<string, unknown>) => ({
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("changeWorkItems", () => {
   it("moves the item before the hub answers, then takes the hub's answer", async () => {
@@ -72,5 +81,82 @@ describe("changeWorkItems", () => {
     const { items } = await freshWorkItems(thread);
     expect(items[0]).toMatchObject({ status: "test" });
     expect(items[0]!.summary.move).toBe("you");
+  });
+});
+
+// #94: a change the hub never answers gives up after 15 s and puts the item back, so Pass/Fail
+// and Deploy don't stay grey; a read that fails says why instead of loading forever.
+describe("hub that doesn't answer (#94)", () => {
+  it("gives up a change after 15 s, puts the item back and says so", async () => {
+    const thread = "t-hung";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? new Promise<Response>((_resolve, reject) =>
+              init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+            )
+          : Promise.resolve(json({ items: [item("test", { move: "you" })] })),
+      ),
+    );
+    await freshWorkItems(thread);
+    vi.useFakeTimers();
+    const sent = changeWorkItems(thread, {
+      op: "status",
+      item: "a",
+      status: "done",
+      outcome: "wontdo",
+      reason: "x",
+    });
+    const outcome = sent.then(
+      () => "answered",
+      (error: Error) => error.message,
+    );
+    await vi.advanceTimersByTimeAsync(WRITE_TIMEOUT_MS);
+    expect(await outcome).toBe(WRITE_TIMEOUT_MESSAGE);
+    vi.useRealTimers();
+    const { items } = await freshWorkItems(thread);
+    expect(items[0]).toMatchObject({ status: "test" });
+  });
+
+  it("records a failed read's status and keeps when it last worked", async () => {
+    const thread = "t-500";
+    let ok = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(ok ? json({ items: [] }) : json({ error: "boom" }, 500))),
+    );
+    await freshWorkItems(thread);
+    const before = workItemsStatus(thread);
+    expect(before).toMatchObject({ loaded: true, error: null });
+    ok = false;
+    await freshWorkItems(thread);
+    expect(workItemsStatus(thread)).toMatchObject({
+      loaded: true,
+      error: "500",
+      lastOkAt: before.lastOkAt,
+    });
+  });
+
+  it("says a first read failed instead of staying unloaded and quiet", async () => {
+    const thread = "t-401";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response("no", { status: 401 }))),
+    );
+    await freshWorkItems(thread);
+    expect(workItemsStatus(thread)).toEqual({ loaded: false, error: "401", lastOkAt: null });
+  });
+
+  it("calls an HTML answer a bad answer", async () => {
+    const thread = "t-html";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(new Response("<html>", { headers: { "content-type": "text/html" } })),
+      ),
+    );
+    await freshWorkItems(thread);
+    expect(workItemsStatus(thread).error).toBe("bad answer");
   });
 });
