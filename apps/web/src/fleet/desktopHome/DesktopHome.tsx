@@ -105,6 +105,9 @@ import { FOR_YOU_LIST_ID, resetHomeView, showHomeChats } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
 import { useRepoLinks } from "../useRepoLinks";
+import { columnSearch, historyFor, useNavRules } from "../navRules";
+import { SteerPanel } from "./SteerPanel";
+import { useSidebar } from "~/components/ui/sidebar";
 
 const CHIP_TONE = {
   red: "bg-destructive/12 text-destructive",
@@ -198,6 +201,10 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   const openByKey = walk.openByKey;
   // Once a row is dealt with, the next one opens (the summary after the last).
   const onDone = (key: string) => openByKey(nextAfter(keys, key), true);
+  // For you lives in the left panel; with the panel closed the home draws it itself.
+  const navRules = useNavRules();
+  const { open: sidebarOpen } = useSidebar();
+  const columnInPage = navRules && !sidebarOpen;
 
   // J / K step through For you; "/" goes to Steer. J / K replace the address so Back leaves the
   // home's walk-through in one step.
@@ -233,38 +240,55 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       </AtComputerProvider>
     );
 
+  const rightPane = (
+    <RightPane
+      open={open}
+      repos={home.repos}
+      nowMs={nowMs}
+      rows={listed}
+      toTestCount={data.toTest.length}
+      groups={groups}
+      now={now}
+      apps={apps}
+      machines={machines.length}
+      working={working.length}
+      workingThreads={working.map((chat) => chat.threadId)}
+      chatTitle={(threadId) =>
+        data.toTest.find((row) => row.threadId === threadId)?.chat ??
+        chatOf(threadId)?.title ??
+        null
+      }
+      steerText={steerText}
+      onSteer={(text) => {
+        setSteerText(text);
+        show({ kind: "steer", app: null });
+      }}
+      onShow={show}
+      onFirst={(key) => openByKey(key)}
+      firstTest={
+        testsInOrder[0] ? testKey(testsInOrder[0].threadId, testsInOrder[0].item.number) : null
+      }
+      onDone={onDone}
+    />
+  );
   return (
     <AtComputerProvider>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/30">
-        <RightPane
-          open={open}
-          repos={home.repos}
-          nowMs={nowMs}
-          rows={listed}
-          toTestCount={data.toTest.length}
-          groups={groups}
-          now={now}
-          apps={apps}
-          machines={machines.length}
-          working={working.length}
-          workingThreads={working.map((chat) => chat.threadId)}
-          chatTitle={(threadId) =>
-            data.toTest.find((row) => row.threadId === threadId)?.chat ??
-            chatOf(threadId)?.title ??
-            null
-          }
-          steerText={steerText}
-          onSteer={(text) => {
-            setSteerText(text);
-            show({ kind: "steer", app: null });
-          }}
-          onShow={show}
-          onFirst={(key) => openByKey(key)}
-          firstTest={
-            testsInOrder[0] ? testKey(testsInOrder[0].threadId, testsInOrder[0].item.number) : null
-          }
-          onDone={onDone}
-        />
+      <main
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 bg-muted/30",
+          columnInPage ? "flex-row" : "flex-col",
+        )}
+      >
+        {columnInPage ? (
+          <div className="flex w-80 shrink-0 flex-col border-e bg-background pt-(--workspace-topbar-height)">
+            <FleetHomeColumn />
+          </div>
+        ) : null}
+        {columnInPage ? (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{rightPane}</div>
+        ) : (
+          rightPane
+        )}
       </main>
     </AtComputerProvider>
   );
@@ -275,11 +299,15 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
  * New ticket, For you, Repos and Agents at work. A pick opens on the home.
  */
 export function FleetHomeColumn() {
+  const navRules = useNavRules();
   const search = useLocation({
     select: (location) =>
-      location.pathname === "/hub/overview" ? (location.search as FleetHubSearch) : {},
+      columnSearch(location.pathname, location.search as FleetHubSearch, navRules),
   });
   const { chats, groups, openKey, data, show, openByKey } = useHomeWalk(search);
+  // Steer and New ticket open beside the page you are on, not on the home.
+  const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
+  const [filing, setFiling] = useState(false);
   const home = useHubHome();
   const machines = useMachines();
   const now = new Date(useNowMinute());
@@ -290,8 +318,11 @@ export function FleetHomeColumn() {
         machines={machines.length}
         working={working.length}
         apps={home.repos.map((repo) => repo.app)}
-        onSteer={() => show({ kind: "steer", app: null })}
-        onNewTicket={() => show({ kind: "ticket" })}
+        onSteer={() =>
+          navRules ? setSteer({ app: null, text: "" }) : show({ kind: "steer", app: null })
+        }
+        onNewTicket={() => (navRules ? setFiling(true) : show({ kind: "ticket" }))}
+        menu={!navRules}
         onHome={() => {
           // #33: Home resets the whole page: nothing open, list at the top.
           resetHomeView();
@@ -316,6 +347,14 @@ export function FleetHomeColumn() {
         />
         <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} />
       </div>
+      {navRules ? (
+        <SteerPanel
+          target={steer}
+          apps={home.repos.map((repo) => repo.app)}
+          onClose={() => setSteer(null)}
+        />
+      ) : null}
+      {filing ? <PhoneNewTicket panel onClose={() => setFiling(false)} /> : null}
     </AtComputerProvider>
   );
 }
@@ -330,6 +369,8 @@ function LeftHeader(props: {
   readonly onSteer: () => void;
   readonly onNewTicket: () => void;
   readonly onHome: () => void;
+  /** The ☰ left; the footer under the column has every page it had. */
+  readonly menu: boolean;
 }) {
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
@@ -350,7 +391,7 @@ function LeftHeader(props: {
       <TipButton size="icon-sm" variant="ghost" label="New ticket" onClick={props.onNewTicket}>
         <PlusIcon />
       </TipButton>
-      <HomeMenu apps={props.apps} />
+      {props.menu ? <HomeMenu apps={props.apps} /> : null}
     </div>
   );
 }
@@ -423,7 +464,9 @@ function RightPane(props: {
   readonly onDone: (key: string) => void;
 }) {
   const { open } = props;
-  const close = () => props.onShow(null);
+  const navRules = useNavRules();
+  // Close replaces the address, so Back never opens it again.
+  const close = () => props.onShow(null, historyFor("close", navRules) === "replace");
   const closeButton = (
     <TipButton size="icon" variant="ghost" label="Close" onClick={close}>
       <XIcon />
@@ -466,7 +509,7 @@ function RightPane(props: {
     );
   if (open.kind === "steer")
     return (
-      <Pane title={null} end={closeButton}>
+      <Pane title={navRules ? "Steer" : null} end={closeButton}>
         <div className="mx-auto w-full max-w-3xl">
           <SteerInline
             target={{ app: open.app, text: open.app ? "" : props.steerText }}

@@ -5,6 +5,7 @@ import { PanelsLeftRightIcon } from "lucide-react";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { isReviewWindow, openReviewWindow, supportsReviewWindow } from "./reviewWindow";
+import { useNavRules } from "~/fleet/navRules";
 
 /** Fleet fork: shows this chat in Review mode, beside its pages, PRs and links. */
 export function ReviewWindowButton(props: {
@@ -12,13 +13,14 @@ export function ReviewWindowButton(props: {
   readonly threadId: ThreadId;
 }) {
   const router = useRouter();
+  const navRules = useNavRules();
   if (!supportsReviewWindow() || isReviewWindow()) return null;
   const open = () => {
     const path = `/${encodeURIComponent(props.environmentId)}/${encodeURIComponent(props.threadId)}`;
     if (!openReviewWindow(router.history.createHref(path))) {
       toastManager.add({
         type: "error",
-        title: "The browser blocked the Review tab",
+        title: navRules ? "The browser blocked Review" : "The browser blocked the Review tab",
         description: "Allow pop-ups for this site, then try again.",
       });
     }

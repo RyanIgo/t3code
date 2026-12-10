@@ -1,4 +1,11 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  MessagesSquareIcon,
+  SettingsIcon,
+  XIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -46,6 +53,9 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarOrderButton } from "./SidebarOrderButton";
 import { FleetHeaderLinks, FleetNavItems, FleetPanelReturn } from "~/fleet/FleetNav";
 import { SidebarMachineHealth } from "~/fleet/machines/MachineHealth";
+import { resetHomeView, showHomeChats } from "~/fleet/desktopHome/homeSidebar";
+import { useNavRules } from "~/fleet/navRules";
+import { useFleetSidebarView } from "~/fleet/sidebar/FleetSidebar";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -56,6 +66,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   chatList?: boolean;
 }) {
   const stageLabel = useEnvironmentStageLabel();
+  const navRules = useNavRules();
+  const { setOpenMobile } = useSidebarMobile();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const gt = useGT();
   const backdropVariant = resolveSidebarStageBackdropVariant(
@@ -76,11 +88,24 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     >
       {backdropVariant ? <SidebarStageBackdrop variant={backdropVariant} /> : null}
       <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)+1px-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
-        <SidebarTrigger
-          variant={backdropVariant ? "media-navigation" : "ghost"}
-          className="relative top-auto translate-y-0"
-          aria-label={gt("Toggle main sidebar")}
-        />
+        {navRules ? (
+          // The phone's drawer says how to leave it.
+          <Button
+            size="sm"
+            variant={backdropVariant ? "media-navigation" : "ghost"}
+            className="relative top-auto translate-y-0"
+            onClick={() => setOpenMobile(false)}
+          >
+            <XIcon />
+            {gt("Close", { $context: "button, closes the panel" })}
+          </Button>
+        ) : (
+          <SidebarTrigger
+            variant={backdropVariant ? "media-navigation" : "ghost"}
+            className="relative top-auto translate-y-0"
+            aria-label={gt("Toggle main sidebar")}
+          />
+        )}
       </div>
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
         <div className="flex shrink-0 items-center gap-1">
@@ -180,6 +205,24 @@ function HistoryNavigationButton({
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
+  const navRules = useNavRules();
+  const { onHub } = useFleetSidebarView();
+  // On the hub the brand is Home, always: "/" waits on the hub and can land on the last chat.
+  if (navRules && onHub)
+    return (
+      <Link
+        aria-label="Home"
+        className={cn(
+          "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
+          onBackdrop ? "text-white" : "text-foreground",
+        )}
+        to="/hub/$page"
+        params={{ page: "overview" }}
+        onClick={resetHomeView}
+      >
+        <SidebarBrandMark onBackdrop={onBackdrop} />
+      </Link>
+    );
   return (
     <Link
       aria-label={gt("T3 Code home")}
@@ -234,8 +277,15 @@ function SidebarUtilityItem({
   );
 }
 
-const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
+  fleetPanel,
+}: {
+  readonly fleetPanel: boolean;
+}) {
   const navigate = useNavigate();
+  const navRules = useNavRules();
+  const { setView } = useFleetSidebarView();
+  const allChats = navRules && fleetPanel;
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -315,6 +365,17 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             onClick={handleUsageClick}
           />
           <FleetNavItems Item={SidebarUtilityItem} onNavigate={closeMobileSidebar} />
+          {allChats ? (
+            // The column's ☰ is gone; its one entry the footer lacked comes here.
+            <SidebarUtilityItem
+              icon={<MessagesSquareIcon />}
+              label={gt("All chats")}
+              onClick={() => {
+                setView("all");
+                showHomeChats(true);
+              }}
+            />
+          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />
@@ -323,7 +384,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   );
 });
 
-export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+export const SidebarChromeFooter = memo(function SidebarChromeFooter({
+  fleetPanel = false,
+}: {
+  /** Fleet fork: under the fleet panel, which has no ☰ of its own. */
+  readonly fleetPanel?: boolean;
+}) {
   return (
     <SidebarFooter>
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
@@ -333,7 +399,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
         <SidebarUpdateArchitectureWarning />
         <SidebarMachineHealth />
       </div>
-      <SidebarUtilityMenu />
+      <SidebarUtilityMenu fleetPanel={fleetPanel} />
     </SidebarFooter>
   );
 });

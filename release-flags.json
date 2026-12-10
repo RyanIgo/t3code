@@ -1,4 +1,10 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
-  "flags": {}
+  "flags": {
+    "e3f3815d8433": {
+      "stage": "dev",
+      "what": "Sidebar, back and names the same everywhere: phone ☰ on every page, one Home, side-panel Steer and New ticket, Close replaces history, one word list",
+      "item": "#102 Sidebar, back and names: same everywhere"
+    }
+  }
 }

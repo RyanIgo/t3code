@@ -25,6 +25,7 @@ import { useFleetChat } from "../sidebar/fleetSidebarData";
 import { useRepoLinks } from "../useRepoLinks";
 import { chatItemCounts } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
+import { useNavRules } from "../navRules";
 
 /**
  * Fleet fork (#59): the line under a repo chat's top bar, in place of T3's chat list: the repo
@@ -58,6 +59,7 @@ function RepoLine(props: {
   readonly ticketChip: boolean;
 }) {
   const openItem = useOpenItem();
+  const navRules = useNavRules();
   const now = new Date(useNowMinute());
   const { items, loaded } = useWorkItems(props.threadId);
   const counts = chatItemCounts(items);
@@ -122,7 +124,11 @@ function RepoLine(props: {
           onClick={linkClick(() =>
             openItem({ threadId: props.threadId, environmentId: props.environmentId }),
           )}
-          aria-label="Open this chat's Work Items in a Review tab"
+          aria-label={
+            navRules
+              ? "Open this chat's Work Items in Review"
+              : "Open this chat's Work Items in a Review tab"
+          }
           className="flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground hover:text-foreground hover:underline"
         >
           <ListChecksIcon className="size-3.5" />

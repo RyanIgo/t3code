@@ -7,6 +7,7 @@ import { cn } from "~/lib/utils";
 
 import { itemHref } from "../fleetLinks";
 import { repoInitials } from "./desktopHomeData";
+import { useNavRules } from "../navRules";
 
 /** Fleet fork (#11): pieces the desktop home and the desktop repo page share. */
 
@@ -37,6 +38,7 @@ export function RepoBadge(props: { readonly app: string; readonly large?: boolea
  */
 export function useOpenItem() {
   const router = useRouter();
+  const navRules = useNavRules();
   return (
     target: { readonly threadId: string; readonly environmentId: string | null },
     item?: number,
@@ -48,7 +50,8 @@ export function useOpenItem() {
     )
       toastManager.add({
         type: "error",
-        title: "The browser blocked the new window",
+        // One word for it, Review.
+        title: navRules ? "The browser blocked Review" : "The browser blocked the new window",
         description: "Allow pop-ups for this site.",
       });
   };

@@ -15,6 +15,7 @@ import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { urgentCount, usePhoneNow } from "../phoneNow/phoneNowData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
+import { useNavRules } from "../navRules";
 import { phoneTab } from "./phoneTabs";
 
 /** Set on <html> while the bar shows, so full-height screens leave room for it (index.css). */
@@ -57,6 +58,7 @@ export function PhoneTabBar() {
   // #95: the Now badge is the one Needs you number, the same on every screen.
   const needsYou = useNeedsYouCount();
   const badge = needsYou ? needsYou.total : urgentCount(phone);
+  const rules = useNavRules();
   const typing = useTyping();
   // Focus inside a hub page's frame never reaches this document; the keyboard itself does (#5).
   const keyboardOpen = useSoftwareKeyboardOpen();
@@ -70,7 +72,12 @@ export function PhoneTabBar() {
   }, [shown]);
 
   if (!shown) return null;
-  const active = phoneTab(pathname, openMobile && view === "now", openMobile && view === "repos");
+  const active = phoneTab(
+    pathname,
+    openMobile && view === "now",
+    openMobile && view === "repos",
+    rules,
+  );
   const go = (to: () => void) => () => {
     setOpenMobile(false);
     to();

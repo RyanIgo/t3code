@@ -62,6 +62,7 @@ import {
   type ReviewPullRequest,
 } from "./reviewItems.logic";
 import { leaveReviewWindow, useAppMessageSender } from "./reviewWindow";
+import { useNavRules } from "~/fleet/navRules";
 
 const GUIDE_HEIGHT_KEY = "t3-fleet:review-guide-height";
 const MIN_GUIDE = 160;
@@ -95,6 +96,7 @@ function sessionUrl(snapshot: { readonly navStatus: { readonly _tag: string } })
  */
 export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) {
   const threadKey = scopedThreadKey(props.threadRef);
+  const navRules = useNavRules();
   const thread = useQuietThreadShell(props.threadRef);
   const turnItems = useThreadVisibleTurnItems(props.threadRef);
   const pages = collectReviewPages(turnItems);
@@ -206,7 +208,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
         </span>
         <Button size="xs" variant="ghost" onClick={leaveReviewWindow}>
           <LogOutIcon aria-hidden />
-          Normal window
+          {navRules ? "Leave Review" : "Normal window"}
         </Button>
       </header>
       <AppBar

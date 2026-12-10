@@ -67,6 +67,7 @@ import {
 } from "./phoneItemsData";
 import { Tip } from "../TipButton";
 import { settle } from "../settle";
+import { backTarget, useNavRules } from "../navRules";
 
 const MODES: ReadonlyArray<{
   readonly id: WorkMode;
@@ -604,6 +605,7 @@ export function PhoneItemsPage(props: {
   const title = chatTitle ?? "Work Items";
   const router = useRouter();
   const openChat = useOpenChat();
+  const navRules = useNavRules();
   const [ownOpenId, setOwnOpenId] = useState<string | null>(null);
   // #94: a link's &item= opens that item until the person taps another or goes back.
   const [linked, setLinked] = useState<number | null>(() => props.item ?? null);
@@ -625,7 +627,14 @@ export function PhoneItemsPage(props: {
         size="icon-lg"
         variant="ghost"
         aria-label={open || asksOpen ? "All items" : "Back"}
-        onClick={() => (open || asksOpen ? setOpenId(null) : router.history.back())}
+        onClick={() =>
+          open || asksOpen
+            ? setOpenId(null)
+            : // A direct link has nothing behind it in the app; ‹ goes to the chat.
+              backTarget(router.history.canGoBack(), navRules) === "parent"
+              ? openChat(threadId, props.environmentId, true)
+              : router.history.back()
+        }
       >
         <ChevronLeftIcon />
       </Button>

@@ -26,4 +26,24 @@ describe("phoneTab", () => {
     expect(phoneTab("/env-1/thread-1", false, true)).toBe("repos");
     expect(phoneTab("/env-1/thread-1", false, false)).toBe("chat");
   });
+
+  it("the highlight follows the route alone", () => {
+    expect(phoneTab("/hub/overview", false, false, true)).toBe("now");
+    // The drawer's list no longer lights Home over a chat.
+    expect(phoneTab("/env-1/thread-1", true, false, true)).toBe("chat");
+    expect(phoneTab("/hub/answer", false, false, true)).toBe("answer");
+    expect(phoneTab("/repos/cfe-drawings", false, false, true)).toBe("repos");
+    expect(phoneTab("/repos/cfe-drawings/tickets/k1", false, false, true)).toBe("repos");
+    expect(phoneTab("/hub/items", false, false, true)).toBe("chat");
+    // A hub page (/a/<id>) is not a chat.
+    expect(phoneTab("/a/0123abcd", false, false, true)).toBeNull();
+    expect(phoneTab("/hub/machines", false, false, true)).toBeNull();
+    // The Repos tab opens the drawer's repo list over any page.
+    expect(phoneTab("/hub/overview", false, true, true)).toBe("repos");
+  });
+
+  it("flag off: unchanged, a hub page still reads as Chat", () => {
+    expect(phoneTab("/a/0123abcd", false)).toBe("chat");
+    expect(phoneTab("/env-1/thread-1", true)).toBe("now");
+  });
 });

@@ -1,4 +1,5 @@
 import { ExternalLinkIcon } from "lucide-react";
+import { useState } from "react";
 
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
@@ -12,6 +13,7 @@ import {
 } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { installLinkMenu } from "./linkMenu";
+import { useNavRules } from "./navRules";
 
 /** A hub page id is the hub's short hex id; anything else is not a hub page. */
 export function hubDocumentSrc(pageId: string, search: string): string | null {
@@ -24,9 +26,18 @@ export function hubDocumentOwnTabSrc(src: string): string {
   return `${src}${src.includes("?") ? "&" : "?"}plain`;
 }
 
+/** The page's own title, trimmed; "Hub page" when it has none. */
+export function hubDocumentTitle(documentTitle: string | null | undefined): string {
+  const title = documentTitle?.trim() ?? "";
+  return title.length > 0 ? title : "Hub page";
+}
+
 /** Fleet fork: a hub page (test sheet, mockup, report) full width beside the sidebar. */
 export function HubDocumentPage(props: { readonly pageId: string; readonly search: string }) {
   const src = hubDocumentSrc(props.pageId, props.search);
+  const navRules = useNavRules();
+  const [ownTitle, setOwnTitle] = useState<string | null>(null);
+  const title = navRules ? hubDocumentTitle(ownTitle) : "Hub page";
   return (
     <SidebarInset
       {...workspaceAreaProps("fleet-hub", 1)}
@@ -35,7 +46,7 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
       <WorkspacePageHeader electron={isElectron} className="gap-1 border-b">
         <WorkspaceBreadcrumb ariaLabel="Hub page" className="flex-1">
           <WorkspaceBreadcrumbItem current>
-            <WorkspaceBreadcrumbText>Hub page</WorkspaceBreadcrumbText>
+            <WorkspaceBreadcrumbText>{title}</WorkspaceBreadcrumbText>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
         {src ? (
@@ -55,12 +66,13 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
         <iframe
           key={src}
           src={src}
-          title="Hub page"
+          title={title}
           allow="clipboard-write"
           className="min-h-0 w-full flex-1 border-0 bg-background"
-          onLoad={(event) =>
-            installLinkMenu(event.currentTarget.contentDocument, event.currentTarget)
-          }
+          onLoad={(event) => {
+            installLinkMenu(event.currentTarget.contentDocument, event.currentTarget);
+            setOwnTitle(event.currentTarget.contentDocument?.title ?? null);
+          }}
         />
       ) : (
         <div className="p-6 text-muted-foreground text-sm">This isn't a hub page address.</div>
