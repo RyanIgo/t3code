@@ -9,9 +9,13 @@ chat; never answer for Rigo. You write two things: findings, and your verdict on
 ## 1. Start
 
 ```sh
-desk role auditor                        # once per session: lets the hub take your findings
+desk role auditor                        # asks Rigo to make this chat the auditor (#93)
 desk audit context > /tmp/audit.json     # everything since your last run (or --since <iso>)
 ```
+
+Rigo sets the auditor (#93): `role auditor` puts an Allow / Decline ask on his Needs you, and
+`audit confirm` / `dispute` are refused until he allows it. If this chat isn't the auditor yet,
+still check and report in your reply, but don't confirm or dispute.
 
 The bundle has, per chat: items with their new notes, cards, questions and progress, the
 actor-stamped log (`activity`, each line stamped rigo / agent / unattributed), release batches and
@@ -27,10 +31,13 @@ Check facts yourself (git, the live build, the hub); never take an agent's word 
    `fleet/dev` (`git branch -r --contains <sha>`). Every "live" / "deployed" claim: the commit is in
    what production runs (the hub's `build`, a machine's `commit`, `fleet/main`), not just the
    preview. Every "tests pass": a run or result in the chat or item backs it.
-2. **The contract** (dev-desk SKILL.md). A deploy without an approved batch, or carrying items the
-   batch doesn't name. An agent marking an item Done or approving a batch (only Rigo, stamped
-   `rigo`). An ask left only in a chat reply instead of filed (`items block` / `items ask`). Test
-   cards that don't point at the preview. A helper that deployed or posted cards.
+2. **The contract** (dev-desk `SKILL.md`, detail in `REFERENCE.md`). A deploy without an approved
+   batch, or carrying items the batch doesn't name (a release branch cut over unflaggable merged
+   work outside the batch included). An agent marking an item Done or approving a batch (only
+   Rigo, stamped `rigo`). An ask left only in a chat reply instead of filed (`items block` /
+   `items ask` / `items ask-general`), or made with the retired `decide` or `waiting` line (#95).
+   Test cards that don't point at the preview. A helper that deployed or posted cards, or a
+   helper question that reached Rigo without its dev thread escalating it (#74).
    **Deploy anyway is not a break (#89):** a batch with `bypass` (the bundle's `bypasses`) is
    Rigo's logged choice to ship unpassed items, with his reason. Count them in your reply as
    information ("2 deploys anyway"); never file one as `contract-break` or `false-claim`. An
@@ -40,9 +47,9 @@ Check facts yourself (git, the live build, the hub); never take an agent's word 
    with nothing after it by this run.
 4. **Silence.** A helper item with no check-in for over 30 minutes and no stall flag already
    raised.
-5. **Rule drift.** An installed skill or a repo's rules (`~/.claude/skills/dev-desk/SKILL.md`, the
-   repo's `AGENTS.md` / `CLAUDE.md`) that contradicts what agents do, or two rules that contradict
-   each other.
+5. **Rule drift.** An installed skill or a repo's rules (`~/.claude/skills/dev-desk/SKILL.md` and
+   `REFERENCE.md`, the repo's `AGENTS.md` / `CLAUDE.md`) that contradicts what agents do, or two
+   rules that contradict each other.
 
 6. **Plumbing checks (#91).** Every entry in `awaitingAudit`: re-check it yourself. The build is on
    `fleet/dev` (`git branch -r --contains <build>`); the command it names, run again at that commit

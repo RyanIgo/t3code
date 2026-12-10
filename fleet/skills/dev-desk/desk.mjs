@@ -222,7 +222,9 @@ async function decide(question, options) {
     ? resolveApp((await call("/fleet/desk")).body, given.app)
     : (doc.work?.[threadId]?.app ?? null);
   if (!appName)
-    fail('Which app is this for? Add --app "<app>" (or record this chat: role <frontend|developer|…> --app …).');
+    fail(
+      'Which app is this for? Add --app "<app>" (or record this chat: role <frontend|developer|…> --app …).',
+    );
   const choices = (given.options ?? "Yes|No")
     .split("|")
     .map((entry) => entry.trim())
