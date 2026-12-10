@@ -4,11 +4,18 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
+import {
+  markReviewChatUnavailable,
+  unavailableChatItemsHref,
+  useIsReview,
+  useOneAddress,
+  useReviewNavigation,
+} from "./review/reviewWindow";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
@@ -217,7 +224,7 @@ export function ThreadRouteView({
       redirect = <Navigate to="/" replace />;
     }
   } else if (renderState === "unreachable") {
-    view = <UnreachableEnvironmentState />;
+    view = <UnreachableEnvironmentState threadId={serverThreadRef?.threadId ?? null} />;
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (offShellBlocked) {
@@ -247,7 +254,16 @@ export function ThreadRouteView({
   );
 }
 
-function UnreachableEnvironmentState() {
+function UnreachableEnvironmentState(props: { readonly threadId: string | null }) {
+  // In Review, keep the sidebar and offer a way out: Leave Review, or the item on the hub.
+  const isReview = useIsReview();
+  const oneAddress = useOneAddress();
+  const review = useReviewNavigation();
+  const router = useRouter();
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  const reviewExits = oneAddress && isReview;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the layout to keep the sidebar while this dead end shows
+  useEffect(() => (reviewExits ? markReviewChatUnavailable() : undefined), [reviewExits]);
   return (
     <Empty className="flex-1">
       <EmptyHeader>
@@ -262,6 +278,25 @@ function UnreachableEnvironmentState() {
         <Button render={<Link to="/settings/connections" />} size="sm">
           <T>Open Environments</T>
         </Button>
+        {reviewExits ? (
+          <>
+            {props.threadId ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (props.threadId)
+                    router.history.push(unavailableChatItemsHref(props.threadId, searchStr));
+                }}
+              >
+                <T>Open in Work Items</T>
+              </Button>
+            ) : null}
+            <Button size="sm" variant="outline" onClick={review.leave}>
+              <T>Leave Review</T>
+            </Button>
+          </>
+        ) : null}
       </EmptyContent>
     </Empty>
   );

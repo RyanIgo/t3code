@@ -276,7 +276,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
     <Button
       size="icon-lg"
       variant="ghost"
-      aria-label="All repos"
+      aria-label={oneAddress ? "Repos" : "All repos"}
       onClick={() =>
         oneAddress ? openRepos() : void navigate({ to: "/hub/$page", params: { page: "repos" } })
       }

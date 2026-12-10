@@ -2,7 +2,7 @@ import { useRouter, useLocation } from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { isElectron } from "../../env";
-import { hasReviewParam, withReview } from "../../fleet/fleetLinks";
+import { hasReviewParam, itemHref, withReview } from "../../fleet/fleetLinks";
 import { useReleaseFlag } from "../../fleet/releaseFlags";
 
 /**
@@ -26,6 +26,54 @@ export const reviewLeaveAddress = (location: {
     `${location.pathname}${location.searchStr}${location.hash ? `#${location.hash}` : ""}`,
     false,
   );
+
+let unavailableChats = 0;
+const unavailableListeners = new Set<() => void>();
+const emitUnavailable = () => {
+  for (const listener of unavailableListeners) listener();
+};
+
+/**
+ * The chat on screen can't open (its machine isn't connected). Review then keeps the sidebar, so
+ * the page is never a dead end. Returns the release function.
+ */
+export function markReviewChatUnavailable(): () => void {
+  unavailableChats += 1;
+  emitUnavailable();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    unavailableChats -= 1;
+    emitUnavailable();
+  };
+}
+
+export const reviewChatUnavailable = (): boolean => unavailableChats > 0;
+
+/** Whether Review hides the sidebar here: on, and its chat can open. */
+export function useReviewHidesSidebar(): boolean {
+  const isReview = useIsReview();
+  const unavailable = useSyncExternalStore(
+    (listener) => {
+      unavailableListeners.add(listener);
+      return () => unavailableListeners.delete(listener);
+    },
+    reviewChatUnavailable,
+    () => false,
+  );
+  return isReview && !unavailable;
+}
+
+/**
+ * Where "Open in Work Items" goes for a chat that can't open: the hub's Work Items page for it,
+ * with the linked item, since the hub still has the chat's items.
+ */
+export function unavailableChatItemsHref(threadId: string, searchStr: string): string {
+  const raw = new URLSearchParams(searchStr).get("item");
+  const item = raw !== null && /^\d+$/.test(raw) ? Number(raw) : undefined;
+  return itemHref(threadId, null, item);
+}
 
 /** Whether this page shows Review: by the address with the one-address flag on, else by the tab's name. */
 export function useIsReview(): boolean {

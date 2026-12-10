@@ -8,8 +8,11 @@ import {
   initialReviewView,
   linkedPanelFrom,
   linkedSurfaceFrom,
+  markReviewChatUnavailable,
+  reviewChatUnavailable,
   reviewLeaveAddress,
   reviewOpenAddress,
+  unavailableChatItemsHref,
 } from "./reviewWindow";
 
 describe("initialReviewView", () => {
@@ -106,5 +109,25 @@ describe("#101 Review by address", () => {
     expect(hasReviewParam(history.location.search)).toBe(false);
     history.back();
     expect(history.location.pathname).toBe("/hub/overview");
+  });
+});
+
+describe("one address: Review on a chat whose machine isn't connected", () => {
+  it("keeps the sidebar while the unavailable chat shows, and hides it again after", () => {
+    expect(reviewChatUnavailable()).toBe(false);
+    const release = markReviewChatUnavailable();
+    expect(reviewChatUnavailable()).toBe(true);
+    release();
+    release();
+    expect(reviewChatUnavailable()).toBe(false);
+  });
+
+  it("offers the item on the hub's Work Items page, which still has it", () => {
+    expect(unavailableChatItemsHref("t:1", "?review&item=4")).toBe(
+      "/hub/items?thread=t%3A1&item=4",
+    );
+    expect(unavailableChatItemsHref("t1", "?review&item=0")).toBe("/hub/items?thread=t1&item=0");
+    expect(unavailableChatItemsHref("t1", "?review&items")).toBe("/hub/items?thread=t1");
+    expect(unavailableChatItemsHref("t1", "?review&item=x")).toBe("/hub/items?thread=t1");
   });
 });

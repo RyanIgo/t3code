@@ -1,6 +1,8 @@
 import { ExternalLinkIcon } from "lucide-react";
+import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useOneAddress } from "~/components/review/reviewWindow";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
@@ -12,6 +14,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { installFrameLinksInPlace } from "./fleetLinks";
 import { installLinkMenu } from "./linkMenu";
 import { useNavRules } from "./navRules";
 
@@ -36,6 +39,8 @@ export function hubDocumentTitle(documentTitle: string | null | undefined): stri
 export function HubDocumentPage(props: { readonly pageId: string; readonly search: string }) {
   const src = hubDocumentSrc(props.pageId, props.search);
   const navRules = useNavRules();
+  const oneAddress = useOneAddress();
+  const router = useRouter();
   const [ownTitle, setOwnTitle] = useState<string | null>(null);
   const title = navRules ? hubDocumentTitle(ownTitle) : "Hub page";
   return (
@@ -71,6 +76,13 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
           className="min-h-0 w-full flex-1 border-0 bg-background"
           onLoad={(event) => {
             installLinkMenu(event.currentTarget.contentDocument, event.currentTarget);
+            // Its links to T3's own pages open in place, whatever their target.
+            if (oneAddress)
+              installFrameLinksInPlace(
+                event.currentTarget.contentDocument,
+                (to) => router.history.push(to),
+                true,
+              );
             setOwnTitle(event.currentTarget.contentDocument?.title ?? null);
           }}
         />
