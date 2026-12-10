@@ -10,6 +10,15 @@ export const TICKET_TYPES = [
 ] as const;
 export type TicketType = (typeof TICKET_TYPES)[number]["id"];
 
+/** A ticket's status as the repo page names it. */
+export const TICKET_STATE: Record<string, string> = {
+  open: "Open",
+  working: "Agent working",
+  you: "Waiting on you",
+  them: "Waiting on them",
+  closed: "Closed",
+};
+
 export const CHANNELS = [
   { id: "teams", label: "Teams" },
   { id: "email", label: "Email" },

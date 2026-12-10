@@ -24,14 +24,7 @@ import {
   ticketFromPath,
   useTicketArchive,
 } from "./phoneReposData";
-
-export const TICKET_STATE: Record<string, string> = {
-  open: "Open",
-  working: "Agent working",
-  you: "Waiting on you",
-  them: "Waiting on them",
-  closed: "Closed",
-};
+import { TICKET_STATE } from "../quickTicket/quickTicket";
 
 /** "all": the panel shows the repo's ticket list instead of one ticket. */
 export const ALL_TICKETS = "all";

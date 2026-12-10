@@ -6,6 +6,8 @@ import { useSidebar } from "~/components/ui/sidebar";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useVisibleThreadShells } from "~/state/entities";
 
+import { OpenNeedLink } from "../needs/OpenNeedLink";
+import { type ChatTicket, chatTicketOf } from "./chatTicket";
 import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { chatRoleOf } from "../chatRole/chatRole";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
@@ -23,8 +25,8 @@ import { useWorkItems } from "../workItems/workItemsStore";
 
 /**
  * Fleet fork (#59): the line under a repo chat's top bar, in place of T3's chat list: the repo
- * (its page), which of its agents this chat is, the chat's open Work Items, and what it raised
- * to Rigo. Computer only (the phone has Items in the bar and Needs you on Now), and not in the
+ * (its page), which of its agents this chat is (or, #62, the ticket it was started for), the
+ * chat's open Work Items, and what it raised to Rigo. Computer only (the phone has Items in the bar and Needs you on Now), and not in the
  * repo page's chat pop-up, which shows the chat alone.
  */
 export function ChatRepoLine(props: { readonly environmentId: string; readonly threadId: string }) {
@@ -54,6 +56,7 @@ function RepoLine(props: {
     });
   // #60: another repo opens its chat for this chat's agent role, else that repo's page.
   const page = useRepoPage(props.app);
+  const ticket = page ? chatTicketOf(page, props.threadId) : null;
   const home = useHubHome();
   const threads = useVisibleThreadShells();
   const openChat = useOpenChat();
@@ -86,7 +89,11 @@ function RepoLine(props: {
           </MenuItem>
         }
       />
-      <ChatRoleLine app={props.app} threadId={props.threadId} className="shrink" />
+      {ticket ? (
+        <TicketLine ticket={ticket} />
+      ) : (
+        <ChatRoleLine app={props.app} threadId={props.threadId} className="shrink" />
+      )}
       {loaded ? (
         <a
           href={itemHref(props.threadId, props.environmentId)}
@@ -110,5 +117,25 @@ function RepoLine(props: {
       <span className="flex-1" />
       {raisedCount > 0 ? <NeedsAlert now={now} threadId={props.threadId} /> : null}
     </div>
+  );
+}
+
+/** #62: a ticket chat's ticket, in place of the role drop-down, which doesn't apply to it. */
+function TicketLine(props: { readonly ticket: ChatTicket }) {
+  const { ticket } = props;
+  return (
+    <span data-chat-ticket={ticket.id} className="flex min-w-0 items-center gap-2 text-2xs">
+      <span className="truncate text-foreground">
+        <span className="text-muted-foreground">Ticket: </span>
+        {ticket.type} · {ticket.title}
+      </span>
+      {ticket.who ? (
+        <span className="shrink-0 text-muted-foreground">from {ticket.who}</span>
+      ) : null}
+      <span className="shrink-0 rounded-full bg-muted px-1.5 leading-4 font-semibold text-muted-foreground">
+        {ticket.status}
+      </span>
+      <OpenNeedLink look="text" link={{ href: ticket.href, label: "Open ticket" }} />
+    </span>
   );
 }

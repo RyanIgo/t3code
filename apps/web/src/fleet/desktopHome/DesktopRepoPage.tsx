@@ -79,12 +79,8 @@ import {
   ticketInSource,
   useRepoPage,
 } from "../phoneRepos/phoneReposData";
-import {
-  ALL_TICKETS,
-  RepoTicketPanel,
-  TICKET_STATE,
-  useRepoTicket,
-} from "../phoneRepos/RepoTicketPanel";
+import { ALL_TICKETS, RepoTicketPanel, useRepoTicket } from "../phoneRepos/RepoTicketPanel";
+import { TICKET_STATE } from "../quickTicket/quickTicket";
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
