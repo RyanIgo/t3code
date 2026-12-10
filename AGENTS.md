@@ -158,7 +158,7 @@ Read the matching doc before changing code in that area; code review enforces th
 
 ## Fleet (this fork's `fleet/`)
 
-Agent rules for every repo live in the dev-desk skill (`fleet/skills/dev-desk/SKILL.md`). What is specific to this repo:
+Agent rules for every repo live in the dev-desk skill (`fleet/skills/dev-desk/SKILL.md`, detail in `REFERENCE.md` beside it). What is specific to this repo:
 
 - The Dev platform chat's preview on HP-ENVY at `https://rigo-hp-envy-te01-3xxx.tail0392d7.ts.net:8740` via `fleet/dev-review.sh` (a hub-side change needs `stop` then `start`; web changes reload on their own). Its "production" is the hub plus every machine's T3 app, so one release is: cut the batch's release branch (`items release cut <batch #>`, #69) and work from a checkout of it, the hub deploy script with `--batch <id>`, check the hub answers, fast-forward `fleet/main` to the released commit (the release branch's tip), `fleet/update-machines.sh --batch <id>` (pull + skills), then the Board's Install for the idle machines (the T3 app; it restarts T3, so skip a machine whose helper is still running and install it after). Rigo's desktop app on BB-Igo installs from `fleet/main`, so a release isn't done until it reports the new commit. Then merge the release branch back into `fleet/dev` and remove the shipped flags in one cleanup commit (`items release cleanup <batch #>`).
 - A Bash guard hook (`fleet/skills/dev-desk/guardHook.mjs`) is installed on every machine; release commands need an approved batch (`--batch <id>`).
