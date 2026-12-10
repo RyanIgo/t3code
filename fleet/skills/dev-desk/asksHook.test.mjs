@@ -274,6 +274,14 @@ describe("#98 auditor dispute round 2: only a pure approval of a listed batch is
       [],
     );
   });
+  it("skips an approval naming only its items in parentheses", () => {
+    expect(unfiledQuestions(args("Needs you:\n1. Approve batch #6 (#95, #96)."))).toEqual([]);
+  });
+  it("flags a question inside parentheses (auditor, #98 round 3)", () => {
+    expect(
+      unfiledQuestions(args("Needs you:\n1. Approve batch #6 (do we also need finance sign-off?)")),
+    ).toEqual(["Approve batch #6 (do we also need finance sign-off?)"]);
+  });
   it("flags an approval of a batch he doesn't have", () => {
     expect(unfiledQuestions({ ...args("Needs you:\n1. Approve batch #7."), batches: [6] })).toEqual(
       ["Approve batch #7."],

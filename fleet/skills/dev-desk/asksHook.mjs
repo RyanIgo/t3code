@@ -157,7 +157,7 @@ export function lineParts(text) {
 }
 
 const APPROVAL_ONLY =
-  /^(?:please\s+)?approve\s+(?:the\s+)?(?:release\s+)?batch\s+#?(\d+)(?:\s*\([^()]*\))?(?:\s+(?:on|in|from)\s+(?:the\s+|your\s+)?(?:hub|phone|deploys(?:\s+view)?|needs you(?:\s+list)?))?\s*[.?!]?$/i;
+  /^(?:please\s+)?approve\s+(?:the\s+)?(?:release\s+)?batch\s+#?(\d+)(?:\s*\(\s*#\d+(?:\s*[,+&]\s*#\d+)*\s*\))?(?:\s+(?:on|in|from)\s+(?:the\s+|your\s+)?(?:hub|phone|deploys(?:\s+view)?|needs you(?:\s+list)?))?\s*[.?!]?$/i;
 
 /** #98: whether a part only asks Rigo to approve a batch already on his list, and nothing else. */
 export function approvalOnly(part, proposed) {
