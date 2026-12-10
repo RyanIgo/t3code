@@ -250,6 +250,23 @@ export function itemMove(item, needsYou = itemSummary(item).needsYou) {
   return "agent";
 }
 
+// Notes the hub writes for Rigo (a status change's reason, his answer to a block) are records of a
+// click, not feedback on the fix. Older ones carry no `via`, so their wording marks them too.
+const GENERATED_NOTE = new RegExp(
+  `^(?:(?:${[...Object.values(STATUS_LABEL), "Won't do"].join("|")}): |Re: )`,
+);
+
+/** When Rigo last said something about the item himself: a note, screenshot or voice note (#83). */
+function lastFeedbackAt(item) {
+  let latest = "";
+  for (const c of item.comments) {
+    if (isAgent(c.by) || !HUMAN_KINDS.includes(c.kind)) continue;
+    if (c.kind === "note" && (c.via || GENERATED_NOTE.test(c.text ?? ""))) continue;
+    if (c.at > latest) latest = c.at;
+  }
+  return latest;
+}
+
 // Status follows the cards: a new test card puts the item in Test (even after an older fail), a
 // fail with nothing newer sends it back to its agent, parked checks leave it with the agent, and
 // all tests passed with no open question makes it Done.
@@ -278,7 +295,17 @@ function settleStatus(item) {
   else if (outcomes.includes("fail") && !failSettled) item.status = "agent";
   else if (pending.length > 0) item.status = "test";
   else if (outcomes.includes(null)) item.status = "agent";
-  else item.status = openQuestions(item) === 0 ? "done" : "test";
+  else {
+    // #83: Done needs a passed card newer than Rigo's latest note or screenshot; feedback after
+    // the last card (it still doesn't work) reopens the item to Test until a new card passes.
+    const feedbackAt = lastFeedbackAt(item);
+    const passedSince =
+      !feedbackAt ||
+      counted.some((c) => results.get(c.id) === "pass" && (c.editedAt ?? c.at) > feedbackAt);
+    // Closed as "Won't do" by hand: a later note doesn't reopen it.
+    const closed = item.status === "done" && Boolean(item.wontDo);
+    item.status = openQuestions(item) === 0 && (passedSince || closed) ? "done" : "test";
+  }
 }
 
 // `what` is a short line for the agent ("failed: header overlaps"); Rigo's changes are kept on
@@ -514,6 +541,7 @@ export function changeItems(
         at,
         text: `${wontDo ? "Won't do" : STATUS_LABEL[body.status]}: ${reason}`,
         images: [],
+        via: "status",
       });
     touch(
       state,
@@ -777,6 +805,7 @@ export function changeItems(
       at,
       text: `Re: ${item.blocked.text}\n${answer}`,
       images: [],
+      via: "block-answer",
     });
     touch(
       state,
