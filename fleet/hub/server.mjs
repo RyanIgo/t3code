@@ -21,6 +21,17 @@ import {
   recordActivity,
   writeStamp,
 } from "./activity.mjs";
+import {
+  clearedCookie,
+  createLimiter,
+  endSession,
+  sessionCookie,
+  sessionToken,
+  sessionValid,
+  setPassword,
+  startSession,
+  verifyPassword,
+} from "./rigoSignIn.mjs";
 import { chatPlaces, chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
@@ -1580,8 +1591,95 @@ function repoDeploying(doc, threadId) {
   return null;
 }
 
-// #70: Rigo's browser sign-in decides this; until it lands no write counts as Rigo.
-const rigoSignedIn = (_req) => false;
+// #70: Rigo's password sign-in. rigo-auth.json holds only the scrypt hash and hashed session ids;
+// never log either. The preview hub copies it with the rest of the data.
+const AUTH_FILE = NodePath.join(DATA_ROOT, "rigo-auth.json");
+let rigoAuth = (() => {
+  try {
+    return JSON.parse(NodeFS.readFileSync(AUTH_FILE, "utf8"));
+  } catch {
+    return {};
+  }
+})();
+const signInLimit = createLimiter();
+
+function saveAuth(next) {
+  NodeFS.mkdirSync(DATA_ROOT, { recursive: true, mode: 0o700 });
+  const temp = `${AUTH_FILE}.${process.pid}.tmp`;
+  NodeFS.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
+  NodeFS.renameSync(temp, AUTH_FILE);
+  rigoAuth = next;
+}
+
+/** Only a request carrying Rigo's live session cookie counts as Rigo. */
+const rigoSignedIn = (req) => sessionValid(rigoAuth, sessionToken(req.headers.cookie));
+
+// GET /fleet/signin: { passwordSet, signedIn }. POST /fleet/signin { password } signs in;
+// POST /fleet/signin/password { current?, password } sets it (set-once, then needs the current
+// one); POST /fleet/signout ends the session. Only from the hub page in a browser: no CLI or
+// desk.mjs path takes a password.
+async function handleSignIn(pathname, req, res) {
+  if (
+    pathname !== "/fleet/signin" &&
+    pathname !== "/fleet/signin/password" &&
+    pathname !== "/fleet/signout"
+  )
+    return false;
+  if (pathname === "/fleet/signin" && req.method === "GET")
+    return (
+      send(res, 200, { passwordSet: Boolean(rigoAuth.hash), signedIn: rigoSignedIn(req) }), true
+    );
+  if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
+  if (!fromHubPage(req)) return (send(res, 403, { error: "Sign in on the hub page." }), true);
+  if (pathname === "/fleet/signout") {
+    const next = structuredClone(rigoAuth);
+    endSession(next, sessionToken(req.headers.cookie));
+    saveAuth(next);
+    return (send(res, 200, { ok: true }, { "set-cookie": clearedCookie() }), true);
+  }
+  const wait = signInLimit.blockedFor();
+  if (wait > 0) {
+    log("sign-in refused: too many tries", { wait });
+    return (
+      send(
+        res,
+        429,
+        { error: `Too many tries. Wait ${Math.ceil(wait / 60)} min.` },
+        {
+          "retry-after": String(wait),
+        },
+      ),
+      true
+    );
+  }
+  const body = await readJsonBody(req);
+  const next = structuredClone(rigoAuth);
+  if (pathname === "/fleet/signin/password") {
+    const outcome = setPassword(next, { current: body?.current, password: body?.password });
+    if (outcome.failed) signInLimit.fail();
+    if (outcome.error) return (send(res, outcome.status, { error: outcome.error }), true);
+    log(rigoAuth.hash ? "password changed" : "password set");
+  } else {
+    if (!next.hash) return (send(res, 409, { error: "Set your password first." }), true);
+    if (typeof body?.password !== "string" || !verifyPassword(body.password, next.hash)) {
+      signInLimit.fail();
+      log("sign-in failed");
+      return (send(res, 403, { error: "Wrong password." }), true);
+    }
+  }
+  signInLimit.reset();
+  const session = startSession(next);
+  saveAuth(next);
+  send(
+    res,
+    200,
+    { ok: true, expires: session.expires },
+    {
+      "set-cookie": sessionCookie(session.token, session.expires),
+    },
+  );
+  return true;
+}
 
 const fromHubPage = (req) =>
   req.headers["sec-fetch-site"] === "same-origin" && req.headers["sec-fetch-mode"] === "cors";
@@ -1642,6 +1740,9 @@ async function handleWorkItems(pathname, req, res, login) {
       send(res, 403, { error: "Approve, deploy or override a release batch on the hub's page." }),
       true
     );
+  // #70: once Rigo has a password, those count only from his signed-in page.
+  if (RIGO_PAGE_OPS.has(body?.op) && rigoAuth.hash && !rigoSignedIn(req))
+    return (send(res, 403, { error: "Sign in on the hub page first." }), true);
   const id = NodeCrypto.randomBytes(6).toString("hex");
   const stamp = writeStamp(body, {
     rigo: rigoSignedIn(req),
@@ -1989,6 +2090,7 @@ const server = NodeHttp.createServer(async (req, res) => {
       return;
     }
     if (await handleArtifacts(pathname, req, res, login, owner)) return;
+    if (owner && (await handleSignIn(pathname, req, res))) return;
     if (pathname.startsWith("/fleet/push/") && owner && (await handlePush(pathname, req, res)))
       return;
     if (
@@ -2048,7 +2150,13 @@ const server = NodeHttp.createServer(async (req, res) => {
     }
     if (pathname === "/fleet/whoami") {
       // owner: the app's "Me" release stage turns a flag on for the hub's owners only.
-      send(res, 200, { login, owner, environment: HUB_ENVIRONMENT, build: HUB_BUILD });
+      send(res, 200, {
+        login,
+        owner,
+        environment: HUB_ENVIRONMENT,
+        build: HUB_BUILD,
+        signedIn: rigoSignedIn(req),
+      });
       return;
     }
     const documentName = pathname.match(/^\/fleet\/(\w+)$/)?.[1];

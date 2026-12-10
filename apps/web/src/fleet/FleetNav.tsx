@@ -15,6 +15,7 @@ import type { ComponentType, ReactNode } from "react";
 
 import { type FleetNavItem, useFleetNav } from "./fleetNavData";
 import { QuickTicketButton } from "./quickTicket/QuickTicketButton";
+import { SignInButton } from "./signIn/SignInButton";
 
 const ICONS: Record<string, ReactNode> = {
   home: <HomeIcon />,
@@ -59,6 +60,7 @@ export function FleetHeaderLinks() {
     <>
       <QuickTicketButton />
       {links}
+      <SignInButton />
     </>
   ) : null;
 }
