@@ -46,7 +46,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
     const where = {
       threadId,
       environmentId: chat?.environmentId ?? null,
-      chat: chat?.title ?? null,
+      // #98 gap 7: the chat's last known name once its machine stops reporting it.
+      chat: chat?.title ?? state?.chatTitle ?? null,
       app: itemsApp(state, apps),
       // Which of the repo's agents is asking ("Front-end developer"), from the chat's record.
       agent: agentName(state),

@@ -87,6 +87,7 @@ import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
 import { moveRetiredAsks, oneAskOn, retiredAskError } from "./oneAsk.mjs";
+import { handoffsOn } from "./handoffs.mjs";
 import { checkFlagProof, githubReader, needsProof } from "./flagProof.mjs";
 import {
   mergeWakesNow,
@@ -152,18 +153,26 @@ const HUB_BUILD = hubBuild(
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
 // #95: one place for agent questions (oneAsk.mjs), behind release flag b01e1da62773: on a preview
 // hub, and on live once a release batch turns the flag on. HUB_ONE_ASK=on|off overrides (tests).
+const RELEASE_FLAGS = (() => {
+  for (const where of ["./release-flags.json", "../../release-flags.json"])
+    try {
+      return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
+    } catch {
+      // Next place.
+    }
+  return null;
+})();
 const ONE_ASK_ON = oneAskOn({
   environment: HUB_ENVIRONMENT,
   override: process.env.HUB_ONE_ASK,
-  flags: (() => {
-    for (const where of ["./release-flags.json", "../../release-flags.json"])
-      try {
-        return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
-      } catch {
-        // Next place.
-      }
-    return null;
-  })(),
+  flags: RELEASE_FLAGS,
+});
+// #98: agents own their hand-offs (handoffs.mjs), behind release flag 6f4e344c8150: on a preview
+// hub, and on live once a release batch turns the flag on. HUB_HANDOFFS=on|off overrides (tests).
+const HANDOFFS_ON = handoffsOn({
+  environment: HUB_ENVIRONMENT,
+  override: process.env.HUB_HANDOFFS,
+  flags: RELEASE_FLAGS,
 });
 const OWNERS = new Set(
   (process.env.HUB_OWNERS ?? "")
@@ -1990,6 +1999,7 @@ async function handleWorkItems(pathname, req, res, login) {
       productionHosts: productionHosts(),
       role: roleIn(doc),
       proof,
+      handoffs: HANDOFFS_ON,
     });
     if (result.error) return result;
     // #93: Rigo set (or allowed) the auditor chat: a hub setting, not a chat's own claim.
@@ -2009,6 +2019,15 @@ async function handleWorkItems(pathname, req, res, login) {
       owner: threadId,
       comment: result.comment ?? null,
     });
+    // #98 gap 5: a helper's `progress merged` wrote the merge note: it wakes the dev thread like
+    // the note itself would.
+    if (result.mergeNote)
+      planHelperWake(
+        result.state,
+        { op: "comment", kind: "note", text: result.comment.text, by },
+        result.item,
+        { at, id: `${id}-merge`, actor: actorOf(body), owner: threadId, comment: result.comment },
+      );
     // #85: a failed card on a helper's item goes back to that helper, through the dev thread.
     const helperThread = result.item?.helper?.thread;
     planFailedCardWake(result.state, body, result.item, result.comment ?? null, {
@@ -2020,6 +2039,11 @@ async function handleWorkItems(pathname, req, res, login) {
     });
     doc.workItems ??= {};
     result.state.app ??= chatAppFor(doc, threadId);
+    // #98 gap 7: the chat's last known name, for Needs you once its machine stops reporting it.
+    if (HANDOFFS_ON) {
+      const title = reportedChats().get(threadId)?.title;
+      if (title) result.state.chatTitle = String(title).slice(0, 120);
+    }
     const owner = recordOfChat(doc, threadId);
     if (owner?.current) result.state.record = owner.record.id;
     doc.workItems[threadId] = result.state;
@@ -2030,6 +2054,8 @@ async function handleWorkItems(pathname, req, res, login) {
       handed: result.handed ?? null,
       // #93: waiting on Rigo's Allow before it runs.
       pending: result.pending ? { id: result.pending.id, text: result.pending.text } : null,
+      // #98: this chat already is the auditor Rigo allowed (role auditor again asks nothing).
+      ...(HANDOFFS_ON && result.auditor ? { auditor: result.auditor } : {}),
       // Deploy asked for: the message, for a window whose chat's machine doesn't collect wakes.
       message: result.message ?? null,
     };
@@ -2094,7 +2120,15 @@ async function handleAccountability(pathname, req, res, login) {
       build: HUB_BUILD,
     });
     const id = NodeCrypto.randomBytes(6).toString("hex");
-    const result = changeProjects(login, (doc, at) => fileFinding(doc, body, { at, id, stamp }));
+    const result = changeProjects(login, (doc, at) =>
+      fileFinding(doc, body, {
+        at,
+        id,
+        stamp,
+        // #98: the auditor chat Rigo allowed files findings.
+        auditorThread: HANDOFFS_ON && RULES_ON ? hubAuditor(doc) : null,
+      }),
+    );
     send(res, result?.error ? 400 : 200, result);
     return true;
   }
@@ -2130,6 +2164,7 @@ async function handleAccountability(pathname, req, res, login) {
         id,
         auditor,
         rules: RULES_ON,
+        handoffs: HANDOFFS_ON,
       });
       if (result.error) return result;
       recordActivity(
@@ -2152,6 +2187,19 @@ async function handleAccountability(pathname, req, res, login) {
   if (close && req.method === "POST") {
     const body = await readJsonBody(req);
     closeFindingFrom(req, res, { ...body, op: "finding-resolve", finding: close[1] }, login);
+    return true;
+  }
+  if (pathname === "/fleet/accountability/auditor" && req.method === "GET" && HANDOFFS_ON) {
+    // #98 gap 1: the standing auditor chat Rigo allowed: every re-check and hourly run goes to it.
+    const setting = notesDocument().hubSettings?.auditor ?? null;
+    const place = setting?.thread ? reportedChats().get(setting.thread) : null;
+    send(res, 200, {
+      thread: setting?.thread ?? null,
+      since: setting?.at ?? null,
+      title: place?.title ?? null,
+      environmentId: place?.environmentId ?? null,
+      machine: place?.machine ?? null,
+    });
     return true;
   }
   if (pathname === "/fleet/accountability/summary" && req.method === "GET") {
@@ -2245,6 +2293,22 @@ function reportedThreads() {
   return threads;
 }
 
+/**
+ * #98 gap 7: each chat's Work Items with its repo filled in from the hub's own records when the
+ * items never saved one (Agent asks moved by #95 from a chat no machine reports), so a Needs you
+ * row names its repo instead of "#0". Off with the flag.
+ */
+function namedWorkItems(doc) {
+  if (!HANDOFFS_ON) return doc.workItems;
+  const named = {};
+  for (const [threadId, state] of Object.entries(doc.workItems ?? {}))
+    named[threadId] =
+      state && !state.app && !state.record
+        ? { ...state, app: chatAppFor(doc, threadId) ?? state.app ?? null }
+        : state;
+  return named;
+}
+
 /** Thread id → { environmentId, title, machine }: the machines' reports, then repo-page records. */
 function reportedChats() {
   return chatPlaces(chatReports.values(), recordList(notesDocument()));
@@ -2263,7 +2327,7 @@ async function handleProjects(pathname, req, res, login) {
     const doc = notesDocument();
     const chats = reportedChats();
     const list = needsList(
-      doc.workItems,
+      namedWorkItems(doc),
       chats,
       Date.now(),
       projectAppsNow(),
@@ -2281,7 +2345,7 @@ async function handleProjects(pathname, req, res, login) {
     const doc = notesDocument();
     const chats = reportedChats();
     const now = phoneNow(
-      doc.workItems,
+      namedWorkItems(doc),
       chats,
       ticketList(doc),
       Date.now(),
@@ -2330,6 +2394,15 @@ async function handleProjects(pathname, req, res, login) {
       })),
       rigoSpokeAt: spoke === null ? null : new Date(spoke).toISOString(),
       waiting: waitingItemNumbers(doc?.workItems?.[threadId]),
+      // #98 gap 8: release batches already on Rigo's list for his Approve; a reply line about
+      // one isn't an unfiled question.
+      ...(HANDOFFS_ON
+        ? {
+            batches: (doc?.workItems?.[threadId]?.batches ?? [])
+              .filter((batch) => batch.status === "proposed")
+              .map((batch) => batch.number),
+          }
+        : {}),
     });
     return true;
   }

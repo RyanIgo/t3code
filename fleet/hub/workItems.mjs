@@ -9,6 +9,17 @@ import {
   finishBatch,
   handedBatch,
 } from "./releaseBatches.mjs";
+import {
+  hasMergeNote,
+  helperPart,
+  mergeNoteSha,
+  mergeNoteText,
+  noteSharedHelper,
+  progressMerge,
+  propositionRiders,
+  ridersError,
+  verdictBuildError,
+} from "./handoffs.mjs";
 import { checkOp } from "./whoMay.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
@@ -609,6 +620,8 @@ export function changeItems(current, body, context) {
     productionHosts = [],
     role = null,
     proof = null,
+    // #98: the hand-off rules (handoffs.mjs), behind release flag 6f4e344c8150.
+    handoffs = false,
   } = context;
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
@@ -616,12 +629,19 @@ export function changeItems(current, body, context) {
   // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
   // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.
   if (role) {
-    const verdict = checkOp(role, body, { item: findItem(state, body?.item) ?? null, proof });
+    const verdict = checkOp(role, body, {
+      item: findItem(state, body?.item) ?? null,
+      proof,
+      actor,
+      handoffs,
+    });
     if (verdict?.error) return { error: verdict.error };
     if (verdict?.ask) return askRigoFirst(state, body, { at, by, id, actor, ask: verdict.ask });
     if (op === "auditor-request") {
       // Rigo's own: the chat named (or, from his Allow, the chat that asked) becomes the auditor.
-      const thread = typeof body.thread === "string" ? body.thread.trim() : "";
+      // #98: the auditor asking again names no chat: it is itself.
+      const named = body.thread ?? (handoffs && role === "auditor" ? actor : null);
+      const thread = typeof named === "string" ? named.trim() : "";
       if (!/^[\w:%.-]{8,200}$/.test(thread)) return { error: "Name the auditor chat." };
       return { state, auditor: thread };
     }
@@ -742,6 +762,12 @@ export function changeItems(current, body, context) {
       rules: Boolean(role),
     });
   if (op.startsWith("release-")) {
+    // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
+    if (handoffs && op === "release-propose" && Array.isArray(body.items)) {
+      const numbers = body.items.map((n) => Number(String(n).replace(/^#/, "")));
+      const riders = propositionRiders(state.items, numbers);
+      if (riders.length) return { error: ridersError(riders) };
+    }
     const result = changeBatches(state, body, {
       at,
       id,
@@ -772,7 +798,11 @@ export function changeItems(current, body, context) {
   }
   // #85: the helper chat building this item, from its check-ins (the write's actor stamp), so a
   // failed card goes back to the same helper. Agent asks isn't built by anyone.
-  if (helper && !item.general) noteHelper(item, actor, at);
+  if (helper && !item.general) {
+    noteHelper(item, actor, at);
+    // #98 gap 6: helpers sharing an item each stay its helper.
+    if (handoffs) noteSharedHelper(item, actor, at);
+  }
 
   if (op === "update") {
     if ("title" in body) {
@@ -895,6 +925,10 @@ export function changeItems(current, body, context) {
     if (isHeld(item) && isAgent(by) && (kind === "test" || kind === "question") && !helper)
       unhold(item, "test");
     item.comments.push(comment);
+    // #98 gap 5: a merge note from any agent records the merge on the item too (the cut guard
+    // and the batch checks read it), as `progress merged` does.
+    const merged = handoffs && isAgent(by) && kind === "note" ? mergeNoteSha(text) : null;
+    if (merged) item.progress = { stage: "merged", text: clip(text, MAX.field), at };
     settleStatus(item);
     touch(state, item, at, by, `${kind}: ${relayText(text) || "a picture"}`);
     return { state, item, comment };
@@ -1173,12 +1207,38 @@ export function changeItems(current, body, context) {
     if (!PROGRESS_STAGES.includes(body.stage))
       return { error: `stage is one of ${PROGRESS_STAGES.join(", ")}` };
     const text = clip(body.text, MAX.field);
+    // #98 gap 5: a reported merge names its commit, and the hub writes the merge note itself.
+    const merge = handoffs && body.stage === "merged" ? progressMerge(text) : null;
+    if (handoffs && body.stage === "merged" && !merge)
+      return {
+        error:
+          'A merge names its commit: items progress <#n> merged "<sha>: <what changed, how to check it>".',
+      };
+    // #98 gap 6: the dev thread names each sharing helper's part ("<helper chat>: <part>").
+    const part = handoffs && body.stage === "helper" && !helper ? helperPart(text) : null;
+    if (part) {
+      noteSharedHelper(item, part.thread, at);
+      item.helpers.find((entry) => entry.thread === part.thread).part = part.part;
+    }
     item.progress = { stage: body.stage, text, at };
     if (item.status === "added" || item.status === "sorted" || isHeld(item)) unhold(item, "agent");
     if (text)
       item.comments.push({ id, kind: "note", by, at, text: `${body.stage}: ${text}`, images: [] });
+    let mergeNote = null;
+    if (merge && !hasMergeNote(item, merge.sha)) {
+      mergeNote = {
+        id: `${id}-merge`,
+        kind: "note",
+        by,
+        at,
+        text: mergeNoteText(merge.sha, merge.rest),
+        images: [],
+        via: "hub",
+      };
+      item.comments.push(mergeNote);
+    }
     touch(state, item, at, by);
-    return { state, item };
+    return { state, item, ...(mergeNote ? { comment: mergeNote, mergeNote: true } : {}) };
   }
   if (op === "block") {
     // The agent or a helper raises something it can't settle alone; `clear` takes it down.
@@ -1408,7 +1468,7 @@ export function changeItems(current, body, context) {
  * or dispute (back to the dev thread as a wake) on a plumbing item's agent check.
  * Body: { item, outcome: confirm|dispute, text }. Returns { state, item } or { error }.
  */
-export function auditCheck(current, body, { at, id, auditor, rules = false }) {
+export function auditCheck(current, body, { at, id, auditor, rules = false, handoffs = false }) {
   if (!auditor) return { error: "Only the auditor confirms or disputes a check." };
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
@@ -1422,6 +1482,11 @@ export function auditCheck(current, body, { at, id, auditor, rules = false }) {
   // #93: never its own chat's check.
   if (rules && check.actor && check.actor === auditor)
     return { error: "Refused: the auditor never confirms or disputes its own chat's check." };
+  // #98 gap 2: a verdict counts only for the build it re-checked, the item's current check.
+  if (handoffs) {
+    const wrongBuild = verdictBuildError(item, body?.build);
+    if (wrongBuild) return { error: wrongBuild };
+  }
   const text = clip(body?.text, MAX.field);
   if (!text)
     return {
@@ -1462,6 +1527,12 @@ export function auditCheck(current, body, { at, id, auditor, rules = false }) {
           `Your check (at ${check.build}): ${check.what}`,
           `Why it doesn't hold: ${relayText(text)}`,
           `Fix what it names, run the check again, then record it: node ~/.claude/skills/dev-desk/desk.mjs items verify ${item.number} "<what was checked>" --result "<command and its output>" --build <sha>`,
+          // #98: a helper built it: the fix goes back to that same helper, like a failed card.
+          ...(handoffs && item.helper?.thread
+            ? [
+                `A helper built it (chat ${item.helper.thread}): send it node ~/.claude/skills/dev-desk/desk.mjs items brief ${item.number} --fix as a follow-up (t3_thread_send), then verify the new build; the standing auditor re-checks that build.`,
+              ]
+            : []),
         ].join("\n"),
       },
     ].slice(-20);

@@ -411,6 +411,11 @@ async function role(value, options) {
         `Asked Rigo to make this chat the auditor (${asked.body.pending.text}). Until he allows it, audit confirm/dispute are refused.`,
       );
     if (asked.status === 403) fail(asked.body?.error ?? "The hub refused.");
+    // #98: this chat already is the auditor Rigo allowed; nothing to ask.
+    if (asked.status === 200 && asked.body?.auditor === threadId)
+      return console.log(
+        "This chat is the auditor Rigo allowed: confirm, dispute and file findings as before.",
+      );
     // An older hub without #93's rules: the role is recorded as before.
   }
   let app = given.app ?? null;
@@ -474,7 +479,8 @@ async function asks(options) {
       signal: AbortSignal.timeout(4_000),
     });
     if (!response.ok) return;
-    const { asks: open, waiting, rigoSpokeAt } = await response.json();
+    // #98 gap 8: `batches` (proposed, on Rigo's list for his Approve) from a hub with the flag on.
+    const { asks: open, waiting, rigoSpokeAt, batches = null } = await response.json();
     const list = Array.isArray(open) ? open : [];
     if (input.stop_hook_active) {
       // The agent had its turn to file them: whatever it left goes to Rigo as it is.
@@ -499,7 +505,7 @@ async function asks(options) {
     } catch {}
     const startedAt = turnStartedAt(transcript);
     const reply = lastReplyText(transcript);
-    const unfiled = unfiledQuestions({ asks: list, startedAt, reply, waiting });
+    const unfiled = unfiledQuestions({ asks: list, startedAt, reply, waiting, batches });
     if (unfiled.length > 0) {
       NodeFS.mkdirSync(NodePath.dirname(pendingPath), { recursive: true });
       NodeFS.writeFileSync(
@@ -515,6 +521,7 @@ async function asks(options) {
       reply,
       waiting,
       rigoSpokeAt,
+      batches,
     });
     if (decision) {
       // #76: record what this check reminded of, so it (and the hub's settle check) stays quiet
@@ -968,7 +975,7 @@ async function items(sub, allArgs) {
   items answer <#n> <question id> "<answer>"     # dev thread (#74): answer a helper's question that is yours to decide; never Rigo's
   items escalate <#n> <question id>|block        # dev thread (#74): pass a helper's question on to Rigo (his call: scope, security, cost, anything users see)
   items decided <#n> "<decision>" [--source "<where Rigo said it>"]   # #75: record a decision Rigo made anywhere, before anyone acts on it
-  items progress <#n> planned|helper|building|merged "<one line: what's happening>"
+  items progress <#n> planned|helper|building|merged "<one line: what's happening>"   # merged: "<sha>: <what changed, how to check it>" (#98: the hub writes the merge note); helper on a shared item: "<helper chat id>: <its part>"
   items foryou <#n> --next "<one or two plain lines: what Rigo does next>" [--answer "<short answer to his latest note>"]   |   items foryou <#n> --clear
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
@@ -1047,6 +1054,10 @@ async function items(sub, allArgs) {
           item.progress ? `progress ${item.progress.stage} ${item.progress.at.slice(11, 16)}Z` : "",
           item.pinned ? "pinned" : "",
           item.helper ? `helper chat ${item.helper.thread}` : "",
+          // #98: helpers sharing the item, each with its part.
+          (item.helpers ?? []).length > 1
+            ? `shared by ${item.helpers.map((h) => `${h.thread}${h.part ? ` (${h.part})` : ""}`).join(", ")}`
+            : "",
           item.urgent ? "urgent" : "",
           flagMark(item),
           item.kind === "plumbing" ? `plumbing${auditMark(item)}` : "",
@@ -1533,6 +1544,17 @@ async function items(sub, allArgs) {
   console.log(
     `${sub} done: #${item.number} ${item.title}${sub === "add" && options.status ? ` (${options.status})` : ""}.`,
   );
+  // #98 gap 1: the re-check goes to the standing auditor Rigo allowed, never a new chat.
+  if (sub === "verify") console.log(await auditorHint(item.number, options.build));
+}
+
+/** #98 gap 1: where a plumbing check's re-check goes: the standing auditor chat Rigo allowed. */
+async function auditorHint(number, build) {
+  const who = await call("/fleet/accountability/auditor").catch(() => ({ status: 0 }));
+  if (who.status !== 200) return "Now the auditor re-checks it (AUDITOR.md).";
+  if (!who.body?.thread)
+    return 'No auditor yet: start one Codex child (delegate_task) with "Run an auditor pass: follow ~/.claude/skills/dev-desk/AUDITOR.md." It runs desk.mjs role auditor once, and Rigo allows it once; after that it is the standing auditor.';
+  return `Now send the re-check to the standing auditor chat ${who.body.thread}${who.body.title ? ` (${who.body.title})` : ""} with t3_thread_send: "Re-check #${number} at ${build ?? "<build>"}: follow ~/.claude/skills/dev-desk/AUDITOR.md §3b." Don't start a new auditor chat: only the one Rigo allowed may confirm or dispute.`;
 }
 
 const AUDIT_USAGE = `Usage (the auditor, #80; see AUDITOR.md):
@@ -1540,8 +1562,9 @@ const AUDIT_USAGE = `Usage (the auditor, #80; see AUDITOR.md):
   node desk.mjs audit finding <contract-break|false-claim|unkept-promise|drift|note> "<one line>" --evidence "<command and result, or file:line>" --origin <repo#n or chat id> [--chat <audited chat id>] [--rule "<rule, a few words>"]
   node desk.mjs audit list
   node desk.mjs audit summary [--since <iso>]
-  node desk.mjs audit confirm <#n> "<what you re-checked>" [--chat <dev thread id>]   # #91: a plumbing item's agent check holds: it passes
-  node desk.mjs audit dispute <#n> "<why it doesn't hold>" [--chat <dev thread id>]   # #91: back to the dev thread with the reason`;
+  node desk.mjs audit confirm <#n> "<what you re-checked>" --build <sha> [--chat <dev thread id>]   # #91: a plumbing item's agent check holds: it passes (#98: --build is the check's build you re-ran)
+  node desk.mjs audit dispute <#n> "<why it doesn't hold>" --build <sha> [--chat <dev thread id>]   # #91: back to the dev thread with the reason
+  node desk.mjs audit who   # #98: the standing auditor chat Rigo allowed (re-checks and hourly runs go to it)`;
 
 /** The heads of the dev and production branches of the fleet repo, as its remote has them. */
 function fleetHeads(repo) {
@@ -1589,6 +1612,20 @@ async function audit(sub, args) {
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
     return console.log(JSON.stringify(answer.body, null, 2));
   }
+  if (sub === "who") {
+    // #98 gap 1: the standing auditor chat (hubSettings.auditor, set by Rigo's Allow).
+    const answer = await call("/fleet/accountability/auditor");
+    if (answer.status !== 200)
+      fail("This hub doesn't name its standing auditor yet (#98's flag is off here).");
+    const a = answer.body;
+    if (!a.thread)
+      return console.log(
+        "No auditor yet: a chat asks with desk.mjs role auditor; Rigo allows it once.",
+      );
+    return console.log(
+      `Auditor: ${a.thread}${a.title ? ` (${a.title})` : ""}${a.machine ? ` on ${a.machine}` : ""}, since ${a.since ?? "?"}.${a.thread === thisThread() ? " That is this chat." : ""}\nSend it each re-check and the after-release pass (t3_thread_send); its hourly run is scheduled in that same chat.`,
+    );
+  }
   if (sub === "list") {
     const answer = await call("/fleet/accountability/findings");
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
@@ -1612,6 +1649,8 @@ async function audit(sub, args) {
         item: n,
         text: words.join(" "),
         chat: options.chat || undefined,
+        // #98 gap 2: the build this verdict re-checked; the hub refuses one for an older check.
+        build: options.build || undefined,
         actor: thisThread(),
       }),
     });

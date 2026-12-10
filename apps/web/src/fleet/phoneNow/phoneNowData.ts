@@ -8,6 +8,7 @@ import {
   needLink,
   NeedsCountSchema,
   NeedSchema,
+  needSource,
   ReminderSchema,
 } from "../needs/needsData";
 
@@ -232,6 +233,29 @@ export function asksByChat(asks: ReadonlyArray<Ask>): ReadonlyArray<AskChat> {
     else chats.push({ threadId: ask.threadId, chat: ask.chat, app: ask.app, asks: [ask] });
   }
   return chats;
+}
+
+/** Work Item #98 "Agent hand-offs: close the gaps". */
+export const HANDOFFS_FLAG = "6f4e344c8150";
+
+/**
+ * #98 gap 7: where a chat's questions come from, for its Needs you row: repo › chat, then the
+ * items they sit on ("Agent asks" for the pinned entry, never "#0"). "A chat" when nothing
+ * names it.
+ */
+export function askChatSource(chat: AskChat): string {
+  const first = chat.asks[0];
+  const source = needSource({
+    app: first?.app ?? chat.app,
+    agent: first?.agent ?? null,
+    chat: first?.chat ?? chat.chat,
+  });
+  const items = [
+    ...new Set(
+      chat.asks.map((ask) => (ask.item.number === 0 ? "Agent asks" : `#${ask.item.number}`)),
+    ),
+  ];
+  return source.length > 0 ? [...source, items.join(", ")].join(" › ") : "A chat";
 }
 
 /** A ticket title from what they said: its first sentence, trimmed to a short line. */

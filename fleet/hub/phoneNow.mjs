@@ -73,7 +73,8 @@ export function phoneNow(
     const where = {
       threadId,
       environmentId: chat?.environmentId ?? null,
-      chat: chat?.title ?? null,
+      // #98 gap 7: the chat's last known name once its machine stops reporting it.
+      chat: chat?.title ?? state?.chatTitle ?? null,
       app: itemsApp(state, apps),
       agent: agentName(state),
       machine: chat?.machine ?? null,
