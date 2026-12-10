@@ -95,3 +95,29 @@ describe("#101 flag off: today's addresses", () => {
     expect(itemHref("t1", "e1")).toBe("/e1/t1");
   });
 });
+
+describe("one address: links in a hub document", () => {
+  const origin = "https://hub.example";
+  const doc = { anyTarget: true, base: "https://hub.example/a/abc123" };
+
+  it("opens links to T3's own pages in place, whatever their target", () => {
+    expect(frameLinkInPlace({ href: "/repos/precon", target: "" }, origin, doc)).toBe(
+      "/repos/precon",
+    );
+    expect(frameLinkInPlace({ href: "/e1/t1?item=4", target: "" }, origin, doc)).toBe(
+      "/e1/t1?review&item=4",
+    );
+    expect(frameLinkInPlace({ href: "/a/def456", target: "_self" }, origin, doc)).toBe("/a/def456");
+    expect(frameLinkInPlace({ href: "/hub/overview", target: "" }, origin, doc)).toBe(
+      "/hub/overview",
+    );
+  });
+
+  it("leaves in-page anchors, files, the hub's framed pages and other sites alone", () => {
+    expect(frameLinkInPlace({ href: "#notes", target: "" }, origin, doc)).toBeNull();
+    expect(frameLinkInPlace({ href: "/a/abc123/shot.png", target: "" }, origin, doc)).toBeNull();
+    expect(frameLinkInPlace({ href: "/images/x.png", target: "" }, origin, doc)).toBeNull();
+    expect(frameLinkInPlace({ href: "/fleet/how", target: "" }, origin, doc)).toBeNull();
+    expect(frameLinkInPlace({ href: "https://github.com/x", target: "" }, origin, doc)).toBeNull();
+  });
+});

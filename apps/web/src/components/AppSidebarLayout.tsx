@@ -42,7 +42,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
-import { useIsReview } from "./review/reviewWindow";
+import { useReviewHidesSidebar } from "./review/reviewWindow";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -331,7 +331,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const phoneNoSidebarPage = useLocation({
     select: (location) => phoneHidesSidebarButton(location.pathname, navRules),
   });
-  const isReview = useIsReview();
+  const isReview = useReviewHidesSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { toggleSidebar, isMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
@@ -447,7 +447,7 @@ export function AppSidebarLayout({
   useLinkMenu();
   // The Review window and (#35) a chat in the repo page's pop-up show the chat alone. Review
   // is the address's, so leaving it (Back, another page) brings the sidebar back.
-  const isReview = useIsReview();
+  const isReview = useReviewHidesSidebar();
   const showSidebar = showSidebarProp && !isReview && !isChatPopup;
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));

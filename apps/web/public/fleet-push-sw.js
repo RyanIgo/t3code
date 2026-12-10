@@ -26,7 +26,7 @@ self.addEventListener("push", (event) => {
           : "";
         const body = newest
           ? `${source ? `${source}\n` : ""}${newest.text}`
-          : "Open Now to see it.";
+          : "Open Home to see it.";
         return self.registration.showNotification(title, {
           body,
           tag: "fleet-needs",

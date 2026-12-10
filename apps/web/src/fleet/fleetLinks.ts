@@ -86,17 +86,32 @@ export const repoHref = (app: string, ticket?: string | null): string =>
 export function frameLinkInPlace(
   anchor: { readonly href: string; readonly target: string },
   origin: string,
+  options: {
+    /** A document's links: every link to T3's own pages, whatever its target. */
+    readonly anyTarget?: boolean;
+    /** The framed page's own address, for its relative links. */
+    readonly base?: string;
+  } = {},
 ): string | null {
-  if (anchor.target !== "_top" && anchor.target !== "_blank" && anchor.target !== "_parent")
-    return null;
+  const leaves =
+    anchor.target === "_top" || anchor.target === "_blank" || anchor.target === "_parent";
+  if (!leaves && !options.anyTarget) return null;
+  if (anchor.href === "" || anchor.href.startsWith("#")) return null;
   let url: URL;
   try {
-    url = new URL(anchor.href, origin);
+    url = new URL(anchor.href, options.base ?? origin);
   } catch {
     return null;
   }
   if (url.origin !== origin || url.pathname.startsWith("/fleet/")) return null;
+  if (options.anyTarget && !isAppPagePath(url.pathname)) return null;
   return itemAddress(`${url.pathname}${url.search}${url.hash}`);
+}
+
+/** One of T3's own pages: Home and hub screens, a repo, a document, or a chat; not a file. */
+function isAppPagePath(pathname: string): boolean {
+  if (/\.[a-z0-9]{1,5}$/i.test(pathname)) return false;
+  return /^\/(?:$|repos\/.+|hub\/[^/]+$|a\/[0-9a-f]{6,40}$|[^/]+\/[^/]+$)/i.test(pathname);
 }
 
 const inPlaceDocs = new WeakSet<Document>();
@@ -104,6 +119,7 @@ const inPlaceDocs = new WeakSet<Document>();
 export function installFrameLinksInPlace(
   doc: Document | null | undefined,
   open: (path: string) => void,
+  anyTarget = false,
 ): void {
   if (!doc || inPlaceDocs.has(doc)) return;
   inPlaceDocs.add(doc);
@@ -113,10 +129,11 @@ export function installFrameLinksInPlace(
     const anchor = (event.target as Element | null)?.closest?.(
       "a[href]",
     ) as HTMLAnchorElement | null;
-    if (!anchor) return;
+    if (!anchor || anchor.hasAttribute("download")) return;
     const path = frameLinkInPlace(
       { href: anchor.getAttribute("href") ?? "", target: anchor.target },
       window.location.origin,
+      { anyTarget, base: doc.URL },
     );
     if (path === null) return;
     event.preventDefault();

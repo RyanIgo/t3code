@@ -6,6 +6,7 @@ import { cn } from "~/lib/utils";
 import {
   setReviewView,
   type ReviewView,
+  useIsReview,
   useOneAddress,
   useReviewNavigation,
   useReviewView,
@@ -25,7 +26,9 @@ const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string 
 export function ReviewViewSwitch() {
   const view = useReviewView();
   const onHub = useOnHub();
-  const exitShown = useOneAddress();
+  // Only in Review: the desktop Home's Work Items pane shares this header.
+  const isReview = useIsReview();
+  const exitShown = useOneAddress() && isReview;
   if (!onHub) return null;
   return (
     <>
