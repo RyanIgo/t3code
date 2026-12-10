@@ -918,7 +918,11 @@ function batchLine(batch) {
   const cut = batch.release
     ? ` · release branch ${batch.release.branch} at ${batch.release.commit.slice(0, 10)}`
     : "";
-  return `batch #${batch.number} [id ${batch.id}]${decided}: ${items}${unpassed} · ${batch.summary}${cut}`;
+  // #89: Rigo's Deploy anyway, a logged bypass of the must-pass gate.
+  const bypass = batch.bypass
+    ? ` · DEPLOY ANYWAY by Rigo${batch.bypass.carried?.length ? ` (carries unflaggable ${batch.bypass.carried.map((n) => `#${n}`).join(", ")})` : ""}: ${batch.bypass.reason ?? "no reason given"}`
+    : "";
+  return `batch #${batch.number} [id ${batch.id}]${decided}: ${items}${unpassed}${bypass} · ${batch.summary}${cut}`;
 }
 
 /**

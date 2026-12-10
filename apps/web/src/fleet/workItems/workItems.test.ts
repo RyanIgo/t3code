@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chatItemCounts,
+  deployHeldBack,
+  parseItemsMeta,
   cleanUrl,
   currentChoice,
   flagKey,
@@ -613,5 +615,36 @@ describe("For you's next step when the agent hasn't set one (#61)", () => {
       "Nothing is waiting on you; the agent hasn't said what's next.",
     );
     expect(nextFallback(item({}, false))).toBeNull();
+  });
+});
+
+describe("#89 Deploy anyway: the hub's gate and the batch's bypass", () => {
+  it("reads what holds Deploy back, and the bypass on a batch", () => {
+    const meta = parseItemsMeta({
+      deployGate: { batch: "b1", batchNumber: 3, unpassed: [2, 5], blockers: [5] },
+      batches: [
+        {
+          id: "b1",
+          number: 3,
+          status: "approved",
+          items: [1, 2, 5],
+          bypass: { at: "2026-12-10T10:00:00Z", reason: null, unpassed: [2, 5], carried: [5] },
+        },
+      ],
+    });
+    expect(meta.deployGate).toEqual({
+      batch: "b1",
+      batchNumber: 3,
+      unpassed: [2, 5],
+      blockers: [5],
+    });
+    expect(deployHeldBack(meta.deployGate)).toBe(true);
+    expect(meta.batches[0]?.bypass).toMatchObject({ reason: null, carried: [5] });
+  });
+
+  it("an older hub with no gate holds nothing back, and a plain batch has no bypass", () => {
+    const meta = parseItemsMeta({ batches: [{ id: "b1", number: 1, status: "proposed" }] });
+    expect(deployHeldBack(meta.deployGate)).toBe(false);
+    expect(meta.batches[0]?.bypass).toBeNull();
   });
 });

@@ -214,5 +214,46 @@ describe("auditContext", () => {
     const all = auditContext(doc, { since: "2026-12-10T00:00:00Z", nowMs: 0 });
     expect(all.chats[0].items).toHaveLength(2);
     expect(all.chats[0].batches).toHaveLength(1);
+    expect(context.bypasses).toEqual([]);
+  });
+
+  it("#89: lists Rigo's Deploy anyway presses as information, never a break", () => {
+    const doc = {
+      ...auditorDoc(),
+      accountability: { findings: [], lastRunAt: "2026-12-10T09:00:00Z" },
+      workItems: {
+        [DEV]: {
+          items: [],
+          batches: [
+            {
+              id: "b2",
+              number: 2,
+              status: "approved",
+              proposedAt: "2026-12-10T09:10:00Z",
+              decidedAt: "2026-12-10T09:20:00Z",
+              bypass: {
+                at: "2026-12-10T09:20:00Z",
+                by: "rigo",
+                reason: "demo at 3",
+                unpassed: [4, 5],
+                carried: [5],
+              },
+            },
+          ],
+        },
+      },
+    };
+    const context = auditContext(doc, { nowMs: Date.parse("2026-12-10T10:00:00Z"), roles: {} });
+    expect(context.bypasses).toEqual([
+      {
+        threadId: DEV,
+        batch: 2,
+        at: "2026-12-10T09:20:00Z",
+        reason: "demo at 3",
+        unpassed: [4, 5],
+        carried: [5],
+      },
+    ]);
+    expect(context.bypassNote).toMatch(/information, never .*contract break/);
   });
 });

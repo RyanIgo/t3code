@@ -201,6 +201,13 @@ describe("who/where stamps (#70)", () => {
 
 describe("Rigo's override in the log (#68)", () => {
   it("logs the override with his reason", () => {
+    // #89: Deploy anyway reads as a bypass in the log, with Rigo's reason.
+    expect(
+      activityWhat({ op: "deploy-request", urgency: "now", anyway: { reason: "demo at 3" } }, {}),
+    ).toBe("asked for a deploy anyway (bypass): demo at 3");
+    expect(activityWhat({ op: "deploy-request", urgency: "now", anyway: {} }, {})).toBe(
+      "asked for a deploy anyway (bypass)",
+    );
     expect(activityWhat({ op: "release-override", reason: "hub was down" }, {})).toBe(
       "overrode the batch step: hub was down",
     );

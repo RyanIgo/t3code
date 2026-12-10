@@ -31,6 +31,11 @@ Check facts yourself (git, the live build, the hub); never take an agent's word 
    batch doesn't name. An agent marking an item Done or approving a batch (only Rigo, stamped
    `rigo`). An ask left only in a chat reply instead of filed (`items block` / `items ask`). Test
    cards that don't point at the preview. A helper that deployed or posted cards.
+   **Deploy anyway is not a break (#89):** a batch with `bypass` (the bundle's `bypasses`) is
+   Rigo's logged choice to ship unpassed items, with his reason. Count them in your reply as
+   information ("2 deploys anyway"); never file one as `contract-break` or `false-claim`. An
+   unpassed item in a bypassed batch is named by the batch, so it isn't "items the batch doesn't
+   name".
 3. **Promises.** "I'll post the card", "next I'll…", "will deploy when free" in a note or reply,
    with nothing after it by this run.
 4. **Silence.** A helper item with no check-in for over 30 minutes and no stall flag already
@@ -56,4 +61,4 @@ The same origin and claim filed again only counts again.
 ## 4. End
 
 Reply in three lines or fewer: how many chats you checked, what you filed (severity and one line
-each), or "Nothing to raise." Then stop.
+each), or "Nothing to raise", plus the number of Deploy anyway bypasses if any. Then stop.

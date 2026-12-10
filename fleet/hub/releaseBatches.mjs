@@ -22,10 +22,12 @@ export const itemPassed = (item) => item?.status === "done" && !item.wontDo;
 export const shipsUnflagged = (item) => item?.flagged === false || Boolean(item?.unflaggable);
 const onDevBranch = (item) =>
   item.progress?.stage === "merged" || item.status === "test" || item.status === "done";
-export const unflaggedBlockers = (state) =>
+export const unflaggedBlockers = (state, batch = null) =>
   (state?.items ?? []).filter(
     (item) =>
       shipsUnflagged(item) &&
+      // #89: Rigo ticked "Deploy anyway" naming it, so this batch carries it live on purpose.
+      !(batch?.bypass?.carried ?? []).includes(item.number) &&
       onDevBranch(item) &&
       !itemPassed(item) &&
       !item.reverted &&
@@ -85,11 +87,15 @@ function newBatch(state, { at, id, by, items, summary }) {
  * The batch ops. `who` is the actor for the audit: the chat's thread id for the agent, "rigo"
  * for Rigo. `rigo` says whether the request is Rigo's (the hub's owner check).
  */
-export function changeBatches(state, body, { at, id, who, rigo, helper = false }) {
+export function changeBatches(state, body, { at, id, who, rigo, helper = false, by = "Rigo" }) {
   state.batches ??= [];
   const op = body.op;
   if (helper && op !== "release-withdraw")
     return { error: "A helper never proposes or deploys a release batch; the dev thread does." };
+  if (op === "release-override" && body.bypass === true) {
+    if (!rigo) return { error: "Only Rigo deploys anyway." };
+    return deployAnyway(state, body, { at, id, who, by });
+  }
   if (op === "release-override") {
     // #68: Rigo's logged way past the proposal step (the dev thread can't propose, the hub was
     // down). Taken only from the hub's own page, like an approval.
@@ -213,6 +219,108 @@ export function changeBatches(state, body, { at, id, who, rigo, helper = false }
   };
 }
 
+/**
+ * #89: what stands between Rigo's Deploy press and a batch: the batch it would approve or use (a
+ * usable approved one, else the newest proposal), its items that haven't passed, and the
+ * unflaggable items (#69) that would ship live with it. Empty lists mean Deploy goes through.
+ */
+export function deployGate(state, batchId = null) {
+  const batches = state?.batches ?? [];
+  const named = batchId
+    ? batches.find(
+        (b) => b.id === batchId || String(b.number) === String(batchId).replace(/^#/, ""),
+      )
+    : null;
+  const batch =
+    (named && (named.status === "proposed" || usableBatch(state, named.id) === named)
+      ? named
+      : null) ??
+    (batchId ? null : (usableBatch(state) ?? batches.findLast((b) => b.status === "proposed"))) ??
+    null;
+  const byNumber = new Map((state?.items ?? []).map((item) => [item.number, item]));
+  const unpassed =
+    batch?.status === "proposed" ? batch.items.filter((n) => !itemPassed(byNumber.get(n))) : [];
+  const blockers = unflaggedBlockers(state, batch).map((item) => item.number);
+  return { batch, unpassed, blockers };
+}
+
+/**
+ * #89: "Deploy anyway", `release-override`'s bypass: approves the batch Deploy would, unpassed
+ * items and all. An unflaggable item (#69) still blocks unless his second confirm named it
+ * (`carry`). Logged on the batch and in each bypassed item's History.
+ */
+function deployAnyway(state, body, { at, id, who, by }) {
+  const gate = deployGate(state, body.batch ?? null);
+  if (body.batch && !gate.batch)
+    return { error: `Batch ${body.batch} isn't waiting for you or approved and unused.` };
+  const carry = new Set(
+    (Array.isArray(body.carry) ? body.carry : []).map((n) => Number(String(n).replace(/^#/, ""))),
+  );
+  const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
+  const unconfirmed = gate.blockers.filter((n) => !carry.has(n));
+  if (unconfirmed.length)
+    return {
+      error: `${unconfirmed.map((n) => `#${n} ${byNumber.get(n)?.title ?? ""}`.trim()).join("; ")} can't sit behind a flag and hasn't passed, so it ships live. Tick the confirm naming it to carry it anyway.`,
+      blockers: unconfirmed,
+    };
+  if (gate.unpassed.length === 0 && gate.blockers.length === 0)
+    return { error: "Nothing here is held back: press Deploy." };
+  const reason = text(body.reason);
+  let batch = gate.batch;
+  if (!batch) {
+    batch = newBatch(state, {
+      at,
+      id,
+      by: who,
+      items: passedWaiting(state),
+      summary: "Rigo pressed Deploy anyway",
+    });
+  }
+  const fromProposal = batch.status === "proposed";
+  batch.items = [...new Set([...batch.items, ...gate.blockers])];
+  batch.notPassed = batch.items.filter((n) => !itemPassed(byNumber.get(n)));
+  batch.bypass = {
+    at,
+    by: who,
+    reason,
+    unpassed: [...new Set([...gate.unpassed, ...gate.blockers])],
+    carried: gate.blockers,
+  };
+  if (batch.status === "proposed" || !batch.decidedAt) {
+    batch.status = "approved";
+    batch.decidedAt = at;
+    batch.decidedBy = who;
+  }
+  batch.reason = reason ?? batch.reason ?? null;
+  const named = batch.bypass.unpassed.map((n) => `#${n}`).join(", ");
+  log(
+    batch,
+    at,
+    who,
+    "deploy anyway",
+    `${named} not passed${gate.blockers.length ? `; carries unflaggable ${gate.blockers.map((n) => `#${n}`).join(", ")}` : ""}${reason ? `: ${reason}` : ""}`,
+  );
+  // The item's History: a record of the press (via), not feedback that reopens it (#83).
+  for (const n of batch.bypass.unpassed) {
+    const item = byNumber.get(n);
+    if (!item) continue;
+    item.comments = [
+      ...(item.comments ?? []),
+      {
+        id: `${id}-bypass-${n}`,
+        kind: "note",
+        by,
+        at,
+        text: `Deployed anyway before passing (bypass, batch #${batch.number})${gate.blockers.includes(n) ? ", carried live with no flag" : ""}: ${reason ?? "no reason given"}`,
+        images: [],
+        via: "bypass",
+      },
+    ];
+    item.updatedAt = at;
+  }
+  return { state, batch, fromProposal };
+}
+
 /** Passed items no deploy has shipped yet: what a batch may carry. */
 export const passedWaiting = (state) =>
   (state.items ?? [])
@@ -227,9 +335,9 @@ export const passedWaiting = (state) =>
  */
 export function approveForDeploy(state, { at, id }) {
   state.batches ??= [];
-  const blockers = unflaggedBlockers(state);
-  if (blockers.length) return { error: blockerError(blockers) };
   const ready = usableBatch(state);
+  const blockers = unflaggedBlockers(state, ready);
+  if (blockers.length) return { error: blockerError(blockers) };
   if (ready) return { batch: ready, reused: true };
   const proposed = state.batches.findLast((batch) => batch.status === "proposed");
   if (proposed) {
@@ -258,10 +366,11 @@ export function approveForDeploy(state, { at, id }) {
 
 /** deploy-start: the batch it runs under, or why it can't start. */
 export function bindBatch(state, deploy, batchId, { at, who }) {
-  // An unflaggable item that merged after the approval still holds the deploy back.
-  const blockers = unflaggedBlockers(state);
-  if (blockers.length) return { error: blockerError(blockers) };
   const batch = usableBatch(state, batchId);
+  // An unflaggable item that merged after the approval still holds the deploy back, unless Rigo's
+  // Deploy anyway named it for this batch (#89).
+  const blockers = unflaggedBlockers(state, batch);
+  if (blockers.length) return { error: blockerError(blockers) };
   if (!batch)
     return {
       error: batchId
@@ -306,6 +415,7 @@ export function batchClearance(workItems, batchId) {
         number: batch.number,
         status: batch.status,
         ...(batch.override ? { override: true } : {}),
+        ...(batch.bypass ? { bypass: batch.bypass } : {}),
         items: batch.items,
         summary: batch.summary,
         ...(batch.release ? { release: batch.release } : {}),

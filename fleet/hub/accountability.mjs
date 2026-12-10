@@ -244,10 +244,27 @@ export function auditContext(doc, { since = null, nowMs, chats = new Map(), role
       deploys,
     });
   }
+  // #89: Rigo's "Deploy anyway" presses in the window. Information for the auditor to count,
+  // never a contract break: the bypass is his logged choice.
+  const bypasses = out.flatMap((chat) =>
+    chat.batches
+      .filter((batch) => batch.bypass && after(batch.bypass.at))
+      .map((batch) => ({
+        threadId: chat.threadId,
+        batch: batch.number,
+        at: batch.bypass.at,
+        reason: batch.bypass.reason ?? null,
+        unpassed: batch.bypass.unpassed ?? [],
+        carried: batch.bypass.carried ?? [],
+      })),
+  );
   return {
     since: new Date(start).toISOString(),
     lastRunAt: doc?.accountability?.lastRunAt ?? null,
     chats: out,
+    bypasses,
+    bypassNote:
+      "Deploy anyway (bypass) is Rigo's logged choice: count it as information, never file it as a contract break.",
     openFindings: findingsView(doc, { closed: 0 }).open.map(({ id, severity, claim, origin }) => ({
       id,
       severity,

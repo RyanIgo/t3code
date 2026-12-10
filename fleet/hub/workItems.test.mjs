@@ -1163,6 +1163,124 @@ describe("work items", () => {
       );
     });
 
+    it("#89 Deploy anyway: one press approves a proposal carrying unpassed work, logged on the batch and the item's History", () => {
+      let state = step(
+        fourItems(),
+        { op: "release-propose", items: [1, 2], summary: "Header and footer" },
+        "10:00:00",
+        "agent",
+      );
+      // Only Rigo, and only through Deploy (the agent can't ask for a deploy at all).
+      expect(
+        error(state, { op: "deploy-request", urgency: "wait", anyway: { reason: "x" } }),
+      ).toMatch(/Only Rigo asks/);
+      expect(error(state, { op: "release-override", bypass: true, reason: "x" })).toMatch(
+        /Only Rigo deploys anyway/,
+      );
+      const asked = changeItems(
+        state,
+        { op: "deploy-request", urgency: "now", anyway: { reason: "demo at 3" } },
+        { at: at("10:01:00"), by: "Rigo", id: "r1", actor: "dev-thread-1", owner: "dev-thread-1" },
+      );
+      expect(asked.error).toBeUndefined();
+      state = asked.state;
+      const view = itemsView(state);
+      expect(view.batches).toHaveLength(1);
+      expect(view.batches[0]).toMatchObject({
+        status: "approved",
+        decidedBy: "rigo",
+        items: [1, 2],
+        bypass: { by: "rigo", reason: "demo at 3", unpassed: [2], carried: [] },
+      });
+      expect(view.batches[0].log.at(-1)).toMatchObject({
+        what: "deploy anyway",
+        note: "#2 not passed: demo at 3",
+      });
+      expect(view.deploys[0]).toMatchObject({ status: "requested", items: [1, 2], bypass: true });
+      const footer = view.items.find((item) => item.number === 2);
+      expect(footer.comments.at(-1)).toMatchObject({
+        kind: "note",
+        by: "Rigo",
+        via: "bypass",
+        text: "Deployed anyway before passing (bypass, batch #1): demo at 3",
+      });
+      // A record of the press, not feedback: the item stays where it was.
+      expect(footer.status).not.toBe("done");
+      // The deploy starts on that batch.
+      state = step(state, { op: "deploy-start" }, "10:02:00", "agent");
+      expect(itemsView(state).deploys[0].batch).toBe(view.batches[0].id);
+    });
+
+    it("#89 Deploy anyway: the reason is optional; cancelling hands the proposal back unbypassed", () => {
+      let state = step(
+        fourItems(),
+        { op: "release-propose", items: [1, 2], summary: "Header and footer" },
+        "10:00:00",
+        "agent",
+      );
+      state = step(state, { op: "deploy-request", urgency: "wait", anyway: {} }, "10:01:00");
+      expect(itemsView(state).batches[0].bypass.reason).toBeNull();
+      expect(itemsView(state).items[1].comments.at(-1).text).toMatch(/no reason given/);
+      state = step(state, { op: "deploy-cancel" }, "10:02:00");
+      expect(itemsView(state).batches[0].status).toBe("proposed");
+      expect(itemsView(state).batches[0].bypass).toBeUndefined();
+      // Nothing held back: plain Deploy is the button.
+      let clean = step(
+        fourItems(),
+        { op: "release-propose", items: [1], summary: "Header" },
+        "10:00:00",
+        "agent",
+      );
+      expect(error(clean, { op: "deploy-request", urgency: "wait", anyway: {} }, "Rigo")).toMatch(
+        /Nothing here is held back/,
+      );
+      clean = step(clean, { op: "deploy-request", urgency: "wait" }, "10:01:00");
+      expect(itemsView(clean).batches[0].bypass).toBeUndefined();
+    });
+
+    it("#89 Deploy anyway keeps #69: an unflaggable unpassed item blocks until the second confirm names it", () => {
+      let state = fourItems();
+      state = step(state, { op: "flag", item: 2, none: "schema change" }, "09:30:00", "agent");
+      state = step(
+        state,
+        { op: "progress", item: 2, stage: "merged", text: "Merged at abc1234" },
+        "09:31:00",
+        "agent",
+      );
+      expect(error(state, { op: "deploy-request", urgency: "wait" }, "Rigo")).toMatch(
+        /#2 Footer can't sit behind a flag/,
+      );
+      // Deploy anyway without the second confirm still blocks, naming it.
+      expect(
+        error(state, { op: "deploy-request", urgency: "wait", anyway: { reason: "go" } }, "Rigo"),
+      ).toMatch(/#2 Footer .*Tick the confirm naming it/);
+      // Naming another item isn't the confirm.
+      expect(
+        error(
+          state,
+          { op: "deploy-request", urgency: "wait", anyway: { reason: "go", carry: [3] } },
+          "Rigo",
+        ),
+      ).toMatch(/#2 Footer/);
+      state = step(
+        state,
+        { op: "deploy-request", urgency: "wait", anyway: { reason: "go", carry: [2] } },
+        "10:00:00",
+      );
+      const [batch] = itemsView(state).batches;
+      expect(batch).toMatchObject({
+        status: "approved",
+        items: [1, 3, 2],
+        bypass: { unpassed: [2], carried: [2] },
+      });
+      expect(itemsView(state).items[1].comments.at(-1).text).toMatch(
+        /carried live with no flag: go/,
+      );
+      // The carried item no longer holds this batch's deploy back.
+      state = step(state, { op: "deploy-start" }, "10:01:00", "agent");
+      expect(itemsView(state).deploys[0].batch).toBe(batch.id);
+    });
+
     it("Rigo's override: his alone, with a reason, approved at once and logged as an override", () => {
       const state = fourItems();
       expect(error(state, { op: "release-override", reason: "hub down" })).toMatch(

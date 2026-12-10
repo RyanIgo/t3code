@@ -1,4 +1,11 @@
-import { CheckIcon, PackageCheckIcon, RocketIcon, XIcon, ZapIcon } from "lucide-react";
+import {
+  CheckIcon,
+  PackageCheckIcon,
+  RocketIcon,
+  ShieldAlertIcon,
+  XIcon,
+  ZapIcon,
+} from "lucide-react";
 import { type ReactElement, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -7,6 +14,8 @@ import { cn } from "~/lib/utils";
 
 import {
   type Deploy,
+  type DeployGate,
+  deployHeldBack,
   type DeployStatus,
   openDeploy,
   type ReleaseBatch,
@@ -92,6 +101,11 @@ function BatchCard(props: {
           {BATCH_LABEL[batch.status]}
           {batch.override ? " · override" : ""}
         </span>
+        {batch.bypass ? (
+          <span className="rounded-full bg-warning/15 px-1.5 text-2xs text-warning">
+            deployed anyway
+          </span>
+        ) : null}
         <span className="text-muted-foreground">
           {batch.decidedAt ? clock(batch.decidedAt) : clock(batch.proposedAt)}
         </span>
@@ -116,6 +130,14 @@ function BatchCard(props: {
         ) : null}
       </div>
       <p className="mt-1">{batch.summary}</p>
+      {batch.bypass ? (
+        <p className="mt-0.5 text-muted-foreground">
+          Bypass: {batch.bypass.reason ?? "no reason given"}
+          {batch.bypass.carried.length > 0
+            ? ` · carries ${batch.bypass.carried.map((n) => `#${n}`).join(", ")} live with no flag`
+            : ""}
+        </p>
+      ) : null}
       <ul className="mt-1 flex flex-col gap-0.5">
         {batch.items.map((n) => (
           <li key={n} className={cn(notPassed.has(n) && "text-destructive")}>
@@ -125,6 +147,104 @@ function BatchCard(props: {
         ))}
       </ul>
     </li>
+  );
+}
+
+/** #89: what Deploy anyway sends: Rigo's optional reason and the unflaggable items he named. */
+export interface DeployAnyway {
+  readonly batch: string | null;
+  readonly reason: string;
+  readonly carry: ReadonlyArray<number>;
+}
+
+/**
+ * #89: Deploy pressed while the batch carries unpassed work: list it and offer Deploy anyway, with
+ * an optional reason. An unflaggable item (#69) ships live, so it needs its own named confirm.
+ */
+function DeployAnywayPanel(props: {
+  readonly gate: DeployGate;
+  readonly urgency: "wait" | "now";
+  readonly titles: ReadonlyMap<number, string>;
+  readonly busy: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: (anyway: DeployAnyway) => void;
+}) {
+  const { gate } = props;
+  const [reason, setReason] = useState("");
+  const [carry, setCarry] = useState<ReadonlySet<number>>(new Set());
+  const blockers = new Set(gate.blockers);
+  const unpassed = gate.unpassed.filter((n) => !blockers.has(n));
+  const ready = gate.blockers.every((n) => carry.has(n));
+  const name = (n: number) => `#${n} ${props.titles.get(n) ?? ""}`.trim();
+  return (
+    <section
+      role="dialog"
+      aria-label="Deploy anyway"
+      className="mt-3 rounded-lg border border-warning/60 bg-warning/5 px-3 py-2 text-xs"
+    >
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+        <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
+        {gate.batchNumber !== null ? `Batch #${gate.batchNumber}` : "This deploy"} carries work that
+        hasn't passed your checks
+      </h3>
+      {unpassed.length > 0 ? (
+        <ul className="mt-1.5 flex flex-col gap-0.5">
+          {unpassed.map((n) => (
+            <li key={n}>{name(n)} · not passed yet</li>
+          ))}
+        </ul>
+      ) : null}
+      {gate.blockers.length > 0 ? (
+        <div className="mt-1.5 flex flex-col gap-1">
+          <p className="font-medium text-destructive">
+            Can't sit behind a flag, so it ships live. It blocks until you name it:
+          </p>
+          {gate.blockers.map((n) => (
+            <label key={n} className="flex cursor-pointer items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={carry.has(n)}
+                onChange={(event) => {
+                  const next = new Set(carry);
+                  if (event.target.checked) next.add(n);
+                  else next.delete(n);
+                  setCarry(next);
+                }}
+              />
+              <span>Ship {name(n)} live anyway, with no flag</span>
+            </label>
+          ))}
+        </div>
+      ) : null}
+      <input
+        type="text"
+        value={reason}
+        maxLength={200}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="Why (optional, one line)"
+        aria-label="Why deploy anyway (optional)"
+        className="mt-2 w-full rounded-md border bg-background px-2 py-1 text-sm"
+      />
+      <p className="mt-1 text-muted-foreground">
+        One press approves the batch and asks for the deploy. It's logged on the batch and in each
+        item's History as a bypass.
+      </p>
+      <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+        <Button size="sm" variant="outline" disabled={props.busy} onClick={props.onCancel}>
+          Cancel
+        </Button>
+        <Button
+          size="sm"
+          disabled={props.busy || !ready}
+          onClick={() =>
+            props.onConfirm({ batch: gate.batch, reason: reason.trim(), carry: [...carry] })
+          }
+        >
+          <ShieldAlertIcon /> Deploy anyway{props.urgency === "now" ? " now" : ""}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -180,11 +300,14 @@ export function DeploysView(props: {
   readonly onOverride: (reason: string) => Promise<void>;
   readonly items: ReadonlyArray<WorkItem>;
   readonly now: Date;
-  readonly onRequest: (urgency: "wait" | "now") => Promise<void>;
+  /** #89: what holds Deploy back; with anything in it, Deploy opens Deploy anyway instead. */
+  readonly gate: DeployGate;
+  readonly onRequest: (urgency: "wait" | "now", anyway?: DeployAnyway) => Promise<void>;
   readonly onCancel: () => Promise<void>;
   readonly onOpenItem: (id: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [anywayFor, setAnywayFor] = useState<"wait" | "now" | null>(null);
   const open = openDeploy(props.deploys);
   const waiting = waitingToDeploy(props.items);
   const past = props.deploys.filter((d) => d !== open).toReversed();
@@ -194,6 +317,10 @@ export function DeploysView(props: {
     void action().finally(() => setBusy(false));
   };
   const canExpedite = open?.status === "requested" && open.urgency === "wait";
+  const heldBack = open === null && deployHeldBack(props.gate);
+  // Held back: Deploy lists what hasn't passed and offers Deploy anyway (#89).
+  const press = (urgency: "wait" | "now") =>
+    heldBack ? setAnywayFor(urgency) : run(() => props.onRequest(urgency));
   const titles = new Map(props.items.map((item) => [item.number, item.title]));
   const pending = props.batches.filter((b) => b.status === "proposed" || b.status === "approved");
   const pastBatches = props.batches
@@ -226,7 +353,7 @@ export function DeploysView(props: {
             size="sm"
             variant="outline"
             disabled={busy || open !== null}
-            onClick={() => run(() => props.onRequest("wait"))}
+            onClick={() => press("wait")}
           >
             <RocketIcon /> Deploy when free
           </Button>
@@ -241,12 +368,25 @@ export function DeploysView(props: {
           <Button
             size="sm"
             disabled={busy || (open !== null && !canExpedite)}
-            onClick={() => run(() => props.onRequest("now"))}
+            onClick={() => press("now")}
           >
             <ZapIcon /> {canExpedite ? "Expedite" : "Deploy now"}
           </Button>
         </Tip>
       </div>
+
+      {anywayFor !== null && heldBack ? (
+        <DeployAnywayPanel
+          gate={props.gate}
+          urgency={anywayFor}
+          titles={titles}
+          busy={busy}
+          onCancel={() => setAnywayFor(null)}
+          onConfirm={(anyway) =>
+            run(() => props.onRequest(anywayFor, anyway).then(() => setAnywayFor(null)))
+          }
+        />
+      ) : null}
 
       <section className="mt-3">
         <div className="mb-1 flex items-center gap-1">

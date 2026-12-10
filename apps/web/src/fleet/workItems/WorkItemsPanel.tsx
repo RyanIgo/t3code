@@ -71,7 +71,7 @@ import { ItemsBrowserPane } from "./ItemsBrowserPane";
 import { Linked } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import { ChatArchiveDelete, ItemDeletePopover } from "./DeleteControls";
-import { DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
+import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
 import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } from "./pictures";
@@ -227,9 +227,21 @@ function WorkItemsOnHub(props: {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const requestDeploy = async (urgency: "wait" | "now") => {
+  const requestDeploy = async (urgency: "wait" | "now", anyway?: DeployAnyway) => {
     try {
-      const { message } = await changeWorkItems(threadId, { op: "deploy-request", urgency });
+      const { message } = await changeWorkItems(threadId, {
+        op: "deploy-request",
+        urgency,
+        ...(anyway
+          ? {
+              anyway: {
+                batch: anyway.batch,
+                reason: anyway.reason || null,
+                carry: anyway.carry,
+              },
+            }
+          : {}),
+      });
       // The hub tells the agent when the chat's machine collects wakes; otherwise this window does.
       if (message !== null && !meta.hubWakes && notifier.canSend) {
         await notifier.ask(message);
@@ -397,6 +409,7 @@ function WorkItemsOnHub(props: {
               <DeploysView
                 deploys={meta.deploys}
                 batches={meta.batches}
+                gate={meta.deployGate}
                 onDecide={(batch, decision) =>
                   changeWorkItems(threadId, { op: `release-${decision}`, batch }).then(
                     () => undefined,

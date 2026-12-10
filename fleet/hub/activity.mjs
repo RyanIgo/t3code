@@ -80,6 +80,11 @@ const COMMENT_WHAT = {
 /** What an op did, in a few words; null for ops that aren't worth an audit line (reads, snoozes). */
 export function activityWhat(body, result) {
   const op = body?.op;
+  // #89: Deploy anyway, Rigo's logged bypass of the must-pass gate.
+  if (op === "deploy-request" && body.anyway)
+    return withText("asked for a deploy anyway (bypass)", body.anyway.reason);
+  if (op === "release-override" && body.bypass)
+    return withText("approved a batch anyway (bypass)", body.reason);
   if (DEPLOY_WHAT[op]) return DEPLOY_WHAT[op](body.text ?? body.reason);
   const item = result?.item;
   switch (op) {

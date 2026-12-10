@@ -421,7 +421,34 @@ export interface ItemsMeta extends ActivityLog {
   readonly deploys: ReadonlyArray<Deploy>;
   /** Release batches the dev thread proposed and Rigo approved or declined (#65). */
   readonly batches: ReadonlyArray<ReleaseBatch>;
+  /** #89: what holds Deploy back, from the hub; non-empty lists offer "Deploy anyway". */
+  readonly deployGate: DeployGate;
 }
+
+/**
+ * #89: the batch Deploy would approve or use, its items that haven't passed, and the unflaggable
+ * unpassed items (#69) that would ship live with it (each needs its own confirm to carry).
+ */
+export interface DeployGate {
+  readonly batch: string | null;
+  readonly batchNumber: number | null;
+  readonly unpassed: ReadonlyArray<number>;
+  readonly blockers: ReadonlyArray<number>;
+}
+
+function parseDeployGate(raw: unknown): DeployGate {
+  const entry = (raw ?? {}) as Record<string, unknown>;
+  return {
+    batch: strOrNull(entry.batch),
+    batchNumber: typeof entry.batchNumber === "number" ? entry.batchNumber : null,
+    unpassed: numbers(entry.unpassed),
+    blockers: numbers(entry.blockers),
+  };
+}
+
+/** #89: Deploy is held back (unpassed items in the batch, or an unflaggable item). */
+export const deployHeldBack = (gate: DeployGate): boolean =>
+  gate.unpassed.length > 0 || gate.blockers.length > 0;
 
 export type BatchStatus = "proposed" | "approved" | "declined" | "withdrawn" | "used";
 export interface ReleaseBatch {
@@ -441,6 +468,14 @@ export interface ReleaseBatch {
   readonly usedAt: string | null;
   /** #68: Rigo approved it with the override, skipping the proposal. */
   readonly override: boolean;
+  /** #89: Rigo pressed Deploy anyway: the unpassed items it ships, the unflaggable ones carried. */
+  readonly bypass: BatchBypass | null;
+}
+interface BatchBypass {
+  readonly at: string;
+  readonly reason: string | null;
+  readonly unpassed: ReadonlyArray<number>;
+  readonly carried: ReadonlyArray<number>;
 }
 
 const numbers = (value: unknown): ReadonlyArray<number> =>
@@ -467,6 +502,18 @@ function parseBatch(raw: unknown): ReleaseBatch | null {
     deploy: strOrNull(entry.deploy),
     usedAt: strOrNull(entry.usedAt),
     override: entry.override === true,
+    bypass: parseBypass(entry.bypass),
+  };
+}
+
+function parseBypass(raw: unknown): BatchBypass | null {
+  const entry = raw as Record<string, unknown> | null;
+  if (!entry || typeof entry !== "object") return null;
+  return {
+    at: str(entry.at),
+    reason: strOrNull(entry.reason),
+    unpassed: numbers(entry.unpassed),
+    carried: numbers(entry.carried),
   };
 }
 
@@ -554,6 +601,7 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
     batches: Array.isArray(entry.batches)
       ? entry.batches.flatMap((batch: unknown) => parseBatch(batch) ?? [])
       : [],
+    deployGate: parseDeployGate(entry.deployGate),
     ...parseActivity(body),
   };
 }

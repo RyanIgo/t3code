@@ -5,6 +5,7 @@ import {
   approveForDeploy,
   bindBatch,
   changeBatches,
+  deployGate,
   finishBatch,
   handedBatch,
 } from "./releaseBatches.mjs";
@@ -443,6 +444,16 @@ export function noteHelper(item, actor, at) {
  * One change to a chat's items: create, update, status, comment, result (pass/fail a test card),
  * answer (a question card) or remove. Returns { state, item?, comment? } or { error }.
  */
+function viewGate(state) {
+  const gate = deployGate(state);
+  return {
+    batch: gate.batch?.id ?? null,
+    batchNumber: gate.batch?.number ?? null,
+    unpassed: gate.unpassed,
+    blockers: gate.blockers,
+  };
+}
+
 export function changeItems(
   current,
   body,
@@ -559,6 +570,7 @@ export function changeItems(
       who: isAgent(by) ? (actor ?? "agent") : "rigo",
       rigo: !isAgent(by),
       helper,
+      by,
     });
     if (!result.error) touch(state, null, at, by);
     return result;
@@ -1561,12 +1573,36 @@ function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBus
       prs: [],
       summary: null,
     };
+    // #89: "Deploy anyway" is the same one press past the must-pass gate: the override's bypass
+    // approves the batch (logged with his reason), then the deploy is asked for on it.
+    let bypassed = null;
+    if (body.anyway && typeof body.anyway === "object") {
+      bypassed = changeBatches(
+        state,
+        {
+          op: "release-override",
+          bypass: true,
+          batch: body.anyway.batch,
+          reason: body.anyway.reason,
+          carry: body.anyway.carry,
+        },
+        { at, id: `${id}-b`, who: "rigo", rigo: true, by },
+      );
+      if (bypassed.error) return bypassed;
+    }
     // #68, G6: pressing Deploy is Rigo's one tap: it approves the proposed batch, nothing else.
     const approved = approveForDeploy(state, { at, id: `${id}-b` });
     if (approved.error) return approved;
     deploy.requestBatch = approved.batch.id;
     if (approved.fromProposal) deploy.approvedProposal = true;
     if (approved.reused) deploy.reusedBatch = true;
+    if (bypassed) {
+      deploy.bypass = true;
+      // Cancelling hands a bypassed proposal back to wait for Rigo, and withdraws a batch the
+      // bypass made, as with a plain press.
+      if (bypassed.fromProposal) deploy.approvedProposal = true;
+      if (bypassed.fromProposal || bypassed.batch.id === `${id}-b`) delete deploy.reusedBatch;
+    }
     deploy.items = [...approved.batch.items];
     touch(state, null, at, by);
     deploy.version = state.version;
@@ -1597,6 +1633,8 @@ function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBus
       asked.status = "proposed";
       asked.decidedAt = null;
       asked.decidedBy = null;
+      // #89: a cancelled Deploy anyway takes its bypass back too (the log keeps it).
+      if (current.bypass) delete asked.bypass;
       asked.log = [...(asked.log ?? []), { at, by: who, what: "deploy cancelled; waiting again" }];
     } else if (asked?.status === "approved" && !asked.deploy && !current.reusedBatch)
       changeBatches(
@@ -1817,6 +1855,8 @@ export function itemsView(state) {
     toldVersion: current.toldVersion ?? 0,
     deploys: (current.deploys ?? []).map(({ version: _version, ...deploy }) => deploy),
     batches: current.batches ?? [],
+    // #89: what Deploy would be held back by, so the Deploys view lists it and offers Deploy anyway.
+    deployGate: viewGate(current),
     lastPickupAt: current.lastPickupAt ?? null,
     items: (current.items ?? []).map((item) => {
       const { changes: _changes, agentSeen: _seen, ...rest } = item;
