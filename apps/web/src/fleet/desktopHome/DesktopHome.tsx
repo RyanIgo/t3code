@@ -36,7 +36,11 @@ import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
-import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
+import {
+  useConnectedEnvironmentIds,
+  useIssuesSupported,
+  usePullRequestsSupported,
+} from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import type { FleetHubSearch } from "../FleetHubPage";
@@ -96,7 +100,7 @@ import {
   testKey,
 } from "./desktopHomeData";
 import { DesktopRepoPage } from "./DesktopRepoPage";
-import { itemsChatPlace } from "./itemsChat";
+import { CONNECT_GRACE_MS, itemsChatPlace } from "./itemsChat";
 import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
 import { FOR_YOU_LIST_ID, resetHomeView, showHomeChats } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
@@ -363,17 +367,31 @@ function LeftHeader(props: {
   );
 }
 
-/** A chat's Work Items on the machine that has it, or hub-only when none does (#61). */
+/** True once `ms` have passed since `key` was first seen: a machine's grace to connect (#61). */
+function useWaited(ms: number, key: string): boolean {
+  const [waitedKey, setWaitedKey] = useState<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-shot timer per opened chat
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaitedKey(key), ms);
+    return () => window.clearTimeout(timer);
+  }, [ms, key]);
+  return waitedKey === key;
+}
+
+/** A chat's Work Items on the machine that has it, or hub-only when none is connected (#61). */
 function HomeItems(props: {
   readonly open: Extract<HomeOpen, { kind: "items" }>;
   readonly title: string;
   readonly working: boolean;
 }) {
   const { open } = props;
+  const waited = useWaited(CONNECT_GRACE_MS, `${open.threadId}:${open.environmentId ?? ""}`);
   const place = itemsChatPlace(
     open,
     useVisibleThreadShells(open.environmentId === null),
     useAtomValue(primaryEnvironmentIdAtom),
+    useConnectedEnvironmentIds(),
+    waited,
   );
   if (place === null)
     return <p className="p-6 text-sm text-muted-foreground">Connecting to this machine…</p>;
