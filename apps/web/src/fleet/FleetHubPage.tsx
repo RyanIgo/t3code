@@ -28,6 +28,7 @@ import { installLinkMenu } from "./linkMenu";
 import { PhoneHome } from "./phoneHome/PhoneHome";
 import { legacyRepoLink } from "./repoAddress";
 import { useRepoLinks } from "./useRepoLinks";
+import { useNavRules } from "./navRules";
 
 /** Scheduled tasks with the settings page's project and machine pickers, kept on this page. */
 function ScheduledHubPage() {
@@ -46,6 +47,8 @@ function NativeHubPage({ page }: { page: string }) {
   return null;
 }
 const NATIVE = new Set(["machines", "scheduled"]);
+/** Their names, so they draw before the hub's page list answers. */
+const NATIVE_LABEL: Record<string, string> = { machines: "Machines", scheduled: "Scheduled tasks" };
 
 export interface FleetHubSearch {
   readonly path?: string;
@@ -126,6 +129,7 @@ export function FleetHubPage({ page, search: parsed }: { page: string; search: F
   const oneAddress = useOneAddress();
   const search = oneAddress ? parsed : withoutAgentAsks(parsed);
   const item = useFleetNavItem(page);
+  const navRules = useNavRules();
   const { isMobile } = useSidebar();
   const path = search.path;
   // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,
@@ -166,6 +170,9 @@ export function FleetHubPage({ page, search: parsed }: { page: string; search: F
       </SidebarInset>
     );
   const src = path ?? item?.path;
+  // Machines and Scheduled are T3's own; they need nothing from the hub's page list.
+  const native = NATIVE.has(page) && !path && (item !== undefined || navRules);
+  const label = item?.label ?? (navRules ? NATIVE_LABEL[page] : undefined) ?? "Fleet";
   return (
     <SidebarInset
       {...workspaceAreaProps("fleet-hub", 1)}
@@ -174,11 +181,11 @@ export function FleetHubPage({ page, search: parsed }: { page: string; search: F
       <WorkspacePageHeader electron={isElectron} className="gap-1 border-b">
         <WorkspaceBreadcrumb ariaLabel="Fleet page" className="flex-1">
           <WorkspaceBreadcrumbItem current>
-            <WorkspaceBreadcrumbText>{item?.label ?? "Fleet"}</WorkspaceBreadcrumbText>
+            <WorkspaceBreadcrumbText>{label}</WorkspaceBreadcrumbText>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
       </WorkspacePageHeader>
-      {item && NATIVE.has(page) && !path ? (
+      {native ? (
         <NativeHubPage page={page} />
       ) : item ? (
         // oxlint-disable-next-line react/iframe-missing-sandbox -- the hub's own same-origin pages; a sandbox allowing their scripts would protect nothing

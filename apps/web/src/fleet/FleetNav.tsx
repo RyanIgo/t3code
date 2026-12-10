@@ -17,6 +17,7 @@ import type { ComponentType, ReactNode } from "react";
 import { type FleetNavItem, useFleetNav } from "./fleetNavData";
 import { QuickTicketButton } from "./quickTicket/QuickTicketButton";
 import { SignInButton } from "./signIn/SignInButton";
+import { useNavRules } from "./navRules";
 
 const ICONS: Record<string, ReactNode> = {
   home: <HomeIcon />,
@@ -35,7 +36,15 @@ const iconOf = (item: FleetNavItem) => ICONS[item.icon ?? ""] ?? <LayoutDashboar
 /** Fleet fork: pinned hub pages as buttons in the sidebar's top bar, beside the order button. */
 export function FleetHeaderLinks() {
   // #95: the Repos board retired; Repos in the left panel covers it.
-  const items = useFleetNav().filter((item) => item.pinned && item.id !== "repos");
+  // One Home on a computer: the column's Home (and the brand); no pinned Home icon.
+  const navRules = useNavRules();
+  const desktop = !useSidebarMobile().isMobile;
+  const nav = useFleetNav();
+  const items = nav.filter(
+    (item) =>
+      item.pinned && item.id !== "repos" && !(navRules && desktop && item.id === "overview"),
+  );
+  const shown = nav.some((item) => item.pinned && item.id !== "repos");
   const navigate = useNavigate();
   const links = items.map((item) => (
     <SharedTooltipTrigger
@@ -59,7 +68,7 @@ export function FleetHeaderLinks() {
     </SharedTooltipTrigger>
   ));
   // Fleet fork: + Ticket sits with the hub links (only on the hub).
-  return items.length > 0 ? (
+  return shown ? (
     <>
       <QuickTicketButton />
       {links}

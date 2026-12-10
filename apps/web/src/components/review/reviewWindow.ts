@@ -16,7 +16,7 @@ export const useOneAddress = (): boolean => useReleaseFlag(ONE_ADDRESS_FLAG);
 /** Where the Review button goes from a chat's path: the same chat, with `?review`. */
 export const reviewOpenAddress = (path: string): string => withReview(path, true);
 
-/** Where Exit Review goes: this address without `?review` (the item and the rest kept). */
+/** Where Leave Review goes: this address without `?review` (the item and the rest kept). */
 export const reviewLeaveAddress = (location: {
   readonly pathname: string;
   readonly searchStr: string;

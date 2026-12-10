@@ -96,7 +96,7 @@ describe("#101 Review by address", () => {
     expect(hasReviewParam(history.location.search)).toBe(false);
   });
 
-  it("Exit Review replaces the entry, so Back doesn't reopen it", () => {
+  it("Leave Review replaces the entry, so Back doesn't reopen it", () => {
     const history = createMemoryHistory({ initialEntries: ["/hub/overview"] });
     history.push(reviewOpenAddress("/env/t1"));
     history.replace(

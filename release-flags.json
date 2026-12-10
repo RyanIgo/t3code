@@ -5,6 +5,11 @@
       "stage": "dev",
       "what": "Review set by the address, one Work Item link everywhere, chats and links open in place",
       "item": "#101 Review and links: one address for every chat, item and repo"
+    },
+    "e3f3815d8433": {
+      "stage": "dev",
+      "what": "Sidebar, back and names the same everywhere: phone ☰ on every page, one Home, side-panel Steer and New ticket, Close replaces history, one word list",
+      "item": "#102 Sidebar, back and names: same everywhere"
     }
   }
 }

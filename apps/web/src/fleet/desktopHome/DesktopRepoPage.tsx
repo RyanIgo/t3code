@@ -106,6 +106,7 @@ import { chatHref, linkClick } from "../fleetLinks";
 import { useRepoLinks } from "../useRepoLinks";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { settle } from "../settle";
+import { useNavRules } from "../navRules";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -132,6 +133,7 @@ export function DesktopRepoPage(props: {
   const page = useRepoPage(props.app);
   const navigate = useNavigate();
   const links = useRepoLinks();
+  const navRules = useNavRules();
   // #17: the ticket open in the right-hand panel, kept in the address.
   const [ticket, setTicket] = useRepoTicket();
   const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
@@ -160,7 +162,8 @@ export function DesktopRepoPage(props: {
       {/* #15: the repo has the whole window; Back to home returns to For you. */}
       <WorkspacePageHeader electron={isElectron} className="border-b bg-background">
         <Button size="sm" variant="ghost" onClick={home}>
-          <ChevronLeftIcon /> Back to home
+          {/* ‹ is named for the page it goes to. */}
+          <ChevronLeftIcon /> {navRules ? "Home" : "Back to home"}
         </Button>
         <RepoBadge app={props.app} large />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -1143,6 +1146,7 @@ function WorkItemsList(props: {
 }) {
   const openItem = useOpenItem();
   const itemLink = useItemHref();
+  const navRules = useNavRules();
   const mine = props.rows.filter((row) => !row.muted);
   const agents = props.rows.filter((row) => row.muted);
   const row = (entry: RepoItemRow) => (
@@ -1175,7 +1179,11 @@ function WorkItemsList(props: {
   );
   return (
     <>
-      <ColumnTitle title="Work items" count={props.rows.length} end="open" />
+      <ColumnTitle
+        title={navRules ? "Work Items" : "Work items"}
+        count={props.rows.length}
+        end="open"
+      />
       {props.rows.length === 0 ? (
         <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
           {props.loading ? "Loading…" : "No open Work Items."}
