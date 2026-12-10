@@ -1,15 +1,22 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ListChecksIcon } from "lucide-react";
 
+import { MenuItem } from "~/components/ui/menu";
 import { useSidebar } from "~/components/ui/sidebar";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useVisibleThreadShells } from "~/state/entities";
 
 import { isChatPopup } from "../chatPopup/chatPopupMode";
+import { chatRoleOf } from "../chatRole/chatRole";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { useOpenItem } from "../desktopHome/desktopParts";
 import { itemHref, linkClick, repoHref } from "../fleetLinks";
 import { NeedsAlert } from "../needs/NeedsColumn";
 import { needsOfChat, useNeeds } from "../needs/needsData";
+import { useOpenChat } from "../phoneNow/phoneParts";
+import { useHubHome, useRepoPage } from "../phoneRepos/phoneReposData";
+import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
+import { switchTarget } from "../repoSwitch/repoSwitch";
 import { useFleetChat } from "../sidebar/fleetSidebarData";
 import { chatItemCounts } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
@@ -39,25 +46,46 @@ function RepoLine(props: {
   const counts = chatItemCounts(items);
   const raised = needsOfChat(useNeeds(), props.threadId);
   const raisedCount = raised.needs.length + (raised.reminders?.length ?? 0);
-  const openRepo = () =>
+  const openRepo = (app: string) =>
     void navigate({
       to: "/hub/$page",
       params: { page: "repos" },
-      search: { path: `/fleet/project?app=${encodeURIComponent(props.app)}` },
+      search: { path: `/fleet/project?app=${encodeURIComponent(app)}` },
     });
+  // #60: another repo opens its chat for this chat's agent role, else that repo's page.
+  const page = useRepoPage(props.app);
+  const home = useHubHome();
+  const threads = useVisibleThreadShells();
+  const openChat = useOpenChat();
+  const switchTo = (app: string) => {
+    const target = switchTarget({
+      repos: home.repos,
+      app,
+      role: page ? chatRoleOf(page, props.threadId).role : null,
+      nowMs: Date.now(),
+      reachable: (threadId) => threads.some((thread) => thread.id === threadId),
+    });
+    if (target.kind === "chat") openChat(target.threadId, target.environmentId);
+    else openRepo(target.app);
+  };
   return (
     <div
       data-chat-repo-line=""
       className="flex h-10 shrink-0 items-center gap-3 border-b bg-muted/40 pr-(--workspace-gutter-end) pl-(--workspace-gutter-start) text-xs"
     >
-      <a
-        href={repoHref(props.app)}
-        onClick={linkClick(openRepo)}
-        aria-label={`Open the ${props.app} repo page`}
-        className="max-w-60 shrink-0 truncate font-semibold text-foreground hover:underline"
-      >
-        {props.app}
-      </a>
+      <RepoSwitcher
+        app={props.app}
+        onPick={switchTo}
+        className="-ms-1 max-w-60 shrink-0 px-1 py-0.5 font-semibold text-foreground"
+        top={
+          <MenuItem
+            render={<a href={repoHref(props.app)} />}
+            onClick={linkClick(() => openRepo(props.app))}
+          >
+            Open the {props.app} repo page
+          </MenuItem>
+        }
+      />
       <ChatRoleLine app={props.app} threadId={props.threadId} className="shrink" />
       {loaded ? (
         <a

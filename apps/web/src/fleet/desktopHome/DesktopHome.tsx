@@ -227,7 +227,12 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
     return (
       <AtComputerProvider>
         <div className="flex min-h-0 flex-1 flex-col bg-muted/30">
-          <DesktopRepoPage key={open.app} app={open.app} onClose={() => show(null)} />
+          <DesktopRepoPage
+            key={open.app}
+            app={open.app}
+            onClose={() => show(null)}
+            onOpenRepo={(app) => show({ kind: "repo", app })}
+          />
         </div>
       </AtComputerProvider>
     );
