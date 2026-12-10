@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Dev Desk context for agents: `context [app or repo]` prints an application's notes for agents,
-// its goal for the current sprint, the sprint's notes and its features; `note <app or repo> <text>`
-// adds a dated line to its notes. The app defaults to this folder's git repo. Usage in SKILL.md.
+// The dev-desk CLI for agents: repo pages, backlog, tickets, Work Items, release batches and the
+// auditor, all on the fleet hub. Run it with no arguments for the commands; usage in SKILL.md.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -213,7 +212,7 @@ async function decide(question, options) {
   // A flag where the question goes (`decide --help`) would be filed as a question to Rigo.
   if (!question?.trim() || question.trim().startsWith("-")) {
     fail(
-      'Usage: node desk.mjs decide "<question>" --options "Yes|No" [--rec Yes] [--why "<reason>"] [--item <url>] [--link <url|repo#n>]… [--effect "<option>=><what happens>"]… [--final "<option>"]… [--context "<background>" | --context-file <file|->] [--id <id to update>] [--app "<app>"] [--goal (the question is a proposed sprint goal)] --fallback "<by when>: <what happens if no answer>"',
+      'Usage: node desk.mjs decide "<question>" --options "Yes|No" [--rec Yes] [--why "<reason>"] [--item <url>] [--link <url|repo#n>]… [--effect "<option>=><what happens>"]… [--final "<option>"]… [--context "<background>" | --context-file <file|->] [--id <id to update>] [--app "<app>"] --fallback "<by when>: <what happens if no answer>"',
     );
   }
   const threadId = thisThread();
@@ -223,14 +222,8 @@ async function decide(question, options) {
     ? resolveApp((await call("/fleet/desk")).body, given.app)
     : (doc.work?.[threadId]?.app ?? null);
   if (!appName)
-    fail('Which app is this for? Add --app "<app>" (or record this chat: role planner --app …).');
-  // --goal: the question is a proposed sprint goal; the first option takes it as written.
-  const goalFor =
-    given.goal !== undefined
-      ? currentSprint((await call("/fleet/desk")).body?.sprints)?.title
-      : null;
-  if (given.goal !== undefined && !goalFor) fail("There's no current sprint to set a goal for.");
-  const choices = (given.options ?? (goalFor ? "Use this goal|Not yet" : "Yes|No"))
+    fail('Which app is this for? Add --app "<app>" (or record this chat: role <frontend|developer|…> --app …).');
+  const choices = (given.options ?? "Yes|No")
     .split("|")
     .map((entry) => entry.trim())
     .filter(Boolean)
@@ -264,7 +257,7 @@ async function decide(question, options) {
   if (problems) await bounce(problems);
   // The Decide form (Board contract): every option says what happens, the card links what it's
   // about, and says what happens if he doesn't answer by when. New cards only; goals are exempt.
-  if (!given.id && !goalFor) {
+  if (!given.id) {
     const missing = [];
     const unexplained = choices.filter((name) => !outcomes.some((entry) => entry.option === name));
     if (unexplained.length > 0)
@@ -310,7 +303,6 @@ async function decide(question, options) {
       context: context?.trim() ? context.trim().slice(0, 4000) : null,
       recommended: given.rec ?? null,
       itemUrl: given.item ?? null,
-      goalFor: goalFor ?? null,
       ...(given.fallback?.trim() ? { fallback: given.fallback.trim().slice(0, 300) } : {}),
       createdAt: at,
       updatedAt: at,
@@ -367,10 +359,8 @@ function flags(list) {
   return out;
 }
 
+// The old Desk's today, planner and work roles are retired (#68, #96).
 const ROLES = [
-  "today",
-  "planner",
-  "work",
   "helper",
   "frontend",
   "developer",
@@ -389,18 +379,17 @@ const REPO_ROLES = ["frontend", "developer", "maintenance", "support", "project"
 // another chat started (mcp:launch:…, thread:delegated-task:…). The Board reads the same pattern.
 const THREAD_ID = /^[\w:%.-]{8,200}$/;
 
-/** `role <today|planner|work|helper> [--app "<app>"] [--parent <thread id>] [--thread <id>]` */
+/** `role <repo role|auditor|helper> [--app "<app>"] [--parent <thread id>] [--thread <id>]` */
 async function role(value, options) {
   if (!ROLES.includes(value)) {
     fail(
-      'Usage: node desk.mjs role <frontend|developer|maintenance|support|project|monitoring|auditor|planner|work|helper|today> [--app "<app>"] [--feature "<feature>"] [--parent <thread id>] [--thread <thread id>]',
+      'Usage: node desk.mjs role <frontend|developer|maintenance|support|project|monitoring|auditor|helper> [--app "<app>"] [--feature "<feature>"] [--parent <thread id>] [--thread <thread id>]',
     );
   }
   const given = flags(options);
   const threadId = given.thread ?? thisThread();
   if (!THREAD_ID.test(threadId)) fail("--thread needs a chat's thread id.");
   if (given.parent && !THREAD_ID.test(given.parent)) fail("--parent needs a chat's thread id.");
-  if (value === "planner" && !given.app) fail("A planner needs --app: the application it plans.");
   if (REPO_ROLES.includes(value) && !given.app)
     fail(`A ${value} agent needs --app: its repo page.`);
   if (value === "project" && !given.feature?.trim())
@@ -423,30 +412,14 @@ async function role(value, options) {
     // An older hub without #93's rules: the role is recorded as before.
   }
   let app = given.app ?? null;
-  const desk = app || value === "planner" ? (await call("/fleet/desk")).body : null;
-  if (app) app = resolveApp(desk, app);
-  // One planner per app per sprint: a new planner takes over the app's earlier one, carrying its
-  // open lines over, and the earlier one becomes its helper (it hands over and stops).
-  const sprint = value === "planner" ? (currentSprint(desk?.sprints)?.title ?? null) : null;
-  const handedOver = [];
+  if (app) app = resolveApp((await call("/fleet/desk")).body, app);
   await changeNotes((doc, at) => {
     const current = doc.work[threadId] ?? { items: [], next: null };
-    const carried = [];
-    if (value === "planner") {
-      for (const [other, work] of Object.entries(doc.work)) {
-        if (other === threadId || work.role !== "planner" || work.app !== app) continue;
-        carried.push(...(work.plan ?? []).filter((line) => !line.done));
-        doc.work[other] = { ...work, role: "helper", parent: threadId, updatedAt: at };
-        handedOver.push({ threadId: other, sprint: work.sprint ?? null });
-      }
-    }
     doc.work[threadId] = {
       ...current,
       role: value,
       ...(app ? { app } : {}),
       ...(given.parent ? { parent: given.parent } : {}),
-      ...(sprint ? { sprint } : {}),
-      ...(carried.length && !current.plan?.length ? { plan: carried.slice(0, 40) } : {}),
       // Support is short-term (#32): the day it started, for the audit's week check.
       ...(value === "support" ? { supportSince: current.supportSince ?? at } : {}),
       // #71: the feature a Project thread takes live, or a Monitoring thread watches.
@@ -455,13 +428,8 @@ async function role(value, options) {
     };
   });
   console.log(
-    `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value}${app ? ` for ${app}` : ""}${feature && ["project", "monitoring"].includes(value) ? ` (${feature})` : ""}${sprint ? ` (${sprint})` : ""}.`,
+    `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value}${app ? ` for ${app}` : ""}${feature && ["project", "monitoring"].includes(value) ? ` (${feature})` : ""}.`,
   );
-  for (const old of handedOver) {
-    console.log(
-      `Took over from the earlier planner ${old.threadId}${old.sprint ? ` (${old.sprint})` : ""}: its open checklist lines are now yours (plan show), and it's now your helper. Send it one queued message (t3_thread_send) asking it to hand over what isn't on the Desk and stop; read its last turns (t3_thread_read) first.`,
-    );
-  }
 }
 
 /**

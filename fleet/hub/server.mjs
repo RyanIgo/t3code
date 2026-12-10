@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fleet hub: serves the hosted fleet UI, the shared documents (connection catalog, board) and
+// Fleet hub: serves the hosted fleet UI, the shared documents (connection catalog, desk notes) and
 // artifacts (pages agents publish, at /a/<id>). Listens on loopback behind
 // `tailscale serve`, which adds the caller's `Tailscale-User-Login`. HUB_OWNERS may use all of it;
 // HUB_GUESTS may only open and fill in artifacts. Node 20+, no dependencies. See fleet/README.md.
@@ -83,7 +83,7 @@ import {
   MODE_ASK,
   modeOf,
 } from "./workItems.mjs";
-import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
+import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
 import { moveRetiredAsks, oneAskOn, retiredAskError } from "./oneAsk.mjs";
@@ -183,7 +183,6 @@ const ARTIFACT_HISTORY_KEEP = 200;
 // Each shared document: its file, and the check a saved document must pass.
 const DOCUMENTS = {
   catalog: (parsed) => Array.isArray(parsed?.targets),
-  board: (parsed) => Array.isArray(parsed?.cards),
   // Dev Desk notes: per-app agent notes, sprint goals and notes (see apps/web …/deskNotes.logic.ts).
   desknotes: (parsed) => typeof parsed?.apps === "object" && parsed.apps !== null,
 };
@@ -877,8 +876,7 @@ const desk = createDesk({
   },
 });
 
-// Whether a PR a Live test sheet checks is running in production (liveCheck.mjs), a minute's cache.
-const liveChecks = new Map();
+// Production health pages by repo (liveCheck.mjs), plus any in data/live-apps.json.
 const liveApps = () => {
   try {
     return {
@@ -1299,35 +1297,6 @@ async function handleDesk(pathname, req, res) {
   }
   if (pathname === "/fleet/desk" && req.method === "GET") {
     send(res, 200, desk.view());
-    return true;
-  }
-  if (pathname === "/fleet/desk/live-check" && req.method === "GET") {
-    const params = new URL(req.url, "http://hub").searchParams;
-    const repo = params.get("repo") ?? "";
-    const pr = params.get("pr") ?? "";
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d{1,7}$/.test(pr)) {
-      send(res, 400, { error: "repo (owner/name) and pr (number) required" });
-      return true;
-    }
-    const key = `${repo}#${pr}`;
-    const cached = liveChecks.get(key);
-    // Short: after a merge the Board polls this to show merged, then live, within seconds.
-    if (cached && Date.now() - cached.at < 10_000) {
-      send(res, 200, cached.body);
-      return true;
-    }
-    try {
-      const body = await liveCheck({
-        repo,
-        pr,
-        token: readSetting("github-token", "HUB_GITHUB_TOKEN"),
-        health: liveApps()[repo] ?? null,
-      });
-      liveChecks.set(key, { at: Date.now(), body });
-      send(res, 200, body);
-    } catch (error) {
-      send(res, 502, { error: error instanceof Error ? error.message : String(error) });
-    }
     return true;
   }
   if (pathname === "/fleet/desk/audit" && req.method === "GET") {
