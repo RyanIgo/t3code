@@ -193,7 +193,8 @@ export type CommentKind =
   | "test"
   | "question"
   | "interpretation"
-  | "result";
+  | "result"
+  | "decided";
 
 export interface ItemComment {
   readonly id: string;
@@ -218,6 +219,10 @@ export interface ItemComment {
   /** test: when the agent took it back (struck through, not counted), and why */
   readonly withdrawnAt: string | null;
   readonly withdrawReason: string | null;
+  /** decided (#75): where Rigo made the decision, when known */
+  readonly source?: string | null;
+  /** question (#74): a helper's question still with its dev thread (not escalated to Rigo) */
+  readonly withDev?: boolean;
   /** test: earlier wordings, oldest first, when the agent replaced the card */
   readonly history: ReadonlyArray<{
     readonly at: string;
@@ -336,6 +341,7 @@ const KINDS: ReadonlyArray<CommentKind> = [
   "question",
   "interpretation",
   "result",
+  "decided",
 ];
 
 function parseComment(raw: unknown): ItemComment | null {
@@ -360,6 +366,8 @@ function parseComment(raw: unknown): ItemComment | null {
     outcome: entry.outcome === "pass" || entry.outcome === "fail" ? entry.outcome : null,
     withdrawnAt: strOrNull(entry.withdrawnAt),
     withdrawReason: strOrNull(entry.withdrawReason),
+    source: strOrNull(entry.source),
+    withDev: Boolean(entry.routed) && !entry.escalatedAt,
     history: Array.isArray(entry.history)
       ? entry.history.flatMap((raw: unknown) => {
           const old = raw as Record<string, unknown> | null;
@@ -683,7 +691,7 @@ export function splitHistory(item: Pick<WorkItem, "comments">): {
   const isOpen = (comment: ItemComment) =>
     !comment.withdrawnAt &&
     ((comment.kind === "test" && (outcomes.get(comment.id) ?? null) === null) ||
-      (comment.kind === "question" && comment.answer === null));
+      (comment.kind === "question" && comment.answer === null && !comment.withDev));
   return {
     open: item.comments.filter(isOpen),
     history: item.comments.filter((comment) => !isOpen(comment)),

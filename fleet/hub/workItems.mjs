@@ -177,18 +177,72 @@ function findTest(item, ref) {
   };
 }
 
+/** A question card by id, or by a unique prefix of at least 4 characters. */
+function findQuestion(item, ref) {
+  const key = String(ref ?? "").trim();
+  const questions = item.comments.filter((c) => c.kind === "question");
+  const exact = questions.find((c) => c.id === key);
+  if (exact) return { question: exact };
+  const matches = key.length >= 4 ? questions.filter((c) => c.id.startsWith(key)) : [];
+  if (matches.length === 1) return { question: matches[0] };
+  return {
+    error:
+      matches.length > 1
+        ? `More than one question starts with ${key}.`
+        : "No such question on this item.",
+  };
+}
+
+/** #75: a Decided entry: what Rigo decided, and where he said it (null when unsaid). */
+const decidedEntry = ({ id, by, at, text, source = null }) => ({
+  id,
+  kind: "decided",
+  by,
+  at,
+  text,
+  source: source || null,
+  images: [],
+});
+
 /** Whether Rigo has passed or failed this card. */
 const hasResult = (item, test) =>
   item.comments.some((c) => c.kind === "result" && c.testId === test.id);
 
 // Rigo's "Back to agent" parks what was waiting on him then: untested checks and open questions
 // posted before it no longer count as his, until the agent posts something new.
-const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
+// An escalated helper question (#74) reaches Rigo when the dev thread escalates it.
+const afterHandBack = (item, comment) =>
+  (comment.escalatedAt ?? comment.at) > (item.handedBackAt ?? "");
+
+/**
+ * #74: a helper's question (a question card, or a block of kind question) goes to its dev thread
+ * first. It stays off Rigo's Needs you until the dev thread escalates it (`items escalate`).
+ */
+export const withDevThread = (entry) => Boolean(entry?.routed && !entry.escalatedAt);
+
+/** Whether what was raised on the item is open and Rigo's to see (not with the dev thread). */
+export const raisedToRigo = (item) =>
+  Boolean(item?.blocked && !item.blocked.answeredAt && !withDevThread(item.blocked));
+
+// #74: a helper never asks for an approval to deploy or release; the dev thread runs releases.
+const DEPLOY_WORDS =
+  /\b(deploy\w*|releas\w*|ship\w*|production|prod|go[- ]live|rollout|roll out|install\w*)\b/i;
 
 const openQuestions = (item) =>
   item.comments.filter(
-    (c) => c.kind === "question" && !c.answer && !c.withdrawnAt && afterHandBack(item, c),
+    (c) =>
+      c.kind === "question" &&
+      !c.answer &&
+      !c.withdrawnAt &&
+      !withDevThread(c) &&
+      afterHandBack(item, c),
   ).length;
+
+/** #74: helper questions (cards and a raised question) waiting on the dev thread. */
+const devQuestions = (item) =>
+  item.comments.filter(
+    (c) => c.kind === "question" && !c.answer && !c.withdrawnAt && withDevThread(c),
+  ).length + (item.blocked && !item.blocked.answeredAt && withDevThread(item.blocked) ? 1 : 0);
 
 /** Untested checks still waiting on Rigo (not withdrawn, not parked by "Back to agent"). */
 function pendingTests(item) {
@@ -219,7 +273,7 @@ export function itemSummary(item) {
   const results = [...testResults(item).values()];
   const toTest = pendingTests(item).length;
   const questions = openQuestions(item);
-  const blocked = item.blocked && !item.blocked.answeredAt ? item.blocked.kind : null;
+  const blocked = raisedToRigo(item) ? item.blocked.kind : null;
   // #7: Rigo put it on his own plate ("Your move", or Reopen) — his until he moves it on.
   const mine = item.status === "test" && Boolean(item.yourMoveAt);
   const needsYou =
@@ -232,6 +286,8 @@ export function itemSummary(item) {
     failed: results.filter((r) => r === "fail").length,
     questions,
     blocked,
+    // #74: helper questions the dev thread answers or escalates; never Rigo's until escalated.
+    withDev: devQuestions(item),
     needsYou,
     move: itemMove(item, needsYou),
     hold: isHeld(item) ? (item.hold?.reason ?? null) : null,
@@ -596,6 +652,8 @@ export function changeItems(
       if (options.length < 2) return { error: "A question needs at least two options." };
       comment.options = options;
       comment.answer = null;
+      // #74: a helper's question goes to its dev thread first (the helper names its chat).
+      if (helper) comment.routed = actor;
     }
     if (kind === "test" && !text) return { error: "A test card needs what to check." };
     if (kind === "test") {
@@ -608,7 +666,7 @@ export function changeItems(
     // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
     if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
     // A new check or question is Rigo's move again: it takes the item off hold.
-    if (isHeld(item) && isAgent(by) && (kind === "test" || kind === "question"))
+    if (isHeld(item) && isAgent(by) && (kind === "test" || kind === "question") && !helper)
       unhold(item, "test");
     item.comments.push(comment);
     settleStatus(item);
@@ -644,15 +702,77 @@ export function changeItems(
     return { state, item, comment };
   }
   if (op === "answer") {
-    const question = item.comments.find((c) => c.id === body.question && c.kind === "question");
-    if (!question) return { error: "No such question on this item." };
+    const found = findQuestion(item, body.question);
+    if (found.error) return { error: found.error };
+    const { question } = found;
     if (question.withdrawnAt) return { error: "The agent withdrew that question." };
+    if (question.answer && isAgent(by)) return { error: "That question is already answered." };
+    // #74: the dev thread answers a helper's question that is still with it; the rest are Rigo's.
+    if (isAgent(by)) {
+      if (helper) return { error: "A helper never answers a question; its dev thread does." };
+      if (!withDevThread(question))
+        return { error: "Only Rigo answers a question on his list. Never answer for Rigo." };
+    }
     const answer = clip(body.answer, MAX.field);
     if (!answer) return { error: "An answer needs text." };
     question.answer = { text: answer, by, at };
+    // #75: Rigo's answer is a decision: it lands on the item as a Decided entry.
+    if (!isAgent(by))
+      item.comments.push(
+        decidedEntry({
+          id: `${id}-d`,
+          by,
+          at,
+          text: `${firstLine(question.text)} → ${answer}`,
+          source: "his answer to the question on this item",
+        }),
+      );
     settleStatus(item);
-    touch(state, item, at, by, `answered "${quoteShort(question.text)}": ${relayText(answer)}`);
+    touch(
+      state,
+      item,
+      at,
+      by,
+      isAgent(by)
+        ? `answered "${quoteShort(question.text)}": ${relayText(answer)}`
+        : `Decided: "${quoteShort(question.text)}" → ${relayText(answer)}`,
+    );
     return { state, item, comment: question };
+  }
+  if (op === "escalate") {
+    // #74: the dev thread passes a helper's question on to Rigo (his call: scope, security, cost,
+    // anything users see). `question` is a card id (or prefix) or "block" for what was raised.
+    if (!isAgent(by)) return { error: "Only the dev thread escalates a helper's question." };
+    if (helper) return { error: "A helper's question goes to its dev thread; it escalates." };
+    if (body.question === "block") {
+      if (!item.blocked || item.blocked.answeredAt || !withDevThread(item.blocked))
+        return { error: "Nothing a helper raised is waiting on you on that item." };
+      item.blocked = { ...item.blocked, escalatedAt: at };
+      touch(state, item, at, by);
+      return { state, item };
+    }
+    const found = findQuestion(item, body.question);
+    if (found.error) return { error: found.error };
+    const { question } = found;
+    if (!withDevThread(question) || question.answer || question.withdrawnAt)
+      return { error: "That question isn't a helper's open question waiting on you." };
+    question.escalatedAt = at;
+    if (isHeld(item)) unhold(item, "test");
+    settleStatus(item);
+    touch(state, item, at, by);
+    return { state, item, comment: question };
+  }
+  if (op === "decided") {
+    // #75: a decision Rigo made anywhere (a doc comment, chat, phone) is written on its item before
+    // anyone acts on it; the item, not the chat, is the record. Helpers never record one.
+    if (isAgent(by) && helper)
+      return { error: "A helper never records Rigo's decisions; its dev thread does." };
+    const text = clip(body.text, MAX.field);
+    if (!text) return { error: "Say what was decided." };
+    const comment = decidedEntry({ id, by, at, text, source: optional(body.source, MAX.field) });
+    item.comments.push(comment);
+    touch(state, item, at, by, `Decided: ${relayText(text)}`);
+    return { state, item, comment };
   }
   if (op === "question-snooze") {
     // Rigo snoozes a question from the Needs you list until a time.
@@ -785,8 +905,16 @@ export function changeItems(
       : [];
     if (body.where !== undefined && body.where !== null && !BLOCK_WHERE.includes(body.where))
       return { error: `where is one of ${BLOCK_WHERE.join(", ")}` };
+    // #74: helpers never deploy, so they never ask Rigo to approve one.
+    if (helper && body.kind === "approval" && DEPLOY_WORDS.test(`${text} ${options.join(" ")}`))
+      return {
+        error:
+          "A helper never deploys or releases, so it never asks to approve one. Merge into the dev branch and report; the dev thread runs the release.",
+      };
     item.blocked = { kind: body.kind, text, at, answeredAt: null, options };
     if (body.where) item.blocked.where = body.where;
+    // #74: a helper's question goes to its dev thread first; Rigo sees it once escalated.
+    if (helper && body.kind === "question") item.blocked.routed = actor;
     if (isHeld(item)) unhold(item, "agent");
     item.comments.push({ id, kind: "note", by, at, text: `${body.kind}: ${text}`, images: [] });
     touch(state, item, at, by);
@@ -825,12 +953,28 @@ export function changeItems(
       images: [],
       via: "block-answer",
     });
+    // #75: his answer to a question or an approval is a decision; "got it" only acknowledges.
+    const decision =
+      (item.blocked.kind === "question" || item.blocked.kind === "approval") &&
+      answer.toLowerCase() !== "got it";
+    if (decision)
+      item.comments.push(
+        decidedEntry({
+          id: `${id}-d`,
+          by,
+          at,
+          text: `${firstLine(item.blocked.text)} → ${answer}`,
+          source: `his answer to the ${item.blocked.kind} raised on this item`,
+        }),
+      );
     touch(
       state,
       item,
       at,
       by,
-      `answered what you raised ("${quoteShort(item.blocked.text)}"): ${relayText(answer)}`,
+      decision
+        ? `Decided: "${quoteShort(item.blocked.text)}" → ${relayText(answer)}`
+        : `answered what you raised ("${quoteShort(item.blocked.text)}"): ${relayText(answer)}`,
     );
     return { state, item };
   }
@@ -959,7 +1103,7 @@ export function changeItems(
   }
   return {
     error:
-      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, stall-ack, not-phone, replace-test, withdraw-test or withdraw-question, foryou, deploy-*, release-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, stall-ack, not-phone, replace-test, withdraw-test or withdraw-question, escalate, decided, foryou, deploy-*, release-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
   };
 }
 
@@ -1073,10 +1217,17 @@ export function itemsChangedMessage(items, mode) {
     (item) =>
       `- #${item.number} ${item.title}${item.stashed ? " (stashed)" : ""}: ${item.unread.join("; ")}`,
   );
+  // #75: a decision is the record wherever Rigo made it; act on the item's Decided entries.
+  const decided = changed.some((item) => item.unread.some((what) => what.startsWith("Decided: ")));
   return [
     "Rigo updated this chat's Work Items:",
     ...lines,
     "",
+    ...(decided
+      ? [
+          "Decided entries are Rigo's decisions and the record: follow them over anything said in a chat, and pass them to any helper on the item.",
+        ]
+      : []),
     MODE_ASK[mode],
     "Read the list with `node ~/.claude/skills/dev-desk/desk.mjs items show`, then follow the Work Items loop in the dev-desk skill.",
   ].join("\n");

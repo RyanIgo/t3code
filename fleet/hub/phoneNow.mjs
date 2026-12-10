@@ -5,9 +5,10 @@
 
 import { agentName, itemsApp, needsList, whereFor } from "./needs.mjs";
 import { ticketSnoozed } from "./projects.mjs";
-import { HOLD_STATUSES, itemSummary } from "./workItems.mjs";
+import { HOLD_STATUSES, itemSummary, withDevThread } from "./workItems.mjs";
 
-const afterHandBack = (item, comment) => comment.at > (item.handedBackAt ?? "");
+const afterHandBack = (item, comment) =>
+  (comment.escalatedAt ?? comment.at) > (item.handedBackAt ?? "");
 
 /**
  * What a ticket opened from the panel shows (#13): the agent's three summaries (issue, resolution,
@@ -92,7 +93,8 @@ export function phoneNow(
         continue;
       }
       const raised = item.blocked;
-      if (raised && !raised.answeredAt) {
+      // #74: a helper's question waits on its dev thread until escalated.
+      if (raised && !raised.answeredAt && !withDevThread(raised)) {
         const until = raised.snoozedUntil ? Date.parse(raised.snoozedUntil) : 0;
         if (until > nowMs)
           snoozedNeeds.push({
@@ -118,6 +120,7 @@ export function phoneNow(
       for (const card of item.comments ?? []) {
         if (card.kind !== "question" || card.answer || card.notPhoneAt || card.withdrawnAt)
           continue;
+        if (withDevThread(card)) continue;
         if (!afterHandBack(item, card)) continue;
         asks.push({
           id: `${threadId}:${item.id}:${card.id}`,

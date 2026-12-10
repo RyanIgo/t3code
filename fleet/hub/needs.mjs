@@ -6,7 +6,7 @@
 import { projectApp } from "./chatSummary.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
-import { HOLD_STATUSES, openChatAsks } from "./workItems.mjs";
+import { HOLD_STATUSES, openChatAsks, withDevThread } from "./workItems.mjs";
 
 /** Which of the repo's agents a chat is ("Front-end developer"), from its record; else null. */
 export const agentName = (state) => ROLE_NAMES[String(state?.record ?? "").split("|")[1]] ?? null;
@@ -57,6 +57,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
       // Waiting and Parked fold away with their reason (#7); what was raised before waits too.
       if (!raised || raised.answeredAt || item.stashed || HOLD_STATUSES.includes(item.status))
         continue;
+      // #74: a helper's question waits on its dev thread until escalated.
+      if (withDevThread(raised)) continue;
       if (raised.snoozedUntil && Date.parse(raised.snoozedUntil) > nowMs) {
         snoozed += 1;
         continue;
@@ -99,7 +101,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
       if (item.stashed || item.status === "done") continue;
       for (const card of item.comments ?? []) {
         if (card.kind !== "question" || card.answer || card.withdrawnAt) continue;
-        if (card.at <= (item.handedBackAt ?? "")) continue;
+        if (withDevThread(card)) continue;
+        if ((card.escalatedAt ?? card.at) <= (item.handedBackAt ?? "")) continue;
         if (card.snoozedUntil && Date.parse(card.snoozedUntil) > nowMs) {
           snoozed += 1;
           continue;
