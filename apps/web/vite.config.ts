@@ -19,6 +19,7 @@ import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-vers
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
+import { fleetPreviewRedirectTarget } from "./src/fleetPreviewRedirect.logic";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
 
 const repoEnv = loadRepoEnv();
@@ -228,6 +229,30 @@ const fleetDevProxy = fleetDevHub
     )
   : {};
 
+// Fleet fork: the preview only signs in at its hosted (Tailscale) address; at localhost the
+// app asks this machine's T3 server for a session the dev server can't proxy (HTTP 500).
+// Send a page opened at localhost to the hosted address so a localhost link still works.
+function fleetPreviewRedirectPlugin(): Plugin | undefined {
+  if (!fleetDevHub || !configuredHostedAppUrl) return undefined;
+  return {
+    name: "fleet-preview-localhost-redirect",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const target = fleetPreviewRedirectTarget(
+          req.headers.host,
+          req.url,
+          req.headers["sec-fetch-dest"],
+          configuredHostedAppUrl,
+        );
+        if (!target) return next();
+        res.statusCode = 302;
+        res.setHeader("location", target);
+        res.end();
+      });
+    },
+  };
+}
+
 // Brotli quality 5 encodes in hundreds of ms; default quality 11 would replace transfer stalls with encode stalls.
 function devCompressionPlugin(): Plugin {
   return {
@@ -330,6 +355,7 @@ export default defineConfig(({ command, mode }) => {
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [
+      fleetPreviewRedirectPlugin(),
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       chunkCycleGuardPlugin(),
