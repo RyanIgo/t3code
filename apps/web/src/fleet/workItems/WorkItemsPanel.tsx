@@ -46,7 +46,13 @@ import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
+import {
+  FLAG_STAGES,
+  type FlagStage,
+  RELEASE_FLAGS,
+  useFlagMark,
+  WORK_ITEMS_FLAG,
+} from "../releaseFlags";
 import {
   FLEET_GROUP_NAMES,
   retryHubSidebar,
@@ -324,6 +330,7 @@ function WorkItemsOnHub(props: {
               <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Work Items
               </span>
+              <FlagMark id={WORK_ITEMS_FLAG} />
               <Tip tip="Create a work item (Alt+N)">
                 <Button
                   size="xs"
@@ -1599,6 +1606,26 @@ const STAGE_TIP: Record<FlagStage, string> = {
   me: "Me: live, for you only (marked with a dashed outline)",
   everyone: "Everyone: released",
 };
+
+/** On a flagged screen that isn't released to everyone yet: which flag, and who sees it. */
+function FlagMark(props: { readonly id: string }) {
+  const stage = useFlagMark(props.id);
+  if (!stage) return null;
+  return (
+    <Tip
+      tip={
+        stage === "me"
+          ? `Behind flag #${props.id}: on for you only. Release it to Everyone on its item.`
+          : `Behind flag #${props.id}: dev builds only.`
+      }
+    >
+      <span className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-warning px-1.5 text-2xs text-warning">
+        <FlagIcon className="size-2.5" />
+        {stage === "me" ? "Me" : "Dev"}
+      </span>
+    </Tip>
+  );
+}
 
 /** The item's link: shown clean (host, then path), opened beside, copied, or edited in place. */
 function LinkRow(props: { readonly link: string | null; readonly onSave: (link: string) => void }) {

@@ -5,6 +5,7 @@ import {
   type ReviewView,
   useReviewView,
 } from "../../components/review/reviewWindow";
+import { useFlagMark, useReleaseFlag, WORK_ITEMS_FLAG } from "../releaseFlags";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
 
 const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string }> = [
@@ -19,14 +20,17 @@ const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string 
 export function ReviewViewSwitch() {
   const view = useReviewView();
   const onHub = useHubSidebar() !== null;
-  if (!onHub) return null;
+  const itemsOn = useReleaseFlag(WORK_ITEMS_FLAG);
+  // Not yet released to everyone: a dashed outline says so (only those who see it get it).
+  const itemsMark = useFlagMark(WORK_ITEMS_FLAG);
+  if (!onHub || !itemsOn) return null;
   return (
     <div
       role="tablist"
       aria-label="Chat or Items (Alt+T)"
       className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5 [-webkit-app-region:no-drag]"
     >
-      {VIEWS.map(({ value, label }) => (
+      {VIEWS.filter(({ value }) => value !== "items" || itemsOn).map(({ value, label }) => (
         <button
           key={value}
           type="button"
@@ -39,6 +43,7 @@ export function ReviewViewSwitch() {
             view === value
               ? "bg-background text-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground",
+            value === "items" && itemsMark && "outline-1 outline-warning outline-dashed",
           )}
         >
           {label}
