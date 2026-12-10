@@ -16,6 +16,7 @@ import {
   accountabilityNeeds,
   auditContext,
   auditorStamp,
+  auditTarget,
   closeFinding,
   fileFinding,
   findingsSummary,
@@ -72,6 +73,7 @@ import {
 } from "./staleAsks.mjs";
 import { handoversDue, planHandovers } from "./backlogQueue.mjs";
 import {
+  auditCheck,
   changeItems,
   itemsView,
   markAgentRead,
@@ -2007,6 +2009,48 @@ async function handleAccountability(pathname, req, res, login) {
     const id = NodeCrypto.randomBytes(6).toString("hex");
     const result = changeProjects(login, (doc, at) => fileFinding(doc, body, { at, id, stamp }));
     send(res, result?.error ? 400 : 200, result);
+    return true;
+  }
+  if (pathname === "/fleet/accountability/audit" && req.method === "POST") {
+    // #91: the auditor confirms or disputes a plumbing item's agent check (auditor role only).
+    const body = withSender(await readJsonBody(req), senderOf(req.headers));
+    const refused = senderError({
+      sender: senderOf(req.headers),
+      body,
+      owner: null,
+      helpers: new Set(),
+    });
+    if (refused) return (send(res, 403, { error: refused }), true);
+    const auditor = actorOf(body);
+    if (!auditor || notesDocument().work?.[auditor]?.role !== "auditor")
+      return (
+        send(res, 403, {
+          error: "Only the auditor confirms or disputes a check (desk.mjs role auditor first).",
+        }),
+        true
+      );
+    const stamp = auditorStamp(auditor, { environment: HUB_ENVIRONMENT, build: HUB_BUILD });
+    const id = NodeCrypto.randomBytes(6).toString("hex");
+    const op = body?.outcome === "dispute" ? "audit-dispute" : "audit-confirm";
+    const apply = (doc, at) => {
+      const target = auditTarget(doc, { chat: body?.chat ?? null, number: body?.item });
+      if (target.error) return target;
+      const result = auditCheck(doc.workItems[target.threadId], body, { at, id, auditor });
+      if (result.error) return result;
+      recordActivity(
+        result.state,
+        activityEntry({ ...body, op }, result, { at, by: "agent", actor: auditor, stamp }),
+      );
+      doc.workItems[target.threadId] = result.state;
+      return { ok: true, chat: target.threadId, item: result.item };
+    };
+    const preview = apply(structuredClone(notesDocument()), new Date().toISOString());
+    if (preview.error) return (send(res, 400, preview), true);
+    let outcome = preview;
+    notes.change((doc, at) => {
+      outcome = apply(doc, at);
+    }, login);
+    send(res, outcome.error ? 400 : 200, outcome);
     return true;
   }
   const close = /^\/fleet\/accountability\/findings\/([\w-]{1,40})$/.exec(pathname);

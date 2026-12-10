@@ -79,6 +79,7 @@ import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
 import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } from "./pictures";
 import {
+  auditLine,
   cleanUrl,
   flagKey,
   FOLDED_GROUPS,
@@ -1258,6 +1259,17 @@ function ItemCard(props: {
               stashed
             </span>
           ) : null}
+          <Tip
+            tip={
+              item.kind === "plumbing"
+                ? "Plumbing: passes by the agent's check and the auditor, no test card for you"
+                : "UI: passes by your test card on the preview"
+            }
+          >
+            <span className="rounded-full bg-muted px-1.5 text-2xs text-muted-foreground">
+              {item.kind === "plumbing" ? "plumbing" : "UI"}
+            </span>
+          </Tip>
           <span className="ml-auto flex items-center gap-0.5">
             {item.stashed ? null : (
               <IconToggle
@@ -1298,6 +1310,16 @@ function ItemCard(props: {
           <p className="mt-1 text-2xs text-muted-foreground">
             Built by helper chat {props.helperTitle ? `“${props.helperTitle}”` : item.helper.thread}
             {" · a failed check goes back to it"}
+          </p>
+        ) : null}
+        {auditLine(item) ? (
+          <p
+            className={cn(
+              "mt-1 text-2xs",
+              item.summary.audit === "disputed" ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {auditLine(item)}
           </p>
         ) : null}
       </div>
@@ -1487,7 +1509,9 @@ function Release(props: {
         <p className="mt-1.5 text-xs text-muted-foreground">
           {item.unflaggable
             ? `Can't sit behind a flag (${item.unflaggable}). `
-            : "No release flag. "}
+            : item.flagOff === "rigo"
+              ? "Flag switched off by you. "
+              : "No release flag (made before flags existed). "}
           {item.reverted
             ? "Its merge was reverted from the dev branch, so it doesn't hold a release back."
             : "It ships as is, so every release batch waits until it passes or is reverted."}

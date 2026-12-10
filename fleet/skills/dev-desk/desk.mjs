@@ -17,7 +17,14 @@ import {
   agentAsksLines,
   splitBackup,
 } from "./asksHook.mjs";
-import { helperBrief, MODE_BANNERS, releaseBrief, releaseStepsFrom } from "./brief.mjs";
+import {
+  auditMark,
+  flagMark,
+  helperBrief,
+  MODE_BANNERS,
+  releaseBrief,
+  releaseStepsFrom,
+} from "./brief.mjs";
 import { batchFlags, cutReleaseBranch, FLAGS_FILE, shippedFlags } from "./releaseCut.mjs";
 
 function fail(message) {
@@ -963,6 +970,8 @@ async function items(sub, allArgs) {
   items release hand <batch #> --helper <thread id>   # #84: hand the approved, cut batch to its release helper (a background child); only it may deploy it
   items release cut <batch #> [--at <dev commit, default HEAD>] [--push no]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
   items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
+  items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
+  items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check; the auditor confirms or disputes it
   items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted | merged-again   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
   items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
@@ -1030,11 +1039,8 @@ async function items(sub, allArgs) {
           item.pinned ? "pinned" : "",
           item.helper ? `helper chat ${item.helper.thread}` : "",
           item.urgent ? "urgent" : "",
-          item.unflaggable
-            ? `NO FLAG (${item.unflaggable.reason}): blocks every batch until it passes or is reverted`
-            : item.flagged === false
-              ? "flag switched off by Rigo: blocks every batch until it passes or is reverted"
-              : `flag #${item.flag?.name ?? item.id}${item.flag?.approved ? `=${item.flag.approved}` : ""}`,
+          flagMark(item),
+          item.kind === "plumbing" ? `plumbing${auditMark(item)}` : "",
           item.reverted ? "merge reverted from the dev branch" : "",
           item.summary.toTest ? `${item.summary.toTest} to test` : "",
           item.summary.failed ? `${item.summary.failed} failed` : "",
@@ -1060,6 +1066,10 @@ async function items(sub, allArgs) {
           const state = card.withdrawnAt ? "withdrawn" : (result?.outcome ?? "not tested");
           console.log(`      test card ${card.id.slice(0, 8)} (${state}): ${card.text}`);
         }
+        if (item.check)
+          console.log(
+            `      agent check at ${item.check.build}: ${item.check.what}${item.check.audit ? ` (auditor ${item.check.audit.outcome}: ${item.check.audit.text})` : " (awaiting audit)"}`,
+          );
         // #75: Rigo's decisions are the record: read them before acting on the item.
         for (const entry of item.comments.filter((c) => c.kind === "decided"))
           console.log(
@@ -1366,6 +1376,14 @@ async function items(sub, allArgs) {
       return body;
     },
     note: () => ({ op: "comment", item: ref, kind: "note", text: positional.slice(1).join(" ") }),
+    kind: () => ({ op: "kind", item: ref, kind: positional[1] }),
+    verify: () => ({
+      op: "verify",
+      item: ref,
+      text: positional.slice(1).join(" "),
+      result: options.result,
+      build: options.build,
+    }),
     test: () =>
       options.replace
         ? {
@@ -1491,7 +1509,9 @@ const AUDIT_USAGE = `Usage (the auditor, #80; see AUDITOR.md):
   node desk.mjs audit context [--since <iso>] [--repo <path of the t3code checkout>]
   node desk.mjs audit finding <contract-break|false-claim|unkept-promise|drift|note> "<one line>" --evidence "<command and result, or file:line>" --origin <repo#n or chat id> [--chat <audited chat id>] [--rule "<rule, a few words>"]
   node desk.mjs audit list
-  node desk.mjs audit summary [--since <iso>]`;
+  node desk.mjs audit summary [--since <iso>]
+  node desk.mjs audit confirm <#n> "<what you re-checked>" [--chat <dev thread id>]   # #91: a plumbing item's agent check holds: it passes
+  node desk.mjs audit dispute <#n> "<why it doesn't hold>" [--chat <dev thread id>]   # #91: back to the dev thread with the reason`;
 
 /** The heads of the dev and production branches of the fleet repo, as its remote has them. */
 function fleetHeads(repo) {
@@ -1550,6 +1570,29 @@ async function audit(sub, args) {
       );
     return;
   }
+  if (sub === "confirm" || sub === "dispute") {
+    // #91: the auditor's verdict on a plumbing item's agent check (awaitingAudit in the context).
+    const [number, ...words] = positional;
+    const n = Number(String(number ?? "").replace(/^#/, ""));
+    if (!Number.isInteger(n) || n <= 0 || !words.length) fail(AUDIT_USAGE);
+    const answer = await call("/fleet/accountability/audit", {
+      method: "POST",
+      body: JSON.stringify({
+        outcome: sub,
+        item: n,
+        text: words.join(" "),
+        chat: options.chat || undefined,
+        actor: thisThread(),
+      }),
+    });
+    if (answer.status !== 200)
+      fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}`);
+    return console.log(
+      sub === "confirm"
+        ? `Confirmed #${n}: it passes (auditor-confirmed).`
+        : `Disputed #${n}: back to its dev thread with your reason.`,
+    );
+  }
   if (sub === "finding") {
     const [severity, claim] = positional;
     if (!severity || !claim || !options.evidence || !options.origin) fail(AUDIT_USAGE);
@@ -1600,5 +1643,5 @@ else if (command === "asks")
   });
 else
   fail(
-    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | role <level> … | audit [context|finding|list|summary …] | decide "<question>" … | decisions [app]',
+    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting "<what>"|off | role <level> … | audit [context|finding|list|summary|confirm|dispute …] | decide "<question>" … | decisions [app]',
   );

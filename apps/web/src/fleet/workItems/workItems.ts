@@ -247,6 +247,40 @@ export interface ItemSummary {
   readonly hold: string | null;
   /** Closed as "Won't do" (#7): the reason; null when open or plain Done. */
   readonly wontDo: string | null;
+  /** #91: a plumbing item's agent check: awaiting the auditor, confirmed, disputed or reopened. */
+  readonly audit: AuditState | null;
+}
+
+/** #91: ui passes by Rigo's test card; plumbing by an agent check the auditor confirms. */
+export type ItemKind = "ui" | "plumbing";
+export type AuditState = "awaiting" | "confirmed" | "disputed" | "reopened";
+/** #91: why an item has no release flag: named unflaggable, Rigo's switch, or made before flags. */
+export type FlagOff = "unflaggable" | "rigo" | "legacy";
+export interface AgentCheck {
+  readonly what: string;
+  readonly result: string;
+  readonly build: string;
+  readonly at: string;
+  /** The auditor's word on it, once given. */
+  readonly audit: { readonly outcome: "confirmed" | "disputed"; readonly text: string } | null;
+}
+
+/** #91: the card's one line on how a plumbing item passes, or null for a ui item. */
+export function auditLine(item: Pick<WorkItem, "kind" | "check" | "summary">): string | null {
+  if (item.kind !== "plumbing") return null;
+  const check = item.check;
+  switch (item.summary.audit) {
+    case "awaiting":
+      return `Checked by the agent at ${check?.build ?? "?"}, awaiting audit: ${check?.what ?? ""}`;
+    case "confirmed":
+      return `Passed, auditor-confirmed: ${check?.audit?.text ?? ""}. Comment to reopen it.`;
+    case "disputed":
+      return `The auditor disputed the agent check: ${check?.audit?.text ?? ""}`;
+    case "reopened":
+      return "Reopened: the agent checks it again.";
+    default:
+      return "Plumbing: passes by an agent check and the auditor, no card for you.";
+  }
 }
 
 export interface ItemFlag {
@@ -305,6 +339,12 @@ export interface WorkItem {
   readonly unflaggable: string | null;
   /** #69: its merge was reverted from the dev branch, so it no longer holds a batch back. */
   readonly reverted: boolean;
+  /** #91: why it has no release flag (null: behind its flag). */
+  readonly flagOff: FlagOff | null;
+  /** #91: ui (Rigo's card) or plumbing (agent check + auditor). */
+  readonly kind: ItemKind;
+  /** #91: the dev thread's recorded check on a plumbing item. */
+  readonly check: AgentCheck | null;
   /** Later mode: when Rigo handed this item's saved feedback over (until the agent reads it). */
   readonly handedAt: string | null;
   /** When a deploy took this item's work to production (#26); null while it's only on dev. */
@@ -827,6 +867,24 @@ export function itemTrack(item: WorkItem, mode: WorkMode): ReadonlyArray<TrackSt
   }));
 }
 
+function parseCheck(raw: unknown): AgentCheck | null {
+  const entry = raw as Record<string, unknown> | null;
+  if (!entry || typeof entry !== "object" || typeof entry.what !== "string") return null;
+  const audit = entry.audit as Record<string, unknown> | null;
+  const outcome = oneOf<"confirmed" | "disputed" | "">(
+    audit?.outcome,
+    ["confirmed", "disputed"],
+    "",
+  );
+  return {
+    what: entry.what,
+    result: str(entry.result),
+    build: str(entry.build),
+    at: str(entry.at),
+    audit: outcome ? { outcome, text: str(audit?.text) } : null,
+  };
+}
+
 /** Whose move, for a hub from before #7 that doesn't say. */
 function fallbackMove(entry: Record<string, unknown>, summary: Record<string, unknown>): ItemMove {
   const status = oneOf(entry.status, STATUS_IDS, "added");
@@ -862,6 +920,9 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         flagged: entry.flagged === true,
         unflaggable: strOrNull((entry.unflaggable as { reason?: unknown } | null)?.reason),
         reverted: Boolean(entry.reverted),
+        flagOff: oneOf<FlagOff | "">(entry.flagOff, ["unflaggable", "rigo", "legacy"], "") || null,
+        kind: oneOf<ItemKind>(entry.kind, ["ui", "plumbing"], "ui"),
+        check: parseCheck(entry.check),
         handedAt: strOrNull(entry.handedAt),
         deployedAt: strOrNull(entry.deployedAt),
         lastHumanAt: strOrNull(entry.lastHumanAt),
@@ -893,6 +954,12 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
           move: oneOf<ItemMove | "">(summary.move, MOVE_IDS, "") || fallbackMove(entry, summary),
           hold: strOrNull(summary.hold),
           wontDo: strOrNull(summary.wontDo),
+          audit:
+            oneOf<AuditState | "">(
+              summary.audit,
+              ["awaiting", "confirmed", "disputed", "reopened"],
+              "",
+            ) || null,
         },
       },
     ];

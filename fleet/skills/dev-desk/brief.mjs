@@ -18,12 +18,53 @@ export function flagRule(item, nameUnflaggable) {
   const name = item.flag?.name ?? item.id;
   if (item.unflaggable)
     return `Release flag: NONE (named by the dev thread: ${item.unflaggable.reason}). Ship the change as is; it blocks every release batch until it passes or is reverted, so keep it small.`;
-  if (item.flagged === false)
-    return "Release flag: OFF (Rigo switched it off for this item). Ship the change as is; it blocks every release batch until it passes or is reverted.";
+  if (item.flagged !== true)
+    return item.flagOff === "rigo"
+      ? "Release flag: OFF (Rigo switched it off for this item). Ship the change as is; it blocks every release batch until it passes or is reverted."
+      : "Release flag: NONE (the item was made before release flags existed). Ship the change as is; it blocks every release batch until it passes or is reverted.";
   return [
     `Release flag: ON (the default for every item). Put the whole change behind flag "${name}": add "${name}": { "stage": "${item.flag?.approved ?? "dev"}", "what": "<one line>", "item": "#${item.number} ${item.title}" } to release-flags.json and gate what it changes with useReleaseFlag("${name}") (a repo without release-flags.json: its own flag, off on live by default). The preview shows it; live keeps it dark until a release batch with this item turns it on.`,
     `If it can't sit behind a flag (a schema change, a shared refactor), say why before you merge: ${nameUnflaggable}. Such an item blocks every release batch until it passes or is reverted.`,
   ].join("\n");
+}
+
+/** #69 / #91: why an item has no release flag, or its flag. Legacy items never had one. */
+export function flagMark(item) {
+  const blocks = "blocks every batch until it passes or is reverted";
+  if (item.unflaggable) return `NO FLAG (${item.unflaggable.reason}): ${blocks}`;
+  if (item.flagged === true) {
+    const stage = item.flag?.approved ? `=${item.flag.approved}` : "";
+    return `flag #${item.flag?.name ?? item.id}${stage}`;
+  }
+  return item.flagOff === "rigo"
+    ? `flag switched off by Rigo: ${blocks}`
+    : `no release flag (made before flags existed): ${blocks}`;
+}
+
+/** #91: where a plumbing item's agent check stands. */
+export function auditMark(item) {
+  switch (item.summary?.audit ?? null) {
+    case "awaiting":
+      return ": CHECKED, AWAITING AUDIT";
+    case "confirmed":
+      return ": passed, auditor-confirmed";
+    case "disputed":
+      return ": AUDITOR DISPUTED the check: fix it and verify again";
+    case "reopened":
+      return ": reopened by Rigo: check it again and verify";
+    default:
+      return item.status === "done" ? "" : ": no agent check yet (items verify)";
+  }
+}
+
+/**
+ * #91: how the item passes. ui: Rigo's test card on the preview. plumbing: the dev thread's agent
+ * check (items verify) confirmed by the auditor; no card for Rigo.
+ */
+export function kindRule(item) {
+  return item.kind === "plumbing"
+    ? "Kind: PLUMBING (no card for Rigo). It passes by the dev thread's agent check (items verify) and the auditor's re-check. In your merge note, say exactly how to check it: the command to run and what its output shows when it works. Never record the check yourself (the hub refuses it from a helper)."
+    : "Kind: UI. It passes by Rigo's test card on the dev thread's preview; in your merge note, say what to look at.";
 }
 
 /**
@@ -65,6 +106,7 @@ export function helperBrief(item, { chat, worktree, branch, dev, fix = false } =
     worktree ? `Work only in: ${worktree}` : "Work in your own worktree.",
     `Commit on ${branch ? `branch ${branch}` : "your own branch"}. When the project's checks pass, merge it into ${into}: pull, merge, push. If the push is rejected, pull and retry; never force-push.`,
     "No deploy or release, and no test cards: the dev thread refreshes its preview, posts the cards and deploys only a release batch Rigo approved.",
+    kindRule(item),
     "",
     "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",
     `1. Now, before anything else: ${desk} progress ${num} building "<what you're about to do>" ${at}`,
