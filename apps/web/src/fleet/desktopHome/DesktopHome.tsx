@@ -426,6 +426,7 @@ function RightPane(props: {
             title={props.chatTitle(open.threadId) ?? ""}
             working={props.workingThreads.includes(open.threadId)}
             item={open.item}
+            linksBeside
           />
         </div>
       </div>

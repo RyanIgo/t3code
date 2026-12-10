@@ -27,8 +27,10 @@ import {
   XIcon,
 } from "lucide-react";
 import {
+  createContext,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
+  use,
   useEffect,
   useRef,
   useState,
@@ -63,6 +65,7 @@ import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFie
 
 import { CreateItemForm } from "./CreateItemForm";
 import { ForYouBox } from "./ForYouBox";
+import { ItemsBrowserPane } from "./ItemsBrowserPane";
 import { Linked } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import { ChatArchiveDelete, ItemDeletePopover } from "./DeleteControls";
@@ -128,18 +131,21 @@ function openInBrowser(url: string): void {
   window.postMessage({ type: "t3-fleet:open-link", url }, window.location.origin);
 }
 
+/** Where this view opens a link beside the item: the chat's browser, or the hub home's own pane. */
+const OpenLinkContext = createContext<(url: string) => void>(openInBrowser);
+
 /**
  * A plain click on a web link inside an item opens it in the browser beside the item, not a new
  * tab; Ctrl/Cmd/middle-click still opens a tab. Used on the card, so markdown notes are covered.
  */
-function openLinksBeside(event: ReactMouseEvent<HTMLElement>): void {
+function openLinksBeside(event: ReactMouseEvent<HTMLElement>, open: (url: string) => void): void {
   if (event.defaultPrevented || event.button !== 0) return;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const anchor = (event.target as HTMLElement).closest("a[href]");
   const href = anchor?.getAttribute("href") ?? "";
   if (!/^https?:\/\//i.test(href)) return;
   event.preventDefault();
-  openInBrowser(href);
+  open(href);
 }
 
 /** The browser's starting width in the Items view: everything but the list and one card. */
@@ -164,6 +170,11 @@ export function WorkItemsPanel(props: {
   readonly working: boolean;
   /** The item to open first (the desktop home's Ready to test, #14); else the address's ?item=. */
   readonly item?: number | null;
+  /**
+   * The hub home shows Work Items without its chat (#63), so links open in a pane of its own
+   * beside the item instead of the chat's browser.
+   */
+  readonly linksBeside?: boolean;
 }) {
   const onHub = useHubSidebar() !== null;
   return onHub ? <WorkItemsOnHub {...props} /> : null;
@@ -174,8 +185,11 @@ function WorkItemsOnHub(props: {
   readonly title: string;
   readonly working: boolean;
   readonly item?: number | null;
+  readonly linksBeside?: boolean;
 }) {
   const threadId = props.threadRef.threadId;
+  const [paneUrl, setPaneUrl] = useState<string | null>(null);
+  const openLink = props.linksBeside ? setPaneUrl : openInBrowser;
   const { items, loaded, app, meta } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta);
   // A review link (?panel=deploys|create) opens on Deploys or the Create panel.
@@ -234,194 +248,206 @@ function WorkItemsOnHub(props: {
   }, []);
 
   return (
-    <div data-work-items="" className="flex min-h-0 min-w-0 flex-1 flex-col border-l bg-muted/40">
-      <ChatHeader
-        threadRef={props.threadRef}
-        title={props.title}
-        working={props.working}
-        app={app}
-        now={now}
-      />
-      <ItemsAppBar
-        threadRef={props.threadRef}
-        itemLink={active?.link ?? null}
-        agentWorking={props.working}
-      />
-      <div className="flex min-h-0 flex-1">
-        <div className="flex w-56 shrink-0 flex-col border-r bg-background">
-          <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
-            <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              Work Items
-            </span>
-            <FlagMark id={WORK_ITEMS_FLAG} />
-            <Tip tip="Create a work item (Alt+N)">
-              <Button
-                size="xs"
-                onClick={() => setCreating(true)}
-                aria-label="Create a work item (Alt+N)"
-              >
-                <PlusIcon /> Create
-              </Button>
-            </Tip>
+    <OpenLinkContext value={openLink}>
+      <div data-work-items="" className="flex min-h-0 min-w-0 flex-1 flex-col border-l bg-muted/40">
+        <ChatHeader
+          threadRef={props.threadRef}
+          title={props.title}
+          working={props.working}
+          app={app}
+          now={now}
+        />
+        <ItemsAppBar
+          threadRef={props.threadRef}
+          itemLink={active?.link ?? null}
+          agentWorking={props.working}
+          linksBeside={props.linksBeside === true}
+        />
+        <div className="flex min-h-0 flex-1">
+          <div className="flex w-56 shrink-0 flex-col border-r bg-background">
+            <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
+              <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                Work Items
+              </span>
+              <FlagMark id={WORK_ITEMS_FLAG} />
+              <Tip tip="Create a work item (Alt+N)">
+                <Button
+                  size="xs"
+                  onClick={() => setCreating(true)}
+                  aria-label="Create a work item (Alt+N)"
+                >
+                  <PlusIcon /> Create
+                </Button>
+              </Tip>
+            </div>
+            <ModeSwitch
+              saved={notifier.saved}
+              pickup={pickupLabel(notifier.pickupAt, notifier.now)}
+              canSend={notifier.canSend}
+              onSendAll={() => notifier.handOver().catch((error: unknown) => void fail(error))}
+              mode={meta.mode}
+              onChange={(mode) =>
+                void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
+                  toastManager.add({
+                    type: "error",
+                    title: "Couldn't switch how the agent works",
+                    description: error instanceof Error ? error.message : String(error),
+                  }),
+                )
+              }
+            />
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+              {loaded ? (
+                <DeploysRow
+                  deploys={meta.deploys}
+                  items={items}
+                  now={now}
+                  active={!creating && selected === DEPLOYS_ID}
+                  onSelect={() => {
+                    setCreating(false);
+                    setSelected(DEPLOYS_ID);
+                  }}
+                />
+              ) : null}
+              {loaded && nothingForYou(items) ? (
+                <p className="mt-2 px-1 text-sm text-muted-foreground">{nothingForYou(items)}</p>
+              ) : null}
+              {loaded && items.length === 0 ? (
+                <p className="px-1 py-4 text-sm text-muted-foreground">
+                  No items yet. Create one (Alt+N); a screenshot can start it.
+                </p>
+              ) : null}
+              {groups.map((group) =>
+                group.items.length === 0 ? null : (
+                  <div key={group.id}>
+                    {FOLDED_GROUPS.has(group.id) ? (
+                      <button
+                        type="button"
+                        aria-expanded={unfolded.has(group.id)}
+                        onClick={() =>
+                          setUnfolded((open) => {
+                            const next = new Set(open);
+                            if (!next.delete(group.id)) next.add(group.id);
+                            return next;
+                          })
+                        }
+                        className="mt-2 mb-1.5 flex cursor-pointer items-center gap-1 px-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                      >
+                        <ChevronRightIcon
+                          className={cn(
+                            "size-3.5 transition-transform",
+                            unfolded.has(group.id) && "rotate-90",
+                          )}
+                        />
+                        {group.label} · {group.items.length}
+                      </button>
+                    ) : (
+                      <div className="mt-2 mb-1.5 flex items-center gap-1.5 px-1 text-xs font-semibold text-muted-foreground">
+                        {MUTED_GROUPS.has(group.id) ? <AgentDot working={props.working} /> : null}
+                        {group.label} · {group.items.length}
+                      </div>
+                    )}
+                    {(!FOLDED_GROUPS.has(group.id) ||
+                    unfolded.has(group.id) ||
+                    group.items.some((item) => item.id === active?.id)
+                      ? group.items
+                      : []
+                    ).map((item) => (
+                      <ListRow
+                        key={item.id}
+                        item={item}
+                        threadId={props.threadRef.threadId}
+                        now={now}
+                        active={!creating && item.id === active?.id}
+                        muted={MUTED_GROUPS.has(group.id)}
+                        onSelect={() => {
+                          setCreating(false);
+                          setSelected(item.id);
+                        }}
+                      />
+                    ))}
+                  </div>
+                ),
+              )}
+            </div>
           </div>
-          <ModeSwitch
-            saved={notifier.saved}
-            pickup={pickupLabel(notifier.pickupAt, notifier.now)}
-            canSend={notifier.canSend}
-            onSendAll={() => notifier.handOver().catch((error: unknown) => void fail(error))}
-            mode={meta.mode}
-            onChange={(mode) =>
-              void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
-                toastManager.add({
-                  type: "error",
-                  title: "Couldn't switch how the agent works",
-                  description: error instanceof Error ? error.message : String(error),
-                }),
-              )
-            }
-          />
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-            {loaded ? (
-              <DeploysRow
+          <div className="flex min-h-0 min-w-72 flex-1 p-2.5">
+            {creating ? (
+              <CreateItemForm
+                threadRef={props.threadRef}
+                onClose={() => setCreating(false)}
+                onCreated={(id) => setSelected(id)}
+              />
+            ) : selected === DEPLOYS_ID ? (
+              <DeploysView
                 deploys={meta.deploys}
                 items={items}
                 now={now}
-                active={!creating && selected === DEPLOYS_ID}
-                onSelect={() => {
-                  setCreating(false);
-                  setSelected(DEPLOYS_ID);
-                }}
-              />
-            ) : null}
-            {loaded && nothingForYou(items) ? (
-              <p className="mt-2 px-1 text-sm text-muted-foreground">{nothingForYou(items)}</p>
-            ) : null}
-            {loaded && items.length === 0 ? (
-              <p className="px-1 py-4 text-sm text-muted-foreground">
-                No items yet. Create one (Alt+N); a screenshot can start it.
-              </p>
-            ) : null}
-            {groups.map((group) =>
-              group.items.length === 0 ? null : (
-                <div key={group.id}>
-                  {FOLDED_GROUPS.has(group.id) ? (
-                    <button
-                      type="button"
-                      aria-expanded={unfolded.has(group.id)}
-                      onClick={() =>
-                        setUnfolded((open) => {
-                          const next = new Set(open);
-                          if (!next.delete(group.id)) next.add(group.id);
-                          return next;
-                        })
-                      }
-                      className="mt-2 mb-1.5 flex cursor-pointer items-center gap-1 px-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
-                    >
-                      <ChevronRightIcon
-                        className={cn(
-                          "size-3.5 transition-transform",
-                          unfolded.has(group.id) && "rotate-90",
-                        )}
-                      />
-                      {group.label} · {group.items.length}
-                    </button>
-                  ) : (
-                    <div className="mt-2 mb-1.5 flex items-center gap-1.5 px-1 text-xs font-semibold text-muted-foreground">
-                      {MUTED_GROUPS.has(group.id) ? <AgentDot working={props.working} /> : null}
-                      {group.label} · {group.items.length}
-                    </div>
-                  )}
-                  {(!FOLDED_GROUPS.has(group.id) ||
-                  unfolded.has(group.id) ||
-                  group.items.some((item) => item.id === active?.id)
-                    ? group.items
-                    : []
-                  ).map((item) => (
-                    <ListRow
-                      key={item.id}
-                      item={item}
-                      threadId={props.threadRef.threadId}
-                      now={now}
-                      active={!creating && item.id === active?.id}
-                      muted={MUTED_GROUPS.has(group.id)}
-                      onSelect={() => {
-                        setCreating(false);
-                        setSelected(item.id);
-                      }}
-                    />
-                  ))}
-                </div>
-              ),
-            )}
-          </div>
-        </div>
-        <div className="flex min-h-0 min-w-72 flex-1 p-2.5">
-          {creating ? (
-            <CreateItemForm
-              threadRef={props.threadRef}
-              onClose={() => setCreating(false)}
-              onCreated={(id) => setSelected(id)}
-            />
-          ) : selected === DEPLOYS_ID ? (
-            <DeploysView
-              deploys={meta.deploys}
-              items={items}
-              now={now}
-              onRequest={requestDeploy}
-              onCancel={() =>
-                changeWorkItems(threadId, { op: "deploy-cancel" }).then(
-                  () => undefined,
-                  (error: unknown) => void fail(error),
-                )
-              }
-              onOpenItem={(id) => setSelected(id)}
-            />
-          ) : active ? (
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-              <ItemBanner
-                item={active}
-                mode={meta.mode}
-                laterTime={meta.laterTime}
-                pickup={pickupLabel(notifier.pickupAt, notifier.now)}
-                canSend={notifier.canSend}
-                onAskStatus={() =>
-                  notifier.ask(
-                    `Status check on Work Item #${active.number} ${active.title}: there's been no check-in for a while. Post where it stands with \`items progress\`, or raise what's blocking it with \`items block\`.`,
-                  )
-                }
-                onSendNow={() =>
-                  notifier.handOver(active.id).catch((error: unknown) => void fail(error))
-                }
-                onHandBack={() =>
-                  changeWorkItems(threadId, { op: "handback", item: active.id }).then(
-                    goNext,
+                onRequest={requestDeploy}
+                onCancel={() =>
+                  changeWorkItems(threadId, { op: "deploy-cancel" }).then(
+                    () => undefined,
                     (error: unknown) => void fail(error),
                   )
                 }
-                onSetTime={(time) =>
-                  void changeWorkItems(threadId, {
-                    op: "later",
-                    time,
-                    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                  }).catch(fail)
-                }
+                onOpenItem={(id) => setSelected(id)}
               />
-              <ItemCard
-                key={active.id}
-                threadRef={props.threadRef}
-                item={active}
-                onKeep={() => setSelected(active.id)}
-                next={next}
-                onNext={goNext}
-                onDeleted={() => setSelected(next?.id ?? null)}
-              />
-            </div>
-          ) : (
-            <div className="m-auto text-sm text-muted-foreground">Pick an item, or create one.</div>
-          )}
+            ) : active ? (
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+                <ItemBanner
+                  item={active}
+                  mode={meta.mode}
+                  laterTime={meta.laterTime}
+                  pickup={pickupLabel(notifier.pickupAt, notifier.now)}
+                  canSend={notifier.canSend}
+                  onAskStatus={() =>
+                    notifier.ask(
+                      `Status check on Work Item #${active.number} ${active.title}: there's been no check-in for a while. Post where it stands with \`items progress\`, or raise what's blocking it with \`items block\`.`,
+                    )
+                  }
+                  onSendNow={() =>
+                    notifier.handOver(active.id).catch((error: unknown) => void fail(error))
+                  }
+                  onHandBack={() =>
+                    changeWorkItems(threadId, { op: "handback", item: active.id }).then(
+                      goNext,
+                      (error: unknown) => void fail(error),
+                    )
+                  }
+                  onSetTime={(time) =>
+                    void changeWorkItems(threadId, {
+                      op: "later",
+                      time,
+                      zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                    }).catch(fail)
+                  }
+                />
+                <ItemCard
+                  key={active.id}
+                  threadRef={props.threadRef}
+                  item={active}
+                  onKeep={() => setSelected(active.id)}
+                  next={next}
+                  onNext={goNext}
+                  onDeleted={() => setSelected(next?.id ?? null)}
+                />
+              </div>
+            ) : (
+              <div className="m-auto text-sm text-muted-foreground">
+                Pick an item, or create one.
+              </div>
+            )}
+          </div>
+          {paneUrl !== null ? (
+            <ItemsBrowserPane
+              threadRef={props.threadRef}
+              url={paneUrl}
+              onClose={() => setPaneUrl(null)}
+            />
+          ) : null}
         </div>
       </div>
-    </div>
+    </OpenLinkContext>
   );
 }
 
@@ -433,6 +459,7 @@ function ChatHeader(props: {
   readonly app: string | null;
   readonly now: Date;
 }) {
+  const openLink = use(OpenLinkContext);
   const [chatOpen, setChatOpen] = useState(false);
   const chat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
   const state = props.working
@@ -488,7 +515,7 @@ function ChatHeader(props: {
         size="xs"
         variant="outline"
         onClick={() =>
-          openInBrowser(
+          openLink(
             app
               ? `${window.location.origin}/hub/repos?path=${encodeURIComponent(
                   `/fleet/project?app=${encodeURIComponent(app)}`,
@@ -512,11 +539,18 @@ function ItemsAppBar(props: {
   /** The selected item's link: the app to show when the agent hasn't posted one. */
   readonly itemLink: string | null;
   readonly agentWorking: boolean;
+  readonly linksBeside: boolean;
 }) {
   const app = useReviewApp(props.threadRef);
   const itemLink = props.itemLink && /^https?:\/\//.test(props.itemLink) ? props.itemLink : null;
   const url = app.url ?? itemLink;
-  const open = app.url ? app.open : () => itemLink && openInBrowser(itemLink);
+  const openLink = use(OpenLinkContext);
+  const open = () => {
+    const url = app.url ?? itemLink;
+    if (url === null) return;
+    if (app.url && !props.linksBeside) app.open();
+    else openLink(url);
+  };
   return (
     <div className="shrink-0 bg-background">
       <AppBar
@@ -657,6 +691,7 @@ function ItemBanner(props: {
   readonly onAskStatus: () => Promise<void>;
   readonly onHandBack: () => Promise<void>;
 }) {
+  const openLink = use(OpenLinkContext);
   const { item } = props;
   const [sending, setSending] = useState(false);
   const [handingBack, setHandingBack] = useState(false);
@@ -736,7 +771,10 @@ function ItemBanner(props: {
           </Tip>
         </div>
       ) : null}
-      <div onClick={openLinksBeside} className="rounded-lg border bg-background px-3 py-2 text-xs">
+      <div
+        onClick={(event) => openLinksBeside(event, openLink)}
+        className="rounded-lg border bg-background px-3 py-2 text-xs"
+      >
         <ol aria-label="Where this item is" className="flex flex-wrap items-center gap-1">
           {track.map((step, index) => (
             <li key={step.id} className="flex items-center gap-1">
@@ -1021,6 +1059,7 @@ function ItemCard(props: {
   /** After Delete (#29): the card closes. */
   readonly onDeleted: () => void;
 }) {
+  const openLink = use(OpenLinkContext);
   const { item } = props;
   const threadId = props.threadRef.threadId;
   const outcomes = testOutcomes(item);
@@ -1059,7 +1098,7 @@ function ItemCard(props: {
   );
   return (
     <div
-      onClick={openLinksBeside}
+      onClick={(event) => openLinksBeside(event, openLink)}
       className={cn(
         "flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-t-4 bg-background shadow-sm",
         TYPE_STYLE[item.type].edge,
@@ -1431,6 +1470,7 @@ function FlagMark(props: { readonly id: string }) {
 
 /** The item's link: shown clean (host, then path), opened beside, copied, or edited in place. */
 function LinkRow(props: { readonly link: string | null; readonly onSave: (link: string) => void }) {
+  const openLink = use(OpenLinkContext);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const { copied, copy } = useCopy();
@@ -1484,7 +1524,7 @@ function LinkRow(props: { readonly link: string | null; readonly onSave: (link: 
       <Tip tip={`Open beside the item: ${props.link}`}>
         <button
           type="button"
-          onClick={() => openInBrowser(props.link!)}
+          onClick={() => openLink(props.link!)}
           className="min-w-0 flex-1 cursor-pointer truncate text-left hover:underline"
         >
           <span className="font-medium">{host}</span>

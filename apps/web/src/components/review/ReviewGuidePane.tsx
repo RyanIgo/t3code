@@ -31,6 +31,9 @@ import {
   useAppLight,
 } from "~/fleet/review/useAppOnline";
 import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "~/fleet/sidebar/fleetSidebarData";
+import { appActionBlock, appActionLabel } from "~/fleet/review/appLinks";
+import { useMachineStatus } from "~/fleet/review/useMachineStatus";
+import { useThreadMessageSender } from "~/fleet/review/useThreadMessageSender";
 
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -408,7 +411,7 @@ export function useReviewApp(threadRef: ScopedThreadRef): {
   );
   const url = reviewAppTarget(links, window.location.host)?.url ?? null;
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
-  const ask = useAppMessageSender(scopedThreadKey(threadRef));
+  const ask = useThreadMessageSender(threadRef);
   const open = () => {
     if (url === null) return;
     const existing = Object.values(readThreadPreviewState(threadRef).sessions).find(
@@ -431,7 +434,7 @@ export function useReviewApp(threadRef: ScopedThreadRef): {
 }
 
 const START_ASK =
-  "Start the app for review on this machine (t3-app-review) and post its localhost address, e.g. http://localhost:<port>/<page>: it opens in my side browser, which runs on your machine. No Tailscale address unless I ask to share it.";
+  "Start the app for review on this machine (t3-app-review) and post its localhost address, e.g. http://localhost:<port>/<page>: it opens in my side browser, which runs on your machine. No Tailscale address unless I ask to share it. If you can't start it (no start command for this project, or anything else), say why in one line.";
 const STOP_ASK = "Stop the app server you started for review, then confirm it is down.";
 
 const clock = (ms: number) => {
@@ -459,6 +462,11 @@ export function AppBar(props: {
   const { state, recheck } = useAppLight(props.url, props.environmentId ?? null, {
     fast: action !== null,
   });
+  const status = useMachineStatus(props.environmentId ?? null);
+  const block =
+    props.environmentId === undefined
+      ? null
+      : appActionBlock({ ...status, canSend: props.onAsk !== undefined });
   const phase = action ? appActionPhase(action, state, now, { working: props.agentWorking }) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-second clock for the request's timer
   useEffect(() => {
@@ -477,7 +485,17 @@ export function AppBar(props: {
     const started = Date.now();
     setAction({ kind, at: started });
     setNow(started);
-    void props.onAsk(kind === "start" ? START_ASK : STOP_ASK).then(recheck, () => setAction(null));
+    void props.onAsk(kind === "start" ? START_ASK : STOP_ASK).then(recheck, (error: unknown) => {
+      setAction(null);
+      toastManager.add({
+        type: "error",
+        title:
+          kind === "start"
+            ? "Couldn't ask the agent to start the app"
+            : "Couldn't ask the agent to stop the app",
+        description: error instanceof Error ? error.message : undefined,
+      });
+    });
   };
   return (
     <div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-1.5">
@@ -513,7 +531,7 @@ export function AppBar(props: {
           className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-warning"
         >
           <Spinner className="size-3" />
-          {action.kind === "start" ? "Agent is starting the app" : "Agent is stopping the app"}
+          {appActionLabel(action.kind, "waiting")}
           <span className="tabular-nums opacity-80">{clock(now - action.at)}</span>
         </span>
       ) : action !== null && phase === "stalled" ? (
@@ -522,7 +540,7 @@ export function AppBar(props: {
           className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs text-destructive"
         >
           <TriangleAlertIcon className="size-3.5" />
-          {action.kind === "start" ? "Not up yet" : "Still running"}: check the chat
+          {appActionLabel(action.kind, "stalled")}
           <button
             type="button"
             aria-label="Dismiss"
@@ -538,16 +556,30 @@ export function AppBar(props: {
           className="inline-flex shrink-0 items-center gap-1 rounded-md bg-success/10 px-2 py-0.5 text-xs text-success"
         >
           <CheckIcon className="size-3.5" />
-          {action.kind === "start" ? "Started" : "Stopped"}
+          {appActionLabel(action.kind, "done")}
+        </span>
+      ) : block !== null ? (
+        <span role="status" className="shrink-0 text-xs text-destructive">
+          {block}
         </span>
       ) : null}
       {action !== null && phase === "waiting" ? null : state === "online" ? (
-        <Button size="xs" variant="outline" disabled={!props.onAsk} onClick={() => ask("stop")}>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!props.onAsk || block !== null}
+          onClick={() => ask("stop")}
+        >
           <CircleStopIcon aria-hidden />
           Stop
         </Button>
       ) : (
-        <Button size="xs" variant="outline" disabled={!props.onAsk} onClick={() => ask("start")}>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!props.onAsk || block !== null}
+          onClick={() => ask("start")}
+        >
           <PlayIcon aria-hidden />
           Start
         </Button>

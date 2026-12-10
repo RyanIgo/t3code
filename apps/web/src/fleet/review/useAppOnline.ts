@@ -1,8 +1,9 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { isLoopbackHost } from "@t3tools/shared/preview";
 import { useEffect, useState } from "react";
 
 import { useDiscoveredPortsState } from "~/portDiscoveryState";
+
+import { loopbackPort } from "./appLinks";
 
 export type AppOnline = "checking" | "online" | "offline" | "unknown";
 
@@ -37,18 +38,6 @@ export function appActionPhase(
   // The agent finished its turn and the app still isn't there: no point waiting the full timeout.
   if (agent.working === false && elapsed >= 20_000) return "stalled";
   return "waiting";
-}
-
-/** The port of a localhost address, or null for any other address. */
-function loopbackPort(url: string | null): number | null {
-  if (url === null) return null;
-  try {
-    const parsed = new URL(url);
-    if (!isLoopbackHost(parsed.hostname)) return null;
-    return Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
-  } catch {
-    return null;
-  }
 }
 
 /**
