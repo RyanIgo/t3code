@@ -233,3 +233,58 @@ describe("#98 gap 8: asks the hub already lists for Rigo", () => {
     expect(unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [] })).toHaveLength(1);
   });
 });
+
+describe("#98 auditor dispute: a separate question beside a batch approval", () => {
+  const args = (reply) => ({ asks: [], startedAt: null, reply, waiting: [], batches: [6] });
+  it("keeps the other question on the same line", () => {
+    expect(
+      unfiledQuestions(
+        args("Needs you:\n1. Approve batch #6? Should closed RFIs show by default?"),
+      ),
+    ).toEqual(["Should closed RFIs show by default?"]);
+    expect(
+      unfiledQuestions(
+        args("Needs you:\n1. Approve batch #6 on the hub, and should we keep the old link?"),
+      ),
+    ).toEqual(["should we keep the old link?"]);
+    // Not split on a dash: when unsure, the whole line stays flagged.
+    expect(
+      unfiledQuestions(args("Needs you:\n1. Approve batch #6 — then pick a name for the new tab")),
+    ).toEqual(["Approve batch #6 — then pick a name for the new tab"]);
+  });
+  it("still drops a line that is only the approval", () => {
+    expect(
+      unfiledQuestions(args("Needs you:\n1. Approve release batch #6 (#95 + #96) on the hub.")),
+    ).toEqual([]);
+  });
+});
+
+describe("#98 auditor dispute round 2: only a pure approval of a listed batch is skipped", () => {
+  const args = (reply) => ({ asks: [], startedAt: null, reply, waiting: [], batches: [6] });
+  it("flags an approval joined to another ask by 'and'", () => {
+    const line = "Approve batch #6 and decide whether to keep the old entry?";
+    expect(unfiledQuestions(args(`Needs you:\n1. ${line}`))).toEqual([line]);
+  });
+  it("flags any other question about a listed batch", () => {
+    const line = "Should we hold batch #6 until finance signs off?";
+    expect(unfiledQuestions(args(`Needs you:\n1. ${line}`))).toEqual([line]);
+  });
+  it("skips the plain approval", () => {
+    expect(unfiledQuestions(args("Needs you:\n1. Approve batch #6 on the Deploys view."))).toEqual(
+      [],
+    );
+  });
+  it("skips an approval naming only its items in parentheses", () => {
+    expect(unfiledQuestions(args("Needs you:\n1. Approve batch #6 (#95, #96)."))).toEqual([]);
+  });
+  it("flags a question inside parentheses (auditor, #98 round 3)", () => {
+    expect(
+      unfiledQuestions(args("Needs you:\n1. Approve batch #6 (do we also need finance sign-off?)")),
+    ).toEqual(["Approve batch #6 (do we also need finance sign-off?)"]);
+  });
+  it("flags an approval of a batch he doesn't have", () => {
+    expect(unfiledQuestions({ ...args("Needs you:\n1. Approve batch #7."), batches: [6] })).toEqual(
+      ["Approve batch #7."],
+    );
+  });
+});

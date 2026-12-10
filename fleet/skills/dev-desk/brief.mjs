@@ -165,8 +165,9 @@ function disputeSection(item, comments) {
     `FIX: the auditor disputed the agent check on #${item.number}. Fix what it names, then merge again; the dev thread checks it again (items verify at the new build) and the standing auditor re-checks that build.`,
     `The check (at ${item.check.build}): ${item.check.what}`,
     `Why it doesn't hold (the auditor, whole): ${item.check.audit.text}`,
-    item.helper
-      ? `Built by helper chat ${item.helper.thread}. If you are that chat, carry on in your worktree and branch; if you are a fresh helper, start from the dev branch and the history below.`
+    // The helper whose merge the check is about (the hub names it on a shared item).
+    (item.check.audit.helper ?? item.helper?.thread)
+      ? `Built by helper chat ${item.check.audit.helper ?? item.helper.thread}. If you are that chat, carry on in your worktree and branch; if you are a fresh helper, start from the dev branch and the history below.`
       : "",
     history.length
       ? `History (the latest notes on the item):\n${history.map((c) => `- ${c.at ? `${String(c.at).slice(0, 16)} ` : ""}${c.text}`).join("\n")}`

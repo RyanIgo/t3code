@@ -116,9 +116,6 @@ export function itemRefs(text, { skipBatches = false } = {}) {
 }
 
 const BATCH_REF = /\bbatch(?:es)?\s+#?\d+/gi;
-/** #98 gap 8: the release batch numbers a line names ("approve batch #6"). */
-export const batchRefs = (text) =>
-  [...String(text ?? "").matchAll(/\bbatch(?:es)?\s+#?(\d+)/gi)].map((match) => Number(match[1]));
 
 /**
  * The questions in this turn's reply that the turn filed nowhere (#54). A line that only points
@@ -132,18 +129,40 @@ export function unfiledQuestions({ asks, startedAt, reply, waiting = [], batches
   const already = new Set(waiting);
   // #98 gap 8: release batches already on Rigo's list for his Approve (`null`: an older hub).
   const proposed = Array.isArray(batches) ? new Set(batches) : null;
-  return questionsInReply(reply).filter((text) => {
-    if (proposed) {
-      // About batches he already has to approve: filed (the hub lists each for his Approve),
-      // whatever items the line names as the batch's contents.
-      const named = batchRefs(text);
-      if (named.length > 0 && named.every((number) => proposed.has(number))) return false;
-      const refs = itemRefs(text, { skipBatches: true });
-      return refs.length === 0 || !refs.every((number) => already.has(number));
-    }
-    const refs = itemRefs(text);
-    return refs.length === 0 || !refs.every((number) => already.has(number));
+  const open = (text, refs) => refs.length === 0 || !refs.every((number) => already.has(number));
+  return questionsInReply(reply).flatMap((text) => {
+    if (!proposed) return open(text, itemRefs(text)) ? [text] : [];
+    // Only a part that is purely "approve batch #N" for a batch he already has is filed (the
+    // hub lists each for his Approve). Anything else on the line stays an ask; when unsure, flag.
+    const rest = lineParts(text)
+      .filter((part) => !approvalOnly(part, proposed))
+      .join(" ")
+      .trim();
+    if (!rest) return [];
+    const kept = rest === text.trim() ? text : rest;
+    return open(kept, itemRefs(kept, { skipBatches: true })) ? [kept] : [];
   });
+}
+
+/**
+ * #98: a reply line split into its separate asks: sentences, semicolons, and clauses joined by
+ * ", and" / ", also" / ", plus". A bare "and" doesn't split: "approve batch #6 and decide X"
+ * stays one ask, and is flagged.
+ */
+export function lineParts(text) {
+  return String(text ?? "")
+    .split(/(?<=[?!.;])\s+|,\s*(?:and|also|plus)\s+/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+const APPROVAL_ONLY =
+  /^(?:please\s+)?approve\s+(?:the\s+)?(?:release\s+)?batch\s+#?(\d+)(?:\s*\(\s*#\d+(?:\s*[,+&]\s*#\d+)*\s*\))?(?:\s+(?:on|in|from)\s+(?:the\s+|your\s+)?(?:hub|phone|deploys(?:\s+view)?|needs you(?:\s+list)?))?\s*[.?!]?$/i;
+
+/** #98: whether a part only asks Rigo to approve a batch already on his list, and nothing else. */
+export function approvalOnly(part, proposed) {
+  const match = APPROVAL_ONLY.exec(String(part ?? "").trim());
+  return Boolean(match) && proposed.has(Number(match[1]));
 }
 
 /**
