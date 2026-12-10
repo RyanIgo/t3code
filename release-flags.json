@@ -2,7 +2,7 @@
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
     "6f4e344c8150": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Agent hand-offs without re-asking Rigo: the standing auditor files and re-checks, verdicts name their build, proposals the cut would refuse are refused, helpers set For you and share items, the hub writes merge notes, Needs you names the chat behind Agent asks, the stop hook skips batches already on his list",
       "item": "#98 Agent hand-offs: close the gaps"
     }
