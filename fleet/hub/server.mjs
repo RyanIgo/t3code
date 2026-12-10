@@ -394,6 +394,26 @@ const IMAGE_TYPES = {
   "image/heic": "heic",
 };
 
+// #99: old inbox-note pictures (uploads retired) still show where the notes link them.
+const FILES_DIR = NodePath.join(DATA_ROOT, "files");
+async function handleOldFiles(pathname, req, res) {
+  const file = pathname.match(/^\/fleet\/files\/([a-f0-9]{18}\.(png|jpg|gif|webp|heic))$/);
+  if (!file || req.method !== "GET") return false;
+  try {
+    const data = await NodeFSP.readFile(NodePath.join(FILES_DIR, file[1]));
+    const type = Object.entries(IMAGE_TYPES).find(([, ext]) => ext === file[2])?.[0];
+    res.writeHead(200, {
+      "content-type": type ?? "application/octet-stream",
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+    });
+    res.end(data);
+  } catch {
+    send(res, 404, { error: "not-found" });
+  }
+  return true;
+}
+
 async function serveStatic(req, res) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     send(res, 405, "Method not allowed");
@@ -2457,6 +2477,7 @@ const server = NodeHttp.createServer(async (req, res) => {
       (await handleProjects(pathname, req, res, login))
     )
       return;
+    if (pathname.startsWith("/fleet/files/") && (await handleOldFiles(pathname, req, res))) return;
     if (pathname.startsWith("/fleet/updates") && (await handleUpdates(pathname, req, res, login)))
       return;
     if (pathname === "/fleet/events" && owner) {
