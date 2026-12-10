@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import { ListChecksIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -15,7 +14,7 @@ import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { chatRoleOf } from "../chatRole/chatRole";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { useOpenItem } from "../desktopHome/desktopParts";
-import { itemHref, linkClick, repoHref } from "../fleetLinks";
+import { itemHref, linkClick } from "../fleetLinks";
 import { NeedsAlert } from "../needs/NeedsColumn";
 import { needsOfChat, useNeeds } from "../needs/needsData";
 import { useOpenChat } from "../phoneNow/phoneParts";
@@ -23,6 +22,7 @@ import { useHubHome, useRepoPage } from "../phoneRepos/phoneReposData";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
 import { switchTarget } from "../repoSwitch/repoSwitch";
 import { useFleetChat } from "../sidebar/fleetSidebarData";
+import { useRepoLinks } from "../useRepoLinks";
 import { chatItemCounts } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
 
@@ -57,22 +57,17 @@ function RepoLine(props: {
   readonly threadId: string;
   readonly ticketChip: boolean;
 }) {
-  const navigate = useNavigate();
   const openItem = useOpenItem();
   const now = new Date(useNowMinute());
   const { items, loaded } = useWorkItems(props.threadId);
   const counts = chatItemCounts(items);
   const raised = needsOfChat(useNeeds(), props.threadId);
   const raisedCount = raised.needs.length + (raised.reminders?.length ?? 0);
-  const openRepo = (app: string) =>
-    void navigate({
-      to: "/hub/$page",
-      params: { page: "repos" },
-      search: { path: `/fleet/project?app=${encodeURIComponent(app)}` },
-    });
+  const links = useRepoLinks();
+  const openRepo = (app: string) => links.open(app);
   // #60: another repo opens its chat for this chat's agent role, else that repo's page.
   const page = useRepoPage(props.app);
-  const ticket = page ? chatTicketOf(page, props.threadId) : null;
+  const ticket = page ? chatTicketOf(page, props.threadId, links.href) : null;
   // #62: the line drops its lower-priority parts as it narrows instead of overlapping them.
   const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
   const measure = (element: HTMLDivElement | null) => {
@@ -109,7 +104,7 @@ function RepoLine(props: {
         className="-ms-1 max-w-60 shrink-0 px-1 py-0.5 font-semibold text-foreground"
         top={
           <MenuItem
-            render={<a href={repoHref(props.app)} />}
+            render={<a href={links.href(props.app)} />}
             onClick={linkClick(() => openRepo(props.app))}
           >
             Open the {props.app} repo page

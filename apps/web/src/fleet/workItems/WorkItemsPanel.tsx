@@ -112,6 +112,7 @@ import {
 } from "./workItems";
 import { changeWorkItems, freshWorkItems, retryWorkItems, useWorkItems } from "./workItemsStore";
 import { useItemsNotifier } from "./useItemsNotifier";
+import { useRepoHref } from "../useRepoLinks";
 
 const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
   bug: { tag: "bg-orange-600/10 text-orange-600", edge: "border-t-orange-600" },
@@ -571,6 +572,7 @@ function ChatHeader(props: {
   readonly offline: boolean;
 }) {
   const openLink = use(OpenLinkContext);
+  const repoLinks = useRepoHref();
   const [chatOpen, setChatOpen] = useState(false);
   const chat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
   const state = props.offline
@@ -637,9 +639,7 @@ function ChatHeader(props: {
         onClick={() =>
           openLink(
             app
-              ? `${window.location.origin}/hub/repos?path=${encodeURIComponent(
-                  `/fleet/project?app=${encodeURIComponent(app)}`,
-                )}`
+              ? `${window.location.origin}${repoLinks.href(app)}`
               : `${window.location.origin}/hub/repos`,
           )
         }

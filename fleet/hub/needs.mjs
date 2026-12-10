@@ -4,6 +4,7 @@
 // back-and-forth stays on each chat's Work Items and never shows here.
 
 import { projectApp } from "./chatSummary.mjs";
+import { needsYouCount, testCardsWaiting } from "./oneAsk.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
@@ -34,7 +35,7 @@ export function whereFor(raised) {
  * `chats` maps a thread id to what the machines reported about it ({ environmentId, title,
  * machine }); `apps` names each project's repo page (chatSummary's projectApps); `extra` are
  * entries raised outside a chat's Work Items (the auditor's findings, #80).
- * Returns the alerts showing now and how many are snoozed.
+ * Returns the alerts showing now, how many are snoozed, and (#95) the one Needs you count.
  */
 export function needsList(workItems, chats, nowMs, apps = new Map(), extra = []) {
   // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
@@ -198,5 +199,6 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
     }
   }
   needs.sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.at.localeCompare(a.at));
-  return { needs, snoozed };
+  // #95: the one Needs you number (with its groups), the same on every screen.
+  return { needs, snoozed, count: needsYouCount(needs, testCardsWaiting(workItems)) };
 }

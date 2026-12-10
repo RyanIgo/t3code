@@ -2,7 +2,14 @@ import { Option, Schema } from "effect";
 
 import { createHubResource } from "../hubResource";
 import { repoHref } from "../fleetLinks";
-import { type Need, type NeedLink, needLink, NeedSchema, ReminderSchema } from "../needs/needsData";
+import {
+  type Need,
+  type NeedLink,
+  needLink,
+  NeedsCountSchema,
+  NeedSchema,
+  ReminderSchema,
+} from "../needs/needsData";
 
 /**
  * Fleet fork (#2): the hub's GET /fleet/phone-now (fleet/hub/phoneNow.mjs) — the Needs you list
@@ -108,6 +115,8 @@ const Held = Schema.Struct({
 const PhoneNow = Schema.Struct({
   needs: Schema.Array(NeedSchema),
   snoozed: Schema.Number,
+  /** #95: the one Needs you number; older hubs leave it out. */
+  count: Schema.optional(NeedsCountSchema),
   snoozedNeeds: Schema.Array(SnoozedNeed),
   asks: Schema.Array(Ask),
   hotfixes: Schema.Array(Hotfix),
@@ -436,11 +445,15 @@ export function testGroupLines(
 }
 
 /** Where an Urgent row's "Open" link goes (#58); null when there is nowhere to go yet. */
-export function urgentRowLink(row: UrgentRow): NeedLink | null {
+export function urgentRowLink(
+  row: UrgentRow,
+  /** #95: the repo page address builder (useRepoLinks().href). */
+  ticketHref: (app: string, ticket: string) => string = repoHref,
+): NeedLink | null {
   if (row.kind === "need") return needLink(row.need);
   if (row.kind === "chat") return needLink({ ...row, item: null });
   if (row.kind === "hotfix")
-    return { href: repoHref(row.ticket.app, row.ticket.id), label: "Open ticket" };
+    return { href: ticketHref(row.ticket.app, row.ticket.id), label: "Open ticket" };
   const items = new Set(row.chat.asks.map((ask) => ask.item.number));
   const first = row.chat.asks[0];
   if (!first) return null;

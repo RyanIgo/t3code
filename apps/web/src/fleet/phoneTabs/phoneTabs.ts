@@ -14,7 +14,7 @@ export function phoneTab(
   if (nowListOpen || pathname === "/hub/now") return "now";
   if (oneHome && pathname === "/hub/overview") return "now";
   if (pathname === "/hub/answer") return "answer";
-  if (pathname.startsWith("/hub/repos")) return "repos";
+  if (pathname.startsWith("/hub/repos") || pathname.startsWith("/repos/")) return "repos";
   // A chat's Work Items (#8) belong with the chat.
   if (pathname === "/hub/items") return "chat";
   // A chat is /<environment>/<thread>; drafts, the hub's other pages and settings are not.

@@ -132,9 +132,25 @@ async function changeNotes(change) {
       body: JSON.stringify({ baseVersion: record.version, document: JSON.stringify(doc) }),
     });
     if (saved.status === 200) return;
-    if (saved.status !== 409) fail(`The hub answered ${saved.status}.`);
+    if (saved.status !== 409) fail(saved.body?.error ?? `The hub answered ${saved.status}.`);
   }
   fail("The notes kept changing; try again.");
+}
+
+// #95 (Rigo, 2026-12-10): Rigo is asked only on a Work Item or on the chat's Agent asks entry.
+// `decide`, `decisions` and the "waiting on you" line are retired where the hub says so (its
+// release flag b01e1da62773 is on there); an older hub keeps them working.
+const ASK_INSTEAD = [
+  "Ask Rigo on the Work Item instead (#95):",
+  '  about one item:      node ~/.claude/skills/dev-desk/desk.mjs items ask <#n> "<question>" "<choice>" "<choice>"',
+  '  blocked on him:      node ~/.claude/skills/dev-desk/desk.mjs items block <#n> question|approval|stuck "<what you need>"',
+  '  not about one item:  node ~/.claude/skills/dev-desk/desk.mjs items ask-general "<question>" "<choice>" "<choice>"',
+].join("\n");
+
+/** Refuses a retired way of asking when the hub has #95 on. */
+async function refuseIfRetired(what) {
+  if ((await call("/fleet/desknotes")).body?.oneAsk === true)
+    fail(`${what} is retired: one place for questions.\n${ASK_INSTEAD}`);
 }
 
 function thisThread() {
@@ -187,6 +203,7 @@ function proseProblems(text) {
 }
 
 async function decide(question, options) {
+  await refuseIfRetired('"decide"');
   // A flag where the question goes (`decide --help`) would be filed as a question to Rigo.
   if (!question?.trim() || question.trim().startsWith("-")) {
     fail(
@@ -308,6 +325,7 @@ async function decide(question, options) {
 }
 
 async function decisions(given) {
+  await refuseIfRetired('"decisions"');
   const doc = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
   const app = given ? resolveApp((await call("/fleet/desk")).body, given) : null;
   const all = Object.values(doc.decisions ?? {}).filter((entry) => !app || entry.app === app);
@@ -910,6 +928,8 @@ async function olderChats(sub, rest) {
 async function rosterField(field, text) {
   const threadId = thisThread();
   const value = text?.trim() && text.trim() !== "off" ? text.trim().slice(0, 200) : null;
+  // Clearing the line ("waiting off") still works, so an old one can be taken down.
+  if (field === "waiting" && value) await refuseIfRetired('The chat\'s "waiting on you" line');
   await changeNotes((doc, at) => {
     const mine = doc.work[threadId] ?? { items: [] };
     const next = { ...mine, updatedAt: at };

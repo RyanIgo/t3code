@@ -44,7 +44,7 @@ describe("the Needs you list", () => {
       { op: "snooze", item: 1, until: "2026-12-04T11:00:00Z" },
       "2026-12-04T10:11:00Z",
     );
-    expect(needsList({ a: snoozed }, chats, now)).toEqual({ needs: [], snoozed: 1 });
+    expect(needsList({ a: snoozed }, chats, now)).toMatchObject({ needs: [], snoozed: 1 });
     expect(needsList({ a: snoozed }, chats, Date.parse("2026-12-04T11:01:00Z")).needs).toHaveLength(
       1,
     );

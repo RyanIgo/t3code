@@ -47,6 +47,7 @@ import type { FleetHubSearch } from "../FleetHubPage";
 import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { needAnswerBody, needSource, refreshNeeds } from "../needs/needsData";
+import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
@@ -109,6 +110,7 @@ import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
 import { FOR_YOU_LIST_ID, resetHomeView, showHomeChats } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
+import { useRepoLinks } from "../useRepoLinks";
 
 const CHIP_TONE = {
   red: "bg-destructive/12 text-destructive",
@@ -140,17 +142,21 @@ const testOpen = (row: TestRow): HomeOpen => ({
 export function useHomeWalk(search: FleetHubSearch) {
   const { data, urgent: rows, chats } = useUrgentRows();
   const navigate = useNavigate();
+  const links = useRepoLinks();
   const chatOf = useChatOf();
   const open = parseHomeOpen(search);
   const openKey = homeOpenKey(open);
   const { groups, listed, testsInOrder, keys, total } = homeWalk(rows, data.toTest);
-  const show = (next: HomeOpen | null, replace = false) =>
+  const show = (next: HomeOpen | null, replace = false) => {
+    // #95: a repo opens at its own address, /repos/<name>.
+    if (next?.kind === "repo" && links.on) return links.open(next.app, null, replace);
     void navigate({
       to: "/hub/$page",
       params: { page: "overview" },
       search: homeOpenSearch(next),
       replace,
     });
+  };
   const openByKey = (key: string | null, replace = false) => {
     if (key === null) return show(null, replace);
     const test = data.toTest.find((row) => testKey(row.threadId, row.item.number) === key);
@@ -737,9 +743,11 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
   const { setView } = useFleetSidebarView();
   // #95: Classic home and the Repos board retired; the left panel's Repos covers the board.
   const oneHome = useReleaseFlag(ONE_HOME_FLAG);
+  const links = useRepoLinks();
   const hub = (page: string, search: Record<string, string> = {}) =>
     void navigate({ to: "/hub/$page", params: { page }, search });
-  const openRepo = (app: string) => hub("overview", { open: `repo:${app}` });
+  const openRepo = (app: string) =>
+    links.on ? links.open(app) : hub("overview", { open: `repo:${app}` });
   const items: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void } | "-"> = [
     {
       label: "Machines",
@@ -877,12 +885,17 @@ export function ForYou(props: {
   readonly onOpen: (key: string) => void;
 }) {
   const { groups, now } = props;
-  const total = groups.urgent.length + groups.answers.length + props.toTest.length;
+  // #95: the one Needs you number (the same as the sidebar and the phone), with its groups.
+  const needsYou = useNeedsYouCount();
+  const total = needsYou
+    ? needsYou.total
+    : groups.urgent.length + groups.answers.length + props.toTest.length;
   return (
     <section className="flex flex-col gap-4">
-      <h2 className="flex items-baseline gap-2 text-sm font-semibold">
-        For you
+      <h2 className="flex flex-wrap items-baseline gap-2 text-sm font-semibold">
+        {needsYou ? "Needs you" : "For you"}
         <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{total}</span>
+        {needsYou ? <NeedsGroupsLine count={needsYou} /> : null}
         <span className="ms-auto text-xs font-normal text-muted-foreground max-md:hidden">
           <kbd className="rounded border px-1">J</kbd> <kbd className="rounded border px-1">K</kbd>{" "}
           to step
@@ -1194,6 +1207,7 @@ function UrgentCard(props: {
   const { row, now } = props;
   const [busy, setBusy] = useState(false);
   const machineOf = useMachineOf();
+  const links = useRepoLinks();
   const red = isRed(row);
   const view =
     row.kind === "need"
@@ -1282,7 +1296,7 @@ function UrgentCard(props: {
             {option}
           </Button>
         ))}
-        <OpenNeedLink link={urgentRowLink(row)} />
+        <OpenNeedLink link={urgentRowLink(row, links.href)} />
         <span className="ms-auto flex items-center gap-2 text-xs text-muted-foreground">
           {timeAgo(row.at, now)}
         </span>
@@ -1300,6 +1314,7 @@ function AnswerCard(props: {
 }) {
   const { row, now } = props;
   const machineOf = useMachineOf();
+  const links = useRepoLinks();
   const view =
     row.kind === "asks"
       ? {
@@ -1354,7 +1369,7 @@ function AnswerCard(props: {
           {view.settled ? <MaybeSettledTag /> : null}
         </span>
       </button>
-      <OpenNeedLink link={urgentRowLink(row)} />
+      <OpenNeedLink link={urgentRowLink(row, links.href)} />
     </div>
   );
 }

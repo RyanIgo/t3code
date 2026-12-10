@@ -52,10 +52,12 @@ import { Route as ChatSettingsArchivedRouteImport } from './routes/_chat.setting
 import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.settings.appearance'
 import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.access'
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
+import { Route as ChatReposRepoRouteImport } from './routes/_chat.repos.$repo'
 import { Route as ChatHubPageRouteImport } from './routes/_chat.hub.$page'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatAPageIdRouteImport } from './routes/_chat.a.$pageId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
+import { Route as ChatReposRepoTicketsTicketRouteImport } from './routes/_chat.repos.$repo_.tickets.$ticket'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
 
 const WelcomeRoute = WelcomeRouteImport.update({
@@ -277,6 +279,11 @@ const ChatSettingsAboutRoute = ChatSettingsAboutRouteImport.update({
   path: '/about',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatReposRepoRoute = ChatReposRepoRouteImport.update({
+  id: '/repos/$repo',
+  path: '/repos/$repo',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatHubPageRoute = ChatHubPageRouteImport.update({
   id: '/hub/$page',
   path: '/hub/$page',
@@ -296,6 +303,12 @@ const ChatEnvironmentIdThreadIdRoute =
   ChatEnvironmentIdThreadIdRouteImport.update({
     id: '/$environmentId/$threadId',
     path: '/$environmentId/$threadId',
+    getParentRoute: () => ChatRoute,
+  } as any)
+const ChatReposRepoTicketsTicketRoute =
+  ChatReposRepoTicketsTicketRouteImport.update({
+    id: '/repos/$repo_/tickets/$ticket',
+    path: '/repos/$repo/tickets/$ticket',
     getParentRoute: () => ChatRoute,
   } as any)
 const ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute =
@@ -326,6 +339,7 @@ export interface FileRoutesByFullPath {
   '/a/$pageId': typeof ChatAPageIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/hub/$page': typeof ChatHubPageRoute
+  '/repos/$repo': typeof ChatReposRepoRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -355,6 +369,7 @@ export interface FileRoutesByFullPath {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  '/repos/$repo/tickets/$ticket': typeof ChatReposRepoTicketsTicketRoute
 }
 export interface FileRoutesByTo {
   '/approve-agent': typeof ApproveAgentRoute
@@ -375,6 +390,7 @@ export interface FileRoutesByTo {
   '/a/$pageId': typeof ChatAPageIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/hub/$page': typeof ChatHubPageRoute
+  '/repos/$repo': typeof ChatReposRepoRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -404,6 +420,7 @@ export interface FileRoutesByTo {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  '/repos/$repo/tickets/$ticket': typeof ChatReposRepoTicketsTicketRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -426,6 +443,7 @@ export interface FileRoutesById {
   '/_chat/a/$pageId': typeof ChatAPageIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/_chat/hub/$page': typeof ChatHubPageRoute
+  '/_chat/repos/$repo': typeof ChatReposRepoRoute
   '/_chat/settings/about': typeof ChatSettingsAboutRoute
   '/_chat/settings/access': typeof ChatSettingsAccessRoute
   '/_chat/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -455,6 +473,7 @@ export interface FileRoutesById {
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  '/_chat/repos/$repo_/tickets/$ticket': typeof ChatReposRepoTicketsTicketRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -477,6 +496,7 @@ export interface FileRouteTypes {
     | '/a/$pageId'
     | '/draft/$draftId'
     | '/hub/$page'
+    | '/repos/$repo'
     | '/settings/about'
     | '/settings/access'
     | '/settings/appearance'
@@ -506,6 +526,7 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
+    | '/repos/$repo/tickets/$ticket'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/approve-agent'
@@ -526,6 +547,7 @@ export interface FileRouteTypes {
     | '/a/$pageId'
     | '/draft/$draftId'
     | '/hub/$page'
+    | '/repos/$repo'
     | '/settings/about'
     | '/settings/access'
     | '/settings/appearance'
@@ -555,6 +577,7 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
+    | '/repos/$repo/tickets/$ticket'
   id:
     | '__root__'
     | '/_chat'
@@ -576,6 +599,7 @@ export interface FileRouteTypes {
     | '/_chat/a/$pageId'
     | '/_chat/draft/$draftId'
     | '/_chat/hub/$page'
+    | '/_chat/repos/$repo'
     | '/_chat/settings/about'
     | '/_chat/settings/access'
     | '/_chat/settings/appearance'
@@ -605,6 +629,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
+    | '/_chat/repos/$repo_/tickets/$ticket'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -922,6 +947,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsAboutRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/repos/$repo': {
+      id: '/_chat/repos/$repo'
+      path: '/repos/$repo'
+      fullPath: '/repos/$repo'
+      preLoaderRoute: typeof ChatReposRepoRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/hub/$page': {
       id: '/_chat/hub/$page'
       path: '/hub/$page'
@@ -948,6 +980,13 @@ declare module '@tanstack/react-router' {
       path: '/$environmentId/$threadId'
       fullPath: '/$environmentId/$threadId'
       preLoaderRoute: typeof ChatEnvironmentIdThreadIdRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/repos/$repo_/tickets/$ticket': {
+      id: '/_chat/repos/$repo_/tickets/$ticket'
+      path: '/repos/$repo/tickets/$ticket'
+      fullPath: '/repos/$repo/tickets/$ticket'
+      preLoaderRoute: typeof ChatReposRepoTicketsTicketRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': {
@@ -1036,7 +1075,9 @@ interface ChatRouteChildren {
   ChatAPageIdRoute: typeof ChatAPageIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatHubPageRoute: typeof ChatHubPageRoute
+  ChatReposRepoRoute: typeof ChatReposRepoRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  ChatReposRepoTicketsTicketRoute: typeof ChatReposRepoTicketsTicketRoute
 }
 
 const ChatRouteChildren: ChatRouteChildren = {
@@ -1051,8 +1092,10 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatAPageIdRoute: ChatAPageIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatHubPageRoute: ChatHubPageRoute,
+  ChatReposRepoRoute: ChatReposRepoRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,
+  ChatReposRepoTicketsTicketRoute: ChatReposRepoTicketsTicketRoute,
 }
 
 const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)

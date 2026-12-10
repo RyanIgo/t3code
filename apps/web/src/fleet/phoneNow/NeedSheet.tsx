@@ -60,6 +60,7 @@ import { TypeChip } from "../rowTypes/TypeChip";
 import { PanelTitle, useInlinePanel } from "./panelTitle";
 import { RemindAtComputer } from "./RemindAtComputer";
 import { Tip } from "../TipButton";
+import { useRepoLinks } from "../useRepoLinks";
 
 export const needLabel = (need: Need) =>
   need.deploy !== undefined
@@ -338,7 +339,7 @@ function TicketSheetBody({
 }) {
   const { ticket } = props.row;
   const [busy, setBusy] = useState(false);
-  const navigate = useNavigate();
+  const links = useRepoLinks();
   const machineOf = useMachineOf();
   const after = (change: Promise<unknown>) => {
     setBusy(true);
@@ -348,15 +349,7 @@ function TicketSheetBody({
       .catch(failToast)
       .finally(() => setBusy(false));
   };
-  const openTicket = () =>
-    void navigate({
-      to: "/hub/$page",
-      params: { page: "repos" },
-      search: {
-        path: `/fleet/project?app=${encodeURIComponent(ticket.app)}`,
-        ticket: ticket.id,
-      },
-    });
+  const openTicket = () => links.open(ticket.app, ticket.id);
   return (
     <SheetFrame ref={ref}>
       <SheetHead

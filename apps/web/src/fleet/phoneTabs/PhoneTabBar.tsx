@@ -16,12 +16,11 @@ import { useVisibleThreadShells } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
-import { homeWalk } from "../desktopHome/desktopHomeData";
 import { ONE_HOME_FLAG } from "../homeForwards";
+import { useNeedsYouCount } from "../needs/needsCount";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { urgentCount, usePhoneNow } from "../phoneNow/phoneNowData";
-import { useUrgentRows } from "../phoneNow/urgentRows";
 import { useReleaseFlag } from "../releaseFlags";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { phoneTab } from "./phoneTabs";
@@ -64,7 +63,9 @@ export function PhoneTabBar() {
   const phone = usePhoneNow();
   const oneHome = useReleaseFlag(ONE_HOME_FLAG);
   const openRepos = useOpenReposPanel();
-  const { urgent, data } = useUrgentRows();
+  // #95: the Now badge is the one Needs you number, the same on every screen.
+  const needsYou = useNeedsYouCount();
+  const badge = needsYou ? needsYou.total : urgentCount(phone);
   const typing = useTyping();
   // Focus inside a hub page's frame never reaches this document; the keyboard itself does (#5).
   const keyboardOpen = useSoftwareKeyboardOpen();
@@ -127,20 +128,20 @@ export function PhoneTabBar() {
       className="fixed inset-x-0 bottom-0 z-40 flex h-(--fleet-tabbar-height) border-t bg-background pb-safe"
     >
       {oneHome
-        ? // #95: Home, the computer's list; its badge is that list's number.
+        ? // #95: Home, the computer's list.
           tab(
             "now",
             "Home",
             <HouseIcon />,
             go(() => void navigate({ to: "/hub/$page", params: { page: "overview" } })),
-            { count: homeWalk(urgent, data.toTest).total, className: "bg-destructive" },
+            { count: badge, className: "bg-destructive" },
           )
         : tab(
             "now",
             "Now",
             <BellIcon />,
             go(() => void navigate({ to: "/hub/$page", params: { page: "now" } })),
-            { count: urgentCount(phone), className: "bg-destructive" },
+            { count: badge, className: "bg-destructive" },
           )}
       {tab(
         "answer",

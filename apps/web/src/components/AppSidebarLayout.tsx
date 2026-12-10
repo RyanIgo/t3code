@@ -326,7 +326,10 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   // #50, #48: phone pages with their own way out (back button, bottom bar) have no sidebar.
   const phoneNoSidebarPage = useLocation({
-    select: (location) => location.pathname === "/hub/items" || location.pathname === "/hub/repos",
+    select: (location) =>
+      location.pathname === "/hub/items" ||
+      location.pathname === "/hub/repos" ||
+      location.pathname.startsWith("/repos/"),
   });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { toggleSidebar, isMobile } = useSidebar();

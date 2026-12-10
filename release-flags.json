@@ -8,7 +8,7 @@
     },
     "b01e1da62773": {
       "stage": "dev",
-      "what": "One home on phone and computer, one repo address, one place for agent questions",
+      "what": "One repo page address (/repos/<GitHub repo name>, older links forward); one place for agent questions (decide and the chat waiting line retired) and one Needs you number with its groups on the sidebar, home and phone; one home (the phone gets the computer's list; Now, Classic home and the Repos board retire)",
       "item": "#95 Simplify homes, repo links and agent questions (mockup first)"
     }
   }
