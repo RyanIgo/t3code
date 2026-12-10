@@ -1,3 +1,4 @@
+import { Navigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { isElectron } from "~/env";
@@ -23,7 +24,10 @@ import { PhoneNowPage } from "./phoneNow/PhoneNowPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
 import { appFromPath } from "./phoneRepos/phoneReposData";
 import { PhoneRepoPage, PhoneReposList } from "./phoneRepos/PhoneReposPage";
+import { homeForward, ONE_HOME_FLAG } from "./homeForwards";
 import { installLinkMenu } from "./linkMenu";
+import { PhoneHome } from "./phoneHome/PhoneHome";
+import { useReleaseFlag } from "./releaseFlags";
 
 /** Scheduled tasks with the settings page's project and machine pickers, kept on this page. */
 function ScheduledHubPage() {
@@ -90,9 +94,12 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
  * Pages that draw their own top bar: the phone's own pages (#2, #8), the desktop home and repo
  * page (#11); null for a page with the usual header.
  */
-function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
+function phonePage(page: string, search: FleetHubSearch, isMobile: boolean, oneHome: boolean) {
   if (page === "overview" && !isMobile && !search.path && search.view !== "classic")
     return <DesktopHome search={search} />;
+  // #95: the phone's home is the computer's list.
+  if (oneHome && page === "overview" && isMobile && !search.path)
+    return <PhoneHome search={search} />;
   if (page === "now") return <PhoneNowPage />;
   if (page === "answer") return <PhoneAnswerPage />;
   // #61: on a computer an item opens the full Work Items screen, never the phone's card.
@@ -122,10 +129,15 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
 export function FleetHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
   const item = useFleetNavItem(page);
   const { isMobile } = useSidebar();
+  const oneHome = useReleaseFlag(ONE_HOME_FLAG);
   const path = search.path;
+  // #95: the retired homes' addresses open the one home.
+  const forward = oneHome ? homeForward(page, search) : null;
+  if (forward)
+    return <Navigate to="/hub/$page" params={{ page: "overview" }} search={forward} replace />;
   // #2, #8: the phone's own Now, Answer, Repos and Work Items; the bottom bar is their
   // navigation, so no header. Repos on a computer stays the hub's page.
-  const phone = phonePage(page, search, isMobile);
+  const phone = phonePage(page, search, isMobile, oneHome);
   if (phone)
     return (
       <SidebarInset

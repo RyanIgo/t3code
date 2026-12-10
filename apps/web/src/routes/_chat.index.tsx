@@ -13,7 +13,9 @@ import { HostedEmptyState } from "../components/HostedEmptyState";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset, useSidebarMobile } from "../components/ui/sidebar";
 import { useItemsHome } from "../fleet/home/itemsHomeData";
+import { ONE_HOME_FLAG } from "../fleet/homeForwards";
 import { lastOpenedChat } from "../fleet/opening/lastOpenedChat";
+import { useReleaseFlag } from "../fleet/releaseFlags";
 import { useFleetSidebarView } from "../fleet/sidebar/FleetSidebar";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
@@ -55,9 +57,11 @@ function IndexDraftLanding() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const { setView } = useFleetSidebarView();
   const [waited, setWaited] = useState(false);
-  // On the hub's web app (not the phone), T3 opens on the home screen: where you stand (#16).
+  // On the hub's web app, T3 opens on the home screen: where you stand (#16). With #95's one
+  // home the phone opens there too, on the same list; before it, the phone opens its last chat.
   const hubHome = useItemsHome();
-  const onHubHome = !isMobile && hubHome !== null;
+  const oneHome = useReleaseFlag(ONE_HOME_FLAG);
+  const onHubHome = (oneHome || !isMobile) && hubHome !== null;
 
   // Fleet fork: give the chat list a moment to load before falling back to a new draft.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-shot timer held until unmount that ends the wait for the chat list
@@ -73,19 +77,19 @@ function IndexDraftLanding() {
       void navigate({ to: "/hub/$page", params: { page: "overview" }, replace: true });
       return;
     }
-    // On a desktop, give the hub a moment to answer before falling back to the last chat.
-    if (lastChat === null || (!isMobile && !waited)) return;
+    // Where the home opens, give the hub a moment to answer before falling back to the last chat.
+    if (lastChat === null || ((!isMobile || oneHome) && !waited)) return;
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(scopeThreadRef(lastChat.environmentId, lastChat.id)),
       replace: true,
     }).then(() => {
       // Opened after the move: a route change closes the phone's menu.
-      if (!isMobile) return;
+      if (!isMobile || oneHome) return;
       setView("now");
       setOpenMobile(true);
     });
-  }, [isMobile, lastChat, navigate, onHubHome, setOpenMobile, setView, waited]);
+  }, [isMobile, lastChat, navigate, oneHome, onHubHome, setOpenMobile, setView, waited]);
 
   const mostRecentProject =
     sortScopedProjectsForSidebar(

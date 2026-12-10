@@ -119,8 +119,6 @@ export function PhoneNowPage() {
   const openChat = useOpenChat();
   const machineOf = useMachineOf();
   const chatOf = useChatOf();
-  const pullRequests = usePullRequestsSupported();
-  const issues = useIssuesSupported();
   const [open, setOpen] = useState<UrgentRow | null>(null);
   const [newTicket, setNewTicket] = useState(false);
   const [elseOpen, setElseOpen] = useState(false);
@@ -156,40 +154,6 @@ export function PhoneNowPage() {
       hour: "numeric",
       minute: "2-digit",
     })} · tap to un-snooze`;
-
-  const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
-    ...(pullRequests
-      ? [
-          {
-            label: "Pull requests",
-            icon: <PullRequestGlyph.pullRequest />,
-            open: () =>
-              void navigate({ to: "/pull-requests", search: readPullRequestListPreferences() }),
-          },
-        ]
-      : []),
-    ...(issues
-      ? [
-          {
-            label: "Issues",
-            icon: <CircleDotIcon />,
-            open: () => void navigate({ to: "/issues", search: readIssueListPreferences() }),
-          },
-        ]
-      : []),
-    {
-      label: "Machines",
-      icon: <ServerIcon />,
-      open: () => void navigate({ to: "/hub/$page", params: { page: "machines" } }),
-    },
-    {
-      label: "Scheduled tasks",
-      icon: <CalendarClockIcon />,
-      open: () => void navigate({ to: "/hub/$page", params: { page: "scheduled" } }),
-    },
-    { label: "Usage", icon: <GaugeIcon />, open: () => void navigate({ to: "/usage" }) },
-    { label: "Settings", icon: <SettingsIcon />, open: () => void navigate({ to: "/settings" }) },
-  ];
 
   const urgentRow = (row: UrgentRow) => {
     if (row.kind === "need") {
@@ -322,29 +286,7 @@ export function PhoneNowPage() {
       <PhoneTopBar
         title={<h1>Now</h1>}
         detail={`${working.length} chat${working.length === 1 ? "" : "s"} working`}
-        end={
-          <Menu>
-            <MenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label="More"
-                  className="flex size-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
-                />
-              }
-            >
-              <EllipsisIcon className="size-5" />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              {more.map((item) => (
-                <MenuItem key={item.label} density="touch" className="min-h-11" onClick={item.open}>
-                  {item.icon}
-                  {item.label}
-                </MenuItem>
-              ))}
-            </MenuPopup>
-          </Menu>
-        }
+        end={<PhoneMoreMenu />}
       />
       {/* Room at the end so the last row clears the New ticket button. */}
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-2 pb-24 *:shrink-0">
@@ -721,5 +663,69 @@ function ElseRow(props: {
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
       </button>
     </li>
+  );
+}
+
+/** The phone home's ⋯ menu: pull requests, issues, machines, scheduled tasks, usage, settings. */
+export function PhoneMoreMenu() {
+  const navigate = useNavigate();
+  const pullRequests = usePullRequestsSupported();
+  const issues = useIssuesSupported();
+  const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
+    ...(pullRequests
+      ? [
+          {
+            label: "Pull requests",
+            icon: <PullRequestGlyph.pullRequest />,
+            open: () =>
+              void navigate({ to: "/pull-requests", search: readPullRequestListPreferences() }),
+          },
+        ]
+      : []),
+    ...(issues
+      ? [
+          {
+            label: "Issues",
+            icon: <CircleDotIcon />,
+            open: () => void navigate({ to: "/issues", search: readIssueListPreferences() }),
+          },
+        ]
+      : []),
+    {
+      label: "Machines",
+      icon: <ServerIcon />,
+      open: () => void navigate({ to: "/hub/$page", params: { page: "machines" } }),
+    },
+    {
+      label: "Scheduled tasks",
+      icon: <CalendarClockIcon />,
+      open: () => void navigate({ to: "/hub/$page", params: { page: "scheduled" } }),
+    },
+    { label: "Usage", icon: <GaugeIcon />, open: () => void navigate({ to: "/usage" }) },
+    { label: "Settings", icon: <SettingsIcon />, open: () => void navigate({ to: "/settings" }) },
+  ];
+
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label="More"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+          />
+        }
+      >
+        <EllipsisIcon className="size-5" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {more.map((item) => (
+          <MenuItem key={item.label} density="touch" className="min-h-11" onClick={item.open}>
+            {item.icon}
+            {item.label}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }

@@ -17,6 +17,8 @@ import type { ComponentType, ReactNode } from "react";
 import { type FleetNavItem, useFleetNav } from "./fleetNavData";
 import { QuickTicketButton } from "./quickTicket/QuickTicketButton";
 import { SignInButton } from "./signIn/SignInButton";
+import { ONE_HOME_FLAG } from "./homeForwards";
+import { useReleaseFlag } from "./releaseFlags";
 
 const ICONS: Record<string, ReactNode> = {
   home: <HomeIcon />,
@@ -34,7 +36,9 @@ const iconOf = (item: FleetNavItem) => ICONS[item.icon ?? ""] ?? <LayoutDashboar
 
 /** Fleet fork: pinned hub pages as buttons in the sidebar's top bar, beside the order button. */
 export function FleetHeaderLinks() {
-  const items = useFleetNav().filter((item) => item.pinned);
+  // #95: the Repos board retired; Repos in the left panel covers it.
+  const oneHome = useReleaseFlag(ONE_HOME_FLAG);
+  const items = useFleetNav().filter((item) => item.pinned && !(oneHome && item.id === "repos"));
   const navigate = useNavigate();
   const links = items.map((item) => (
     <SharedTooltipTrigger

@@ -1,4 +1,4 @@
-import type { UrgentRow } from "../phoneNow/phoneNowData";
+import { type ToTestRow, toTestByChat, type UrgentRow } from "../phoneNow/phoneNowData";
 import { type Agent, agentChat, agentLook, type HomeRepo } from "../phoneRepos/phoneReposData";
 import { sentences } from "../phoneRepos/steer";
 
@@ -133,6 +133,32 @@ export function forYouGroups(rows: ReadonlyArray<UrgentRow>): {
     urgent: oldest.filter((row) => !isAnswerRow(row)),
     answers: oldest.filter(isAnswerRow),
   };
+}
+
+/** A row's key, to find it again for J / K and in the address. */
+export const rowKey = (row: UrgentRow) =>
+  row.kind === "need"
+    ? `need:${row.need.id}`
+    : row.kind === "asks"
+      ? `asks:${row.chat.threadId}`
+      : row.kind === "chat"
+        ? `chat:${row.key}`
+        : `hotfix:${row.ticket.id}`;
+
+/**
+ * #95: the home's list in walk order, the one list the computer's left panel, the phone's home
+ * and the phone's tab badge all read, so they show the same rows, in the same order, with the
+ * same number. Ready to test walks chat by chat, as the list groups it (#14).
+ */
+export function homeWalk(rows: ReadonlyArray<UrgentRow>, toTest: ReadonlyArray<ToTestRow>) {
+  const groups = forYouGroups(rows);
+  const listed = [...groups.urgent, ...groups.answers];
+  const testsInOrder = toTestByChat(toTest).flatMap((group) => group.rows);
+  const keys = [
+    ...listed.map(rowKey),
+    ...testsInOrder.map((row) => testKey(row.threadId, row.item.number)),
+  ];
+  return { groups, listed, testsInOrder, keys, total: keys.length };
 }
 
 /** The agents of a repo with a live chat working or waiting on Rigo. */

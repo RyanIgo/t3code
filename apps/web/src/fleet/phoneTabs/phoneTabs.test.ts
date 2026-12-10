@@ -16,4 +16,14 @@ describe("phoneTab", () => {
     expect(phoneTab("/draft/abc", false)).toBeNull();
     expect(phoneTab("/", false)).toBeNull();
   });
+
+  it("with one home on (#95), Home is the home's address and Repos is the left panel", () => {
+    const closed = { reposListOpen: false };
+    expect(phoneTab("/hub/overview", false, closed)).toBe("now");
+    expect(phoneTab("/hub/now", false, closed)).toBe("now");
+    expect(phoneTab("/env-1/thread-1", false, { reposListOpen: true })).toBe("repos");
+    expect(phoneTab("/env-1/thread-1", false, closed)).toBe("chat");
+    // Before the flag, the phone's /hub/overview belongs to no tab.
+    expect(phoneTab("/hub/overview", false)).toBeNull();
+  });
 });

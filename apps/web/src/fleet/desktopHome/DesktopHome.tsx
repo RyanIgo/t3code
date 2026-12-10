@@ -82,6 +82,8 @@ import {
   useHubHome,
   waitingFor,
 } from "../phoneRepos/phoneReposData";
+import { ONE_HOME_FLAG } from "../homeForwards";
+import { useReleaseFlag } from "../releaseFlags";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { timeAgo } from "../workItems/workItems";
 import { WorkItemsPanel } from "../workItems/WorkItemsPanel";
@@ -92,10 +94,12 @@ import {
   type HomeOpen,
   homeOpenKey,
   homeOpenSearch,
+  homeWalk,
   nextAfter,
   orderRepos,
   parseHomeOpen,
   roleShort,
+  rowKey,
   stepKey,
   testKey,
 } from "./desktopHomeData";
@@ -123,16 +127,6 @@ const typingIn = (event: KeyboardEvent) =>
     ),
   );
 
-/** A row's key, to find it again for J / K and in the address. */
-const rowKey = (row: UrgentRow) =>
-  row.kind === "need"
-    ? `need:${row.need.id}`
-    : row.kind === "asks"
-      ? `asks:${row.chat.threadId}`
-      : row.kind === "chat"
-        ? `chat:${row.key}`
-        : `hotfix:${row.ticket.id}`;
-
 type TestRow = ReturnType<typeof useUrgentRows>["data"]["toTest"][number];
 
 const testOpen = (row: TestRow): HomeOpen => ({
@@ -143,20 +137,13 @@ const testOpen = (row: TestRow): HomeOpen => ({
 });
 
 /** For you in walk order (J / K and the column), and how a pick lands in the home's address. */
-function useHomeWalk(search: FleetHubSearch) {
+export function useHomeWalk(search: FleetHubSearch) {
   const { data, urgent: rows, chats } = useUrgentRows();
   const navigate = useNavigate();
   const chatOf = useChatOf();
   const open = parseHomeOpen(search);
   const openKey = homeOpenKey(open);
-  const groups = forYouGroups(rows);
-  const listed = [...groups.urgent, ...groups.answers];
-  // Ready to test walks chat by chat, as the left column groups it (#14).
-  const testsInOrder = toTestByChat(data.toTest).flatMap((group) => group.rows);
-  const keys = [
-    ...listed.map(rowKey),
-    ...testsInOrder.map((row) => testKey(row.threadId, row.item.number)),
-  ];
+  const { groups, listed, testsInOrder, keys, total } = homeWalk(rows, data.toTest);
   const show = (next: HomeOpen | null, replace = false) =>
     void navigate({
       to: "/hub/$page",
@@ -187,6 +174,7 @@ function useHomeWalk(search: FleetHubSearch) {
     listed,
     testsInOrder,
     keys,
+    total,
     show,
     openByKey,
   };
@@ -747,6 +735,8 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
   const pullRequests = usePullRequestsSupported();
   const issues = useIssuesSupported();
   const { setView } = useFleetSidebarView();
+  // #95: Classic home and the Repos board retired; the left panel's Repos covers the board.
+  const oneHome = useReleaseFlag(ONE_HOME_FLAG);
   const hub = (page: string, search: Record<string, string> = {}) =>
     void navigate({ to: "/hub/$page", params: { page }, search });
   const openRepo = (app: string) => hub("overview", { open: `repo:${app}` });
@@ -772,11 +762,15 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
         showHomeChats(true);
       },
     },
-    {
-      label: "Work Items by chat",
-      icon: <ListChecksIcon />,
-      open: () => hub("overview", { view: "classic" }),
-    },
+    ...(oneHome
+      ? []
+      : [
+          {
+            label: "Work Items by chat",
+            icon: <ListChecksIcon />,
+            open: () => hub("overview", { view: "classic" }),
+          },
+        ]),
     ...(pullRequests
       ? [
           {
@@ -827,8 +821,12 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
                 {app}
               </MenuItem>
             ))}
-            {props.apps.length > 0 ? <MenuSeparator /> : null}
-            <MenuItem onClick={() => hub("repos")}>All repos (the hub's list)</MenuItem>
+            {oneHome ? null : (
+              <>
+                {props.apps.length > 0 ? <MenuSeparator /> : null}
+                <MenuItem onClick={() => hub("repos")}>All repos (the hub's list)</MenuItem>
+              </>
+            )}
           </MenuSubPopup>
         </MenuSub>
         {items.map((item, index) =>
@@ -871,7 +869,7 @@ function GroupTitle(props: {
   );
 }
 
-function ForYou(props: {
+export function ForYou(props: {
   readonly groups: ReturnType<typeof forYouGroups>;
   readonly now: Date;
   readonly toTest: ReadonlyArray<TestRow>;
@@ -885,7 +883,7 @@ function ForYou(props: {
       <h2 className="flex items-baseline gap-2 text-sm font-semibold">
         For you
         <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{total}</span>
-        <span className="ms-auto text-xs font-normal text-muted-foreground">
+        <span className="ms-auto text-xs font-normal text-muted-foreground max-md:hidden">
           <kbd className="rounded border px-1">J</kbd> <kbd className="rounded border px-1">K</kbd>{" "}
           to step
         </span>

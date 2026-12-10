@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Need } from "../needs/needsData";
-import type { UrgentRow } from "../phoneNow/phoneNowData";
+import type { ToTestRow, UrgentRow } from "../phoneNow/phoneNowData";
 import type { Agent } from "../phoneRepos/phoneReposData";
 import {
   agentsAtWork,
@@ -9,10 +9,12 @@ import {
   type HomeOpen,
   homeOpenKey,
   homeOpenSearch,
+  homeWalk,
   nextAfter,
   orderRepos,
   parseHomeOpen,
   repoInitials,
+  rowKey,
   splitSteer,
   stepKey,
   testKey,
@@ -216,5 +218,45 @@ describe("stepping through For you", () => {
     expect(nextAfter(keys, "c")).toBe("b");
     expect(nextAfter(["a"], "a")).toBeNull();
     expect(nextAfter(keys, "gone")).toBeNull();
+  });
+});
+
+const test = (threadId: string, number: number): ToTestRow => ({
+  id: `${threadId}-${number}`,
+  threadId,
+  environmentId: null,
+  chat: threadId,
+  app: "Precon",
+  item: { id: `i${number}`, number, title: `Item ${number}` },
+  toTest: 1,
+});
+
+describe("one home (#95)", () => {
+  // The computer's left panel, the phone's home and the phone's Home badge all read homeWalk,
+  // so the phone shows the same rows, in the same order, with the same number as the computer.
+  it("walks Urgent, then Answers, then Ready to test chat by chat, and counts every row", () => {
+    const rows = [
+      need("question", "question", "2026-12-08T09:00:00.000Z"),
+      need("stuck", "stuck", "2026-12-08T11:00:00.000Z"),
+      need("approval", "approval", "2026-12-08T08:00:00.000Z"),
+    ];
+    const toTest = [test("chat-a", 4), test("chat-b", 7), test("chat-a", 5)];
+    const walk = homeWalk(rows, toTest);
+    expect(walk.keys).toEqual([
+      "need:approval",
+      "need:stuck",
+      "need:question",
+      testKey("chat-a", 4),
+      testKey("chat-a", 5),
+      testKey("chat-b", 7),
+    ]);
+    expect(walk.listed.map(rowKey)).toEqual(walk.keys.slice(0, 3));
+    expect(walk.total).toBe(6);
+    // The number is the sum of the groups the list draws.
+    expect(walk.groups.urgent.length + walk.groups.answers.length + toTest.length).toBe(walk.total);
+  });
+
+  it("counts nothing when nothing waits", () => {
+    expect(homeWalk([], []).total).toBe(0);
   });
 });
