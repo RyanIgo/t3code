@@ -190,6 +190,14 @@ ssh <host> 'systemctl --user restart t3-fleet-hub'   # after changing a secret i
 Without that file the hub falls back to files in its data folder (`github-token`,
 `entra-tenant-id`, `entra-client-id`, `entra-client-secret`, `connector-origin`).
 
+#### Rigo's sign-in
+
+Agents reach the hub with the owner's Tailscale login, so approvals, passes and overrides count
+as the owner's only from the hub page signed in with a password (the lock in the top bar). The
+first password is set there while none exists; changing it needs the current one. The hub keeps
+only a scrypt hash in `data/rigo-auth.json`. To reset a forgotten password, delete that file on
+the hub machine and set a new one on the page.
+
 #### The Dev Desk connector for Claude
 
 The hub also serves the Desk as a remote MCP connector (desk overview, list and read work,
