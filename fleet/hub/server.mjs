@@ -86,6 +86,7 @@ import {
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
+import { moveRetiredAsks, oneAskOn, retiredAskError } from "./oneAsk.mjs";
 import { checkFlagProof, githubReader, needsProof } from "./flagProof.mjs";
 import {
   mergeWakesNow,
@@ -149,6 +150,21 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
+// #95: one place for agent questions (oneAsk.mjs), behind release flag b01e1da62773: on a preview
+// hub, and on live once a release batch turns the flag on. HUB_ONE_ASK=on|off overrides (tests).
+const ONE_ASK_ON = oneAskOn({
+  environment: HUB_ENVIRONMENT,
+  override: process.env.HUB_ONE_ASK,
+  flags: (() => {
+    for (const where of ["./release-flags.json", "../../release-flags.json"])
+      try {
+        return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
+      } catch {
+        // Next place.
+      }
+    return null;
+  })(),
+});
 const OWNERS = new Set(
   (process.env.HUB_OWNERS ?? "")
     .split(",")
@@ -315,7 +331,8 @@ let writeQueue = Promise.resolve();
 async function handleDocument(name, req, res, login) {
   if (req.method === "GET") {
     const record = name === "desknotes" ? notes.read() : await readDocument(name);
-    send(res, 200, record);
+    // #95: desk.mjs reads whether decide and the "waiting" line are retired here.
+    send(res, 200, name === "desknotes" && ONE_ASK_ON ? { ...record, oneAsk: true } : record);
     return;
   }
   if (req.method !== "PUT") {
@@ -336,8 +353,14 @@ async function handleDocument(name, req, res, login) {
     // #93: an agent's raw notes write never changes Work Items, records, hub settings or another
     // chat's role, and never makes a chat the auditor.
     const sender = senderOf(req.headers);
+    // #95: nor files a "decide" card or sets the chat's "waiting on you" line.
+    const agent = !rigoFrom(req);
     const check =
-      RULES_ON && !rigoFrom(req) ? (changes) => notesWriteError(changes, { sender }) : null;
+      agent && (RULES_ON || ONE_ASK_ON)
+        ? (changes) =>
+            (RULES_ON ? notesWriteError(changes, { sender }) : null) ??
+            (ONE_ASK_ON ? retiredAskError(changes) : null)
+        : null;
     const outcome = notes.save({
       baseVersion: body.baseVersion,
       document: parsed,
@@ -2670,6 +2693,17 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
     resettled = resettleAll(doc.workItems);
   }, "hub");
   log("work items resettled", { resettled });
+}
+// #95: decide cards still open and chats' "waiting on you" lines move to Agent asks, once.
+if (ONE_ASK_ON) {
+  const moved = moveRetiredAsks(structuredClone(notesDocument()), new Date().toISOString());
+  if (moved.decisions + moved.waiting > 0) {
+    let done = null;
+    notes.change((doc, at) => {
+      done = moveRetiredAsks(doc, at);
+    }, "hub");
+    log("retired asks moved to Agent asks", done);
+  }
 }
 // Agent records (contract step 1): existing role assignments become records once, then Rigo's
 // decided records apply once each. Previewed on a copy, so a bad seed never half-saves.

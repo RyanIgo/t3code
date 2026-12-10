@@ -8,7 +8,7 @@
     },
     "b01e1da62773": {
       "stage": "dev",
-      "what": "One repo page address, /repos/<GitHub repo name>; older repo links forward to it",
+      "what": "One repo page address (/repos/<GitHub repo name>, older links forward); one place for agent questions (decide and the chat waiting line retired) and one Needs you number with its groups on the sidebar, home and phone",
       "item": "#95 Simplify homes, repo links and agent questions (mockup first)"
     }
   }

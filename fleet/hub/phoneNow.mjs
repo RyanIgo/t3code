@@ -172,6 +172,8 @@ export function phoneNow(
   return {
     needs,
     snoozed,
+    // #95: the same Needs you number as the sidebar and the desktop home.
+    count: listed.count,
     snoozedNeeds,
     asks,
     hotfixes,

@@ -29,6 +29,7 @@ import {
 } from "./fleetSidebar.logic";
 import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
 import { clearReminder, NEED_LABEL, needContext, needLink, useNeeds } from "../needs/needsData";
+import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
 
@@ -104,8 +105,11 @@ export function FleetSidebarTabs({
   const { chats } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
   const needsList = useNeeds();
-  const nowCount =
-    buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
+  // #95: the one Needs you number, the same as the home and the phone.
+  const needsYou = useNeedsYouCount();
+  const nowCount = needsYou
+    ? needsYou.total
+    : buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
   const tab = (value: FleetSidebarView, label: ReactNode) => (
     <button
       type="button"
@@ -166,6 +170,7 @@ export function FleetSidebarList({
   const { chats, byKey } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
   const { needs, reminders = [] } = useNeeds();
+  const needsYou = useNeedsYouCount();
   const [collapsed, setCollapsed] = useLocalStorage<readonly string[], readonly string[]>(
     COLLAPSED_KEY,
     [],
@@ -192,10 +197,14 @@ export function FleetSidebarList({
       );
       return thread ? [{ need, thread }] : [];
     });
+    // #95: the heading carries the one Needs you number (test cards too), with its groups.
     const needsSection =
-      raised.length === 0 ? null : (
+      raised.length === 0 && !needsYou?.total ? null : (
         <section>
-          <Caption>Needs you ({raised.length})</Caption>
+          <Caption>
+            Needs you ({needsYou ? needsYou.total : raised.length})
+            {needsYou ? <NeedsGroupsLine count={needsYou} className="ms-1.5 text-2xs" /> : null}
+          </Caption>
           <ul className="flex flex-col gap-px">
             {raised.map(({ need, thread }) => (
               <li key={need.id}>

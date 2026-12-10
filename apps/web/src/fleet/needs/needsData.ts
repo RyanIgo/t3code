@@ -57,9 +57,21 @@ const Reminder = Schema.Struct({
   environmentId: Schema.NullOr(Schema.String),
   at: Schema.String,
 });
+/** #95: the one Needs you number and its groups, the hub's count; older hubs leave it out. */
+const NeedsCount = Schema.Struct({
+  total: Schema.Number,
+  answer: Schema.Number,
+  approve: Schema.Number,
+  problems: Schema.Number,
+  test: Schema.Number,
+});
+export type NeedsCount = typeof NeedsCount.Type;
+export { NeedsCount as NeedsCountSchema };
+
 const Needs = Schema.Struct({
   needs: Schema.Array(Need),
   snoozed: Schema.Number,
+  count: Schema.optional(NeedsCount),
   /** Older hubs leave it out. */
   reminders: Schema.optional(Schema.Array(Reminder)),
 });
