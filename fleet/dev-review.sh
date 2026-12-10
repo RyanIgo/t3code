@@ -72,11 +72,12 @@ if alive hub || alive vite; then
   exit 0
 fi
 
-# Data: a copy of the real hub's documents, never the original. The GitHub token stays there.
+# Data: a copy of the real hub's documents, never the original. The GitHub token and the phone
+# alert subscriptions stay there (#92): the preview never alerts the real phone.
 if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
   echo "Copying the hub data from $from…"
   mkdir -p "$state/data" && chmod 700 "$state/data"
-  rsync -rlpt --delete --exclude github-token "$from:t3-fleet-hub/data/" "$state/data/"
+  rsync -rlpt --delete --exclude github-token --exclude push-subscriptions.json --exclude push-vapid.json "$from:t3-fleet-hub/data/" "$state/data/"
 fi
 # The hub owner's login: ask the hub who this machine's user is (no SSH, so no Tailscale SSH
 # check); fall back to reading the hub service's settings over SSH.

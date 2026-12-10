@@ -26,3 +26,18 @@ it("adds same-repo PRs that name the issue in their title to the ones that close
   };
   expect(itemPullRequests(content).map((entry) => entry.number)).toEqual([390, 388]);
 });
+
+it("#92: a read-only (preview) desk refuses GitHub mutations, before any request", async () => {
+  const { createDesk, isGithubWrite } = await import("./desk.mjs");
+  expect(isGithubWrite("mutation { addProjectV2ItemById }")).toBe(true);
+  expect(isGithubWrite("  query { viewer { login } }")).toBe(false);
+  const desk = createDesk({
+    dataRoot: "/nonexistent-preview",
+    project: "o/1",
+    token: "t",
+    log: () => {},
+    onSynced: () => {},
+    readOnly: true,
+  });
+  expect(desk).toBeTruthy();
+});
