@@ -53,7 +53,14 @@ describe("Open item (#58)", () => {
       href: "/env/t1",
       label: "Open chat",
     });
-    expect(needLink({ threadId: "t1", environmentId: null, item: { number: 58 } })).toBeNull();
+    expect(needLink({ threadId: "t1", environmentId: null, item: null })).toBeNull();
+  });
+
+  it("opens an item whose chat no machine has on the hub's Work Items page (#61)", () => {
+    expect(needLink({ threadId: "t 1", environmentId: null, item: { number: 2 } })).toEqual({
+      href: "/hub/items?thread=t%201&item=2",
+      label: "Open item",
+    });
   });
 });
 

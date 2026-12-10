@@ -164,6 +164,8 @@ export function WorkItemsPanel(props: {
   readonly working: boolean;
   /** The item to open first (the desktop home's Ready to test, #14); else the address's ?item=. */
   readonly item?: number | null;
+  /** No machine has this chat (#61): hub-only, nothing goes to the chat or its app. */
+  readonly offline?: boolean;
 }) {
   const onHub = useHubSidebar() !== null;
   return onHub ? <WorkItemsOnHub {...props} /> : null;
@@ -174,10 +176,12 @@ function WorkItemsOnHub(props: {
   readonly title: string;
   readonly working: boolean;
   readonly item?: number | null;
+  readonly offline?: boolean;
 }) {
   const threadId = props.threadRef.threadId;
+  const offline = props.offline === true;
   const { items, loaded, app, meta } = useWorkItems(threadId);
-  const notifier = useItemsNotifier(props.threadRef, items, meta);
+  const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
   // A review link (?panel=deploys|create) opens on Deploys or the Create panel.
   const [selected, setSelected] = useState<string | null>(() =>
     props.item == null && linkedPanel() === "deploys" ? DEPLOYS_ID : null,
@@ -241,12 +245,20 @@ function WorkItemsOnHub(props: {
         working={props.working}
         app={app}
         now={now}
+        offline={offline}
       />
-      <ItemsAppBar
-        threadRef={props.threadRef}
-        itemLink={active?.link ?? null}
-        agentWorking={props.working}
-      />
+      {offline ? (
+        <p className="shrink-0 border-b bg-warning/10 px-3 py-1.5 text-xs text-muted-foreground">
+          {OFFLINE_REASON}: the chat, sending to its agent and the app are off. Items, notes, status
+          and Pass/Fail still work.
+        </p>
+      ) : (
+        <ItemsAppBar
+          threadRef={props.threadRef}
+          itemLink={active?.link ?? null}
+          agentWorking={props.working}
+        />
+      )}
       <div className="flex min-h-0 flex-1">
         <div className="flex w-56 shrink-0 flex-col border-r bg-background">
           <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
@@ -425,6 +437,8 @@ function WorkItemsOnHub(props: {
   );
 }
 
+const OFFLINE_REASON = "This chat's machine isn't connected";
+
 /** The chat's name and state, the chat in a pop-up (#57), and its repo page in the browser. */
 function ChatHeader(props: {
   readonly threadRef: ScopedThreadRef;
@@ -432,19 +446,27 @@ function ChatHeader(props: {
   readonly working: boolean;
   readonly app: string | null;
   readonly now: Date;
+  readonly offline: boolean;
 }) {
   const [chatOpen, setChatOpen] = useState(false);
   const chat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
-  const state = props.working
-    ? { text: "Working", dot: "bg-blue-500" }
-    : chat?.waitingFor
-      ? { text: `Waiting on you: ${chat.waitingFor}`, dot: "bg-warning" }
-      : { text: "Idle", dot: "bg-muted-foreground/50" };
+  const state = props.offline
+    ? { text: OFFLINE_REASON, dot: "bg-muted-foreground/50" }
+    : props.working
+      ? { text: "Working", dot: "bg-blue-500" }
+      : chat?.waitingFor
+        ? { text: `Waiting on you: ${chat.waitingFor}`, dot: "bg-warning" }
+        : { text: "Idle", dot: "bg-muted-foreground/50" };
   const role = chat ? FLEET_GROUP_NAMES[chat.group] : null;
   const app = chat?.app ?? props.app;
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2">
-      <Button size="xs" variant="outline" onClick={() => setChatOpen(true)}>
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={props.offline}
+        onClick={() => setChatOpen(true)}
+      >
         <MessageSquareIcon /> Chat
       </Button>
       <ChatPopup
@@ -478,7 +500,9 @@ function ChatHeader(props: {
             />
           ) : null}
           {/* #29: archive or delete this chat, beside its role. */}
-          <ChatArchiveDelete threadRef={props.threadRef} title={props.title || "This chat"} />
+          {props.offline ? null : (
+            <ChatArchiveDelete threadRef={props.threadRef} title={props.title || "This chat"} />
+          )}
         </span>
       </div>
       {/* #38: Needs you as one alert that opens a pop-up, not a column on the left. */}

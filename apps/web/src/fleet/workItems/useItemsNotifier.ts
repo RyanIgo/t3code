@@ -23,9 +23,11 @@ export function useItemsNotifier(
   threadRef: ScopedThreadRef,
   items: ReadonlyArray<WorkItem>,
   meta: ItemsMeta,
+  /** No machine has the chat (#61): nothing is sent. */
+  offline = false,
 ) {
   const key = scopedThreadKey(threadRef);
-  const send = useAppMessageSender(key);
+  const send = useAppMessageSender(offline ? null : key);
   const later = meta.mode === "later";
   // The change to tell about, or null when the agent is up to date; a new change restarts the wait.
   // When the chat's machine collects the hub's wakes, the hub tells the agent instead.

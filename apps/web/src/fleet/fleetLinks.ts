@@ -17,14 +17,14 @@ export const chatHref = (threadId: string, environmentId: string | null): string
     ? `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`
     : undefined;
 
-/** A Work Item's address: its chat with the item open. */
-export const itemHref = (
-  threadId: string,
-  environmentId: string | null,
-  item?: number,
-): string | undefined => {
+/**
+ * A Work Item's address: its chat with the item open; a chat no machine has opens hub-only on the
+ * hub's Work Items page (#61).
+ */
+export const itemHref = (threadId: string, environmentId: string | null, item?: number): string => {
   const chat = chatHref(threadId, environmentId);
-  return chat && item !== undefined ? `${chat}?item=${item}` : chat;
+  if (chat) return item === undefined ? chat : `${chat}?item=${item}`;
+  return `/hub/items?thread=${encodeURIComponent(threadId)}${item === undefined ? "" : `&item=${item}`}`;
 };
 
 /** A repo page's address, with a ticket open when given. */

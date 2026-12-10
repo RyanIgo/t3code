@@ -11,7 +11,7 @@ import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
 import { auditDesk, tidyChanges } from "./audit.mjs";
-import { chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
+import { chatPlaces, chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
@@ -1617,18 +1617,9 @@ function reportedThreads() {
   return threads;
 }
 
-/** Thread id → { environmentId, title, machine }, from what the machines last reported. */
+/** Thread id → { environmentId, title, machine }: the machines' reports, then repo-page records. */
 function reportedChats() {
-  const chats = new Map();
-  for (const report of chatReports.values())
-    for (const thread of report.threads)
-      if (thread?.id)
-        chats.set(thread.id, {
-          environmentId: report.environmentId,
-          title: thread.title ?? null,
-          machine: report.machine ?? null,
-        });
-  return chats;
+  return chatPlaces(chatReports.values(), recordList(notesDocument()));
 }
 
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
