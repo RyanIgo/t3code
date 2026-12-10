@@ -86,3 +86,26 @@ it("#32: a Support chat is a typed chat, flagged only after a week open", () => 
   const presence = new Map([["s3", { archived: true }]]);
   expect(rules(auditDesk(notes, chats, presence, NOW))).toEqual(["Chat: Support chat open 9 days"]);
 });
+
+it("#71: Project and Monitoring are typed chats; only an archived Monitoring chat is flagged", () => {
+  const notes = {
+    work: {
+      p1: { app: "Precon", role: "project", feature: "Bid leveling" },
+      p2: { app: "Precon", role: "project", feature: "Old go-live" },
+      m1: { app: "Precon", role: "monitoring" },
+      m2: { app: "Precon", role: "monitoring" },
+    },
+    projects: { Precon: { machine: "mini" } },
+  };
+  const chats = [
+    { threadId: "p1", app: "Precon", title: "Go-live", machine: "mini" },
+    { threadId: "m1", app: "Precon", title: "Watch", machine: "mini" },
+  ];
+  const presence = new Map([
+    ["p2", { archived: true }],
+    ["m2", { archived: true }],
+  ]);
+  expect(rules(auditDesk(notes, chats, presence, NOW))).toEqual([
+    "Agent: monitoring agent's chat is archived",
+  ]);
+});

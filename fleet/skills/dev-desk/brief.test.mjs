@@ -35,6 +35,22 @@ describe("helperBrief", () => {
     );
   });
 
+  it("#69: the flag is the default; off or unflaggable ships as is and blocks every batch", () => {
+    const on = helperBrief({ ...item, flagged: true }, { chat });
+    expect(on).toContain("Release flag: ON (the default for every item)");
+    expect(on).toContain('"wi_1": { "stage": "dev"');
+    expect(on).toContain(`items flag 9 none "<why>" --chat ${chat}`);
+    expect(on).not.toContain("Ship the change as is");
+    const off = helperBrief(item, { chat });
+    expect(off).toContain("Release flag: OFF (Rigo switched it off");
+    expect(off).toContain("blocks every release batch until it passes or is reverted");
+    const none = helperBrief(
+      { ...item, flagged: true, unflaggable: { reason: "schema" } },
+      { chat },
+    );
+    expect(none).toContain("Release flag: NONE (named by the dev thread: schema)");
+  });
+
   it("keeps Rigo's feedback and the flag rule", () => {
     const text = helperBrief({ ...item, flagged: true }, { chat });
     expect(text).toContain("- still overlaps");

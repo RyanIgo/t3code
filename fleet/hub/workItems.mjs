@@ -347,9 +347,9 @@ export function changeItems(
       right: optional(body.right, MAX.field),
       images: images(body.images),
       urgent: body.urgent === true,
-      // Features ship behind their release flag by default; Rigo switches it per item.
-      // #22: the dev branch is the gate; a flag is opted into, for big multi-week work only.
-      flagged: body.flagged === true,
+      // #69, contract decision 4: every item merges into the dev branch behind its own flag, off
+      // on live until its batch's release branch turns it on. Rigo's Flag switch opts one out.
+      flagged: body.flagged !== false,
       status: "added",
       createdAt: at,
       createdBy: by,
@@ -664,6 +664,24 @@ export function changeItems(
       what = item.flagged
         ? "flag on: build it behind its release flag"
         : "flag off: no release flag";
+    }
+    if ("none" in body) {
+      // #69: the dev thread names an item that can't sit behind a flag (schema, shared refactor);
+      // it blocks every release batch until it passes or is reverted. null takes it back.
+      const why = body.none === null ? null : clip(body.none, MAX.field);
+      if (body.none !== null && !why)
+        return {
+          error: "Say why it can't sit behind a flag (a schema change, a shared refactor).",
+        };
+      if (why) item.unflaggable = { reason: why, at, by };
+      else delete item.unflaggable;
+      what = why ? `can't sit behind a flag: ${why}` : "back behind its flag";
+    }
+    if ("reverted" in body) {
+      // #69: its merge was reverted from the dev branch, so it no longer holds a batch back.
+      if (body.reverted === true) item.reverted = { at, by };
+      else delete item.reverted;
+      what = body.reverted === true ? "merge reverted from the dev branch" : "merged again";
     }
     if ("stage" in body) {
       if (isAgent(by)) return { error: "Only Rigo approves a release stage." };
@@ -1162,12 +1180,13 @@ export function deployMessage(state, deploy) {
     deploy.urgency === "now"
       ? "Rigo pressed Deploy now: pause what you're doing at the next safe point (don't leave a half-done edit), deploy, then pick your work back up."
       : "Rigo pressed Deploy when free: finish what you're doing now, then deploy before starting anything new.",
-    `Rigo's press approved release batch #${batch?.number ?? "?"}${batch ? ` (id ${batch.id})` : ""}: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ") || "no items"}. Deploy exactly that batch: the dev branch at one commit.`,
+    `Rigo's press approved release batch #${batch?.number ?? "?"}${batch ? ` (id ${batch.id})` : ""}: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ") || "no items"}. Deploy exactly that batch from its release branch: \`node ~/.claude/skills/dev-desk/desk.mjs items release cut ${batch?.number ?? "<batch #>"}\` cuts it from the dev branch at one commit with only this batch's flags on; run the release from a checkout of that branch, so the dev branch keeps taking merges.`,
     "",
     `1. \`${desk} start\` (the Work Items page shows the deploy running). Release scripts take the batch id (\`--batch <id>\`).`,
     "2. Follow this repo's release steps (its CLAUDE.md / your notes). After each step: " +
       `\`${desk} step "<what just happened>"\`.`,
     `3. When it's live: \`${desk} done "<one line: what went out>" [--pr <url>]...\` (marks the batch's items as deployed). If it fails: \`${desk} failed "<why>"\` and say what you need.`,
+    `4. After it's live, on the dev branch: merge the release branch back in (with any fix made on it), then remove the shipped flags in one cleanup commit (\`node ~/.claude/skills/dev-desk/desk.mjs items release cleanup ${batch?.number ?? "<batch #>"}\` lists them).`,
     "Pressing Deploy is Rigo's go-ahead for this batch: go live without asking again. " +
       `Only a critical change (a migration or production data; login, permissions or security; secrets, hosting or cost; a failing or skipped check) waits: \`${desk} wait "<why>" --item <#n>\`. ` +
       `If the app doesn't come up, put the last good release back, then \`${desk} rollback "<what happened>"\`.`,

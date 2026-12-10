@@ -13,6 +13,26 @@ const text = (value) =>
 /** Passed: Done by Rigo's checks, not closed as "Won't do". */
 export const itemPassed = (item) => item?.status === "done" && !item.wontDo;
 
+/**
+ * #69: items merge behind their own flag, so unpassed work ships dark. One that can't (named with
+ * `items flag <n> none`, or Rigo's switch off) would ship live, so once on the dev branch it
+ * blocks every batch until it passes or is reverted (`items flag <n> reverted`).
+ */
+export const shipsUnflagged = (item) => item?.flagged === false || Boolean(item?.unflaggable);
+const onDevBranch = (item) =>
+  item.progress?.stage === "merged" || item.status === "test" || item.status === "done";
+export const unflaggedBlockers = (state) =>
+  (state?.items ?? []).filter(
+    (item) =>
+      shipsUnflagged(item) &&
+      onDevBranch(item) &&
+      !itemPassed(item) &&
+      !item.reverted &&
+      !item.stashed,
+  );
+const blockerError = (blockers) =>
+  `${blockers.map((item) => `#${item.number} ${item.title}`).join("; ")} can't sit behind a flag and hasn't passed, so it would ship live with any batch. It blocks the batch until it passes, or its merge is reverted from the dev branch (then: items flag <n> --reverted).`;
+
 const log = (batch, at, by, what, note) => {
   batch.log = [...(batch.log ?? []), { at, by, what, ...(note ? { note } : {}) }].slice(-MAX_LOG);
 };
@@ -100,6 +120,8 @@ export function changeBatches(state, body, { at, id, who, rigo, helper = false }
     const summary = text(body.summary);
     if (!summary) return { error: "Say in one line what the batch carries." };
     if (items.length === 0) return { error: "Name the items the batch carries (--items 61,62)." };
+    const blockers = unflaggedBlockers(state);
+    if (blockers.length) return { error: blockerError(blockers) };
     // A new proposal replaces one still waiting for Rigo.
     for (const old of state.batches.filter((batch) => batch.status === "proposed")) {
       old.status = "withdrawn";
@@ -114,11 +136,35 @@ export function changeBatches(state, body, { at, id, who, rigo, helper = false }
   if (op === "release-approve" || op === "release-decline") {
     if (!rigo) return { error: "Only Rigo approves or declines a release batch." };
     if (batch.status !== "proposed") return { error: `Batch #${batch.number} is ${batch.status}.` };
+    const blockers = op === "release-approve" ? unflaggedBlockers(state) : [];
+    if (blockers.length) return { error: blockerError(blockers) };
     batch.status = op === "release-approve" ? "approved" : "declined";
     batch.decidedAt = at;
     batch.decidedBy = who;
     batch.reason = text(body.reason);
     log(batch, at, who, batch.status, batch.reason);
+    return { state, batch };
+  }
+  if (op === "release-cut") {
+    // #69: the dev thread cut the batch's release branch (`items release cut`): the dev branch at
+    // one commit, with only the batch's flags turned on. The deploy runs from that commit.
+    if (rigo) return { error: "The dev thread cuts the release branch." };
+    if (batch.status !== "approved")
+      return {
+        error: `Batch #${batch.number} is ${batch.status}; cut a branch for an approved one.`,
+      };
+    const branch = text(body.branch);
+    const commit =
+      typeof body.commit === "string" && /^[0-9a-f]{7,40}$/.test(body.commit) ? body.commit : null;
+    const from =
+      typeof body.from === "string" && /^[0-9a-f]{7,40}$/.test(body.from) ? body.from : null;
+    if (!branch || !commit) return { error: "A release cut names its branch and commit." };
+    const flagsOn = (Array.isArray(body.flags) ? body.flags : [])
+      .map((name) => String(name).trim().slice(0, 80))
+      .filter(Boolean)
+      .slice(0, MAX_ITEMS);
+    batch.release = { branch, commit, from, flags: flagsOn, at, by: who };
+    log(batch, at, who, "release branch cut", `${branch} at ${commit.slice(0, 10)}`);
     return { state, batch };
   }
   if (op === "release-withdraw") {
@@ -131,7 +177,7 @@ export function changeBatches(state, body, { at, id, who, rigo, helper = false }
   }
   return {
     error:
-      "release op is release-propose, release-approve, release-decline, release-withdraw or release-override",
+      "release op is release-propose, release-approve, release-decline, release-cut, release-withdraw or release-override",
   };
 }
 
@@ -149,6 +195,8 @@ export const passedWaiting = (state) =>
  */
 export function approveForDeploy(state, { at, id }) {
   state.batches ??= [];
+  const blockers = unflaggedBlockers(state);
+  if (blockers.length) return { error: blockerError(blockers) };
   const ready = usableBatch(state);
   if (ready) return { batch: ready, reused: true };
   const proposed = state.batches.findLast((batch) => batch.status === "proposed");
@@ -178,6 +226,9 @@ export function approveForDeploy(state, { at, id }) {
 
 /** deploy-start: the batch it runs under, or why it can't start. */
 export function bindBatch(state, deploy, batchId, { at, who }) {
+  // An unflaggable item that merged after the approval still holds the deploy back.
+  const blockers = unflaggedBlockers(state);
+  if (blockers.length) return { error: blockerError(blockers) };
   const batch = usableBatch(state, batchId);
   if (!batch)
     return {
@@ -225,6 +276,7 @@ export function batchClearance(workItems, batchId) {
         ...(batch.override ? { override: true } : {}),
         items: batch.items,
         summary: batch.summary,
+        ...(batch.release ? { release: batch.release } : {}),
       },
       ...(ok
         ? {}

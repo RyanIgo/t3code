@@ -331,6 +331,24 @@ describe("itemsChangedMessage", () => {
     });
     expect(items.map((item) => item.flagged)).toEqual([false, true]);
   });
+
+  it("#69: reads why an item can't sit behind a flag, and a reverted merge", () => {
+    const items = parseWorkItems({
+      items: [
+        raw({
+          id: "s",
+          flagged: true,
+          unflaggable: { reason: "schema change" },
+          reverted: { at: "x" },
+        }),
+        raw({ id: "t", flagged: true }),
+      ],
+    });
+    expect(items.map((item) => [item.unflaggable, item.reverted])).toEqual([
+      ["schema change", true],
+      [null, false],
+    ]);
+  });
 });
 
 describe("Later pickup", () => {

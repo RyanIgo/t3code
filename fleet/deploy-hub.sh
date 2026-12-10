@@ -50,6 +50,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/fleet/release-gate.sh"
 if [[ "$plan" == 0 ]]; then
   require_release_batch "$batch" "$([[ "$setup" == 1 ]] && echo allow-unreachable)"
+  [[ "$setup" == 1 ]] || require_release_checkout "$repo_root"
 fi
 remote_root='$HOME/t3-fleet-hub'
 if [[ "$setup" == 1 && "$hub_only" == 1 ]]; then

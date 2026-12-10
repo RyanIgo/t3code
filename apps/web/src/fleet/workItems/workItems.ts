@@ -290,8 +290,12 @@ export interface WorkItem {
   readonly pinned: boolean;
   readonly stashed: boolean;
   readonly flag: ItemFlag | null;
-  /** Rigo's switch: build this behind its release flag, or ship it to the dev branch as is. */
+  /** Rigo's switch: build this behind its release flag (the default, #69), or ship it as is. */
   readonly flagged: boolean;
+  /** #69: why the dev thread says this can't sit behind a flag; it blocks every release batch. */
+  readonly unflaggable: string | null;
+  /** #69: its merge was reverted from the dev branch, so it no longer holds a batch back. */
+  readonly reverted: boolean;
   /** Later mode: when Rigo handed this item's saved feedback over (until the agent reads it). */
   readonly handedAt: string | null;
   /** When a deploy took this item's work to production (#26); null while it's only on dev. */
@@ -783,6 +787,8 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         stashed: entry.stashed === true,
         flag: parseFlag(entry.flag),
         flagged: entry.flagged === true,
+        unflaggable: strOrNull((entry.unflaggable as { reason?: unknown } | null)?.reason),
+        reverted: Boolean(entry.reverted),
         handedAt: strOrNull(entry.handedAt),
         deployedAt: strOrNull(entry.deployedAt),
         lastHumanAt: strOrNull(entry.lastHumanAt),
