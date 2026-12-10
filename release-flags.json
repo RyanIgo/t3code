@@ -5,6 +5,11 @@
       "stage": "me",
       "what": "Work Items view in the Review tab (Chat | Page | Items)",
       "item": "Dev platform: front-end with Rigo #2 Work Items in the Review window"
+    },
+    "b0364b8c1e0b": {
+      "stage": "dev",
+      "what": "Hub enforces who may do what: one role x op table, Rigo only from his signed-in page, Rigo-OK ops wait for his Allow",
+      "item": "#93 Hub enforces who may do what"
     }
   }
 }

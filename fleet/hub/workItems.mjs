@@ -9,6 +9,7 @@ import {
   finishBatch,
   handedBatch,
 } from "./releaseBatches.mjs";
+import { checkOp } from "./whoMay.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
 /**
@@ -597,14 +598,34 @@ function viewGate(state) {
   };
 }
 
-export function changeItems(
-  current,
-  body,
-  { at, by, id, actor, owner = null, repoBusy = null, productionHosts = [] },
-) {
+export function changeItems(current, body, context) {
+  const {
+    at,
+    by,
+    id,
+    actor,
+    owner = null,
+    repoBusy = null,
+    productionHosts = [],
+    role = null,
+    proof = null,
+  } = context;
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
   const op = body?.op;
+  // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
+  // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.
+  if (role) {
+    const verdict = checkOp(role, body, { item: findItem(state, body?.item) ?? null, proof });
+    if (verdict?.error) return { error: verdict.error };
+    if (verdict?.ask) return askRigoFirst(state, body, { at, by, id, actor, ask: verdict.ask });
+    if (op === "auditor-request") {
+      // Rigo's own: the chat named (or, from his Allow, the chat that asked) becomes the auditor.
+      const thread = typeof body.thread === "string" ? body.thread.trim() : "";
+      if (!/^[\w:%.-]{8,200}$/.test(thread)) return { error: "Name the auditor chat." };
+      return { state, auditor: thread };
+    }
+  }
   if (op === "create") {
     const title = clip(body.title, MAX.title);
     if (!title) return { error: "A work item needs a title." };
@@ -711,7 +732,15 @@ export function changeItems(
   // #68: another chat acting on these items (a helper) never proposes, starts or ends a release.
   const helper = isAgent(by) && Boolean(actor && owner && actor !== owner);
   if (op.startsWith("deploy-"))
-    return changeDeploys(state, body, { at, by, id, actor, helper, repoBusy });
+    return changeDeploys(state, body, {
+      at,
+      by,
+      id,
+      actor,
+      helper,
+      repoBusy,
+      rules: Boolean(role),
+    });
   if (op.startsWith("release-")) {
     const result = changeBatches(state, body, {
       at,
@@ -724,7 +753,7 @@ export function changeItems(
     if (!result.error) touch(state, null, at, by);
     return result;
   }
-  if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { at, by, id });
+  if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { ...context, at, by, id });
   if (op === "ask-general") return askGeneral(state, body, { at, by, id, actor, helper });
 
   const item = findItem(state, body?.item);
@@ -849,7 +878,8 @@ export function changeItems(
       comment.options = options;
       comment.answer = null;
       // #74: a helper's question goes to its dev thread first (the helper names its chat).
-      if (helper) comment.routed = actor;
+      // #93: Rigo changed that: with the rules on, a helper asks him directly.
+      if (helper && !role) comment.routed = actor;
     }
     if (kind === "test" && !text) return { error: "A test card needs what to check." };
     if (kind === "test") {
@@ -1065,7 +1095,13 @@ export function changeItems(
     }
     if ("reverted" in body) {
       // #69: its merge was reverted from the dev branch, so it no longer holds a batch back.
-      if (body.reverted === true) item.reverted = { at, by };
+      if (body.reverted === true)
+        item.reverted = {
+          at,
+          by,
+          // #93: the revert commit on the dev branch the hub checked.
+          ...(BUILD.test(String(body.revert ?? "")) ? { commit: String(body.revert) } : {}),
+        };
       else delete item.reverted;
       what = body.reverted === true ? "merge reverted from the dev branch" : "merged again";
     }
@@ -1173,7 +1209,7 @@ export function changeItems(
     item.blocked = { kind: body.kind, text, at, answeredAt: null, options };
     if (body.where) item.blocked.where = body.where;
     // #74: a helper's question goes to its dev thread first; Rigo sees it once escalated.
-    if (helper && body.kind === "question") item.blocked.routed = actor;
+    if (helper && body.kind === "question" && !role) item.blocked.routed = actor;
     if (isHeld(item)) unhold(item, "agent");
     item.comments.push({ id, kind: "note", by, at, text: `${body.kind}: ${text}`, images: [] });
     touch(state, item, at, by);
@@ -1372,7 +1408,7 @@ export function changeItems(
  * or dispute (back to the dev thread as a wake) on a plumbing item's agent check.
  * Body: { item, outcome: confirm|dispute, text }. Returns { state, item } or { error }.
  */
-export function auditCheck(current, body, { at, id, auditor }) {
+export function auditCheck(current, body, { at, id, auditor, rules = false }) {
   if (!auditor) return { error: "Only the auditor confirms or disputes a check." };
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
@@ -1383,6 +1419,9 @@ export function auditCheck(current, body, { at, id, auditor }) {
   if (!outcome) return { error: "outcome is confirm or dispute" };
   const check = awaitingAudit(item);
   if (!check) return { error: `#${item.number} has no agent check awaiting audit.` };
+  // #93: never its own chat's check.
+  if (rules && check.actor && check.actor === auditor)
+    return { error: "Refused: the auditor never confirms or disputes its own chat's check." };
   const text = clip(body?.text, MAX.field);
   if (!text)
     return {
@@ -1753,6 +1792,69 @@ export function deployMessage(state, deploy) {
 }
 
 const MAX_CHAT_ASKS = 20;
+export const ALLOW = "Allow";
+export const DECLINE = "Decline";
+
+/** #93: a deploy held for Rigo's go-ahead whose approval he hasn't answered yet. */
+function unansweredWait(state, deploy) {
+  if (!deploy?.waitingFor) return false;
+  const item = (state.items ?? []).find((entry) => entry.number === deploy.waitingFor.item);
+  return !item?.blocked?.answeredAt;
+}
+
+/**
+ * #93: an op an agent may run only with Rigo's OK. It waits as an Allow / Decline ask on his
+ * Needs you list (a chat ask carrying the op); it runs, as his, when he taps Allow.
+ */
+function askRigoFirst(state, body, { at, id, actor, ask }) {
+  state.chatAsks ??= [];
+  const pendingBody =
+    body.op === "auditor-request" ? { ...body, thread: actor ?? body.thread } : { ...body };
+  delete pendingBody.by;
+  const same = openChatAsks(state).find(
+    (entry) => entry.pending && JSON.stringify(entry.pending.body) === JSON.stringify(pendingBody),
+  );
+  if (same) return { state, pending: same };
+  const entry = {
+    id,
+    text: `Allow? ${ask}`,
+    at,
+    answeredAt: null,
+    options: [ALLOW, DECLINE],
+    pending: { body: pendingBody, actor: actor ?? null, at },
+  };
+  state.chatAsks = [...state.chatAsks, entry].slice(-MAX_CHAT_ASKS);
+  touch(state, null, at, "agent");
+  return { state, pending: entry };
+}
+
+/** #93: Rigo's Allow runs the waiting op as his; Decline (or a dismiss) drops it. */
+function answerPending(state, ask, body, context) {
+  const { at, by, id } = context;
+  const answer = clip(body.answer, MAX.field) || "got it";
+  const allowed = answer.toLowerCase() === ALLOW.toLowerCase();
+  const what = ask.text.replace(/^Allow\? /, "");
+  if (!allowed) {
+    ask.answeredAt = at;
+    ask.answer = answer;
+    tellAgent(state, `Rigo declined: ${what}. Don't do it.`, "next", { at, id });
+    touch(state, null, at, by);
+    return { state };
+  }
+  const result = changeItems(state, ask.pending.body, {
+    ...context,
+    actor: ask.pending.actor,
+    id: `${id}-ok`,
+    role: "rigo",
+  });
+  if (result.error) return { error: `Allowed, but it can't run now: ${result.error}` };
+  const done = result.state.chatAsks.find((entry) => entry.id === ask.id);
+  done.answeredAt = at;
+  done.answer = ALLOW;
+  tellAgent(result.state, `Rigo allowed it, and the hub did it: ${what}.`, "next", { at, id });
+  touch(result.state, null, at, by);
+  return result;
+}
 
 /** Questions a chat left in its reply that still wait on Rigo (#54): not answered or cleared. */
 export const openChatAsks = (state) => (state?.chatAsks ?? []).filter((ask) => !ask.answeredAt);
@@ -1762,7 +1864,8 @@ export const openChatAsks = (state) => (state?.chatAsks ?? []).filter((ask) => !
  * (`chat-asks`); they show on his Needs you list as "From chat" until he answers or dismisses
  * them (the answer goes to the chat) or the agent clears them (filed properly, or settled).
  */
-function changeChatAsks(state, body, { at, by, id }) {
+function changeChatAsks(state, body, context) {
+  const { at, by, id } = context;
   const op = body.op;
   state.chatAsks ??= [];
   if (op === "chat-asks") {
@@ -1800,6 +1903,7 @@ function changeChatAsks(state, body, { at, by, id }) {
     touch(state, null, at, by);
     return { state };
   }
+  if (op === "chat-ask-answer" && ask.pending) return answerPending(state, ask, body, context);
   if (op === "chat-ask-answer") {
     const answer = clip(body.answer, MAX.field) || "got it";
     ask.answeredAt = at;
@@ -1853,7 +1957,11 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
   ].slice(-MAX_PHONE_WAKES);
 }
 
-function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBusy = null }) {
+function changeDeploys(
+  state,
+  body,
+  { at, by, id, actor, helper = false, repoBusy = null, rules = false },
+) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
   state.deploys ??= [];
@@ -2028,6 +2136,11 @@ function changeDeploys(state, body, { at, by, id, actor, helper = false, repoBus
   }
   if (!current || current.status !== "running")
     return { error: "No deploy is running; start one first." };
+  // #93: past a risky change only with Rigo's OK: no step or done while his go-ahead is unanswered.
+  if (rules && (op === "deploy-step" || op === "deploy-done") && unansweredWait(state, current))
+    return {
+      error: `Refused: this deploy waits for Rigo's go-ahead (${current.waitingFor.text}). Carry on only once he answers; a no ends it with items deploy failed.`,
+    };
   if (op === "deploy-step") {
     if (!text) return { error: "A step needs text." };
     current.steps = [...current.steps, { at, text }].slice(-MAX_DEPLOY_STEPS);

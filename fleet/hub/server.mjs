@@ -84,7 +84,9 @@ import {
   modeOf,
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
-import { batchClearance, releaseHandoffs } from "./releaseBatches.mjs";
+import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
+import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
+import { checkFlagProof, githubReader, needsProof } from "./flagProof.mjs";
 import {
   mergeWakesNow,
   planFailedCardWake,
@@ -100,6 +102,7 @@ import {
   migrateRecords,
   RECORD_SEEDS,
   recordList,
+  appSetup,
   recordOfChat,
   updateRecord,
 } from "./records.mjs";
@@ -144,6 +147,21 @@ const HUB_BUILD = hubBuild(
     }
   })(),
 );
+// #93: who may do what (whoMay.mjs), behind release flag b0364b8c1e0b: on a preview hub, and on
+// live once a release batch turned the flag on. HUB_WHO_MAY=on|off overrides (tests).
+const RULES_ON = rulesOn({
+  environment: HUB_ENVIRONMENT,
+  override: process.env.HUB_WHO_MAY,
+  flags: (() => {
+    for (const where of ["./release-flags.json", "../../release-flags.json"])
+      try {
+        return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
+      } catch {
+        // Next place.
+      }
+    return null;
+  })(),
+});
 const OWNERS = new Set(
   (process.env.HUB_OWNERS ?? "")
     .split(",")
@@ -328,7 +346,22 @@ async function handleDocument(name, req, res, login) {
     return;
   }
   if (name === "desknotes") {
-    const outcome = notes.save({ baseVersion: body.baseVersion, document: parsed, by: login });
+    // #93: an agent's raw notes write never changes Work Items, records, hub settings or another
+    // chat's role, and never makes a chat the auditor.
+    const sender = senderOf(req.headers);
+    const check =
+      RULES_ON && !rigoFrom(req) ? (changes) => notesWriteError(changes, { sender }) : null;
+    const outcome = notes.save({
+      baseVersion: body.baseVersion,
+      document: parsed,
+      by: login,
+      check,
+    });
+    if (outcome.refused) {
+      log("refused notes write", { sender, error: outcome.refused });
+      send(res, 403, { error: outcome.refused });
+      return;
+    }
     if (outcome.conflict) {
       send(res, 409, { error: "version-conflict", ...outcome.conflict });
       return;
@@ -1434,6 +1467,8 @@ async function handleUpdates(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/updates/request" && req.method === "POST") {
+    const refused = updateBatchError(req, new URL(req.url, "http://hub"));
+    if (refused) return (send(res, 403, { error: refused }), true);
     const state = await changeUpdates((next, at) => {
       next.request = { id: NodeCrypto.randomBytes(4).toString("hex"), at, by: login };
     });
@@ -1442,6 +1477,8 @@ async function handleUpdates(pathname, req, res, login) {
   }
   // Rigo asks named machines (ones the Board saw idle) to install the new T3 app: it restarts T3.
   if (pathname === "/fleet/updates/install" && req.method === "POST") {
+    const refused = updateBatchError(req, new URL(req.url, "http://hub"));
+    if (refused) return (send(res, 403, { error: refused }), true);
     const body = await readJsonBody(req);
     const machines = (Array.isArray(body?.machines) ? body.machines : [])
       .map((machine) => text(machine, 80))
@@ -1809,6 +1846,41 @@ async function handleSignIn(pathname, req, res) {
 
 const fromHubPage = (req) =>
   req.headers["sec-fetch-site"] === "same-origin" && req.headers["sec-fetch-mode"] === "cors";
+/** #93: Rigo is only his hub page (signed in once he has a password), never a chat's request. */
+const rigoFrom = (req) =>
+  fromHubPage(req) && !senderOf(req.headers) && (!rigoAuth.hash || rigoSignedIn(req));
+/** #93: the auditor chat Rigo set on the hub, or null. */
+const hubAuditor = (doc) => doc.hubSettings?.auditor?.thread ?? null;
+/** #93: an agent's batch for a machine update: approved, usable, and this chat's or handed to it. */
+function updateBatchError(req, url) {
+  if (!RULES_ON || rigoFrom(req)) return null;
+  const batchId = url.searchParams.get("batch") ?? req.headers["x-t3-release-batch"] ?? "";
+  if (!batchId)
+    return "Refused: machine updates need a release batch Rigo approved (--batch <id>).";
+  const clearance = batchClearance(notesDocument().workItems, String(batchId));
+  if (!clearance.ok) return `Refused: ${clearance.error}`;
+  const sender = senderOf(req.headers);
+  const state = notesDocument().workItems?.[clearance.threadId];
+  const handed = sender ? handedBatch(state, sender) : null;
+  if (sender !== clearance.threadId && handed?.id !== clearance.batch.id)
+    return "Refused: that batch isn't this chat's or handed to it.";
+  return null;
+}
+/** #93: the repo and branches a flag's live or revert proof is checked against. */
+function proofSetup(doc, threadId) {
+  const record = recordOfChat(doc, threadId)?.record ?? null;
+  const app = chatAppFor(doc, threadId);
+  const repo = record?.repo ?? (app ? appSetup(doc, app).repo : null);
+  const devBranch =
+    record?.devBranch ??
+    (app ? recordList(doc, app).find((entry) => entry.devBranch)?.devBranch : null) ??
+    null;
+  const prodBranch =
+    record?.prodBranch ??
+    (app ? recordList(doc, app).find((entry) => entry.prodBranch)?.prodBranch : null) ??
+    null;
+  return { repo, devBranch, prodBranch, health: repo ? (liveApps()[repo] ?? null) : null };
+}
 
 // #65, the script gate: GET /fleet/release/batches/<id> says whether that batch may release now
 // (approved by Rigo, and unused or bound to the running deploy). deploy-hub.sh, build-server.sh
@@ -1880,19 +1952,43 @@ async function handleWorkItems(pathname, req, res, login) {
     return (send(res, 403, { error: refused }), true);
   }
   // #80: the auditor is read-only; it never changes a chat's Work Items.
-  if (notesDocument().work?.[actorOf(body)]?.role === "auditor")
+  if (!RULES_ON && notesDocument().work?.[actorOf(body)]?.role === "auditor")
     return (send(res, 403, { error: "The auditor only files findings." }), true);
-  const by = cleanBy(body?.by, login);
+  // #93: a write is Rigo's only from his signed-in hub page; anything else is an agent's,
+  // whatever its body says.
+  const rigo = rigoFrom(req);
+  const by = !RULES_ON
+    ? cleanBy(body?.by, login)
+    : rigo
+      ? cleanBy(body?.by === "agent" ? "Rigo" : body?.by, login)
+      : "agent";
+  const roleIn = (doc) =>
+    RULES_ON
+      ? roleOf({
+          rigo,
+          actor: actorOf(body),
+          owner: threadId,
+          state: doc.workItems?.[threadId],
+          auditor: hubAuditor(doc),
+        })
+      : null;
+  // #93: an agent marking a blocker live or reverted: the hub checks its proof against git first.
+  const proof =
+    RULES_ON && !rigo && needsProof(body)
+      ? await checkFlagProof(body, proofSetup(notesDocument(), threadId), {
+          gh: githubReader(readSetting("github-token", "HUB_GITHUB_TOKEN")),
+        })
+      : null;
   // #65: agents share Rigo's Tailscale login, so approving a release batch is taken only from
   // the hub's own page in a browser (an agent's curl or desk.mjs sends no Sec-Fetch-Site). #68:
   // pressing Deploy approves the proposed batch, and the override skips the proposal: both too.
-  if (RIGO_PAGE_OPS.has(body?.op) && !fromHubPage(req))
+  if (!RULES_ON && RIGO_PAGE_OPS.has(body?.op) && !fromHubPage(req))
     return (
       send(res, 403, { error: "Approve, deploy or override a release batch on the hub's page." }),
       true
     );
   // #70: once Rigo has a password, those count only from his signed-in page.
-  if (RIGO_PAGE_OPS.has(body?.op) && rigoAuth.hash && !rigoSignedIn(req))
+  if (!RULES_ON && RIGO_PAGE_OPS.has(body?.op) && rigoAuth.hash && !rigoSignedIn(req))
     return (send(res, 403, { error: "Sign in on the hub page first." }), true);
   const id = NodeCrypto.randomBytes(6).toString("hex");
   const stamp = writeStamp(body, {
@@ -1910,8 +2006,15 @@ async function handleWorkItems(pathname, req, res, login) {
       owner: threadId,
       repoBusy: body?.op === "deploy-start" ? repoDeploying(doc, threadId) : null,
       productionHosts: productionHosts(),
+      role: roleIn(doc),
+      proof,
     });
     if (result.error) return result;
+    // #93: Rigo set (or allowed) the auditor chat: a hub setting, not a chat's own claim.
+    if (result.auditor) {
+      doc.hubSettings ??= {};
+      doc.hubSettings.auditor = { thread: result.auditor, at, by };
+    }
     recordActivity(
       result.state,
       activityEntry(body, result, { at, by, actor: actorOf(body), stamp }),
@@ -1943,6 +2046,8 @@ async function handleWorkItems(pathname, req, res, login) {
       item: result.item,
       comment: result.comment ?? null,
       handed: result.handed ?? null,
+      // #93: waiting on Rigo's Allow before it runs.
+      pending: result.pending ? { id: result.pending.id, text: result.pending.text } : null,
       // Deploy asked for: the message, for a window whose chat's machine doesn't collect wakes.
       message: result.message ?? null,
     };
@@ -2022,7 +2127,10 @@ async function handleAccountability(pathname, req, res, login) {
     });
     if (refused) return (send(res, 403, { error: refused }), true);
     const auditor = actorOf(body);
-    if (!auditor || notesDocument().work?.[auditor]?.role !== "auditor")
+    const isAuditor = RULES_ON
+      ? hubAuditor(notesDocument()) === auditor
+      : notesDocument().work?.[auditor]?.role === "auditor";
+    if (!auditor || !isAuditor)
       return (
         send(res, 403, {
           error: "Only the auditor confirms or disputes a check (desk.mjs role auditor first).",
@@ -2035,7 +2143,12 @@ async function handleAccountability(pathname, req, res, login) {
     const apply = (doc, at) => {
       const target = auditTarget(doc, { chat: body?.chat ?? null, number: body?.item });
       if (target.error) return target;
-      const result = auditCheck(doc.workItems[target.threadId], body, { at, id, auditor });
+      const result = auditCheck(doc.workItems[target.threadId], body, {
+        at,
+        id,
+        auditor,
+        rules: RULES_ON,
+      });
       if (result.error) return result;
       recordActivity(
         result.state,

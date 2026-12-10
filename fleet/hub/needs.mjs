@@ -139,7 +139,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
         urgent: true,
         where: "phone",
         text: ask.text,
-        options: [],
+        // #93: an op waiting on Rigo's OK offers Allow / Decline.
+        options: ask.options ?? [],
         at: ask.at,
       });
     }

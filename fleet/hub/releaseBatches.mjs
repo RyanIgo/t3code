@@ -38,7 +38,7 @@ export const unflaggedBlockers = (state, batch = null) =>
       !item.live,
   );
 const blockerError = (blockers) =>
-  `${blockers.map((item) => `#${item.number} ${item.title}`).join("; ")} can't sit behind a flag and hasn't passed, so it would ship live with any batch. It blocks the batch until it passes, or its merge is reverted from the dev branch (then: items flag <n> --reverted).`;
+  `${blockers.map((item) => `#${item.number} ${item.title}`).join("; ")} can't sit behind a flag and hasn't passed, so it would ship live with any batch. It blocks the batch until it passes, or its merge is reverted from the dev branch (then: items flag <n> reverted <revert commit sha>).`;
 
 const log = (batch, at, by, what, note) => {
   batch.log = [...(batch.log ?? []), { at, by, what, ...(note ? { note } : {}) }].slice(-MAX_LOG);

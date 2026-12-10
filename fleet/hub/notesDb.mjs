@@ -146,7 +146,7 @@ export function openNotesDb(file) {
    * Saves a whole document written against `baseVersion`. Entries it didn't change since then are
    * left as the hub has them; it conflicts only when it changed an entry someone else changed too.
    */
-  function save({ baseVersion, document, by }) {
+  function save({ baseVersion, document, by, check = null }) {
     const incoming = entriesOf(document);
     const now = entriesOf(current());
     const head = header();
@@ -170,6 +170,17 @@ export function openNotesDb(file) {
       return { conflict: read() };
     }
     if (changed.size === 0) return { saved: { version: head.version, updatedAt: head.updatedAt } };
+    // #93: the caller may refuse what this write would actually change (entry by entry).
+    if (check) {
+      const parse = (value) => (value === null ? null : JSON.parse(value));
+      const refused = check(
+        [...changed].map(([id, value]) => {
+          const [section, key] = split(id);
+          return { section, key, before: parse(now.get(id) ?? null), after: parse(value) };
+        }),
+      );
+      if (refused) return { refused };
+    }
     return { saved: apply(changed, by) };
   }
 

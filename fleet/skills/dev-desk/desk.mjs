@@ -385,6 +385,19 @@ async function role(value, options) {
   if (value === "helper" && !given.parent && !given.thread) {
     fail("A helper names its parent chat: --parent <thread id>.");
   }
+  if (value === "auditor") {
+    // #93: Rigo sets the auditor on the hub. The chat asks; it becomes the auditor when he allows.
+    const asked = await call(`/fleet/workitems/${encodeURIComponent(threadId)}`, {
+      method: "POST",
+      body: JSON.stringify({ op: "auditor-request", by: "agent", actor: threadId }),
+    });
+    if (asked.status === 200 && asked.body?.pending)
+      return console.log(
+        `Asked Rigo to make this chat the auditor (${asked.body.pending.text}). Until he allows it, audit confirm/dispute are refused.`,
+      );
+    if (asked.status === 403) fail(asked.body?.error ?? "The hub refused.");
+    // An older hub without #93's rules: the role is recorded as before.
+  }
   let app = given.app ?? null;
   const desk = app || value === "planner" ? (await call("/fleet/desk")).body : null;
   if (app) app = resolveApp(desk, app);
@@ -946,7 +959,7 @@ function batchLine(batch) {
  */
 async function items(sub, allArgs) {
   const usage = `Usage: node desk.mjs items [show] [--chat <thread id>] [--as <your thread id>]
-  items add bug|fix|feature "<title>" [--details "<text>"] [--status added|sorted|agent|test|done] [--area <name>] [--link <url>]
+  items add bug|fix|feature "<title>" [--details "<text>"] [--status added|sorted|agent|test] [--area <name>] [--link <url>]
   items status <#n> added|sorted|agent|test|done ["<note>"]
   items status <#n> waiting|parked "<reason>"   # Waiting: on whom/what. Parked: when to pick it up.
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
@@ -972,7 +985,7 @@ async function items(sub, allArgs) {
   items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
   items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
   items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check; the auditor confirms or disputes it
-  items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted | merged-again   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
+  items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted <revert commit sha> | merged-again   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
   items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
@@ -1448,7 +1461,15 @@ async function items(sub, allArgs) {
             : positional[1] === "live"
               ? { op: "flag", item: ref, live: positional[2] ?? "" }
               : positional[1] === "reverted" || positional[1] === "merged-again"
-                ? { op: "flag", item: ref, reverted: positional[1] === "reverted" }
+                ? {
+                    op: "flag",
+                    item: ref,
+                    reverted: positional[1] === "reverted",
+                    // #93: the revert commit on the dev branch, which the hub checks.
+                    ...(positional[1] === "reverted" && positional[2]
+                      ? { revert: positional[2] }
+                      : {}),
+                  }
                 : { op: "flag", item: ref, name: positional[1] ?? null },
     progress: () => ({
       op: "progress",
@@ -1484,11 +1505,19 @@ async function items(sub, allArgs) {
   }
   if (!bodies[sub]) fail(usage);
   if (sub === "add" && !["bug", "fix", "feature"].includes(positional[0])) fail(usage);
+  // #93: only Rigo marks an item Done; an agent never adds one already done.
+  if (sub === "add" && options.status === "done")
+    fail("Only Rigo marks an item Done: add it without --status done.");
   const post = (body) =>
     call(path, { method: "POST", body: JSON.stringify({ ...body, by: "agent", actor }) });
   const answer = await post(bodies[sub]());
   if (answer.status !== 200)
     fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
+  // #93: an op the dev thread may run only with Rigo's OK waits as an Allow / Decline on his list.
+  if (answer.body?.pending)
+    return console.log(
+      `Asked Rigo: ${answer.body.pending.text} It runs when he taps Allow; you'll hear either way.`,
+    );
   const item = answer.body.item;
   if (sub === "add" && options.status && options.status !== "added") {
     const moved = await post({ op: "status", item: item.id, status: options.status });

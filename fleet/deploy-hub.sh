@@ -113,6 +113,8 @@ for module in "$repo_root"/fleet/hub/*.mjs; do
   case "$module" in *.test.mjs) continue ;; esac
   cp "$module" "$out_dir/$(basename "$module")"
 done
+# #93: the release flags, so the hub knows which of its own rules a release turned on.
+cp "$repo_root/release-flags.json" "$out_dir/release-flags.json"
 # Every hub page too (#66: a new page, like accountability.html, was left behind otherwise).
 for page in "$repo_root"/fleet/hub/*.html; do
   cp "$page" "$out_dir/$(basename "$page")"
