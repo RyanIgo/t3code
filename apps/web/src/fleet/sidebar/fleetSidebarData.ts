@@ -27,6 +27,12 @@ const HubSidebar = Schema.Struct({
       at: Schema.NullOr(Schema.String),
     }),
   ),
+  /** #62: every open ticket's chat, listed or not; older hubs leave it out. */
+  ticketChats: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ threadId: Schema.String, app: Schema.String, label: Schema.String }),
+    ),
+  ),
 });
 export type HubSidebar = typeof HubSidebar.Type;
 export type HubSidebarThread = HubSidebar["threads"][number];
@@ -53,20 +59,39 @@ export const FLEET_GROUP_NAMES: Record<FleetGroup, string> = {
   other: "Other chats",
 };
 
+/**
+ * What the hub knows about one chat: its repo and which agent it is. A ticket's chat the hub
+ * doesn't list (settled, snoozed, or its machine not heard from lately) still counts as the
+ * ticket's (#62). Null off the hub.
+ */
+export function fleetChatOf(
+  hub: HubSidebar | null,
+  environmentId: string,
+  threadId: string,
+): HubSidebarThread | null {
+  if (!hub) return null;
+  const listed =
+    hub.threads.find((t) => t.environmentId === environmentId && t.threadId === threadId) ??
+    hub.threads.find((t) => t.threadId === threadId);
+  if (listed) return listed;
+  const ticket = hub.ticketChats?.find((t) => t.threadId === threadId);
+  return ticket
+    ? {
+        environmentId,
+        threadId,
+        app: ticket.app,
+        group: "tickets",
+        label: ticket.label,
+        waitingFor: null,
+      }
+    : null;
+}
+
 /** #62: whether the hub files this chat under Tickets; re-renders only when that changes. */
 export const useIsTicketChat = (environmentId: string, threadId: string): boolean =>
-  sidebar.useSelect(
-    (hub) =>
-      hub?.threads.some(
-        (t) =>
-          t.environmentId === environmentId && t.threadId === threadId && t.group === "tickets",
-      ) ?? false,
-  );
+  sidebar.useSelect((hub) => fleetChatOf(hub, environmentId, threadId)?.group === "tickets");
 
-/** What the hub knows about one chat: its repo and which agent it is. Null off the hub. */
+/** What the hub knows about one chat (fleetChatOf). Null off the hub. */
 export function useFleetChat(environmentId: string, threadId: string): HubSidebarThread | null {
-  const hub = useHubSidebar();
-  return (
-    hub?.threads.find((t) => t.environmentId === environmentId && t.threadId === threadId) ?? null
-  );
+  return fleetChatOf(useHubSidebar(), environmentId, threadId);
 }

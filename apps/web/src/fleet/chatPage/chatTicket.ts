@@ -70,21 +70,42 @@ export function chatTicketOf(page: Pick<RepoPage, "tickets">, threadId: string):
   };
 }
 
-/** #62: where a ticket chat's ticket shows on a computer, given T3's details box. */
-export type ChatTicketPlacement = "none" | "details" | "column" | "chip";
+/**
+ * #62: where a ticket chat's ticket shows on a computer: at the top of T3's details box, in the
+ * box's place, at the top of the surface panel, in its own column beside the chat, or behind a
+ * chip in the line under the top bar.
+ */
+export type ChatTicketPlacement = "none" | "details" | "column" | "panel" | "aside" | "chip";
 
 /**
- * The ticket stays on screen whatever T3's details box does: at the top of the box when it is
- * open beside the chat, in the box's place when it is closed, and behind a chip in the ticket
- * line when the window is too narrow for the box (it is then a pop-up behind the details button).
+ * The ticket stays on screen whatever is open beside the chat. Only a window T3 itself treats as
+ * narrow (its surface panel becomes a sheet) gets the chip; a side panel being open never does.
  */
 export function chatTicketPlacement(input: {
   readonly isTicketChat: boolean;
+  /** T3's narrow layout, where the surface panel is a sheet over the chat. */
+  readonly narrowWindow: boolean;
+  /** The surface panel (Browser, Terminal, Files, Diff, Side chat) is open beside the chat. */
+  readonly surfacePanelOpen: boolean;
   /** T3's details box: beside the chat ("inline") or a pop-up ("popover"). */
   readonly detailsMode: "inline" | "popover";
   readonly detailsOpen: boolean;
 }): ChatTicketPlacement {
   if (!input.isTicketChat) return "none";
-  if (input.detailsMode === "popover") return "chip";
-  return input.detailsOpen ? "details" : "column";
+  if (input.narrowWindow) return "chip";
+  if (input.detailsMode === "inline") return input.detailsOpen ? "details" : "column";
+  return input.surfacePanelOpen ? "panel" : "aside";
+}
+
+/** #62: which of the line's lower-priority parts fit, dropped in this order as it narrows. */
+export interface RepoLineParts {
+  readonly status: boolean;
+  readonly who: boolean;
+  readonly workItems: boolean;
+}
+
+/** The line's own width in px; the ticket title takes what is left and truncates. */
+export function repoLineParts(width: number, isTicketChat: boolean): RepoLineParts {
+  if (!isTicketChat) return { status: true, who: true, workItems: width >= 420 };
+  return { status: width >= 860, who: width >= 720, workItems: width >= 580 };
 }

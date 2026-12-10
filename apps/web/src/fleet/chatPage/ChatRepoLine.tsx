@@ -1,13 +1,15 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ListChecksIcon } from "lucide-react";
+import { useState } from "react";
 
 import { MenuItem } from "~/components/ui/menu";
 import { useSidebar } from "~/components/ui/sidebar";
+import { observeResize } from "~/lib/observeResize";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useVisibleThreadShells } from "~/state/entities";
 
 import { OpenNeedLink } from "../needs/OpenNeedLink";
-import { type ChatTicket, chatTicketOf } from "./chatTicket";
+import { type ChatTicket, chatTicketOf, type RepoLineParts, repoLineParts } from "./chatTicket";
 import { ChatTicketChip } from "./ChatTicketPanel";
 import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { chatRoleOf } from "../chatRole/chatRole";
@@ -71,6 +73,16 @@ function RepoLine(props: {
   // #60: another repo opens its chat for this chat's agent role, else that repo's page.
   const page = useRepoPage(props.app);
   const ticket = page ? chatTicketOf(page, props.threadId) : null;
+  // #62: the line drops its lower-priority parts as it narrows instead of overlapping them.
+  const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
+  const measure = (element: HTMLDivElement | null) => {
+    if (!element) return;
+    return observeResize(element, (entries) => {
+      const entry = entries.at(-1);
+      if (entry) setWidth(Math.round(entry.contentRect.width));
+    });
+  };
+  const parts = repoLineParts(width, ticket !== null);
   const home = useHubHome();
   const threads = useVisibleThreadShells();
   const openChat = useOpenChat();
@@ -87,8 +99,9 @@ function RepoLine(props: {
   };
   return (
     <div
+      ref={measure}
       data-chat-repo-line=""
-      className="flex h-10 shrink-0 items-center gap-3 border-b bg-muted/40 pr-(--workspace-gutter-end) pl-(--workspace-gutter-start) text-xs"
+      className="flex h-10 shrink-0 items-center gap-3 overflow-hidden border-b bg-muted/40 pr-(--workspace-gutter-end) pl-(--workspace-gutter-start) text-xs"
     >
       <RepoSwitcher
         app={props.app}
@@ -104,18 +117,18 @@ function RepoLine(props: {
         }
       />
       {ticket ? (
-        <TicketLine ticket={ticket} chip={props.ticketChip} />
+        <TicketLine ticket={ticket} chip={props.ticketChip} parts={parts} />
       ) : (
         <ChatRoleLine app={props.app} threadId={props.threadId} className="shrink" />
       )}
-      {loaded ? (
+      {loaded && parts.workItems ? (
         <a
           href={itemHref(props.threadId, props.environmentId)}
           onClick={linkClick(() =>
             openItem({ threadId: props.threadId, environmentId: props.environmentId }),
           )}
           aria-label="Open this chat's Work Items in a Review tab"
-          className="flex shrink-0 items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
+          className="flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground hover:text-foreground hover:underline"
         >
           <ListChecksIcon className="size-3.5" />
           {counts.open === 0
@@ -129,28 +142,43 @@ function RepoLine(props: {
         </a>
       ) : null}
       <span className="flex-1" />
-      {raisedCount > 0 ? <NeedsAlert now={now} threadId={props.threadId} /> : null}
+      {raisedCount > 0 ? (
+        <span className="shrink-0">
+          <NeedsAlert now={now} threadId={props.threadId} />
+        </span>
+      ) : null}
     </div>
   );
 }
 
 /** #62: a ticket chat's ticket, in place of the role drop-down, which doesn't apply to it. */
-function TicketLine(props: { readonly ticket: ChatTicket; readonly chip: boolean }) {
-  const { ticket } = props;
+function TicketLine(props: {
+  readonly ticket: ChatTicket;
+  readonly chip: boolean;
+  readonly parts: RepoLineParts;
+}) {
+  const { ticket, parts } = props;
   return (
-    <span data-chat-ticket={ticket.id} className="flex min-w-0 items-center gap-2 text-2xs">
+    <span
+      data-chat-ticket={ticket.id}
+      className="flex min-w-0 items-center gap-2 overflow-hidden text-2xs"
+    >
       {props.chip ? <ChatTicketChip ticket={ticket} /> : null}
-      <span className="truncate text-foreground">
+      <span className="min-w-0 truncate text-foreground">
         {props.chip ? null : <span className="text-muted-foreground">Ticket: </span>}
         {ticket.type} · {ticket.title}
       </span>
-      {ticket.who ? (
-        <span className="shrink-0 text-muted-foreground">from {ticket.who}</span>
+      {ticket.who && parts.who ? (
+        <span className="shrink-0 whitespace-nowrap text-muted-foreground">from {ticket.who}</span>
       ) : null}
-      <span className="shrink-0 rounded-full bg-muted px-1.5 leading-4 font-semibold text-muted-foreground">
-        {ticket.status}
+      {parts.status ? (
+        <span className="shrink-0 rounded-full bg-muted px-1.5 leading-4 font-semibold whitespace-nowrap text-muted-foreground">
+          {ticket.status}
+        </span>
+      ) : null}
+      <span className="shrink-0 whitespace-nowrap">
+        <OpenNeedLink look="text" link={{ href: ticket.href, label: "Open ticket" }} />
       </span>
-      <OpenNeedLink look="text" link={{ href: ticket.href, label: "Open ticket" }} />
     </span>
   );
 }

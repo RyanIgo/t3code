@@ -71,3 +71,11 @@ it("lists tickets waiting on Rigo that have no open chat, and every repo with it
     { app: "Precon", repo: "cfevans/precon" },
   ]);
 });
+
+it("names every open ticket's chat, even one no machine lists (#62)", () => {
+  const view = sidebarView(structuredClone(doc), []);
+  expect(view.threads).toEqual([]);
+  expect(view.ticketChats).toEqual([
+    { threadId: "t-ticket", app: "Precon", label: "Hot fix: Export drops alternates" },
+  ]);
+});

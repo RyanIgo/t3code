@@ -2191,9 +2191,17 @@ export default function ChatView(props: ChatViewProps) {
   );
   const ticketPlacement = chatTicketPlacement({
     isTicketChat,
+    narrowWindow: prefersPlanSidebarSheet,
+    surfacePanelOpen: rightPanelOpen,
     detailsMode: threadPanelPresentation,
     detailsOpen: threadPanelInlineOpen,
   });
+  const ticketOfChat = activeThreadRef ? (
+    <ChatTicketPanel
+      environmentId={activeThreadRef.environmentId}
+      threadId={activeThreadRef.threadId}
+    />
+  ) : null;
   const threadPanelOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(
       state.threadPanelVisibilityByThreadKey,
@@ -4264,22 +4272,10 @@ export default function ChatView(props: ChatViewProps) {
                 />
 
                 <ThreadDetailsPanel
-                  top={
-                    <ChatTicketPanel
-                      environmentId={activeThread.environmentId}
-                      threadId={activeThread.id}
-                    />
-                  }
-                  {...(ticketPlacement === "column"
-                    ? {
-                        pinned: (
-                          <ChatTicketPanel
-                            environmentId={activeThread.environmentId}
-                            threadId={activeThread.id}
-                          />
-                        ),
-                      }
+                  {...(ticketPlacement === "details" || ticketPlacement === "chip"
+                    ? { top: ticketOfChat }
                     : {})}
+                  {...(ticketPlacement === "column" ? { pinned: ticketOfChat } : {})}
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
                   forceNewWorktree={multipleModelSelections !== null}
@@ -4362,6 +4358,14 @@ export default function ChatView(props: ChatViewProps) {
               </>
             )}
           </ThreadFindCanvas>
+          {ticketPlacement === "aside" && !embedded ? (
+            <div
+              data-fleet-ticket-column=""
+              className="w-72 shrink-0 overflow-y-auto border-s border-border/65 empty:hidden"
+            >
+              {ticketOfChat}
+            </div>
+          ) : null}
         </div>
 
         {embedded ? null : (
@@ -4410,6 +4414,7 @@ export default function ChatView(props: ChatViewProps) {
           keybindings={keybindings}
           getShortcutContext={getShortcutContextStable}
           maximized={rightPanelMaximized}
+          {...(ticketPlacement === "panel" ? { top: ticketOfChat } : {})}
           layoutControls={
             rightPanelOpen ? (
               <div className="mr-px flex items-center gap-1">

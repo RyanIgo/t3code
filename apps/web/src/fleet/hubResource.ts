@@ -2,6 +2,9 @@ import { useSyncExternalStore } from "react";
 
 import { onHubChange } from "./hubEvents";
 
+const QUICK_RETRIES = 3;
+const QUICK_RETRY_MS = 3000;
+
 /**
  * Fleet fork: a value read from the fleet hub (same origin), shared by every component that uses
  * it. Off the hub the request fails or answers HTML, and the value stays `empty`.
@@ -20,6 +23,15 @@ export function createHubResource<T>(
   let started = false;
   const listeners = new Set<() => void>();
   let stopLive: (() => void) | null = null;
+  let loaded = false;
+  let quickRetries = 0;
+
+  // #62: a first read that fails tries again a few times within seconds, not on the next poll.
+  function retrySoon() {
+    if (loaded || quickRetries >= QUICK_RETRIES) return;
+    quickRetries += 1;
+    setTimeout(() => void load(), QUICK_RETRY_MS * quickRetries);
+  }
 
   async function load() {
     try {
@@ -28,12 +40,17 @@ export function createHubResource<T>(
         credentials: "same-origin",
         signal: AbortSignal.timeout(8000),
       });
-      if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
+      if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
+        // Off the hub this answers HTML; only an error status is worth a quick retry.
+        if (!response.ok) retrySoon();
         return;
+      }
       value = parse(await response.json());
+      loaded = true;
       for (const listener of listeners) listener();
     } catch {
-      // Not on a hub, or it can't be reached: keep what we had.
+      // Not reached (timeout, network): keep what we had and try again shortly.
+      retrySoon();
     }
   }
 
