@@ -1,12 +1,53 @@
-import { describe, expect, it } from "vite-plus/test";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import {
+  appDeploysOnPush,
   batchCleared,
   classify,
+  describeMerge,
   findingCleared,
   guardDecision,
+  mergeDeploys,
+  mergeTarget,
   recentlyDeployed,
+  segments,
 } from "./guardHook.mjs";
+
+const HOOK = NodeURL.fileURLToPath(new URL("./guardHook.mjs", import.meta.url));
+
+/** Runs the installed hook on a Bash command in `cwd`: its deny reason, or null when allowed. */
+function runHook(command, cwd) {
+  const env = { ...process.env };
+  delete env.T3CODE_THREAD_ID; // no chat: no batches, and no hub call
+  const answer = NodeChildProcess.spawnSync("node", [HOOK], {
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd }),
+    encoding: "utf8",
+    env,
+  });
+  if (!answer.stdout.trim()) return null;
+  return JSON.parse(answer.stdout).hookSpecificOutput.permissionDecisionReason;
+}
+
+const temp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "guard-hook-"));
+afterAll(() => NodeFS.rmSync(temp, { recursive: true, force: true }));
+
+/** A git checkout holding `files` ({ path: text }). */
+function repo(name, files) {
+  const root = NodePath.join(temp, name);
+  for (const [path, text] of Object.entries(files)) {
+    NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, path)), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(root, path), text);
+  }
+  NodeFS.mkdirSync(root, { recursive: true });
+  NodeChildProcess.spawnSync("git", ["init", "-q", root]);
+  return root;
+}
 
 const desk = "node ~/.claude/skills/dev-desk/desk.mjs";
 const rules = (command) => classify(command).map((finding) => finding.rule);
@@ -191,5 +232,105 @@ describe("the release guard (#65)", () => {
       "git branch --show-current",
     ])
       expect(decide(command, true), command).toBeNull();
+  });
+});
+
+describe("#77: only commands actually run count, not names inside text", () => {
+  it("lets text that mentions a release script through: heredocs, quotes, commit messages", () => {
+    for (const command of [
+      "cat > notes.md <<'EOF'\nTo release, run fleet/deploy-hub.sh t3hub --batch <id>\nthen fleet/update-machines.sh\nEOF",
+      "cat > notes.md <<EOF\nfleet/deploy-hub.sh t3hub\ngh pr merge 12 --squash\nEOF\necho ok",
+      "python3 - <<-PY\n\tprint('fleet/build-server.sh')\n\tPY",
+      'echo "next: fleet/deploy-hub.sh t3hub; gh pr merge 3"',
+      "git commit -m 'Guard: fleet/deploy-hub.sh && fleet/update-machines.sh'",
+      'printf "%s\\n" "doctl apps create-deployment abc" > plan.txt',
+      "grep -n 'fleet/deploy-hub.sh' AGENTS.md | head",
+      "echo 'curl $HUB -d release-approve' >> notes.md",
+      "# fleet/deploy-hub.sh t3hub\nls",
+    ]) {
+      expect(classify(command), command).toEqual([]);
+      expect(decide(command), command).toBeNull();
+    }
+  });
+
+  it("still blocks real runs: env prefixes, bash script, sh -c, substitutions, after a heredoc", () => {
+    for (const command of [
+      "TMPDIR=/tmp T3_RELEASE_BATCH=x fleet/deploy-hub.sh t3hub",
+      "bash fleet/deploy-hub.sh t3hub",
+      "sudo -E bash ./fleet/update-machines.sh",
+      'sh -c "cd ~/t3code && fleet/deploy-hub.sh t3hub"',
+      "bash -lc 'fleet/build-server.sh'",
+      'eval "fleet/deploy-hub.sh t3hub"',
+      'echo "$(fleet/deploy-hub.sh t3hub)"',
+      "x=`fleet/update-machines.sh`",
+      "cat > a <<'EOF'\nharmless text\nEOF\nfleet/deploy-hub.sh t3hub",
+      "cat <<EOF\n$(fleet/deploy-hub.sh t3hub)\nEOF",
+      "true && (cd fleet && ./deploy-hub.sh t3hub)",
+      "cd x; gh pr merge 4 --squash",
+    ]) {
+      expect(rules(command), command).toContain("release");
+      expect(decide(command, false), command).toMatch(/needs Rigo's approval/);
+    }
+    expect(classify("TMPDIR=/tmp T3_RELEASE_BATCH=x fleet/deploy-hub.sh t3hub")[0].batch).toBe("x");
+    expect(decide('sh -c "git push --force origin fleet/dev"', true)).toMatch(/push --force/);
+  });
+
+  it("splits on operators outside quotes only", () => {
+    expect(segments('echo "a; b" && ls | wc -l 2>&1')).toEqual([
+      ["echo", "a; b"],
+      ["ls"],
+      ["wc", "-l", "2>&1"],
+    ]);
+    expect(segments("cat <<'EOF'\nfleet/deploy-hub.sh\nEOF\nls")).toEqual([["cat"], ["ls"]]);
+  });
+});
+
+describe("#79: gh pr merge is gated only where a merge deploys", () => {
+  it("reads the target repo from -R, a PR URL or a cd before it", () => {
+    expect(mergeTarget(["114", "-R", "cfevans/claude-setup", "--squash"])).toEqual({
+      repo: "cfevans/claude-setup",
+    });
+    expect(mergeTarget(["https://github.com/cfevans/claude-setup/pull/114", "--merge"])).toEqual({
+      repo: "cfevans/claude-setup",
+    });
+    expect(mergeTarget(["--repo=github.com/cfevans/precon.git"])).toEqual({
+      repo: "cfevans/precon",
+    });
+    expect(mergeTarget(["5", "--body", "x/pull/1"], "~/apps/precon")).toEqual({
+      dir: "~/apps/precon",
+    });
+    expect(classify("cd ~/claude-setup && gh pr merge 114 --squash")[0].merge).toEqual({
+      dir: "~/claude-setup",
+    });
+  });
+
+  it("deploys when the repo is the fleet or its app spec deploys on push", () => {
+    expect(appDeploysOnPush("github:\n  branch: main\n  deploy_on_push: true\n")).toBe(true);
+    expect(appDeploysOnPush("github:\n  deploy_on_push: false\n")).toBe(false);
+    expect(mergeDeploys({ fleet: false, appSpecs: [] })).toBe(false);
+    expect(mergeDeploys({ fleet: true, appSpecs: [] })).toBe(true);
+    expect(mergeDeploys(null)).toBeUndefined();
+    const merge = classify("gh pr merge 114 --squash")[0];
+    expect(findingCleared(describeMerge({ ...merge }, false), null, 0)).toBe(true);
+    expect(findingCleared(describeMerge({ ...merge }, true), { batches: [] }, 0)).toBe(false);
+    expect(findingCleared(describeMerge({ ...merge }, undefined), null, 0)).toBeUndefined();
+  });
+
+  it("the hook allows a merge in a claude-setup-like repo and blocks one that deploys on push", () => {
+    const rules = repo("claude-setup", { "CLAUDE.md": "# rules\n", "scripts/check.sh": "true\n" });
+    const app = repo("app", {
+      ".do/app.yaml":
+        "services:\n  - name: web\n    github:\n      branch: main\n      deploy_on_push: true\n",
+    });
+    const fleet = repo("t3code", { "fleet/deploy-hub.sh": "#!/bin/sh\n" });
+    expect(runHook("gh pr merge 114 --squash", rules)).toBeNull();
+    expect(runHook(`cd ${rules} && gh pr merge 114 --squash`, temp)).toBeNull();
+    expect(runHook("gh pr merge 89 --squash", app)).toMatch(
+      /repo that deploys on merge.*needs Rigo's approval/,
+    );
+    expect(runHook(`cd ${app} && gh pr merge 89`, temp)).toMatch(/deploys on merge/);
+    expect(runHook("gh pr merge 7 --merge", fleet)).toMatch(/deploys on merge/);
+    // Not a checkout: can't tell, so it stays gated.
+    expect(runHook("gh pr merge 7", NodeOS.tmpdir())).toMatch(/couldn't tell/);
   });
 });

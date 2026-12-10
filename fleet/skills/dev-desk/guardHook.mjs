@@ -3,6 +3,7 @@
 // Blocks releases (fleet scripts, `items deploy start`, `gh pr merge`, pushes to main, doctl
 // deploys) without a release batch Rigo approved for this chat, marking an item Done, approving a
 // batch, `git push --force` and destructive git. classify/guardDecision are pure.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -16,22 +17,221 @@ const RELEASE_SCRIPTS = new Map([
 // #68: after a batch deploys, the dev thread may reinstall or roll back the client for an hour.
 export const REINSTALL_WINDOW_MS = 60 * 60_000;
 const DEPLOY_BRANCH = /(^|:|\/)(main|master)$/;
-const PREFIXES = new Set(["sudo", "bash", "sh", "exec", "env", "time", "nohup", "command"]);
+const PREFIXES = new Set([
+  "sudo",
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "exec",
+  "env",
+  "time",
+  "nohup",
+  "command",
+]);
+const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// Programs that send a request to the hub (curl, a desk command, a script calling fetch).
+const SENDERS = new Set(["curl", "wget", "http", "https", "xh"]);
 
-const unquote = (word) => word.replace(/^['"]+|['"]+$/g, "");
-// A request to the hub, not a file being read or edited that mentions the op.
-const SENDS = /\b(curl|wget|fetch|http|desk\.mjs)\b/;
-
-/** The shell segments of a command line, each as words (a heuristic split, not a full parser). */
-export function segments(command) {
-  return String(command ?? "")
-    .split(/&&|\|\||[;|\n]|\$\(|`/)
-    .map((part) => part.trim().split(/\s+/).filter(Boolean).map(unquote))
-    .filter((words) => words.length > 0);
+/**
+ * A command substitution starting at `at` ($(...) or `...`): its body and where it ends, or null.
+ * Quotes inside are skipped so a ")" in a string doesn't close it.
+ */
+function substitution(text, at) {
+  if (text[at] === "`") {
+    let index = at + 1;
+    while (index < text.length && text[index] !== "`") index += text[index] === "\\" ? 2 : 1;
+    return { body: text.slice(at + 1, index), end: Math.min(index + 1, text.length) };
+  }
+  if (!text.startsWith("$(", at)) return null;
+  let depth = 1;
+  let index = at + 2;
+  while (index < text.length && depth > 0) {
+    const char = text[index];
+    if (char === "\\") index += 2;
+    else if (char === "'" || char === '"') {
+      const close = text.indexOf(char, index + 1);
+      index = close === -1 ? text.length : close + 1;
+    } else {
+      if (char === "(") depth += 1;
+      if (char === ")") depth -= 1;
+      index += 1;
+    }
+  }
+  return { body: text.slice(at + 2, depth === 0 ? index - 1 : index), end: index };
 }
 
-/** The words from the program on: leading env assignments and wrappers (sudo, bash…) skipped. */
+/**
+ * The commands a shell line runs, each as its words (#77). Quote-aware: text inside quotes stays
+ * one word and its ; | && don't split it; heredoc bodies are data, not commands (an unquoted
+ * heredoc's $(...) still runs, so those are kept); command substitutions are their own commands.
+ * A heuristic lexer, not a full shell parser.
+ */
+export function segments(command, depth = 0) {
+  const text = String(command ?? "");
+  const out = [];
+  let words = [];
+  let word = "";
+  let inWord = false;
+  let heredocs = [];
+  const endWord = () => {
+    if (inWord) words.push(word);
+    word = "";
+    inWord = false;
+  };
+  const endSegment = () => {
+    endWord();
+    if (words.length > 0) out.push(words);
+    words = [];
+  };
+  const substitute = (sub) => {
+    if (depth < 8) out.push(...segments(sub.body, depth + 1));
+  };
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === "\\") {
+      if (text[index + 1] !== "\n") {
+        word += text[index + 1] ?? "";
+        inWord = true;
+      }
+      index += 2;
+      continue;
+    }
+    if (char === "'") {
+      const close = text.indexOf("'", index + 1);
+      const stop = close === -1 ? text.length : close;
+      word += text.slice(index + 1, stop);
+      inWord = true;
+      index = stop + 1;
+      continue;
+    }
+    if (char === '"') {
+      index += 1;
+      inWord = true;
+      while (index < text.length && text[index] !== '"') {
+        if (text[index] === "\\" && index + 1 < text.length) {
+          word += text[index + 1];
+          index += 2;
+          continue;
+        }
+        const sub = substitution(text, index);
+        if (sub) {
+          substitute(sub);
+          word += text.slice(index, sub.end);
+          index = sub.end;
+          continue;
+        }
+        word += text[index];
+        index += 1;
+      }
+      index += 1;
+      continue;
+    }
+    const sub = substitution(text, index);
+    if (sub) {
+      substitute(sub);
+      word += text.slice(index, sub.end);
+      inWord = true;
+      index = sub.end;
+      continue;
+    }
+    if (char === "#" && !inWord) {
+      while (index < text.length && text[index] !== "\n") index += 1;
+      continue;
+    }
+    if (text.startsWith("<<<", index)) {
+      word += "<<<";
+      inWord = true;
+      index += 3;
+      continue;
+    }
+    if (text.startsWith("<<", index)) {
+      endWord();
+      index += text[index + 2] === "-" ? 3 : 2;
+      while (text[index] === " " || text[index] === "\t") index += 1;
+      let delimiter = "";
+      let quoted = false;
+      while (index < text.length && !/[\s;&|<>()]/.test(text[index])) {
+        const at = text[index];
+        if (at === "'" || at === '"') {
+          quoted = true;
+          const close = text.indexOf(at, index + 1);
+          const stop = close === -1 ? text.length : close;
+          delimiter += text.slice(index + 1, stop);
+          index = stop + 1;
+        } else if (at === "\\") {
+          quoted = true;
+          delimiter += text[index + 1] ?? "";
+          index += 2;
+        } else {
+          delimiter += at;
+          index += 1;
+        }
+      }
+      if (delimiter) heredocs.push({ delimiter, quoted });
+      continue;
+    }
+    if (char === "\n") {
+      endSegment();
+      index += 1;
+      for (const heredoc of heredocs) {
+        while (index < text.length) {
+          const lineEnd = text.indexOf("\n", index);
+          const stop = lineEnd === -1 ? text.length : lineEnd;
+          const line = text.slice(index, stop);
+          index = stop + 1;
+          if (line.trim() === heredoc.delimiter) break;
+          // An unquoted heredoc expands $(...) and `...`: those run.
+          if (!heredoc.quoted)
+            for (let at = 0; at < line.length; at += 1) {
+              if (line[at] === "\\") {
+                at += 1;
+                continue;
+              }
+              const inner = substitution(line, at);
+              if (inner) {
+                substitute(inner);
+                at = inner.end - 1;
+              }
+            }
+        }
+      }
+      heredocs = [];
+      continue;
+    }
+    if (
+      char === "&" &&
+      (text[index - 1] === ">" || text[index - 1] === "<" || text[index + 1] === ">")
+    ) {
+      word += char;
+      inWord = true;
+      index += 1;
+      continue;
+    }
+    if (";&|()".includes(char)) {
+      endSegment();
+      index += 1;
+      continue;
+    }
+    if (char === " " || char === "\t" || char === "\r") {
+      endWord();
+      index += 1;
+      continue;
+    }
+    word += char;
+    inWord = true;
+    index += 1;
+  }
+  endSegment();
+  return out;
+}
+
+/**
+ * The words from the program on: leading env assignments and wrappers (sudo, bash…) skipped.
+ * `sh -c "<script>"` (and bash/zsh/dash, `eval`) gives `inner`, the script it runs.
+ */
 function program(words) {
   let index = 0;
   const env = {};
@@ -40,6 +240,16 @@ function program(words) {
     if (ENV_ASSIGN.test(word)) {
       const [name, ...rest] = word.split("=");
       env[name] = rest.join("=");
+    } else if (word === "eval") {
+      return { env, words: [], inner: words.slice(index + 1).join(" ") };
+    } else if (SHELLS.has(NodePath.basename(word))) {
+      let at = index + 1;
+      let runs = false;
+      while (at < words.length && words[at].startsWith("-")) {
+        if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(words[at])) runs = true;
+        at += 1;
+      }
+      if (runs) return { env, words: [], inner: words[at] ?? "" };
     } else if (!PREFIXES.has(word) && !(word.startsWith("-") && index > 0)) break;
     index += 1;
   }
@@ -90,25 +300,46 @@ const isForceFlag = (word) =>
  * blocked whatever the batch state, and otherwise it needs an approved release batch (`batch`
  * when the command names one).
  */
-export function classify(command) {
+export function classify(command, depth = 0) {
   const findings = [];
   const text = String(command ?? "");
+  let dir; // a `cd <dir>` earlier in the line: where a later `gh pr merge` runs
+  let sends = false;
   for (const segment of segments(text)) {
-    const { env, words } = program(segment);
+    const { env, words, inner } = program(segment);
+    if (inner !== undefined) {
+      if (depth < 8) findings.push(...classify(inner, depth + 1));
+      continue;
+    }
     const [first = "", ...rest] = words;
     const base = NodePath.basename(first);
+    if (
+      SENDERS.has(base) ||
+      words.some((word) => /(^|\/)desk\.mjs$/.test(word)) ||
+      (/^(node|deno|bun)$/.test(base) && words.some((word) => /\bfetch\b/.test(word)))
+    )
+      sends = true;
     const flagValue = (name) => {
       const at = rest.indexOf(name);
       return at === -1 ? undefined : rest[at + 1];
     };
     const named = flagValue("--batch") ?? env.T3_RELEASE_BATCH;
+    if (base === "cd") {
+      const target = rest.find((word) => !word.startsWith("-")) ?? "~";
+      dir = target.startsWith("/") || target.startsWith("~") || !dir ? target : `${dir}/${target}`;
+      continue;
+    }
     if (base === "git") {
       findings.push(...gitFindings(rest));
       continue;
     }
     if (base === "gh") {
       if (rest[0] === "pr" && rest[1] === "merge")
-        findings.push({ rule: "release", what: "merging a pull request (gh pr merge)" });
+        findings.push({
+          rule: "release",
+          what: "merging a pull request (gh pr merge)",
+          merge: mergeTarget(rest.slice(2), dir),
+        });
       continue;
     }
     if (base === "doctl") {
@@ -150,11 +381,119 @@ export function classify(command) {
       }
     }
   }
-  if (SENDS.test(text) && /release-(approve|decline)/.test(text))
+  // Only a line that sends a request (curl, desk.mjs, fetch) can approve a batch or ask the
+  // machines to update; the whole text is checked then, since the body may be piped or a heredoc.
+  if (sends && /release-(approve|decline)/.test(text))
     findings.push({ rule: "approve", what: "approving or declining a release batch", block: true });
-  if (SENDS.test(text) && /\/fleet\/updates\/request\b/.test(text))
+  if (sends && /\/fleet\/updates\/request\b/.test(text))
     findings.push({ rule: "release", what: "asking every fleet machine to update" });
   return findings;
+}
+
+const GH_MERGE_VALUE_FLAGS = new Set([
+  "-t",
+  "--subject",
+  "-b",
+  "--body",
+  "-F",
+  "--body-file",
+  "-A",
+  "--author-email",
+  "--match-head-commit",
+]);
+
+/** #79: which repo a `gh pr merge` acts on: `-R owner/name`, a PR URL, or the directory it runs in. */
+export function mergeTarget(args, dir) {
+  let repo;
+  for (let index = 0; index < args.length; index += 1) {
+    const word = args[index];
+    if (word === "-R" || word === "--repo") repo = args[++index];
+    else if (word.startsWith("--repo=")) repo = word.slice("--repo=".length);
+    else if (GH_MERGE_VALUE_FLAGS.has(word)) index += 1;
+    else if (!word.startsWith("-")) {
+      const url = /github\.com\/([^/\s]+\/[^/\s]+)\/pull\/\d+/.exec(word);
+      if (url) repo = url[1];
+    }
+  }
+  if (repo) repo = repo.replace(/^(https?:\/\/)?github\.com\//, "").replace(/\.git$/, "");
+  return repo ? { repo } : { dir };
+}
+
+/** Whether a DigitalOcean app spec deploys its branch on every push. */
+export const appDeploysOnPush = (yaml) =>
+  /^\s*deploy_on_push:\s*["']?true\b/m.test(String(yaml ?? ""));
+
+/**
+ * #79: whether merging into this repo's default branch deploys something: the fleet repo itself
+ * (its release scripts), or a DigitalOcean app spec with deploy_on_push. `spec` is what was found:
+ * { fleet: boolean, appSpecs: string[] }, or null when the repo couldn't be read.
+ */
+export function mergeDeploys(spec) {
+  if (!spec) return undefined;
+  return spec.fleet || spec.appSpecs.some(appDeploysOnPush);
+}
+
+const run = (file, args) =>
+  NodeChildProcess.spawnSync(file, args, { encoding: "utf8", timeout: 6_000 });
+
+/** What a repo deploys on merge, read from GitHub (`owner/name`), or null if it can't be read. */
+function remoteSpec(repo) {
+  const read = (path) => {
+    const answer = run("gh", ["api", `repos/${repo}/contents/${path}`, "--jq", ".content"]);
+    if (answer.status === 0)
+      return Buffer.from(answer.stdout.replace(/\s/g, ""), "base64").toString("utf8");
+    if (/HTTP 404|Not Found/i.test(`${answer.stderr}${answer.stdout}`)) return null;
+    throw new Error(`gh api ${path} failed`);
+  };
+  try {
+    if (read("fleet/deploy-hub.sh") !== null) return { fleet: true, appSpecs: [] };
+    const appSpec = read(".do/app.yaml");
+    return { fleet: false, appSpecs: appSpec === null ? [] : [appSpec] };
+  } catch {
+    return null;
+  }
+}
+
+/** What the checkout at `dir` deploys on merge, or null when it isn't a git checkout. */
+function localSpec(dir) {
+  const top = run("git", ["-C", dir, "rev-parse", "--show-toplevel"]);
+  if (top.status !== 0) return null;
+  const root = top.stdout.trim();
+  if (NodeFS.existsSync(NodePath.join(root, "fleet", "deploy-hub.sh")))
+    return { fleet: true, appSpecs: [] };
+  const appSpecs = [];
+  const doDir = NodePath.join(root, ".do");
+  try {
+    for (const name of NodeFS.readdirSync(doDir))
+      if (/\.ya?ml$/.test(name))
+        appSpecs.push(NodeFS.readFileSync(NodePath.join(doDir, name), "utf8"));
+  } catch {
+    // no .do folder in this checkout
+  }
+  // The default branch's spec counts too, when this checkout is on another branch.
+  const shown = run("git", ["-C", root, "show", "origin/HEAD:.do/app.yaml"]);
+  if (shown.status === 0) appSpecs.push(shown.stdout);
+  return { fleet: false, appSpecs };
+}
+
+const expandHome = (path) => path.replace(/^~(?=$|\/)/, NodeOS.homedir());
+
+/** #79: true / false, or undefined when it couldn't be told, for a `gh pr merge` target. */
+export function resolveMergeDeploys(merge, cwd) {
+  if (merge?.repo) return mergeDeploys(remoteSpec(merge.repo));
+  const dir = NodePath.resolve(cwd || process.cwd(), expandHome(merge?.dir ?? "."));
+  return mergeDeploys(localSpec(dir));
+}
+
+/** #79: records whether a merge deploys, and says so in the reason if it's stopped. */
+export function describeMerge(finding, deploys) {
+  finding.deploys = deploys;
+  if (deploys === true)
+    finding.what = "merging a pull request into a repo that deploys on merge (gh pr merge)";
+  if (deploys === undefined)
+    finding.what =
+      "merging a pull request (gh pr merge; couldn't tell whether this repo deploys on merge)";
+  return finding;
 }
 
 const REASONS = {
@@ -200,6 +539,8 @@ export function recentlyDeployed(view, nowMs) {
  * couldn't be asked). A batch counts only when it is this chat's: another chat's id is refused.
  */
 export function findingCleared(finding, view, nowMs) {
+  // #79: a merge into a repo whose merges deploy nothing needs no batch.
+  if (finding.merge && finding.deploys === false) return true;
   if (!view) return undefined;
   if (finding.rule === "reinstall")
     return batchCleared(view) !== null || recentlyDeployed(view, nowMs);
@@ -272,8 +613,12 @@ async function main() {
   if (event?.tool_name !== "Bash") return;
   const findings = classify(event.tool_input?.command);
   if (findings.length === 0) return;
+  const blocked = findings.some((finding) => finding.block);
+  if (!blocked)
+    for (const finding of findings)
+      if (finding.merge) describeMerge(finding, resolveMergeDeploys(finding.merge, event.cwd));
   const gated =
-    !findings.some((finding) => finding.block) && findings.some((f) => GATED.has(f.rule));
+    !blocked && findings.some((f) => GATED.has(f.rule) && findingCleared(f, {}, 0) !== true);
   const view = gated ? await chatView() : null;
   const reason = guardDecision(findings, (finding) => findingCleared(finding, view, Date.now()));
   if (!reason) return;
