@@ -130,6 +130,10 @@ export function helperBrief(item, { chat, worktree, branch, dev, fix = false } =
 export function fixSection(item) {
   const comments = item.comments ?? [];
   const failed = comments.findLast((c) => c.kind === "result" && c.outcome === "fail");
+  // #98: a plumbing item comes back when the auditor disputed its check (newer than any fail).
+  const audit = item.check?.audit;
+  if (audit?.outcome === "disputed" && (!failed || String(audit.at) > String(failed.at)))
+    return disputeSection(item, comments);
   if (!failed) return [];
   const card = comments.find((c) => c.id === failed.testId);
   const history = comments
@@ -145,6 +149,24 @@ export function fixSection(item) {
       : "",
     item.helper
       ? `Built by helper chat ${item.helper.thread}${item.pastHelpers?.length ? ` (before it: ${item.pastHelpers.map((h) => h.thread).join(", ")})` : ""}. If you are that chat, carry on in your worktree and branch; if you are a fresh helper, start from the dev branch and the history below.`
+      : "",
+    history.length
+      ? `History (the latest notes on the item):\n${history.map((c) => `- ${c.at ? `${String(c.at).slice(0, 16)} ` : ""}${c.text}`).join("\n")}`
+      : "",
+  ].filter(Boolean);
+}
+
+/** #98: the head of a follow-up brief after the auditor disputed a plumbing item's check. */
+function disputeSection(item, comments) {
+  const history = comments
+    .filter((c) => c.by === "agent" && (c.kind ?? "note") === "note" && c.text)
+    .slice(-6);
+  return [
+    `FIX: the auditor disputed the agent check on #${item.number}. Fix what it names, then merge again; the dev thread checks it again (items verify at the new build) and the standing auditor re-checks that build.`,
+    `The check (at ${item.check.build}): ${item.check.what}`,
+    `Why it doesn't hold (the auditor, whole): ${item.check.audit.text}`,
+    item.helper
+      ? `Built by helper chat ${item.helper.thread}. If you are that chat, carry on in your worktree and branch; if you are a fresh helper, start from the dev branch and the history below.`
       : "",
     history.length
       ? `History (the latest notes on the item):\n${history.map((c) => `- ${c.at ? `${String(c.at).slice(0, 16)} ` : ""}${c.text}`).join("\n")}`

@@ -42,7 +42,7 @@ desk items show                                   # grouped by status, with rece
 desk items add bug|fix|feature "<title>" [--details "…"] [--status sorted|added]
 desk items status <#n> agent|test                 # added → sorted → agent → test → done (Done is Rigo's)
 desk items status <#n> waiting|parked "<reason>"
-desk items progress <#n> planned|helper|building|merged "<one line>"
+desk items progress <#n> planned|helper|building|merged "<one line>"   # merged: "<sha>: <what>"; helper part: "<chat id>: <part>"
 desk items note <#n> "Fixed in <sha>: <what to look at, link>"
 desk items test <#n> "<what to check>" --build <sha> --preview <url> --pass "<what passing looks like>" [--where phone|computer] [--replace <card id>]
 desk items withdraw <#n> <card id> "<why>"
@@ -52,7 +52,7 @@ desk items block <#n> approval|question|stuck|issue "<what you need>" [--options
 desk items unblock <#n> | items unask <#n> <question id>
 desk items answer <#n> <question id> "<answer>" | items escalate <#n> <question id>|block   # dev thread, on a helper's question
 desk items decided <#n> "<decision>" --source "<where Rigo said it>"
-desk items foryou <#n> --answer "<short>" --next "<what Rigo does next>"
+desk items foryou <#n> --answer "<short>" --next "<what Rigo does next>"   # dev thread, or the item's helper (#98)
 desk items kind <#n> ui|plumbing
 desk items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # plumbing, dev thread
 desk items flag <#n> none "<why>" | flagged | reverted <revert sha> | live <build> | merged-again
@@ -70,7 +70,8 @@ desk chats [done <thread> "<where>"]
 # Auditor
 desk audit context [--since <iso>] [--repo <t3code checkout>]
 desk audit finding <contract-break|false-claim|unkept-promise|drift|note> "<one line>" --evidence "<…>" --origin <…> [--chat <id>] [--rule "<…>"]
-desk audit confirm|dispute <#n> "<…>" [--chat <dev thread id>]
+desk audit confirm|dispute <#n> "<…>" --build <the check's sha> [--chat <dev thread id>]
+desk audit who                                    # #98: the standing auditor chat; send re-checks there
 desk audit list | audit summary [--since <iso>]
 ```
 
@@ -95,6 +96,7 @@ desk audit list | audit summary [--since <iso>]
 
 **Asks and Needs you**
 
+- Release batches waiting for his Approve are already on his list: a reply line about one ("approve batch #6") isn't an unfiled question (#98).
 - Normal back-and-forth (notes, plans, progress, cards, everyday `items ask`) stays on the item. Urgent, blocking or wrong goes on his **Needs you** list (sidebar, Review window, phone) with `items block`: `approval|question|stuck` when work can't go on, `issue` for a problem he should know about. His phone tags each "Phone" or "Needs a computer"; add `--where` when that guess is wrong.
 - Agent asks (#90): the chat's pinned entry next to Deploys. Use `asks` in place of `<#n>` to take one back or answer a helper's (`items unask asks <id>`, `items answer asks <id> "…"`, `items escalate asks <id>`). "Skip / decide later" is not a decision: the question stays open.
 - #95 retired `decide`, `decisions` and the `waiting` line where the hub has one place for asks; desk.mjs prints where to ask instead. Old decide cards and waiting lines were moved to Agent asks: answer and clear them there. Everything asked, plus approvals, problems and cards, makes his one **Needs you** number on the sidebar, home and phone.
@@ -117,11 +119,12 @@ desk audit list | audit summary [--since <iso>]
 ## 4. Helpers and wakes
 
 - A helper's prompt is exactly `items brief` output, with nothing removed: the item, Rigo's feedback, the flag rule and its check-ins. Start it with `delegate_task` in the background (worktree isolation) so it is the dev thread's child; never `t3_thread_launch` or a top-level chat, which never report back.
-- Helpers pull, merge into the dev branch and push; on a rejected push, pull and retry; never force. They don't deploy, release, post cards or message the dev thread; their merge note or block wakes it (#72). A helper may add notes, questions, blocks and progress, and name its item unflaggable; it may not verify, answer, post cards or deploy (#93).
-- The hub records each item's helper chat from its check-ins (`items show`: `helper chat <id>`).
+- Helpers pull, merge into the dev branch and push; on a rejected push, pull and retry; never force. They don't deploy, release, post cards or message the dev thread; their merge note (or `progress merged "<sha>: …"`) or block wakes it (#72). A helper may add notes, questions, blocks and progress, name its item unflaggable, and set its item's For you line (#98); it may not verify, answer, post cards or deploy (#93).
+- The hub records each item's helper chat from its check-ins (`items show`: `helper chat <id>`), and every helper of a shared item with its part (#98).
+- **Merge notes (#98):** `items progress <#n> merged "<sha>: <what changed, how to check it>"` from the dev thread or a helper makes the hub write "Merged into the dev branch at <sha>: …" on the item (once per commit); a merge note written by hand also marks the item merged. Either way the cut guard and the batch checks see the merge.
 - Wakes the dev thread gets: `[Hub] Helper finished #n`, `[Hub] Helper blocked on #n`, `[Hub] Helper question on #n`, `[Hub] Rigo failed a check on #n` (card, his note, screenshots, the helper chat), `[Hub] The auditor disputed …`, `[Hub] Deployed: …`, and "Hub check: a helper stopped checking in" after 20 quiet minutes (look at its chat, then restart it, re-hand the item, raise what it waits on, or note its merge). Rigo is flagged only if the item is still quiet 20 minutes after that. Each wake shows on the item's Activity.
-- A failed card (#85): send `items brief <#n> --fix` to the same helper chat (in T3: `t3_thread_send`; the one case a re-check goes back to the same child), then `items progress <#n> helper "back with <chat> for the fix"`. If that chat is gone, start a fresh helper with the same brief.
-- A plumbing item's check (#91): after the merge, `items verify … --build <the dev branch sha it ran on>` moves it to _checked, awaiting audit_. Confirm passes it (auditor-confirmed; Rigo can still reopen it by commenting, #83); dispute sends it back with the reason: fix, check and verify again. The hub refuses `verify` on a ui item and from a helper.
+- A failed card or a disputed check (#85, #98): send `items brief <#n> --fix` to the same helper chat (in T3: `t3_thread_send`; with the auditor, the cases where work goes back to the same child), then `items progress <#n> helper "back with <chat> for the fix"`. If that chat is gone, start a fresh helper with the same brief.
+- A plumbing item's check (#91): after the merge, `items verify … --build <the dev branch sha it ran on>` moves it to _checked, awaiting audit_; the command's output says where the re-check goes (the standing auditor, #98). Confirm passes it (auditor-confirmed; Rigo can still reopen it by commenting, #83); dispute sends it back with the reason: fix, check and verify again. A verdict names the build it re-checked; the hub refuses one whose build isn't the item's current check (#98), so verify again after a fix and the auditor re-checks that build. The hub refuses `verify` on a ui item and from a helper.
 
 ## 5. Modes in detail
 
@@ -148,13 +151,13 @@ The steps are in `SKILL.md` (Release life cycle). What each one involves:
 - **Override:** when the batch step can't run (the hub was down), only Rigo overrides, on the Deploys view. Agents never override; while the hub is down, wait and tell him what's waiting.
 - **The guard hook** (installed by `install-client.sh`) blocks, without an approved batch of this chat: the release scripts, `items deploy start`, `gh pr merge`, a push to `main`/`master` and `doctl apps create-deployment|update|create`. It always blocks `items status <n> done`, approving a batch, `git push --force` and work-destroying git (`git clean`, `git checkout -- .`, `git restore .`, `git branch -D`). `install-client.sh --check` and `--skills-only` always run; reinstalling or rolling back the client is allowed under an approved batch and for an hour after one deploys. Every propose, approval, decline, override and deploy is logged on the batch with who and when.
 - Each repo's preview address and release steps live in its `AGENTS.md` / `CLAUDE.md` (the Dev platform's: the fleet section of t3code's `AGENTS.md`).
-- **After each release report,** the dev thread runs the auditor as a Codex child (`delegate_task`, Codex, background) with the prompt "Run an auditor pass: follow ~/.claude/skills/dev-desk/AUDITOR.md." It also runs hourly as a scheduled task.
+- **After each release report,** the dev thread sends the standing auditor chat (`audit who`) "Run an auditor pass: follow ~/.claude/skills/dev-desk/AUDITOR.md." with `t3_thread_send`. Only when there is none yet does it start one as a Codex child (`delegate_task`, Codex, background) with that prompt; that chat asks Rigo once (`role auditor`) and stays the auditor. Its hourly run is a scheduled task bound to that same chat (#98).
 
 ## 7. Auditor (#80)
 
-One fleet-wide auditor checks what agents said against what happened: merge shas and "it's live" claims against git and the live build, the release contract, promises made in replies, silent helpers and rule drift. It runs on Codex in a fresh session, following `AUDITOR.md`.
+One fleet-wide auditor checks what agents said against what happened: merge shas and "it's live" claims against git and the live build, the release contract, promises made in replies, silent helpers and rule drift. It runs on Codex, following `AUDITOR.md`.
 
-- **Rigo sets the auditor (#93).** `role auditor` asks him; the chat becomes the auditor only when he allows it, and until then `audit confirm|dispute` are refused.
+- **Rigo sets the auditor (#93), once (#98).** `role auditor` asks him; the chat becomes the auditor only when he allows it, and until then `audit confirm|dispute` and findings are refused. That chat stays the standing auditor: every re-check, after-release pass and hourly run is sent to it (`audit who` names it), never to a new chat, so Rigo is never asked again. A new auditor (that chat is gone or he wants another) is again his Allow.
 - **Read-only.** It reads with `audit context` and writes only findings and its verdict on plumbing checks; the hub refuses its other Work Items writes.
 - **Findings** go on the hub's Accountability list (`<hub>/fleet/accountability`) with evidence and origin, stamped `auditor`. Contract breaks and false claims also go on Rigo's Needs you at once; he marks each Resolved or Wrong.
 - **A finding about your chat:** fix what it names (post the missing card, file the ask, correct the claim in an `items note`), then tell Rigo in one line. Don't argue with it or close it; only Rigo does.
