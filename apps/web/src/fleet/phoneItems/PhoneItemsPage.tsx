@@ -56,7 +56,6 @@ import {
 } from "../workItems/workItems";
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
-import { AGENT_ASKS_FLAG, useReleaseFlag } from "../releaseFlags";
 import { AgentAsksRow, AgentAsksView } from "../workItems/AgentAsksView";
 import { itemChecks, type MovePlace, type PhoneCheck, rowMove } from "./phoneItemsData";
 import { Tip } from "../TipButton";
@@ -601,8 +600,7 @@ export function PhoneItemsPage(props: {
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
   // #90: the pinned Agent asks entry opens like an item (number 0 in the desktop home's address).
-  const asksOn = useReleaseFlag(AGENT_ASKS_FLAG);
-  const asksOpen = asksOn && (embedded ? embedded.item === 0 : ownOpenId === AGENT_ASKS_ID);
+  const asksOpen = embedded ? embedded.item === 0 : ownOpenId === AGENT_ASKS_ID;
   const open = asksOpen
     ? null
     : ((embedded
@@ -756,7 +754,7 @@ export function PhoneItemsPage(props: {
             >
               <SendIcon /> Message the agent
             </Button>
-            {loaded && asksOn ? (
+            {loaded ? (
               <AgentAsksRow
                 phone
                 asks={meta.asks}

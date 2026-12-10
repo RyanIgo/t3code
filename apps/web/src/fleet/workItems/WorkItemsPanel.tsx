@@ -49,9 +49,7 @@ import {
   FLAG_STAGES,
   type FlagStage,
   RELEASE_FLAGS,
-  AGENT_ASKS_FLAG,
   useFlagMark,
-  useReleaseFlag,
   WORK_ITEMS_FLAG,
 } from "../releaseFlags";
 import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "../sidebar/fleetSidebarData";
@@ -205,7 +203,6 @@ function WorkItemsOnHub(props: {
   const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
   // A review link (?panel=deploys|create) opens on Deploys or the Create panel.
   // #90: item 0 (from Needs you or the phone) is the pinned Agent asks entry.
-  const asksOn = useReleaseFlag(AGENT_ASKS_FLAG);
   const [selected, setSelected] = useState<string | null>(() =>
     (props.item ?? linkedItemNumber()) === 0
       ? AGENT_ASKS_ID
@@ -347,7 +344,7 @@ function WorkItemsOnHub(props: {
                   }}
                 />
               ) : null}
-              {loaded && asksOn ? (
+              {loaded ? (
                 <AgentAsksRow
                   asks={meta.asks}
                   active={!creating && selected === AGENT_ASKS_ID}
@@ -426,7 +423,7 @@ function WorkItemsOnHub(props: {
                 onClose={() => setCreating(false)}
                 onCreated={(id) => setSelected(id)}
               />
-            ) : selected === AGENT_ASKS_ID && asksOn ? (
+            ) : selected === AGENT_ASKS_ID ? (
               <AgentAsksView
                 asks={meta.asks}
                 onAnswer={(question, answer) =>

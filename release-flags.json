@@ -5,11 +5,6 @@
       "stage": "me",
       "what": "Work Items view in the Review tab (Chat | Page | Items)",
       "item": "Dev platform: front-end with Rigo #2 Work Items in the Review window"
-    },
-    "e7a4bf6d80c3": {
-      "stage": "everyone",
-      "what": "Pinned Agent asks entry on a chat's Work Items (web panel and phone)",
-      "item": "Dev platform #90 Pinned 'Agent asks' entry for questions not about one item"
     }
   }
 }
