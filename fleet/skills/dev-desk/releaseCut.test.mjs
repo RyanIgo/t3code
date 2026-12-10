@@ -42,8 +42,9 @@ describe("#69 release cut", () => {
       { number: 10, ...merged, unflaggable: { reason: "carried by Deploy anyway" } },
     ];
     const batch = { items: [1, 9], bypass: { carried: [10] } };
-    expect(unbatchedUnflagged(items, batch).map((item) => item.number)).toEqual([2, 3]);
-    expect(unbatchedUnflagged(items, { items: [1, 2, 3, 9, 10] })).toEqual([]);
+    // A stashed merge is still on the dev branch (auditor, #96): it rides along, so it counts.
+    expect(unbatchedUnflagged(items, batch).map((item) => item.number)).toEqual([2, 3, 8]);
+    expect(unbatchedUnflagged(items, { items: [1, 2, 3, 8, 9, 10] })).toEqual([]);
   });
 
   it("only the named flags go to everyone; the rest keep their stage (dark on live)", () => {

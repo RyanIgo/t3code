@@ -23,10 +23,9 @@ export function batchFlags(items, numbers) {
 }
 
 /**
- * Auditor contract break 0fecf16fd5b6: a cut at a dev commit carries every merge on it, and work
- * with no release flag ships live. So the cut refuses while the dev branch carries such work
- * (merged, test or done; not reverted, stashed or already live) that isn't in the approved batch
- * and that Rigo's "Deploy anyway" didn't carry. Passed or not: it isn't in what he approved.
+ * 0fecf16fd5b6: the cut refuses while the dev branch carries unflagged work (merged, test or done;
+ * stashed counts, only reverted or live doesn't) that isn't in the approved batch or carried by
+ * "Deploy anyway".
  */
 export function unbatchedUnflagged(items, batch) {
   const inBatch = new Set([...(batch?.items ?? []), ...(batch?.bypass?.carried ?? [])]);
@@ -36,7 +35,6 @@ export function unbatchedUnflagged(items, batch) {
       !inBatch.has(item.number) &&
       (item.progress?.stage === "merged" || item.status === "test" || item.status === "done") &&
       !item.reverted &&
-      !item.stashed &&
       !item.deployedAt &&
       !item.live,
   );

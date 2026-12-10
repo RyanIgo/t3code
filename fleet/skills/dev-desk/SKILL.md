@@ -38,7 +38,7 @@ These are the core rules. **`REFERENCE.md` beside this file** has every command 
 `items show` prints the **mode**. **Hands-on**: do each item yourself. **Realtime**: plan, hand items to helpers, reply in a line or two. **Later**: act only on items HANDED OVER, then leave one summary note. Stop every item at `test`.
 
 1. **Plan.** Order the open items (answered asks, pinned, urgent, his fails, then new) and post `items progress <#n> planned "<what and how>"` for each you take.
-2. **Build or hand off.** A small UI change on one screen you make yourself. Anything larger goes to one background helper per item, prompted with exactly `items brief <#n> --worktree <path> --branch <branch>`; then `items progress <#n> helper "<who, which branch>"`. Never two helpers on one item, never a top-level chat; don't wait on them.
+2. **Build or hand off.** A small UI change on one screen you make yourself. Anything larger goes to one background helper per item, prompted with exactly `items brief <#n> --worktree <path> --branch <branch>`; then `items progress <#n> helper "<who, which branch>"`. Never two helpers on one item, never a top-level chat; don't wait on them. A new note on an item a helper has goes to that helper. Start queued items without waiting on answers about earlier ones.
 3. **Helpers check in**: `building` at the start and every 15 minutes, `block` when stuck, a `Merged into the dev branch at <sha>` note when done.
 4. **Hand back.** After a merge, refresh the preview, `items progress <#n> merged "<sha>"`, then post the cards (ui) or record your check (plumbing).
 5. **A failed card goes back to the same helper (#85):** send it `items brief <#n> --fix` as a follow-up message. Fix items you built yourself.
