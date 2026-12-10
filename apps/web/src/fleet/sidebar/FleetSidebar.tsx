@@ -32,6 +32,8 @@ import { clearReminder, NEED_LABEL, needContext, needLink, useNeeds } from "../n
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
+import { useNavRules } from "../navRules";
+import { useSidebarMobile } from "~/components/ui/sidebar";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
@@ -110,6 +112,8 @@ export function FleetSidebarTabs({
   const nowCount = needsYou
     ? needsYou.total
     : buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
+  // One word list: Home and Repos, as on the tab bar and the column.
+  const navRules = useNavRules();
   const tab = (value: FleetSidebarView, label: ReactNode) => (
     <button
       type="button"
@@ -135,7 +139,7 @@ export function FleetSidebarTabs({
       {tab(
         "now",
         <>
-          Now
+          {navRules ? "Home" : "Now"}
           {nowCount > 0 ? (
             <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
               {nowCount}
@@ -143,7 +147,7 @@ export function FleetSidebarTabs({
           ) : null}
         </>,
       )}
-      {tab("repos", "By repo")}
+      {tab("repos", navRules ? "Repos" : "By repo")}
       {tab("all", "All")}
     </div>
   );
@@ -182,7 +186,15 @@ export function FleetSidebarList({
     Collapsed,
   );
   const links = useRepoLinks();
-  const openRepoPage = (app: string, ticket?: string) => links.open(app, ticket);
+  const navRules = useNavRules();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const openRepoPage = (app: string, ticket?: string) => {
+    // On the phone a pick closes the drawer, as the tab bar's Home and Answer do.
+    if (navRules && isMobile) setOpenMobile(false);
+    links.open(app, ticket);
+  };
+  const toggleFold = (app: string) =>
+    setCollapsed((list) => (list.includes(app) ? list.filter((a) => a !== app) : [...list, app]));
   const row = (chat: FleetChat) => {
     const thread = byKey.get(chat.key);
     return thread ? <li key={chat.key}>{renderThread(thread)}</li> : null;
@@ -358,44 +370,79 @@ export function FleetSidebarList({
         const empty = section.groups.length === 0 && section.done.length === 0;
         return (
           <section key={section.app}>
-            <div className="group/repo flex items-center gap-1 rounded-md hover:bg-sidebar-row-hover">
-              <button
-                type="button"
-                aria-expanded={!isCollapsed}
-                onClick={() =>
-                  setCollapsed((list) =>
-                    list.includes(section.app)
-                      ? list.filter((a) => a !== section.app)
-                      : [...list, section.app],
-                  )
-                }
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-1.5 py-1.5 text-left text-sm font-medium"
-              >
-                {empty ? (
-                  <span className="size-3.5 shrink-0" />
-                ) : isCollapsed ? (
-                  <ChevronRightIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
-                ) : (
-                  <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
-                )}
-                <span className={cn("truncate", empty && "text-sidebar-muted-foreground")}>
-                  {section.app}
-                </span>
-                {section.needsYou > 0 ? (
-                  <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
-                    {section.needsYou}
+            {navRules ? (
+              // The repo's name opens its page; the chevron folds. Nothing is hover-only.
+              <div className="flex items-center gap-0.5 rounded-md hover:bg-sidebar-row-hover">
+                <button
+                  type="button"
+                  aria-expanded={!isCollapsed}
+                  aria-label={isCollapsed ? `Show ${section.app}'s chats` : `Fold ${section.app}`}
+                  disabled={empty}
+                  onClick={() => toggleFold(section.app)}
+                  className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground hover:text-sidebar-foreground disabled:cursor-default"
+                >
+                  {empty ? null : isCollapsed ? (
+                    <ChevronRightIcon className="size-3.5" />
+                  ) : (
+                    <ChevronDownIcon className="size-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Open ${section.app}'s repo page`}
+                  onClick={() => openRepoPage(section.app)}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 pe-1.5 text-left text-sm font-medium"
+                >
+                  <span className={cn("truncate", empty && "text-sidebar-muted-foreground")}>
+                    {section.app}
                   </span>
-                ) : null}
-              </button>
-              <button
-                type="button"
-                aria-label={`Open ${section.app}'s repo page`}
-                onClick={() => openRepoPage(section.app)}
-                className="mr-1 hidden cursor-pointer rounded p-1 text-sidebar-muted-foreground hover:text-sidebar-foreground group-hover/repo:block"
-              >
-                <ExternalLinkIcon className="size-3.5" />
-              </button>
-            </div>
+                  {section.needsYou > 0 ? (
+                    <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
+                      {section.needsYou}
+                    </span>
+                  ) : null}
+                </button>
+              </div>
+            ) : (
+              <div className="group/repo flex items-center gap-1 rounded-md hover:bg-sidebar-row-hover">
+                <button
+                  type="button"
+                  aria-expanded={!isCollapsed}
+                  onClick={() =>
+                    setCollapsed((list) =>
+                      list.includes(section.app)
+                        ? list.filter((a) => a !== section.app)
+                        : [...list, section.app],
+                    )
+                  }
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-1.5 py-1.5 text-left text-sm font-medium"
+                >
+                  {empty ? (
+                    <span className="size-3.5 shrink-0" />
+                  ) : isCollapsed ? (
+                    <ChevronRightIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+                  ) : (
+                    <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+                  )}
+                  <span className={cn("truncate", empty && "text-sidebar-muted-foreground")}>
+                    {section.app}
+                  </span>
+                  {section.needsYou > 0 ? (
+                    <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
+                      {section.needsYou}
+                    </span>
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Open ${section.app}'s repo page`}
+                  onClick={() => openRepoPage(section.app)}
+                  className="mr-1 hidden cursor-pointer rounded p-1 text-sidebar-muted-foreground hover:text-sidebar-foreground group-hover/repo:block"
+                >
+                  <ExternalLinkIcon className="size-3.5" />
+                </button>
+              </div>
+            )}
             {isCollapsed || empty ? null : (
               <div className="ml-3 border-l border-sidebar-border pl-1">
                 {section.groups.map((group) => (

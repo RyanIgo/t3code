@@ -13,7 +13,7 @@ export function FleetPanel() {
     <div data-fleet-panel="" className="flex min-h-0 flex-1 flex-col bg-background">
       <SidebarChromeHeader isElectron={isElectron} chatList={false} />
       <FleetHomeColumn />
-      <SidebarChromeFooter />
+      <SidebarChromeFooter fleetPanel />
     </div>
   );
 }

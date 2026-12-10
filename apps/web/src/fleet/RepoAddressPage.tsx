@@ -9,6 +9,7 @@ import { useHubHome, useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { PhoneRepoPage } from "./phoneRepos/PhoneReposPage";
 import { RepoTicketAddress, type RepoTicketState } from "./phoneRepos/RepoTicketPanel";
 import { appForName, repoAddressOf } from "./repoAddress";
+import { historyFor, useNavRules } from "./navRules";
 
 /**
  * Fleet fork (#95): a repo page at its one address, `/repos/<name>[/tickets/<id>]`. The same page
@@ -20,6 +21,7 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
   const repos = useHubHome().repos;
   const { loaded, error } = useHubHomeStatus();
   const router = useRouter();
+  const navRules = useNavRules();
   const app = appForName(repos, props.name);
   const own = app ? repoAddressOf(repos, app, props.ticket) : null;
   const forward = loaded && own && own !== router.state.location.pathname ? own : null;
@@ -31,7 +33,12 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
   const ticket: RepoTicketState = [
     props.ticket,
     (next) => {
-      if (app) router.history.push(repoAddressOf(repos, app, next));
+      if (!app) return;
+      // Dismissing a ticket replaces the address, so Back never reopens it.
+      const to = repoAddressOf(repos, app, next);
+      if (historyFor(next === null ? "close" : "open", navRules) === "replace")
+        router.history.replace(to);
+      else router.history.push(to);
     },
   ];
   const body =

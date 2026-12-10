@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { hubDocumentOwnTabSrc, hubDocumentSrc } from "./HubDocumentPage";
+import { hubDocumentOwnTabSrc, hubDocumentSrc, hubDocumentTitle } from "./HubDocumentPage";
 
 describe("hubDocumentSrc", () => {
   it("frames a hub page by its id, keeping its query", () => {
@@ -18,5 +18,15 @@ describe("hubDocumentOwnTabSrc", () => {
   it("opens the bare page, not this screen again", () => {
     expect(hubDocumentOwnTabSrc("/a/b3f2df8e99e0")).toBe("/a/b3f2df8e99e0?plain");
     expect(hubDocumentOwnTabSrc("/a/b3f2df8e99e0?row=2")).toBe("/a/b3f2df8e99e0?row=2&plain");
+  });
+});
+
+describe("hubDocumentTitle", () => {
+  it("names the page by its own title", () => {
+    expect(hubDocumentTitle("  Release batch #7  ")).toBe("Release batch #7");
+  });
+  it("falls back to Hub page when it has none", () => {
+    expect(hubDocumentTitle("")).toBe("Hub page");
+    expect(hubDocumentTitle(null)).toBe("Hub page");
   });
 });

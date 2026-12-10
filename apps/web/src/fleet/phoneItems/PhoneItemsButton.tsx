@@ -5,6 +5,7 @@ import { useSidebar } from "~/components/ui/sidebar";
 
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
 import { useWorkItems } from "../workItems/workItemsStore";
+import { useNavRules } from "../navRules";
 
 /** Fleet fork (#8): "Items" in a chat's header on the phone, opening its Work Items. */
 export function PhoneItemsButton(props: {
@@ -19,6 +20,7 @@ export function PhoneItemsButton(props: {
 function ItemsButton(props: { readonly environmentId: string; readonly threadId: string }) {
   const navigate = useNavigate();
   const { items } = useWorkItems(props.threadId);
+  const navRules = useNavRules();
   const yours = items.filter((item) => item.summary.needsYou && !item.stashed).length;
   return (
     <button
@@ -32,7 +34,7 @@ function ItemsButton(props: { readonly environmentId: string; readonly threadId:
       }
       className="relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-medium"
     >
-      <ListChecksIcon className="size-4" /> Items
+      <ListChecksIcon className="size-4" /> {navRules ? "Work Items" : "Items"}
       {yours > 0 ? (
         <span className="ms-0.5 min-w-4 rounded-full bg-guest px-1 text-3xs leading-4 font-semibold text-white">
           {yours}
