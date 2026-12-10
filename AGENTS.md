@@ -155,3 +155,10 @@ Read the matching doc before changing code in that area; code review enforces th
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+
+## Fleet (this fork's `fleet/`)
+
+Agent rules for every repo live in the dev-desk skill (`fleet/skills/dev-desk/SKILL.md`). What is specific to this repo:
+
+- The Dev platform chat's preview on HP-ENVY at `https://rigo-hp-envy-te01-3xxx.tail0392d7.ts.net:8740` via `fleet/dev-review.sh` (a hub-side change needs `stop` then `start`; web changes reload on their own). Its "production" is the hub plus every machine's T3 app, so one release is: the hub deploy script with `--batch <id>`, check the hub answers, fast-forward `fleet/main` to the released commit, `fleet/update-machines.sh --batch <id>` (pull + skills), then the Board's Install for the idle machines (the T3 app; it restarts T3, so skip a machine whose helper is still running and install it after). Rigo's desktop app on BB-Igo installs from `fleet/main`, so a release isn't done until it reports the new commit.
+- A Bash guard hook (`fleet/skills/dev-desk/guardHook.mjs`) is installed on every machine; release commands need an approved batch (`--batch <id>`).
