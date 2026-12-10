@@ -1,6 +1,7 @@
 // Work Items: a chat's bugs, fixes and features, each with its own comments; beside the Page.
 // Stored as doc.workItems[threadId]. Pure (state, op, context) -> result, so the hub previews
 // a change before saving it.
+import { approvedByRequest, bindBatch, changeBatches, finishBatch } from "./releaseBatches.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
 export const ITEM_STATUSES = ["added", "sorted", "agent", "test", "waiting", "parked", "done"];
@@ -261,7 +262,7 @@ const firstLine = (text) => String(text ?? "").split("\n")[0];
  * One change to a chat's items: create, update, status, comment, result (pass/fail a test card),
  * answer (a question card) or remove. Returns { state, item?, comment? } or { error }.
  */
-export function changeItems(current, body, { at, by, id }) {
+export function changeItems(current, body, { at, by, id, actor }) {
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
   const op = body?.op;
@@ -362,7 +363,17 @@ export function changeItems(current, body, { at, by, id }) {
     return { state };
   }
 
-  if (op.startsWith("deploy-")) return changeDeploys(state, body, { at, by, id });
+  if (op.startsWith("deploy-")) return changeDeploys(state, body, { at, by, id, actor });
+  if (op.startsWith("release-")) {
+    const result = changeBatches(state, body, {
+      at,
+      id,
+      who: isAgent(by) ? (actor ?? "agent") : "rigo",
+      rigo: !isAgent(by),
+    });
+    if (!result.error) touch(state, null, at, by);
+    return result;
+  }
   if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { at, by, id });
 
   const item = findItem(state, body?.item);
@@ -778,7 +789,7 @@ export function changeItems(current, body, { at, by, id }) {
   }
   return {
     error:
-      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question, foryou, deploy-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, not-phone, replace-test, withdraw-test or withdraw-question, foryou, deploy-*, release-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
   };
 }
 
@@ -1058,7 +1069,7 @@ export function deployMessage(state, deploy) {
       ? `Done items waiting to go out: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ")}.`
       : "No Done items are waiting; deploy what's on the dev branch.",
     "",
-    `1. \`${desk} start\` (the Work Items page shows the deploy running).`,
+    `1. \`${desk} start\` (the Work Items page shows the deploy running). It runs under the release batch this Deploy press approved; release scripts take its id (\`--batch <id>\`, from \`node ~/.claude/skills/dev-desk/desk.mjs items release show\`).`,
     "2. Follow this repo's release steps (its CLAUDE.md / your notes). After each step: " +
       `\`${desk} step "<what just happened>"\`.`,
     `3. When it's live: \`${desk} done "<one line: what went out>" [--pr <url>]...\` (marks the waiting items as deployed). If it fails: \`${desk} failed "<why>"\` and say what you need.`,
@@ -1131,7 +1142,8 @@ function changeChatAsks(state, body, { at, by, id }) {
   return { error: "op is chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear" };
 }
 
-function changeDeploys(state, body, { at, by, id }) {
+function changeDeploys(state, body, { at, by, id, actor }) {
+  const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
   state.deploys ??= [];
   const current = openDeploy(state);
@@ -1163,6 +1175,8 @@ function changeDeploys(state, body, { at, by, id }) {
       prs: [],
       summary: null,
     };
+    // Pressing Deploy is Rigo's approval (#65): it records an approved batch of what's waiting.
+    deploy.requestBatch = approvedByRequest(state, { at, id: `${id}-b`, items: deploy.items }).id;
     touch(state, null, at, by);
     deploy.version = state.version;
     state.deploys = [...state.deploys, deploy].slice(-MAX_DEPLOYS);
@@ -1184,6 +1198,13 @@ function changeDeploys(state, body, { at, by, id }) {
       return { error: "Only a deploy that hasn't started can be cancelled." };
     current.status = "cancelled";
     current.finishedAt = at;
+    const asked = (state.batches ?? []).find((batch) => batch.id === current.requestBatch);
+    if (asked?.status === "approved" && !asked.deploy)
+      changeBatches(
+        state,
+        { op: "release-withdraw", batch: asked.id },
+        { at, id, who, rigo: true },
+      );
     touch(state, null, at, by);
     return { state, deploy: current };
   }
@@ -1207,6 +1228,12 @@ function changeDeploys(state, body, { at, by, id }) {
       summary: null,
       version: state.version,
     };
+    // #65: only under a batch Rigo approved (or the one his Deploy press recorded).
+    if (deploy.status !== "running") {
+      let bound = bindBatch(state, deploy, body.batch ?? deploy.requestBatch, { at, who });
+      if (bound.error && !body.batch) bound = bindBatch(state, deploy, undefined, { at, who });
+      if (bound.error) return bound;
+    }
     if (!current) state.deploys = [...state.deploys, deploy].slice(-MAX_DEPLOYS);
     deploy.status = "running";
     deploy.startedAt ??= at;
@@ -1260,6 +1287,7 @@ function changeDeploys(state, body, { at, by, id }) {
     current.finishedAt = at;
     current.summary = `rolled back to the last good release: ${text}`;
     delete current.waitingFor;
+    finishBatch(state, current, { at, who, done: false });
     touch(state, null, at, by);
     return { state, deploy: current };
   }
@@ -1268,6 +1296,7 @@ function changeDeploys(state, body, { at, by, id }) {
     current.finishedAt = at;
     current.summary = text;
     delete current.waitingFor;
+    finishBatch(state, current, { at, who, done: op === "deploy-done" });
     const prs = Array.isArray(body.prs) ? body.prs.filter((pr) => typeof pr === "string") : [];
     current.prs = [...new Set([...current.prs, ...prs])].slice(0, 10);
     if (op === "deploy-done") {
@@ -1349,6 +1378,7 @@ export function itemsView(state) {
     laterZone: validZone(current.laterZone) ? current.laterZone : DEFAULT_LATER_ZONE,
     toldVersion: current.toldVersion ?? 0,
     deploys: (current.deploys ?? []).map(({ version: _version, ...deploy }) => deploy),
+    batches: current.batches ?? [],
     lastPickupAt: current.lastPickupAt ?? null,
     items: (current.items ?? []).map((item) => {
       const { changes: _changes, agentSeen: _seen, ...rest } = item;

@@ -60,6 +60,9 @@ describe("work item activity (#67)", () => {
 
   it("ties a deploy step to the items it carries", () => {
     let state = run(emptyItems(), { op: "create", title: "A" }, "rigo");
+    // #65: a deploy starts only under a release batch Rigo approved.
+    state = run(state, { op: "release-propose", items: [1], summary: "A", actor: OWNER });
+    state = run(state, { op: "release-approve", batch: 1 }, "rigo");
     state = run(state, { op: "deploy-start", text: "building", actor: OWNER });
     expect(state.activity.at(-1)).toMatchObject({
       op: "deploy-start",

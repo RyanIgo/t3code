@@ -31,6 +31,10 @@ const DEPLOY_WHAT = {
   "deploy-rollback": (text) => withText("deploy rolled back", text),
   "deploy-done": (text) => withText("deployed", text),
   "deploy-failed": (text) => withText("deploy failed", text),
+  "release-propose": () => "proposed a release batch",
+  "release-approve": () => "approved a release batch",
+  "release-decline": () => "declined a release batch",
+  "release-withdraw": () => "withdrew a release batch",
 };
 
 const COMMENT_WHAT = {

@@ -1819,6 +1819,18 @@ async function saveImage([id, outFile]) {
   console.log(`Saved ${outFile}. Look at it with the Read tool.`);
 }
 
+/** One line for a release batch (#65). */
+function batchLine(batch) {
+  const items = batch.items.map((n) => `#${n}`).join(", ");
+  const unpassed = batch.notPassed?.length
+    ? ` · NOT PASSED: ${batch.notPassed.map((n) => `#${n}`).join(", ")}`
+    : "";
+  const decided = batch.decidedAt
+    ? ` (${batch.status} by ${batch.decidedBy} ${batch.decidedAt})`
+    : ` (${batch.status})`;
+  return `batch #${batch.number} [id ${batch.id}]${decided}: ${items}${unpassed} · ${batch.summary}`;
+}
+
 /**
  * `items`: this chat's Work Items (the Items view in Rigo's Review window): bugs, fixes and
  * features, each with comments. Agents read them, add items, move their status, post notes, test
@@ -1841,7 +1853,9 @@ async function items(sub, allArgs) {
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
   items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards
-  items deploy start ["<first step>"] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
+  items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view)
+  items release show | withdraw <batch #> ["<why>"]
+  items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
   items remove <#n>`;
@@ -1873,6 +1887,10 @@ async function items(sub, allArgs) {
       console.log(`Deploy #${deploy.number} running: ${deploy.steps.at(-1)?.text ?? "started"}`);
     else if (deploy)
       console.log(`Last deploy #${deploy.number}: ${deploy.status} ${deploy.finishedAt ?? ""}`);
+    for (const batch of (answer.body.batches ?? []).filter((b) =>
+      ["proposed", "approved"].includes(b.status),
+    ))
+      console.log(`Release ${batchLine(batch)}`);
     const order = ["agent", "added", "sorted", "test", "waiting", "parked", "done"];
     for (const status of order) {
       const group = list.filter((item) => item.status === status && !item.stashed);
@@ -1933,6 +1951,48 @@ async function items(sub, allArgs) {
   }
 
   const ref = positional[0];
+  if (sub === "release") {
+    const action = positional[0] ?? "show";
+    if (action === "show") {
+      const answer = await call(`${path}?reader=agent`);
+      if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+      const batches = answer.body.batches ?? [];
+      if (batches.length === 0) return console.log("No release batches in this chat yet.");
+      for (const batch of batches.slice(-8)) console.log(batchLine(batch));
+      return;
+    }
+    const body =
+      action === "propose"
+        ? {
+            op: "release-propose",
+            items: String(options.items ?? "")
+              .split(/[\s,]+/)
+              .filter(Boolean),
+            summary: positional.slice(1).join(" "),
+          }
+        : action === "withdraw"
+          ? {
+              op: "release-withdraw",
+              batch: String(positional[1] ?? "").replace(/^#/, ""),
+              reason: positional.slice(2).join(" ") || undefined,
+            }
+          : fail(usage);
+    const answer = await call(path, {
+      method: "POST",
+      body: JSON.stringify({ ...body, by: "agent", actor }),
+    });
+    if (answer.status !== 200)
+      fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
+    if (action === "withdraw") return console.log("Batch withdrawn.");
+    const after = await call(path);
+    const batch = (after.body?.batches ?? []).findLast((b) => b.status === "proposed");
+    console.log(
+      batch
+        ? `Proposed ${batchLine(batch)}\nTell Rigo it's waiting for his Approve on the chat's Deploys view. Don't start the deploy until it's approved.`
+        : "Proposed.",
+    );
+    return;
+  }
   if (sub === "deploy") {
     const action = positional[0];
     const text = positional.slice(1).join(" ") || undefined;
@@ -1951,7 +2011,15 @@ async function items(sub, allArgs) {
     const item = options.item ? Number(options.item.replace(/^#/, "")) : undefined;
     const answer = await call(path, {
       method: "POST",
-      body: JSON.stringify({ op: ops[action], text, prs, item, by: "agent", actor }),
+      body: JSON.stringify({
+        op: ops[action],
+        text,
+        prs,
+        item,
+        batch: options.batch?.replace(/^#/, ""),
+        by: "agent",
+        actor,
+      }),
     });
     if (answer.status !== 200)
       fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);

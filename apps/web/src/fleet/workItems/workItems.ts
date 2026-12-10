@@ -398,6 +398,52 @@ export interface ItemsMeta extends ActivityLog {
   readonly hubWakes: boolean;
   /** This chat's deploys, oldest first (#26). */
   readonly deploys: ReadonlyArray<Deploy>;
+  /** Release batches the dev thread proposed and Rigo approved or declined (#65). */
+  readonly batches: ReadonlyArray<ReleaseBatch>;
+}
+
+export type BatchStatus = "proposed" | "approved" | "declined" | "withdrawn" | "used";
+export interface ReleaseBatch {
+  readonly id: string;
+  readonly number: number;
+  readonly status: BatchStatus;
+  readonly summary: string;
+  readonly items: ReadonlyArray<number>;
+  /** Items in the batch that haven't passed Rigo's checks. */
+  readonly notPassed: ReadonlyArray<number>;
+  readonly proposedAt: string;
+  /** The chat's thread id, or "rigo" when his Deploy press recorded it. */
+  readonly proposedBy: string;
+  readonly decidedAt: string | null;
+  readonly decidedBy: string | null;
+  readonly deploy: string | null;
+  readonly usedAt: string | null;
+}
+
+const numbers = (value: unknown): ReadonlyArray<number> =>
+  Array.isArray(value) ? value.filter((n): n is number => typeof n === "number") : [];
+
+function parseBatch(raw: unknown): ReleaseBatch | null {
+  const entry = raw as Record<string, unknown> | null;
+  if (!entry || typeof entry.id !== "string") return null;
+  return {
+    id: entry.id,
+    number: num(entry.number),
+    status: oneOf<BatchStatus>(
+      entry.status,
+      ["proposed", "approved", "declined", "withdrawn", "used"],
+      "proposed",
+    ),
+    summary: str(entry.summary),
+    items: numbers(entry.items),
+    notPassed: numbers(entry.notPassed),
+    proposedAt: str(entry.proposedAt),
+    proposedBy: str(entry.proposedBy),
+    decidedAt: strOrNull(entry.decidedAt),
+    decidedBy: strOrNull(entry.decidedBy),
+    deploy: strOrNull(entry.deploy),
+    usedAt: strOrNull(entry.usedAt),
+  };
 }
 
 export type DeployStatus = "requested" | "running" | "done" | "failed" | "cancelled";
@@ -480,6 +526,9 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
     hubWakes: entry.hubWakes === true,
     deploys: Array.isArray(entry.deploys)
       ? entry.deploys.flatMap((deploy: unknown) => parseDeploy(deploy) ?? [])
+      : [],
+    batches: Array.isArray(entry.batches)
+      ? entry.batches.flatMap((batch: unknown) => parseBatch(batch) ?? [])
       : [],
     ...parseActivity(body),
   };

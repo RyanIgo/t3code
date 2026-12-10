@@ -314,6 +314,7 @@ function WorkItemsOnHub(props: {
               {loaded ? (
                 <DeploysRow
                   deploys={meta.deploys}
+                  batches={meta.batches}
                   items={items}
                   now={now}
                   active={!creating && selected === DEPLOYS_ID}
@@ -395,6 +396,13 @@ function WorkItemsOnHub(props: {
             ) : selected === DEPLOYS_ID ? (
               <DeploysView
                 deploys={meta.deploys}
+                batches={meta.batches}
+                onDecide={(batch, decision) =>
+                  changeWorkItems(threadId, { op: `release-${decision}`, batch }).then(
+                    () => undefined,
+                    (error: unknown) => void fail(error),
+                  )
+                }
                 items={items}
                 now={now}
                 onRequest={requestDeploy}

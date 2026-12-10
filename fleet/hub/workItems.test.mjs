@@ -640,8 +640,23 @@ describe("work items", () => {
       expect(view.items[0].deployedAt).toBe(at("20:03:00"));
     });
 
+    // #65: the agent deploys on its own only under a release batch Rigo approved.
+    const approved = (state, time) => {
+      const proposed = step(
+        state,
+        { op: "release-propose", items: [1], summary: "A" },
+        time,
+        "agent",
+      ).state;
+      return step(proposed, { op: "release-approve", batch: 1 }, time).state;
+    };
+
     it("only Rigo asks or cancels; only the agent reports; a deploy the agent starts itself is recorded", () => {
-      const { state } = step(emptyItems(), { op: "create", title: "A" }, "21:00:00");
+      let { state } = step(emptyItems(), { op: "create", title: "A" }, "21:00:00");
+      expect(changeItems(state, { op: "deploy-start" }, ctx("agent")).error).toMatch(
+        /No approved release batch/,
+      );
+      state = approved(state, "21:00:00");
       expect(
         changeItems(state, { op: "deploy-request", urgency: "now" }, ctx("agent")).error,
       ).toMatch(/Only Rigo/);
@@ -664,6 +679,7 @@ describe("work items", () => {
 
     it("a critical deploy waits for Rigo's go-ahead on his phone; a failed one rolls back (#3)", () => {
       let { state } = step(emptyItems(), { op: "create", title: "Migrate jobs" }, "22:00:00");
+      state = approved(state, "22:00:00");
       state = step(state, { op: "deploy-start" }, "22:00:01", "agent").state;
       expect(
         changeItems(state, { op: "deploy-wait", text: "adds a migration", item: 9 }, ctx("agent"))
@@ -713,6 +729,117 @@ describe("work items", () => {
       expect(changeItems(state, { op: "deploy-step", text: "x" }, ctx("agent")).error).toMatch(
         /No deploy/,
       );
+      // The failed deploy hands its batch back for a retry.
+      expect(itemsView(state).batches[0]).toMatchObject({ status: "approved", deploy: null });
+    });
+  });
+
+  describe("release batches (#65)", () => {
+    const at = (time) => `2026-12-10T${time}.000Z`;
+    const step = (state, body, time, by = "Rigo", threadId = "chat-1") => {
+      const result = changeItems(state, body, {
+        at: at(time),
+        by,
+        id: `b${time}`,
+        actor: threadId,
+      });
+      if (result.error) throw new Error(result.error);
+      return result.state;
+    };
+    const twoItems = () => {
+      let state = step(emptyItems(), { op: "create", title: "Header" }, "09:00:00");
+      state = step(state, { op: "create", title: "Footer" }, "09:00:01");
+      return step(state, { op: "status", item: 1, status: "done" }, "09:00:02");
+    };
+
+    it("propose, approve, deploy, done: each step logged with who and when; the batch is used once", () => {
+      let state = twoItems();
+      state = step(
+        state,
+        { op: "release-propose", items: ["#1", "2"], summary: "Header and footer" },
+        "10:00:00",
+        "agent",
+      );
+      let [batch] = itemsView(state).batches;
+      expect(batch).toMatchObject({
+        number: 1,
+        status: "proposed",
+        items: [1, 2],
+        notPassed: [2],
+        proposedBy: "chat-1",
+      });
+      expect(changeItems(state, { op: "deploy-start" }, ctx("agent")).error).toMatch(
+        /No approved release batch/,
+      );
+      expect(changeItems(state, { op: "release-approve", batch: 1 }, ctx("agent")).error).toMatch(
+        /Only Rigo/,
+      );
+      state = step(state, { op: "release-approve", batch: 1 }, "10:05:00");
+      state = step(state, { op: "deploy-start" }, "10:06:00", "agent");
+      [batch] = itemsView(state).batches;
+      expect(itemsView(state).deploys[0].batch).toBe(batch.id);
+      state = step(state, { op: "deploy-done", text: "live" }, "10:09:00", "agent");
+      [batch] = itemsView(state).batches;
+      expect(batch.status).toBe("used");
+      expect(batch.log.map((entry) => [entry.by, entry.what, entry.at])).toEqual([
+        ["chat-1", "proposed", at("10:00:00")],
+        ["rigo", "approved", at("10:05:00")],
+        ["chat-1", "deploy #1 started", at("10:06:00")],
+        ["chat-1", "deploy #1 done", at("10:09:00")],
+      ]);
+      expect(changeItems(state, { op: "deploy-start" }, ctx("agent")).error).toMatch(
+        /No approved release batch/,
+      );
+    });
+
+    it("a declined batch can't deploy; a new proposal replaces one still waiting; withdraw works", () => {
+      let state = twoItems();
+      state = step(state, { op: "release-propose", items: [1], summary: "A" }, "11:00:00", "agent");
+      state = step(
+        state,
+        { op: "release-propose", items: [1, 2], summary: "B" },
+        "11:01:00",
+        "agent",
+      );
+      expect(itemsView(state).batches.map((b) => b.status)).toEqual(["withdrawn", "proposed"]);
+      state = step(
+        state,
+        { op: "release-decline", batch: 2, reason: "footer not ready" },
+        "11:02:00",
+      );
+      expect(itemsView(state).batches[1]).toMatchObject({
+        status: "declined",
+        reason: "footer not ready",
+      });
+      expect(changeItems(state, { op: "deploy-start" }, ctx("agent")).error).toMatch(/No approved/);
+      expect(changeItems(state, { op: "release-approve", batch: 2 }, ctx()).error).toMatch(
+        /declined/,
+      );
+      expect(
+        changeItems(state, { op: "release-propose", items: [7], summary: "x" }, ctx("agent")).error,
+      ).toMatch(/No work item #7/);
+      expect(
+        changeItems(state, { op: "release-propose", items: [1], summary: "x" }, ctx()).error,
+      ).toMatch(/dev thread proposes/);
+      state = step(state, { op: "release-propose", items: [1], summary: "C" }, "11:03:00", "agent");
+      state = step(state, { op: "release-withdraw", batch: 3 }, "11:04:00", "agent");
+      expect(itemsView(state).batches[2].status).toBe("withdrawn");
+    });
+
+    it("Rigo's Deploy press is his approval; cancelling it withdraws that batch", () => {
+      let state = twoItems();
+      state = step(state, { op: "deploy-request", urgency: "wait" }, "12:00:00");
+      expect(itemsView(state).batches[0]).toMatchObject({
+        status: "approved",
+        decidedBy: "rigo",
+        items: [1],
+      });
+      state = step(state, { op: "deploy-cancel" }, "12:01:00");
+      expect(itemsView(state).batches[0].status).toBe("withdrawn");
+      expect(changeItems(state, { op: "deploy-start" }, ctx("agent")).error).toMatch(/No approved/);
+      state = step(state, { op: "deploy-request", urgency: "now" }, "12:02:00");
+      state = step(state, { op: "deploy-start" }, "12:03:00", "agent");
+      expect(itemsView(state).deploys.at(-1).batch).toBe(itemsView(state).batches[1].id);
     });
   });
 });

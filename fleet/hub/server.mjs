@@ -46,6 +46,7 @@ import {
   wakeDue,
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
+import { batchClearance } from "./releaseBatches.mjs";
 import {
   AGENT_MODES,
   applySeeds,
@@ -1538,6 +1539,21 @@ async function handlePageImages(pathname, req, res) {
   return (send(res, 405, { error: "method-not-allowed" }), true);
 }
 
+const fromHubPage = (req) =>
+  req.headers["sec-fetch-site"] === "same-origin" && req.headers["sec-fetch-mode"] === "cors";
+
+// #65, the script gate: GET /fleet/release/batches/<id> says whether that batch may release now
+// (approved by Rigo, and unused or bound to the running deploy). deploy-hub.sh, build-server.sh
+// and update-machines.sh refuse to run without it.
+async function handleReleaseBatch(pathname, req, res) {
+  const match = /^\/fleet\/release\/batches\/([\w-]{1,80})$/.exec(pathname);
+  if (!match) return false;
+  if (req.method !== "GET") return (send(res, 405, { error: "method-not-allowed" }), true);
+  const clearance = batchClearance(notesDocument().workItems, match[1]);
+  send(res, clearance.ok ? 200 : 403, clearance);
+  return true;
+}
+
 // A chat's Work Items (workItems.mjs): GET /fleet/workitems/<thread id> lists them (an agent
 // reading with ?reader=agent marks them read); POST applies one op (create, update, status,
 // comment, result, answer, remove). Pictures go through /fleet/workpages/images.
@@ -1574,9 +1590,22 @@ async function handleWorkItems(pathname, req, res, login) {
   if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
   const body = await readJsonBody(req);
   const by = cleanBy(body?.by, login);
+  // #65: agents share Rigo's Tailscale login, so approving a release batch is taken only from
+  // the hub's own page in a browser (an agent's curl or desk.mjs sends no Sec-Fetch-Site).
+  if ((body?.op === "release-approve" || body?.op === "release-decline") && !fromHubPage(req))
+    return (
+      send(res, 403, { error: "Approve or decline a release batch on the hub's Deploys view." }),
+      true
+    );
   const id = NodeCrypto.randomBytes(6).toString("hex");
   const apply = (doc, at) => {
-    const result = changeItems(doc.workItems?.[threadId], body, { at, by, id });
+    const result = changeItems(doc.workItems?.[threadId], body, {
+      at,
+      by,
+      id,
+      // #65: a release batch's log names who acted: the calling chat (a helper), else this one.
+      actor: actorOf(body) ?? threadId,
+    });
     if (result.error) return result;
     recordActivity(result.state, activityEntry(body, result, { at, by, actor: actorOf(body) }));
     doc.workItems ??= {};
@@ -1675,6 +1704,7 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages/images")) return handlePageImages(pathname, req, res);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
   if (pathname === "/fleet/audit" && req.method === "GET") return (handleAudit(req, res), true);
+  if (pathname.startsWith("/fleet/release/")) return handleReleaseBatch(pathname, req, res);
   if (pathname === "/fleet/needs" && req.method === "GET") {
     const doc = notesDocument();
     const chats = reportedChats();
@@ -1927,6 +1957,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname.startsWith("/fleet/workpages/images") ||
         pathname.startsWith("/fleet/workitems/") ||
         pathname === "/fleet/audit" ||
+        pathname.startsWith("/fleet/release/") ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||
         pathname.startsWith("/fleet/projects") ||
