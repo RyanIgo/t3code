@@ -41,8 +41,9 @@ export function awaitingAuditList(doc) {
             build: item.check.build,
             at: item.check.at,
           },
-          confirm: `node ~/.claude/skills/dev-desk/desk.mjs audit confirm ${item.number} "<what you re-checked>" --chat ${threadId}`,
-          dispute: `node ~/.claude/skills/dev-desk/desk.mjs audit dispute ${item.number} "<why it doesn't hold>" --chat ${threadId}`,
+          // #98 gap 2: a verdict names the build it re-checked; a newer check needs a new one.
+          confirm: `node ~/.claude/skills/dev-desk/desk.mjs audit confirm ${item.number} "<what you re-checked>" --chat ${threadId} --build ${item.check.build}`,
+          dispute: `node ~/.claude/skills/dev-desk/desk.mjs audit dispute ${item.number} "<why it doesn't hold>" --chat ${threadId} --build ${item.check.build}`,
         });
   return out;
 }
@@ -109,8 +110,11 @@ function trim(findings) {
  * (origin, claim) again is not added: an open one counts the repeat and takes the newer evidence,
  * a closed one stays closed (Rigo's "wrong" tunes the auditor). Returns { finding, repeated }.
  */
-export function fileFinding(doc, body, { at, id, stamp }) {
-  if (!stamp?.chat || doc.work?.[stamp.chat]?.role !== "auditor")
+export function fileFinding(doc, body, { at, id, stamp, auditorThread = null }) {
+  // #98: the auditor chat Rigo allowed (hubSettings.auditor) files too; since #93 his Allow is
+  // the only way to become the auditor, and it never set the chat's desk role.
+  const allowed = Boolean(auditorThread) && stamp?.chat === auditorThread;
+  if (!stamp?.chat || (!allowed && doc.work?.[stamp.chat]?.role !== "auditor"))
     return { error: "Only the auditor files findings (desk.mjs role auditor first)." };
   const severity = clip(body?.severity, 40);
   if (!SEVERITIES.includes(severity))

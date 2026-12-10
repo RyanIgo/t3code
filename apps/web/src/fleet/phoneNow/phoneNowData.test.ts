@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type Ask,
+  askChatSource,
   asksByChat,
   type Hotfix,
   onMachine,
@@ -261,5 +262,36 @@ describe("Ready to test group header (#61)", () => {
       title: "Dev platform",
       detail: "",
     });
+  });
+});
+
+describe("askChatSource (#98 gap 7)", () => {
+  const ask = (over: Partial<Ask>): Ask => ({
+    id: "a",
+    threadId: "t1",
+    environmentId: null,
+    chat: null,
+    app: null,
+    item: { id: "g", number: 0, title: "Agent asks" },
+    question: "q1",
+    text: "Which way?",
+    options: ["A", "B"],
+    at: "2026-12-10T10:00:00.000Z",
+    ...over,
+  });
+  it("names the repo and chat, and the pinned entry as Agent asks, never #0", () => {
+    const [chat] = asksByChat([
+      ask({ app: "Dev platform", chat: "Precon: export" }),
+      ask({ id: "b", item: { id: "i", number: 4, title: "Header" } }),
+    ]);
+    expect(askChatSource(chat!)).toBe("Dev platform › Precon: export › Agent asks, #4");
+  });
+  it("says A chat when nothing names it", () => {
+    const [chat] = asksByChat([ask({})]);
+    expect(askChatSource(chat!)).toBe("A chat");
+  });
+  it("names the chat alone when no repo is known", () => {
+    const [chat] = asksByChat([ask({ chat: "Fleet: hand-offs" })]);
+    expect(askChatSource(chat!)).toBe("Fleet: hand-offs › Agent asks");
   });
 });

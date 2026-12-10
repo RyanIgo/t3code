@@ -208,3 +208,28 @@ describe("one reminder per ask per Rigo message (#76)", () => {
     ).toEqual(["block:i1:x"]);
   });
 });
+
+describe("#98 gap 8: asks the hub already lists for Rigo", () => {
+  const reply = "Done.\n\nNeeds you:\n1. Approve release batch #6 (#95 + #96) on the hub?";
+  it("skips a line about a batch already waiting for his Approve", () => {
+    expect(
+      unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [], batches: [6] }),
+    ).toEqual([]);
+  });
+  it("still flags a batch he doesn't have, and other questions", () => {
+    expect(
+      unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [], batches: [5] }),
+    ).toHaveLength(1);
+    const mixed = "Needs you:\n1. Approve batch #6?\n2. Show closed RFIs by default?";
+    expect(
+      unfiledQuestions({ asks: [], startedAt: null, reply: mixed, waiting: [], batches: [6] }),
+    ).toEqual(["Show closed RFIs by default?"]);
+  });
+  it("reads a batch number as no Work Item", () => {
+    expect(itemRefs("approve batch #6 for #95", { skipBatches: true })).toEqual([95]);
+    expect(itemRefs("approve batch #6 for #95")).toEqual([6, 95]);
+  });
+  it("from an older hub (no batches), flags it as before", () => {
+    expect(unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [] })).toHaveLength(1);
+  });
+});

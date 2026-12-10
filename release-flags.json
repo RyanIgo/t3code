@@ -10,6 +10,11 @@
       "stage": "dev",
       "what": "One repo page address (/repos/<GitHub repo name>, older links forward); one place for agent questions (decide and the chat waiting line retired) and one Needs you number with its groups on the sidebar, home and phone; one home (the phone gets the computer's list; Now, Classic home and the Repos board retire)",
       "item": "#95 Simplify homes, repo links and agent questions (mockup first)"
+    },
+    "6f4e344c8150": {
+      "stage": "dev",
+      "what": "Agent hand-offs without re-asking Rigo: the standing auditor files and re-checks, verdicts name their build, proposals the cut would refuse are refused, helpers set For you and share items, the hub writes merge notes, Needs you names the chat behind Agent asks, the stop hook skips batches already on his list",
+      "item": "#98 Agent hand-offs: close the gaps"
     }
   }
 }

@@ -105,23 +105,42 @@ export function questionsInReply(reply) {
     .map((part) => oneLine(part));
 }
 
-/** The Work Item numbers a line points at, ignoring the numbers inside PR and issue links. */
-export function itemRefs(text) {
-  const plain = String(text ?? "").replace(/\[(?:PR|Issue)\b[^\]]*\]/gi, "");
+/**
+ * The Work Item numbers a line points at, ignoring the numbers inside PR and issue links (and,
+ * with `skipBatches`, #98, release batch numbers: "batch #6" is no Work Item).
+ */
+export function itemRefs(text, { skipBatches = false } = {}) {
+  let plain = String(text ?? "").replace(/\[(?:PR|Issue)\b[^\]]*\]/gi, "");
+  if (skipBatches) plain = plain.replace(BATCH_REF, " ");
   return [...plain.matchAll(/(?<![\w/])#(\d+)\b/g)].map((match) => Number(match[1]));
 }
+
+const BATCH_REF = /\bbatch(?:es)?\s+#?\d+/gi;
+/** #98 gap 8: the release batch numbers a line names ("approve batch #6"). */
+export const batchRefs = (text) =>
+  [...String(text ?? "").matchAll(/\bbatch(?:es)?\s+#?(\d+)/gi)].map((match) => Number(match[1]));
 
 /**
  * The questions in this turn's reply that the turn filed nowhere (#54). A line that only points
  * at Work Items already waiting on Rigo (an untested card, a raised block) is filed already.
  */
-export function unfiledQuestions({ asks, startedAt, reply, waiting = [] }) {
+export function unfiledQuestions({ asks, startedAt, reply, waiting = [], batches = null }) {
   const raisedNow = (asks ?? []).some(
     (ask) => ask.kind !== "chat" && startedAt && ask.at && ask.at >= startedAt,
   );
   if (raisedNow) return [];
   const already = new Set(waiting);
+  // #98 gap 8: release batches already on Rigo's list for his Approve (`null`: an older hub).
+  const proposed = Array.isArray(batches) ? new Set(batches) : null;
   return questionsInReply(reply).filter((text) => {
+    if (proposed) {
+      // About batches he already has to approve: filed (the hub lists each for his Approve),
+      // whatever items the line names as the batch's contents.
+      const named = batchRefs(text);
+      if (named.length > 0 && named.every((number) => proposed.has(number))) return false;
+      const refs = itemRefs(text, { skipBatches: true });
+      return refs.length === 0 || !refs.every((number) => already.has(number));
+    }
     const refs = itemRefs(text);
     return refs.length === 0 || !refs.every((number) => already.has(number));
   });
@@ -155,10 +174,11 @@ export function stopHookDecision({
   reply,
   waiting = [],
   rigoSpokeAt = null,
+  batches = null,
 }) {
   if (!threadId || input?.stop_hook_active) return null;
   const older = asksToRemind({ asks, startedAt, rigoSpokeAt });
-  const unfiled = unfiledQuestions({ asks, startedAt, reply, waiting });
+  const unfiled = unfiledQuestions({ asks, startedAt, reply, waiting, batches });
   if (older.length === 0 && unfiled.length === 0) return null;
   const reason = [];
   if (unfiled.length > 0)

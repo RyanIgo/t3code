@@ -64,6 +64,8 @@ import {
   toTestByChat,
   type UrgentRow,
   urgentRowLink,
+  askChatSource,
+  HANDOFFS_FLAG,
 } from "../phoneNow/phoneNowData";
 import {
   AtComputerProvider,
@@ -1315,16 +1317,20 @@ function AnswerCard(props: {
   const { row, now } = props;
   const machineOf = useMachineOf();
   const links = useRepoLinks();
+  // #98 gap 7: name the chat or repo, and "Agent asks" for the pinned entry (not "#0").
+  const namedAsks = useReleaseFlag(HANDOFFS_FLAG);
   const view =
     row.kind === "asks"
       ? {
           title: `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"} · ${
-            [
-              ...needSource(row.chat.asks[0] ?? row.chat),
-              [...new Set(row.chat.asks.map((ask) => `#${ask.item.number}`))].join(", "),
-            ]
-              .filter(Boolean)
-              .join(" › ") || "A chat"
+            namedAsks
+              ? askChatSource(row.chat)
+              : [
+                  ...needSource(row.chat.asks[0] ?? row.chat),
+                  [...new Set(row.chat.asks.map((ask) => `#${ask.item.number}`))].join(", "),
+                ]
+                  .filter(Boolean)
+                  .join(" › ") || "A chat"
           }`,
           detail: `${onMachine(
             machineOf(

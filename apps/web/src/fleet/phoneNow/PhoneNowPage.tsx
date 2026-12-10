@@ -33,6 +33,8 @@ import { NeedSheet, needLabel } from "./NeedSheet";
 import { PhoneAlertsCard } from "./PhoneAlerts";
 import { PhoneNewTicket } from "./PhoneNewTicket";
 import {
+  askChatSource,
+  HANDOFFS_FLAG,
   needWhere,
   onMachine,
   refreshPhoneNow,
@@ -47,6 +49,7 @@ import {
 import { needType } from "../rowTypes/rowTypes";
 import { TypeBadge, TypeChip } from "../rowTypes/TypeChip";
 import { useUrgentRows } from "./urgentRows";
+import { useReleaseFlag } from "../releaseFlags";
 import {
   failToast,
   PhoneTopBar,
@@ -130,6 +133,8 @@ export function PhoneNowPage() {
   const now = new Date(useNowMinute());
   // #95: the one Needs you number, the same as the computer's, with its groups.
   const needsYou = useNeedsYouCount();
+  // #98 gap 7: a chat's questions row names the chat or repo, never "#0".
+  const namedAsks = useReleaseFlag(HANDOFFS_FLAG);
 
   const snoozedTickets = data.snoozedTickets ?? [];
   const snoozedCount = data.snoozedNeeds.length + snoozedTickets.length + snoozedRows.length;
@@ -217,7 +222,8 @@ export function PhoneNowPage() {
               <TypeBadge type="question" className="size-7" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">
-                  {count} question{count === 1 ? "" : "s"} · {row.chat.chat ?? row.chat.app}
+                  {count} question{count === 1 ? "" : "s"} ·{" "}
+                  {namedAsks ? askChatSource(row.chat) : (row.chat.chat ?? row.chat.app)}
                 </span>
                 <span className="block truncate text-xs text-muted-foreground">
                   The agent is waiting on your answers

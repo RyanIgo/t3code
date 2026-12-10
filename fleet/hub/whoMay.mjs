@@ -3,6 +3,7 @@
 // and the auditor Rigo set. Pure; the hub works out the role from the request, never the body.
 // Shipped in release batch #4; HUB_WHO_MAY=off turns it off (tests only).
 
+import { isItemHelper } from "./handoffs.mjs";
 import { handedBatch } from "./releaseBatches.mjs";
 
 export const ROLES = ["rigo", "dev", "helper", "release", "auditor"];
@@ -87,7 +88,9 @@ export const WHO_MAY = {
 };
 
 /** Cells that depend on what the op changes. */
-function cellFor(op, body, item) {
+function cellFor(op, body, item, { actor = null, handoffs = false } = {}) {
+  // #98 gap 4: a helper sets the For you box on the item it is the helper of, no other.
+  if (op === "foryou" && handoffs) return row(YES, isItemHelper(item, actor) ? YES : NO);
   if (op === "status")
     // Only Rigo marks Done (Won't do included); the dev thread moves items otherwise.
     return body?.status === "done" ? RIGO_ONLY : row(YES);
@@ -170,7 +173,11 @@ export function describeOp(body, item) {
  * live build or revert against git: { ok } or { error, unchecked } (unchecked: the hub couldn't
  * look, so Rigo is asked instead).
  */
-export function checkOp(role, body, { item = null, proof = null } = {}) {
+export function checkOp(
+  role,
+  body,
+  { item = null, proof = null, actor = null, handoffs = false } = {},
+) {
   if (!ROLES.includes(role)) return { error: "The hub couldn't tell who sent this." };
   const op = body?.op;
   if (role === "rigo") return null;
@@ -179,7 +186,7 @@ export function checkOp(role, body, { item = null, proof = null } = {}) {
     return op === "auditor-request" || op === "chat-asks" || op === "chat-ask-clear"
       ? null
       : { error: "The auditor only files findings and confirms or disputes checks." };
-  const cell = cellFor(op, body, item)[role];
+  const cell = cellFor(op, body, item, { actor, handoffs })[role];
   const who = ROLE_LABEL[role];
   if (cell === YES) return null;
   if (cell === OK) return { ask: describeOp(body, item) };
