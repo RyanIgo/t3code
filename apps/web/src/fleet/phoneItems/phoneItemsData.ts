@@ -68,3 +68,17 @@ export function rowMove(item: WorkItem): {
   if (!item.summary.needsYou || !text) return { text, where: null };
   return { text, where: checkWhere({ where: null, text, pass: null }) };
 }
+
+/**
+ * #94: the item the phone's page shows. One the person tapped wins; until they tap, a link's
+ * &item=<number> opens that item (once the items have loaded). null shows the list.
+ */
+export function phoneOpenItem(
+  items: ReadonlyArray<WorkItem>,
+  tappedId: string | null,
+  linked: number | null,
+): WorkItem | null {
+  if (tappedId !== null) return items.find((item) => item.id === tappedId) ?? null;
+  if (linked === null) return null;
+  return items.find((item) => item.number === linked) ?? null;
+}

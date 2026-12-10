@@ -46,10 +46,15 @@ function parseHubSidebar(body: unknown): HubSidebar | null {
 
 const sidebar = createHubResource("/fleet/sidebar", parseHubSidebar, null, 30_000, {
   live: true,
+  // #94: an answer that doesn't decode is the hub failing, not "not on a hub".
+  invalid: (value) => value === null,
 });
 
 /** The hub's sidebar data, or null when T3 isn't open from the hub. Refreshes every 30s. */
 export const useHubSidebar = sidebar.useValue;
+/** #94: whether the last sidebar read failed (status, "bad answer", "unreachable"), and Retry. */
+export const useHubSidebarStatus = sidebar.useStatus;
+export const retryHubSidebar = sidebar.refresh;
 
 export const FLEET_GROUP_NAMES: Record<FleetGroup, string> = {
   tickets: "Tickets",
