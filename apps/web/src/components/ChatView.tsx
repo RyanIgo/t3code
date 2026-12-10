@@ -153,6 +153,7 @@ import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
 import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
+import { ChatTicketPanel } from "../fleet/chatPage/ChatTicketPanel";
 import { useTabAttention } from "../fleet/review/useTabAttention";
 import { isReviewWindow, lendAppMessageSender, useReviewView } from "./review/reviewWindow";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
@@ -4247,6 +4248,12 @@ export default function ChatView(props: ChatViewProps) {
                 />
 
                 <ThreadDetailsPanel
+                  top={
+                    <ChatTicketPanel
+                      environmentId={activeThread.environmentId}
+                      threadId={activeThread.id}
+                    />
+                  }
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
                   forceNewWorktree={multipleModelSelections !== null}

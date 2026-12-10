@@ -12,7 +12,7 @@ const ticket = (overrides: Partial<Parameters<typeof chatTicketOf>[0]["tickets"]
   state: "working",
   waitingFor: null,
   agent: "chat-1",
-  createdAt: "",
+  createdAt: "2026-12-09T10:00:00Z",
   updatedAt: "",
   ...overrides,
 });
@@ -24,9 +24,43 @@ describe("chatTicketOf", () => {
       type: "Issue",
       title: "Here's a prompt you can paste into a T3 agent",
       who: "Dana",
+      askedAt: "2026-12-09T10:00:00Z",
       status: "Agent working",
       href: repoHref("Custom portal", "ab12cd34"),
+      issue: null,
+      resolution: null,
+      procore: null,
+      notes: [],
     });
+  });
+
+  it("carries the summaries that exist, trimmed, and leaves the blank ones out", () => {
+    const summary = { issue: " Export drops alternates ", resolution: "  ", procore: null };
+    expect(chatTicketOf({ tickets: [ticket({ summary })] }, "chat-1")).toMatchObject({
+      issue: "Export drops alternates",
+      resolution: null,
+      procore: null,
+    });
+  });
+
+  it("lists the latest few updates and messages, newest first, without drafts", () => {
+    const steps = [
+      { text: "Found the cause", at: "2026-12-09T11:00:00Z" },
+      { text: "Fix on a branch", at: "2026-12-09T13:00:00Z" },
+      { text: "   ", at: "2026-12-09T15:00:00Z" },
+    ];
+    const messages = [
+      { from: "them", text: "It drops alternates", at: "2026-12-09T10:00:00Z" },
+      { from: "draft", text: "Old draft reply", at: "2026-12-09T14:00:00Z" },
+      { from: "sent", text: "On it", at: "2026-12-09T12:00:00Z" },
+      { from: "them", text: "Still broken?", at: "2026-12-09T09:00:00Z" },
+    ];
+    expect(chatTicketOf({ tickets: [ticket({ steps, messages })] }, "chat-1")?.notes).toEqual([
+      { from: "Update", text: "Fix on a branch", at: "2026-12-09T13:00:00Z" },
+      { from: "Sent", text: "On it", at: "2026-12-09T12:00:00Z" },
+      { from: "Update", text: "Found the cause", at: "2026-12-09T11:00:00Z" },
+      { from: "Dana", text: "It drops alternates", at: "2026-12-09T10:00:00Z" },
+    ]);
   });
 
   it("uses the hub's names for each ticket type and status", () => {
