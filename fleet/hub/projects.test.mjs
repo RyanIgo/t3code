@@ -274,7 +274,14 @@ it("builds the hub home with each repo's open tickets and what waits on Rigo", (
   updateTicket(doc, "k0", { state: "you", waitingFor: "Review the resolution and close" }, at);
   updateTicket(doc, "k1", { state: "you", waitingFor: "Review the resolution and close" }, at);
   updateTicket(doc, "k2", { close: "Answered" }, at, "b2");
+  updateProject(doc, "B", { repo: "cfevans/cfe-drawings" }, at);
   const home = homeView(doc, Date.parse(at));
+  // #95: each repo carries its GitHub repo, which names its /repos/<name> address in T3.
+  expect(home.repos.map((r) => [r.app, r.repo])).toEqual([
+    ["0", null],
+    ["A", null],
+    ["B", "cfevans/cfe-drawings"],
+  ]);
   expect(
     home.repos.map((r) => [r.app, r.now, r.open, r.inNow, r.tickets.length, r.closedThisWeek]),
   ).toEqual([

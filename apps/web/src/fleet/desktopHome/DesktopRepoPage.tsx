@@ -100,7 +100,8 @@ import { LOOK_DOT, RepoBadge, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
 import { Tip } from "../TipButton";
-import { chatHref, itemHref, linkClick, repoHref } from "../fleetLinks";
+import { chatHref, itemHref, linkClick } from "../fleetLinks";
+import { useRepoLinks } from "../useRepoLinks";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
@@ -127,6 +128,7 @@ export function DesktopRepoPage(props: {
 }) {
   const page = useRepoPage(props.app);
   const navigate = useNavigate();
+  const links = useRepoLinks();
   // #17: the ticket open in the right-hand panel, kept in the address.
   const [ticket, setTicket] = useRepoTicket();
   const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
@@ -146,14 +148,7 @@ export function DesktopRepoPage(props: {
       window.removeEventListener("dragend", end, true);
     };
   }, [dragging]);
-  const openRepo =
-    props.onOpenRepo ??
-    ((app: string) =>
-      void navigate({
-        to: "/hub/$page",
-        params: { page: "repos" },
-        search: { path: `/fleet/project?app=${encodeURIComponent(app)}` },
-      }));
+  const openRepo = props.onOpenRepo ?? ((app: string) => links.open(app));
   const home =
     props.onClose ?? (() => void navigate({ to: "/hub/$page", params: { page: "overview" } }));
 
@@ -231,6 +226,8 @@ export function DesktopRepoPage(props: {
 /** ☰ on the repo page: the hub's own repo page (the old one) and the list of all repos. */
 function RepoMenu(props: { readonly app: string }) {
   const navigate = useNavigate();
+  // #95: the hub's old page forwards to this one once the repo has its one address.
+  const { on: oneAddress } = useRepoLinks();
   const path = `/fleet/project?app=${encodeURIComponent(props.app)}`;
   return (
     <Menu>
@@ -246,18 +243,22 @@ function RepoMenu(props: { readonly app: string }) {
         <MenuIcon className="size-5" />
       </MenuTrigger>
       <MenuPopup align="end">
-        <MenuItem
-          onClick={() =>
-            void navigate({
-              to: "/hub/$page",
-              params: { page: "repos" },
-              search: { path, view: "classic" },
-            })
-          }
-        >
-          The full repo page (old)
-        </MenuItem>
-        <MenuSeparator />
+        {oneAddress ? null : (
+          <>
+            <MenuItem
+              onClick={() =>
+                void navigate({
+                  to: "/hub/$page",
+                  params: { page: "repos" },
+                  search: { path, view: "classic" },
+                })
+              }
+            >
+              The full repo page (old)
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        )}
         <MenuItem onClick={() => void navigate({ to: "/hub/$page", params: { page: "repos" } })}>
           All repos
         </MenuItem>
@@ -1315,6 +1316,7 @@ function TicketCard(props: {
   readonly onOpen: () => void;
 }) {
   const { ticket } = props;
+  const links = useRepoLinks();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const close = async (outcome: string) => {
@@ -1333,7 +1335,7 @@ function TicketCard(props: {
   return (
     <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-2 transition-colors hover:border-ring/60">
       <a
-        href={repoHref(ticket.app, ticket.id)}
+        href={links.href(ticket.app, ticket.id)}
         aria-label={`Open ticket: ${ticket.title}`}
         onClick={linkClick(props.onOpen)}
         className="flex w-full cursor-pointer flex-col gap-1 text-left"

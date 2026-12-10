@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
@@ -21,9 +22,11 @@ import { MachinesPage } from "./machines/MachineHealth";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
 import { PhoneNowPage } from "./phoneNow/PhoneNowPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
-import { appFromPath } from "./phoneRepos/phoneReposData";
+import { appFromPath, useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { PhoneRepoPage, PhoneReposList } from "./phoneRepos/PhoneReposPage";
 import { installLinkMenu } from "./linkMenu";
+import { legacyRepoLink } from "./repoAddress";
+import { useRepoLinks } from "./useRepoLinks";
 
 /** Scheduled tasks with the settings page's project and machine pickers, kept on this page. */
 function ScheduledHubPage() {
@@ -123,6 +126,27 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
   const item = useFleetNavItem(page);
   const { isMobile } = useSidebar();
   const path = search.path;
+  // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,
+  // once the repo list says the page's name.
+  const router = useRouter();
+  const links = useRepoLinks();
+  const home = useHubHomeStatus();
+  const legacy = links.on ? legacyRepoLink(page, search) : null;
+  const forward =
+    legacy && (home.loaded || home.error !== null) ? links.href(legacy.app, legacy.ticket) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- swaps an older address for the repo's own once the repo list is in
+  useEffect(() => {
+    if (forward) router.history.replace(forward);
+  }, [forward, router]);
+  if (legacy)
+    return (
+      <SidebarInset
+        {...workspaceAreaProps("fleet-hub", 1)}
+        className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+      >
+        <div className="p-6 text-muted-foreground text-sm">Opening the repo page…</div>
+      </SidebarInset>
+    );
   // #2, #8: the phone's own Now, Answer, Repos and Work Items; the bottom bar is their
   // navigation, so no header. Repos on a computer stays the hub's page.
   const phone = phonePage(page, search, isMobile);

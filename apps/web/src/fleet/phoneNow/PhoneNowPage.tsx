@@ -54,6 +54,7 @@ import {
   useOpenChat,
   WhereTag,
 } from "./phoneParts";
+import { useRepoLinks } from "../useRepoLinks";
 
 function Section(props: {
   readonly title: string;
@@ -116,6 +117,7 @@ function RowCard(props: {
 export function PhoneNowPage() {
   const { data, urgent, snoozedRows, nowEntries, chats, byKey } = useUrgentRows();
   const navigate = useNavigate();
+  const links = useRepoLinks();
   const openChat = useOpenChat();
   const machineOf = useMachineOf();
   const chatOf = useChatOf();
@@ -517,15 +519,7 @@ export function PhoneNowPage() {
                         key={`t:${entry.ticket.id}`}
                         title={entry.ticket.title}
                         detail={`${entry.ticket.app} · ${entry.ticket.waitingFor}`}
-                        onClick={() =>
-                          void navigate({
-                            to: "/hub/$page",
-                            params: { page: "repos" },
-                            search: {
-                              path: `/fleet/project?app=${encodeURIComponent(entry.ticket.app)}#ticket-${entry.ticket.id}`,
-                            },
-                          })
-                        }
+                        onClick={() => links.open(entry.ticket.app, entry.ticket.id)}
                       />
                     ) : (
                       <ElseRow

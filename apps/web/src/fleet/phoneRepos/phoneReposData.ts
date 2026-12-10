@@ -84,6 +84,8 @@ const OtherChat = Schema.Struct({
 });
 const HomeRepo = Schema.Struct({
   app: Schema.String,
+  /** #95: the GitHub repo ("owner/name"), which names its /repos/<name> address; older hubs leave it out. */
+  repo: Schema.optional(Schema.NullOr(Schema.String)),
   now: Schema.NullOr(Schema.String),
   open: Schema.Number,
   inNow: Schema.Number,
@@ -209,6 +211,8 @@ const home = createHubResource(
   { live: true },
 );
 export const useHubHome = home.useValue;
+/** #95: whether the home list has loaded, so a `/repos/<name>` address can wait for it. */
+export const useHubHomeStatus = home.useStatus;
 
 const decodePage = Schema.decodeUnknownOption(RepoPage);
 const pages = new Map<string, ReturnType<typeof createHubResource<RepoPage | null>>>();

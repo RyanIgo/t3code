@@ -1,5 +1,7 @@
 import type { MouseEvent } from "react";
 
+import { legacyRepoHref } from "./repoAddress";
+
 /**
  * Fleet fork (#34): controls that open a page are real links, so right-click → Open in new tab
  * (and Ctrl/Cmd-click) work; a plain click still opens it in place.
@@ -27,8 +29,8 @@ export const itemHref = (threadId: string, environmentId: string | null, item?: 
   return `/hub/items?thread=${encodeURIComponent(threadId)}${item === undefined ? "" : `&item=${item}`}`;
 };
 
-/** A repo page's address, with a ticket open when given. */
-export const repoHref = (app: string, ticket?: string): string =>
-  `/hub/repos?path=${encodeURIComponent(`/fleet/project?app=${encodeURIComponent(app)}`)}${
-    ticket ? `&ticket=${encodeURIComponent(ticket)}` : ""
-  }`;
+/**
+ * A repo page's older hub address, with a ticket open when given. #95: links on screen use
+ * useRepoLinks, which gives `/repos/<name>` while its flag is on.
+ */
+export const repoHref = legacyRepoHref;

@@ -9,6 +9,7 @@ import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoPage } from "../phoneRepos/phoneReposData";
 import { useFleetChat, useIsTicketChat } from "../sidebar/fleetSidebarData";
+import { useRepoLinks } from "../useRepoLinks";
 import { timeAgo } from "../workItems/workItems";
 import { type ChatTicket, chatTicketOf } from "./chatTicket";
 
@@ -46,7 +47,8 @@ export function ChatTicketPanel(props: {
 
 function TicketOfChat(props: { readonly app: string; readonly threadId: string }) {
   const page = useRepoPage(props.app);
-  const ticket = page ? chatTicketOf(page, props.threadId) : null;
+  const links = useRepoLinks();
+  const ticket = page ? chatTicketOf(page, props.threadId, links.href) : null;
   return ticket ? <TicketPanel ticket={ticket} /> : null;
 }
 

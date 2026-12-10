@@ -51,8 +51,7 @@ import {
   type AgentRole,
   assignBacklogItem,
 } from "./phoneReposData";
-
-const repoPath = (app: string) => `/fleet/project?app=${encodeURIComponent(app)}`;
+import { useRepoLinks } from "../useRepoLinks";
 
 /** The chat's Work Items on the phone (#8), under the Repos tab's hub route. */
 const itemsSearch = (threadId: string, environmentId: string | null) => ({
@@ -105,7 +104,7 @@ const OTHER_SHOWN = 3;
 export function PhoneReposList() {
   const home = useHubHome();
   const phone = usePhoneNow();
-  const navigate = useNavigate();
+  const links = useRepoLinks();
   const openChat = useOpenChat();
   const { isMobile } = useSidebar();
   const [steer, setSteer] = useState<SteerTarget | null>(null);
@@ -122,12 +121,7 @@ export function PhoneReposList() {
         <ul className="flex flex-col gap-2">
           {repos.map((repo) => {
             const chips = (waiting.get(repo.app) ?? empty).chips;
-            const open = () =>
-              void navigate({
-                to: "/hub/$page",
-                params: { page: "repos" },
-                search: { path: repoPath(repo.app) },
-              });
+            const open = () => links.open(repo.app);
             return (
               <li key={repo.app} className="flex flex-col gap-1.5 rounded-xl border bg-card p-3">
                 <div className="flex items-start gap-2">

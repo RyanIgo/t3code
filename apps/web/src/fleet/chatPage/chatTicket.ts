@@ -37,7 +37,12 @@ const text = (value: string | null | undefined) => value?.trim() || null;
  * The open ticket this chat works on, matched the way the hub's sidebar puts a chat in Tickets
  * (the ticket's agent is this chat); a closed ticket's chat is a plain chat again.
  */
-export function chatTicketOf(page: Pick<RepoPage, "tickets">, threadId: string): ChatTicket | null {
+export function chatTicketOf(
+  page: Pick<RepoPage, "tickets">,
+  threadId: string,
+  /** #95: the repo page address builder (useRepoLinks().href) so the ticket link uses /repos/<name>. */
+  href: (app: string, ticket: string) => string = repoHref,
+): ChatTicket | null {
   const ticket = page.tickets.find((entry) => entry.agent === threadId && entry.state !== "closed");
   if (!ticket) return null;
   const who = ticket.who ?? "Them";
@@ -62,7 +67,7 @@ export function chatTicketOf(page: Pick<RepoPage, "tickets">, threadId: string):
     who: ticket.who,
     askedAt: ticket.createdAt,
     status: TICKET_STATE[ticket.state] ?? ticket.state,
-    href: repoHref(ticket.app, ticket.id),
+    href: href(ticket.app, ticket.id),
     issue: text(ticket.summary?.issue),
     resolution: text(ticket.summary?.resolution),
     procore: text(ticket.summary?.procore),

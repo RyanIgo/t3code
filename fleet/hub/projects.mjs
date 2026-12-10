@@ -794,6 +794,8 @@ export function homeView(doc, nowMs = Date.now(), openChats = []) {
       );
       return {
         app,
+        // #95: the GitHub repo names the page's /repos/<name> address in T3.
+        repo: view.repo ?? null,
         now: view.objectives.now[0] ?? null,
         machine: view.machine,
         open,

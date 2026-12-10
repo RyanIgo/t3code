@@ -105,6 +105,7 @@ import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
 import { FOR_YOU_LIST_ID, resetHomeView, showHomeChats } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
+import { useRepoLinks } from "../useRepoLinks";
 
 const CHIP_TONE = {
   red: "bg-destructive/12 text-destructive",
@@ -146,6 +147,7 @@ const testOpen = (row: TestRow): HomeOpen => ({
 function useHomeWalk(search: FleetHubSearch) {
   const { data, urgent: rows, chats } = useUrgentRows();
   const navigate = useNavigate();
+  const links = useRepoLinks();
   const chatOf = useChatOf();
   const open = parseHomeOpen(search);
   const openKey = homeOpenKey(open);
@@ -157,13 +159,16 @@ function useHomeWalk(search: FleetHubSearch) {
     ...listed.map(rowKey),
     ...testsInOrder.map((row) => testKey(row.threadId, row.item.number)),
   ];
-  const show = (next: HomeOpen | null, replace = false) =>
+  const show = (next: HomeOpen | null, replace = false) => {
+    // #95: a repo opens at its own address, /repos/<name>.
+    if (next?.kind === "repo" && links.on) return links.open(next.app, null, replace);
     void navigate({
       to: "/hub/$page",
       params: { page: "overview" },
       search: homeOpenSearch(next),
       replace,
     });
+  };
   const openByKey = (key: string | null, replace = false) => {
     if (key === null) return show(null, replace);
     const test = data.toTest.find((row) => testKey(row.threadId, row.item.number) === key);
@@ -747,9 +752,11 @@ function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
   const pullRequests = usePullRequestsSupported();
   const issues = useIssuesSupported();
   const { setView } = useFleetSidebarView();
+  const links = useRepoLinks();
   const hub = (page: string, search: Record<string, string> = {}) =>
     void navigate({ to: "/hub/$page", params: { page }, search });
-  const openRepo = (app: string) => hub("overview", { open: `repo:${app}` });
+  const openRepo = (app: string) =>
+    links.on ? links.open(app) : hub("overview", { open: `repo:${app}` });
   const items: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void } | "-"> = [
     {
       label: "Machines",
@@ -1196,6 +1203,7 @@ function UrgentCard(props: {
   const { row, now } = props;
   const [busy, setBusy] = useState(false);
   const machineOf = useMachineOf();
+  const links = useRepoLinks();
   const red = isRed(row);
   const view =
     row.kind === "need"
@@ -1284,7 +1292,7 @@ function UrgentCard(props: {
             {option}
           </Button>
         ))}
-        <OpenNeedLink link={urgentRowLink(row)} />
+        <OpenNeedLink link={urgentRowLink(row, links.href)} />
         <span className="ms-auto flex items-center gap-2 text-xs text-muted-foreground">
           {timeAgo(row.at, now)}
         </span>
@@ -1302,6 +1310,7 @@ function AnswerCard(props: {
 }) {
   const { row, now } = props;
   const machineOf = useMachineOf();
+  const links = useRepoLinks();
   const view =
     row.kind === "asks"
       ? {
@@ -1356,7 +1365,7 @@ function AnswerCard(props: {
           {view.settled ? <MaybeSettledTag /> : null}
         </span>
       </button>
-      <OpenNeedLink link={urgentRowLink(row)} />
+      <OpenNeedLink link={urgentRowLink(row, links.href)} />
     </div>
   );
 }

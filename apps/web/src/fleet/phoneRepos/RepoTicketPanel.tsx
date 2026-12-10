@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup } from "~/components/ui/sheet";
@@ -33,9 +33,16 @@ export const ALL_TICKETS = "all";
  * #17: the ticket open in the repo page's panel, from the address (`&ticket=<id>`, or an older
  * link's `#ticket-<id>`), and a setter that writes it there so links and Back work.
  */
-export function useRepoTicket(): readonly [string | null, (ticket: string | null) => void] {
-  const search = useSearch({ from: "/_chat/hub/$page" });
+export type RepoTicketState = readonly [string | null, (ticket: string | null) => void];
+
+/** #95: on a `/repos/<name>` page the ticket is in the path; that page provides it here. */
+export const RepoTicketAddress = createContext<RepoTicketState | null>(null);
+
+export function useRepoTicket(): RepoTicketState {
+  const address = useContext(RepoTicketAddress);
+  const search: FleetHubSearch = useSearch({ strict: false });
   const navigate = useNavigate({ from: "/hub/$page" });
+  if (address) return address;
   const open = search.ticket ?? ticketFromPath(search.path);
   const set = (ticket: string | null) =>
     void navigate({

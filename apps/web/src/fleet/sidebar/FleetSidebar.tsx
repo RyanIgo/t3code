@@ -1,6 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {
   ChevronDownIcon,
@@ -31,6 +30,7 @@ import {
 import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
 import { clearReminder, NEED_LABEL, needContext, needLink, useNeeds } from "../needs/needsData";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
+import { useRepoLinks } from "../useRepoLinks";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
@@ -166,7 +166,6 @@ export function FleetSidebarList({
   const { chats, byKey } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
   const { needs, reminders = [] } = useNeeds();
-  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useLocalStorage<readonly string[], readonly string[]>(
     COLLAPSED_KEY,
     [],
@@ -177,12 +176,8 @@ export function FleetSidebarList({
     [],
     Collapsed,
   );
-  const openRepoPage = (app: string, hash = "") =>
-    void navigate({
-      to: "/hub/$page",
-      params: { page: "repos" },
-      search: { path: `/fleet/project?app=${encodeURIComponent(app)}${hash}` },
-    });
+  const links = useRepoLinks();
+  const openRepoPage = (app: string, ticket?: string) => links.open(app, ticket);
   const row = (chat: FleetChat) => {
     const thread = byKey.get(chat.key);
     return thread ? <li key={chat.key}>{renderThread(thread)}</li> : null;
@@ -317,7 +312,7 @@ export function FleetSidebarList({
                   <li key={`ticket:${entry.ticket.id}`}>
                     <button
                       type="button"
-                      onClick={() => openRepoPage(entry.ticket.app, `#ticket-${entry.ticket.id}`)}
+                      onClick={() => openRepoPage(entry.ticket.app, entry.ticket.id)}
                       className="flex w-full cursor-pointer flex-col rounded-md px-2 py-1.5 text-left hover:bg-sidebar-row-hover"
                     >
                       <span className="w-full truncate text-sm">{entry.ticket.title}</span>
