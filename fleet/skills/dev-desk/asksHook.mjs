@@ -140,7 +140,9 @@ export function unfiledQuestions({ asks, startedAt, reply, waiting = [], batches
       .trim();
     if (!rest) return [];
     const kept = rest === text.trim() ? text : rest;
-    return open(kept, itemRefs(kept, { skipBatches: true })) ? [kept] : [];
+    // Items a batch approval lists (its parentheses) say nothing about the other ask on the line.
+    const own = kept.replace(BATCH_ITEMS, "");
+    return open(kept, itemRefs(own, { skipBatches: true })) ? [kept] : [];
   });
 }
 
@@ -156,8 +158,10 @@ export function lineParts(text) {
     .filter(Boolean);
 }
 
+const BATCH_ITEMS = /\bbatch\s+#?\d+\s*\([^()]*\)/gi;
+
 const APPROVAL_ONLY =
-  /^(?:please\s+)?approve\s+(?:the\s+)?(?:release\s+)?batch\s+#?(\d+)(?:\s*\(\s*#\d+(?:\s*[,+&]\s*#\d+)*\s*\))?(?:\s+(?:on|in|from)\s+(?:the\s+|your\s+)?(?:hub|phone|deploys(?:\s+view)?|needs you(?:\s+list)?))?\s*[.?!]?$/i;
+  /^(?:please\s+)?approve\s+(?:the\s+)?(?:release\s+)?batch\s+#?(\d+)(?:\s*\(\s*#\d+(?:\s*[,+&]\s*#\d+)*\s*\))?(?:\s+(?:on|in|from)\s+(?:the\s+|your\s+)?(?:hub|phone|deploys(?:\s+view)?|needs you(?:\s+list)?))?\s*[.?!;,]?$/i;
 
 /** #98: whether a part only asks Rigo to approve a batch already on his list, and nothing else. */
 export function approvalOnly(part, proposed) {

@@ -282,6 +282,18 @@ describe("#98 auditor dispute round 2: only a pure approval of a listed batch is
       unfiledQuestions(args("Needs you:\n1. Approve batch #6 (do we also need finance sign-off?)")),
     ).toEqual(["Approve batch #6 (do we also need finance sign-off?)"]);
   });
+  it("flags another ask beside an approval whose listed items are waiting (auditor, #98 round 4)", () => {
+    const waiting = { waiting: [95, 96] };
+    for (const line of [
+      "Approve batch #6 (#95, #96); do we need an extra check?",
+      "Approve batch #6 (#95, #96) - do we need an extra check?",
+      "Approve batch #6 (#95, #96) and do we need an extra check?",
+    ])
+      expect(unfiledQuestions({ ...args(`Needs you:\n1. ${line}`), ...waiting })).not.toEqual([]);
+    expect(
+      unfiledQuestions({ ...args("Needs you:\n1. Approve batch #6 (#95, #96)."), ...waiting }),
+    ).toEqual([]);
+  });
   it("flags an approval of a batch he doesn't have", () => {
     expect(unfiledQuestions({ ...args("Needs you:\n1. Approve batch #7."), batches: [6] })).toEqual(
       ["Approve batch #7."],
