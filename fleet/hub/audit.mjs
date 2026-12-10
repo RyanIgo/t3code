@@ -6,7 +6,14 @@
  */
 
 const DAY = 86_400_000;
-const AGENT_ROLES = new Set(["frontend", "developer", "maintenance", "support"]);
+const AGENT_ROLES = new Set([
+  "frontend",
+  "developer",
+  "maintenance",
+  "support",
+  "project",
+  "monitoring",
+]);
 const SUPPORT_DAYS = 7;
 const OLD_ROLES = new Set(["planner", "work", "helper"]);
 const NIGHTLY = /nightly[ -]sync/i;
@@ -133,7 +140,8 @@ export function auditDesk(notes, chats = [], presence = new Map(), now = Date.no
   for (const [threadId, entry] of Object.entries(work)) {
     if (!AGENT_ROLES.has(entry?.role) || !entry.app) continue;
     appsWithAgents.add(entry.app);
-    if (entry.role !== "support" && presence.get(threadId)?.archived) {
+    // Support and Project chats end (a fix, a go-live); an archived one is finished, not a problem.
+    if (!["support", "project"].includes(entry.role) && presence.get(threadId)?.archived) {
       add({
         kind: "Agent",
         app: entry.app,

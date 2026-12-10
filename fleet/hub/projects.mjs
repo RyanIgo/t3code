@@ -11,7 +11,12 @@ const OBJECTIVE_LANES = ["now", "next", "later"];
 // The three standing agents of a repo, plus Support (#32): a short-term fixer for a ticket or a
 // one-off chat. Support chats aren't on the roster (older clients read exactly three types).
 const STANDING_ROLES = ["frontend", "developer", "maintenance"];
-const AGENT_ROLES = [...STANDING_ROLES, "support"];
+// #71 (contract C12): a Project chat (one per feature go-live: checklist, dates, readiness, one
+// status line) and a Monitoring chat (standing, per live feature or app: errors, usage, sync
+// health against thresholds). Like Support they are typed chats off the roster: never code,
+// merges, deploys or live changes.
+const WATCH_ROLES = ["project", "monitoring"];
+const AGENT_ROLES = [...STANDING_ROLES, "support", ...WATCH_ROLES];
 const TICKET_IMAGE = /^[a-f0-9]{24}\.(png|jpg|gif|webp)$/;
 const TICKET_TYPES = ["hotfix", "question", "issue", "request", "reconcile"];
 const CHANNELS = ["teams", "email", "app", "phone", "in person"];
@@ -25,6 +30,8 @@ export const ROLE_NAMES = {
   developer: "Developer agent",
   maintenance: "Maintenance agent",
   support: "Support agent",
+  project: "Project thread",
+  monitoring: "Monitoring thread",
 };
 
 /** Trimmed single-line text, or null when empty. */
@@ -435,7 +442,7 @@ export function setAgentRole(doc, appName, threadId, role, at) {
   else delete doc.work[threadId].supportSince;
   // The first chat of a type becomes its record's chat; moving a record is a records change.
   const key = recordKey(app, role);
-  if (role !== "support" && !doc.records?.[key]?.chat) {
+  if (STANDING_ROLES.includes(role) && !doc.records?.[key]?.chat) {
     const page = doc.projects?.[app] ?? {};
     doc.records ??= {};
     doc.records[key] = {
@@ -551,6 +558,19 @@ export function projectView(doc, appName, nowMs = Date.now()) {
           Object.values(doc.tickets ?? {}).find((t) => t.agent === threadId && t.state !== "closed")
             ?.id ?? null,
       })),
+    // #71: Project threads (one per feature go-live) and Monitoring threads, newest first.
+    ...Object.fromEntries(
+      WATCH_ROLES.map((role) => [
+        role,
+        Object.entries(doc.work ?? {})
+          .filter(([, work]) => work?.app === app && work?.role === role)
+          .sort(([, a], [, b]) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+          .map(([threadId, work]) => ({
+            ...agentChat(threadId, work, nowMs, queuedOn(doc, threadId)),
+            feature: work.feature ?? null,
+          })),
+      ]),
+    ),
     tickets: ticketList(doc, app, { nowMs }),
     updatedAt: page.updatedAt ?? null,
   };

@@ -521,6 +521,41 @@
       </section>
 
       <section>
+        <h2>Project and monitoring</h2>
+        <div class="muted" style="margin-bottom: 6px">
+          A Project thread takes one feature live: its checklist, dates, items and batches,
+          readiness beyond code, one status line. A Monitoring thread watches a live feature or the
+          app: errors, usage, sync health. Neither changes code, merges, deploys or touches live.
+        </div>
+        <div class="row">
+          <input
+            id="project-feature"
+            placeholder="Feature to take live"
+            aria-label="Feature to take live"
+          />
+          <a id="start-project" class="start" target="_blank" rel="noopener" hidden
+            >Start a Project thread ↗</a
+          >
+        </div>
+        <div id="project-chats"></div>
+        <div class="row" style="margin-top: 10px">
+          <input
+            id="monitoring-feature"
+            placeholder="Feature to watch (blank: the whole app)"
+            aria-label="Feature to watch"
+          />
+          <a id="start-monitoring" class="start" target="_blank" rel="noopener" hidden
+            >Start a Monitoring thread ↗</a
+          >
+        </div>
+        <div class="muted" style="margin-top: 6px" id="monitoring-thresholds">
+          Thresholds: not set. Who sets them for each app is still open (your call); until then a
+          Monitoring thread files what it finds on the backlog and flags nothing to you.
+        </div>
+        <div id="monitoring-chats"></div>
+      </section>
+
+      <section>
         <h2>Other chats on this repo</h2>
         <div id="other-chats"></div>
       </section>
@@ -766,6 +801,22 @@
       };
       const agentPrompt = (a) =>
         `You're the ${a.name.toLowerCase().replace(" agent", "")} agent for ${view.app}: ${ROLE_ASK[a.role]}. First run \`${DESK} role ${a.role} --app "${view.app}"\` and \`${DESK} page show\`${a.role === "frontend" ? ", then set up your workspace (dev-desk: chat, board, app) and" : ", then"} tell me in two lines where things stand.`;
+      // #71 (contract C12): the Project and Monitoring threads' start lines.
+      const projectPrompt = (feature) =>
+        `You're the Project thread for ${view.app}: you take ${feature ? `"${feature}"` : "one feature (ask me which first)"} live. First run \`${DESK} role project --app "${view.app}" --feature "${feature || "<feature>"}"\` and \`${DESK} page show\`, then follow "Project and Monitoring threads" in the dev-desk skill: own the go-live checklist, its dates, which items and batches it needs and readiness beyond code, and keep one status line. You never change code, merge, deploy, turn on flags in live or contact users. Tell me in two lines where the go-live stands.`;
+      const monitoringPrompt = (feature) =>
+        `You're the Monitoring thread for ${view.app}${feature ? `, watching "${feature}"` : ""}. First run \`${DESK} role monitoring --app "${view.app}"${feature ? ` --feature "${feature}"` : ""}\` and \`${DESK} page show\`, then follow "Project and Monitoring threads" in the dev-desk skill: on each scheduled wake or alert, check errors, usage and sync health against the app's thresholds, file findings on the backlog, and flag me only past a threshold. You never change code, deploy or touch live services. Tell me in two lines what you'll watch and how often.`;
+      function paintWatchStarts() {
+        if (!view) return;
+        for (const [role, prompt] of [
+          ["project", projectPrompt],
+          ["monitoring", monitoringPrompt],
+        ]) {
+          const href = newChat(prompt($(`${role}-feature`).value.replace(/\s+/g, " ").trim()));
+          $(`start-${role}`).hidden = !href;
+          if (href) $(`start-${role}`).href = href;
+        }
+      }
       const startPrompt = (t) =>
         `Ticket ${t.id} on ${t.app} (${TYPE_NAMES[t.type]}): ${t.title}. Take it with \`node ~/.claude/skills/dev-desk/desk.mjs ticket take ${t.id}\`, then follow "Tickets" in the dev-desk skill.`;
 
@@ -828,6 +879,8 @@
         ["developer", "Developer"],
         ["maintenance", "Maintenance"],
         ["support", "Support (short-term)"],
+        ["project", "Project (one go-live)"],
+        ["monitoring", "Monitoring"],
         ["", "Not an agent"],
       ];
 
@@ -934,6 +987,22 @@
               )
               .join("")
           : `<div class="muted">No support chats open.</div>`;
+        // #71: Project and Monitoring threads, each with its feature.
+        for (const role of ["project", "monitoring"]) {
+          const list = view[role] ?? [];
+          $(`${role}-chats`).innerHTML = list.length
+            ? list
+                .map(
+                  (c) => `<div class="chat">
+      <div class="row" style="justify-content: space-between"><span><span class="dot ${c.state}"></span>${c.environmentId ? `<a href="${chatLink(c)}" target="_blank" rel="noopener">${esc(c.title || c.threadId.slice(0, 8))}</a>` : esc(c.title || c.threadId.slice(0, 8))}</span>${typeSelect(c.threadId, role)}</div>
+      <div class="muted" style="font-size: 12.5px">${c.feature ? `${esc(c.feature)} · ` : role === "monitoring" ? "whole app · " : ""}${esc(c.machine ?? "not open on any machine")}</div>
+      ${c.on ? `<div>Status: ${esc(c.on)}</div>` : ""}
+    </div>`,
+                )
+                .join("")
+            : `<div class="muted">No ${role} threads open.</div>`;
+        }
+        paintWatchStarts();
         const others = view.otherChats ?? [];
         $("other-chats").innerHTML = others.length
           ? others
@@ -1168,6 +1237,8 @@
             })
             .catch((err) => flash(err.message));
       });
+      $("project-feature").addEventListener("input", paintWatchStarts);
+      $("monitoring-feature").addEventListener("input", paintWatchStarts);
       $("home-machine").addEventListener("change", (e) =>
         api("", { machine: e.target.value || null })
           .then((r) => {

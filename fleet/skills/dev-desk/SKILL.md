@@ -1,6 +1,6 @@
 ---
 name: dev-desk
-description: Repo pages on the T3 fleet hub - each repo's About, Objectives, backlog, the three repo agents (front-end developer, developer, maintenance), tickets, the front-end workspace (chat, repo page, app) and reconciling older chats. Use when you are a repo agent or ticket agent, when asked about a repo's page, backlog or tickets, or when filing a bug, idea or feedback for a repo.
+description: Repo pages on the T3 fleet hub - each repo's About, Objectives, backlog, the three repo agents (front-end developer, developer, maintenance), Project and Monitoring threads, tickets, the front-end workspace (chat, repo page, app) and reconciling older chats. Use when you are a repo agent or ticket agent, when asked about a repo's page, backlog or tickets, or when filing a bug, idea or feedback for a repo.
 ---
 
 # Repo pages (T3 Code fleet fork)
@@ -150,6 +150,18 @@ Then say one line: "Open the Review window: pages and app status on top, the app
 ## Support agent: short-term fixes (#32)
 
 Besides the three standing agents, a repo has **Support** chats: short-term fixers for a ticket or a one-off fix. A ticket's chat becomes one when it takes the ticket; any other one-off chat on a repo runs `node <skill>/desk.mjs role support --app "<app>"` at its start (Rigo can also pick Support in a chat's type dropdown on the repo page). A Support chat does its one job, puts anything left over on the backlog, and asks Rigo to archive it. The audit flags one still open after a week.
+
+## Project and Monitoring threads (#71)
+
+Two more chat types on a repo page, started from its **Project and monitoring** section (each has a start link that fills in the first message). Like Support they are typed chats off the roster: no record, no dev branch, no preview, no batch of their own.
+
+| Type           | Is                                                                                               | Does                                                                                                                                                                                                                                                                                                                                            | Never                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **project**    | one chat per feature go-live: `role project --app "<app>" --feature "<feature>"`                 | owns the go-live checklist, its dates, which Work Items and release batches the feature needs, and readiness beyond code (who is trained, what is announced, data loaded, support ready); keeps **one status line** (`on "<where the go-live stands>"`) true at the end of every turn; puts gaps on the backlog or asks the dev thread for them | change code, merge, deploy, turn on a release flag in live, or contact users |
+| **monitoring** | a standing chat per live feature or app: `role monitoring --app "<app>" [--feature "<feature>"]` | wakes on a schedule (T3 `schedule_task`) or an alert; checks errors, usage and sync health against the app's thresholds; files each finding on the backlog (`backlog add … --kind error --source "Monitoring"`; a repeat raises its count); flags Rigo (`waiting`) only past a threshold                                                        | change code, deploy, or touch live services (read-only checks only)          |
+
+- A Project thread works through the repo's own agents: it asks the dev thread for items and batches; it doesn't build them. When the feature is live and its checklist done, it says so in its status line and asks Rigo to archive it.
+- **Thresholds are an open setting (Rigo's call, not decided):** who sets them for each app is still open, and there are **no default thresholds**. Until an app has them, a Monitoring thread files what it finds on the backlog and flags nothing to Rigo; it never invents a threshold of its own.
 
 ## Tickets: one expedited agent per ticket
 

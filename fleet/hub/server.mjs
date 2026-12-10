@@ -1496,6 +1496,11 @@ function withMachines(view) {
   const roster = rosterWithPresence(view.roster, presence);
   // #32: Support chats get the same presence (title, machine, archived) as the roster's.
   const [{ chats: support }] = rosterWithPresence([{ chats: view.support ?? [] }], presence);
+  // #71: Project and Monitoring threads too; an archived one drops off the page.
+  const [{ chats: project }, { chats: monitoring }] = rosterWithPresence(
+    [{ chats: view.project ?? [] }, { chats: view.monitoring ?? [] }],
+    presence,
+  );
   // A ticket names its agent chat and the machine it runs on (#13).
   const tickets = view.tickets.map((ticket) => {
     const chat = ticket.agent ? presence.get(ticket.agent) : null;
@@ -1514,6 +1519,8 @@ function withMachines(view) {
     ...view,
     roster,
     support: support.filter((chat) => !chat.archived),
+    project: project.filter((chat) => !chat.archived),
+    monitoring: monitoring.filter((chat) => !chat.archived),
     tickets,
     machines: machineCheck(view.app, view.machine, status.places, status.chats),
     // #16: open chats on this repo that aren't one of its agents, each with a type to give it.
@@ -2000,7 +2007,7 @@ async function handleProjects(pathname, req, res, login) {
     send(res, 200, { ...result, record: recordWithChat(result.record) });
     return true;
   }
-  // A chat's agent type on this repo: POST { role: frontend|developer|maintenance|null }.
+  // A chat's agent type on this repo: POST { role: frontend|developer|maintenance|support|project|monitoring|null }.
   const agentMatch = pathname.match(/^\/fleet\/projects\/([^/]+)\/agents\/([^/]{1,300})$/);
   if (agentMatch) {
     if (req.method !== "POST") {

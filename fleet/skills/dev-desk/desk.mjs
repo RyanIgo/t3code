@@ -337,9 +337,14 @@ const ROLES = [
   "developer",
   "maintenance",
   "support",
+  "project",
+  "monitoring",
 ];
-/** The three agents of a repo page, and Support (#32, a short-term fixer); each needs --app. */
-const REPO_ROLES = ["frontend", "developer", "maintenance", "support"];
+/**
+ * The three agents of a repo page, Support (#32, a short-term fixer), and the Project and
+ * Monitoring threads (#71); each needs --app. A Project thread also names its feature.
+ */
+const REPO_ROLES = ["frontend", "developer", "maintenance", "support", "project", "monitoring"];
 // T3 thread ids: a UUID for chats started from the sidebar, longer ids with ":" and "%" for chats
 // another chat started (mcp:launch:…, thread:delegated-task:…). The Board reads the same pattern.
 const THREAD_ID = /^[\w:%.-]{8,200}$/;
@@ -348,7 +353,7 @@ const THREAD_ID = /^[\w:%.-]{8,200}$/;
 async function role(value, options) {
   if (!ROLES.includes(value)) {
     fail(
-      'Usage: node desk.mjs role <frontend|developer|maintenance|support|planner|work|helper|today> [--app "<app>"] [--parent <thread id>] [--thread <thread id>]',
+      'Usage: node desk.mjs role <frontend|developer|maintenance|support|project|monitoring|planner|work|helper|today> [--app "<app>"] [--feature "<feature>"] [--parent <thread id>] [--thread <thread id>]',
     );
   }
   const given = flags(options);
@@ -358,6 +363,9 @@ async function role(value, options) {
   if (value === "planner" && !given.app) fail("A planner needs --app: the application it plans.");
   if (REPO_ROLES.includes(value) && !given.app)
     fail(`A ${value} agent needs --app: its repo page.`);
+  if (value === "project" && !given.feature?.trim())
+    fail('A Project thread is one feature\'s go-live: give it --feature "<feature>".');
+  const feature = given.feature?.replace(/\s+/g, " ").trim().slice(0, 120) || null;
   if (value === "helper" && !given.parent && !given.thread) {
     fail("A helper names its parent chat: --parent <thread id>.");
   }
@@ -388,11 +396,13 @@ async function role(value, options) {
       ...(carried.length && !current.plan?.length ? { plan: carried.slice(0, 40) } : {}),
       // Support is short-term (#32): the day it started, for the audit's week check.
       ...(value === "support" ? { supportSince: current.supportSince ?? at } : {}),
+      // #71: the feature a Project thread takes live, or a Monitoring thread watches.
+      ...(feature && ["project", "monitoring"].includes(value) ? { feature } : {}),
       updatedAt: at,
     };
   });
   console.log(
-    `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value}${app ? ` for ${app}` : ""}${sprint ? ` (${sprint})` : ""}.`,
+    `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value}${app ? ` for ${app}` : ""}${feature && ["project", "monitoring"].includes(value) ? ` (${feature})` : ""}${sprint ? ` (${sprint})` : ""}.`,
   );
   for (const old of handedOver) {
     console.log(
