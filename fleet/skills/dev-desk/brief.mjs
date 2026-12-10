@@ -106,7 +106,7 @@ export function helperBrief(item, { chat, worktree, branch, dev, fix = false } =
     worktree ? `Work only in: ${worktree}` : "Work in your own worktree.",
     `Commit on ${branch ? `branch ${branch}` : "your own branch"}. When the project's checks pass, merge it into ${into}: pull, merge, push. If the push is rejected, pull and retry; never force-push.`,
     "No deploy or release, and no test cards: the dev thread refreshes its preview, posts the cards and deploys only a release batch Rigo approved.",
-    "Other helpers share this machine's memory: run checks one at a time (never in parallel), with few test workers (e.g. --maxWorkers=2); if one is killed for memory, wait and rerun it.",
+    "Other helpers share this machine's memory: run checks one at a time (never in parallel), with few test workers (e.g. --maxWorkers=2), and never a full-repo lint (the pre-commit hook lints changed files); if one is killed for memory, wait and rerun it.",
     kindRule(item),
     "",
     "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",
