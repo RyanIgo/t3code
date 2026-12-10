@@ -3,9 +3,12 @@
 # always-on Linux host on your tailnet (for example a DigitalOcean droplet).
 #
 #   fleet/deploy-hub.sh <ssh-host> --setup --owner you@example.com   first time
-#   fleet/deploy-hub.sh <ssh-host>                                    later updates: picks the option
+#   fleet/deploy-hub.sh <ssh-host> --batch <id>                       later updates: picks the option
 #   fleet/deploy-hub.sh <ssh-host> --plan                             say which option, deploy nothing
 #   fleet/deploy-hub.sh <ssh-host> --hub-only | --full                force one
+#
+# Every deploy but --plan needs a release batch Rigo approved (--batch or T3_RELEASE_BATCH; see
+# fleet/release-gate.sh).
 #
 # Option picked by comparing the files changed (since the commit the running UI was built from,
 # plus uncommitted edits) with what the UI build uses: hub files and pages ship in seconds
@@ -18,9 +21,9 @@
 # a systemd user service behind `tailscale serve` (HTTPS on the host's tailnet name).
 set -euo pipefail
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-host="" setup=0 owner="" port=3790 hub_only=0 mode=auto plan=0
+host="" setup=0 owner="" port=3790 hub_only=0 mode=auto plan=0 batch="${T3_RELEASE_BATCH:-}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --setup) setup=1 ;;
@@ -29,6 +32,7 @@ while [[ $# -gt 0 ]]; do
     --hub-only) hub_only=1; mode=hub ;;
     --full) mode=full ;;
     --plan) plan=1 ;;
+    --batch) batch="${2:?--batch needs the approved release batch id}"; shift ;;
     -h|--help) usage 0 ;;
     -*) echo "Unknown option: $1" >&2; usage 1 ;;
     *) host="$1" ;;
@@ -42,6 +46,11 @@ if [[ "$setup" == 1 && -z "$owner" ]]; then
 fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=fleet/release-gate.sh
+source "$repo_root/fleet/release-gate.sh"
+if [[ "$plan" == 0 ]]; then
+  require_release_batch "$batch" "$([[ "$setup" == 1 ]] && echo allow-unreachable)"
+fi
 remote_root='$HOME/t3-fleet-hub'
 if [[ "$setup" == 1 && "$hub_only" == 1 ]]; then
   echo "--setup needs the UI too; drop --hub-only." >&2

@@ -3,11 +3,23 @@
 # changes) for Linux and Mac, and puts it on the hub, where each machine's Install picks it up.
 # Chats and settings live in ~/.t3/userdata and are never touched; only the program is swapped.
 #
-#   fleet/build-server.sh [hub-host]     build both targets and upload (hub-host: an ssh name, default t3hub)
+#   fleet/build-server.sh [hub-host] --batch <id>   build both targets and upload (hub-host: an ssh name, default t3hub)
+#
+# Needs a release batch Rigo approved (--batch or T3_RELEASE_BATCH; fleet/release-gate.sh).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-host="${1:-t3hub}"
+host="t3hub" batch="${T3_RELEASE_BATCH:-}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --batch) batch="${2:?--batch needs the approved release batch id}"; shift ;;
+    *) host="$1" ;;
+  esac
+  shift
+done
+# shellcheck source=fleet/release-gate.sh
+source "$repo_root/fleet/release-gate.sh"
+require_release_batch "$batch"
 # This branch's builds live in their own folder on the hub (/fleet/server/main/), apart from the
 # older fleet branch's, so machines on either branch only ever take a server built from their own.
 channel=main

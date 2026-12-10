@@ -226,6 +226,33 @@ console.log("Added the end-of-turn asks hook to ~/.claude/settings.json.");
 NODE
 }
 
+# The release guard (#65): a Claude PreToolUse hook on Bash that blocks deploys and releases
+# without a release batch Rigo approved, marking a Work Item Done, and git push --force.
+# Added once; every other hook and setting stays as it is.
+install_guard_hook() {
+  [[ -d "$HOME/.claude" ]] || return 0
+  local settings="$HOME/.claude/settings.json"
+  node - "$settings" <<'NODE'
+const fs = require("node:fs");
+const file = process.argv[2];
+let settings = {};
+if (fs.existsSync(file)) {
+  try { settings = JSON.parse(fs.readFileSync(file, "utf8")); } catch { console.log("~/.claude/settings.json isn't valid JSON: skipped the release guard hook."); process.exit(0); }
+}
+const isGuard = (hook) => /dev-desk\/guardHook\.mjs/.test(String(hook.command ?? ""));
+settings.hooks ??= {};
+const groups = Array.isArray(settings.hooks.PreToolUse) ? settings.hooks.PreToolUse : [];
+if (groups.some((group) => (group.hooks ?? []).some(isGuard))) process.exit(0);
+groups.push({
+  matcher: "Bash",
+  hooks: [{ type: "command", command: 'node "$HOME/.claude/skills/dev-desk/guardHook.mjs"', timeout: 15 }],
+});
+settings.hooks.PreToolUse = groups;
+fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+console.log("Added the release guard hook to ~/.claude/settings.json.");
+NODE
+}
+
 # Runs fleet/updater.mjs every 2 minutes: a systemd user timer on Linux and WSL, launchd on a Mac.
 install_updater() {
   local node updater="$repo_root/fleet/updater.mjs"
@@ -381,6 +408,7 @@ if [[ "$skills_only" == 1 ]]; then
   install_agent_skills
   remove_retired
   install_asks_hook
+  install_guard_hook
   exit 0
 fi
 
@@ -465,6 +493,7 @@ fi
 install_agent_skills
 remove_retired
 install_asks_hook
+install_guard_hook
 # Run by the updater itself (the Board's Install): re-registering it would stop this very run.
 if [[ -n "${T3_FLEET_FROM_UPDATER:-}" ]]; then
   echo "Fleet updater: left as it is (this install was started by it)."

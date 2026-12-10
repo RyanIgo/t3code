@@ -2,11 +2,19 @@
 # Ask every fleet machine to pull the latest and refresh its agent skills (no T3 restart), then
 # show where each one stands. The same as "Update all machines" on the Board's Machines tab.
 #
-#   fleet/update-machines.sh          ask, then list the machines
-#   fleet/update-machines.sh status   only list them
+#   fleet/update-machines.sh --batch <id>   ask, then list the machines (needs a release batch
+#                                           Rigo approved: --batch or T3_RELEASE_BATCH)
+#   fleet/update-machines.sh status         only list them
 set -euo pipefail
 hub="${T3_FLEET_HUB_URL:-$(cat "$HOME/.config/t3-fleet/hub-url" 2>/dev/null || echo https://t3-hub.tail0392d7.ts.net)}"
-[[ "${1:-}" == "status" ]] || curl -fsS -X POST "$hub/fleet/updates/request" >/dev/null
+if [[ "${1:-}" != "status" ]]; then
+  batch="${T3_RELEASE_BATCH:-}"
+  [[ "${1:-}" == "--batch" ]] && batch="${2:?--batch needs the approved release batch id}"
+  # shellcheck source=fleet/release-gate.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/release-gate.sh"
+  require_release_batch "$batch"
+  curl -fsS -X POST "$hub/fleet/updates/request" >/dev/null
+fi
 curl -fsS "$hub/fleet/updates" | node -e '
 const { request, machines } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 console.log(request ? `Update asked ${request.at} (${request.id})` : "No update asked yet");

@@ -120,7 +120,14 @@ Each repo's agent chat (front-end developer, developer, maintenance; a ticket ch
 
 - **Helpers merge into the dev branch only** (pull, merge, push; on a rejected push, pull and retry; never force). They don't deploy, release or post test cards.
 - **The preview** is the repo's running app from the dev branch on its home machine, reachable from Rigo's computers over Tailscale (the `t3-app-review` skill). Refresh it after each merge, then post the test cards pointing at it.
-- **Deploy goes out in batches**, only when Rigo says deploy or release. First name the items the batch carries and flag any that haven't passed, then run the deploy steps above (`items deploy start` … `done`).
+- **Deploy goes out in batches, only with Rigo's approval, and the hub enforces it** (#65):
+  1. The dev thread proposes: `items release propose --items 61,62,63 "<one line: what goes out>"`. The hub flags items that haven't passed; tell Rigo the batch is waiting on the chat's Deploys view.
+  2. Rigo approves or declines it there (only from the hub page; agents can't). Pressing **Deploy** himself also counts as approval for what's waiting. `items release show` lists batches with their ids; `items release withdraw <#>` takes one back.
+  3. `items deploy start` is refused without an approved, unused batch; it binds the deploy to it (`--batch <#>` to pick one). Release scripts (`fleet/deploy-hub.sh`, `build-server.sh`, `update-machines.sh`) need `--batch <id>` (or `T3_RELEASE_BATCH`) and check the hub themselves.
+  4. `items deploy done` marks the batch used; a failed or rolled-back deploy hands it back for a retry. A critical change still holds with `items deploy wait`.
+
+  Every propose, approval, decline and deploy is logged on the batch with who and when. A Bash guard hook (installed by `install-client.sh`) blocks releases and `items deploy start` without an approved batch, `items status <n> done` (Rigo marks Done), approving a batch, and `git push --force`.
+
 - Example, the Dev platform chat (this repo): preview on HP-ENVY at `https://rigo-hp-envy-te01-3xxx.tail0392d7.ts.net:8740` via `fleet/dev-review.sh`; its "production" is the hub.
 
 ## Pictures

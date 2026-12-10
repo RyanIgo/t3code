@@ -1,4 +1,4 @@
-import { CheckIcon, RocketIcon, XIcon, ZapIcon } from "lucide-react";
+import { CheckIcon, PackageCheckIcon, RocketIcon, XIcon, ZapIcon } from "lucide-react";
 import { type ReactElement, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -9,6 +9,7 @@ import {
   type Deploy,
   type DeployStatus,
   openDeploy,
+  type ReleaseBatch,
   timeAgo,
   waitingToDeploy,
   type WorkItem,
@@ -59,9 +60,77 @@ function deployLine(deploys: ReadonlyArray<Deploy>, now: Date): string {
   return `Last deploy ${timeAgo(last.finishedAt, now)}${last.status === "failed" ? " · failed" : ""}`;
 }
 
+const BATCH_TONE: Record<ReleaseBatch["status"], string> = {
+  proposed: "bg-warning/15 text-warning",
+  approved: "bg-success/15 text-success",
+  declined: "bg-destructive/15 text-destructive",
+  withdrawn: "bg-muted text-muted-foreground",
+  used: "bg-muted text-muted-foreground",
+};
+const BATCH_LABEL: Record<ReleaseBatch["status"], string> = {
+  proposed: "waiting for you",
+  approved: "approved",
+  declined: "declined",
+  withdrawn: "withdrawn",
+  used: "deployed",
+};
+
+/** #65: a release batch the dev thread proposed; nothing deploys until Rigo approves one. */
+function BatchCard(props: {
+  readonly batch: ReleaseBatch;
+  readonly titles: ReadonlyMap<number, string>;
+  readonly busy: boolean;
+  readonly onDecide?: (batch: ReleaseBatch, decision: "approve" | "decline") => void;
+}) {
+  const { batch } = props;
+  const notPassed = new Set(batch.notPassed);
+  return (
+    <li className="rounded-lg border px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold">Batch #{batch.number}</span>
+        <span className={cn("rounded-full px-1.5 text-2xs", BATCH_TONE[batch.status])}>
+          {BATCH_LABEL[batch.status]}
+        </span>
+        <span className="text-muted-foreground">
+          {batch.decidedAt ? clock(batch.decidedAt) : clock(batch.proposedAt)}
+        </span>
+        {batch.status === "proposed" && props.onDecide ? (
+          <span className="ms-auto flex gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={props.busy}
+              onClick={() => props.onDecide?.(batch, "decline")}
+            >
+              <XIcon /> Decline
+            </Button>
+            <Button
+              size="xs"
+              disabled={props.busy}
+              onClick={() => props.onDecide?.(batch, "approve")}
+            >
+              <CheckIcon /> Approve
+            </Button>
+          </span>
+        ) : null}
+      </div>
+      <p className="mt-1">{batch.summary}</p>
+      <ul className="mt-1 flex flex-col gap-0.5">
+        {batch.items.map((n) => (
+          <li key={n} className={cn(notPassed.has(n) && "text-destructive")}>
+            #{n} {props.titles.get(n) ?? ""}
+            {notPassed.has(n) ? " · not passed yet" : ""}
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
+
 /** Pinned at the top of the list: time since the last deploy, one in progress, items waiting. */
 export function DeploysRow(props: {
   readonly deploys: ReadonlyArray<Deploy>;
+  readonly batches: ReadonlyArray<ReleaseBatch>;
   readonly items: ReadonlyArray<WorkItem>;
   readonly active: boolean;
   readonly now: Date;
@@ -69,6 +138,7 @@ export function DeploysRow(props: {
 }) {
   const waiting = waitingToDeploy(props.items).length;
   const running = openDeploy(props.deploys)?.status === "running";
+  const toApprove = props.batches.filter((batch) => batch.status === "proposed").length;
   return (
     <button
       type="button"
@@ -86,6 +156,11 @@ export function DeploysRow(props: {
           {deployLine(props.deploys, props.now)}
         </span>
       </span>
+      {toApprove > 0 ? (
+        <span className="rounded-full bg-destructive/15 px-1.5 text-2xs text-destructive">
+          approve
+        </span>
+      ) : null}
       {waiting > 0 ? (
         <span className="rounded-full bg-warning/15 px-1.5 text-2xs text-warning">
           {waiting} ready
@@ -98,6 +173,8 @@ export function DeploysRow(props: {
 /** The Deploys view: ask for one (when free, or now), follow it, and look back at past ones. */
 export function DeploysView(props: {
   readonly deploys: ReadonlyArray<Deploy>;
+  readonly batches: ReadonlyArray<ReleaseBatch>;
+  readonly onDecide: (batchId: string, decision: "approve" | "decline") => Promise<void>;
   readonly items: ReadonlyArray<WorkItem>;
   readonly now: Date;
   readonly onRequest: (urgency: "wait" | "now") => Promise<void>;
@@ -114,6 +191,22 @@ export function DeploysView(props: {
     void action().finally(() => setBusy(false));
   };
   const canExpedite = open?.status === "requested" && open.urgency === "wait";
+  const titles = new Map(props.items.map((item) => [item.number, item.title]));
+  const pending = props.batches.filter((b) => b.status === "proposed" || b.status === "approved");
+  const pastBatches = props.batches
+    .filter((b) => !pending.includes(b))
+    .toReversed()
+    .slice(0, 5);
+  const decide = (batch: ReleaseBatch, decision: "approve" | "decline") => {
+    const unpassed = batch.notPassed.map((n) => `#${n}`).join(", ");
+    if (
+      decision === "approve" &&
+      unpassed &&
+      !window.confirm(`${unpassed} hasn't passed your checks. Approve the batch anyway?`)
+    )
+      return;
+    run(() => props.onDecide(batch.id, decision));
+  };
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-xl border border-t-4 border-t-primary bg-background p-3.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -145,6 +238,39 @@ export function DeploysView(props: {
           </Button>
         </Tip>
       </div>
+
+      <section className="mt-3">
+        <h3 className="mb-1 flex items-center gap-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <PackageCheckIcon className="size-3.5" /> Release batches
+        </h3>
+        {pending.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Nothing to approve. The agent deploys only a batch you approve here.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {pending.map((batch) => (
+              <BatchCard
+                key={batch.id}
+                batch={batch}
+                titles={titles}
+                busy={busy}
+                onDecide={decide}
+              />
+            ))}
+          </ul>
+        )}
+        {pastBatches.length > 0 ? (
+          <details className="mt-1.5 text-xs">
+            <summary className="cursor-pointer text-muted-foreground">Earlier batches</summary>
+            <ul className="mt-1.5 flex flex-col gap-2">
+              {pastBatches.map((batch) => (
+                <BatchCard key={batch.id} batch={batch} titles={titles} busy={busy} />
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </section>
 
       {open ? (
         <section className="mt-3 rounded-lg border px-3 py-2">
