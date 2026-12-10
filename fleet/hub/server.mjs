@@ -730,7 +730,7 @@ async function publishArtifact(id, create, req, reply, login) {
   if (kind === "sheet") {
     reply(410, {
       error:
-        'Test sheets are retired: post each check as a test card on the Work Item (dev-desk: items test <#n> "<what to do>" --pass "<what passing looks like>").',
+        'Test sheets are retired: post each check as a test card on the Work Item (dev-desk: items test <#n> "<what to do>" --build <sha> --preview <url> --pass "<what passing looks like>").',
     });
     return true;
   }
@@ -813,6 +813,23 @@ const liveApps = () => {
   } catch {
     return DEFAULT_LIVE_APPS;
   }
+};
+
+// #82: test cards may not point at production. The apps' live hosts (from their health pages) and
+// any extra in HUB_PRODUCTION_HOSTS; the live hub itself is built in (workItems.mjs).
+const productionHosts = () => {
+  const hosts = (process.env.HUB_PRODUCTION_HOSTS ?? "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter(Boolean);
+  for (const health of Object.values(liveApps())) {
+    try {
+      hosts.push(new URL(health).hostname);
+    } catch {
+      // not a link; skip
+    }
+  }
+  return hosts;
 };
 
 async function readNotesDocument() {
@@ -1777,6 +1794,7 @@ async function handleWorkItems(pathname, req, res, login) {
       actor: actorOf(body) ?? threadId,
       owner: threadId,
       repoBusy: body?.op === "deploy-start" ? repoDeploying(doc, threadId) : null,
+      productionHosts: productionHosts(),
     });
     if (result.error) return result;
     recordActivity(

@@ -1,6 +1,6 @@
 // #81: the running hub refuses a first password sent with hub-page headers but no setup code, takes
 // it once with the code from its own log, and never returns the code from any answer.
-import * as ChildProcess from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -42,26 +42,33 @@ async function post(path, body) {
 beforeAll(async () => {
   data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-81-"));
   port = await freePort();
-  hub = ChildProcess.spawn(process.execPath, [new URL("./server.mjs", import.meta.url).pathname], {
-    env: {
-      ...process.env,
-      HUB_PORT: String(port),
-      HUB_CONNECTOR_PORT: String(await freePort()),
-      HUB_DATA: data,
-      HUB_WEB: data,
-      HUB_OWNERS: "rigo@example.com",
-      HUB_GITHUB_TOKEN: "",
+  hub = NodeChildProcess.spawn(
+    process.execPath,
+    [new URL("./server.mjs", import.meta.url).pathname],
+    {
+      env: {
+        ...process.env,
+        HUB_PORT: String(port),
+        HUB_CONNECTOR_PORT: String(await freePort()),
+        HUB_DATA: data,
+        HUB_WEB: data,
+        HUB_OWNERS: "rigo@example.com",
+        HUB_GITHUB_TOKEN: "",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
     },
-    stdio: ["ignore", "pipe", "pipe"],
+  );
+  // Resolves on the hub's "listening" log line; rejects if it exits first.
+  await new Promise((resolve, reject) => {
+    const take = (chunk) => {
+      output += chunk;
+      if (output.includes("hub listening")) resolve();
+    };
+    hub.stdout.on("data", take);
+    hub.stderr.on("data", take);
+    hub.once("exit", (code) => reject(new Error(`hub exited (${code}):\n${output}`)));
   });
-  hub.stdout.on("data", (chunk) => (output += chunk));
-  hub.stderr.on("data", (chunk) => (output += chunk));
-  const started = Date.now();
-  while (!output.includes("hub listening")) {
-    if (Date.now() - started > 15_000) throw new Error(`hub did not start:\n${output}`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}, 20_000);
+});
 
 afterAll(() => {
   hub?.kill();

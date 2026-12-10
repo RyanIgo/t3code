@@ -1668,6 +1668,17 @@ function CommentCard(props: {
             Pass: <Linked text={comment.pass} />
           </div>
         ) : null}
+        {comment.build || comment.preview ? (
+          <div className="text-xs text-muted-foreground">
+            {comment.build ? `Build ${comment.build.slice(0, 7)}` : null}
+            {comment.build && comment.preview ? " · " : null}
+            {comment.preview ? (
+              <>
+                Preview: <Linked text={comment.preview} />
+              </>
+            ) : null}
+          </div>
+        ) : null}
         <Pictures ids={comment.images} />
         <div className="mt-1.5 flex gap-1.5">
           <Button

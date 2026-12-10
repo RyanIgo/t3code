@@ -92,16 +92,18 @@ describe("Rigo's password sign-in (#70)", () => {
     ).toMatchObject({ status: 403, failed: true });
     expect(auth.hash).toBeUndefined();
     // The right code (surrounding spaces from a paste are fine) sets it once.
-    expect(setPassword(auth, { password: "rigo's choice", setupCode: ` ${code} ` }, setup)).toEqual({
-      ok: true,
-    });
+    expect(setPassword(auth, { password: "rigo's choice", setupCode: ` ${code} ` }, setup)).toEqual(
+      {
+        ok: true,
+      },
+    );
     expect(setup.live()).toBe(false);
     expect(setup.matches(code)).toBe(false);
     // Single use: with the hash gone (file wiped), the old code no longer sets one.
     const wiped = {};
-    expect(setPassword(wiped, { password: "agent's choice", setupCode: code }, setup)).toMatchObject(
-      { status: 403, failed: true },
-    );
+    expect(
+      setPassword(wiped, { password: "agent's choice", setupCode: code }, setup),
+    ).toMatchObject({ status: 403, failed: true });
     expect(wiped.hash).toBeUndefined();
   });
 

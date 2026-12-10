@@ -61,7 +61,7 @@ node <skill>/desk.mjs items add bug|fix|feature "<title>" [--details "…"] [--s
 node <skill>/desk.mjs items status <#n> agent|test|done            # added → sorted → agent → test → done
 node <skill>/desk.mjs items status <#n> waiting|parked "<reason>"   # on hold, with why
 node <skill>/desk.mjs items note <#n> "Fixed in <sha>: <what to look at, link>"
-node <skill>/desk.mjs items test <#n> "<what to check>" --pass "<what passing looks like>" [--where phone|computer]
+node <skill>/desk.mjs items test <#n> "<what to check>" --build <sha> --preview <url> --pass "<what passing looks like>" [--where phone|computer]
 node <skill>/desk.mjs items ask <#n> "<question>" "<choice>" "<choice>"
 node <skill>/desk.mjs items foryou <#n> --answer "<short>" --next "<what Rigo does next>"
 ```
@@ -84,6 +84,7 @@ node <skill>/desk.mjs items foryou <#n> --answer "<short>" --next "<what Rigo do
 
   Then `items deploy wait "<which of the four, in a few words>" --item <#n>`: it records the wait on the deploy and raises an approval on that item that shows red on his phone. Carry on only after he answers (`items deploy step "go-ahead given; …"`); a no ends it with `items deploy failed "held: <why>"`. **If the app doesn't come up**, put the last good release back (redeploy the previous build or revert the merge), check it's up, then `items deploy rollback "<what failed; what you put back>"`, which ends the deploy and tells him on Needs you. Never retry a failed critical change without a new go-ahead.
 
+- **Every card names its build and preview (#82).** `--build` is the commit the preview serves, `--preview` the preview's exact page. The hub refuses a card without either, and refuses a production link (the live hub, an app's live site, any public host) unless the item went out in a deployed release batch.
 - **Fix a card, don't repost it.** When a test card's link or steps change (a new port, Tailscale → localhost), `items test <#n> "<new text>" --replace <card id>` updates it in place; the old wording stays in its history. A card that no longer applies: `items withdraw <#n> <card id> "<why>"` (struck through, out of the count). Both work only until Rigo passes or fails it; after that, post a new card. `items show` lists every card's id.
 - **Your comments** are notes (what you did), test cards (one check each, with what passing looks like) and questions (with choices). Rigo's are notes, screenshots and voice. Only he passes or fails a check, answers a question, pins or stashes an item, or approves a release stage (Dev → Me → Everyone).
 - **Leave stashed items alone.** Never rewrite his titles or details unless he asks.
