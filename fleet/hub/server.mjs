@@ -24,6 +24,7 @@ import {
 import {
   clearedCookie,
   createLimiter,
+  createSetupCode,
   endSession,
   sessionCookie,
   sessionToken,
@@ -1602,6 +1603,16 @@ let rigoAuth = (() => {
   }
 })();
 const signInLimit = createLimiter();
+// #81: while no password exists, the first one needs this one-time code. It lives only in memory
+// and in this log line (read it on t3-hub over SSH); no API ever returns it.
+const setupCode = createSetupCode();
+function ensureSetupCode() {
+  if (rigoAuth.hash || setupCode.live()) return;
+  log("first-password setup code (one use; enter it on the hub page)", {
+    setupCode: setupCode.issue(),
+  });
+}
+ensureSetupCode();
 
 function saveAuth(next) {
   NodeFS.mkdirSync(DATA_ROOT, { recursive: true, mode: 0o700 });
@@ -1615,8 +1626,8 @@ function saveAuth(next) {
 const rigoSignedIn = (req) => sessionValid(rigoAuth, sessionToken(req.headers.cookie));
 
 // GET /fleet/signin: { passwordSet, signedIn }. POST /fleet/signin { password } signs in;
-// POST /fleet/signin/password { current?, password } sets it (set-once, then needs the current
-// one); POST /fleet/signout ends the session. Only from the hub page in a browser: no CLI or
+// POST /fleet/signin/password { current?, setupCode?, password } sets it (the first time only with
+// the setup code from the server log, #81; then only with the current one); POST /fleet/signout ends the session. Only from the hub page in a browser: no CLI or
 // desk.mjs path takes a password.
 async function handleSignIn(pathname, req, res) {
   if (
@@ -1655,9 +1666,17 @@ async function handleSignIn(pathname, req, res) {
   const body = await readJsonBody(req);
   const next = structuredClone(rigoAuth);
   if (pathname === "/fleet/signin/password") {
-    const outcome = setPassword(next, { current: body?.current, password: body?.password });
+    ensureSetupCode();
+    const outcome = setPassword(
+      next,
+      { current: body?.current, password: body?.password, setupCode: body?.setupCode },
+      setupCode,
+    );
     if (outcome.failed) signInLimit.fail();
-    if (outcome.error) return (send(res, outcome.status, { error: outcome.error }), true);
+    if (outcome.error) {
+      if (!rigoAuth.hash) log("first password refused", { reason: outcome.error });
+      return (send(res, outcome.status, { error: outcome.error }), true);
+    }
     log(rigoAuth.hash ? "password changed" : "password set");
   } else {
     if (!next.hash) return (send(res, 409, { error: "Set your password first." }), true);

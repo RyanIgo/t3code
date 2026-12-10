@@ -21,7 +21,7 @@ const COPY: Record<SignInMode, { title: string; description: string; submit: str
   set: {
     title: "Set your password",
     description:
-      "Approvals, passes and overrides count as yours only when you're signed in here. Agents never get this password.",
+      "Approvals, passes and overrides count as yours only when you're signed in here. Agents never get this password. The setup code is in the hub's server log on t3-hub (journalctl --user -u t3-fleet-hub | grep setupCode).",
     submit: "Set password",
   },
   signin: {
@@ -71,6 +71,7 @@ function SignInDialog(props: { readonly onClose: () => void }) {
   const state = signInState.useValue();
   const [changing, setChanging] = useState(false);
   const [current, setCurrent] = useState("");
+  const [setupCode, setSetupCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +96,7 @@ function SignInDialog(props: { readonly onClose: () => void }) {
         ? postSignIn("/fleet/signin", { password })
         : postSignIn(
             "/fleet/signin/password",
-            mode === "change" ? { current, password } : { password },
+            mode === "change" ? { current, password } : { setupCode, password },
           ),
     );
   };
@@ -157,6 +158,14 @@ function SignInDialog(props: { readonly onClose: () => void }) {
                   autoComplete="current-password"
                 />
               ) : null}
+              {mode === "set" ? (
+                <PasswordField
+                  label="Setup code"
+                  value={setupCode}
+                  onChange={setSetupCode}
+                  autoComplete="one-time-code"
+                />
+              ) : null}
               <PasswordField
                 label={mode === "signin" ? "Password" : "New password"}
                 value={password}
@@ -177,7 +186,10 @@ function SignInDialog(props: { readonly onClose: () => void }) {
               <Button type="button" variant="ghost" disabled={busy} onClick={props.onClose}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={busy || password === ""}>
+              <Button
+                type="submit"
+                disabled={busy || password === "" || (mode === "set" && setupCode.trim() === "")}
+              >
                 {copy.submit}
               </Button>
             </DialogFooter>
