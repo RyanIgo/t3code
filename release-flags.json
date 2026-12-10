@@ -1,11 +1,6 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
-    "3674a7af3f5c": {
-      "stage": "me",
-      "what": "Work Items view in the Review tab (Chat | Page | Items)",
-      "item": "Dev platform: front-end with Rigo #2 Work Items in the Review window"
-    },
     "b01e1da62773": {
       "stage": "dev",
       "what": "One repo page address (/repos/<GitHub repo name>, older links forward); one place for agent questions (decide and the chat waiting line retired) and one Needs you number with its groups on the sidebar, home and phone; one home (the phone gets the computer's list; Now, Classic home and the Repos board retire)",

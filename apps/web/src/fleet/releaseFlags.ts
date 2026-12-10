@@ -41,9 +41,6 @@ export function parseFlags(file: unknown): ReadonlyMap<string, ReleaseFlag> {
 
 export const RELEASE_FLAGS = parseFlags(flagsFile);
 
-/** Work Item #2 "Work Items in the Review window" (Dev platform: front-end with Rigo). */
-export const WORK_ITEMS_FLAG = "3674a7af3f5c";
-
 /** Whether a flag at `stage` is on for this viewer. An unknown flag is off. */
 export function flagOn(
   stage: FlagStage | undefined,
@@ -81,9 +78,4 @@ export function flagMarkStage(
 ): FlagStage | null {
   if (stage === undefined || stage === "everyone" || !flagOn(stage, viewer)) return null;
   return stage;
-}
-
-export function useFlagMark(name: string): FlagStage | null {
-  const owner = whoami.useValue();
-  return flagMarkStage(RELEASE_FLAGS.get(name)?.stage, { devBuild: import.meta.env.DEV, owner });
 }
