@@ -63,6 +63,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
+import { ActivityList } from "./ActivityList";
+import { itemActivityRows, type ActivityRow } from "./activity";
 import { CreateItemForm } from "./CreateItemForm";
 import { ForYouBox } from "./ForYouBox";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
@@ -438,6 +440,7 @@ function WorkItemsOnHub(props: {
                   key={active.id}
                   threadRef={props.threadRef}
                   item={active}
+                  activity={itemActivityRows(meta, active.number)}
                   onKeep={() => setSelected(active.id)}
                   next={next}
                   onNext={goNext}
@@ -1074,6 +1077,8 @@ function Pictures(props: {
 function ItemCard(props: {
   readonly threadRef: ScopedThreadRef;
   readonly item: WorkItem;
+  /** #67: who did what on the item, newest first. */
+  readonly activity: ReadonlyArray<ActivityRow>;
   /** Keeps this card open when pinning or stashing moves it in the list. */
   readonly onKeep: () => void;
   /** The item "Send & next" opens after this one, if any. */
@@ -1280,6 +1285,7 @@ function ItemCard(props: {
             />
           ))}
         </section>
+        <ActivityList rows={props.activity} />
       </div>
       <FeedbackBox
         threadRef={props.threadRef}

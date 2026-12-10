@@ -11,6 +11,13 @@ import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
 import { auditDesk, tidyChanges } from "./audit.mjs";
+import {
+  activityEntry,
+  activityView,
+  actorOf,
+  auditActivity,
+  recordActivity,
+} from "./activity.mjs";
 import { chatPlaces, chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
@@ -1554,6 +1561,7 @@ async function handleWorkItems(pathname, req, res, login) {
       app: chatAppFor(doc, threadId) ?? itemsApp(doc.workItems?.[threadId], projectAppsNow()),
       agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
       ...itemsView(doc.workItems?.[threadId]),
+      ...activityWithChats(doc.workItems?.[threadId], threadId),
       hubWakes: hubWakes(threadId),
     });
     if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId]) {
@@ -1570,6 +1578,7 @@ async function handleWorkItems(pathname, req, res, login) {
   const apply = (doc, at) => {
     const result = changeItems(doc.workItems?.[threadId], body, { at, by, id });
     if (result.error) return result;
+    recordActivity(result.state, activityEntry(body, result, { at, by, actor: actorOf(body) }));
     doc.workItems ??= {};
     result.state.app ??= chatAppFor(doc, threadId);
     const owner = recordOfChat(doc, threadId);
@@ -1592,6 +1601,44 @@ async function handleWorkItems(pathname, req, res, login) {
   }, login);
   send(res, outcome.error ? 400 : 200, outcome);
   return true;
+}
+
+/** #67: a chat's Work Items log, and the title and machine of each other chat that acted in it. */
+function activityWithChats(state, threadId) {
+  const activity = activityView(state, threadId);
+  const places = reportedChats();
+  const chats = {};
+  for (const entry of activity)
+    if (entry.kind === "helper" && !(entry.actor in chats)) {
+      const place = places.get(entry.actor);
+      chats[entry.actor] = {
+        title: place?.title ?? null,
+        environmentId: place?.environmentId ?? null,
+      };
+    }
+  return { activity, activityChats: chats };
+}
+
+// #67: GET /fleet/audit?chat=<thread id>&since=<iso>: the actor-tagged ops on that chat's items.
+function handleAudit(req, res) {
+  const url = new URL(req.url, "http://hub");
+  const asked = url.searchParams.get("chat") ?? "";
+  if (!/^[\w:.%-]{1,300}$/.test(asked)) return send(res, 400, { error: "chat is a thread id" });
+  const since = url.searchParams.get("since");
+  if (since && !Number.isFinite(Date.parse(since)))
+    return send(res, 400, { error: "since is an ISO date and time" });
+  const doc = notesDocument();
+  const threadId = currentChat(doc, asked);
+  const entries = auditActivity(doc.workItems?.[threadId], threadId, since);
+  const places = reportedChats();
+  return send(res, 200, {
+    chat: threadId,
+    since: since ?? null,
+    entries: entries.map((entry) => ({
+      ...entry,
+      actorTitle: entry.actor ? (places.get(entry.actor)?.title ?? null) : null,
+    })),
+  });
 }
 
 /** A record with its chat's title and machine as last reported, and whether it is still live. */
@@ -1627,6 +1674,7 @@ function reportedChats() {
 async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages/images")) return handlePageImages(pathname, req, res);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
+  if (pathname === "/fleet/audit" && req.method === "GET") return (handleAudit(req, res), true);
   if (pathname === "/fleet/needs" && req.method === "GET") {
     const doc = notesDocument();
     const chats = reportedChats();
@@ -1878,6 +1926,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages/images") ||
         pathname.startsWith("/fleet/workitems/") ||
+        pathname === "/fleet/audit" ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||
         pathname.startsWith("/fleet/projects") ||

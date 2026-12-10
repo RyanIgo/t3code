@@ -1826,7 +1826,7 @@ async function saveImage([id, outFile]) {
  * pins, stashes and approves release stages.
  */
 async function items(sub, allArgs) {
-  const usage = `Usage: node desk.mjs items [show] [--chat <thread id>]
+  const usage = `Usage: node desk.mjs items [show] [--chat <thread id>] [--as <your thread id>]
   items add bug|fix|feature "<title>" [--details "<text>"] [--status added|sorted|agent|test|done] [--area <name>] [--link <url>]
   items status <#n> added|sorted|agent|test|done ["<note>"]
   items status <#n> waiting|parked "<reason>"   # Waiting: on whom/what. Parked: when to pick it up.
@@ -1854,6 +1854,9 @@ async function items(sub, allArgs) {
   const chat = options.chat || thisThread();
   if (!THREAD_ID.test(chat)) fail("--chat needs a chat's thread id.");
   const path = `/fleet/workitems/${encodeURIComponent(chat)}`;
+  // #67: the chat making the change (this one, or --as), so the item's log says which chat did it.
+  const actor = options.as || process.env.T3CODE_THREAD_ID || undefined;
+  if (actor && !THREAD_ID.test(actor)) fail("--as needs a chat's thread id.");
 
   if (!sub || sub === "show") {
     const answer = await call(`${path}?reader=agent`);
@@ -1948,7 +1951,7 @@ async function items(sub, allArgs) {
     const item = options.item ? Number(options.item.replace(/^#/, "")) : undefined;
     const answer = await call(path, {
       method: "POST",
-      body: JSON.stringify({ op: ops[action], text, prs, item, by: "agent" }),
+      body: JSON.stringify({ op: ops[action], text, prs, item, by: "agent", actor }),
     });
     if (answer.status !== 200)
       fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
@@ -2057,7 +2060,7 @@ async function items(sub, allArgs) {
       fail("Usage: items chat-ask-clear <id>  (the id the end-of-turn check gave)");
     const cleared = await call(path, {
       method: "POST",
-      body: JSON.stringify({ op: "chat-ask-clear", chatAsk: positional[0], by: "agent" }),
+      body: JSON.stringify({ op: "chat-ask-clear", chatAsk: positional[0], by: "agent", actor }),
     });
     if (cleared.status !== 200) fail(cleared.body?.error ?? `The hub answered ${cleared.status}.`);
     return console.log("chat-ask-clear done.");
@@ -2065,7 +2068,7 @@ async function items(sub, allArgs) {
   if (!bodies[sub]) fail(usage);
   if (sub === "add" && !["bug", "fix", "feature"].includes(positional[0])) fail(usage);
   const post = (body) =>
-    call(path, { method: "POST", body: JSON.stringify({ ...body, by: "agent" }) });
+    call(path, { method: "POST", body: JSON.stringify({ ...body, by: "agent", actor }) });
   const answer = await post(bodies[sub]());
   if (answer.status !== 200)
     fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);

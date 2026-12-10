@@ -1,3 +1,4 @@
+import { type ActivityLog, parseActivity } from "./activity";
 import type { FlagStage } from "../releaseFlags";
 
 /**
@@ -382,7 +383,8 @@ const OLD_MODES: Record<string, WorkMode> = {
   queue: "later",
 };
 
-export interface ItemsMeta {
+/** #67: also the chat's log of who did what (`activity`). */
+export interface ItemsMeta extends ActivityLog {
   readonly mode: WorkMode;
   /** The hub's version of Rigo's latest change, and the latest one the agent has read. */
   readonly humanVersion: number;
@@ -479,6 +481,7 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
     deploys: Array.isArray(entry.deploys)
       ? entry.deploys.flatMap((deploy: unknown) => parseDeploy(deploy) ?? [])
       : [],
+    ...parseActivity(body),
   };
 }
 
