@@ -97,7 +97,6 @@ describe("#99: one of each, on the running hub", () => {
     const nav = (await hubCall("/fleet/nav")).body.items.map((item) => item.id);
     expect(nav).toContain("machines");
     expect(nav).not.toContain("repos");
-    expect((await hubCall("/fleet/phone-now")).status).not.toBe(200);
   });
 
   it("serves one Needs you and takes every snooze through one write, Rigo's alone", async () => {
@@ -114,8 +113,10 @@ describe("#99: one of each, on the running hub", () => {
     expect(need.text).toBe("Ship it?");
 
     const until = "2099-01-01T00:00:00.000Z";
-    // The Work Items route no longer takes a snooze; a chat can't snooze through the new one.
-    expect((await items(DEV, { op: "snooze", item: need.item.id, until }, PAGE)).status).toBe(400);
+    // A chat can't snooze, through the new write or the old one.
+    expect(
+      (await items(DEV, { op: "snooze", item: need.item.id, until }, fromChat(DEV))).status,
+    ).toBe(403);
     const snooze = (body, headers = PAGE) =>
       hubCall("/fleet/snooze", { method: "POST", headers, body });
     expect((await snooze({ until, need }, { ...PAGE, ...fromChat(DEV) })).status).toBe(403);
@@ -129,5 +130,31 @@ describe("#99: one of each, on the running hub", () => {
       { key: "need:deploy-1" },
     ]);
     expect((await snooze({ until: null, row })).body.snoozes).toEqual([]);
+  });
+
+  it("keeps the old phone-now read and the old snooze writes working for older builds", async () => {
+    await items(DEV, { op: "create", title: "Footer", by: "agent" }, fromChat(DEV));
+    await items(
+      DEV,
+      { op: "block", item: 2, kind: "approval", text: "Merge it?", by: "agent" },
+      fromChat(DEV),
+    );
+    const old = await hubCall("/fleet/phone-now");
+    expect(old.status).toBe(200);
+    const need = old.body.needs.find((entry) => entry.text === "Merge it?");
+    expect(need).toBeDefined();
+
+    const until = "2099-01-01T00:00:00.000Z";
+    expect((await items(DEV, { op: "snooze", item: need.item.id, until }, PAGE)).status).toBe(200);
+    const needs = (await hubCall("/fleet/needs")).body.needs;
+    expect(needs.find((entry) => entry.text === "Merge it?")).toBeUndefined();
+
+    const row = { key: "need:deploy-2", rowAt: "x", title: "Deploy", detail: "failed", until };
+    const post = (headers) => hubCall("/fleet/phone-now", { method: "POST", headers, body: row });
+    expect((await post({ ...PAGE, ...fromChat(DEV) })).status).toBe(403);
+    expect((await post(PAGE)).status).toBe(200);
+    expect((await hubCall("/fleet/needs")).body.rowSnoozes).toMatchObject([
+      { key: "need:deploy-2" },
+    ]);
   });
 });

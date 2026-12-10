@@ -1739,9 +1739,40 @@ async function handleWorkItems(pathname, req, res, login) {
   }
   if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
   const body = await readJsonBody(req);
-  if (isSnoozeWrite(body))
-    return (send(res, 400, { error: "Snooze through POST /fleet/snooze." }), true);
+  // #99 compat (2026-12-10): older T3 builds snooze here; Rigo's alone, like POST /fleet/snooze.
+  // Remove one release batch after #99 ships.
+  if (isSnoozeWrite(body) && snoozeRefused(req, body, res)) return true;
   return writeWorkItems(threadId, body, req, res, login);
+}
+
+/** #99: only Rigo snoozes, never a chat; answers 403 and returns true when refused. */
+function snoozeRefused(req, body, res) {
+  if (!senderOf(req.headers) && body?.by !== "agent") return false;
+  send(res, 403, { error: "Only Rigo snoozes." });
+  return true;
+}
+
+/** #99: the one Needs you, for the computer and the phone. */
+function needsBody() {
+  const doc = notesDocument();
+  const chats = reportedChats();
+  const view = needsView(
+    namedWorkItems(doc),
+    chats,
+    ticketList(doc),
+    Date.now(),
+    rowSnoozesOf(doc),
+    projectAppsNow(),
+    accountabilityNeeds(doc, chats),
+  );
+  // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
+  const threads = reportedThreads();
+  return {
+    ...view,
+    needs: tagMaybeSettled(view.needs, threads),
+    asks: tagMaybeSettled(view.asks, threads),
+    reminders: activeReminders(doc, chats),
+  };
 }
 
 /**
@@ -1750,8 +1781,7 @@ async function handleWorkItems(pathname, req, res, login) {
  */
 async function snoozeFrom(req, res, login) {
   const body = (await readJsonBody(req)) ?? {};
-  if (senderOf(req.headers) || body.by === "agent")
-    return send(res, 403, { error: "Only Rigo snoozes." });
+  if (snoozeRefused(req, body, res)) return;
   const until = body.until ?? null;
   if (body.row) {
     const result = changeProjects(login, (doc, at) => snoozeRow(doc, { ...body.row, until }, at));
@@ -2146,29 +2176,22 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/accountability/"))
     return handleAccountability(pathname, req, res, login);
   if (pathname.startsWith("/fleet/release/")) return handleReleaseBatch(pathname, req, res);
-  if (pathname === "/fleet/needs" && req.method === "GET") {
-    // #99: the one Needs you, for the computer and the phone (GET /fleet/phone-now retired).
-    const doc = notesDocument();
-    const chats = reportedChats();
-    const view = needsView(
-      namedWorkItems(doc),
-      chats,
-      ticketList(doc),
-      Date.now(),
-      rowSnoozesOf(doc),
-      projectAppsNow(),
-      accountabilityNeeds(doc, chats),
-    );
-    // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
-    const threads = reportedThreads();
-    send(res, 200, {
-      ...view,
-      needs: tagMaybeSettled(view.needs, threads),
-      asks: tagMaybeSettled(view.asks, threads),
-      reminders: activeReminders(doc, chats),
-    });
+  // #99 compat (2026-12-10): older T3 builds read GET and snooze rows by POST /fleet/phone-now.
+  // Same builder and store as /fleet/needs and /fleet/snooze. Remove one batch after #99 ships.
+  if (pathname === "/fleet/phone-now" && req.method === "GET") {
+    const view = needsBody();
+    send(res, 200, { ...view, needs: view.needs.filter((need) => need.question === undefined) });
     return true;
   }
+  if (pathname === "/fleet/phone-now" && req.method === "POST") {
+    const body = (await readJsonBody(req)) ?? {};
+    if (snoozeRefused(req, body, res)) return true;
+    const result = changeProjects(login, (doc, at) => snoozeRow(doc, body, at));
+    send(res, result?.error ? 400 : 200, result);
+    return true;
+  }
+  if (pathname === "/fleet/needs" && req.method === "GET")
+    return (send(res, 200, needsBody()), true);
   if (pathname === "/fleet/snooze" && req.method === "POST")
     return (await snoozeFrom(req, res, login), true);
   // #8: "Remind me at my computer": save or clear one reminder ({ key, clear: true }).
@@ -2460,6 +2483,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/nav" ||
         pathname === "/fleet/sidebar" ||
         pathname === "/fleet/needs" ||
+        pathname === "/fleet/phone-now" ||
         pathname === "/fleet/snooze" ||
         pathname === "/fleet/reminders" ||
         pathname === "/fleet/items-home" ||

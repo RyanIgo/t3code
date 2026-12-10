@@ -73,21 +73,23 @@ export interface LegacyRepoSearch {
 /**
  * The repo page (and ticket) an older address opened, or null when it isn't a repo link:
  * `/hub/repos?path=/fleet/project?app=X[#ticket-y][&ticket=y][&view=classic]` and
- * `/hub/overview?open=repo:X`.
+ * `/hub/overview?open=repo:X[#ticket-y]` (the hub's /fleet/project forward keeps the `#`).
  */
 export function legacyRepoLink(
   page: string,
   search: LegacyRepoSearch,
+  hash = "",
 ): { readonly app: string; readonly ticket: string | null } | null {
   if (page === "overview") {
     const open = search.open ?? "";
     const app = open.startsWith("repo:") ? open.slice("repo:".length) : "";
-    return app ? { app, ticket: null } : null;
+    return app ? { app, ticket: ticketOfHash(hash.replace(/^#/, "")) } : null;
   }
   if (page !== "repos" || !search.path?.startsWith("/fleet/project?")) return null;
-  const [query = "", hash = ""] = search.path.slice("/fleet/project?".length).split("#");
+  const [query = "", fragment = ""] = search.path.slice("/fleet/project?".length).split("#");
   const app = new URLSearchParams(query).get("app");
   if (!app) return null;
-  const fromHash = /^ticket-([\w-]{1,40})$/.exec(hash)?.[1] ?? null;
-  return { app, ticket: search.ticket ?? fromHash };
+  return { app, ticket: search.ticket ?? ticketOfHash(fragment) };
 }
+
+const ticketOfHash = (hash: string) => /^ticket-([\w-]{1,40})$/.exec(hash)?.[1] ?? null;

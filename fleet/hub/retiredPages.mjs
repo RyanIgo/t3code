@@ -6,7 +6,8 @@ export function retiredPageForward(pathname, search = "") {
   if (pathname === "/fleet/repos") return "/hub/overview";
   if (pathname === "/fleet/machines") return "/hub/machines";
   if (pathname !== "/fleet/project") return null;
-  // The repo page: T3's home turns `open=repo:<app>` into the repo's own /repos/<name> address.
+  // The repo page: T3's home turns `open=repo:<app>` into /repos/<name>. The browser keeps a
+  // bookmark's #ticket-<id> across this redirect, and T3's home opens that ticket.
   const app = new URLSearchParams(search).get("app")?.trim();
   return app ? `/hub/overview?open=${encodeURIComponent(`repo:${app}`)}` : "/hub/overview";
 }

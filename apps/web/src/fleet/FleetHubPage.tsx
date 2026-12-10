@@ -134,7 +134,7 @@ export function FleetHubPage({ page, search: parsed }: { page: string; search: F
   const router = useRouter();
   const links = useRepoLinks();
   const home = useHubHomeStatus();
-  const legacy = legacyRepoLink(page, search);
+  const legacy = legacyRepoLink(page, search, router.state.location.hash);
   const forward =
     legacy && (home.loaded || home.error !== null) ? links.href(legacy.app, legacy.ticket) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- swaps an older address for the repo's own once the repo list is in

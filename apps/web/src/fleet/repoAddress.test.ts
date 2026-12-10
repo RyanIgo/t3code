@@ -74,6 +74,13 @@ describe("older addresses forward to /repos/<name>", () => {
     expect(forward("overview", {})).toBeNull();
   });
 
+  it("keeps the ticket of an old /fleet/project bookmark the hub forwarded (#99)", () => {
+    const link = legacyRepoLink("overview", { open: "repo:Precon" }, "#ticket-k1");
+    expect(link).toEqual({ app: "Precon", ticket: "k1" });
+    expect(legacyRepoLink("overview", { open: "repo:Precon" }, "ticket-k1")?.ticket).toBe("k1");
+    expect(legacyRepoLink("overview", { open: "repo:Precon" }, "#top")?.ticket).toBeNull();
+  });
+
   it("the hub's own older page: …&view=classic", () => {
     expect(forward("repos", { path: OLD_PATH("Legacy apps"), view: "classic" })).toBe(
       "/repos/legacy-apps",
