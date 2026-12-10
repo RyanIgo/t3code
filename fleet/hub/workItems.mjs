@@ -336,7 +336,7 @@ function touch(state, item, at, by, what) {
         ...(item.changes ?? []).filter(
           (change) => toggle(what) === undefined || toggle(change.what) !== toggle(what),
         ),
-        { version: state.version, what: clip(what, 160) },
+        { version: state.version, what: String(what).slice(0, MAX_WHAT) },
       ]
         .filter((change) => change.version > seenOf(state, item))
         .slice(-MAX_CHANGES);
@@ -345,6 +345,24 @@ function touch(state, item, at, by, what) {
 /** The last change version the agent has read on this item. */
 const seenOf = (state, item) => item.agentSeen ?? state.agentSeen ?? 0;
 const firstLine = (text) => String(text ?? "").split("\n")[0];
+
+// #73: a wake relays Rigo's words whole (an answer, a note, why a check failed): up to 1,000
+// characters, then a pointer to the item. The question it answers is only quoted short.
+export const RELAY_MAX = 1000;
+export function relayText(text, max = RELAY_MAX) {
+  const flat = String(text ?? "")
+    .trim()
+    .replace(/\s*\n\s*/g, " / ");
+  return flat.length > max ? `${flat.slice(0, max)}… (more on the item)` : flat;
+}
+const quoteShort = (text, max = 120) => {
+  const line = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+};
+// Room for a short quote plus the relayed text and its pointer.
+const MAX_WHAT = RELAY_MAX + 200;
 
 /**
  * One change to a chat's items: create, update, status, comment, result (pass/fail a test card),
@@ -594,7 +612,7 @@ export function changeItems(
       unhold(item, "test");
     item.comments.push(comment);
     settleStatus(item);
-    touch(state, item, at, by, `${kind}: ${firstLine(text) || "a picture"}`);
+    touch(state, item, at, by, `${kind}: ${relayText(text) || "a picture"}`);
     return { state, item, comment };
   }
   if (op === "result") {
@@ -621,7 +639,7 @@ export function changeItems(
       item,
       at,
       by,
-      `${body.outcome === "pass" ? "passed" : "failed"} "${firstLine(test.text)}"${comment.text ? `: ${firstLine(comment.text)}` : ""}`,
+      `${body.outcome === "pass" ? "passed" : "failed"} "${quoteShort(test.text)}"${comment.text ? `: ${relayText(comment.text)}` : ""}`,
     );
     return { state, item, comment };
   }
@@ -633,7 +651,7 @@ export function changeItems(
     if (!answer) return { error: "An answer needs text." };
     question.answer = { text: answer, by, at };
     settleStatus(item);
-    touch(state, item, at, by, `answered "${firstLine(question.text)}": ${answer}`);
+    touch(state, item, at, by, `answered "${quoteShort(question.text)}": ${relayText(answer)}`);
     return { state, item, comment: question };
   }
   if (op === "question-snooze") {
@@ -812,7 +830,7 @@ export function changeItems(
       item,
       at,
       by,
-      `answered what you raised ("${firstLine(item.blocked.text)}"): ${answer}`,
+      `answered what you raised ("${quoteShort(item.blocked.text)}"): ${relayText(answer)}`,
     );
     return { state, item };
   }
@@ -1285,10 +1303,15 @@ function changeChatAsks(state, body, { at, by, id }) {
     ask.answeredAt = at;
     ask.answer = answer;
     if (answer !== "got it")
-      tellAgent(state, `Rigo answered your question "${firstLine(ask.text)}": ${answer}`, "next", {
-        at,
-        id,
-      });
+      tellAgent(
+        state,
+        `Rigo answered your question "${quoteShort(ask.text)}": ${relayText(answer)}`,
+        "next",
+        {
+          at,
+          id,
+        },
+      );
     touch(state, null, at, by);
     return { state };
   }

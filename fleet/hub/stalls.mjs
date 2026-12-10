@@ -1,7 +1,9 @@
-// Stalled helpers (#68, C11): a helper that misses its check-ins for 20 minutes wakes the dev
-// thread first, which restarts or reassigns it. Rigo is flagged on Needs you only when it stays
-// quiet 20 minutes after that wake. #72: a helper that merges or blocks wakes the dev thread too,
-// with the next step. Each wake is logged on the item's Activity as the hub's. Pure.
+// Stalled helpers (#68): a helper quiet 20 minutes wakes the dev thread; Rigo is flagged only 20
+// minutes after that. #72: a helper's merge or block wakes the dev thread with the next step.
+// #76: a merge wakes once, waits while the dev thread is busy, is dropped once the dev thread
+// acted on the item; stall checks stop at the merge note. Pure.
+
+import { relayText } from "./workItems.mjs";
 
 export const STALL_MS = 20 * 60_000;
 const HELPER_STAGES = new Set(["helper", "building"]);
@@ -16,12 +18,29 @@ export function lastAgentAt(item) {
   return times.length === 0 ? null : times.toSorted().at(-1);
 }
 
-/** Whether a helper has the item and nothing else explains its silence (a raised block). */
-const helperOn = (item) =>
-  item.status === "agent" &&
-  HELPER_STAGES.has(item.progress?.stage) &&
-  !(item.blocked && !item.blocked.answeredAt) &&
-  !item.stashed;
+/** #76: when a merge note was last posted on the item, or null. */
+export function lastMergeNoteAt(item) {
+  const times = (item.comments ?? [])
+    .filter((c) => c.by === "agent" && c.kind === "note" && MERGED_NOTE.test(c.text ?? ""))
+    .map((c) => c.at);
+  return times.length === 0 ? null : times.toSorted().at(-1);
+}
+
+/**
+ * Whether a helper has the item and nothing else explains its silence (a raised block, or #76:
+ * the helper already posted its merge note and nothing came after it).
+ */
+const helperOn = (item) => {
+  if (
+    item.status !== "agent" ||
+    !HELPER_STAGES.has(item.progress?.stage) ||
+    (item.blocked && !item.blocked.answeredAt) ||
+    item.stashed
+  )
+    return false;
+  const merged = lastMergeNoteAt(item);
+  return !(merged && merged >= (item.progress?.at ?? "") && merged >= (item.pickedUpAt ?? ""));
+};
 
 /** The item's stall now: none, "wake" (tell the dev thread) or "flag" (still stuck: tell Rigo). */
 export function stallOf(item, nowMs) {
@@ -74,11 +93,10 @@ export function planStallWake(state, threadId, at) {
 
 const MAX_WAKES = 10;
 const MERGED_NOTE = /^Merged into the dev branch at /;
-const firstLine = (text) =>
-  String(text ?? "")
-    .split("\n")[0]
-    .trim()
-    .slice(0, 300);
+// The commit a merge note names ("Merged into the dev branch at <sha>").
+const mergeSha = (text) =>
+  /^Merged into the dev branch at ([0-9a-f]{7,40})\b/i.exec(text ?? "")?.[1]?.toLowerCase() ?? null;
+const sameSha = (a, b) => a.startsWith(b) || b.startsWith(a);
 
 function hubActivity(state, item, at, what) {
   state.activity = [
@@ -113,13 +131,30 @@ export function planHelperWake(state, body, item, { at, id, actor, owner }) {
   if (!event || !state || !item) return false;
   const wakeId = `fleet-wake:helper-${owner}-${id}`;
   if ((state.phoneWakes ?? []).some((wake) => wake.id === wakeId)) return false;
+  if (event === "merged") {
+    // #76: one wake per merge. The same commit noted again (a retry, a second note) is quiet, and
+    // so is a sha-less repeat once the dev thread has acted on the item since the last wake.
+    const sha = mergeSha(body.text);
+    const told = item.mergeWakes ?? [];
+    if (sha && told.some((entry) => entry.sha && sameSha(entry.sha, sha))) return false;
+    const last = told.at(-1);
+    if (!sha && last && devActedSince(state, item, owner, last.at)) return false;
+    item.mergeWakes = [...told, { at, sha }].slice(-10);
+  }
   const text =
     event === "merged"
-      ? `[Hub] Helper finished #${item.number}: ${firstLine(body.text)}. Next: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.`
-      : `[Hub] Helper blocked on #${item.number}: ${firstLine(body.text)}. Decide it yourself if it's yours; otherwise file it for Rigo.`;
-  state.phoneWakes = [...(state.phoneWakes ?? []), { id: wakeId, at, mode: "queue", text }].slice(
-    -MAX_WAKES,
-  );
+      ? `[Hub] Helper finished #${item.number}: ${relayText(body.text)}\nNext: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.`
+      : `[Hub] Helper blocked on #${item.number}: ${relayText(body.text)}\nDecide it yourself if it's yours; otherwise file it for Rigo.`;
+  state.phoneWakes = [
+    ...(state.phoneWakes ?? []),
+    {
+      id: wakeId,
+      at,
+      mode: "queue",
+      text,
+      ...(event === "merged" ? { kind: "helper-merged", item: item.number } : {}),
+    },
+  ].slice(-MAX_WAKES);
   hubActivity(
     state,
     item,
@@ -129,4 +164,41 @@ export function planHelperWake(state, body, item, { at, id, actor, owner }) {
       : "woke the dev thread: helper blocked",
   );
   return true;
+}
+
+/**
+ * #76: whether the dev thread (the chat that owns the items, or an agent write with no calling
+ * chat) posted a card or note on the item after `since`, by the chat's Activity log.
+ */
+export function devActedSince(state, item, owner, since) {
+  return (state?.activity ?? []).some(
+    (entry) =>
+      entry.item === item.number &&
+      entry.at > since &&
+      entry.by === "agent" &&
+      (entry.actor == null || entry.actor === owner) &&
+      (entry.op === "comment" || entry.op === "replace-test"),
+  );
+}
+
+/**
+ * #76: which of a chat's pending merge wakes to deliver now. A merge wake waits while the dev
+ * thread is busy (it would only queue behind the turn and land after the dev thread already
+ * pulled and posted the card), and is dropped once the dev thread has acted on its item since.
+ * Returns { send, drop }: the wakes to hand out now and the ids to delete.
+ */
+export function mergeWakesNow(state, owner, { busy }) {
+  const send = [];
+  const drop = [];
+  const byNumber = new Map((state?.items ?? []).map((item) => [item.number, item]));
+  for (const wake of state?.phoneWakes ?? []) {
+    if (wake.kind !== "helper-merged") {
+      send.push(wake);
+      continue;
+    }
+    const item = byNumber.get(wake.item);
+    if (!item || devActedSince(state, item, owner, wake.at)) drop.push(wake.id);
+    else if (!busy) send.push(wake);
+  }
+  return { send, drop };
 }

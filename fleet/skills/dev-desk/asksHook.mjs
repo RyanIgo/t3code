@@ -128,14 +128,36 @@ export function unfiledQuestions({ asks, startedAt, reply, waiting = [] }) {
 }
 
 /**
+ * #76: the asks from before this turn that are due a reminder: never reminded (`remindedAt`, the
+ * hub's record shared with its settle check), or Rigo has written in the chat since the last one.
+ * Once per ask per Rigo message; nothing new from him, nothing to say.
+ */
+export function asksToRemind({ asks, startedAt, rigoSpokeAt = null }) {
+  const spoke = rigoSpokeAt ? Date.parse(rigoSpokeAt) : Number.NaN;
+  return (asks ?? []).filter((ask) => {
+    if (startedAt && ask.at && ask.at >= startedAt) return false;
+    if (!ask.remindedAt) return true;
+    return !Number.isNaN(spoke) && spoke > Date.parse(ask.remindedAt);
+  });
+}
+
+/**
  * The Stop hook's answer: null (let the turn end) or { decision: "block", reason }. Only in a T3
  * chat, never on the hook's own continuation (stop_hook_active: once per turn). The agent owns its
  * asks: it files each new question on a Work Item (that is what reaches Rigo) and clears the ones
  * that are settled; the hook only reminds it.
  */
-export function stopHookDecision({ input, threadId, asks, startedAt, reply, waiting = [] }) {
+export function stopHookDecision({
+  input,
+  threadId,
+  asks,
+  startedAt,
+  reply,
+  waiting = [],
+  rigoSpokeAt = null,
+}) {
   if (!threadId || input?.stop_hook_active) return null;
-  const older = (asks ?? []).filter((ask) => !startedAt || !ask.at || ask.at < startedAt);
+  const older = asksToRemind({ asks, startedAt, rigoSpokeAt });
   const unfiled = unfiledQuestions({ asks, startedAt, reply, waiting });
   if (older.length === 0 && unfiled.length === 0) return null;
   const reason = [];

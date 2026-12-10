@@ -11,6 +11,7 @@ import {
   backupQuestions,
   lastReplyText,
   stopHookDecision,
+  asksToRemind,
   turnStartedAt,
   unfiledQuestions,
 } from "./asksHook.mjs";
@@ -453,7 +454,7 @@ async function asks(options) {
       signal: AbortSignal.timeout(4_000),
     });
     if (!response.ok) return;
-    const { asks: open, waiting } = await response.json();
+    const { asks: open, waiting, rigoSpokeAt } = await response.json();
     const list = Array.isArray(open) ? open : [];
     if (input.stop_hook_active) {
       // The agent had its turn to file them: whatever it left goes to Rigo as it is.
@@ -482,8 +483,28 @@ async function asks(options) {
         JSON.stringify({ questions: unfiled, at: new Date().toISOString() }),
       );
     } else NodeFS.rmSync(pendingPath, { force: true });
-    const decision = stopHookDecision({ input, threadId, asks: list, startedAt, reply, waiting });
-    if (decision) process.stdout.write(`${JSON.stringify(decision)}\n`);
+    const decision = stopHookDecision({
+      input,
+      threadId,
+      asks: list,
+      startedAt,
+      reply,
+      waiting,
+      rigoSpokeAt,
+    });
+    if (decision) {
+      // #76: record what this check reminded of, so it (and the hub's settle check) stays quiet
+      // about those asks until Rigo writes again.
+      const keys = asksToRemind({ asks: list, startedAt, rigoSpokeAt }).map((ask) => ask.key);
+      if (keys.length > 0)
+        await fetch(`${origin}/fleet/asks/${encodeURIComponent(threadId)}/reminded`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ keys }),
+          signal: AbortSignal.timeout(4_000),
+        }).catch(() => undefined);
+      process.stdout.write(`${JSON.stringify(decision)}\n`);
+    }
     return;
   }
   const chat = flags(options).chat || thisThread();

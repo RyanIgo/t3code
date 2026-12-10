@@ -254,7 +254,7 @@ describe("work items", () => {
       text: "Too tall\nsee shot",
     }).state;
     state = apply(state, { op: "comment", item: 1, kind: "note", text: "Done" }, "agent").state;
-    expect(itemsView(state).items[0].unread).toEqual(["new item", "note: Too tall"]);
+    expect(itemsView(state).items[0].unread).toEqual(["new item", "note: Too tall / see shot"]);
     state = { ...state, agentSeen: state.version };
     expect(itemsView(state).items[0].unread).toEqual([]);
     state = apply(state, { op: "pin", item: 1 }).state;
@@ -1451,5 +1451,80 @@ describe("Done needs a passed card newer than Rigo's feedback (#83)", () => {
       "agent",
     ).state;
     expect(state.items[0].status).toBe("done");
+  });
+});
+
+describe("wakes carry Rigo's full answer (#73)", () => {
+  const longQuestion =
+    "How should Rigo sign in on the hub page: a simple password, a passkey, or Tailscale identity headers, and should it expire after a day or stay signed in on his own devices until he signs out?";
+  const changesOf = (state) => itemsView(state).items[0].unread;
+
+  it("an answer to a long question reaches the wake whole", () => {
+    const step = (state, body, time, by = "Rigo") => {
+      const result = changeItems(state, body, {
+        at: `2026-12-04T${time}.000Z`,
+        by,
+        id: `a${time}`,
+      });
+      if (result.error) throw new Error(result.error);
+      return result;
+    };
+    let state = step(emptyItems(), { op: "mode", mode: "realtime" }, "15:00:00").state;
+    state = step(state, { op: "create", title: "Sign-in" }, "15:00:01").state;
+    const asked = step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        text: longQuestion,
+        options: ["Password", "Passkey"],
+      },
+      "15:00:02",
+      "agent",
+    );
+    state = step(
+      asked.state,
+      {
+        op: "answer",
+        item: 1,
+        question: asked.comment.id,
+        answer: "Right now just use simple password",
+      },
+      "15:00:03",
+    ).state;
+    expect(changesOf(state).at(-1)).toContain("Right now just use simple password");
+    const woken = planWake(state, "t1", "2026-12-04T15:01:00.000Z");
+    expect(woken.wake.text).toContain("Right now just use simple password");
+  });
+
+  it("a long note or failed check is relayed up to 1,000 characters, then points at the item", () => {
+    let state = apply(emptyItems(), { op: "create", title: "Header" }).state;
+    const long = `${"word ".repeat(300)}END`;
+    state = apply(state, { op: "comment", item: 1, kind: "note", text: long }).state;
+    const note = changesOf(state).at(-1);
+    expect(note.startsWith(`note: ${long.slice(0, 1000)}`)).toBe(true);
+    expect(note).toMatch(/… \(more on the item\)$/);
+    const carded = apply(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "test",
+        text: "Check the header",
+        build: "abc1234",
+        preview: "http://localhost:5740/x",
+      },
+      "agent",
+    );
+    const why = "Still overlaps the menu on the phone.\nSee the second line too: it wraps.";
+    state = apply(carded.state, {
+      op: "result",
+      item: 1,
+      test: carded.comment.id,
+      outcome: "fail",
+      text: why,
+    }).state;
+    expect(changesOf(state).at(-1)).toContain("it wraps.");
   });
 });

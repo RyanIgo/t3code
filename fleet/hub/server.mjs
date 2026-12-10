@@ -61,7 +61,15 @@ import {
 import { agentName, itemsApp, needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
-import { chatAsks, waitingItemNumbers, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
+import {
+  chatAsks,
+  waitingItemNumbers,
+  planSettleWake,
+  tagMaybeSettled,
+  idle as threadIdle,
+  rigoSpokeAt,
+  stampReminded,
+} from "./staleAsks.mjs";
 import { handoversDue, planHandovers } from "./backlogQueue.mjs";
 import {
   changeItems,
@@ -75,7 +83,7 @@ import {
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, liveCheck } from "./liveCheck.mjs";
 import { batchClearance } from "./releaseBatches.mjs";
-import { planHelperWake, planStallWake, stallWakeDue } from "./stalls.mjs";
+import { mergeWakesNow, planHelperWake, planStallWake, stallWakeDue } from "./stalls.mjs";
 import {
   AGENT_MODES,
   applySeeds,
@@ -1006,7 +1014,13 @@ function planWakes() {
         // #68: a helper gone quiet wakes its dev thread before Rigo hears of it.
         stallWakeDue(state, now) ||
         // #6: an ask whose chat moved on since; its agent is asked once to confirm or clear it.
-        planSettleWake(state, threadId, threads.get(threadId), nowIso) !== null),
+        planSettleWake(
+          state,
+          threadId,
+          threads.get(threadId),
+          nowIso,
+          notesDocument().asksReminded?.[threadId],
+        ) !== null),
   );
   // #15: a backlog item queued on an agent chat is handed over once that chat goes idle.
   const handovers = handoversDue(notesDocument(), threads, now, hubWakes).length > 0;
@@ -1025,8 +1039,27 @@ function planWakes() {
     for (const [threadId] of due) {
       const next = planWake(doc.workItems?.[threadId], threadId, at);
       if (next) doc.workItems[threadId] = next;
-      const settle = planSettleWake(doc.workItems?.[threadId], threadId, threads.get(threadId), at);
-      if (settle) doc.workItems[threadId] = settle;
+      const settle = planSettleWake(
+        doc.workItems?.[threadId],
+        threadId,
+        threads.get(threadId),
+        at,
+        doc.asksReminded?.[threadId],
+      );
+      if (settle) {
+        doc.workItems[threadId] = settle;
+        // #76: the settle wake counts as this ask's reminder for the end-of-turn check too.
+        const told = Object.keys(settle.settleWoken ?? {}).filter(
+          (key) => settle.settleWoken[key] === at,
+        );
+        doc.asksReminded ??= {};
+        doc.asksReminded[threadId] = stampReminded(
+          doc.asksReminded[threadId],
+          told,
+          chatAsks(doc, ticketList(doc), threadId).map((ask) => ask.key),
+          at,
+        );
+      }
       const stall = planStallWake(doc.workItems?.[threadId], threadId, at);
       if (stall) doc.workItems[threadId] = stall;
     }
@@ -1122,14 +1155,23 @@ async function handleDesk(pathname, req, res) {
     );
     if (!environmentId) return (send(res, 400, { error: "environmentId" }), true);
     wakeCollectors.set(environmentId, Date.now());
-    const threads = new Set(
-      (chatReports.get(environmentId)?.threads ?? []).map((thread) => thread?.id),
+    const reported = new Map(
+      (chatReports.get(environmentId)?.threads ?? [])
+        .filter((thread) => thread?.id)
+        .map((thread) => [thread.id, thread]),
     );
+    // #76: a helper's merge wake waits while its dev thread is busy and is dropped once the dev
+    // thread has acted on the item, so it never lands after the card is already posted.
+    const dropped = [];
     // The hub's change wake and the phone's messages (#8), oldest first.
     const jobs = Object.entries(notesDocument().workItems ?? {})
-      .filter(([threadId]) => threads.has(threadId))
-      .flatMap(([threadId, state]) =>
-        [...(state?.phoneWakes ?? []), ...(state?.wake ? [state.wake] : [])]
+      .filter(([threadId]) => reported.has(threadId))
+      .flatMap(([threadId, state]) => {
+        const merges = mergeWakesNow(state, threadId, {
+          busy: !threadIdle(reported.get(threadId)),
+        });
+        dropped.push(...merges.drop);
+        return [...merges.send, ...(state?.wake ? [state.wake] : [])]
           .filter((wake) => Date.now() - Date.parse(wake.at) < WAKE_KEEP_MS)
           .toSorted((a, b) => String(a.at).localeCompare(String(b.at)))
           .map((wake) => ({
@@ -1137,8 +1179,16 @@ async function handleDesk(pathname, req, res) {
             threadId,
             text: wake.text,
             mode: wake.mode === "steer" ? "steer" : "queue",
-          })),
-      );
+          }));
+      });
+    if (dropped.length > 0) {
+      const ids = new Set(dropped);
+      notes.change((doc) => {
+        for (const state of Object.values(doc.workItems ?? {}))
+          if (state?.phoneWakes?.some((wake) => ids.has(wake.id)))
+            state.phoneWakes = state.phoneWakes.filter((wake) => !ids.has(wake.id));
+      }, "hub");
+    }
     send(res, 200, { jobs });
     return true;
   }
@@ -2084,11 +2134,39 @@ async function handleProjects(pathname, req, res, login) {
     // #6: what this chat has in Rigo's court, for its agent's end-of-turn hook.
     const doc = notesDocument();
     const threadId = currentChat(doc, decodeURIComponent(asksMatch[1]));
+    const reminded = doc.asksReminded?.[threadId] ?? {};
+    const spoke = rigoSpokeAt(reportedThreads().get(threadId));
     send(res, 200, {
       threadId,
-      asks: chatAsks(doc, ticketList(doc), threadId),
+      // #76: when each ask was last reminded, and when Rigo last wrote in the chat, so the
+      // end-of-turn check reminds once per ask per Rigo message.
+      asks: chatAsks(doc, ticketList(doc), threadId).map((ask) => ({
+        ...ask,
+        remindedAt: reminded[ask.key] ?? null,
+      })),
+      rigoSpokeAt: spoke === null ? null : new Date(spoke).toISOString(),
       waiting: waitingItemNumbers(doc?.workItems?.[threadId]),
     });
+    return true;
+  }
+  const remindedMatch = /^\/fleet\/asks\/([\w:.%-]{1,300})\/reminded$/.exec(pathname);
+  if (remindedMatch && req.method === "POST") {
+    // #76: the end-of-turn check reminded the agent of these asks.
+    const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
+    const keys = Array.isArray(body?.keys)
+      ? body.keys.filter((key) => typeof key === "string").slice(0, 100)
+      : [];
+    notes.change((doc, at) => {
+      const threadId = currentChat(doc, decodeURIComponent(remindedMatch[1]));
+      doc.asksReminded ??= {};
+      doc.asksReminded[threadId] = stampReminded(
+        doc.asksReminded[threadId],
+        keys,
+        chatAsks(doc, ticketList(doc), threadId).map((ask) => ask.key),
+        at,
+      );
+    }, login);
+    send(res, 200, { ok: true });
     return true;
   }
   if (pathname === "/fleet/how-it-works" && req.method === "GET") {

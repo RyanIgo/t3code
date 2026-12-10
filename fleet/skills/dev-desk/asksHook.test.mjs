@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  asksToRemind,
   backupQuestions,
   itemRefs,
   lastReplyText,
@@ -174,5 +175,36 @@ describe("questions left only in the reply (#54)", () => {
       reply: "Done.",
     });
     expect(decision.reason).toContain("Clear each one he answered");
+  });
+});
+
+describe("one reminder per ask per Rigo message (#76)", () => {
+  const open = { ...ask("2026-12-04T10:00:00Z"), key: "block:i1:x" };
+  const turn = (extra) =>
+    stopHookDecision({ input: {}, threadId: "t1", startedAt: "2026-12-04T11:00:00Z", ...extra });
+
+  it("reminds of an ask never reminded", () => {
+    expect(turn({ asks: [open] })?.decision).toBe("block");
+  });
+
+  it("stays quiet on later turns when Rigo hasn't written since the reminder", () => {
+    const reminded = { ...open, remindedAt: "2026-12-04T11:05:00Z" };
+    expect(turn({ asks: [reminded], rigoSpokeAt: "2026-12-04T10:30:00Z" })).toBeNull();
+    expect(turn({ asks: [reminded], rigoSpokeAt: null })).toBeNull();
+    // Five wakes in a row, nothing from Rigo: still quiet.
+    for (let i = 0; i < 5; i += 1)
+      expect(turn({ asks: [reminded], startedAt: `2026-12-04T12:0${i}:00Z` })).toBeNull();
+  });
+
+  it("reminds once more after Rigo writes again", () => {
+    const reminded = { ...open, remindedAt: "2026-12-04T11:05:00Z" };
+    expect(turn({ asks: [reminded], rigoSpokeAt: "2026-12-04T11:10:00Z" })?.decision).toBe("block");
+    expect(
+      asksToRemind({
+        asks: [reminded],
+        startedAt: "2026-12-04T11:00:00Z",
+        rigoSpokeAt: "2026-12-04T11:10:00Z",
+      }).map((a) => a.key),
+    ).toEqual(["block:i1:x"]);
   });
 });

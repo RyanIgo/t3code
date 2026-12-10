@@ -6,7 +6,9 @@ import {
   waitingItemNumbers,
   movedOn,
   planSettleWake,
+  remindDue,
   SETTLE_WAKE_IDLE_MS,
+  stampReminded,
   tagMaybeSettled,
 } from "./staleAsks.mjs";
 import { changeItems, emptyItems, itemSummary } from "./workItems.mjs";
@@ -161,7 +163,7 @@ describe("the backstop wake", () => {
   const done = "2026-12-04T10:31:00Z";
   const later = new Date(Date.parse(done) + SETTLE_WAKE_IDLE_MS).toISOString();
 
-  it("wakes the agent once per ask after the chat moved on and went idle", () => {
+  it("wakes the agent once per ask per Rigo message after the chat moved on and went idle", () => {
     const { state } = chatWithAsks();
     const thread = idleThread(spoke, done);
     const woken = planSettleWake(state, "t1", thread, later);
@@ -169,16 +171,24 @@ describe("the backstop wake", () => {
     expect(woken.wake.text).toMatch(/question on #1/);
     expect(woken.wake.mode).toBe("queue");
     expect(Object.keys(woken.settleWoken)).toHaveLength(2);
-    // The machine collected the wake; the same asks never wake it again.
+    // The machine collected the wake; with nothing new from Rigo the same asks stay quiet (#76).
     delete woken.wake;
     expect(
       planSettleWake(
         woken,
         "t1",
-        idleThread("2026-12-04T11:00:00Z", "2026-12-04T11:01:00Z"),
+        idleThread(spoke, "2026-12-04T11:01:00Z"),
         "2026-12-04T12:00:00Z",
       ),
     ).toBeNull();
+    // A new message from Rigo: one more reminder.
+    const again = planSettleWake(
+      woken,
+      "t1",
+      idleThread("2026-12-04T11:00:00Z", "2026-12-04T11:01:00Z"),
+      "2026-12-04T12:00:00Z",
+    );
+    expect(again.wake.text).toMatch(/approval on #1/);
   });
 
   it("waits while the chat works, right after its turn, or with another wake pending", () => {
@@ -225,5 +235,41 @@ describe("items already waiting on Rigo (#54)", () => {
       ],
     };
     expect(waitingItemNumbers(state)).toEqual([1, 3, 4]);
+  });
+});
+
+describe("each ask reminds once per Rigo message (#76)", () => {
+  const spoke = "2026-12-04T10:30:00Z";
+  const done = "2026-12-04T10:31:00Z";
+  const later = new Date(Date.parse(done) + SETTLE_WAKE_IDLE_MS).toISOString();
+
+  it("the settle check stays quiet about asks the end-of-turn check already reminded since", () => {
+    const { state } = chatWithAsks();
+    const keys = chatAsks({ workItems: { t1: state } }, [], "t1").map((ask) => ask.key);
+    const reminded = stampReminded({}, keys, keys, "2026-12-04T10:31:00Z");
+    expect(planSettleWake(state, "t1", idleThread(spoke, done), later, reminded)).toBeNull();
+    // Rigo writes again: one reminder.
+    const next = planSettleWake(
+      state,
+      "t1",
+      idleThread("2026-12-04T10:40:00Z", "2026-12-04T10:41:00Z"),
+      "2026-12-04T10:50:00Z",
+      reminded,
+    );
+    expect(next.wake.text).toMatch(/question on #1/);
+  });
+
+  it("remindDue: never reminded, or Rigo wrote since the last one", () => {
+    expect(remindDue(null, null)).toBe(true);
+    expect(remindDue("2026-12-04T10:00:00Z", null)).toBe(false);
+    expect(remindDue("2026-12-04T10:00:00Z", Date.parse("2026-12-04T09:59:00Z"))).toBe(false);
+    expect(remindDue("2026-12-04T10:00:00Z", Date.parse("2026-12-04T10:01:00Z"))).toBe(true);
+  });
+
+  it("the reminder record keeps only open asks", () => {
+    expect(stampReminded({ gone: "x", a: "y" }, ["b"], ["a", "b"], "t")).toEqual({
+      a: "y",
+      b: "t",
+    });
   });
 });

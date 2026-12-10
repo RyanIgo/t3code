@@ -152,6 +152,27 @@ export function rigoSpokeAt(thread) {
   );
 }
 
+/**
+ * #76: whether an ask is due a reminder: never reminded, or Rigo has written in the chat since
+ * the last one. Once per ask per Rigo message; nothing new from him, no reminder.
+ */
+export function remindDue(remindedAt, spokeMs) {
+  const reminded = time(remindedAt);
+  if (reminded === null) return true;
+  return spokeMs != null && spokeMs > reminded;
+}
+
+/**
+ * #76: the chat's reminder record (doc.asksReminded[thread]) with `keys` stamped at `at` and the
+ * keys no longer open dropped, so the record doesn't grow forever.
+ */
+export function stampReminded(record, keys, openKeys, at) {
+  const keep = new Set(openKeys);
+  const next = Object.fromEntries(Object.entries(record ?? {}).filter(([key]) => keep.has(key)));
+  for (const key of keys) if (keep.has(key)) next[key] = at;
+  return next;
+}
+
 /** The chat moved on since the ask: Rigo wrote in it afterwards. */
 export function movedOn(thread, askAt) {
   const spoke = rigoSpokeAt(thread);
@@ -171,7 +192,8 @@ export function tagMaybeSettled(entries, threads) {
   }));
 }
 
-function idle(thread) {
+/** Whether the chat's agent is idle now (no run going, nothing waiting on a reply). */
+export function idle(thread) {
   if (thread.pendingRuntimeRequest) return false;
   const status = thread.activityRunStatus ?? thread.status;
   return !WORKING.has(status);
@@ -188,12 +210,11 @@ export function settleWakeMessage(asks) {
 }
 
 /**
- * The backstop wake: when the chat moved on since an open item ask, has sat idle a while after
- * Rigo last wrote, and the hub hasn't woken it about that ask before, writes one pending wake
- * (state.wake, collected by the chat's machine) listing those asks. Never over another pending
- * wake. Returns the new state, or null when nothing is due.
+ * The backstop wake: one pending wake (state.wake) listing open item asks the chat moved on from,
+ * once it has sat idle, unless the hub or the end-of-turn check (#76: `reminded`) already reminded
+ * of them since Rigo last wrote. Never over another pending wake. Returns the state, or null.
  */
-export function planSettleWake(state, threadId, thread, at) {
+export function planSettleWake(state, threadId, thread, at, reminded = {}) {
   if (!state || !thread || state.wake) return null;
   const nowMs = Date.parse(at);
   const spoke = rigoSpokeAt(thread);
@@ -203,7 +224,8 @@ export function planSettleWake(state, threadId, thread, at) {
     return null;
   const open = itemAsks(state);
   const woken = state.settleWoken ?? {};
-  const due = open.filter((ask) => !woken[ask.key] && movedOn(thread, ask.at));
+  const latest = (key) => [woken[key], reminded?.[key]].filter(Boolean).toSorted().at(-1) ?? null;
+  const due = open.filter((ask) => movedOn(thread, ask.at) && remindDue(latest(ask.key), spoke));
   if (due.length === 0) return null;
   const next = structuredClone(state);
   // Remember only asks still open, so the record doesn't grow forever.

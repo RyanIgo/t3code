@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { activityView } from "./activity.mjs";
 import { needsList } from "./needs.mjs";
-import { planHelperWake, planStallWake, stallOf, stallWakeDue } from "./stalls.mjs";
+import { mergeWakesNow, planHelperWake, planStallWake, stallOf, stallWakeDue } from "./stalls.mjs";
 import { changeItems } from "./workItems.mjs";
 
 const at = (time) => `2026-12-10T${time}:00.000Z`;
@@ -135,7 +135,9 @@ describe("helper wakes (#72)", () => {
         id: `fleet-wake:helper-${OWNER}-c1`,
         at: at("14:07"),
         mode: "queue",
-        text: "[Hub] Helper finished #5: Merged into the dev branch at 8e8cc57: contract gates. Next: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.",
+        text: "[Hub] Helper finished #5: Merged into the dev branch at 8e8cc57: contract gates / more detail\nNext: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.",
+        kind: "helper-merged",
+        item: 5,
       },
     ]);
     const [line] = activityView(state, OWNER);
@@ -151,7 +153,7 @@ describe("helper wakes (#72)", () => {
     const block = { op: "block", kind: "question", by: "agent", text: "Which table?" };
     expect(planHelperWake(state, block, state.items[0], ctx())).toBe(true);
     expect(state.phoneWakes[0].text).toBe(
-      "[Hub] Helper blocked on #5: Which table?. Decide it yourself if it's yours; otherwise file it for Rigo.",
+      "[Hub] Helper blocked on #5: Which table?\nDecide it yourself if it's yours; otherwise file it for Rigo.",
     );
     expect(
       planHelperWake(state, { ...block, clear: true }, state.items[0], ctx({ id: "c2" })),
@@ -181,5 +183,91 @@ describe("helper wakes (#72)", () => {
       kind: "hub",
       what: "woke the dev thread: helper stopped checking in",
     });
+  });
+});
+
+describe("merge wakes go once and stall checks stop at the merge note (#76)", () => {
+  const OWNER = "mcp:launch:dev-thread-0001";
+  const HELPER = "mcp:launch:helper-thread-01";
+  const ctx = (id, time, actor = HELPER) => ({ at: at(time), id, actor, owner: OWNER });
+  const note = (text) => ({ op: "comment", kind: "note", by: "agent", text });
+  const devCard = (time) => ({
+    at: at(time),
+    op: "comment",
+    item: 5,
+    by: "agent",
+    actor: OWNER,
+    what: "card posted: check it",
+  });
+
+  it("the same merge noted twice wakes once", () => {
+    const state = { items: [helperItem()] };
+    const text = "Merged into the dev branch at e5b0adb: test cards name their build";
+    expect(planHelperWake(state, note(text), state.items[0], ctx("c1", "14:00"))).toBe(true);
+    expect(
+      planHelperWake(
+        state,
+        note("Merged into the dev branch at e5b0adbe93: same merge"),
+        state.items[0],
+        ctx("c2", "14:30"),
+      ),
+    ).toBe(false);
+    // A follow-up merge (a new commit) wakes again.
+    expect(
+      planHelperWake(
+        state,
+        note("Merged into the dev branch at 1234abc: follow-up"),
+        state.items[0],
+        ctx("c3", "15:00"),
+      ),
+    ).toBe(true);
+    expect(state.phoneWakes).toHaveLength(2);
+  });
+
+  it("a merge wake waits while the dev thread is busy and is dropped once it posted a card", () => {
+    const state = { items: [helperItem()], activity: [] };
+    planHelperWake(
+      state,
+      note("Merged into the dev branch at e5b0adb: x"),
+      state.items[0],
+      ctx("c1", "14:00"),
+    );
+    const [wake] = state.phoneWakes;
+    expect(mergeWakesNow(state, OWNER, { busy: true })).toEqual({ send: [], drop: [] });
+    expect(mergeWakesNow(state, OWNER, { busy: false }).send).toEqual([wake]);
+    // The dev thread pulled and posted the card (it heard from its own helper): drop the wake.
+    state.activity.push(devCard("14:02"));
+    expect(mergeWakesNow(state, OWNER, { busy: false })).toEqual({ send: [], drop: [wake.id] });
+    // A helper's own later note doesn't count as the dev thread acting.
+    const other = { items: [helperItem()], activity: [{ ...devCard("14:02"), actor: HELPER }] };
+    other.phoneWakes = [{ ...wake }];
+    expect(mergeWakesNow(other, OWNER, { busy: false }).send).toHaveLength(1);
+  });
+
+  it("other wakes are never held", () => {
+    const state = { items: [], phoneWakes: [{ id: "p1", at: at("14:00"), text: "phone" }] };
+    expect(mergeWakesNow(state, OWNER, { busy: true }).send).toHaveLength(1);
+  });
+
+  it("a stall check stops once the helper's merge note is posted", () => {
+    const item = helperItem({
+      comments: [
+        {
+          id: "m1",
+          kind: "note",
+          by: "agent",
+          at: at("10:05"),
+          text: "Merged into the dev branch at e5b0adb: done",
+        },
+      ],
+    });
+    expect(stallOf(item, ms("11:00"))).toBeNull();
+    expect(stallWakeDue({ items: [item] }, ms("11:00"))).toBe(false);
+    // Picked up again after the merge (a follow-up): stall checks resume.
+    const resumed = {
+      ...item,
+      progress: { stage: "building", text: "follow-up", at: at("10:10") },
+    };
+    expect(stallOf(resumed, ms("10:40"))).toBe("wake");
   });
 });
