@@ -52,6 +52,7 @@ import {
   snoozeRow,
   snoozeTicket,
   ticketNext,
+  testGroupLines,
   toTestByChat,
   type UrgentRow,
   urgentRowLink,
@@ -922,6 +923,11 @@ function ReadyToTest(props: {
         const keys = group.rows.map((row) => testKey(row.threadId, row.item.number));
         const active = props.openKey !== null && keys.includes(props.openKey);
         const first = keys[0];
+        const lines = testGroupLines(
+          group,
+          chatOf(group.threadId)?.title ?? null,
+          machineOf(group.environmentId, group.machine, group.threadId),
+        );
         return (
           <li
             key={group.threadId}
@@ -938,17 +944,12 @@ function ReadyToTest(props: {
             >
               <RepoBadge app={group.app ?? "?"} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-semibold">
-                  {group.chat ?? chatOf(group.threadId)?.title ?? "A chat"}
-                </span>
-                <span className="block truncate text-2xs text-muted-foreground">
-                  {[
-                    group.app,
-                    onMachine(machineOf(group.environmentId, group.machine, group.threadId)),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
+                <span className="block truncate text-xs font-semibold">{lines.title}</span>
+                {lines.detail ? (
+                  <span className="block truncate text-2xs text-muted-foreground">
+                    {lines.detail}
+                  </span>
+                ) : null}
               </span>
               <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
                 {group.rows.length}

@@ -12,6 +12,7 @@ import {
   urgentRowLink,
   titleFromSaid,
   type ToTestRow,
+  testGroupLines,
   toTestByChat,
   type UrgentRow,
   withoutSnoozedRows,
@@ -241,5 +242,24 @@ describe("urgentRowLink (#58)", () => {
     expect(urgentRowLink(chat)?.label).toBe("Open chat");
     const ticket = { id: "T-1", app: "Precon" } as Hotfix;
     expect(urgentRowLink({ kind: "hotfix", ticket, at: "" })?.label).toBe("Open ticket");
+  });
+});
+
+describe("Ready to test group header (#61)", () => {
+  it("leads with the repo page, then the chat or agent, and the machine only when known", () => {
+    expect(
+      testGroupLines({ app: "Precon", agent: "Developer agent", chat: "Close out" }, null, "mini"),
+    ).toEqual({ title: "Precon", detail: "Close out · on mini" });
+    expect(
+      testGroupLines(
+        { app: "Dev platform (T3 + agents)", agent: "Front-end developer", chat: null },
+        null,
+        null,
+      ),
+    ).toEqual({ title: "Dev platform (T3 + agents)", detail: "Front-end developer" });
+    expect(testGroupLines({ app: "Dev platform", agent: null, chat: null }, null, null)).toEqual({
+      title: "Dev platform",
+      detail: "",
+    });
   });
 });

@@ -1171,6 +1171,7 @@ function WorkItemsList(props: {
         <StatusPill
           move={entry.item.summary.move}
           wontDo={entry.item.summary.wontDo}
+          toTest={entry.item.summary.toTest}
           changeable={false}
         />
       </a>

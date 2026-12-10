@@ -46,7 +46,7 @@ export const STATUS_CHOICES: ReadonlyArray<{
 }> = [
   {
     status: "test",
-    label: "Your move",
+    label: "Waiting on you",
     hint: "Something for you to test, decide or answer",
     needsReason: false,
     placeholder: "Optional note",
@@ -81,9 +81,9 @@ export const STATUS_CHOICES: ReadonlyArray<{
   },
 ];
 
-/** The short label of whose move it is, for a status chip. */
+/** The short label of whose move it is, for a status chip; Rigo's move is said by pillLabel. */
 const MOVE_LABEL: Record<ItemMove, string> = {
-  you: "Your move",
+  you: "Waiting on you",
   agent: "Agent working",
   waiting: "Waiting",
   parked: "Parked",
@@ -91,9 +91,33 @@ const MOVE_LABEL: Record<ItemMove, string> = {
   done: "Done",
 };
 
-/** The pill's label: whose move, or "Won't do" for an item closed that way. */
-export function pillLabel(move: ItemMove, wontDo?: string | null): string {
-  return move === "done" && wontDo ? "Won't do" : MOVE_LABEL[move];
+/**
+ * The pill's label: whose move in plain words (#61: Rigo's move is "Ready to test" while a check
+ * is untested, else "Waiting on you"), or "Won't do" for an item closed that way.
+ */
+export function pillLabel(move: ItemMove, wontDo?: string | null, toTest = 0): string {
+  if (move === "done" && wontDo) return "Won't do";
+  if (move === "you" && toTest > 0) return "Ready to test";
+  return MOVE_LABEL[move];
+}
+
+/**
+ * #61: For you's "What you do next" when the agent hasn't set one: what is waiting (a check to
+ * test, a question to answer), else that nothing is; null when the item needs nothing said.
+ */
+export function nextFallback(item: {
+  readonly summary: Pick<ItemSummary, "toTest" | "questions" | "blocked">;
+  readonly forYou: { readonly missing: boolean };
+}): string | null {
+  const { toTest, questions, blocked } = item.summary;
+  if (toTest > 0) return toTest === 1 ? "Test the check below" : `Test the ${toTest} checks below`;
+  if (questions > 1) return `Answer the agent's ${questions} questions`;
+  if (questions > 0 || blocked === "question") return "Answer the agent's question";
+  if (blocked === "approval") return "Approve or decline what the agent asked";
+  if (blocked) return "Read what the agent raised";
+  return item.forYou.missing
+    ? "Nothing is waiting on you; the agent hasn't said what's next."
+    : null;
 }
 
 /** One-tap endings for a ticket's "how it ended" (#7); free text works too. */

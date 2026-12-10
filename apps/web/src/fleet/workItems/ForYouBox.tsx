@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { cn } from "~/lib/utils";
 
-import { type ItemComment, type WorkItem, unopenedPosts } from "./workItems";
+import { type ItemComment, nextFallback, type WorkItem, unopenedPosts } from "./workItems";
 import { Linked } from "./LinkedText";
 
 const KIND_LABEL: Partial<Record<ItemComment["kind"], string>> = {
@@ -25,7 +25,8 @@ export function ForYouBox(props: { readonly item: WorkItem; readonly touch?: boo
   const [since] = useState(item.rigoSeenAt);
   const unopened = unopenedPosts(item, since);
   const box = item.forYou;
-  if (!box.answer && !box.next && unopened.length === 0 && !box.missing) return null;
+  const fallback = box.next ? null : nextFallback(item);
+  if (!box.answer && !box.next && unopened.length === 0 && !fallback) return null;
   const text = props.touch ? "text-base" : "text-sm";
   return (
     <section
@@ -75,10 +76,13 @@ export function ForYouBox(props: { readonly item: WorkItem; readonly touch?: boo
             <Linked text={box.next} />
           </p>
         ) : (
-          <p className={cn(text, "text-muted-foreground")}>
-            {box.missing
-              ? "The agent hasn't said yet. Nothing is waiting on you unless a check or question shows below."
-              : "Nothing right now."}
+          <p
+            className={cn(
+              text,
+              fallback && item.summary.needsYou ? "font-semibold" : "text-muted-foreground",
+            )}
+          >
+            {fallback ?? "Nothing right now."}
           </p>
         )}
       </div>

@@ -74,10 +74,26 @@ export function repoApps(items) {
  * a repo belongs to. A machine not heard from
  * for five minutes is offline and its chats are left out.
  */
-export function chatSummary({ reports, items, pages = [], nowMs }) {
+/** Repo name → repo page app: the Desk's guess, then each page's own GitHub repo, which wins. */
+export function projectApps(items, pages = []) {
   const apps = repoApps(items);
-  // A repo page's own GitHub repo wins over the Desk's guess.
   for (const page of pages) if (page.repo) apps.set(page.repo.split("/").pop(), page.app);
+  return apps;
+}
+
+/**
+ * The repo page a T3 project belongs to, by its title ("owner/t3code", or "t3code (fleet fork)"
+ * with a note after the repo name); the title itself when no page claims it.
+ */
+export function projectApp(apps, title) {
+  if (typeof title !== "string" || !title) return null;
+  if ([...apps.values()].includes(title)) return title;
+  const repo = title.split("/").pop();
+  return apps.get(repo) ?? apps.get(repo.replace(/\s*\([^)]*\)\s*$/, "")) ?? repo;
+}
+
+export function chatSummary({ reports, items, pages = [], nowMs }) {
+  const apps = projectApps(items, pages);
   const chats = [];
   const machines = [];
   // Every T3 project each machine has, with the app it maps to: where each repo lives.
@@ -87,14 +103,8 @@ export function chatSummary({ reports, items, pages = [], nowMs }) {
     const threads = Array.isArray(report.threads) ? report.threads : [];
     const projects = new Map((report.projects ?? []).map((p) => [p.id, p.title]));
     for (const title of projects.values()) {
-      const repo = typeof title === "string" ? title.split("/").pop() : null;
-      if (repo)
-        places.push({
-          machine: report.machine,
-          online,
-          project: title,
-          app: apps.get(repo) ?? repo,
-        });
+      const app = projectApp(apps, title);
+      if (app) places.push({ machine: report.machine, online, project: title, app });
     }
     let read = 0;
     let shown = 0;
@@ -103,13 +113,12 @@ export function chatSummary({ reports, items, pages = [], nowMs }) {
       read += 1;
       if (!listed(thread, nowMs)) continue;
       shown += 1;
-      const repo = projects.get(thread.projectId)?.split("/").pop() ?? null;
       chats.push({
         environmentId: report.environmentId,
         machine: report.machine,
         threadId: thread.id,
         title: thread.title ?? "",
-        app: repo ? (apps.get(repo) ?? repo) : null,
+        app: projectApp(apps, projects.get(thread.projectId)),
         needsYou: needsYou(thread),
         working: working(thread),
         branch: thread.branch ?? null,
@@ -126,7 +135,7 @@ export function chatSummary({ reports, items, pages = [], nowMs }) {
       chats: { sent: threads.length, read, listed: shown },
     });
   }
-  return { at: new Date(nowMs).toISOString(), chats, machines, places };
+  return { at: new Date(nowMs).toISOString(), chats, machines, places, apps };
 }
 
 /**

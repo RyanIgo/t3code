@@ -130,6 +130,24 @@ describe("the phone's Now", () => {
     expect(view.toTest).toMatchObject([{ chat: "Precon", item: { number: 1 }, toTest: 1 }]);
   });
 
+  it("names an unreported chat's checks by its repo page and agent, not the raw project (#61)", () => {
+    let s = step(emptyItems(), { op: "create", title: "Phone bar" }, "2026-12-07T10:00:00Z");
+    s = step(
+      s,
+      { op: "comment", item: 1, kind: "test", text: "Mic shows" },
+      "2026-12-07T10:01:00Z",
+      "agent",
+    );
+    const apps = new Map([["t3code", "Dev platform (T3 + agents)"]]);
+    const unreported = { ...s, app: "t3code (fleet fork)" };
+    const recorded = { ...s, app: "t3code (fleet fork)", record: "Precon|frontend" };
+    const view = phoneNow({ x: unreported, y: recorded }, chats, [], now, {}, apps);
+    expect(view.toTest.map((row) => [row.app, row.agent, row.chat])).toEqual([
+      ["Dev platform (T3 + agents)", null, null],
+      ["Precon", "Front-end developer", null],
+    ]);
+  });
+
   it("moves a snoozed hot fix from Urgent to Snoozed, and back when it's due", () => {
     const tickets = [
       {

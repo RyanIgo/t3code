@@ -29,6 +29,8 @@ export interface StatusTarget {
   readonly move: ItemMove;
   readonly hold?: string | null;
   readonly wontDo?: string | null;
+  /** Untested checks: Rigo's move reads "Ready to test" while there are any (#61). */
+  readonly toTest?: number;
 }
 
 /**
@@ -59,6 +61,7 @@ const DOT_TONE: Record<ItemMove, string> = {
 export function StatusPill(props: {
   readonly move: ItemMove;
   readonly wontDo?: string | null;
+  readonly toTest?: number | undefined;
   readonly size?: "compact" | "touch";
   readonly changeable?: boolean;
   readonly className?: string;
@@ -77,7 +80,7 @@ export function StatusPill(props: {
         aria-hidden
         className={cn("size-1.5 rounded-full", wont ? "bg-muted-foreground" : DOT_TONE[props.move])}
       />
-      {pillLabel(props.move, props.wontDo)}
+      {pillLabel(props.move, props.wontDo, props.toTest)}
       {props.changeable === false ? null : <ChevronDownIcon className="size-3 opacity-70" />}
     </span>
   );
@@ -288,7 +291,7 @@ export function ItemStatusPopover(props: {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={`Status: ${pillLabel(props.target.move, props.target.wontDo)}. Change it`}
+        aria-label={`Status: ${pillLabel(props.target.move, props.target.wontDo, props.target.toTest)}. Change it`}
         render={
           <button
             type="button"
@@ -296,7 +299,11 @@ export function ItemStatusPopover(props: {
           />
         }
       >
-        <StatusPill move={props.target.move} wontDo={props.target.wontDo ?? null} />
+        <StatusPill
+          move={props.target.move}
+          wontDo={props.target.wontDo ?? null}
+          toTest={props.target.toTest}
+        />
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="compact">
         {open ? (
@@ -352,7 +359,12 @@ export function ItemStatusSheet(props: {
                 <SheetTitle className="min-w-0 flex-1">
                   #{target.item.number} {target.item.title}
                 </SheetTitle>
-                <StatusPill move={target.move} wontDo={target.wontDo ?? null} changeable={false} />
+                <StatusPill
+                  move={target.move}
+                  wontDo={target.wontDo ?? null}
+                  toTest={target.toTest}
+                  changeable={false}
+                />
               </div>
               {showClose ? (
                 <CloseItemForm target={target} touch onDone={done} />

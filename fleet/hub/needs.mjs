@@ -2,11 +2,21 @@
 // approval, a question, being stuck, an issue) and failed deploys, newest first. Normal
 // back-and-forth stays on each chat's Work Items and never shows here.
 
+import { projectApp } from "./chatSummary.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
 import { HOLD_STATUSES, openChatAsks } from "./workItems.mjs";
 
 /** Which of the repo's agents a chat is ("Front-end developer"), from its record; else null. */
 export const agentName = (state) => ROLE_NAMES[String(state?.record ?? "").split("|")[1]] ?? null;
+
+/**
+ * The repo page a chat's Work Items belong to: its record's app, else the project name they were
+ * saved with, resolved the way the repo pages resolve it (`apps` is chatSummary's projectApps).
+ */
+export function itemsApp(state, apps = new Map()) {
+  const recordApp = String(state?.record ?? "").split("|")[0];
+  return recordApp || projectApp(apps, state?.app);
+}
 
 const URGENT = new Set(["approval", "question", "stuck"]);
 const PHONE = new Set(["approval", "question"]);
@@ -20,10 +30,10 @@ export function whereFor(raised) {
 
 /**
  * `chats` maps a thread id to what the machines reported about it ({ environmentId, title,
- * machine }).
+ * machine }); `apps` names each project's repo page (chatSummary's projectApps).
  * Returns the alerts showing now and how many are snoozed.
  */
-export function needsList(workItems, chats, nowMs) {
+export function needsList(workItems, chats, nowMs, apps = new Map()) {
   const needs = [];
   let snoozed = 0;
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
@@ -32,7 +42,7 @@ export function needsList(workItems, chats, nowMs) {
       threadId,
       environmentId: chat?.environmentId ?? null,
       chat: chat?.title ?? null,
-      app: state?.app ?? null,
+      app: itemsApp(state, apps),
       // Which of the repo's agents is asking ("Front-end developer"), from the chat's record.
       agent: agentName(state),
       // The machine the chat runs on (#13): every chat link in the panel names it.

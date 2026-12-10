@@ -25,7 +25,7 @@ import {
   sendAlerts,
   writeSubscriptions,
 } from "./push.mjs";
-import { needsList } from "./needs.mjs";
+import { agentName, itemsApp, needsList } from "./needs.mjs";
 import { phoneNow, snoozeRow } from "./phoneNow.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
 import { chatAsks, waitingItemNumbers, planSettleWake, tagMaybeSettled } from "./staleAsks.mjs";
@@ -70,6 +70,7 @@ import {
   orderBacklog,
   updateProject,
   updateTicket,
+  ROLE_NAMES,
 } from "./projects.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
@@ -867,8 +868,14 @@ function workStatus() {
     machines: summary.machines,
     places: summary.places,
   };
-  statusCache = { at: Date.now(), value };
+  statusCache = { at: Date.now(), value, apps: summary.apps };
   return value;
+}
+
+/** Repo name → repo page app, as the chat list resolves it (kept with the status summary). */
+function projectAppsNow() {
+  workStatus();
+  return statusCache.apps;
 }
 
 // A test hub (fleet/dev-review.sh) has no machines reporting to it: with HUB_MIRROR_CHATS_FROM
@@ -972,7 +979,12 @@ setInterval(() => {
   try {
     const subscriptions = readSubscriptions(DATA_ROOT);
     if (subscriptions.length === 0) return;
-    const { needs } = needsList(notesDocument().workItems, reportedChats(), Date.now());
+    const { needs } = needsList(
+      notesDocument().workItems,
+      reportedChats(),
+      Date.now(),
+      projectAppsNow(),
+    );
     const plan = planAlert(
       alertState,
       needs.map((need) => need.id),
@@ -1537,8 +1549,10 @@ async function handleWorkItems(pathname, req, res, login) {
       threadId,
       ...(threadId !== asked ? { movedFrom: asked } : {}),
       record: recordOfChat(doc, threadId)?.record.id ?? null,
-      // The repo the chat's Work Items were saved with, when no machine reports the chat (#16).
-      app: chatAppFor(doc, threadId) ?? doc.workItems?.[threadId]?.app ?? null,
+      // The repo the chat's Work Items were saved with, when no machine reports the chat (#16),
+      // as its repo page names it (#61: not the raw T3 project name).
+      app: chatAppFor(doc, threadId) ?? itemsApp(doc.workItems?.[threadId], projectAppsNow()),
+      agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
       ...itemsView(doc.workItems?.[threadId]),
       hubWakes: hubWakes(threadId),
     });
@@ -1625,7 +1639,7 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname === "/fleet/needs" && req.method === "GET") {
     const doc = notesDocument();
     const chats = reportedChats();
-    const list = needsList(doc.workItems, chats, Date.now());
+    const list = needsList(doc.workItems, chats, Date.now(), projectAppsNow());
     // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
     send(res, 200, {
       ...list,
@@ -1642,6 +1656,7 @@ async function handleProjects(pathname, req, res, login) {
       ticketList(doc),
       Date.now(),
       doc.phoneSnoozes,
+      projectAppsNow(),
     );
     const threads = reportedThreads();
     send(res, 200, {

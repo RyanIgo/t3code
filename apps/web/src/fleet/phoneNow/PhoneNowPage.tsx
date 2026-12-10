@@ -39,6 +39,7 @@ import {
   snoozeRow,
   snoozeTicket,
   ticketNext,
+  testGroupLines,
   toTestByChat,
   type UrgentRow,
 } from "./phoneNowData";
@@ -364,57 +365,59 @@ export function PhoneNowPage() {
             hint="For when you're back at a computer."
           >
             <ul className="flex flex-col gap-3">
-              {toTestByChat(data.toTest).map((group) => (
-                <li key={group.threadId} className="flex flex-col gap-1.5">
-                  <span className="flex min-w-0 flex-col px-1">
-                    <span className="truncate text-sm font-semibold">
-                      {group.chat ?? chatOf(group.threadId)?.title ?? "A chat"}
+              {toTestByChat(data.toTest).map((group) => {
+                const lines = testGroupLines(
+                  group,
+                  chatOf(group.threadId)?.title ?? null,
+                  machineOf(group.environmentId, group.machine, group.threadId),
+                );
+                return (
+                  <li key={group.threadId} className="flex flex-col gap-1.5">
+                    <span className="flex min-w-0 flex-col px-1">
+                      <span className="truncate text-sm font-semibold">{lines.title}</span>
+                      {lines.detail ? (
+                        <span className="truncate text-xs text-muted-foreground">
+                          {lines.detail}
+                        </span>
+                      ) : null}
                     </span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {[
-                        group.app,
-                        onMachine(machineOf(group.environmentId, group.machine, group.threadId)),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </span>
-                  <ul className="flex flex-col gap-1.5">
-                    {group.rows.map((row) => (
-                      <li key={row.id} className="flex items-center gap-1.5">
-                        <div className="min-w-0 flex-1">
-                          <RowCard
-                            tone="plain"
-                            onClick={() => openChat(row.threadId, row.environmentId)}
-                          >
-                            <span className="flex w-full items-start gap-1.5">
-                              <TypeBadge type="test" className="size-5" />
-                              <span className="line-clamp-2 text-sm font-medium">
-                                #{row.item.number} {row.item.title}
+                    <ul className="flex flex-col gap-1.5">
+                      {group.rows.map((row) => (
+                        <li key={row.id} className="flex items-center gap-1.5">
+                          <div className="min-w-0 flex-1">
+                            <RowCard
+                              tone="plain"
+                              onClick={() => openChat(row.threadId, row.environmentId)}
+                            >
+                              <span className="flex w-full items-start gap-1.5">
+                                <TypeBadge type="test" className="size-5" />
+                                <span className="line-clamp-2 text-sm font-medium">
+                                  #{row.item.number} {row.item.title}
+                                </span>
                               </span>
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                              {row.toTest} check{row.toTest === 1 ? "" : "s"} left
-                            </span>
-                          </RowCard>
-                        </div>
-                        <StatusButton
-                          label={`#${row.item.number}`}
-                          move="you"
-                          onClick={() =>
-                            setStatusOf({
-                              threadId: row.threadId,
-                              item: row.item,
-                              status: "test",
-                              move: "you",
-                            })
-                          }
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
+                              <span className="text-xs text-muted-foreground">
+                                {row.toTest} check{row.toTest === 1 ? "" : "s"} left
+                              </span>
+                            </RowCard>
+                          </div>
+                          <StatusButton
+                            label={`#${row.item.number}`}
+                            move="you"
+                            onClick={() =>
+                              setStatusOf({
+                                threadId: row.threadId,
+                                item: row.item,
+                                status: "test",
+                                move: "you",
+                              })
+                            }
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                );
+              })}
             </ul>
           </Section>
         ) : null}

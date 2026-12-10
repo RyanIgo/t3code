@@ -30,7 +30,7 @@ import {
 } from "../phoneNow/phoneParts";
 import { usePhonePictures } from "../phoneNow/phonePictures";
 import { RemindAtComputer } from "../phoneNow/RemindAtComputer";
-import { reminderKey } from "../needs/needsData";
+import { needSource, reminderKey } from "../needs/needsData";
 import { MessageAgentSheet, type MessageTarget } from "../phoneRepos/MessageAgentSheet";
 import { SteerButton } from "../phoneRepos/PhoneReposPage";
 import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
@@ -83,6 +83,7 @@ const statusTarget = (threadId: string, item: WorkItem): StatusTarget => ({
   move: item.summary.move,
   hold: item.summary.hold,
   wontDo: item.summary.wontDo,
+  toTest: item.summary.toTest,
 });
 
 /** Where the row's move happens: phone, computer, or both. */
@@ -124,6 +125,7 @@ function ItemRow(props: {
         <StatusPill
           move={props.item.summary.move}
           wontDo={props.item.summary.wontDo}
+          toTest={props.item.summary.toTest}
           changeable={false}
         />
       </span>
@@ -379,35 +381,14 @@ function ItemView(props: {
             onClick={() => props.onStatus(false)}
             className="flex min-h-11 cursor-pointer items-center gap-0.5 rounded-full"
           >
-            <StatusPill move={item.summary.move} wontDo={item.summary.wontDo} size="touch" />
+            <StatusPill
+              move={item.summary.move}
+              wontDo={item.summary.wontDo}
+              toTest={item.summary.toTest}
+              size="touch"
+            />
             <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
           </button>
-          <span className="flex-1" />
-          {item.status === "done" ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="min-h-11"
-              onClick={() =>
-                void changeWorkItems(threadId, { op: "status", item: item.id, status: "test" })
-                  .then(() =>
-                    toastManager.add({ type: "success", title: `#${item.number} reopened` }),
-                  )
-                  .catch(failToast)
-              }
-            >
-              Reopen
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              className="min-h-11"
-              onClick={() => props.onStatus(true)}
-            >
-              Close
-            </Button>
-          )}
         </div>
         {item.summary.wontDo ? (
           <p className="text-sm text-muted-foreground">Won't do: {item.summary.wontDo}</p>
@@ -513,6 +494,7 @@ function ItemView(props: {
         <Button
           size="xl"
           variant="outline"
+          aria-describedby={`handback-${item.id}`}
           onClick={() =>
             void changeWorkItems(threadId, { op: "handback", item: item.id })
               .then(() => {
@@ -525,7 +507,7 @@ function ItemView(props: {
               .catch(failToast)
           }
         >
-          <Undo2Icon /> Back to agent
+          <Undo2Icon /> Send back to the agent
         </Button>
         {item.status === "done" ? (
           <Button
@@ -546,6 +528,9 @@ function ItemView(props: {
             <CircleCheckBigIcon /> Close
           </Button>
         )}
+        <p id={`handback-${item.id}`} className="text-xs text-muted-foreground">
+          The agent picks it up with your notes and results; checks you didn't test wait.
+        </p>
       </div>
     </div>
   );
@@ -580,7 +565,7 @@ function Group(props: {
  * Fleet fork (#8): a chat's Work Items on the phone. The list with each item's status pill and
  * the Hands-on / Realtime / Later switch; each row says the next move and where (#50). An item opens on its
  * card: checks to pass or fail (each marked 📱 or 💻), a note by voice, photo, screenshot or
- * mark-up, Back to agent, its status and Close.
+ * mark-up, Send back to the agent, its status and Close.
  */
 export function PhoneItemsPage(props: {
   readonly threadId: string;
@@ -597,9 +582,10 @@ export function PhoneItemsPage(props: {
 }) {
   const { threadId, embedded } = props;
   const { isMobile } = useSidebar();
-  const { items, loaded, app, meta } = useWorkItems(threadId);
+  const { items, loaded, app, agent, meta } = useWorkItems(threadId);
   const threads = useVisibleThreadShells();
-  const title = threads.find((thread) => thread.id === threadId)?.title ?? "Work Items";
+  const chatTitle = threads.find((thread) => thread.id === threadId)?.title ?? null;
+  const title = chatTitle ?? "Work Items";
   const router = useRouter();
   const openChat = useOpenChat();
   const [ownOpenId, setOwnOpenId] = useState<string | null>(null);
@@ -651,7 +637,20 @@ export function PhoneItemsPage(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PhoneTopBar
-        title={open ? `#${open.number}` : title}
+        title={
+          open ? (
+            <span className="text-base font-semibold">
+              {needSource({ app, agent, chat: chatTitle }).map((part) => (
+                <span key={part} className="text-muted-foreground">
+                  {part} ›{" "}
+                </span>
+              ))}
+              #{open.number} {open.title}
+            </span>
+          ) : (
+            title
+          )
+        }
         detail={open || (app && title.startsWith(app)) ? null : app}
         start={back}
         end={chatButton}

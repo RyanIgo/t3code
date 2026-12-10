@@ -1078,6 +1078,7 @@ function ItemCard(props: {
               move: item.summary.move,
               hold: item.summary.hold,
               wontDo: item.summary.wontDo,
+              toTest: item.summary.toTest,
             }}
             onChanged={props.onKeep}
           />

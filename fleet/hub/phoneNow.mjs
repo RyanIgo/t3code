@@ -3,7 +3,7 @@
 // computer (Ready to test) and what is snoozed. Built from the same Work Items and tickets; the
 // web's Now and Needs you are unchanged.
 
-import { agentName, needsList, whereFor } from "./needs.mjs";
+import { agentName, itemsApp, needsList, whereFor } from "./needs.mjs";
 import { ticketSnoozed } from "./projects.mjs";
 import { HOLD_STATUSES, itemSummary } from "./workItems.mjs";
 
@@ -45,13 +45,12 @@ export function ticketDetail(ticket, chats) {
 }
 
 /**
- * `chats` maps a thread id to { environmentId, title, machine }; `tickets` is the ticket list (open and
- * recently closed); `rowSnoozes` is the document's phoneSnoozes. Returns { needs, snoozed,
- * snoozedNeeds, asks, hotfixes, snoozedTickets, rowSnoozes, toTest, held }. `held` is what
+ * `chats`: thread id → { environmentId, title, machine }; `tickets`: open and recently closed;
+ * `rowSnoozes`: the document's phoneSnoozes; `apps`: chatSummary's projectApps. `held` is what
  * waits on someone else or is parked (#7), with its reason, for Everything else.
  */
-export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
-  const listed = needsList(workItems, chats, nowMs);
+export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}, apps = new Map()) {
+  const listed = needsList(workItems, chats, nowMs, apps);
   // Item questions already walk one by one in the Answer tab (asks below).
   const needs = listed.needs.filter((need) => need.question === undefined);
   const { snoozed } = listed;
@@ -65,7 +64,7 @@ export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}) {
       threadId,
       environmentId: chat?.environmentId ?? null,
       chat: chat?.title ?? null,
-      app: state?.app ?? null,
+      app: itemsApp(state, apps),
       agent: agentName(state),
       machine: chat?.machine ?? null,
     };

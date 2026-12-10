@@ -390,6 +390,7 @@ export interface TestChat {
   readonly environmentId: string | null;
   readonly chat: string | null;
   readonly app: string | null;
+  readonly agent: string | null;
   readonly machine: string | null;
   readonly rows: ReadonlyArray<ToTestRow>;
 }
@@ -409,11 +410,29 @@ export function toTestByChat(rows: ReadonlyArray<ToTestRow>): ReadonlyArray<Test
         environmentId: row.environmentId,
         chat: row.chat,
         app: row.app,
+        agent: row.agent ?? null,
         machine: row.machine ?? null,
         rows: [row],
       });
   }
   return [...groups.values()];
+}
+
+/**
+ * A Ready to test group's header (#61): the repo page on top; under it which chat or agent and,
+ * only when known, the machine. `chatTitle` and `machine` are what this browser could add.
+ */
+export function testGroupLines(
+  group: Pick<TestChat, "app" | "agent" | "chat">,
+  chatTitle: string | null,
+  machine: string | null,
+): { readonly title: string; readonly detail: string } {
+  const who = group.chat ?? chatTitle ?? group.agent ?? null;
+  const title = group.app ?? who ?? "Chat not reported";
+  const detail = [title === who ? null : who, machine ? `on ${machine}` : null]
+    .filter(Boolean)
+    .join(" · ");
+  return { title, detail };
 }
 
 /** Where an Urgent row's "Open" link goes (#58); null when there is nowhere to go yet. */

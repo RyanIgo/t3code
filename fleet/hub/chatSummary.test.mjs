@@ -1,6 +1,12 @@
-import { expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
+import {
+  chatPresence,
+  chatSummary,
+  projectApp,
+  projectApps,
+  rosterWithPresence,
+} from "./chatSummary.mjs";
 
 const nowMs = Date.parse("2026-12-01T12:00:00.000Z");
 const minutesAgo = (minutes) => new Date(nowMs - minutes * 60_000).toISOString();
@@ -185,4 +191,19 @@ it("knows each chat's machine, last report and archive state, offline machines i
   );
   expect(roster[0].chats[0]).toMatchObject({ title: "Chat a", seenAt: minutesAgo(1) });
   expect(roster[0].chats[1]).toMatchObject({ title: null, machine: null, seenAt: null });
+});
+
+describe("projectApp (#61)", () => {
+  const apps = projectApps([], [{ app: "Dev platform (T3 + agents)", repo: "RyanIgo/t3code" }]);
+
+  it("names a T3 project by its repo page, even with a note after the repo name", () => {
+    expect(projectApp(apps, "t3code (fleet fork)")).toBe("Dev platform (T3 + agents)");
+    expect(projectApp(apps, "RyanIgo/t3code")).toBe("Dev platform (T3 + agents)");
+    expect(projectApp(apps, "Dev platform (T3 + agents)")).toBe("Dev platform (T3 + agents)");
+  });
+
+  it("keeps the project's own name when no repo page claims it, and null for none", () => {
+    expect(projectApp(apps, "cfe-bizdev")).toBe("cfe-bizdev");
+    expect(projectApp(apps, null)).toBeNull();
+  });
 });

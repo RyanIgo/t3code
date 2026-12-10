@@ -16,6 +16,7 @@ import {
   openWork,
   optimisticItems,
   pickupLabel,
+  nextFallback,
   pillLabel,
   parseShorthand,
   parseWorkItems,
@@ -269,7 +270,8 @@ describe("status pill and closing (#7 round 2)", () => {
     expect(pillLabel(wont!.summary.move, wont!.summary.wontDo)).toBe("Won't do");
     expect(done!.summary.wontDo).toBeNull();
     expect(pillLabel(done!.summary.move, done!.summary.wontDo)).toBe("Done");
-    expect(pillLabel("you")).toBe("Your move");
+    expect(pillLabel("you")).toBe("Waiting on you");
+    expect(pillLabel("you", null, 1)).toBe("Ready to test");
     // Still in Done.
     const groups = groupItems([wont!, done!]);
     expect(
@@ -552,5 +554,30 @@ describe("chatItemCounts", () => {
       ]),
     ).toEqual({ open: 3, needsYou: 1 });
     expect(chatItemCounts([])).toEqual({ open: 0, needsYou: 0 });
+  });
+});
+
+describe("For you's next step when the agent hasn't set one (#61)", () => {
+  const item = (
+    summary: { toTest?: number; questions?: number; blocked?: "question" | "stuck" | null },
+    missing = true,
+  ) => ({
+    summary: { toTest: 0, questions: 0, blocked: null, ...summary },
+    forYou: { missing },
+  });
+
+  it("points at a waiting check or question, never 'the agent hasn't said'", () => {
+    expect(nextFallback(item({ toTest: 1 }))).toBe("Test the check below");
+    expect(nextFallback(item({ toTest: 3 }))).toBe("Test the 3 checks below");
+    expect(nextFallback(item({ questions: 1 }))).toBe("Answer the agent's question");
+    expect(nextFallback(item({ blocked: "question" }))).toBe("Answer the agent's question");
+    expect(nextFallback(item({ blocked: "stuck" }))).toBe("Read what the agent raised");
+  });
+
+  it("says nothing waits when nothing does, and stays quiet when nothing is missing", () => {
+    expect(nextFallback(item({}))).toBe(
+      "Nothing is waiting on you; the agent hasn't said what's next.",
+    );
+    expect(nextFallback(item({}, false))).toBeNull();
   });
 });

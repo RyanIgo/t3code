@@ -20,6 +20,8 @@ interface Store {
   meta: ItemsMeta;
   /** The repo page's app this chat belongs to, as the hub knows it. */
   app: string | null;
+  /** Which of the repo's agents the chat is ("Front-end developer"); null when it's none. */
+  agent: string | null;
   loaded: boolean;
   listeners: Set<() => void>;
   timer: ReturnType<typeof setInterval> | null;
@@ -44,6 +46,7 @@ function storeOf(threadId: string): Store {
       items: EMPTY,
       meta: EMPTY_META,
       app: null,
+      agent: null,
       loaded: false,
       listeners: new Set(),
       timer: null,
@@ -70,12 +73,13 @@ async function load(threadId: string): Promise<void> {
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return;
-    const body = (await response.json()) as { app?: unknown };
+    const body = (await response.json()) as { app?: unknown; agent?: unknown };
     // A change went out while this read was on its way: its answer reads again.
     if (store.pending > 0 || generation !== store.generation) return;
     store.items = parseWorkItems(body);
     store.meta = parseItemsMeta(body);
     store.app = typeof body.app === "string" && body.app ? body.app : null;
+    store.agent = typeof body.agent === "string" && body.agent ? body.agent : null;
     store.loaded = true;
     emit(store);
   } catch {
@@ -117,6 +121,7 @@ export function useWorkItems(threadId: string): {
   readonly items: ReadonlyArray<WorkItem>;
   readonly loaded: boolean;
   readonly app: string | null;
+  readonly agent: string | null;
   readonly meta: ItemsMeta;
 } {
   const items = useSyncExternalStore(
@@ -128,6 +133,7 @@ export function useWorkItems(threadId: string): {
     items,
     loaded: storeOf(threadId).loaded,
     app: storeOf(threadId).app,
+    agent: storeOf(threadId).agent,
     meta: storeOf(threadId).meta,
   };
 }
