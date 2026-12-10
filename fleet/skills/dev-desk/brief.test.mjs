@@ -206,3 +206,27 @@ describe("#85: the fix brief after a failed card", () => {
     expect(helperBrief(item, { chat, fix: true })).not.toContain("FIX:");
   });
 });
+
+describe("#98: the fix brief after the auditor disputed a check", () => {
+  it("carries the check, the auditor's reason and the helper that built it", () => {
+    const item = {
+      number: 7,
+      type: "fix",
+      title: "Guard wakes",
+      kind: "plumbing",
+      flagged: true,
+      helper: { thread: "thread:helper-9" },
+      check: {
+        build: "abc1234",
+        what: "guard refuses a push",
+        audit: { outcome: "disputed", text: "fails at the head", at: "2026-12-10T10:00:00.000Z" },
+      },
+      comments: [],
+    };
+    const brief = helperBrief(item, { chat: "thread:dev-1", fix: true });
+    expect(brief).toContain("FIX: the auditor disputed the agent check on #7");
+    expect(brief).toContain("The check (at abc1234): guard refuses a push");
+    expect(brief).toContain("Why it doesn't hold (the auditor, whole): fails at the head");
+    expect(brief).toContain("Built by helper chat thread:helper-9");
+  });
+});

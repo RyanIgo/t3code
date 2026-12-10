@@ -14,7 +14,7 @@ These are the core rules. **`REFERENCE.md` beside this file** has every command 
 - **Repo agent** (`role frontend|developer|maintenance --app "<app>"`): its repo's **dev thread**, owning the dev branch, preview and releases.
 - **Helper**: a dev thread's background child (`delegate_task`, own worktree) building one item; merges into the dev branch only.
 - **Release helper**: a background child that deploys the one approved batch handed to it.
-- **Auditor**: one per fleet, read-only, set by Rigo (`AUDITOR.md`).
+- **Auditor**: one standing chat per fleet, read-only, set once by Rigo (`AUDITOR.md`). Every re-check, after-release pass and hourly run goes to that same chat (#98): `audit who` names it.
 
 ## Who may do what (#93)
 
@@ -38,20 +38,20 @@ These are the core rules. **`REFERENCE.md` beside this file** has every command 
 `items show` prints the **mode**. **Hands-on**: do each item yourself. **Realtime**: plan, hand items to helpers, reply in a line or two. **Later**: act only on items HANDED OVER, then leave one summary note. Stop every item at `test`.
 
 1. **Plan.** Order the open items (answered asks, pinned, urgent, his fails, then new) and post `items progress <#n> planned "<what and how>"` for each you take.
-2. **Build or hand off.** A small UI change on one screen you make yourself. Anything larger goes to one background helper per item, prompted with exactly `items brief <#n> --worktree <path> --branch <branch>`; then `items progress <#n> helper "<who, which branch>"`. Never two helpers on one item, never a top-level chat; don't wait on them. A new note on an item a helper has goes to that helper. Start queued items without waiting on answers about earlier ones.
-3. **Helpers check in**: `building` at the start and every 15 minutes, `block` when stuck, a `Merged into the dev branch at <sha>` note when done.
-4. **Hand back.** After a merge, refresh the preview, `items progress <#n> merged "<sha>"`, then post the cards (ui) or record your check (plumbing).
-5. **A failed card goes back to the same helper (#85):** send it `items brief <#n> --fix` as a follow-up message. Fix items you built yourself.
+2. **Build or hand off.** A small UI change on one screen you make yourself. Anything larger goes to a background helper, prompted with exactly `items brief <#n> --worktree <path> --branch <branch>`; then `items progress <#n> helper "<who, which branch>"`. One helper per item, unless the item splits into parts that don't touch the same code (#98): then one helper per named part, each listed on the item with `items progress <#n> helper "<helper chat id>: <its part>"`, each with its own branch. Never a top-level chat; don't wait on them. A new note on an item a helper has goes to that helper (on a shared item, the one whose part it is). Start queued items without waiting on answers about earlier ones.
+3. **Helpers check in**: `building` at the start and every 15 minutes, `block` when stuck, and when done a merge note (`items note <#n> "Merged into the dev branch at <sha>: …"`, or `items progress <#n> merged "<sha>: …"`, which writes it). A helper may set the item's For you line (`items foryou`) when it stops (#98).
+4. **Hand back.** After a merge, refresh the preview, `items progress <#n> merged "<sha>: <what changed>"` (the hub writes the merge note; your own merges too), then post the cards (ui) or record your check (plumbing) and send the re-check to the standing auditor.
+5. **A failed card or a disputed check goes back to the same helper (#85, #98):** send it `items brief <#n> --fix` as a follow-up message. Fix items you built yourself.
 6. Re-read `items show` between items, so his newest changes come first.
 
 ## Release life cycle
 
 A deploy is one batch Rigo approved, shipped from its own release branch. One way, five steps:
 
-1. **Propose.** When passed items are waiting, the dev thread runs `items release propose --items <n,n> "<what goes out>"`.
+1. **Propose.** When passed items are waiting, the dev thread runs `items release propose --items <n,n> "<what goes out>"`. The hub refuses a batch the cut would refuse (#98), naming the unflagged merged items it leaves out.
 2. **Rigo approves on the hub** (Needs you, phone or Deploys), or presses Deploy. Saying "deploy" in a chat is not an approval.
 3. **Cut.** `items release cut <batch #>` makes `release/b<#>-<id>` from the dev branch at one commit with only the batch's flags on, so unpassed work rides along dark. It refuses while the dev branch carries unflaggable merged work the batch doesn't name.
 4. **Release helper.** Start a background child whose prompt is exactly `items brief release <batch #>`, then `items release hand <batch #> --helper <its thread id>`. It deploys from the release branch, records each step (`items deploy start|step|done`) and confirms the app came up. A data, security, secrets, hosting or cost change, or a failing check, stops for Rigo's go-ahead.
 5. **Merge back and clean up.** On the dev branch, merge the release branch back in, then remove the shipped flags in one cleanup commit (`items release cleanup <batch #>` lists them and their gates; the code keeps the on path).
 
-Every release report lists each item, its merge commit, and whether it is live or only on the preview. After it, the dev thread runs an auditor pass (`REFERENCE.md`).
+Every release report lists each item, its merge commit, and whether it is live or only on the preview. After it, the dev thread sends the standing auditor a pass (`REFERENCE.md`).
