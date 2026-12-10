@@ -116,9 +116,6 @@ export function itemRefs(text, { skipBatches = false } = {}) {
 }
 
 const BATCH_REF = /\bbatch(?:es)?\s+#?\d+/gi;
-/** #98 gap 8: the release batch numbers a line names ("approve batch #6"). */
-export const batchRefs = (text) =>
-  [...String(text ?? "").matchAll(/\bbatch(?:es)?\s+#?(\d+)/gi)].map((match) => Number(match[1]));
 
 /**
  * The questions in this turn's reply that the turn filed nowhere (#54). A line that only points
@@ -135,33 +132,37 @@ export function unfiledQuestions({ asks, startedAt, reply, waiting = [], batches
   const open = (text, refs) => refs.length === 0 || !refs.every((number) => already.has(number));
   return questionsInReply(reply).flatMap((text) => {
     if (!proposed) return open(text, itemRefs(text)) ? [text] : [];
-    // Only the part of the line that asks him to approve a batch he already has is filed (the
-    // hub lists each for his Approve); a separate question on the same line still counts.
+    // Only a part that is purely "approve batch #N" for a batch he already has is filed (the
+    // hub lists each for his Approve). Anything else on the line stays an ask; when unsure, flag.
     const rest = lineParts(text)
-      .filter((part) => {
-        const named = batchRefs(part);
-        return !(named.length > 0 && named.every((number) => proposed.has(number)));
-      })
+      .filter((part) => !approvalOnly(part, proposed))
       .join(" ")
       .trim();
     if (!rest) return [];
     const kept = rest === text.trim() ? text : rest;
-    // What's left beside an approval is an ask only if it asks something ("…?", or a request
-    // of a few words), not a trailing "on the hub" or "thanks".
-    if (kept !== text && !kept.includes("?") && kept.split(/\s+/).length < 4) return [];
     return open(kept, itemRefs(kept, { skipBatches: true })) ? [kept] : [];
   });
 }
 
 /**
- * #98: a reply line split into its separate asks: sentences, and clauses joined by a dash, a
- * semicolon or ", and" / ", also" / ", plus".
+ * #98: a reply line split into its separate asks: sentences, semicolons, and clauses joined by
+ * ", and" / ", also" / ", plus". A bare "and" doesn't split: "approve batch #6 and decide X"
+ * stays one ask, and is flagged.
  */
 export function lineParts(text) {
   return String(text ?? "")
-    .split(/(?<=[?!.;])\s+|\s+[—–-]\s+|,\s*(?:and|also|plus)\s+/i)
+    .split(/(?<=[?!.;])\s+|,\s*(?:and|also|plus)\s+/i)
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+const APPROVAL_ONLY =
+  /^(?:please\s+)?approve\s+(?:the\s+)?(?:release\s+)?batch\s+#?(\d+)(?:\s*\([^()]*\))?(?:\s+(?:on|in|from)\s+(?:the\s+|your\s+)?(?:hub|phone|deploys(?:\s+view)?|needs you(?:\s+list)?))?\s*[.?!]?$/i;
+
+/** #98: whether a part only asks Rigo to approve a batch already on his list, and nothing else. */
+export function approvalOnly(part, proposed) {
+  const match = APPROVAL_ONLY.exec(String(part ?? "").trim());
+  return Boolean(match) && proposed.has(Number(match[1]));
 }
 
 /**

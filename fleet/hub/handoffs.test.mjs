@@ -412,3 +412,53 @@ describe("#98 auditor dispute: the propose guard checks the list the hub saves",
     expect(ok.batch.items).toEqual([1, 2]);
   });
 });
+
+describe("#98 auditor dispute round 2: a repeat report of a merge keeps who merged it", () => {
+  it("A merges abc1234, B checks in, the dev thread reports abc1234 again: the dispute names A", () => {
+    let state = step(oneItem("plumbing"), { op: "flag", item: 1, none: "a migration" }, "09:00:40");
+    state = step(state, { op: "progress", item: 1, stage: "building", text: "a" }, "09:01:00", {
+      actor: HELPER,
+    });
+    state = step(
+      state,
+      { op: "progress", item: 1, stage: "merged", text: "abc1234: part A" },
+      "09:02:00",
+      { actor: HELPER },
+    );
+    state = step(state, { op: "progress", item: 1, stage: "building", text: "b" }, "09:03:00", {
+      actor: OTHER_HELPER,
+    });
+    // The dev thread's hand-back reports the same commit, as a progress line and as a note.
+    state = step(
+      state,
+      { op: "progress", item: 1, stage: "merged", text: "abc1234: handback" },
+      "09:04:00",
+    );
+    state = step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "note",
+        text: "Merged into the dev branch at abc1234: again",
+      },
+      "09:04:30",
+      { actor: OTHER_HELPER },
+    );
+    expect(item(state).merges).toEqual([{ sha: "abc1234", actor: HELPER, at: at("09:02:00") }]);
+    state = step(
+      state,
+      { op: "verify", item: 1, text: "part A", result: "$ vp test → ok", build: "abc1234" },
+      "09:05:00",
+    );
+    const disputed = auditCheck(
+      state,
+      { item: 1, outcome: "dispute", text: "fails", build: "abc1234" },
+      { at: at("09:10:00"), id: "a4", auditor: AUDITOR, handoffs: true },
+    );
+    expect(item(disputed.state).check.audit.helper).toBe(HELPER);
+    const wake = disputed.state.phoneWakes.at(-1).text;
+    expect(wake).toContain(`(chat ${HELPER})`);
+    expect(wake).not.toContain(OTHER_HELPER);
+  });
+});

@@ -106,9 +106,13 @@ export function hasMergeNote(item, sha) {
  */
 export function noteMerge(item, sha, actor, at) {
   if (!sha) return;
-  const merges = (item.merges ?? []).filter((entry) => !sameBuild(entry.sha, sha));
-  merges.push({ sha: String(sha).toLowerCase(), actor: actor ?? null, at });
-  item.merges = merges.slice(-10);
+  const merges = item.merges ?? [];
+  // The first report of a commit says who merged it; a repeat (a retry, the dev thread's
+  // hand-back) never changes that.
+  if (merges.some((entry) => sameBuild(entry.sha, sha))) return;
+  item.merges = [...merges, { sha: String(sha).toLowerCase(), actor: actor ?? null, at }].slice(
+    -10,
+  );
 }
 
 /** Whether the item's work is on the dev branch by its check-ins: a merge noted, or progress. */
