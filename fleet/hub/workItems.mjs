@@ -151,7 +151,112 @@ export function emptyItems() {
 
 function findItem(state, ref) {
   const key = String(ref ?? "").replace(/^#/, "");
+  // #90: "asks" names the chat's pinned Agent asks entry (questions not about one item).
+  if (key === ASKS_REF) return state.generalAsks ?? null;
   return state.items.find((item) => item.id === key || String(item.number) === key) ?? null;
+}
+
+// Agent asks (#90): one pinned entry per chat for questions not about one item. Kept apart from
+// `items` (never numbered, flagged, batched or counted) but shaped like one, so the item ops answer,
+// skip, escalate and withdraw its questions, and Rigo's answers become Decided entries (#75).
+export const ASKS_REF = "asks";
+export const ASKS_TITLE = "Agent asks";
+/** The ops that work on the Agent asks entry; the rest are for real items. */
+const ASKS_OPS = new Set([
+  "comment",
+  "answer",
+  "escalate",
+  "decided",
+  "question-snooze",
+  "withdraw-question",
+  "not-phone",
+  "seen",
+]);
+/** The chat's items plus its Agent asks entry (when it has one), for the loops that cover both. */
+export const withAsks = (state) =>
+  state?.generalAsks ? [...(state.items ?? []), state.generalAsks] : (state?.items ?? []);
+
+function newAsksEntry(at, by) {
+  return {
+    id: ASKS_REF,
+    number: 0,
+    general: true,
+    type: "feature",
+    title: ASKS_TITLE,
+    details: null,
+    area: null,
+    link: null,
+    right: null,
+    images: [],
+    urgent: false,
+    flagged: false,
+    status: "agent",
+    createdAt: at,
+    createdBy: by,
+    updatedAt: at,
+    updatedBy: by,
+    comments: [],
+  };
+}
+
+/**
+ * `ask-general`: `text` + two or more `options` (`items ask-general`), or plain `questions` from
+ * the end-of-turn check (`fromChat`). A helper's goes to its dev thread first (#74); an open
+ * question with the same words isn't filed twice.
+ */
+function askGeneral(state, body, { at, by, id, actor, helper }) {
+  if (!isAgent(by)) return { error: "Only an agent files a question on Agent asks." };
+  const fromChat = body.fromChat === true;
+  const asked = Array.isArray(body.questions)
+    ? body.questions.map((text) => ({ text, options: [] }))
+    : [{ text: body.text, options: body.options }];
+  const questions = [];
+  for (const entry of asked) {
+    const text = clip(entry.text, MAX.text);
+    if (!text) {
+      if (fromChat) continue;
+      return { error: "A question needs text." };
+    }
+    const options = Array.isArray(entry.options)
+      ? entry.options
+          .map((o) => clip(o, MAX.option))
+          .filter(Boolean)
+          .slice(0, MAX.options)
+      : [];
+    if (!fromChat && options.length < 2) return { error: "A question needs at least two options." };
+    questions.push({ text, options });
+  }
+  if (questions.length === 0) return { error: "No question to file." };
+  state.generalAsks ??= newAsksEntry(at, by);
+  const asks = state.generalAsks;
+  const open = new Set(
+    asks.comments
+      .filter((c) => c.kind === "question" && !c.answer && !c.withdrawnAt)
+      .map((c) => c.text),
+  );
+  const added = [];
+  for (const [index, question] of questions.entries()) {
+    if (open.has(question.text)) continue;
+    open.add(question.text);
+    const comment = {
+      id: questions.length > 1 ? `${id}-${index}` : id,
+      kind: "question",
+      by,
+      at,
+      text: question.text,
+      images: [],
+      options: question.options,
+      answer: null,
+    };
+    if (fromChat) comment.fromChat = true;
+    // #74: a helper's question goes to its dev thread first.
+    if (helper) comment.routed = actor;
+    asks.comments.push(comment);
+    added.push(comment);
+  }
+  if (added.length > 0)
+    touch(state, asks, at, by, `question: ${added.map((c) => relayText(c.text)).join("; ")}`);
+  return { state, item: asks, comment: added[0] ?? null, added };
 }
 
 /** The latest result of each test card in an item: Map<commentId, "pass" | "fail">. */
@@ -579,12 +684,25 @@ export function changeItems(
     return result;
   }
   if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { at, by, id });
+  if (op === "ask-general") return askGeneral(state, body, { at, by, id, actor, helper });
 
   const item = findItem(state, body?.item);
-  if (!item) return { error: `No work item ${body?.item ?? ""} in this chat.` };
+  if (!item)
+    return {
+      error:
+        String(body?.item ?? "") === ASKS_REF
+          ? "This chat has no Agent asks yet."
+          : `No work item ${body?.item ?? ""} in this chat.`,
+    };
+  if (item.general) {
+    if (!ASKS_OPS.has(op))
+      return { error: "Agent asks only holds questions: answer, skip, withdraw or decide them." };
+    if (op === "comment" && (body.kind ?? "note") !== "question")
+      return { error: 'Agent asks only holds questions: items ask-general "<question>" …' };
+  }
   // #85: the helper chat building this item, from its check-ins (the write's actor stamp), so a
-  // failed card goes back to the same helper.
-  if (helper) noteHelper(item, actor, at);
+  // failed card goes back to the same helper. Agent asks isn't built by anyone.
+  if (helper && !item.general) noteHelper(item, actor, at);
 
   if (op === "update") {
     if ("title" in body) {
@@ -770,7 +888,9 @@ export function changeItems(
           by,
           at,
           text: `${firstLine(question.text)} → ${answer}`,
-          source: "his answer to the question on this item",
+          source: item.general
+            ? `his answer on ${ASKS_TITLE}`
+            : "his answer to the question on this item",
         }),
       );
     settleStatus(item);
@@ -1150,7 +1270,7 @@ export function changeItems(
   }
   return {
     error:
-      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, stall-ack, not-phone, replace-test, withdraw-test or withdraw-question, escalate, decided, foryou, deploy-*, release-*, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
+      "op is create, message, update, status, comment, result, answer, flag, pin, stash, remove, mode, later, handover, progress, block, seen, handback, block-answer, snooze, stall-ack, not-phone, replace-test, withdraw-test or withdraw-question, escalate, decided, foryou, deploy-*, release-*, ask-general, chat-asks, chat-ask-answer, chat-ask-snooze or chat-ask-clear",
   };
 }
 
@@ -1167,7 +1287,7 @@ export function markAgentRead(state, at = new Date().toISOString()) {
   if (!state) return false;
   const later = modeOf(state.mode) === "later";
   let changed = false;
-  for (const item of state.items ?? []) {
+  for (const item of withAsks(state)) {
     if (later && !item.handedAt) {
       // Keep this item's saved feedback unread; pin its seen mark so the chat-wide one can move.
       if (item.agentSeen === undefined) item.agentSeen = state.agentSeen ?? 0;
@@ -1260,9 +1380,10 @@ export const MODE_ASK = {
 export function itemsChangedMessage(items, mode) {
   const changed = items.filter((item) => item.unread.length > 0);
   if (changed.length === 0) return null;
-  const lines = changed.map(
-    (item) =>
-      `- #${item.number} ${item.title}${item.stashed ? " (stashed)" : ""}: ${item.unread.join("; ")}`,
+  const lines = changed.map((item) =>
+    item.general
+      ? `- ${ASKS_TITLE} (questions not about one item, ref "asks"): ${item.unread.join("; ")}`
+      : `- #${item.number} ${item.title}${item.stashed ? " (stashed)" : ""}: ${item.unread.join("; ")}`,
   );
   // #75: a decision is the record wherever Rigo made it; act on the item's Decided entries.
   const decided = changed.some((item) => item.unread.some((what) => what.startsWith("Decided: ")));
@@ -1290,11 +1411,11 @@ export function wakeDue(state, nowMs) {
   const mode = modeOf(state.mode);
   // #50: feedback handed over (Send now, or anything sent from the phone) wakes the agent like
   // Realtime does; only what's still saved waits for the pickup.
-  const handed = state.items.some(
+  const handed = withAsks(state).some(
     (item) => item.handedAt && unreadChanges(item, seenOf(state, item)).length > 0,
   );
   if (mode === "later" && !handed) {
-    const saved = state.items.some(
+    const saved = withAsks(state).some(
       (item) => !item.handedAt && unreadChanges(item, seenOf(state, item)).length > 0,
     );
     if (!saved) return null;
@@ -1383,11 +1504,12 @@ export function planWake(state, threadId, at) {
     current = changeItems(state, { op: "handover" }, { at, by: "hub", id: "pickup" }).state;
   }
   const view = itemsView(current);
-  const raw = new Map((current.items ?? []).map((item) => [item.id, item]));
+  const raw = new Map(withAsks(current).map((item) => [item.id, item]));
   // Each change is told once: a change already in an earlier wake isn't repeated, even when the
   // agent acted on that message without re-reading the list (backlog f8e2d365).
+  const listed = view.asks ? [...view.items, view.asks] : view.items;
   const items = (
-    view.mode === "later" ? view.items.filter((item) => item.handedAt !== null) : view.items
+    view.mode === "later" ? listed.filter((item) => item.handedAt !== null) : listed
   ).map((item) => {
     const entry = raw.get(item.id);
     const since = Math.max(seenOf(current, entry), entry.toldThrough ?? 0);
@@ -1868,16 +1990,20 @@ export function itemsView(state) {
     // #89: what Deploy would be held back by, so the Deploys view lists it and offers Deploy anyway.
     deployGate: viewGate(current),
     lastPickupAt: current.lastPickupAt ?? null,
-    items: (current.items ?? []).map((item) => {
-      const { changes: _changes, agentSeen: _seen, ...rest } = item;
-      return {
-        ...rest,
-        handedAt: item.handedAt ?? null,
-        flagged: item.flagged === true,
-        summary: itemSummary(item),
-        forYou: forYouView(item),
-        unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),
-      };
-    }),
+    items: (current.items ?? []).map((item) => viewItem(item, agentSeen)),
+    // #90: the pinned Agent asks entry (null until an agent files a question there).
+    asks: current.generalAsks ? viewItem(current.generalAsks, agentSeen) : null,
+  };
+}
+
+function viewItem(item, agentSeen) {
+  const { changes: _changes, agentSeen: _seen, ...rest } = item;
+  return {
+    ...rest,
+    handedAt: item.handedAt ?? null,
+    flagged: item.flagged === true,
+    summary: itemSummary(item),
+    forYou: forYouView(item),
+    unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),
   };
 }

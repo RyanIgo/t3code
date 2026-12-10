@@ -122,6 +122,8 @@ export function helperEvent(body, { actor, owner }) {
   )
     return "merged";
   if (body.op === "comment" && body.kind === "question") return "asked";
+  // #90: a helper's question on the pinned Agent asks entry goes to the dev thread first too.
+  if (body.op === "ask-general") return "asked";
   if (body.op === "block" && body.clear !== true) return "blocked";
   return null;
 }
@@ -133,13 +135,13 @@ const DESK = "node ~/.claude/skills/dev-desk/desk.mjs items";
  * its own call and escalates only Rigo's (scope, security, cost, anything users see).
  */
 function questionWake(item, { text, options = [], ref }) {
-  const n = item.number;
+  const n = item.general ? "asks" : item.number;
   const answer =
     ref === "block"
       ? `${DESK} unblock ${n}, then tell the helper your answer`
       : `${DESK} answer ${n} ${ref} "<answer>", then tell the helper`;
   return [
-    `[Hub] Helper question on #${n} (with you first; it is NOT on Rigo's Needs you):`,
+    `[Hub] Helper question on ${item.general ? `${item.title} (not about one item)` : `#${n}`} (with you first; it is NOT on Rigo's Needs you):`,
     text,
     ...(options.length ? [`Choices: ${options.join(" | ")}`] : []),
     `Answer it yourself if it's yours: ${answer}.`,

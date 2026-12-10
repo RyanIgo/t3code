@@ -49,7 +49,9 @@ import {
   FLAG_STAGES,
   type FlagStage,
   RELEASE_FLAGS,
+  AGENT_ASKS_FLAG,
   useFlagMark,
+  useReleaseFlag,
   WORK_ITEMS_FLAG,
 } from "../releaseFlags";
 import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "../sidebar/fleetSidebarData";
@@ -72,6 +74,7 @@ import { Linked } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import { ChatArchiveDelete, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
+import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { useDictation } from "./dictation";
 import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } from "./pictures";
@@ -98,6 +101,7 @@ import {
   timeAgo,
   type WorkItem,
   type WorkMode,
+  AGENT_ASKS_ID,
 } from "./workItems";
 import { changeWorkItems, freshWorkItems, useWorkItems } from "./workItemsStore";
 import { useItemsNotifier } from "./useItemsNotifier";
@@ -199,8 +203,14 @@ function WorkItemsOnHub(props: {
   const { items, loaded, app, meta } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
   // A review link (?panel=deploys|create) opens on Deploys or the Create panel.
+  // #90: item 0 (from Needs you or the phone) is the pinned Agent asks entry.
+  const asksOn = useReleaseFlag(AGENT_ASKS_FLAG);
   const [selected, setSelected] = useState<string | null>(() =>
-    props.item == null && linkedPanel() === "deploys" ? DEPLOYS_ID : null,
+    (props.item ?? linkedItemNumber()) === 0
+      ? AGENT_ASKS_ID
+      : props.item == null && linkedPanel() === "deploys"
+        ? DEPLOYS_ID
+        : null,
   );
   // A link from the home screen (?item=<n>) opens on that item until another is picked.
   const [linked] = useState(() => props.item ?? linkedItemNumber());
@@ -336,6 +346,16 @@ function WorkItemsOnHub(props: {
                   }}
                 />
               ) : null}
+              {loaded && asksOn ? (
+                <AgentAsksRow
+                  asks={meta.asks}
+                  active={!creating && selected === AGENT_ASKS_ID}
+                  onSelect={() => {
+                    setCreating(false);
+                    setSelected(AGENT_ASKS_ID);
+                  }}
+                />
+              ) : null}
               {loaded && nothingForYou(items) ? (
                 <p className="mt-2 px-1 text-sm text-muted-foreground">{nothingForYou(items)}</p>
               ) : null}
@@ -404,6 +424,21 @@ function WorkItemsOnHub(props: {
                 threadRef={props.threadRef}
                 onClose={() => setCreating(false)}
                 onCreated={(id) => setSelected(id)}
+              />
+            ) : selected === AGENT_ASKS_ID && asksOn ? (
+              <AgentAsksView
+                asks={meta.asks}
+                onAnswer={(question, answer) =>
+                  changeWorkItems(threadId, {
+                    op: "answer",
+                    item: AGENT_ASKS_ID,
+                    question,
+                    answer,
+                  }).then(
+                    () => undefined,
+                    (error: unknown) => void fail(error),
+                  )
+                }
               />
             ) : selected === DEPLOYS_ID ? (
               <DeploysView

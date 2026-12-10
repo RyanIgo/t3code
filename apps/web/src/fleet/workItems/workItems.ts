@@ -223,6 +223,8 @@ export interface ItemComment {
   readonly source?: string | null;
   /** question (#74): a helper's question still with its dev thread (not escalated to Rigo) */
   readonly withDev?: boolean;
+  /** question: Rigo put it off ("Skip / decide later"); not a decision, it stays open (#75). */
+  readonly skipped?: boolean;
   /** test: earlier wordings, oldest first, when the agent replaced the card */
   readonly history: ReadonlyArray<{
     readonly at: string;
@@ -284,6 +286,8 @@ export interface ForYou {
 export interface WorkItem {
   readonly id: string;
   readonly number: number;
+  /** #90: the chat's pinned Agent asks entry (questions not about one item), not a real item. */
+  readonly general: boolean;
   readonly type: ItemType;
   readonly title: string;
   readonly details: string | null;
@@ -370,6 +374,7 @@ function parseComment(raw: unknown): ItemComment | null {
     withdrawReason: strOrNull(entry.withdrawReason),
     source: strOrNull(entry.source),
     withDev: Boolean(entry.routed) && !entry.escalatedAt,
+    skipped: Boolean(entry.skipped),
     history: Array.isArray(entry.history)
       ? entry.history.flatMap((raw: unknown) => {
           const old = raw as Record<string, unknown> | null;
@@ -423,6 +428,8 @@ export interface ItemsMeta extends ActivityLog {
   readonly batches: ReadonlyArray<ReleaseBatch>;
   /** #89: what holds Deploy back, from the hub; non-empty lists offer "Deploy anyway". */
   readonly deployGate: DeployGate;
+  /** #90: the pinned Agent asks entry, once an agent has filed a question there. */
+  readonly asks: WorkItem | null;
 }
 
 /**
@@ -602,6 +609,7 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
       ? entry.batches.flatMap((batch: unknown) => parseBatch(batch) ?? [])
       : [],
     deployGate: parseDeployGate(entry.deployGate),
+    asks: entry.asks ? (parseWorkItems({ items: [entry.asks] })[0] ?? null) : null,
     ...parseActivity(body),
   };
 }
@@ -839,6 +847,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
       {
         id: entry.id,
         number: num(entry.number),
+        general: entry.general === true,
         type: oneOf(entry.type, ["bug", "fix", "feature"], "bug"),
         title: entry.title,
         details: strOrNull(entry.details),
@@ -1063,4 +1072,25 @@ export function chatItemCounts(
 ) {
   const open = items.filter((item) => !item.stashed && item.status !== "done");
   return { open: open.length, needsYou: open.filter((item) => item.summary.needsYou).length };
+}
+
+/** #90: the Agent asks entry's id on the hub ("items unask asks …"), and its pinned row's id. */
+export const AGENT_ASKS_ID = "asks";
+
+/** #90: the questions on the Agent asks entry still waiting on Rigo, oldest first. */
+export function openAgentAsks(asks: WorkItem | null): ReadonlyArray<ItemComment> {
+  return (asks?.comments ?? []).filter(
+    (c) => c.kind === "question" && c.answer === null && c.withdrawnAt === null && !c.withDev,
+  );
+}
+
+/** #90: the Agent asks row's second line. */
+export function agentAsksLine(asks: WorkItem | null): string {
+  const open = openAgentAsks(asks).length;
+  if (open > 0) return `${open} question${open === 1 ? "" : "s"} for you`;
+  const helpers = (asks?.comments ?? []).filter(
+    (c) => c.kind === "question" && c.answer === null && c.withdrawnAt === null && c.withDev,
+  ).length;
+  if (helpers > 0) return `${helpers} with the dev thread`;
+  return "Questions not about one item";
 }

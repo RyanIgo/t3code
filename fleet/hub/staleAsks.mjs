@@ -2,6 +2,8 @@
 // desk.mjs `asks --hook` at each turn's end), and the hub's backstop: an ask whose chat moved on
 // is tagged "may be settled" and its agent woken once to confirm or clear it.
 
+import { ASKS_REF, ASKS_TITLE, withAsks } from "./workItems.mjs";
+
 const DESK = "node ~/.claude/skills/dev-desk/desk.mjs";
 // How long a chat sits idle after Rigo spoke before the hub wakes it about an ask: its own
 // end-of-turn hook has the first go.
@@ -26,15 +28,19 @@ const withDev = (entry) => Boolean(entry?.routed && !entry.escalatedAt);
 /** The item asks still open on a chat's Work Items: raised blocks and question cards. */
 export function itemAsks(state) {
   const asks = [];
-  for (const item of state?.items ?? []) {
+  // #90: the pinned Agent asks entry's questions count too (`items unask asks <id>`).
+  for (const item of withAsks(state)) {
     if (item.stashed || item.status === "done") continue;
-    const n = `#${item.number}`;
+    const n = item.general ? ASKS_REF : `#${item.number}`;
+    const ref = item.general
+      ? { id: item.id, number: item.number, title: item.title, general: true }
+      : { id: item.id, number: item.number, title: item.title };
     const raised = item.blocked;
     if (raised && !raised.answeredAt && !withDev(raised))
       asks.push({
         key: `block:${item.id}:${raised.at}`,
         kind: "block",
-        item: { id: item.id, number: item.number, title: item.title },
+        item: ref,
         text: raised.text,
         at: raised.at,
         clear: `${DESK} items unblock ${n}`,
@@ -47,12 +53,14 @@ export function itemAsks(state) {
       asks.push({
         key: `question:${item.id}:${card.id}`,
         kind: "question",
-        item: { id: item.id, number: item.number, title: item.title },
+        item: ref,
         text: card.text,
         at: card.at,
         clear: `${DESK} items unask ${n} ${card.id.slice(0, 8)}`,
-        rewrite: `${DESK} items unask ${n} ${card.id.slice(0, 8)}, then items ask ${n} "<new question>" "<choice>" "<choice>"`,
-        label: `question on ${n}`,
+        rewrite: item.general
+          ? `${DESK} items unask ${n} ${card.id.slice(0, 8)}, then items ask-general "<new question>" "<choice>" "<choice>"`
+          : `${DESK} items unask ${n} ${card.id.slice(0, 8)}, then items ask ${n} "<new question>" "<choice>" "<choice>"`,
+        label: item.general ? `question on ${ASKS_TITLE}` : `question on ${n}`,
       });
     }
   }

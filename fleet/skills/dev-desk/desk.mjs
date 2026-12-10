@@ -14,6 +14,8 @@ import {
   asksToRemind,
   turnStartedAt,
   unfiledQuestions,
+  agentAsksLines,
+  splitBackup,
 } from "./asksHook.mjs";
 import { helperBrief, MODE_BANNERS, releaseBrief, releaseStepsFrom } from "./brief.mjs";
 import { batchFlags, cutReleaseBranch, FLAGS_FILE, shippedFlags } from "./releaseCut.mjs";
@@ -463,14 +465,18 @@ async function asks(options) {
     if (input.stop_hook_active) {
       // The agent had its turn to file them: whatever it left goes to Rigo as it is.
       NodeFS.rmSync(pendingPath, { force: true });
-      const backup = backupQuestions({ pending, asks: list });
-      if (backup.length > 0)
-        await fetch(`${origin}/fleet/workitems/${encodeURIComponent(threadId)}`, {
+      // #90: a question naming no Work Item goes on the chat's pinned Agent asks entry; one that
+      // names an item stays "from chat", beside that item.
+      const { general, chat } = splitBackup(backupQuestions({ pending, asks: list }));
+      const post = (body) =>
+        fetch(`${origin}/fleet/workitems/${encodeURIComponent(threadId)}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ op: "chat-asks", questions: backup, by: "agent" }),
+          body: JSON.stringify({ ...body, by: "agent" }),
           signal: AbortSignal.timeout(4_000),
         }).catch(() => undefined);
+      if (general.length > 0) await post({ op: "ask-general", questions: general, fromChat: true });
+      if (chat.length > 0) await post({ op: "chat-asks", questions: chat });
       return;
     }
     let transcript = "";
@@ -941,6 +947,7 @@ async function items(sub, allArgs) {
   items test <#n> "<what to check>" --build <commit sha> --preview <url> [--pass "<what passing looks like>"] [--where phone|computer] [--replace <card id>]
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
+  items ask-general "<question>" "<choice>" "<choice>" [...]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
   items answer <#n> <question id> "<answer>"     # dev thread (#74): answer a helper's question that is yours to decide; never Rigo's
   items escalate <#n> <question id>|block        # dev thread (#74): pass a helper's question on to Rigo (his call: scope, security, cost, anything users see)
@@ -987,8 +994,10 @@ async function items(sub, allArgs) {
     const answer = await call(`${path}?reader=agent`);
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
     const list = answer.body.items ?? [];
-    if (list.length === 0) return console.log("No Work Items in this chat yet.");
+    const general = answer.body.asks ?? null;
+    if (list.length === 0 && !general) return console.log("No Work Items in this chat yet.");
     console.log(MODE_BANNERS[answer.body.mode] ?? MODE_BANNERS.handson);
+    for (const line of agentAsksLines(general)) console.log(line);
     const deploy = (answer.body.deploys ?? []).at(-1);
     if (deploy?.status === "requested")
       console.log(
@@ -1384,6 +1393,7 @@ async function items(sub, allArgs) {
       test: positional[1],
       reason: positional.slice(2).join(" ") || undefined,
     }),
+    "ask-general": () => ({ op: "ask-general", text: positional[0], options: positional.slice(1) }),
     ask: () => ({
       op: "comment",
       item: ref,
@@ -1466,6 +1476,12 @@ async function items(sub, allArgs) {
     const moved = await post({ op: "status", item: item.id, status: options.status });
     if (moved.status !== 200) fail(moved.body?.error ?? `The hub answered ${moved.status}.`);
   }
+  if (item?.general)
+    return console.log(
+      sub === "ask-general" && !answer.body.comment
+        ? `Already open on ${item.title}: not filed twice.`
+        : `${sub} done: ${item.title}.`,
+    );
   console.log(
     `${sub} done: #${item.number} ${item.title}${sub === "add" && options.status ? ` (${options.status})` : ""}.`,
   );

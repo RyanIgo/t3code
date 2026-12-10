@@ -201,7 +201,15 @@ export function PhoneNowPage() {
             <span className="flex w-full items-center gap-1.5 text-xs">
               <TypeChip type={needType(need)} label={needLabel(need)} />
               <span className="min-w-0 truncate text-muted-foreground">
-                {[...needSource(need), need.item ? `#${need.item.number}` : null]
+                {[
+                  ...needSource(need),
+                  // #90: the pinned Agent asks entry is item 0, shown by its name.
+                  need.item
+                    ? need.item.number === 0
+                      ? need.item.title
+                      : `#${need.item.number}`
+                    : null,
+                ]
                   .filter(Boolean)
                   .join(" · ")}
               </span>

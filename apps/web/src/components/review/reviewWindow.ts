@@ -96,8 +96,11 @@ const REVIEW_VIEW_KEY = "t3-fleet:review-view";
 /** The item a link asked for (`?item=<n>`, from the home screen), or null. */
 export function linkedItemNumber(): number | null {
   if (typeof window === "undefined") return null;
-  const value = Number(new URL(window.location.href).searchParams.get("item"));
-  return Number.isInteger(value) && value > 0 ? value : null;
+  const raw = new URL(window.location.href).searchParams.get("item");
+  if (raw === null || raw.trim() === "") return null;
+  const value = Number(raw);
+  // #90: item 0 is the chat's pinned Agent asks entry.
+  return Number.isInteger(value) && value >= 0 ? value : null;
 }
 /**
  * Review links (UI review items): `?panel=deploys` opens the Work Items on Deploys,

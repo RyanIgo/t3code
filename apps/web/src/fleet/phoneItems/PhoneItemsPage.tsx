@@ -45,6 +45,7 @@ import {
   StatusPill,
 } from "../workItems/ItemStatusPicker";
 import {
+  AGENT_ASKS_ID,
   FOLDED_GROUPS,
   groupItems,
   MUTED_GROUPS,
@@ -55,6 +56,8 @@ import {
 } from "../workItems/workItems";
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
+import { AGENT_ASKS_FLAG, useReleaseFlag } from "../releaseFlags";
+import { AgentAsksRow, AgentAsksView } from "../workItems/AgentAsksView";
 import { itemChecks, type MovePlace, type PhoneCheck, rowMove } from "./phoneItemsData";
 import { Tip } from "../TipButton";
 
@@ -597,24 +600,30 @@ export function PhoneItemsPage(props: {
   const [status, setStatus] = useState<{ target: StatusTarget; closing: boolean } | null>(null);
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
-  const open =
-    (embedded
-      ? items.find((item) => item.number === embedded.item)
-      : items.find((item) => item.id === ownOpenId)) ?? null;
+  // #90: the pinned Agent asks entry opens like an item (number 0 in the desktop home's address).
+  const asksOn = useReleaseFlag(AGENT_ASKS_FLAG);
+  const asksOpen = asksOn && (embedded ? embedded.item === 0 : ownOpenId === AGENT_ASKS_ID);
+  const open = asksOpen
+    ? null
+    : ((embedded
+        ? items.find((item) => item.number === embedded.item)
+        : items.find((item) => item.id === ownOpenId)) ?? null);
   const setOpenId = (id: string | null) => {
     if (!embedded) return setOwnOpenId(id);
-    embedded.onItem(items.find((item) => item.id === id)?.number ?? null);
+    embedded.onItem(
+      id === AGENT_ASKS_ID ? 0 : (items.find((item) => item.id === id)?.number ?? null),
+    );
   };
   const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
 
   const back = (
-    <Tip tip={open ? "All items" : embedded ? "Close" : "Back"}>
+    <Tip tip={open || asksOpen ? "All items" : embedded ? "Close" : "Back"}>
       <Button
         size="icon-lg"
         variant="ghost"
-        aria-label={open ? "All items" : embedded ? "Close" : "Back"}
+        aria-label={open || asksOpen ? "All items" : embedded ? "Close" : "Back"}
         onClick={() =>
-          open ? setOpenId(null) : embedded ? embedded.onClose() : router.history.back()
+          open || asksOpen ? setOpenId(null) : embedded ? embedded.onClose() : router.history.back()
         }
       >
         <ChevronLeftIcon />
@@ -652,11 +661,13 @@ export function PhoneItemsPage(props: {
               ))}
               #{open.number} {open.title}
             </span>
+          ) : asksOpen ? (
+            <span className="text-base font-semibold">Agent asks</span>
           ) : (
             title
           )
         }
-        detail={open || (app && title.startsWith(app)) ? null : app}
+        detail={open || asksOpen || (app && title.startsWith(app)) ? null : app}
         start={back}
         end={chatButton}
         bordered
@@ -668,7 +679,23 @@ export function PhoneItemsPage(props: {
           embedded ? "pb-8 *:mx-auto *:w-full *:max-w-3xl" : "pb-24",
         )}
       >
-        {open ? (
+        {asksOpen ? (
+          <AgentAsksView
+            phone
+            asks={meta.asks}
+            onAnswer={(question, answer) =>
+              changeWorkItems(threadId, {
+                op: "answer",
+                item: AGENT_ASKS_ID,
+                question,
+                answer,
+              }).then(
+                () => undefined,
+                (error: unknown) => void failToast(error),
+              )
+            }
+          />
+        ) : open ? (
           <ItemView
             key={open.id}
             threadId={threadId}
@@ -729,6 +756,14 @@ export function PhoneItemsPage(props: {
             >
               <SendIcon /> Message the agent
             </Button>
+            {loaded && asksOn ? (
+              <AgentAsksRow
+                phone
+                asks={meta.asks}
+                active={false}
+                onSelect={() => setOpenId(AGENT_ASKS_ID)}
+              />
+            ) : null}
             {loaded && items.length === 0 ? (
               <p className="text-sm text-muted-foreground">No Work Items on this chat yet.</p>
             ) : null}

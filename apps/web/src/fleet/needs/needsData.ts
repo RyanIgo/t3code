@@ -197,6 +197,10 @@ export function needSource(need: {
   return [app ?? chat].filter((part): part is string => Boolean(part));
 }
 
+/** "#12 Fix the header", or "Agent asks" for the chat's pinned entry (#90, number 0). */
+export const itemLabel = (item: { readonly number: number; readonly title: string }): string =>
+  item.number === 0 ? item.title : `#${item.number} ${item.title}`;
+
 /** Repo › agent › Work Item, for the line above an ask. */
 export function needContext(need: {
   readonly app?: string | null | undefined;
@@ -204,9 +208,7 @@ export function needContext(need: {
   readonly chat?: string | null | undefined;
   readonly item: { readonly number: number; readonly title: string } | null;
 }): string {
-  return [...needSource(need), need.item ? `#${need.item.number} ${need.item.title}` : null]
-    .filter(Boolean)
-    .join(" › ");
+  return [...needSource(need), need.item ? itemLabel(need.item) : null].filter(Boolean).join(" › ");
 }
 
 /** Where a Needs you entry's "Open" link goes (#58): its Work Item, else its chat. */

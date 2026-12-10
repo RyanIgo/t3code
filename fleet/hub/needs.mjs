@@ -6,7 +6,7 @@
 import { projectApp } from "./chatSummary.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
-import { HOLD_STATUSES, openChatAsks, withDevThread } from "./workItems.mjs";
+import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
 
 /** Which of the repo's agents a chat is ("Front-end developer"), from its record; else null. */
 export const agentName = (state) => ROLE_NAMES[String(state?.record ?? "").split("|")[1]] ?? null;
@@ -96,8 +96,9 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
         at: item.stallWokeAt,
       });
     }
-    // Questions the agent asked on a Work Item (`items ask`): each one is his to answer.
-    for (const item of state?.items ?? []) {
+    // Questions the agent asked on a Work Item (`items ask`), or on the chat's pinned Agent asks
+    // entry (`items ask-general`, #90): each one is his to answer.
+    for (const item of withAsks(state)) {
       if (item.stashed || item.status === "done") continue;
       for (const card of item.comments ?? []) {
         if (card.kind !== "question" || card.answer || card.withdrawnAt) continue;
@@ -110,7 +111,9 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
         needs.push({
           id: `${threadId}:${item.id}:q-${card.id}`,
           ...where,
-          item: { id: item.id, number: item.number, title: item.title },
+          item: item.general
+            ? { id: item.id, number: item.number, title: item.title, general: true }
+            : { id: item.id, number: item.number, title: item.title },
           question: card.id,
           kind: "question",
           urgent: true,

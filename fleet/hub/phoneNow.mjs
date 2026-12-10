@@ -5,7 +5,7 @@
 
 import { agentName, itemsApp, needsList, whereFor } from "./needs.mjs";
 import { ticketSnoozed } from "./projects.mjs";
-import { HOLD_STATUSES, itemSummary, withDevThread } from "./workItems.mjs";
+import { HOLD_STATUSES, itemSummary, withAsks, withDevThread } from "./workItems.mjs";
 
 const afterHandBack = (item, comment) =>
   (comment.escalatedAt ?? comment.at) > (item.handedBackAt ?? "");
@@ -78,9 +78,12 @@ export function phoneNow(
       agent: agentName(state),
       machine: chat?.machine ?? null,
     };
-    for (const item of state?.items ?? []) {
+    // #90: the pinned Agent asks entry's questions walk the Answer tab like any item's.
+    for (const item of withAsks(state)) {
       if (item.stashed || item.status === "done") continue;
-      const ref = { id: item.id, number: item.number, title: item.title };
+      const ref = item.general
+        ? { id: item.id, number: item.number, title: item.title, general: true }
+        : { id: item.id, number: item.number, title: item.title };
       if (HOLD_STATUSES.includes(item.status)) {
         held.push({
           id: `${threadId}:${item.id}`,

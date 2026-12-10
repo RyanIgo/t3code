@@ -165,7 +165,7 @@ export function stopHookDecision({
     reason.push(
       `Before you finish: your reply asks Rigo ${unfiled.length === 1 ? "this" : "these"}, and nothing reached him (he may never read the chat):`,
       ...unfiled.map((text) => `- "${text}"`),
-      'File each one now, in one short line, on its Work Item: `items ask <#n> "<question>" "<choice>" "<choice>"` or `items block <#n> approval|question "<what you need>"`. That puts it on his Needs you list and phone; clear it yourself once he answers. If none needs an answer from him, run `asks none`. Otherwise they go to his Needs you list as they are.',
+      'File each one now, in one short line, on its Work Item: `items ask <#n> "<question>" "<choice>" "<choice>"` or `items block <#n> approval|question "<what you need>"`; one not about a single item goes on Agent asks: `items ask-general "<question>" "<choice>" "<choice>"`. That puts it on his Needs you list and phone; clear it yourself once he answers. If none needs an answer from him, run `asks none`. Otherwise they go to his Needs you list as they are (on Agent asks when they name no item).',
     );
   if (older.length > 0)
     reason.push(
@@ -188,4 +188,38 @@ export function backupQuestions({ pending, asks, handled }) {
   if (!pending || handled || !Array.isArray(pending.questions)) return [];
   const filed = (asks ?? []).some((ask) => ask.kind !== "chat" && ask.at && ask.at >= pending.at);
   return filed ? [] : pending.questions;
+}
+
+/**
+ * #90: where the end-of-turn check's backup questions go. A question that names no Work Item is
+ * filed on the chat's pinned Agent asks entry (`general`); one that names an item stays a "from
+ * chat" ask (`chat`).
+ */
+export function splitBackup(questions) {
+  const general = [];
+  const chat = [];
+  for (const text of questions ?? []) (itemRefs(text).length === 0 ? general : chat).push(text);
+  return { general, chat };
+}
+
+/**
+ * #90: the chat's pinned Agent asks entry in `items show`: its open questions (ids for unask,
+ * helper questions waiting on the dev thread) and Rigo's latest decisions there.
+ */
+export function agentAsksLines(general) {
+  if (!general) return [];
+  const comments = general.comments ?? [];
+  const open = comments.filter((c) => c.kind === "question" && !c.answer && !c.withdrawnAt);
+  const decided = comments.filter((c) => c.kind === "decided").slice(-5);
+  if (open.length === 0 && decided.length === 0) return [];
+  const lines = [`\nAgent asks (questions not about one item; ref "asks")`];
+  for (const card of open)
+    lines.push(
+      `      ${card.routed && !card.escalatedAt ? "HELPER QUESTION (with you: answer or escalate)" : card.skipped ? "open question (Rigo skipped it for now: still open)" : "open question"} ${card.id.slice(0, 8)}: ${card.text}${card.options?.length ? `  [${card.options.join(" | ")}]` : ""}`,
+    );
+  for (const entry of decided)
+    lines.push(
+      `      DECIDED ${entry.at.slice(0, 10)}: ${entry.text}${entry.source ? ` (${entry.source})` : ""}`,
+    );
+  return lines;
 }

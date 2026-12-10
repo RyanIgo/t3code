@@ -22,7 +22,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now()) {
   const rows = [];
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const items = (state?.items ?? []).filter((item) => !item.stashed);
-    if (items.length === 0 && (state?.deploys ?? []).length === 0) continue;
+    if (items.length === 0 && (state?.deploys ?? []).length === 0 && !state?.generalAsks) continue;
     const chat = chats.get(threadId) ?? null;
     const counts = {
       needsYou: 0,
@@ -58,6 +58,19 @@ export function itemsHome(workItems, chats, nowMs = Date.now()) {
           urgent: Boolean(summary.blocked) && summary.blocked !== "issue",
         });
       }
+    }
+    // #90: the pinned Agent asks entry, when it holds a question for him (not a status count).
+    const asks = state?.generalAsks ? itemSummary(state.generalAsks) : null;
+    if (asks?.needsYou) {
+      counts.needsYou += 1;
+      needsYou.push({
+        id: state.generalAsks.id,
+        number: 0,
+        title: state.generalAsks.title,
+        general: true,
+        why: why(asks),
+        urgent: false,
+      });
     }
     counts.toDeploy = waitingToDeploy(state ?? {}).length;
     const deploys = state?.deploys ?? [];

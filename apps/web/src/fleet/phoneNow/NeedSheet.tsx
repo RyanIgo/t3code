@@ -597,7 +597,11 @@ function NeedSheetBody({
         context={
           [
             ...needSource(need),
-            need.item ? `Work Item #${need.item.number}` : null,
+            need.item
+              ? need.item.number === 0
+                ? need.item.title
+                : `Work Item #${need.item.number}`
+              : null,
             onMachine(machineOf(need.environmentId, need.machine, need.threadId)),
           ]
             .filter(Boolean)
@@ -672,7 +676,8 @@ function NeedSheetBody({
           <MonitorIcon /> Not doable from my phone
         </Button>
       ) : null}
-      {need.item ? (
+      {/* #90: the pinned Agent asks entry (item 0) isn't an item to close. */}
+      {need.item && need.item.number !== 0 ? (
         closing ? (
           <div className="rounded-lg border p-3">
             <CloseItemForm

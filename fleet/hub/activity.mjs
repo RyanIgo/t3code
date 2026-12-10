@@ -122,6 +122,12 @@ export function activityWhat(body, result) {
       return withText("withdrew a question", body.reason);
     case "escalate":
       return "escalated a helper's question to Rigo";
+    // #90: a question on the chat's pinned Agent asks entry (not about one item).
+    case "ask-general":
+      return withText(
+        "asked on Agent asks",
+        Array.isArray(body.questions) ? body.questions.join("; ") : body.text,
+      );
     case "decided":
       return withText("Decided", body.text);
     case "foryou":
