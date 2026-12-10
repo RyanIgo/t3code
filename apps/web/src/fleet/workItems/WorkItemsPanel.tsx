@@ -20,6 +20,7 @@ import {
   PinIcon,
   PinOffIcon,
   PlusIcon,
+  RefreshCwIcon,
   SendIcon,
   TriangleAlertIcon,
   Undo2Icon,
@@ -50,9 +51,18 @@ import {
   type FlagStage,
   RELEASE_FLAGS,
   useFlagMark,
+  NEVER_HANG_FLAG,
+  useReleaseFlag,
   WORK_ITEMS_FLAG,
 } from "../releaseFlags";
-import { FLEET_GROUP_NAMES, useFleetChat, useHubSidebar } from "../sidebar/fleetSidebarData";
+import {
+  FLEET_GROUP_NAMES,
+  retryHubSidebar,
+  useFleetChat,
+  useHubSidebar,
+  useHubSidebarStatus,
+} from "../sidebar/fleetSidebarData";
+import { HubLoadState } from "./HubLoadState";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -102,7 +112,7 @@ import {
   type WorkMode,
   AGENT_ASKS_ID,
 } from "./workItems";
-import { changeWorkItems, freshWorkItems, useWorkItems } from "./workItemsStore";
+import { changeWorkItems, freshWorkItems, retryWorkItems, useWorkItems } from "./workItemsStore";
 import { useItemsNotifier } from "./useItemsNotifier";
 
 const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
@@ -184,7 +194,25 @@ export function WorkItemsPanel(props: {
   readonly linksBeside?: boolean;
 }) {
   const onHub = useHubSidebar() !== null;
-  return onHub ? <WorkItemsOnHub {...props} /> : null;
+  const sidebarStatus = useHubSidebarStatus();
+  const neverHang = useReleaseFlag(NEVER_HANG_FLAG);
+  if (onHub) return <WorkItemsOnHub {...props} />;
+  // #94: the hub's sidebar read failed (not "not on a hub"): say so, never a blank panel.
+  if (neverHang && sidebarStatus.error !== null)
+    return (
+      <div
+        data-work-items=""
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-2 border-l bg-muted/40 p-6 text-center"
+      >
+        <p className="text-sm text-muted-foreground">
+          Can't reach the hub ({sidebarStatus.error}). Work Items show again when it answers.
+        </p>
+        <Button size="sm" variant="outline" onClick={() => void retryHubSidebar()}>
+          <RefreshCwIcon /> Retry
+        </Button>
+      </div>
+    );
+  return null;
 }
 
 function WorkItemsOnHub(props: {
@@ -199,7 +227,8 @@ function WorkItemsOnHub(props: {
   const offline = props.offline === true;
   const [paneUrl, setPaneUrl] = useState<string | null>(null);
   const openLink = props.linksBeside ? setPaneUrl : openInBrowser;
-  const { items, loaded, app, meta } = useWorkItems(threadId);
+  const { items, loaded, app, meta, error, lastOkAt } = useWorkItems(threadId);
+  const neverHang = useReleaseFlag(NEVER_HANG_FLAG);
   const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
   // A review link (?panel=deploys|create) opens on Deploys or the Create panel.
   // #90: item 0 (from Needs you or the phone) is the pinned Agent asks entry.
@@ -331,6 +360,13 @@ function WorkItemsOnHub(props: {
               }
             />
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+              {neverHang ? (
+                <HubLoadState
+                  className="px-1 py-2 text-xs"
+                  status={{ loaded, error, lastOkAt }}
+                  onRetry={() => void retryWorkItems(threadId)}
+                />
+              ) : null}
               {loaded ? (
                 <DeploysRow
                   deploys={meta.deploys}

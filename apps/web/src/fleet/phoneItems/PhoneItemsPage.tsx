@@ -54,10 +54,18 @@ import {
   type WorkItem,
   type WorkMode,
 } from "../workItems/workItems";
-import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
+import { changeWorkItems, retryWorkItems, useWorkItems } from "../workItems/workItemsStore";
+import { HubLoadState } from "../workItems/HubLoadState";
+import { NEVER_HANG_FLAG, useReleaseFlag } from "../releaseFlags";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { AgentAsksRow, AgentAsksView } from "../workItems/AgentAsksView";
-import { itemChecks, type MovePlace, type PhoneCheck, rowMove } from "./phoneItemsData";
+import {
+  itemChecks,
+  type MovePlace,
+  type PhoneCheck,
+  phoneOpenItem,
+  rowMove,
+} from "./phoneItemsData";
 import { Tip } from "../TipButton";
 
 const MODES: ReadonlyArray<{
@@ -577,6 +585,8 @@ function Group(props: {
 export function PhoneItemsPage(props: {
   readonly threadId: string;
   readonly environmentId: string | null;
+  /** #94: the item a link named (&item=<number>), opened first. */
+  readonly item?: number | null;
   /**
    * #11 pass 3: drawn in the desktop home's right-hand area. The open item is the home's (it is in
    * the address), and Back closes the panel instead of leaving the page.
@@ -589,13 +599,16 @@ export function PhoneItemsPage(props: {
 }) {
   const { threadId, embedded } = props;
   const { isMobile } = useSidebar();
-  const { items, loaded, app, agent, meta } = useWorkItems(threadId);
+  const { items, loaded, app, agent, meta, error, lastOkAt } = useWorkItems(threadId);
+  const neverHang = useReleaseFlag(NEVER_HANG_FLAG);
   const threads = useVisibleThreadShells();
   const chatTitle = threads.find((thread) => thread.id === threadId)?.title ?? null;
   const title = chatTitle ?? "Work Items";
   const router = useRouter();
   const openChat = useOpenChat();
   const [ownOpenId, setOwnOpenId] = useState<string | null>(null);
+  // #94: a link's &item= opens that item until the person taps another or goes back.
+  const [linked, setLinked] = useState<number | null>(() => props.item ?? null);
   const [status, setStatus] = useState<{ target: StatusTarget; closing: boolean } | null>(null);
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
@@ -605,9 +618,12 @@ export function PhoneItemsPage(props: {
     ? null
     : ((embedded
         ? items.find((item) => item.number === embedded.item)
-        : items.find((item) => item.id === ownOpenId)) ?? null);
+        : phoneOpenItem(items, ownOpenId, neverHang ? linked : null)) ?? null);
   const setOpenId = (id: string | null) => {
-    if (!embedded) return setOwnOpenId(id);
+    if (!embedded) {
+      setLinked(null);
+      return setOwnOpenId(id);
+    }
     embedded.onItem(
       id === AGENT_ASKS_ID ? 0 : (items.find((item) => item.id === id)?.number ?? null),
     );
@@ -765,7 +781,10 @@ export function PhoneItemsPage(props: {
             {loaded && items.length === 0 ? (
               <p className="text-sm text-muted-foreground">No Work Items on this chat yet.</p>
             ) : null}
-            {!loaded ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+            <HubLoadState
+              status={{ loaded, error, lastOkAt }}
+              onRetry={() => void retryWorkItems(threadId)}
+            />
             {loaded && nothingForYou(items) ? (
               <p className="text-sm text-muted-foreground">{nothingForYou(items)}</p>
             ) : null}

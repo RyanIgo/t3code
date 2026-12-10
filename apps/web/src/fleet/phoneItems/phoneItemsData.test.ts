@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseWorkItems } from "../workItems/workItems";
-import { checkWhere, itemChecks, rowLine, rowMove } from "./phoneItemsData";
+import { checkWhere, itemChecks, phoneOpenItem, rowLine, rowMove } from "./phoneItemsData";
 
 const item = (comments: ReadonlyArray<Record<string, unknown>>, summary = {}) =>
   parseWorkItems({
@@ -92,5 +92,31 @@ describe("a chat's Work Items on the phone (#8)", () => {
     })[0]!;
     expect(rowMove(asked)).toEqual({ text: "Mark up the mockup", where: "phone" });
     expect(rowMove(item([], { needsYou: false })).where).toBeNull();
+  });
+});
+
+// #94: a phone link with &item=<n> opens that item, and a tap moves off it.
+describe("phoneOpenItem (#94)", () => {
+  const items = parseWorkItems({
+    items: [
+      { id: "a", number: 1, type: "bug", title: "One", status: "test", comments: [], summary: {} },
+      {
+        id: "b",
+        number: 7,
+        type: "bug",
+        title: "Seven",
+        status: "test",
+        comments: [],
+        summary: {},
+      },
+    ],
+  });
+  it("opens the linked item once the items are there", () => {
+    expect(phoneOpenItem(items, null, 7)?.id).toBe("b");
+    expect(phoneOpenItem([], null, 7)).toBeNull();
+  });
+  it("lets a tap win over the link, and shows the list with neither", () => {
+    expect(phoneOpenItem(items, "a", 7)?.id).toBe("a");
+    expect(phoneOpenItem(items, null, null)).toBeNull();
   });
 });
