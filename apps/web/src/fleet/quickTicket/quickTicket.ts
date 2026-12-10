@@ -19,7 +19,7 @@ export const TICKET_STATE: Record<string, string> = {
   closed: "Closed",
 };
 
-export const CHANNELS = [
+const CHANNELS = [
   { id: "teams", label: "Teams" },
   { id: "email", label: "Email" },
   { id: "app", label: "The app's feedback" },

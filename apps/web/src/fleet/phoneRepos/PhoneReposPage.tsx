@@ -2,7 +2,6 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
-  ChevronRightIcon,
   CircleCheckBigIcon,
   ListChecksIcon,
   MessageSquareIcon,
@@ -23,7 +22,6 @@ import { cn } from "~/lib/utils";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { SheetFrame } from "../phoneNow/NeedSheet";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
-import { usePhoneNow } from "../phoneNow/phoneNowData";
 import { failToast, PhoneTopBar, useOpenChat } from "../phoneNow/phoneParts";
 import { OtherChatsList } from "../chatRole/ChatRoleSelect";
 import { ticketType } from "../rowTypes/rowTypes";
@@ -45,27 +43,18 @@ import {
   orderLane,
   refreshRepoPage,
   type RepoPage,
-  sortRepos,
   startAgentLink,
-  useHubHome,
   useRepoPage,
-  waitingFor,
   type AgentRole,
   assignBacklogItem,
 } from "./phoneReposData";
-import { useRepoLinks } from "../useRepoLinks";
+import { Folded } from "../formParts";
 
 /** The chat's Work Items on the phone (#8), under the Repos tab's hub route. */
 const itemsSearch = (threadId: string, environmentId: string | null) => ({
   thread: threadId,
   ...(environmentId ? { env: environmentId } : {}),
 });
-
-const CHIP_TONE = {
-  red: "bg-destructive/12 text-destructive",
-  amber: "bg-warning/15 text-warning-foreground",
-  purple: "bg-guest/15 text-guest-foreground",
-} as const;
 
 const LOOK_DOT = {
   waiting: "bg-warning",
@@ -93,176 +82,6 @@ export function SteerButton(props: { readonly onClick: () => void; readonly comp
       <MicIcon />
       {props.compact ? null : "Steer"}
     </Button>
-  );
-}
-
-/**
- * Fleet fork (#8): the phone's Repos tab, one card per repo, sorted by what's waiting on Rigo
- * (most first); a tap opens its page, 🎙 Steer gives the repo a direction without opening it.
- */
-/** #48: other chats shown per repo before "All N". */
-const OTHER_SHOWN = 3;
-
-export function PhoneReposList() {
-  const home = useHubHome();
-  const phone = usePhoneNow();
-  const links = useRepoLinks();
-  const openChat = useOpenChat();
-  const { isMobile } = useSidebar();
-  const [steer, setSteer] = useState<SteerTarget | null>(null);
-  const waiting = new Map(home.repos.map((repo) => [repo.app, waitingFor(repo.app, phone, repo)]));
-  const empty = { chips: [], total: 0, red: 0 };
-  const repos = sortRepos(home.repos, (repo) => waiting.get(repo.app) ?? empty);
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PhoneTopBar title="Repos" detail={home.repos.length || null} bordered noSidebar={isMobile} />
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-24">
-        {home.repos.length === 0 ? (
-          <p className="py-6 text-sm text-muted-foreground">Loading the repos…</p>
-        ) : null}
-        <ul className="flex flex-col gap-2">
-          {repos.map((repo) => {
-            const chips = (waiting.get(repo.app) ?? empty).chips;
-            const open = () => links.open(repo.app);
-            return (
-              <li key={repo.app} className="flex flex-col gap-1.5 rounded-xl border bg-card p-3">
-                <div className="flex items-start gap-2">
-                  <button
-                    type="button"
-                    onClick={open}
-                    className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center text-left"
-                  >
-                    <span className="line-clamp-2 font-semibold">{repo.app}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {repo.inNow} in Now · {repo.open} open
-                    </span>
-                    {repo.now ? (
-                      <span className="line-clamp-2 text-xs text-muted-foreground">
-                        Now: {repo.now}
-                      </span>
-                    ) : null}
-                  </button>
-                  <SteerButton onClick={() => setSteer({ app: repo.app, chat: null })} />
-                </div>
-                {chips.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={open}
-                    aria-label={`Open ${repo.app}`}
-                    className="flex cursor-pointer flex-wrap gap-1 text-left"
-                  >
-                    {chips.map((chip) => (
-                      <span
-                        key={chip.label}
-                        className={cn(
-                          "rounded-full px-1.5 text-2xs leading-5 font-semibold",
-                          CHIP_TONE[chip.tone],
-                        )}
-                      >
-                        {chip.label}
-                      </span>
-                    ))}
-                  </button>
-                ) : null}
-                {/* #48: each agent row opens that agent's chat (or the repo when it has none). */}
-                {repo.roster.length > 0 ? (
-                  <span className="flex flex-col border-t pt-1">
-                    {repo.roster.map((agent) => {
-                      const where = agentWhere(agent);
-                      const chat = agentChat(agent);
-                      return (
-                        <button
-                          type="button"
-                          key={agent.role}
-                          aria-label={chat ? `Open the ${agent.name} chat` : `Open ${repo.app}`}
-                          onClick={() =>
-                            chat ? openChat(chat.threadId, chat.environmentId ?? null) : open()
-                          }
-                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-left text-xs active:bg-muted"
-                        >
-                          <span
-                            aria-hidden
-                            className={cn(
-                              "size-2 shrink-0 rounded-full",
-                              LOOK_DOT[agentLook(agent)],
-                            )}
-                          />
-                          <span className="w-24 shrink-0 font-medium">
-                            {AGENT_SHORT[agent.role] ?? agent.name}
-                          </span>
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span
-                              className={cn(
-                                "truncate text-muted-foreground",
-                                agentLook(agent) === "waiting" && "text-warning-foreground",
-                              )}
-                            >
-                              {agentLine(agent)}
-                            </span>
-                            {where ? (
-                              <span className="truncate text-2xs text-muted-foreground">
-                                {where}
-                              </span>
-                            ) : null}
-                          </span>
-                          {chat ? (
-                            <ChevronRightIcon
-                              aria-hidden
-                              className="size-4 shrink-0 text-muted-foreground"
-                            />
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </span>
-                ) : null}
-                {/* #48: the repo's other open chats, so "not set" never reads as "no chats". */}
-                {(repo.otherChats?.length ?? 0) > 0 ? (
-                  <span className="flex flex-col border-t pt-1">
-                    <span className="text-2xs text-muted-foreground">
-                      Other chats · {repo.otherChats?.length} (not set as an agent)
-                    </span>
-                    {repo.otherChats?.slice(0, OTHER_SHOWN).map((other) => (
-                      <button
-                        type="button"
-                        key={other.threadId}
-                        onClick={() => openChat(other.threadId, other.environmentId)}
-                        className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg text-left text-xs active:bg-muted"
-                      >
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "size-2 shrink-0 rounded-full",
-                            other.working ? "bg-info" : "bg-muted-foreground/40",
-                          )}
-                        />
-                        <span className="min-w-0 flex-1 truncate">
-                          {other.title || other.threadId.slice(0, 8)}
-                        </span>
-                        <ChevronRightIcon
-                          aria-hidden
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      </button>
-                    ))}
-                    {(repo.otherChats?.length ?? 0) > OTHER_SHOWN ? (
-                      <button
-                        type="button"
-                        onClick={open}
-                        className="min-h-9 cursor-pointer text-left text-xs text-primary"
-                      >
-                        All {repo.otherChats?.length} on the repo page ›
-                      </button>
-                    ) : null}
-                  </span>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-      <SteerSheet target={steer} onClose={() => setSteer(null)} />
-    </div>
   );
 }
 
@@ -431,24 +250,6 @@ const TICKET_STATE: Record<string, string> = {
   you: "Your move",
   them: "Waiting on them",
 };
-
-function Folded(props: { readonly title: string; readonly children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="rounded-xl border bg-card">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex min-h-11 w-full cursor-pointer items-center gap-2 px-3 text-left text-sm font-medium"
-      >
-        <ChevronRightIcon className={cn("size-4 transition-transform", open && "rotate-90")} />
-        {props.title}
-      </button>
-      {open ? <div className="flex flex-col gap-1 px-3 pb-3 text-sm">{props.children}</div> : null}
-    </div>
-  );
-}
 
 /**
  * Fleet fork (#8): one repo's page on the phone. Its agents first (Message, Chat, Items, or Start
@@ -672,14 +473,14 @@ export function PhoneRepoPage(props: { readonly app: string }) {
         </Section>
         <Section title="More">
           <div className="flex flex-col gap-2">
-            <Folded title="About">
+            <Folded touch title="About">
               {page.vision ? <p>{page.vision}</p> : null}
               {page.goals ? <p className="text-muted-foreground">{page.goals}</p> : null}
               {!page.vision && !page.goals ? (
                 <span className="text-muted-foreground">No About yet.</span>
               ) : null}
             </Folded>
-            <Folded title="Objectives">
+            <Folded touch title="Objectives">
               {(["now", "next", "later"] as const).map((when) => (
                 <div key={when} className="flex flex-col">
                   <span className="text-xs font-semibold text-muted-foreground uppercase">
@@ -695,13 +496,13 @@ export function PhoneRepoPage(props: { readonly app: string }) {
                 </div>
               ))}
             </Folded>
-            <Folded title={`Later · ${page.backlog.later.length}`}>
+            <Folded touch title={`Later · ${page.backlog.later.length}`}>
               {readOnlyList(page.backlog.later)}
             </Folded>
-            <Folded title={`Parked · ${page.backlog.parked.length}`}>
+            <Folded touch title={`Parked · ${page.backlog.parked.length}`}>
               {readOnlyList(page.backlog.parked)}
             </Folded>
-            <Folded title={`Done · ${page.backlog.done.length}`}>
+            <Folded touch title={`Done · ${page.backlog.done.length}`}>
               {readOnlyList(page.backlog.done)}
             </Folded>
           </div>

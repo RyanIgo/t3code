@@ -56,7 +56,7 @@ function hubUrl() {
 /** A contract refusal: counted on the hub (Health tab's "bounced"), then the same as fail. */
 async function bounce(message) {
   try {
-    await fetch(`${hubUrl()}/fleet/desk/measure`, {
+    await fetch(`${hubUrl()}/fleet/measures`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ kind: "bounced" }),
@@ -104,22 +104,21 @@ function currentRepo() {
   }
 }
 
-/** An app by name, or the app most of a repo's items belong to. */
-function resolveApp(desk, given) {
-  const wanted = (given ?? currentRepo() ?? "").trim();
+/** A repo page by its app name, or the page whose GitHub repo this is (hub GET /fleet/projects). */
+async function resolveApp(given) {
+  const wanted = (given ?? currentRepo() ?? "").trim().toLowerCase();
   if (!wanted) fail("Say which app (or run inside its repo).");
-  const apps = desk.apps ?? [];
-  const byName = apps.find((app) => app.toLowerCase() === wanted.toLowerCase());
-  if (byName) return byName;
-  const counts = new Map();
-  for (const item of desk.items) {
-    if (item.app && item.repo?.split("/").pop().toLowerCase() === wanted.toLowerCase()) {
-      counts.set(item.app, (counts.get(item.app) ?? 0) + 1);
-    }
-  }
-  const best = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
-  if (!best) fail(`No app named or holding the repo "${wanted}". Apps: ${apps.join(", ")}`);
-  return best;
+  const answer = await call("/fleet/projects");
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  const pages = answer.body?.projects ?? [];
+  const page =
+    pages.find((entry) => entry.app.toLowerCase() === wanted) ??
+    pages.find((entry) => entry.repo?.split("/").pop().toLowerCase() === wanted);
+  if (!page)
+    fail(
+      `No app named or holding the repo "${wanted}". Apps: ${pages.map((entry) => entry.app).join(", ")}`,
+    );
+  return page.app;
 }
 
 /** Reads the desk notes, changes them, and saves them, retrying when someone saved meanwhile. */
@@ -228,8 +227,19 @@ async function role(value, options) {
       );
     // An older hub without #93's rules: the role is recorded as before.
   }
-  let app = given.app ?? null;
-  if (app) app = resolveApp((await call("/fleet/desk")).body, app);
+  // #99: a repo agent is set the way the repo page sets it, one path for the role.
+  if (REPO_ROLES.includes(value)) {
+    const app = await resolveApp(given.app);
+    const set = await call(
+      `/fleet/projects/${encodeURIComponent(app)}/agents/${encodeURIComponent(threadId)}`,
+      { method: "POST", body: JSON.stringify({ role: value, feature }) },
+    );
+    if (set.status !== 200) fail(set.body?.error ?? `The hub answered ${set.status}.`);
+    return console.log(
+      `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value} for ${app}${feature && ["project", "monitoring"].includes(value) ? ` (${feature})` : ""}.`,
+    );
+  }
+  const app = given.app ? await resolveApp(given.app) : null;
   await changeNotes((doc, at) => {
     const current = doc.work[threadId] ?? { items: [], next: null };
     doc.work[threadId] = {
@@ -237,15 +247,11 @@ async function role(value, options) {
       role: value,
       ...(app ? { app } : {}),
       ...(given.parent ? { parent: given.parent } : {}),
-      // Support is short-term (#32): the day it started, for the audit's week check.
-      ...(value === "support" ? { supportSince: current.supportSince ?? at } : {}),
-      // #71: the feature a Project thread takes live, or a Monitoring thread watches.
-      ...(feature && ["project", "monitoring"].includes(value) ? { feature } : {}),
       updatedAt: at,
     };
   });
   console.log(
-    `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value}${app ? ` for ${app}` : ""}${feature && ["project", "monitoring"].includes(value) ? ` (${feature})` : ""}.`,
+    `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value}${app ? ` for ${app}` : ""}.`,
   );
 }
 
@@ -365,14 +371,14 @@ const LANE_NAMES = ["now", "next", "later", "parked", "done"];
 
 /** The app a repo-page command is about: --app, else this chat's app, else the repo it runs in. */
 async function pageApp(given) {
-  if (given.app) return resolveApp((await call("/fleet/desk")).body, given.app);
+  if (given.app) return resolveApp(given.app);
   const threadId = process.env.T3CODE_THREAD_ID;
   if (threadId) {
     const notes = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
     const mine = notes.work?.[threadId]?.app;
     if (mine) return mine;
   }
-  return resolveApp((await call("/fleet/desk")).body, null);
+  return resolveApp(null);
 }
 
 const projectPath = (app, rest = "") => `/fleet/projects/${encodeURIComponent(app)}${rest}`;

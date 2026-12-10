@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { activityEntry } from "./activity.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
-import { phoneNow } from "./phoneNow.mjs";
+import { needsView } from "./phoneNow.mjs";
 import { deployGate } from "./releaseBatches.mjs";
 import { itemAsks } from "./staleAsks.mjs";
 import { planHelperWake, stallOf } from "./stalls.mjs";
@@ -31,7 +31,7 @@ const PUSH = {
   options: ["Push now", "Wait for tonight", "Skip / decide later"],
 };
 const needs = (state) => needsList({ [DEV]: state }, new Map(), Date.parse(at(59))).needs;
-const phone = (state) => phoneNow({ [DEV]: state }, new Map(), [], Date.parse(at(59)));
+const phone = (state) => needsView({ [DEV]: state }, new Map(), [], Date.parse(at(59)));
 
 describe("#90: the pinned Agent asks entry", () => {
   it("`items ask-general` files the question there, apart from the numbered items", () => {

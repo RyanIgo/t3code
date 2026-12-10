@@ -10,9 +10,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
-import { auditDesk, tidyChanges } from "./audit.mjs";
+import { tidyChanges } from "./audit.mjs";
 import {
-  ACCOUNTABILITY_THREAD,
   accountabilityNeeds,
   auditContext,
   auditorStamp,
@@ -26,7 +25,6 @@ import {
   activityEntry,
   activityView,
   actorOf,
-  auditActivity,
   hubBuild,
   hubEnvironment,
   recordActivity,
@@ -49,6 +47,7 @@ import { sidebarView } from "./sidebarView.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
 import { artifactResponse } from "./artifactRoute.mjs";
+import { retiredPageForward } from "./retiredPages.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { howItWorks, howItWorksIndex } from "./howItWorks.mjs";
 import {
@@ -59,8 +58,8 @@ import {
   sendAlerts,
   writeSubscriptions,
 } from "./push.mjs";
-import { agentName, itemsApp, needsList } from "./needs.mjs";
-import { phoneNow, snoozeRow } from "./phoneNow.mjs";
+import { agentName, isSnoozeWrite, itemsApp, needSnoozeBody, needsList } from "./needs.mjs";
+import { needsView, rowSnoozesOf, snoozeRow } from "./phoneNow.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
 import {
   chatAsks,
@@ -122,6 +121,7 @@ import {
   projectList,
   projectView,
   reconcileChat,
+  repoPages,
   setAgentRole,
   ticketList,
   liveAgentChat,
@@ -385,7 +385,6 @@ async function handleDocument(name, req, res, login) {
 }
 
 // Pictures attached to inbox notes: images only, kept in the data folder, served to owners.
-const FILES_DIR = NodePath.join(DATA_ROOT, "files");
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = {
   "image/png": "png",
@@ -394,51 +393,6 @@ const IMAGE_TYPES = {
   "image/webp": "webp",
   "image/heic": "heic",
 };
-
-async function handleFiles(pathname, req, res) {
-  if (pathname === "/fleet/files" && req.method === "POST") {
-    const type = String(req.headers["content-type"] ?? "")
-      .split(";")[0]
-      .trim();
-    const ext = IMAGE_TYPES[type];
-    if (!ext) {
-      send(res, 415, { error: "Only images (PNG, JPEG, GIF, WebP, HEIC) can be attached." });
-      return true;
-    }
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of req) {
-      size += chunk.length;
-      if (size > MAX_FILE_BYTES) {
-        send(res, 413, { error: "Pictures can be up to 8 MB." });
-        return true;
-      }
-      chunks.push(chunk);
-    }
-    const name = `${NodeCrypto.randomBytes(9).toString("hex")}.${ext}`;
-    await NodeFSP.mkdir(FILES_DIR, { recursive: true, mode: 0o700 });
-    await NodeFSP.writeFile(NodePath.join(FILES_DIR, name), Buffer.concat(chunks), { mode: 0o600 });
-    send(res, 200, { path: `/fleet/files/${name}` });
-    return true;
-  }
-  const file = pathname.match(/^\/fleet\/files\/([a-f0-9]{18}\.(png|jpg|gif|webp|heic))$/);
-  if (file && req.method === "GET") {
-    try {
-      const data = await NodeFSP.readFile(NodePath.join(FILES_DIR, file[1]));
-      const type = Object.entries(IMAGE_TYPES).find(([, ext]) => ext === file[2])?.[0];
-      res.writeHead(200, {
-        "content-type": type ?? "application/octet-stream",
-        "cache-control": "private, max-age=31536000, immutable",
-        "x-content-type-options": "nosniff",
-      });
-      res.end(data);
-    } catch {
-      send(res, 404, { error: "not-found" });
-    }
-    return true;
-  }
-  return false;
-}
 
 async function serveStatic(req, res) {
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -733,7 +687,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     }
     return true;
   }
-  const match = pathname.match(/^\/fleet\/artifacts\/([a-z0-9]{12})(?:\/(state|submit|close))?$/);
+  const match = pathname.match(/^\/fleet\/artifacts\/([a-z0-9]{12})(?:\/(state|submit))?$/);
   if (!match || !ARTIFACT_ID.test(match[1])) return (reply(404, { error: "not-found" }), true);
   const [, id, action] = match;
   if (!action) {
@@ -748,19 +702,11 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     return publishArtifact(id, false, req, reply, login);
   }
   if (req.method !== "POST") return (reply(405, { error: "method-not-allowed" }), true);
-  if (action === "close" && !owner) return (reply(403, { error: "owners only" }), true);
   const body = await readJsonBody(req);
   const outcome = await serialized(async () => {
     const artifact = await readArtifact(id);
     if (!artifact) return { status: 404, body: { error: "not-found" } };
     const at = new Date().toISOString();
-    // Closed: off the Board for good (the link still opens it); { closed: false } reopens it.
-    if (action === "close") {
-      artifact.closedAt = body?.closed === false ? null : at;
-      pushHistory(artifact, { at, by: login, change: artifact.closedAt ? "closed" : "reopened" });
-      await writeArtifact(artifact);
-      return { status: 200, body: { closedAt: artifact.closedAt } };
-    }
     if (action === "submit") {
       const text = typeof body?.text === "string" ? body.text.slice(0, MAX_NOTE) : "";
       artifact.submissions = [...(artifact.submissions ?? []), { at, by: login, text }].slice(-50);
@@ -929,7 +875,6 @@ function countMeasure(kind) {
 
 // The fields no agent should have to remember: an item's app from its repo, and In Progress
 // once a chat leads it. Runs after every sync; each change is a GitHub field write.
-let lastTidy = { at: null, changes: [], errors: [] };
 let tidying = false;
 async function tidyDesk() {
   if (tidying || !desk.configured) return;
@@ -946,10 +891,7 @@ async function tidyDesk() {
         errors.push({ ...change, error: String(error.message ?? error) });
       }
     }
-    if (changes.length > 0) {
-      lastTidy = { at: new Date().toISOString(), changes: done, errors };
-      log("desk tidied", { changed: done.length, failed: errors.length });
-    }
+    if (changes.length > 0) log("desk tidied", { changed: done.length, failed: errors.length });
   } finally {
     tidying = false;
   }
@@ -968,7 +910,7 @@ function workStatus() {
   const summary = chatSummary({
     reports: [...chatReports.values()],
     items: desk.view().items,
-    pages: sidebarView(notesDocument(), []).repos,
+    pages: repoPages(notesDocument()),
     nowMs: Date.now(),
   });
   // `rows` were the Board's; kept empty so older readers of /fleet/status still parse it.
@@ -1157,10 +1099,7 @@ function handlePush(pathname, req, res) {
     send(res, 200, { publicKey: pushVapid.publicKey });
     return true;
   }
-  if (
-    (pathname === "/fleet/push/subscribe" || pathname === "/fleet/push/unsubscribe") &&
-    req.method === "POST"
-  ) {
+  if (pathname === "/fleet/push/subscribe" && req.method === "POST") {
     return readJsonBody(req)
       .then((body) => {
         const subscription = cleanSubscription(body);
@@ -1168,10 +1107,6 @@ function handlePush(pathname, req, res) {
         const others = readSubscriptions(DATA_ROOT).filter(
           (entry) => entry.endpoint !== subscription.endpoint,
         );
-        if (pathname.endsWith("/unsubscribe")) {
-          writeSubscriptions(DATA_ROOT, others);
-          return send(res, 200, { on: false });
-        }
         const host = String(req.headers.host ?? "").replace(/[^\w.:-]/g, "");
         writeSubscriptions(DATA_ROOT, [
           ...others,
@@ -1280,25 +1215,7 @@ async function handleDesk(pathname, req, res) {
     send(res, 200, workStatus());
     return true;
   }
-  if (pathname === "/fleet/desk" && req.method === "GET") {
-    send(res, 200, desk.view());
-    return true;
-  }
-  if (pathname === "/fleet/desk/audit" && req.method === "GET") {
-    const view = desk.view();
-    send(res, 200, {
-      syncedAt: view.syncedAt,
-      findings: auditDesk(
-        await readNotesDocument(),
-        workStatus().chats,
-        chatPresence(chatReports.values()),
-      ),
-      tidy: lastTidy,
-      measures: (await readMeasures()).days,
-    });
-    return true;
-  }
-  if (pathname === "/fleet/desk/measure" && req.method === "POST") {
+  if (pathname === "/fleet/measures" && req.method === "POST") {
     const body = JSON.parse((await readBody(req)) || "{}");
     if (!MEASURE_KINDS.has(body?.kind)) {
       send(res, 400, { error: `Unknown measure "${body?.kind}".` });
@@ -1306,97 +1223,6 @@ async function handleDesk(pathname, req, res) {
     }
     await countMeasure(body.kind);
     send(res, 200, { ok: true });
-    return true;
-  }
-  if (pathname === "/fleet/desk/refresh" && req.method === "POST") {
-    await desk.refresh();
-    send(res, 200, desk.view());
-    return true;
-  }
-  const detail = pathname.match(/^\/fleet\/desk\/items\/([\w-]+)\/detail$/);
-  if (detail && req.method === "GET") {
-    try {
-      send(res, 200, await desk.detail(detail[1]));
-    } catch (error) {
-      send(res, 400, { error: String(error.message ?? error) });
-    }
-    return true;
-  }
-  // Filing from the inbox: a new issue on the project, or a comment on an existing one.
-  if (pathname === "/fleet/desk/items" && req.method === "POST") {
-    const body = JSON.parse(await readBody(req));
-    try {
-      const repos = new Set(
-        desk
-          .view()
-          .items.map((entry) => entry.repo)
-          .filter(Boolean),
-      );
-      if (!repos.has(body?.repo)) throw new Error(`Not a project repo: ${body?.repo}`);
-      if (typeof body?.title !== "string" || !body.title.trim())
-        throw new Error("A title is needed.");
-      const fields = Object.fromEntries(
-        Object.entries(body?.fields ?? {}).filter(
-          ([name, value]) =>
-            ["App", "Work type", "Priority", "Status", "Sprint", "Feature"].includes(name) &&
-            typeof value === "string",
-        ),
-      );
-      send(res, 200, {
-        item: await desk.createItem({
-          repo: body.repo,
-          title: body.title.trim().slice(0, 200),
-          body: typeof body.body === "string" ? body.body.slice(0, 60_000) : "",
-          fields,
-        }),
-      });
-    } catch (error) {
-      send(res, 400, { error: String(error.message ?? error) });
-    }
-    return true;
-  }
-  if (pathname === "/fleet/desk/comment" && req.method === "POST") {
-    const body = JSON.parse(await readBody(req));
-    try {
-      send(res, 200, await desk.addComment(body?.url, body?.body));
-    } catch (error) {
-      send(res, 400, { error: String(error.message ?? error) });
-    }
-    return true;
-  }
-  // A new option on a single-select field (a Feature), keeping every item's current value.
-  const optionAdd = pathname.match(/^\/fleet\/desk\/fields\/([^/]+)\/options$/);
-  if (optionAdd && req.method === "POST") {
-    const body = JSON.parse(await readBody(req));
-    try {
-      const name = decodeURIComponent(optionAdd[1]);
-      if (!["Feature"].includes(name)) throw new Error(`Options can be added to Feature only.`);
-      send(res, 200, await desk.addOption(name, body?.name, body?.description ?? ""));
-    } catch (error) {
-      send(res, 400, { error: String(error.message ?? error) });
-    }
-    return true;
-  }
-  const fieldEdit = pathname.match(/^\/fleet\/desk\/items\/([\w-]+)\/fields$/);
-  if (fieldEdit && req.method === "POST") {
-    const body = JSON.parse(await readBody(req));
-    try {
-      send(res, 200, {
-        item: await desk.setField(fieldEdit[1], String(body?.field), body?.value ?? null),
-      });
-    } catch (error) {
-      send(res, 400, { error: String(error.message ?? error) });
-    }
-    return true;
-  }
-  const item = pathname.match(/^\/fleet\/desk\/items\/([\w-]+)$/);
-  if (item && req.method === "POST") {
-    const body = JSON.parse(await readBody(req));
-    try {
-      send(res, 200, { item: await desk.setLane(item[1], body?.lane ?? null) });
-    } catch (error) {
-      send(res, 400, { error: String(error.message ?? error) });
-    }
     return true;
   }
   return false;
@@ -1516,12 +1342,8 @@ const HUB_DIR = NodePath.dirname(new URL(import.meta.url).pathname);
 const HUB_PAGES = [
   // The web home screen (#16), drawn by T3 itself: where Rigo stands across every chat's items.
   { path: "/fleet/overview", nav: { label: "Home", icon: "home", pinned: true } },
-  {
-    path: "/fleet/repos",
-    file: "repos.html",
-    nav: { label: "Your repos", icon: "repos", pinned: true },
-  },
-  { path: "/fleet/machines", file: "machines.html", nav: { label: "Machines", icon: "machines" } },
+  // #99: drawn by T3 (machines/MachineHealth.tsx); the hub's old page forwards there.
+  { path: "/fleet/machines", nav: { label: "Machines", icon: "machines" } },
   // #66: per chat, its mode, rules, helpers (running or not, from the machines) and releases.
   { path: "/fleet/how", file: "how.html", nav: { label: "How it works", icon: "how" } },
   // #80: what the auditor found (claims vs facts, contract breaks), with evidence and origin.
@@ -1532,7 +1354,6 @@ const HUB_PAGES = [
   },
   // Drawn by T3 itself (apps/web/src/fleet/FleetHubPage.tsx): no hub file, only the nav entry.
   { path: "/fleet/scheduled", nav: { label: "Scheduled tasks", icon: "scheduled" } },
-  { path: "/fleet/project", file: "project.html" },
 ];
 const PAGES = Object.fromEntries(
   HUB_PAGES.filter((page) => page.file).map((page) => [
@@ -1897,11 +1718,44 @@ async function handleWorkItems(pathname, req, res, login) {
     return true;
   }
   if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
+  const body = await readJsonBody(req);
+  if (isSnoozeWrite(body))
+    return (send(res, 400, { error: "Snooze through POST /fleet/snooze." }), true);
+  return writeWorkItems(threadId, body, req, res, login);
+}
+
+/**
+ * #99: the one snooze write, Rigo's alone. Body { until, row } (a row the hub keeps no record
+ * of), { until, need } (what a chat raised; its Work Items op) or { until, ticket: { app, id } }.
+ */
+async function snoozeFrom(req, res, login) {
+  const body = (await readJsonBody(req)) ?? {};
+  if (senderOf(req.headers) || body.by === "agent")
+    return send(res, 403, { error: "Only Rigo snoozes." });
+  const until = body.until ?? null;
+  if (body.row) {
+    const result = changeProjects(login, (doc, at) => snoozeRow(doc, { ...body.row, until }, at));
+    return send(res, result?.error ? 400 : 200, result);
+  }
+  if (body.ticket) {
+    const result = changeProjects(login, (doc, at) =>
+      updateTicket(doc, String(body.ticket.id ?? ""), { snooze: until }, at, null),
+    );
+    return send(res, result?.error ? (/^no such/.test(result.error) ? 404 : 400) : 200, result);
+  }
+  const need = body.need;
+  if (!need?.threadId) return send(res, 400, { error: "Say what to snooze: row, need or ticket." });
+  if (need.finding !== undefined)
+    return send(res, 400, { error: "Mark the finding Resolved or Wrong." });
+  const threadId = currentChat(notesDocument(), String(need.threadId));
+  return writeWorkItems(threadId, needSnoozeBody(need, until), req, res, login);
+}
+
+/** A change to one chat's Work Items, from Rigo's page, a chat's desk command or a snooze. */
+async function writeWorkItems(threadId, rawBody, req, res, login) {
   // #86: the chat T3 ran the desk command in; a write that names no chat is that chat's.
   const sender = senderOf(req.headers);
-  const body = withSender(await readJsonBody(req), sender);
-  // #80: Needs you answers an auditor finding through this pseudo chat (Resolved / Wrong).
-  if (asked === ACCOUNTABILITY_THREAD) return (closeFindingFrom(req, res, body, login), true);
+  const body = withSender(rawBody, sender);
   // #86: a chat acts only as itself, and only the dev thread hands its batch to a release helper.
   const refused = senderError({
     sender,
@@ -2049,11 +1903,7 @@ async function handleWorkItems(pathname, req, res, login) {
 /** #80: Rigo marks a finding resolved or wrong, only from his hub page (signed in once set up). */
 function closeFindingFrom(req, res, body, login) {
   const rigo = fromHubPage(req) && (!rigoAuth.hash || rigoSignedIn(req));
-  // A snooze or any other row op never closes a finding.
-  if (body?.op !== undefined && body.op !== "finding-resolve" && body.op !== "block-answer")
-    return send(res, 400, { error: "Mark the finding Resolved or Wrong." });
-  // The Needs you row sends an outcome; its "Got it" (an answer) counts as resolved.
-  const outcome = body?.outcome ?? (body?.answer === "Wrong" ? "wrong" : "resolved");
+  const outcome = body?.outcome ?? "resolved";
   const result = changeProjects(login, (doc, at) =>
     closeFinding(doc, { ...body, outcome }, { at, rigo }),
   );
@@ -2162,7 +2012,7 @@ async function handleAccountability(pathname, req, res, login) {
   const close = /^\/fleet\/accountability\/findings\/([\w-]{1,40})$/.exec(pathname);
   if (close && req.method === "POST") {
     const body = await readJsonBody(req);
-    closeFindingFrom(req, res, { ...body, op: "finding-resolve", finding: close[1] }, login);
+    closeFindingFrom(req, res, { ...body, finding: close[1] }, login);
     return true;
   }
   if (pathname === "/fleet/accountability/auditor" && req.method === "GET" && HANDOFFS_ON) {
@@ -2224,28 +2074,6 @@ function activityWithChats(state, threadId) {
   return { activity, activityChats: chats };
 }
 
-// #67: GET /fleet/audit?chat=<thread id>&since=<iso>: the actor-tagged ops on that chat's items.
-function handleAudit(req, res) {
-  const url = new URL(req.url, "http://hub");
-  const asked = url.searchParams.get("chat") ?? "";
-  if (!/^[\w:.%-]{1,300}$/.test(asked)) return send(res, 400, { error: "chat is a thread id" });
-  const since = url.searchParams.get("since");
-  if (since && !Number.isFinite(Date.parse(since)))
-    return send(res, 400, { error: "since is an ISO date and time" });
-  const doc = notesDocument();
-  const threadId = currentChat(doc, asked);
-  const entries = auditActivity(doc.workItems?.[threadId], threadId, since);
-  const places = reportedChats();
-  return send(res, 200, {
-    chat: threadId,
-    since: since ?? null,
-    entries: entries.map((entry) => ({
-      ...entry,
-      actorTitle: entry.actor ? (places.get(entry.actor)?.title ?? null) : null,
-    })),
-  });
-}
-
 /** A record with its chat's title and machine as last reported, and whether it is still live. */
 function recordWithChat(record) {
   const seen = record.chat ? chatPresence(chatReports.values()).get(record.chat.threadId) : null;
@@ -2295,61 +2123,38 @@ function reportedChats() {
 async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages/images")) return handlePageImages(pathname, req, res);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
-  if (pathname === "/fleet/audit" && req.method === "GET") return (handleAudit(req, res), true);
   if (pathname.startsWith("/fleet/accountability/"))
     return handleAccountability(pathname, req, res, login);
   if (pathname.startsWith("/fleet/release/")) return handleReleaseBatch(pathname, req, res);
   if (pathname === "/fleet/needs" && req.method === "GET") {
+    // #99: the one Needs you, for the computer and the phone (GET /fleet/phone-now retired).
     const doc = notesDocument();
     const chats = reportedChats();
-    const list = needsList(
-      namedWorkItems(doc),
-      chats,
-      Date.now(),
-      projectAppsNow(),
-      accountabilityNeeds(doc, chats),
-    );
-    // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
-    send(res, 200, {
-      ...list,
-      needs: tagMaybeSettled(list.needs, reportedThreads()),
-      reminders: activeReminders(doc, chats),
-    });
-    return true;
-  }
-  if (pathname === "/fleet/phone-now" && req.method === "GET") {
-    const doc = notesDocument();
-    const chats = reportedChats();
-    const now = phoneNow(
+    const view = needsView(
       namedWorkItems(doc),
       chats,
       ticketList(doc),
       Date.now(),
-      doc.phoneSnoozes,
+      rowSnoozesOf(doc),
       projectAppsNow(),
       accountabilityNeeds(doc, chats),
     );
+    // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
     const threads = reportedThreads();
     send(res, 200, {
-      ...now,
-      needs: tagMaybeSettled(now.needs, threads),
-      asks: tagMaybeSettled(now.asks, threads),
-      reminders: activeReminders(doc),
+      ...view,
+      needs: tagMaybeSettled(view.needs, threads),
+      asks: tagMaybeSettled(view.asks, threads),
+      reminders: activeReminders(doc, chats),
     });
     return true;
   }
+  if (pathname === "/fleet/snooze" && req.method === "POST")
+    return (await snoozeFrom(req, res, login), true);
   // #8: "Remind me at my computer": save or clear one reminder ({ key, clear: true }).
   if (pathname === "/fleet/reminders" && req.method === "POST") {
     const body = JSON.parse((await readBody(req, 8 * 1024)) || "{}");
     const result = changeProjects(login, (doc, at) => changeReminder(doc, body, at));
-    send(res, result?.error ? 400 : 200, result);
-    return true;
-  }
-  // Snooze or un-snooze one Urgent row the hub keeps no record of (#2): a chat's approval or
-  // questions, a failed deploy. Tickets and Work Item blocks snooze on their own records.
-  if (pathname === "/fleet/phone-now" && req.method === "POST") {
-    const body = JSON.parse((await readBody(req, 8 * 1024)) || "{}");
-    const result = changeProjects(login, (doc, at) => snoozeRow(doc, body, at));
     send(res, result?.error ? 400 : 200, result);
     return true;
   }
@@ -2524,7 +2329,9 @@ async function handleProjects(pathname, req, res, login) {
     const threadId = decodeURIComponent(agentMatch[2]);
     const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
     const role = body?.role ?? null;
-    const result = changeProjects(login, (doc, at) => setAgentRole(doc, app, threadId, role, at));
+    const result = changeProjects(login, (doc, at) =>
+      setAgentRole(doc, app, threadId, role, at, body?.feature ?? null),
+    );
     if (result?.error) return (send(res, /^no such/.test(result.error) ? 404 : 400, result), true);
     statusChanged();
     send(res, 200, { ...result, page: pageOf(app) });
@@ -2611,10 +2418,17 @@ const server = NodeHttp.createServer(async (req, res) => {
     }
     if (await handleArtifacts(pathname, req, res, login, owner)) return;
     if (owner && (await handleSignIn(pathname, req, res))) return;
+    const retired =
+      req.method === "GET" && retiredPageForward(pathname, new URL(req.url, "http://hub").search);
+    if (retired) {
+      res.writeHead(302, { location: retired, "cache-control": "no-store" });
+      res.end();
+      return;
+    }
     if (pathname.startsWith("/fleet/push/") && owner && (await handlePush(pathname, req, res)))
       return;
     if (
-      (pathname.startsWith("/fleet/desk") ||
+      (pathname === "/fleet/measures" ||
         pathname === "/fleet/status" ||
         pathname === "/fleet/chats" ||
         pathname.startsWith("/fleet/wake")) &&
@@ -2626,7 +2440,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/nav" ||
         pathname === "/fleet/sidebar" ||
         pathname === "/fleet/needs" ||
-        pathname === "/fleet/phone-now" ||
+        pathname === "/fleet/snooze" ||
         pathname === "/fleet/reminders" ||
         pathname === "/fleet/items-home" ||
         pathname === "/fleet/how-it-works" ||
@@ -2634,7 +2448,6 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages/images") ||
         pathname.startsWith("/fleet/workitems/") ||
-        pathname === "/fleet/audit" ||
         pathname.startsWith("/fleet/accountability") ||
         pathname.startsWith("/fleet/release/") ||
         pathname === "/fleet/home" ||
@@ -2644,7 +2457,6 @@ const server = NodeHttp.createServer(async (req, res) => {
       (await handleProjects(pathname, req, res, login))
     )
       return;
-    if (pathname.startsWith("/fleet/files") && (await handleFiles(pathname, req, res))) return;
     if (pathname.startsWith("/fleet/updates") && (await handleUpdates(pathname, req, res, login)))
       return;
     if (pathname === "/fleet/events" && owner) {

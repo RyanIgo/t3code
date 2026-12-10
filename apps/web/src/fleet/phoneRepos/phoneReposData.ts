@@ -1,6 +1,7 @@
 import { Option, Schema } from "effect";
 
 import { createHubResource } from "../hubResource";
+import { postHub } from "../hubPost";
 import { bestChat, chatWhere } from "./chatPresence";
 import { type Hotfix, type PhoneNow, TicketSummarySchema } from "../phoneNow/phoneNowData";
 import { changeWorkItems } from "../workItems/workItemsStore";
@@ -258,18 +259,6 @@ export const useTicketArchive = (app: string): ReadonlyArray<RepoTicket> | null 
 export const useRepoPage = (app: string): RepoPage | null => pageResource(app).useValue();
 export const refreshRepoPage = (app: string) => pageResource(app).refresh();
 
-async function postHub(path: string, body: Record<string, unknown>): Promise<unknown> {
-  const response = await fetch(path, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const answer = (await response.json().catch(() => ({}))) as { error?: string };
-  if (!response.ok) throw new Error(answer.error ?? `The hub answered ${response.status}`);
-  return answer;
-}
-
 const backlogPath = (app: string, id?: string) =>
   `/fleet/projects/${encodeURIComponent(app)}/backlog${id ? `/${encodeURIComponent(id)}` : ""}`;
 
@@ -460,18 +449,6 @@ export function waitingFor(
   ).length;
   add(agentsWaiting, `${plural(agentsWaiting, "agent")} waiting`, "amber");
   return { chips, total, red };
-}
-
-/** Repo cards in the order the phone shows them: red first, then most waiting, then by name. */
-export function sortRepos<T extends { readonly app: string }>(
-  repos: ReadonlyArray<T>,
-  waiting: (repo: T) => { readonly total: number; readonly red: number },
-): ReadonlyArray<T> {
-  return repos.toSorted((a, b) => {
-    const wa = waiting(a);
-    const wb = waiting(b);
-    return wb.red - wa.red || wb.total - wa.total || a.app.localeCompare(b.app);
-  });
 }
 
 /** A lane with one item moved from `from` to `to` (drag to reorder). */

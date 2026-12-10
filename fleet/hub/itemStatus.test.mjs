@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
-import { phoneNow } from "./phoneNow.mjs";
+import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems, itemMove, itemSummary } from "./workItems.mjs";
 
 // #7: whose move an item is, and Rigo (or the agent) moving it by hand.
@@ -41,7 +41,7 @@ describe("whose move", () => {
     // The case Rigo hit: at Test, but no open check and no open question.
     const bare = step(created(), { op: "status", item: 1, status: "test" }, "agent");
     expect(itemSummary(bare.items[0])).toMatchObject({ needsYou: false, move: "agent" });
-    expect(phoneNow({ a: bare }, chats, [], now).toTest).toEqual([]);
+    expect(needsView({ a: bare }, chats, [], now).toTest).toEqual([]);
     const home = itemsHome({ a: bare }, chats, now);
     expect(home.totals).toMatchObject({ needsYou: 0, test: 0, agent: 1 });
   });
@@ -82,7 +82,7 @@ describe("waiting and parked", () => {
       hold: "Waiting on Maddy's sample file",
     });
     expect(item.comments.at(-1).text).toBe("Waiting: Waiting on Maddy's sample file");
-    const phone = phoneNow({ a: state }, chats, [], now);
+    const phone = needsView({ a: state }, chats, [], now);
     expect(phone.toTest).toEqual([]);
     expect(phone.asks).toEqual([]);
     expect(phone.needs).toEqual([]);

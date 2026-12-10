@@ -7,7 +7,6 @@ const FLEET_GROUPS = ["tickets", "frontend", "developer", "maintenance", "other"
 export type FleetGroup = (typeof FLEET_GROUPS)[number];
 
 const HubSidebar = Schema.Struct({
-  repos: Schema.Array(Schema.Struct({ app: Schema.String, repo: Schema.NullOr(Schema.String) })),
   threads: Schema.Array(
     Schema.Struct({
       environmentId: Schema.String,

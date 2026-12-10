@@ -1,7 +1,6 @@
-// The phone's Now (#2): what the Needs you list holds, plus what the phone shows around it — the
-// questions to answer one by one (the Answer tab), open hot fix tickets, checks waiting on a
-// computer (Ready to test) and what is snoozed. Built from the same Work Items and tickets; the
-// web's Now and Needs you are unchanged.
+// Needs you (#2, #99): the one list GET /fleet/needs serves the computer and the phone. What was
+// raised (needsList), plus the questions to answer one by one (the phone's Answer tab), open hot
+// fix tickets, checks waiting on a computer (Ready to test), held items and what is snoozed.
 
 import { agentName, itemsApp, needsList, whereFor } from "./needs.mjs";
 import { ticketSnoozed } from "./projects.mjs";
@@ -47,11 +46,11 @@ export function ticketDetail(ticket, chats) {
 
 /**
  * `chats`: thread id → { environmentId, title, machine }; `tickets`: open and recently closed;
- * `rowSnoozes`: the document's phoneSnoozes; `apps`: chatSummary's projectApps. `held` is what
+ * `rowSnoozes`: rowSnoozesOf(doc); `apps`: chatSummary's projectApps. `held` is what
  * waits on someone else or is parked (#7), with its reason, for Everything else. `extra`: the
  * auditor's Needs you entries (#80).
  */
-export function phoneNow(
+export function needsView(
   workItems,
   chats,
   tickets,
@@ -61,9 +60,8 @@ export function phoneNow(
   extra = [],
 ) {
   const listed = needsList(workItems, chats, nowMs, apps, extra);
-  // Item questions already walk one by one in the Answer tab (asks below).
-  const needs = listed.needs.filter((need) => need.question === undefined);
-  const { snoozed } = listed;
+  // Every need, item questions included: the phone walks those in its Answer tab (asks below).
+  const { needs, snoozed } = listed;
   const asks = [];
   const toTest = [];
   const snoozedNeeds = [];
@@ -186,8 +184,8 @@ export function phoneNow(
 }
 
 /**
- * The phone's snoozes of Urgent rows the hub has no record of its own for (#2): a chat waiting on
- * an approval or a question, a chat's group of questions, a failed deploy. Keyed by the row
+ * Snoozes of Needs you rows the hub has no record of its own for (#2): a chat waiting on an
+ * approval or a question, a chat's group of questions, a failed deploy. Keyed by the row
  * ("chat:<env>:<thread>", "asks:<thread>", "need:<id>"); each holds the row's time when snoozed,
  * so a row that changes after (a new question, a new approval) comes back by itself.
  */
@@ -198,22 +196,28 @@ export function activeRowSnoozes(rowSnoozes, nowMs) {
     .sort((a, b) => a.until.localeCompare(b.until));
 }
 
+/** #99: the row snoozes, the phone's older ones (doc.phoneSnoozes) still read until they expire. */
+export const rowSnoozesOf = (doc) => ({ ...doc?.phoneSnoozes, ...doc?.rowSnoozes });
+
 const ROW_KEY = /^(chat|asks|need):[\w:.-]{1,200}$/;
+const unexpired = (snoozes, nowMs, skip) =>
+  Object.fromEntries(
+    Object.entries(snoozes ?? {}).filter(
+      ([key, snooze]) => key !== skip && Date.parse(snooze.until) > nowMs,
+    ),
+  );
 
 /**
- * Snoozes (or, with `until` null or past, un-snoozes) one Urgent row on the phone. Body: { key,
- * until, rowAt, title, detail }. Rigo's alone. Expired snoozes are dropped on every change.
+ * Snoozes (or, with `until` null or past, un-snoozes) one row (POST /fleet/snooze { row }).
+ * Body: { key, until, rowAt, title, detail }. Rigo's alone. Expired snoozes are dropped on every
+ * change; the row's older phone snooze goes with it.
  */
 export function snoozeRow(doc, body, at) {
   if (body?.by === "agent") return { error: "Only Rigo snoozes." };
   const key = String(body?.key ?? "");
   if (!ROW_KEY.test(key)) return { error: "key is chat:…, asks:… or need:…" };
   const nowMs = Date.parse(at);
-  const kept = Object.fromEntries(
-    Object.entries(doc.phoneSnoozes ?? {}).filter(
-      ([other, snooze]) => other !== key && Date.parse(snooze.until) > nowMs,
-    ),
-  );
+  const kept = unexpired(doc.rowSnoozes, nowMs, key);
   if (body.until !== null && body.until !== undefined) {
     const until = Date.parse(String(body.until));
     if (!Number.isFinite(until)) return { error: "until is a date and time, or null" };
@@ -226,6 +230,11 @@ export function snoozeRow(doc, body, at) {
         at,
       };
   }
-  doc.phoneSnoozes = kept;
-  return { snoozes: activeRowSnoozes(kept, nowMs) };
+  doc.rowSnoozes = kept;
+  if (doc.phoneSnoozes) {
+    const older = unexpired(doc.phoneSnoozes, nowMs, key);
+    if (Object.keys(older).length > 0) doc.phoneSnoozes = older;
+    else delete doc.phoneSnoozes;
+  }
+  return { snoozes: activeRowSnoozes(rowSnoozesOf(doc), nowMs) };
 }

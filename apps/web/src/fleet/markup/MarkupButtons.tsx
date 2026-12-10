@@ -4,7 +4,7 @@ import { useEffect } from "react";
 
 import { useIsReview } from "../../components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
-import { useHubSidebar } from "../sidebar/fleetSidebarData";
+import { useOnHub } from "../onHub";
 import {
   captureBrowser,
   markupReviewThread,
@@ -18,7 +18,7 @@ export function BrowserMarkupButton(props: {
   readonly canvas: () => HTMLCanvasElement | null;
   readonly title: string;
 }) {
-  const onHub = useHubSidebar() !== null;
+  const onHub = useOnHub();
   const isReview = useIsReview();
   const { threadRef, canvas, title } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets a Page line capture this browser while its toolbar is shown
@@ -51,7 +51,7 @@ export function ViewerMarkupButton(props: {
   readonly name: string;
   readonly onOpened: () => void;
 }) {
-  const onHub = useHubSidebar() !== null;
+  const onHub = useOnHub();
   const isReview = useIsReview();
   const threadRef = markupReviewThread();
   if (!onHub || !threadRef || !props.src || !isReview) return null;

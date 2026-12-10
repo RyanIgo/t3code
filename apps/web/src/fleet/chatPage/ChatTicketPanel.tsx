@@ -7,6 +7,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 
 import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
+import { TicketDetails } from "../phoneNow/NeedSheet";
 import { useRepoPage } from "../phoneRepos/phoneReposData";
 import { useFleetChat, useIsTicketChat } from "../sidebar/fleetSidebarData";
 import { useRepoLinks } from "../useRepoLinks";
@@ -96,11 +97,6 @@ function TicketPanel(props: { readonly ticket: ChatTicket; readonly foldable?: b
     }
   };
   const Chevron = collapsed ? ChevronRightIcon : ChevronDownIcon;
-  const summaries = [
-    { label: "Issue", text: ticket.issue },
-    { label: "Resolution", text: ticket.resolution },
-    { label: "For Procore", text: ticket.procore },
-  ].filter((part) => part.text);
   return (
     <section
       data-fleet-ticket-panel={ticket.id}
@@ -142,27 +138,7 @@ function TicketPanel(props: { readonly ticket: ChatTicket; readonly foldable?: b
               </span>
             </p>
           </div>
-          {summaries.map((part) => (
-            <div key={part.label} className="flex flex-col gap-0.5">
-              <h4 className="text-2xs font-medium text-muted-foreground">{part.label}</h4>
-              <p className="leading-snug whitespace-pre-wrap text-foreground">{part.text}</p>
-            </div>
-          ))}
-          {ticket.notes.length > 0 ? (
-            <div className="flex flex-col gap-1">
-              <h4 className="text-2xs font-medium text-muted-foreground">Latest</h4>
-              <ul className="flex flex-col gap-1.5">
-                {ticket.notes.map((note) => (
-                  <li key={`${note.at}:${note.text}`} className="leading-snug">
-                    <span className="text-2xs text-muted-foreground">
-                      {note.from} · {timeAgo(note.at, now)}
-                    </span>
-                    <p className="line-clamp-3 text-foreground">{note.text}</p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          <TicketDetails ticket={ticket.details} now={now} />
         </div>
       )}
     </section>

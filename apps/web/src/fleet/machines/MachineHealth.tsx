@@ -11,6 +11,7 @@ import { useNowAfter } from "../../hooks/useDeadline";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
 import { useEnvironmentSessionState } from "../../state/session";
 import { useFleetNav } from "../fleetNavData";
+import { postHub } from "../hubPost";
 import { type AccountHealth, type HealthLevel, machineHealth } from "./machineHealthData";
 import {
   appLine,
@@ -21,14 +22,16 @@ import {
   installing,
   loginEndsFor,
   matchesEnvironment,
-  parseUpdates,
   readyToInstall,
   rulesLine,
   type StatusLine,
   type UpdateMachine,
   type Updates,
   updateProgress,
+  currentHubUpdates,
+  refreshHubUpdates,
   useHubUpdates,
+  useHubUpdatesStatus,
   workingChats,
 } from "./machineUpdates";
 import { settle } from "../settle";
@@ -237,12 +240,12 @@ function Line(props: { readonly label: string; readonly children: React.ReactNod
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The hub's updater state and who is working, polled; fast while something is in flight. */
+/** The hub's updater state (the shared read) and who is working, polled; fast while busy. */
 function useFleetUpdates() {
-  const [updates, setUpdates] = useState<Updates | null>(null);
+  const updates = useHubUpdates();
+  const read = useHubUpdatesStatus();
   const [chats, setChats] = useState<ReadonlyArray<HubChat> | null>(null);
-  const [checkedAt, setCheckedAt] = useState(0);
-  const [status, setStatus] = useState("");
+  const [failure, setFailure] = useState<string | null>(null);
   const reload = useRef<() => void>(() => {});
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the hub while the page is open
@@ -250,27 +253,18 @@ function useFleetUpdates() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const load = async () => {
-      let next: Updates | null = null;
-      try {
-        const [u, s] = await Promise.all([
-          fetch("/fleet/updates", { cache: "no-store" }).then((r) => r.json()),
-          fetch("/fleet/status", { cache: "no-store" })
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null),
-        ]);
-        if (stopped) return;
-        next = parseUpdates(u);
-        setUpdates(next);
-        setChats(Array.isArray(s?.chats) ? s.chats : null);
-        setCheckedAt(Date.now());
-        setStatus(
-          `Checked ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
-        );
-      } catch (error) {
-        if (stopped) return;
-        setStatus(`Couldn't reach the hub: ${errorText(error)}`);
-      }
-      timer = setTimeout(() => void load(), inFlight(next, Date.now()) ? 5000 : 20000);
+      const [, s] = await Promise.all([
+        refreshHubUpdates(),
+        fetch("/fleet/status", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
+      if (stopped) return;
+      setChats(Array.isArray(s?.chats) ? s.chats : null);
+      timer = setTimeout(
+        () => void load(),
+        inFlight(currentHubUpdates(), Date.now()) ? 5000 : 20000,
+      );
     };
     reload.current = () => {
       clearTimeout(timer);
@@ -287,9 +281,10 @@ function useFleetUpdates() {
     await settle(
       async () => {
         try {
-          setUpdates(parseUpdates(await postHub(path, body)));
+          await postHub(path, body);
+          setFailure(null);
         } catch (error) {
-          setStatus(`Didn't go through: ${errorText(error)}`);
+          setFailure(errorText(error));
         }
       },
       () => {
@@ -298,7 +293,14 @@ function useFleetUpdates() {
     );
   };
 
-  return { updates, chats, status, post, now: checkedAt };
+  const status = failure
+    ? `Didn't go through: ${failure}`
+    : read.error
+      ? `Couldn't reach the hub: ${read.error}`
+      : read.lastOkAt
+        ? `Checked ${new Date(read.lastOkAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+        : "";
+  return { updates, chats, status, post, now: read.lastOkAt ?? 0 };
 }
 
 interface CardMachine {
@@ -513,18 +515,4 @@ export function MachinesPage() {
       </div>
     </div>
   );
-}
-
-/** POSTs to the hub and returns its JSON answer; a refusal throws with the hub's reason. */
-async function postHub(path: string, body?: unknown): Promise<unknown> {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  if (!response.ok) {
-    const error = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new Error(error.error ?? String(response.status));
-  }
-  return response.json();
 }

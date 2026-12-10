@@ -12,7 +12,7 @@ export const SEVERITY_LABEL = {
   drift: "Rule drift",
   note: "Note",
 };
-/** The pseudo chat the Needs you entries answer through: POST /fleet/workitems/accountability. */
+/** The thread id of the auditor's Needs you entries; each closes on POST /fleet/accountability/findings/<id>. */
 export const ACCOUNTABILITY_THREAD = "accountability";
 export const MAX_FINDINGS = 500;
 const THREAD_ID = /^[\w:%.-]{8,200}$/;

@@ -21,7 +21,6 @@ import { MachinesPage } from "./machines/MachineHealth";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
 import { useHubHomeStatus } from "./phoneRepos/phoneReposData";
-import { PhoneReposList } from "./phoneRepos/PhoneReposPage";
 import { homeForward } from "./homeForwards";
 import { installFrameLinksInPlace } from "./fleetLinks";
 import { installLinkMenu } from "./linkMenu";
@@ -111,8 +110,6 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
     ) : (
       <DesktopHome search={{ ...search, open: "items" }} />
     );
-  // A repo page's older address forwarded above (#95).
-  if (page === "repos" && isMobile) return <PhoneReposList />;
   return null;
 }
 

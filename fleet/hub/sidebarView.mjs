@@ -1,8 +1,6 @@
 // What T3's fleet sidebar (apps/web/src/fleet/sidebar) needs from the hub: which repo and group
 // each open chat belongs to, and what waits on Rigo that T3 can't see (tickets on him, agents
 // that said they're waiting). T3 adds each chat's live state itself.
-import { projectList, projectView } from "./projects.mjs";
-
 const ROLES = ["frontend", "developer", "maintenance"];
 const TYPED_LABELS = { support: "Support", project: "Project", monitoring: "Monitoring" };
 const TYPE_NAMES = {
@@ -66,6 +64,6 @@ export function sidebarView(doc, chats) {
       app: t.app,
       label: `${TYPE_NAMES[t.type] ?? t.type}: ${t.title}`,
     }));
-  const repos = projectList(doc).map(({ app }) => ({ app, repo: projectView(doc, app).repo }));
-  return { repos, threads, waiting, ticketChats };
+  // #99: the repo list itself is GET /fleet/home's.
+  return { threads, waiting, ticketChats };
 }

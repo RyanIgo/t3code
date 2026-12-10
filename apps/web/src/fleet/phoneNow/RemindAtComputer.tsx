@@ -4,8 +4,8 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 
-import { clearReminder, type ReminderInput, saveReminder } from "../needs/needsData";
-import { refreshPhoneNow, usePhoneNow } from "./phoneNowData";
+import { clearReminder, type ReminderInput, refreshNeeds, saveReminder } from "../needs/needsData";
+import { usePhoneNow } from "./phoneNowData";
 import { failToast } from "./phoneParts";
 import { settle } from "../settle";
 
@@ -24,7 +24,7 @@ export function RemindAtComputer(props: { readonly reminder: ReminderInput }) {
       async () => {
         try {
           await (on ? saveReminder(props.reminder) : clearReminder(props.reminder.key));
-          await refreshPhoneNow();
+          await refreshNeeds();
           if (on)
             toastManager.add({
               type: "success",

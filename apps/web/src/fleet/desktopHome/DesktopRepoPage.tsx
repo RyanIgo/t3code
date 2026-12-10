@@ -106,6 +106,7 @@ import { chatHref, linkClick } from "../fleetLinks";
 import { useRepoLinks } from "../useRepoLinks";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { settle } from "../settle";
+import { Folded } from "../formParts";
 import { useNavRules } from "../navRules";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
@@ -1389,24 +1390,6 @@ function TicketCard(props: {
           </PopoverPopup>
         </Popover>
       </span>
-    </div>
-  );
-}
-
-function Folded(props: { readonly title: string; readonly children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="rounded-xl border bg-card">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex min-h-9 w-full cursor-pointer items-center gap-2 px-3 text-left text-sm font-medium"
-      >
-        <ChevronRightIcon className={cn("size-4 transition-transform", open && "rotate-90")} />
-        {props.title}
-      </button>
-      {open ? <div className="flex flex-col gap-1 px-3 pb-3 text-sm">{props.children}</div> : null}
     </div>
   );
 }

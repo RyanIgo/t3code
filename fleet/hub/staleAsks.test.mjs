@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { phoneNow } from "./phoneNow.mjs";
+import { needsView } from "./phoneNow.mjs";
 import {
   chatAsks,
   waitingItemNumbers,
@@ -86,7 +86,7 @@ describe("what a chat has in Rigo's court", () => {
     expect(chatAsks({ workItems: { t1: state } }, [], "t1")).toEqual([]);
     expect(itemSummary(state.items[0]).questions).toBe(0);
     // The phone's Answer tab no longer offers it, and Rigo can't answer a withdrawn question.
-    const now = phoneNow({ t1: state }, new Map(), [], Date.parse("2026-12-04T11:00:00Z"));
+    const now = needsView({ t1: state }, new Map(), [], Date.parse("2026-12-04T11:00:00Z"));
     expect(now.asks).toEqual([]);
     expect(
       changeItems(

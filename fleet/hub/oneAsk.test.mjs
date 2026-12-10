@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { needsList } from "./needs.mjs";
 import { moveRetiredAsks, needsYouCount, retiredAskError, testCardsWaiting } from "./oneAsk.mjs";
-import { phoneNow } from "./phoneNow.mjs";
+import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
 let n = 0;
@@ -62,7 +62,7 @@ describe("one Needs you number (#95)", () => {
   it("is the same number on the phone as in the sidebar and the home", () => {
     const workItems = { chat: busyChat() };
     const listed = needsList(workItems, new Map(), NOW);
-    const phone = phoneNow(workItems, new Map(), [], NOW);
+    const phone = needsView(workItems, new Map(), [], NOW);
     expect(phone.count).toEqual(listed.count);
   });
 

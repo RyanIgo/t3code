@@ -1,7 +1,5 @@
-import { Option, Schema } from "effect";
-
 import flagsFile from "../../../../release-flags.json";
-import { createHubResource } from "./hubResource";
+import { useHubOwner } from "./onHub";
 
 /**
  * Fleet fork: release flags. Unfinished work ships hidden behind a flag named in
@@ -51,22 +49,11 @@ export function flagOn(
   return stage === "everyone" || (stage === "me" && viewer.owner);
 }
 
-const Whoami = Schema.Struct({ owner: Schema.optional(Schema.Boolean) });
-const decodeWhoami = Schema.decodeUnknownOption(Whoami);
-/** #94: re-read every minute, so a failed first read recovers without a reload. */
-const WHOAMI_REFRESH_MS = 60_000;
-const whoami = createHubResource(
-  "/fleet/whoami",
-  (body) => Option.getOrNull(decodeWhoami(body))?.owner === true,
-  false,
-  WHOAMI_REFRESH_MS,
-);
-
 /**
  * Whether the release flag `name` is on here. Off the hub, only Everyone flags are on.
  * @public Kept between batches: the next flagged item gates on it.
  */
 export function useReleaseFlag(name: string): boolean {
-  const owner = whoami.useValue();
+  const owner = useHubOwner();
   return flagOn(RELEASE_FLAGS.get(name)?.stage, { devBuild: import.meta.env.DEV, owner });
 }

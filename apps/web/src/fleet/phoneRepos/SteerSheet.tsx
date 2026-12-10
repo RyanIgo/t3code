@@ -45,6 +45,7 @@ import {
 import { type SteerMode, sendSteer } from "./steerSend";
 import { Tip } from "../TipButton";
 import { settle } from "../settle";
+import { Field } from "../formParts";
 
 /** What Steer steers: a whole repo, or one of its chats. */
 export interface SteerTarget {
@@ -469,15 +470,6 @@ export function Segmented<T extends string>(props: {
 const LANES: ReadonlyArray<SteerLane> = ["now", "next", "later", "parked"];
 const DELIVERIES: ReadonlyArray<SteerDelivery> = ["next", "now"];
 
-function Field(props: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {props.label}
-      {props.children}
-    </label>
-  );
-}
-
 /** One chip: tick to keep, Edit to change where it goes and what it says. */
 function ChipRow(props: {
   readonly entry: Kept;
@@ -645,7 +637,7 @@ function ChipRow(props: {
             />
           ) : null}
           {chip.kind === "park" ? (
-            <Field label="When to pick it up">
+            <Field look="label" label="When to pick it up">
               <Input
                 value={chip.reason}
                 onChange={(event) => set({ ...chip, reason: event.target.value })}
@@ -657,7 +649,7 @@ function ChipRow(props: {
               <p className="text-xs text-muted-foreground">
                 #{chip.number} asked: {chip.asked}
               </p>
-              <Field label="Your answer">
+              <Field look="label" label="Your answer">
                 <Input
                   value={chip.text}
                   onChange={(event) => set({ ...chip, text: event.target.value })}
@@ -687,7 +679,7 @@ function ChipRow(props: {
                   onChange={(delivery) => set({ ...chip, delivery })}
                 />
               ) : null}
-              <Field label="What it says">
+              <Field look="label" label="What it says">
                 <Textarea
                   value={chip.text}
                   onChange={(event) => set({ ...chip, text: event.target.value })}

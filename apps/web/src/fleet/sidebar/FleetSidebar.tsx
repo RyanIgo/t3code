@@ -28,7 +28,17 @@ import {
   type NowReason,
 } from "./fleetSidebar.logic";
 import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
-import { clearReminder, NEED_LABEL, needContext, needLink, useNeeds } from "../needs/needsData";
+import { useOnHub } from "../onHub";
+import { useHubHome } from "../phoneRepos/phoneReposData";
+import {
+  clearReminder,
+  needContext,
+  needLink,
+  needTag,
+  reminderLink,
+  reminderTag,
+  useNeeds,
+} from "../needs/needsData";
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
@@ -62,7 +72,7 @@ export function useFleetSidebarView() {
     "now",
     FleetSidebarView,
   );
-  const onHub = useHubSidebar() !== null;
+  const onHub = useOnHub();
   return { view: onHub ? view : "all", setView, onHub } as const;
 }
 
@@ -173,6 +183,7 @@ export function FleetSidebarList({
 }) {
   const { chats, byKey } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
+  const repoApps = useHubHome().repos.map((repo) => repo.app);
   const { needs, reminders = [] } = useNeeds();
   const needsYou = useNeedsYouCount();
   const [collapsed, setCollapsed] = useLocalStorage<readonly string[], readonly string[]>(
@@ -232,13 +243,7 @@ export function FleetSidebarList({
                   )}
                 >
                   <div className="truncate font-medium">
-                    {need.deploy !== undefined
-                      ? "Deploy failed"
-                      : need.batch !== undefined
-                        ? "Release batch"
-                        : need.chatAsk !== undefined
-                          ? "From chat"
-                          : NEED_LABEL[need.kind]}
+                    {needTag(need)}
                     {" · "}
                     {needContext(need)}
                   </div>
@@ -272,23 +277,11 @@ export function FleetSidebarList({
                   {thread ? renderThread(thread) : null}
                   <div className="-mt-0.5 flex items-center gap-1 px-2 pb-1 text-2xs text-info-foreground">
                     <span className="min-w-0 flex-1 truncate">
-                      {reminder.kind === "check" ? "Check" : "Raised"}
+                      {reminderTag(reminder)}
                       {reminder.number !== null ? ` · #${reminder.number}` : ""} · {reminder.text}
                       {thread ? "" : ` · ${reminder.chat ?? reminder.app ?? reminder.title}`}
                     </span>
-                    <OpenNeedLink
-                      look="text"
-                      onOpen={closeDrawer}
-                      link={
-                        reminder.threadId
-                          ? needLink({
-                              threadId: reminder.threadId,
-                              environmentId: reminder.environmentId,
-                              item: reminder.number === null ? null : { number: reminder.number },
-                            })
-                          : null
-                      }
-                    />
+                    <OpenNeedLink look="text" onOpen={closeDrawer} link={reminderLink(reminder)} />
                     <button
                       type="button"
                       aria-label="Clear this reminder"
@@ -366,7 +359,7 @@ export function FleetSidebarList({
     );
   }
 
-  const sections = buildByRepo(chats, hub);
+  const sections = buildByRepo(chats, hub, repoApps);
   return (
     <div className="flex flex-col gap-1 px-2" aria-label="Chats by repo">
       {sections.map((section) => {

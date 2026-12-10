@@ -33,7 +33,6 @@ import {
 import {
   createContext,
   type MouseEvent as ReactMouseEvent,
-  type ReactElement,
   use,
   useEffect,
   useRef,
@@ -55,9 +54,9 @@ import {
   FLEET_GROUP_NAMES,
   retryHubSidebar,
   useFleetChat,
-  useHubSidebar,
   useHubSidebarStatus,
 } from "../sidebar/fleetSidebarData";
+import { useOnHub } from "../onHub";
 import { HubLoadState } from "./HubLoadState";
 
 import { Button } from "~/components/ui/button";
@@ -65,7 +64,6 @@ import { Input } from "~/components/ui/input";
 import { Kbd } from "~/components/ui/kbd";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
@@ -112,6 +110,7 @@ import { changeWorkItems, freshWorkItems, retryWorkItems, useWorkItems } from ".
 import { useItemsNotifier } from "./useItemsNotifier";
 import { useRepoHref } from "../useRepoLinks";
 import { settle } from "../settle";
+import { Tip } from "../TipButton";
 
 const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
   bug: { tag: "bg-orange-600/10 text-orange-600", edge: "border-t-orange-600" },
@@ -120,15 +119,6 @@ const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string
 };
 
 /** Hover text on a control (the project's tooltip, so it matches the rest of T3). */
-function Tip(props: { readonly tip: string; readonly children: ReactElement }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={props.children} />
-      <TooltipPopup>{props.tip}</TooltipPopup>
-    </Tooltip>
-  );
-}
-
 function TypeTag(props: { readonly type: ItemType }) {
   return (
     <span
@@ -191,7 +181,7 @@ export function WorkItemsPanel(props: {
    */
   readonly linksBeside?: boolean;
 }) {
-  const onHub = useHubSidebar() !== null;
+  const onHub = useOnHub();
   const sidebarStatus = useHubSidebarStatus();
   if (onHub) return <WorkItemsOnHub {...props} />;
   // #94: the hub's sidebar read failed (not "not on a hub"): say so, never a blank panel.

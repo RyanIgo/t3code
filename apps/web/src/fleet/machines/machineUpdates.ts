@@ -62,7 +62,7 @@ export const dayTime = (iso: string) =>
 const askedAt = (updates: Updates, name: string) =>
   updates.install?.askedAt?.[name] ?? updates.install?.at ?? "";
 
-export function parseUpdates(body: unknown): Updates | null {
+function parseUpdates(body: unknown): Updates | null {
   if (!body || typeof body !== "object") return null;
   const machines = (body as { machines?: unknown }).machines;
   if (!machines || typeof machines !== "object") return null;
@@ -190,6 +190,10 @@ export function inFlight(updates: Updates | null, now: number): boolean {
 const updatesResource = createHubResource("/fleet/updates", parseUpdates, null, 5 * 60_000);
 /** The hub's updater state, shared and refreshed every few minutes (the sidebar's dots). */
 export const useHubUpdates = updatesResource.useValue;
+/** #99: how the last read went, and a read now (the Machines page polls faster while busy). */
+export const useHubUpdatesStatus = updatesResource.useStatus;
+export const refreshHubUpdates = updatesResource.refresh;
+export const currentHubUpdates = updatesResource.current;
 
 /** The Claude login end of the hub machine that is this environment, in ms; null if unknown. */
 export function loginEndsFor(
