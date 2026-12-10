@@ -47,10 +47,19 @@ export function ticketDetail(ticket, chats) {
 /**
  * `chats`: thread id → { environmentId, title, machine }; `tickets`: open and recently closed;
  * `rowSnoozes`: the document's phoneSnoozes; `apps`: chatSummary's projectApps. `held` is what
- * waits on someone else or is parked (#7), with its reason, for Everything else.
+ * waits on someone else or is parked (#7), with its reason, for Everything else. `extra`: the
+ * auditor's Needs you entries (#80).
  */
-export function phoneNow(workItems, chats, tickets, nowMs, rowSnoozes = {}, apps = new Map()) {
-  const listed = needsList(workItems, chats, nowMs, apps);
+export function phoneNow(
+  workItems,
+  chats,
+  tickets,
+  nowMs,
+  rowSnoozes = {},
+  apps = new Map(),
+  extra = [],
+) {
+  const listed = needsList(workItems, chats, nowMs, apps, extra);
   // Item questions already walk one by one in the Answer tab (asks below).
   const needs = listed.needs.filter((need) => need.question === undefined);
   const { snoozed } = listed;

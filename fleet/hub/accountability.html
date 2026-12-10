@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <title>Accountability</title>
+    <style>
+      :root {
+        --bg: #fafaf9;
+        --card: #fff;
+        --ink: #1c1b19;
+        --quiet: #6b6862;
+        --line: #e4e2dd;
+        --accent: #2f6fd1;
+        --ok: #2e7d4f;
+        --warn: #b26b00;
+        --bad: #c2372f;
+        --info-bg: #eef4fd;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --card: #1f1e1d;
+          --ink: #eceae6;
+          --quiet: #a19d96;
+          --line: #34322f;
+          --accent: #7aa7ef;
+          --ok: #6cc08e;
+          --warn: #e0a54a;
+          --bad: #ef7b72;
+          --info-bg: #1d2a3d;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0;
+      }
+      a {
+        color: var(--accent);
+      }
+      .muted {
+        color: var(--quiet);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 7px 12px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      button:disabled {
+        opacity: 0.6;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 10px;
+      }
+      .note {
+        background: var(--info-bg);
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 10px;
+      }
+      .line {
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+        flex-wrap: wrap;
+        margin-top: 4px;
+      }
+      .line > span:first-child {
+        width: 110px;
+        flex: none;
+        color: var(--quiet);
+      }
+      .ok {
+        color: var(--ok);
+      }
+      .warn {
+        color: var(--warn);
+      }
+      .bad {
+        color: var(--bad);
+      }
+      .info {
+        color: var(--accent);
+      }
+      .badge {
+        font-size: 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 1px 8px;
+        color: var(--quiet);
+      }
+      .badge.working {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      .chip {
+        font-size: 12px;
+        font-weight: 600;
+        border-radius: 10px;
+        padding: 1px 8px;
+        border: 1px solid currentColor;
+      }
+      pre {
+        white-space: pre-wrap;
+        word-break: break-word;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 8px 10px;
+        margin: 8px 0 0;
+        font-size: 12px;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+        flex-wrap: wrap;
+      }
+      .tabs button.on {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Accountability</h1>
+        <span class="muted" id="status">Loading…</span>
+      </header>
+      <div class="note">
+        The auditor checks what agents said against what happened (merge commits, "it's live", the
+        release contract, promises in replies). Contract breaks and false claims are also on your
+        Needs you list. Mark each one <b>Resolved</b> when it's handled, or <b>Wrong</b> when the
+        auditor misread it (that tunes it).
+      </div>
+      <p class="muted" id="summary"></p>
+      <div class="tabs actions" style="margin: 0 0 12px">
+        <button id="tab-open" class="on">Open</button>
+        <button id="tab-closed">Closed</button>
+      </div>
+      <div id="list"></div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+      const LABEL = {
+        "contract-break": ["Contract break", "bad"],
+        "false-claim": ["False claim", "bad"],
+        "unkept-promise": ["Unkept promise", "warn"],
+        drift: ["Rule drift", "warn"],
+        note: ["Note", "info"],
+      };
+      const when = (iso) =>
+        iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+      const chatLink = (f) =>
+        f.chat && f.chatEnvironmentId
+          ? `/${encodeURIComponent(f.chatEnvironmentId)}/${encodeURIComponent(f.chat)}`
+          : null;
+      const linkOrText = (text) =>
+        /^https?:\/\//.test(text)
+          ? `<a href="${esc(text)}" target="_blank" rel="noopener">${esc(text)}</a>`
+          : esc(text);
+      let data = { open: [], closed: [] };
+      let tab = "open";
+      let busy = false;
+
+      function card(f) {
+        const [label, tone] = LABEL[f.severity] ?? [f.severity, "info"];
+        const link = chatLink(f);
+        const chat = f.chat
+          ? link
+            ? `<a href="${link}" target="_blank" rel="noopener">${esc(f.chatTitle || f.chat.slice(0, 12))}</a>`
+            : esc(f.chatTitle || f.chat)
+          : "";
+        const closed =
+          f.status !== "open"
+            ? `<div class="line"><span>${f.status === "wrong" ? "Marked wrong" : "Resolved"}</span><span class="muted">${esc(when(f.closedAt))}${f.note ? ` · ${esc(f.note)}` : ""}</span></div>`
+            : "";
+        const actions =
+          f.status === "open"
+            ? `<div class="actions"><button class="primary" data-close="${esc(f.id)}" data-outcome="resolved">Resolved</button><button data-close="${esc(f.id)}" data-outcome="wrong">Wrong…</button></div>`
+            : "";
+        return `<div class="card" id="${esc(f.id)}">
+          <div class="line" style="margin:0"><span class="chip ${tone}">${esc(label)}</span><span class="muted">${esc(when(f.at))}${f.seen > 1 ? ` · seen ${f.seen}×` : ""}${f.rule && f.rule !== f.severity ? ` · ${esc(f.rule)}` : ""}</span></div>
+          <p style="margin:8px 0 0;font-weight:600">${esc(f.claim)}</p>
+          <div class="line"><span>Origin</span><span>${linkOrText(f.origin)}</span></div>
+          ${chat ? `<div class="line"><span>Chat</span><span>${chat}</span></div>` : ""}
+          <pre>${esc(f.evidence)}</pre>
+          ${closed}${actions}
+        </div>`;
+      }
+
+      function render() {
+        $("tab-open").classList.toggle("on", tab === "open");
+        $("tab-closed").classList.toggle("on", tab === "closed");
+        $("tab-open").textContent = `Open (${data.open.length})`;
+        const rows = data[tab];
+        $("list").innerHTML = rows.length
+          ? rows.map(card).join("")
+          : `<p class="muted">${tab === "open" ? "Nothing open. The auditor hasn't found anything to raise." : "Nothing closed yet."}</p>`;
+        if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+      }
+
+      async function load() {
+        try {
+          const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+          const [list, summary] = await Promise.all([
+            fetch("/fleet/accountability/findings").then((r) => r.json()),
+            fetch(`/fleet/accountability/summary?since=${encodeURIComponent(weekAgo)}`).then((r) =>
+              r.json(),
+            ),
+          ]);
+          data = { open: list.open ?? [], closed: list.closed ?? [] };
+          $("summary").textContent = summary.total
+            ? `Last 7 days: ${summary.total} found · ${summary.open} open · ${summary.resolved} resolved · ${summary.wrong} marked wrong`
+            : "Last 7 days: nothing found.";
+          $("status").textContent = "";
+          render();
+        } catch (e) {
+          $("status").textContent = `Couldn't reach the hub: ${e.message}`;
+        }
+        clearTimeout(load.t);
+        load.t = setTimeout(load, 30000);
+      }
+
+      async function close(id, outcome) {
+        if (busy) return;
+        const note =
+          outcome === "wrong" ? prompt("What did the auditor get wrong? (optional)") : "";
+        if (note === null) return;
+        busy = true;
+        try {
+          const r = await fetch(`/fleet/accountability/findings/${encodeURIComponent(id)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ outcome, note: note || undefined }),
+          });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+        } catch (e) {
+          $("status").textContent = `Didn't go through: ${e.message}`;
+        } finally {
+          busy = false;
+          load();
+        }
+      }
+
+      $("tab-open").addEventListener("click", () => ((tab = "open"), render()));
+      $("tab-closed").addEventListener("click", () => ((tab = "closed"), render()));
+      document.addEventListener("click", (e) => {
+        const id = e.target.dataset?.close;
+        if (id) close(id, e.target.dataset.outcome);
+      });
+      load();
+    </script>
+  </body>
+</html>

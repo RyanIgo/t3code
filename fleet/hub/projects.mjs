@@ -32,6 +32,8 @@ export const ROLE_NAMES = {
   support: "Support agent",
   project: "Project thread",
   monitoring: "Monitoring thread",
+  // #80: fleet-wide and read-only (runs on Codex); files findings on the Accountability list.
+  auditor: "Auditor",
 };
 
 /** Trimmed single-line text, or null when empty. */

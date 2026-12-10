@@ -43,6 +43,18 @@ describe("Needs you entries", () => {
   });
 });
 
+describe("Auditor findings (#80)", () => {
+  it("answer as resolved or wrong on the finding", () => {
+    const need = { finding: "f1", item: null };
+    expect(needAnswerBody(need, "Wrong")).toEqual({
+      op: "finding-resolve",
+      finding: "f1",
+      outcome: "wrong",
+    });
+    expect(needAnswerBody(need, "got it")).toMatchObject({ outcome: "resolved" });
+  });
+});
+
 describe("Open item (#58)", () => {
   it("goes to the Work Item, else the chat, else nowhere", () => {
     expect(needLink({ threadId: "t 1", environmentId: "env", item: { number: 58 } })).toEqual({

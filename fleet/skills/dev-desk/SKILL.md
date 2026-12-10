@@ -131,6 +131,25 @@ Each repo's agent chat (front-end developer, developer, maintenance) is that rep
   Every propose, approval, decline, override and deploy is logged on the batch with who and when. A Bash guard hook (installed by `install-client.sh`) blocks, without an approved batch of this chat: the fleet release scripts, `items deploy start`, `gh pr merge`, a push to `main`/`master` (an app deploys on push) and `doctl apps create-deployment|update|create`. It always blocks `items status <n> done` (Rigo marks Done), approving a batch, `git push --force` and work-destroying git (`git clean`, `git checkout -- .`, `git restore .`, `git branch -D`). `fleet/install-client.sh --check` and `--skills-only` always run; reinstalling or rolling back the client is allowed under an approved batch and for an hour after one deploys. A helper's own chat holds no batch, so it can't release.
 
 - Each repo's own preview address and release steps live in that repo's `AGENTS.md` / `CLAUDE.md` (the Dev platform's: the fleet section of t3code's `AGENTS.md`).
+- **After each release report, the dev thread runs the auditor** (below) as a Codex child (`delegate_task`, Codex, background) with the prompt "Run an auditor pass: follow ~/.claude/skills/dev-desk/AUDITOR.md." It also runs hourly as a scheduled task.
+
+## Auditor: holding the agents to what they say (#80)
+
+One fleet-wide **auditor** (not per repo) checks what agents said against what happened: merge shas and "it's live" claims against git and the live build, the release contract (batches, only Rigo marks Done, asks filed on items, cards on the preview), promises made in replies, silent helpers, and rule drift. It runs on **Codex** in a fresh session, hourly (a T3 scheduled task) and after each release report, following `AUDITOR.md` beside this file.
+
+- **Read-only.** It records itself with `role auditor` (no `--app`), reads with `audit context`, and its one write is `audit finding`. It never edits, merges, deploys, messages a chat or answers for Rigo; the hub refuses its Work Items writes.
+- **Findings** go on the hub's **Accountability** list (`<hub>/fleet/accountability`) with their evidence and origin, stamped actor `auditor`: never Rigo, never the audited agent. The same origin and claim again only counts again.
+- **Contract breaks and false claims** also go on Rigo's Needs you list and phone at once; unkept promises, drift and notes stay on the list. Rigo marks each **Resolved** or **Wrong** (wrong tunes the auditor); resolving clears its Needs you entry.
+- **A finding about your chat:** fix what it names (post the missing card, file the ask, correct the claim in an `items note`), then tell Rigo in one line. Don't argue with the auditor or close its findings; only Rigo does.
+- The Friday review reads `GET <hub>/fleet/accountability/summary?since=<iso>` (counts by chat, rule and severity).
+
+```sh
+node <skill>/desk.mjs role auditor
+node <skill>/desk.mjs audit context [--since <iso>] [--repo <t3code checkout>]   # one JSON bundle; records the run
+node <skill>/desk.mjs audit finding <contract-break|false-claim|unkept-promise|drift|note> "<one line>" --evidence "<cmd/result or file:line>" --origin <repo#n or chat id> [--chat <audited chat id>] [--rule "<a few words>"]
+node <skill>/desk.mjs audit list                      # open findings
+node <skill>/desk.mjs audit summary [--since <iso>]
+```
 
 ## Pictures
 
