@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { textBlocks } from "./LinkedText";
+import { linkLabel, textBlocks } from "./LinkedText";
 
 describe("#100 card text as lists", () => {
   it("keeps bullets, numbered steps and paragraphs written one per line", () => {
@@ -27,5 +27,17 @@ describe("#100 card text as lists", () => {
     expect(textBlocks("Plain text with 1) only one step.")).toEqual([
       { kind: "p", text: "Plain text with 1) only one step." },
     ]);
+  });
+});
+
+describe("linkLabel", () => {
+  it("shows the path for hub and preview addresses and trims others", () => {
+    expect(linkLabel("https://rigo-hp.tail0392d7.ts.net:8740/repos/no-such-repo")).toBe(
+      "/repos/no-such-repo",
+    );
+    expect(linkLabel("https://rigo-hp.tail0392d7.ts.net:8740/")).toBe("rigo-hp");
+    expect(linkLabel("https://www.github.com/cfevans/t3code/pull/12")).toBe(
+      "github.com/cfevans/t3code/pull/12",
+    );
   });
 });

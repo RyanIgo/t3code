@@ -922,7 +922,7 @@ function ItemBanner(props: {
         {lastAgent ? (
           <p className="mt-1.5 line-clamp-2 text-muted-foreground">
             <span className="font-medium text-foreground">Agent · {clock(lastAgent.at)}:</span>{" "}
-            <Linked text={lastAgent.text} />
+            <Linked text={lastAgent.text.split("\n")[0] ?? ""} />
           </p>
         ) : null}
         {s.needsYou ? (
@@ -1767,9 +1767,14 @@ function CommentCard(props: {
             {comment.build ? `Build ${comment.build.slice(0, 7)}` : null}
             {comment.build && comment.preview ? " · " : null}
             {comment.preview ? (
-              <>
-                Preview: <Linked text={comment.preview} />
-              </>
+              <a
+                href={comment.preview}
+                target="_blank"
+                rel="noreferrer"
+                className="text-info underline-offset-2 hover:underline"
+              >
+                Open preview
+              </a>
             ) : null}
           </div>
         ) : null}

@@ -12,6 +12,20 @@ function linkParts(text: string) {
   return parts;
 }
 
+/** A link's short label: the path for a .ts.net (hub or preview) address, else host and path. @public */
+export function linkLabel(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const path = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    if (parsed.hostname.endsWith(".ts.net"))
+      return path === "/" ? parsed.hostname.split(".")[0]! : path;
+    const shown = `${parsed.hostname.replace(/^www\./, "")}${path === "/" ? "" : path}`;
+    return shown.length > 60 ? `${shown.slice(0, 57)}…` : shown;
+  } catch {
+    return url;
+  }
+}
+
 /** Text with its web addresses as links (opened beside the item by the card's click handler). */
 export function Linked(props: { readonly text: string }) {
   const parts = linkParts(props.text);
@@ -26,7 +40,7 @@ export function Linked(props: { readonly text: string }) {
             rel="noreferrer"
             className="break-all text-info underline-offset-2 hover:underline"
           >
-            {part}
+            {linkLabel(part)}
           </a>
         ) : (
           <span key={key}>{part}</span>
