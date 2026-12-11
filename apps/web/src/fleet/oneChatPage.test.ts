@@ -101,9 +101,11 @@ describe("#104 breadcrumb", () => {
       }),
     ).toEqual([
       HOME_CRUMB,
-      { label: "Precon", href: "/repos/precon" },
-      { label: "Fix export", href: "/e1/t1" },
+      { label: "Precon", href: "/repos/precon", fit: "first" },
+      { label: "Fix export", href: "/e1/t1", fit: "last" },
     ]);
+    // Home never shrinks; the repo is cut before the chat.
+    expect(HOME_CRUMB.fit).toBe("keep");
   });
 
   it("adds the ticket and the open Work Item", () => {

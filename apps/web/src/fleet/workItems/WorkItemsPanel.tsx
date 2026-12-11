@@ -1,5 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useRouter } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import {
   BoldIcon,
   ArchiveIcon,
@@ -41,13 +41,17 @@ import {
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import { linkClick } from "../fleetLinks";
-import {
-  linkedItemNumber,
-  linkedPanel,
-  useIsReview,
-  useOneChatPage,
-} from "../../components/review/reviewWindow";
+import { useIsReview, useOneChatPage } from "../../components/review/reviewWindow";
 import { ChatPlaceLine } from "../chatPage/PlaceCrumbs";
+import {
+  itemVisitOf,
+  type ItemPickState,
+  missingLinked,
+  parseVisitId,
+  selectedFor,
+  shownItem,
+  visitId,
+} from "./itemPick";
 import { ChatPopup } from "../chatPopup/ChatPopup";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { NeedsAlert } from "../needs/NeedsColumn";
@@ -221,31 +225,29 @@ function WorkItemsOnHub(props: {
   const openLink = props.linksBeside ? setPaneUrl : openInBrowser;
   const { items, loaded, app, meta, error, lastOkAt } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
-  // A review link (?panel=deploys|create) opens on Deploys or the Create panel.
-  // #90: item 0 (from Needs you or the phone) is the pinned Agent asks entry.
-  const [selected, setSelected] = useState<string | null>(() =>
-    (props.item ?? linkedItemNumber()) === 0
-      ? AGENT_ASKS_ID
-      : props.item == null && linkedPanel() === "deploys"
-        ? DEPLOYS_ID
-        : null,
-  );
-  // A link from the home screen (?item=<n>) opens on that item until another is picked.
-  const [linked] = useState(() => props.item ?? linkedItemNumber());
-  const [creating, setCreating] = useState(() => props.item == null && linkedPanel() === "create");
+  // The address says what to open (?item=N, item 0 = Agent asks; ?panel=deploys|create), read
+  // live, so a link opened again re-opens its item even after another one was picked.
+  const addressVisit = useLocation({
+    select: (location) =>
+      visitId(itemVisitOf(location.searchStr, location.state.__TSR_key ?? location.href)),
+  });
+  const visit =
+    props.item == null
+      ? parseVisitId(addressVisit)
+      : { item: props.item, panel: null, key: "prop" };
+  const [pick, setPick] = useState<ItemPickState | null>(null);
+  const selected = selectedFor(pick, visit);
+  const setSelected = (id: string | null) => setPick({ visit: visitId(visit), id });
+  const linked = visit.item;
+  const [creating, setCreating] = useState(() => visit.panel === "create");
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const groups = groupItems(items);
   // The one chat page: where the chat belongs, on its own line above the bar.
   const onChatPage = useIsReview();
   const oneChat = useOneChatPage();
   const placeLine = onChatPage && oneChat;
-  const active =
-    items.find((item) => item.id === selected) ??
-    (selected === null && linked !== null
-      ? items.find((item) => item.number === linked)
-      : undefined) ??
-    groups.find((group) => !FOLDED_GROUPS.has(group.id) && group.items.length > 0)?.items[0] ??
-    null;
+  const active = shownItem({ items, loaded, selected, linked });
+  const missing = missingLinked({ items, loaded, selected, linked });
   // Where "next" goes: the next item that needs Rigo, else the next open item in the list.
   const others = groups
     .filter((group) => !FOLDED_GROUPS.has(group.id) && !MUTED_GROUPS.has(group.id))
@@ -548,8 +550,12 @@ function WorkItemsOnHub(props: {
                 />
               </div>
             ) : (
-              <div className="m-auto text-sm text-muted-foreground">
-                Pick an item, or create one.
+              <div className="m-auto max-w-sm text-center text-sm text-muted-foreground">
+                {missing !== null
+                  ? `Work Item #${missing} isn't in this chat's list on this hub. It may belong to another chat, or have been removed. Pick an item, or create one.`
+                  : loaded || linked === null
+                    ? "Pick an item, or create one."
+                    : `Opening #${linked}…`}
               </div>
             )}
           </div>

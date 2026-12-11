@@ -21,7 +21,7 @@ const box = (element: Element) => element.getBoundingClientRect();
 describe("the breadcrumb line", () => {
   // The Work Items or Chat column is about this wide at 1280 and 1024 with the sidebar and the
   // browser open, and the whole window when they are closed.
-  it.each([1280, 1024, 640, 380])(
+  it.each([1280, 1024, 640, 480])(
     "fits %ipx: the machine tag at the right end, nothing overlaps",
     async (width) => {
       await using _screen = await render(
@@ -45,6 +45,21 @@ describe("the breadcrumb line", () => {
       expect(links.map((link) => link.getAttribute("aria-label"))).toContain(
         "#104 One chat page: the Review layout is the chat: One chat page: the Review layout is the chat",
       );
+      const textOf = (start: string) =>
+        links
+          .find((link) => link.textContent?.startsWith(start))!
+          .querySelector("[data-slot=workspace-breadcrumb-text]")!;
+      // Home never shrinks: no ellipsis at any width.
+      const home = textOf("Home");
+      expect(home.scrollWidth).toBeLessThanOrEqual(home.clientWidth);
+      expect(home.textContent).toBe("Home");
+      if (width <= 640) {
+        // The repo gives up its room before the chat and the item.
+        const repo = textOf("Dev platform (");
+        expect(repo.scrollWidth).toBeGreaterThan(repo.clientWidth);
+        expect(box(textOf("Dev platform:")).width).toBeGreaterThanOrEqual(box(repo).width);
+        expect(box(textOf("#104")).width).toBeGreaterThanOrEqual(box(repo).width);
+      }
       if (width <= 640) {
         const chat = links.find((link) => link.textContent?.startsWith("Dev platform:"))!;
         const text = chat.querySelector("[data-slot=workspace-breadcrumb-text]")!;

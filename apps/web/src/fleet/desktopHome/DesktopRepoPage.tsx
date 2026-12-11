@@ -192,6 +192,7 @@ export function DesktopRepoPage(props: {
                         {
                           label: `Ticket ${ticket}`,
                           href: links.href(props.app, ticket),
+                          fit: "keep" as const,
                           ...(openTicket ? { title: openTicket.title } : {}),
                         },
                       ]

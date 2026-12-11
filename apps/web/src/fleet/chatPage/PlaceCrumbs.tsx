@@ -25,9 +25,15 @@ export interface PlaceCrumb {
   readonly title?: string;
   /** A control in the step's place (the repo page's repo switcher), which goes there itself. */
   readonly node?: ReactNode;
+  /**
+   * How the step gives up room when the line is short: "keep" never shrinks (Home, Chats, a
+   * ticket's short id); "first" is cut before the others (the repo); "last" keeps its room
+   * longest (the chat and the item). Long names are cut longest first within each.
+   */
+  readonly fit?: "keep" | "first" | "last";
 }
 
-export const HOME_CRUMB: PlaceCrumb = { label: "Home", href: "/hub/overview" };
+export const HOME_CRUMB: PlaceCrumb = { label: "Home", href: "/hub/overview", fit: "keep" };
 
 /**
  * Where a chat belongs, as the steps of its breadcrumb: Home › repo (or Chats) › ticket ›
@@ -40,19 +46,25 @@ export function chatCrumbs(input: {
   readonly item: { readonly number: number; readonly title: string; readonly href: string } | null;
 }): ReadonlyArray<PlaceCrumb> {
   const crumbs: PlaceCrumb[] = [HOME_CRUMB];
-  crumbs.push(input.repo ? { label: input.repo.name, href: input.repo.href } : { label: "Chats" });
+  crumbs.push(
+    input.repo
+      ? { label: input.repo.name, href: input.repo.href, fit: "first" }
+      : { label: "Chats", fit: "keep" },
+  );
   if (input.ticket)
     crumbs.push({
       label: `Ticket ${input.ticket.id}`,
       href: input.ticket.href,
       title: input.ticket.title,
+      fit: "keep",
     });
-  crumbs.push({ label: input.chat.title || "This chat", href: input.chat.href });
+  crumbs.push({ label: input.chat.title || "This chat", href: input.chat.href, fit: "last" });
   if (input.item)
     crumbs.push({
       label: `#${input.item.number} ${input.item.title}`,
       href: input.item.href,
       title: input.item.title,
+      fit: "last",
     });
   return crumbs;
 }
@@ -81,7 +93,7 @@ export function PlaceCrumbs(props: {
     >
       <WorkspaceBreadcrumb
         ariaLabel="Where this page belongs"
-        className="min-w-0 flex-1 overflow-hidden"
+        className="min-w-0 flex-auto overflow-hidden"
       >
         {props.crumbs.map((crumb, index) => {
           const current = index === last;
@@ -100,7 +112,7 @@ export function PlaceCrumbs(props: {
               key={`${crumb.href ?? ""}:${crumb.label}`}
               current={current}
               last={current}
-              grow={current}
+              fit={crumb.fit ?? "last"}
             >
               {crumb.node ? (
                 crumb.node
@@ -136,7 +148,7 @@ export function PlaceCrumbs(props: {
           render={
             <span
               data-place-tag=""
-              className="block max-w-48 shrink-0 truncate rounded-full border px-1.5 text-2xs leading-4 font-medium whitespace-nowrap text-muted-foreground"
+              className="block ms-auto max-w-48 min-w-12 shrink-[4] truncate rounded-full border px-1.5 text-2xs leading-4 font-medium whitespace-nowrap text-muted-foreground"
             />
           }
         >
@@ -150,15 +162,19 @@ export function PlaceCrumbs(props: {
 function PlaceCrumbStep(props: {
   readonly current: boolean;
   readonly last: boolean;
-  /** The page itself takes what room is left; the steps before it shrink to their ellipsis. */
-  readonly grow: boolean;
+  readonly fit: "keep" | "first" | "last";
   readonly children: ReactNode;
 }) {
   return (
     <>
       <WorkspaceBreadcrumbItem
         current={props.current}
-        className={cn("min-w-0 shrink", props.grow ? "max-w-[50ch]" : "max-w-56")}
+        className={cn(
+          props.fit === "keep" && "shrink-0",
+          // Flex shrinks in proportion to width, so the longest name is cut first.
+          props.fit === "first" && "min-w-12 shrink-[8]",
+          props.fit === "last" && "min-w-16 shrink",
+        )}
       >
         {props.children}
       </WorkspaceBreadcrumbItem>

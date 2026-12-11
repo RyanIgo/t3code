@@ -222,7 +222,7 @@ export type ReviewView = "chat" | "items";
 const REVIEW_VIEW_KEY = "t3-fleet:review-view";
 
 /** The item a link asked for (`?item=<n>`, from the home screen), or null. */
-export function linkedItemNumber(): number | null {
+function linkedItemNumber(): number | null {
   if (typeof window === "undefined") return null;
   const raw = new URL(window.location.href).searchParams.get("item");
   if (raw === null || raw.trim() === "") return null;
@@ -239,7 +239,7 @@ export function linkedPanelFrom(href: string): LinkedPanel | null {
   const value = new URL(href).searchParams.get("panel");
   return value === "deploys" || value === "create" ? value : null;
 }
-export function linkedPanel(): LinkedPanel | null {
+function linkedPanel(): LinkedPanel | null {
   return typeof window === "undefined" ? null : linkedPanelFrom(window.location.href);
 }
 
