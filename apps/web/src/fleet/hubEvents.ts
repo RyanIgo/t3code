@@ -1,11 +1,29 @@
 /**
- * Fleet fork (#7): one live connection per tab to the hub's `/fleet/events`. Its `desknotes`
- * event (every notes save, which holds all Work Items) re-reads every items, needs, Now and count
- * view. Polling in each view stays the fallback; off the hub the stream is retried slowly.
+ * Fleet fork (#7): one live connection per tab to the hub's `/fleet/events`. A notes save
+ * (`desknotes`) or a chat changing state (`status`, behind its flag) re-reads every live view.
+ * Polling in each view stays the fallback; off the hub the stream is retried slowly.
  */
+import flagsFile from "../../../../release-flags.json";
 
-/** Topics that mean the hub's notes (items, needs, repo pages) changed. */
-const CHANGE_TOPICS = ["desknotes"] as const;
+/** The release flag for chat status events (release-flags.json). */
+const REALTIME_STATUS_FLAG = "857efddba353";
+
+/**
+ * The topics that re-read the views. Not a hook (one stream per tab), so the flag is read here:
+ * only the hub's owners get its events, so the Me stage counts as on (as useReleaseFlag would).
+ */
+export function changeTopics(
+  stage: unknown,
+  devBuild: boolean,
+): ReadonlyArray<"desknotes" | "status"> {
+  const statusOn = stage === "everyone" || stage === "me" || (devBuild && stage === "dev");
+  return statusOn ? ["desknotes", "status"] : ["desknotes"];
+}
+const CHANGE_TOPICS = changeTopics(
+  (flagsFile.flags as Record<string, { readonly stage?: string } | undefined>)[REALTIME_STATUS_FLAG]
+    ?.stage,
+  import.meta.env.DEV,
+);
 /** A burst of saves (one tap often writes twice) is one refresh. */
 const SETTLE_MS = 150;
 const RETRY_MIN_MS = 2_000;

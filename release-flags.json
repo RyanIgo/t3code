@@ -10,6 +10,11 @@
       "stage": "dev",
       "what": "Sidebar, back and names the same everywhere: phone ☰ on every page, one Home, side-panel Steer and New ticket, Close replaces history, one word list",
       "item": "#102 Sidebar, back and names: same everywhere"
+    },
+    "857efddba353": {
+      "stage": "dev",
+      "what": "Chat status and wakes reach the hub, screens and dev threads in seconds: each machine reports a chat's change at once and holds the hub's live stream for wakes; screens listen for status",
+      "item": "#103 Faster live updates: chat status and wakes in seconds"
     }
   }
 }

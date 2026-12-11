@@ -982,6 +982,27 @@ if (MIRROR_CHATS_FROM) {
   };
   setTimeout(pull, 1_000).unref();
   setInterval(pull, 30_000).unref();
+  // Also follow the real hub's events and copy as soon as a chat changes state, so the
+  // preview shows it in seconds like the live hub will. Test hubs only; the 30 s copy stays.
+  let soon = null;
+  const follow = async () => {
+    try {
+      const answer = await fetch(`${MIRROR_CHATS_FROM}/fleet/events`);
+      if (!answer.ok || !answer.body) throw new Error(`answered ${answer.status}`);
+      const decoder = new TextDecoder();
+      let partial = "";
+      for await (const chunk of answer.body) {
+        const lines = (partial + decoder.decode(chunk, { stream: true })).split("\n");
+        partial = lines.pop() ?? "";
+        if (soon === null && lines.some((line) => line.trim() === "event: status"))
+          soon = setTimeout(() => ((soon = null), pull()), 300);
+      }
+    } catch (error) {
+      log("chat mirror events dropped", { from: MIRROR_CHATS_FROM, error: String(error) });
+    }
+    setTimeout(follow, 10_000).unref();
+  };
+  follow();
 }
 
 // Hub wakes (#23): each machine's T3 (background/FleetHubWake.ts) collects its chats' pending
