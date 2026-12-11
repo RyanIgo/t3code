@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { createMemoryHistory } from "@tanstack/react-router";
-
-import { hasReviewParam } from "../../fleet/fleetLinks";
 import {
   initialReviewView,
   linkedPanelFrom,
   linkedSurfaceFrom,
-  markReviewChatUnavailable,
-  reviewChatUnavailable,
-  reviewLeaveAddress,
-  reviewOpenAddress,
   reviewRecoveryShown,
   unavailableChatItemsHref,
 } from "./reviewWindow";
@@ -56,64 +49,7 @@ describe("review links", () => {
   });
 });
 
-describe("#101 Review by address", () => {
-  it("is on only while the address has ?review", () => {
-    expect(hasReviewParam("?review")).toBe(true);
-    expect(hasReviewParam("?item=3&review=")).toBe(true);
-    expect(hasReviewParam("?item=3")).toBe(false);
-    expect(hasReviewParam("")).toBe(false);
-  });
-
-  it("opens a chat's Review at its own address and leaves it for the plain chat", () => {
-    expect(reviewOpenAddress("/env/t1")).toBe("/env/t1?review");
-    expect(reviewLeaveAddress({ pathname: "/env/t1", searchStr: "?review&item=3", hash: "" })).toBe(
-      "/env/t1?item=3",
-    );
-    expect(reviewLeaveAddress({ pathname: "/env/t1", searchStr: "?review", hash: "x" })).toBe(
-      "/env/t1#x",
-    );
-  });
-
-  it("Back after Review returns to the page it was opened from, out of Review", () => {
-    const history = createMemoryHistory({ initialEntries: ["/repos/precon"] });
-    history.push(reviewOpenAddress("/env/t1"));
-    expect(history.location.pathname).toBe("/env/t1");
-    expect(hasReviewParam(history.location.search)).toBe(true);
-    history.back();
-    expect(history.location.pathname).toBe("/repos/precon");
-    expect(hasReviewParam(history.location.search)).toBe(false);
-  });
-
-  it("leaving the chat for another page leaves Review", () => {
-    const history = createMemoryHistory({ initialEntries: ["/env/t1?review&item=2"] });
-    expect(hasReviewParam(history.location.search)).toBe(true);
-    history.push("/repos/precon");
-    expect(hasReviewParam(history.location.search)).toBe(false);
-  });
-
-  it("Leave Review replaces the entry, so Back doesn't reopen it", () => {
-    const history = createMemoryHistory({ initialEntries: ["/hub/overview"] });
-    history.push(reviewOpenAddress("/env/t1"));
-    history.replace(
-      reviewLeaveAddress({ pathname: "/env/t1", searchStr: history.location.search, hash: "" }),
-    );
-    expect(history.location.pathname).toBe("/env/t1");
-    expect(hasReviewParam(history.location.search)).toBe(false);
-    history.back();
-    expect(history.location.pathname).toBe("/hub/overview");
-  });
-});
-
-describe("one address: Review on a chat whose machine isn't connected", () => {
-  it("keeps the sidebar while the unavailable chat shows, and hides it again after", () => {
-    expect(reviewChatUnavailable()).toBe(false);
-    const release = markReviewChatUnavailable();
-    expect(reviewChatUnavailable()).toBe(true);
-    release();
-    release();
-    expect(reviewChatUnavailable()).toBe(false);
-  });
-
+describe("one address: a chat whose machine isn't connected", () => {
   it("offers the item on the hub's Work Items page, which still has it", () => {
     expect(unavailableChatItemsHref("t:1", "?review&item=4")).toBe(
       "/hub/items?thread=t%3A1&item=4",

@@ -13,39 +13,33 @@ import {
 
 describe("#104 one chat page: links", () => {
   it("builds item links without ?review when the chat is the one page", () => {
-    expect(itemHref("t1", "e1", 3, true, true)).toBe("/e1/t1?item=3");
-    expect(itemHref("t1", "e1", undefined, true, true)).toBe("/e1/t1?items");
-    expect(itemHref("t1", "e1", 0, true, true)).toBe("/e1/t1?item=0");
-    // Off: today's Review address.
-    expect(itemHref("t1", "e1", 3, true)).toBe("/e1/t1?review&item=3");
+    expect(itemHref("t1", "e1", 3, true)).toBe("/e1/t1?item=3");
+    expect(itemHref("t1", "e1", undefined, true)).toBe("/e1/t1?items");
+    expect(itemHref("t1", "e1", 0, true)).toBe("/e1/t1?item=0");
+    expect(itemHref("t1", "e1")).toBe("/e1/t1");
     // No machine: still the hub's Work Items page.
-    expect(itemHref("t1", null, 3, true, true)).toBe("/hub/items?thread=t1&item=3");
+    expect(itemHref("t1", null, 3, true)).toBe("/hub/items?thread=t1&item=3");
   });
 
   it("turns an old ?review link into the plain chat address, the item kept", () => {
-    expect(itemAddress("/e1/t1?review&item=3", true)).toBe("/e1/t1?item=3");
-    expect(itemAddress("/e1/t1?review", true)).toBe("/e1/t1");
-    expect(itemAddress("/e1/t1?item=3", true)).toBe("/e1/t1?item=3");
-    expect(itemAddress("/hub/items?thread=t1&item=3", true)).toBe("/hub/items?thread=t1&item=3");
-    // Off: an item link still becomes Review.
-    expect(itemAddress("/e1/t1?item=3")).toBe("/e1/t1?review&item=3");
+    expect(itemAddress("/e1/t1?review&item=3")).toBe("/e1/t1?item=3");
+    expect(itemAddress("/e1/t1?review")).toBe("/e1/t1");
+    expect(itemAddress("/e1/t1?item=3")).toBe("/e1/t1?item=3");
+    expect(itemAddress("/hub/items?thread=t1&item=3")).toBe("/hub/items?thread=t1&item=3");
   });
 
   it("keeps the phone's Work Items screen for a chat's item link", () => {
-    expect(phoneItemAddress("/e1/t1?item=3", true)).toBe("/hub/items?thread=t1&env=e1&item=3");
-    expect(phoneItemAddress("/e1/t1?items", true)).toBe("/hub/items?thread=t1&env=e1");
-    expect(phoneItemAddress("/e1/t1", true)).toBeNull();
-    expect(phoneItemAddress("/e1/t1?item=3")).toBeNull();
-    expect(itemAddressFor("/e1/t1?item=3", true, true)).toBe("/hub/items?thread=t1&env=e1&item=3");
-    expect(itemAddressFor("/e1/t1?review&item=3", false, true)).toBe("/e1/t1?item=3");
+    expect(phoneItemAddress("/e1/t1?item=3")).toBe("/hub/items?thread=t1&env=e1&item=3");
+    expect(phoneItemAddress("/e1/t1?items")).toBe("/hub/items?thread=t1&env=e1");
+    expect(phoneItemAddress("/e1/t1")).toBeNull();
+    expect(itemAddressFor("/e1/t1?item=3", true)).toBe("/hub/items?thread=t1&env=e1&item=3");
+    expect(itemAddressFor("/e1/t1?review&item=3", false)).toBe("/e1/t1?item=3");
   });
 
   it("drops ?review from a hub page's links into a chat", () => {
-    expect(
-      frameLinkInPlace({ href: "/e1/t1?review&item=4", target: "_top" }, "https://hub", {
-        oneChat: true,
-      }),
-    ).toBe("/e1/t1?item=4");
+    expect(frameLinkInPlace({ href: "/e1/t1?review&item=4", target: "_top" }, "https://hub")).toBe(
+      "/e1/t1?item=4",
+    );
   });
 
   it("knows a chat's own address from T3's other pages", () => {
@@ -61,7 +55,7 @@ describe("#104 one chat page: links", () => {
 });
 
 describe("#104 one chat page: old addresses forward", () => {
-  const computer = { phone: false, oneChat: true };
+  const computer = { phone: false };
   it("forwards an old ?review address to the same chat without it", () => {
     expect(oneChatAddress("/e1/t1?review&item=3", computer)).toBe("/e1/t1?item=3");
     expect(oneChatAddress("/e1/t1?review", computer)).toBe("/e1/t1");
@@ -71,22 +65,13 @@ describe("#104 one chat page: old addresses forward", () => {
   });
 
   it("sends a phone to its own Work Items screen, and a plain chat to the chat", () => {
-    const phone = { phone: true, oneChat: true };
+    const phone = { phone: true };
     expect(oneChatAddress("/e1/t1?review&item=3", phone)).toBe(
       "/hub/items?thread=t1&env=e1&item=3",
     );
     expect(oneChatAddress("/e1/t1?item=3", phone)).toBe("/hub/items?thread=t1&env=e1&item=3");
     expect(oneChatAddress("/e1/t1?review", phone)).toBe("/e1/t1");
     expect(oneChatAddress("/e1/t1", phone)).toBeNull();
-  });
-
-  it("changes nothing with the flag off", () => {
-    const off = { phone: false, oneChat: false };
-    expect(oneChatAddress("/e1/t1?review&item=3", off)).toBeNull();
-    expect(oneChatAddress("/e1/t1?review&item=3", { phone: true, oneChat: false })).toBe(
-      "/hub/items?thread=t1&env=e1&item=3",
-    );
-    expect(oneChatAddress("/e1/t1?item=3", { phone: true, oneChat: false })).toBeNull();
   });
 });
 

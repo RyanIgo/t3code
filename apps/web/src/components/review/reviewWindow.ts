@@ -2,80 +2,10 @@ import { useRouter, useLocation } from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import {
-  hasReviewParam,
-  isChatPath,
-  itemHref,
-  ONE_CHAT_FLAG,
-  phoneItemAddress,
-  withReview,
-} from "../../fleet/fleetLinks";
-import { useReleaseFlag } from "../../fleet/releaseFlags";
-
-/** A chat has one page, today's Review layout, and `?review` only forwards to it. */
-export const useOneChatPage = (): boolean => useReleaseFlag(ONE_CHAT_FLAG);
+import { isChatPath, itemHref, phoneItemAddress, withoutReview } from "../../fleet/fleetLinks";
 
 /** The sidebar's own phone width; the phone keeps its own screens. */
 const usePhoneWidth = (): boolean => useMediaQuery("(max-width: 767px)");
-
-/**
- * One address (rules R1-R4, R10): Review is set by the address (`?review`) alone, opens in place, and
- * Back or leaving the chat leaves it.
- */
-
-/** Where the Review button goes from a chat's path: the same chat, with `?review`. */
-export const reviewOpenAddress = (path: string): string => withReview(path, true);
-
-/** Where Leave Review goes: this address without `?review` (the item and the rest kept). */
-export const reviewLeaveAddress = (location: {
-  readonly pathname: string;
-  readonly searchStr: string;
-  readonly hash: string;
-}): string =>
-  withReview(
-    `${location.pathname}${location.searchStr}${location.hash ? `#${location.hash}` : ""}`,
-    false,
-  );
-
-let unavailableChats = 0;
-const unavailableListeners = new Set<() => void>();
-const emitUnavailable = () => {
-  for (const listener of unavailableListeners) listener();
-};
-
-/**
- * The chat on screen can't open (its machine isn't connected). Review then keeps the sidebar, so
- * the page is never a dead end. Returns the release function.
- */
-export function markReviewChatUnavailable(): () => void {
-  unavailableChats += 1;
-  emitUnavailable();
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    unavailableChats -= 1;
-    emitUnavailable();
-  };
-}
-
-export const reviewChatUnavailable = (): boolean => unavailableChats > 0;
-
-/** Whether Review hides the sidebar here: on, and its chat can open. */
-export function useReviewHidesSidebar(): boolean {
-  const isReview = useIsReview();
-  // The one chat page keeps the sidebar, like chats did.
-  const oneChat = useOneChatPage();
-  const unavailable = useSyncExternalStore(
-    (listener) => {
-      unavailableListeners.add(listener);
-      return () => unavailableListeners.delete(listener);
-    },
-    reviewChatUnavailable,
-    () => false,
-  );
-  return isReview && !unavailable && !oneChat;
-}
 
 /**
  * Where "Open in Work Items" goes for a chat that can't open: the hub's Work Items page for it,
@@ -108,13 +38,12 @@ export function reviewRecoveryShown(input: {
  */
 export function usePhoneItemsInstead(): void {
   const phone = usePhoneWidth();
-  const oneChat = useOneChatPage();
   const router = useRouter();
   const href = useLocation({
     select: (location) =>
       `${location.pathname}${location.searchStr}${location.hash ? `#${location.hash}` : ""}`,
   });
-  const target = oneChatAddress(href, { phone, oneChat });
+  const target = oneChatAddress(href, { phone });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- swaps a Review item address for the phone's screen once per address
   useEffect(() => {
     if (target) router.history.replace(target);
@@ -123,49 +52,25 @@ export function usePhoneItemsInstead(): void {
 
 /**
  * Where an address opened on a chat goes instead, or null to stay. A phone swaps a chat's item
- * address for its Work Items screen. With the one chat page an old `?review` address
- * forwards to the same chat without it (R10), the item and the rest kept.
+ * address for its Work Items screen. An old `?review` address forwards to the same chat without
+ * it (R10), the item and the rest kept.
  */
-export function oneChatAddress(
-  href: string,
-  options: { readonly phone: boolean; readonly oneChat: boolean },
-): string | null {
-  const phoneScreen = options.phone ? phoneItemAddress(href, options.oneChat) : null;
+export function oneChatAddress(href: string, options: { readonly phone: boolean }): string | null {
+  const phoneScreen = options.phone ? phoneItemAddress(href) : null;
   if (phoneScreen !== null) return phoneScreen;
-  if (!options.oneChat) return null;
   const url = new URL(href, "http://x");
   if (!isChatPath(url.pathname) || !url.searchParams.has("review")) return null;
-  return withReview(href, false);
+  return withoutReview(href);
 }
 
 /**
- * Whether this page shows Review: by the address (`?review`). With the one chat page,
- * every chat's own address on a computer; the phone keeps its own chat screen.
+ * Whether this page shows the one chat page's layout: every chat's own address on a computer;
+ * the phone keeps its own chat screen.
  */
 export function useIsReview(): boolean {
-  const oneChat = useOneChatPage();
   const phone = usePhoneWidth();
   const chatPath = useLocation({ select: (location) => isChatPath(location.pathname) });
-  const searchStr = useLocation({ select: (location) => location.searchStr });
-  if (oneChat) return !phone && chatPath;
-  return hasReviewParam(searchStr);
-}
-
-/**
- * Open and leave Review. Both stay in this tab's history (no reload): open pushes the chat's
- * Review address, so Back returns to where Rigo was with its sidebar; leave replaces it with the
- * plain chat.
- */
-export function useReviewNavigation() {
-  const router = useRouter();
-  return {
-    open: (path: string) => {
-      router.history.push(reviewOpenAddress(path));
-    },
-    leave: () => {
-      router.history.replace(reviewLeaveAddress(router.state.location));
-    },
-  };
+  return !phone && chatPath;
 }
 
 /**

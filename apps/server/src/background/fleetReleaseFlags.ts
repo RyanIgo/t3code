@@ -17,8 +17,9 @@ export function serverFlagOn(
   return stage === "me" || stage === "everyone";
 }
 
-/** Chat status pushed on change, wakes collected as the hub's events arrive. */
-const REALTIME_FLAG = "857efddba353";
-
-export const realtimeOn = (devBuild: boolean) =>
-  serverFlagOn(flagsFile, REALTIME_FLAG, { devBuild });
+/**
+ * Whether the named flag in release-flags.json is on for this server.
+ * @public Kept for the next server-side release flag; none is gated right now.
+ */
+export const releaseFlagOn = (name: string, devBuild: boolean) =>
+  serverFlagOn(flagsFile, name, { devBuild });

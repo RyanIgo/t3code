@@ -42,7 +42,6 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
-import { useReviewHidesSidebar } from "./review/reviewWindow";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -325,7 +324,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   // R5: the phone shows ☰ on every page.
-  const isReview = useReviewHidesSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
@@ -397,8 +395,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
-        // Fleet fork: the Review window has no sidebar to toggle.
-        isReview && "hidden",
       )}
       data-sidebar-control=""
     >
@@ -437,10 +433,8 @@ export function AppSidebarLayout({
   const sidebarContent = useSidebarContent();
   // #34: right-click on a fleet link offers Open in your browser and Copy link.
   useLinkMenu();
-  // The Review window and (#35) a chat in the repo page's pop-up show the chat alone. Review
-  // is the address's, so leaving it (Back, another page) brings the sidebar back.
-  const isReview = useReviewHidesSidebar();
-  const showSidebar = showSidebarProp && !isReview && !isChatPopup;
+  // #35: a chat in the repo page's pop-up shows the chat alone.
+  const showSidebar = showSidebarProp && !isChatPopup;
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({

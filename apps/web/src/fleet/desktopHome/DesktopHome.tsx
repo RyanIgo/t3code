@@ -193,7 +193,7 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
-  // #15: a repo has the whole page; its Back to home returns here.
+  // #15: a repo has the whole page; its Home crumb returns here.
   if (open?.kind === "repo")
     return (
       <AtComputerProvider>
@@ -201,7 +201,6 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
           <DesktopRepoPage
             key={open.app}
             app={open.app}
-            onClose={() => show(null)}
             onOpenRepo={(app) => show({ kind: "repo", app })}
           />
         </div>

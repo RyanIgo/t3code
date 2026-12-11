@@ -13,12 +13,10 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { hubOrigin } from "./FleetHubReporter.ts";
-import { realtimeOn } from "./fleetReleaseFlags.ts";
 
 const POLL = Duration.seconds(15);
 // A burst of hub events is one check, at most one a second.
@@ -134,8 +132,6 @@ export const layer = Layer.effectDiscard(
       Effect.catchCause((cause) => Effect.logDebug("fleet hub wake check failed", { cause })),
     );
     yield* forkParked(check.pipe(Effect.repeat(Schedule.spaced(POLL))));
-    const config = yield* ServerConfig.ServerConfig;
-    if (!realtimeOn(config.devUrl !== undefined)) return;
     // Hold the hub's live event stream open and also check as soon as it says something
     // changed, so a wake lands in seconds. The 15-second check stays the fallback: an older hub, a dropped
     // stream or a refused one (retried, more slowly each time) still delivers.
