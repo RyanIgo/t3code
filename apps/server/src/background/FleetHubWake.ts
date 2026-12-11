@@ -7,16 +7,37 @@ import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { hubOrigin } from "./FleetHubReporter.ts";
+import { realtimeOn } from "./fleetReleaseFlags.ts";
 
 const POLL = Duration.seconds(15);
+// A burst of hub events is one check, at most one a second.
+const MIN_GAP = Duration.seconds(1);
+/**
+ * The hub's events that can mean a wake is waiting: a notes save (where wakes live), a chat's
+ * state changing (a merge wake waits for its dev thread to go idle), and (re)connecting.
+ */
+const WAKE_TOPICS = new Set(["hello", "desknotes", "status"]);
+
+/** The event name on a server-sent events line (`event: status`), or null. */
+export const eventName = (line: string): string | null => {
+  const match = /^event:\s*(.+)$/.exec(line.trim());
+  return match?.[1]?.trim() ?? null;
+};
+export const isWakeEvent = (line: string): boolean => {
+  const name = eventName(line);
+  return name !== null && WAKE_TOPICS.has(name);
+};
 
 const WakeJob = Schema.Struct({
   id: Schema.String,
@@ -108,11 +129,48 @@ export const layer = Layer.effectDiscard(
       );
     });
 
+    const check = collectOnce().pipe(
+      Effect.timeout(Duration.seconds(30)),
+      Effect.catchCause((cause) => Effect.logDebug("fleet hub wake check failed", { cause })),
+    );
+    yield* forkParked(check.pipe(Effect.repeat(Schedule.spaced(POLL))));
+    const config = yield* ServerConfig.ServerConfig;
+    if (!realtimeOn(config.devUrl !== undefined)) return;
+    // Hold the hub's live event stream open and also check as soon as it says something
+    // changed, so a wake lands in seconds. The 15-second check stays the fallback: an older hub, a dropped
+    // stream or a refused one (retried, more slowly each time) still delivers.
+    const nudge = yield* Queue.sliding<void>(1);
+    const listen = http.execute(HttpClientRequest.get(`${hub}/fleet/events`)).pipe(
+      Effect.flatMap((response) =>
+        response.stream.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.filter(isWakeEvent),
+          Stream.runForEach(() => Queue.offer(nudge, undefined)),
+        ),
+      ),
+      Effect.andThen(Effect.fail("hub event stream ended" as const)),
+    );
     yield* forkParked(
-      collectOnce().pipe(
-        Effect.timeout(Duration.seconds(30)),
-        Effect.catchCause((cause) => Effect.logDebug("fleet hub wake check failed", { cause })),
-        Effect.repeat(Schedule.spaced(POLL)),
+      listen.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logDebug("fleet hub event stream dropped", { cause }).pipe(
+            Effect.andThen(Effect.fail(cause)),
+          ),
+        ),
+        Effect.retry(
+          Schedule.exponential(Duration.seconds(2)).pipe(
+            Schedule.modifyDelay(({ duration }) =>
+              Effect.succeed(Duration.min(Duration.fromInputUnsafe(duration), Duration.minutes(1))),
+            ),
+          ),
+        ),
+        Effect.ignore,
+      ),
+    );
+    yield* forkParked(
+      Effect.forever(
+        Queue.take(nudge).pipe(Effect.andThen(check), Effect.andThen(Effect.sleep(MIN_GAP))),
       ),
     );
   }),

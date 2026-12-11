@@ -16,18 +16,25 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
+import { realtimeOn } from "./fleetReleaseFlags.ts";
 
 const POLL = Duration.seconds(15);
 const HEARTBEAT_MS = 2 * 60_000;
+// A burst of chat events (a streaming reply) is at most one report a second.
+const MIN_GAP = Duration.seconds(1);
 // Older chats are settled history the hub doesn't list.
 const RECENT_MS = 14 * 24 * 60 * 60_000;
 
@@ -41,6 +48,39 @@ const ChatsReport = Schema.Struct({
   error: Schema.optional(Schema.String),
 });
 const encodeReport = Schema.encodeSync(Schema.fromJsonString(ChatsReport));
+
+/**
+ * What a chat's state on the hub depends on (working, waiting on Rigo, done, its name).
+ * A change here is reported at once; anything else (a streaming reply moving updatedAt) waits for
+ * the 15-second check, so a busy chat doesn't resend the whole report every second.
+ */
+export function chatStateKey(
+  threads: ReadonlyArray<{
+    readonly id: string;
+    readonly title: string;
+    readonly status: unknown;
+    readonly activityRunStatus?: unknown;
+    readonly blockedOnThreadWait?: boolean | undefined;
+    readonly pendingRuntimeRequest: unknown;
+    readonly latestRunStartedAt?: { readonly epochMilliseconds: number } | null | undefined;
+    readonly latestRunCompletedAt?: { readonly epochMilliseconds: number } | null | undefined;
+    readonly archivedAt?: unknown;
+  }>,
+): string {
+  return JSON.stringify(
+    threads.map((thread) => [
+      thread.id,
+      thread.title,
+      thread.status,
+      thread.activityRunStatus ?? null,
+      thread.blockedOnThreadWait ?? null,
+      thread.pendingRuntimeRequest === null ? 0 : 1,
+      thread.latestRunStartedAt?.epochMilliseconds ?? null,
+      thread.latestRunCompletedAt?.epochMilliseconds ?? null,
+      thread.archivedAt == null ? 0 : 1,
+    ]),
+  );
+}
 
 /** The fleet hub's address on this machine, or null when it has none. */
 export const hubOrigin = Effect.gen(function* () {
@@ -66,10 +106,11 @@ export const layer = Layer.effectDiscard(
     const environmentId = yield* identity.getEnvironmentId;
     const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
     const machine = NodeOS.hostname();
-    const last = yield* Ref.make({ body: "", at: 0 });
+    const last = yield* Ref.make({ body: "", at: 0, state: "" });
     yield* Effect.logInfo("fleet hub reporter on", { hub, machine });
 
-    const reportOnce = Effect.fn("FleetHubReporter.reportOnce")(function* () {
+    // `onChange`: only send when a chat's state changed; the regular check sends any change.
+    const reportOnce = Effect.fn("FleetHubReporter.reportOnce")(function* (onChange = false) {
       const now = yield* Clock.currentTimeMillis;
       const snapshot = yield* projections
         .getShellSnapshot({ location: "active" })
@@ -81,11 +122,13 @@ export const layer = Layer.effectDiscard(
         id: project.id,
         title: project.title,
       }));
-      const body = encodeReport({ environmentId, machine, projects, threads });
+      const state = chatStateKey(threads);
       const previous = yield* Ref.get(last);
+      if (onChange && state === previous.state) return;
+      const body = encodeReport({ environmentId, machine, projects, threads });
       if (body === previous.body && now - previous.at < HEARTBEAT_MS) return;
       yield* send(body);
-      yield* Ref.set(last, { body, at: now });
+      yield* Ref.set(last, { body, at: now, state });
     });
     const send = (body: string) =>
       http
@@ -112,8 +155,29 @@ export const layer = Layer.effectDiscard(
         Effect.catchCause(() => Effect.void),
       );
 
+    const report = (onChange = false) =>
+      reportOnce(onChange).pipe(Effect.catchCause(reportFailure));
+    // The regular check: any change, and the 2-minute heartbeat.
+    yield* forkParked(report().pipe(Effect.repeat(Schedule.spaced(POLL))));
+    const config = yield* ServerConfig.ServerConfig;
+    if (!realtimeOn(config.devUrl !== undefined)) return;
+    // Also report as soon as a chat's state changes, at most once a second.
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const changed = yield* Queue.sliding<void>(1);
     yield* forkParked(
-      reportOnce().pipe(Effect.catchCause(reportFailure), Effect.repeat(Schedule.spaced(POLL))),
+      threads.streamDomainEvents.pipe(
+        Stream.runForEach(() => Queue.offer(changed, undefined)),
+        Effect.catchCause((cause) => Effect.logDebug("fleet hub chat events ended", { cause })),
+        Effect.repeat(Schedule.spaced(POLL)),
+      ),
+    );
+    yield* forkParked(
+      Effect.forever(
+        Queue.take(changed).pipe(
+          Effect.andThen(report(true)),
+          Effect.andThen(Effect.sleep(MIN_GAP)),
+        ),
+      ),
     );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
