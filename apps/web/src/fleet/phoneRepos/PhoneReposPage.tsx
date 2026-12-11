@@ -11,10 +11,8 @@ import {
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
-import { useOneAddress } from "~/components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
-import { useSidebar } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
@@ -260,7 +258,6 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   const page = useRepoPage(props.app);
   const now = new Date(useNowMinute());
   const nowMs = now.getTime();
-  const navigate = useNavigate();
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);
   const [moving, setMoving] = useState<BacklogItem | null>(null);
@@ -268,19 +265,10 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   const [ticket, setTicket] = useRepoTicket();
   const [filing, setFiling] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
-  const { isMobile } = useSidebar();
   // ‹ opens the Repos drawer (the phone's repo list) instead of landing on Home.
-  const oneAddress = useOneAddress();
   const openRepos = useOpenReposPanel();
   const back = (
-    <Button
-      size="icon-lg"
-      variant="ghost"
-      aria-label={oneAddress ? "Repos" : "All repos"}
-      onClick={() =>
-        oneAddress ? openRepos() : void navigate({ to: "/hub/$page", params: { page: "repos" } })
-      }
-    >
+    <Button size="icon-lg" variant="ghost" aria-label="Repos" onClick={openRepos}>
       <ChevronLeftIcon />
     </Button>
   );
@@ -341,7 +329,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   if (!page)
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <PhoneTopBar title={props.app} start={back} bordered noSidebar={isMobile} />
+        <PhoneTopBar title={props.app} start={back} bordered />
         <p className="p-4 text-sm text-muted-foreground">Loading {props.app}…</p>
       </div>
     );
@@ -398,7 +386,6 @@ export function PhoneRepoPage(props: { readonly app: string }) {
         start={back}
         end={<SteerButton onClick={() => setSteer({ app: page.app, chat: null })} />}
         bordered
-        noSidebar={isMobile}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-3 pb-24">
         <Section title="Agents">

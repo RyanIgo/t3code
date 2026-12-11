@@ -1,34 +1,20 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useRouter } from "@tanstack/react-router";
 import { PanelsLeftRightIcon } from "lucide-react";
 
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import {
-  isReviewWindow,
-  openReviewWindow,
-  supportsReviewWindow,
-  useIsReview,
-  useOneAddress,
-  useReviewNavigation,
-} from "./reviewWindow";
+import { useIsReview, useReviewNavigation } from "./reviewWindow";
 
 /** Fleet fork: shows this chat in Review mode, beside its pages, PRs and links. */
 export function ReviewWindowButton(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
-  const router = useRouter();
   // Review opens in place by its address, in the desktop app too.
-  const oneAddress = useOneAddress();
   const isReview = useIsReview();
   const review = useReviewNavigation();
   const path = `/${encodeURIComponent(props.environmentId)}/${encodeURIComponent(props.threadId)}`;
-  if (oneAddress) {
-    if (isReview) return null;
-    return <ReviewButtonLook onClick={() => review.open(path)} />;
-  }
-  if (!supportsReviewWindow() || isReviewWindow()) return null;
-  return <ReviewButtonLook onClick={() => openReviewWindow(router.history.createHref(path))} />;
+  if (isReview) return null;
+  return <ReviewButtonLook onClick={() => review.open(path)} />;
 }
 
 function ReviewButtonLook(props: { readonly onClick: () => void }) {

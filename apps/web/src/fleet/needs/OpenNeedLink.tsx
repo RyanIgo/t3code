@@ -1,7 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { ArrowRightIcon, ExternalLinkIcon } from "lucide-react";
 
-import { useOneAddress } from "~/components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
 import { useSidebar } from "~/components/ui/sidebar";
 
@@ -10,13 +9,11 @@ import type { NeedLink } from "./needsData";
 
 /**
  * Fleet fork (#58): a Needs you entry's link to its Work Item (or chat, or ticket). A real link, so
- * right-click works. On a computer it opens a new tab; on the phone it opens in place. With one address on,
- * an item opens at its one Review address, and every in-app link opens in place; only another
- * site gets a new tab.
+ * right-click works. An item opens at its one Review address, and every in-app link opens in
+ * place; only another site gets a new tab.
  */
 export function OpenNeedLink(props: {
   readonly link: NeedLink | null;
-  readonly inPlace?: boolean;
   /** "text": a small inline link, for tight rows like the chat list. */
   readonly look?: "button" | "text";
   readonly size?: "xs" | "sm" | "lg";
@@ -26,18 +23,13 @@ export function OpenNeedLink(props: {
   readonly onOpen?: () => void;
 }) {
   const router = useRouter();
-  const oneAddress = useOneAddress();
   // On a phone an item opens on the phone's Work Items screen, which fits it.
   const { isMobile } = useSidebar();
   if (!props.link) return null;
-  const link = oneAddress
-    ? { ...props.link, href: itemAddressFor(props.link.href, isMobile) }
-    : props.link;
-  const inPlace = oneAddress
-    ? !isOutsideLink(link.href, window.location.origin)
-    : props.inPlace === true;
+  const link = { ...props.link, href: itemAddressFor(props.link.href, isMobile) };
+  const inPlace = !isOutsideLink(link.href, window.location.origin);
   const href = router.history.createHref(link.href);
-  const Icon = oneAddress && inPlace ? ArrowRightIcon : ExternalLinkIcon;
+  const Icon = inPlace ? ArrowRightIcon : ExternalLinkIcon;
   const anchorProps = inPlace
     ? {
         href,

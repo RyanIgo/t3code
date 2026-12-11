@@ -1,7 +1,6 @@
 import { Navigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { useOneAddress } from "~/components/review/reviewWindow";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
@@ -27,7 +26,6 @@ import { installLinkMenu } from "./linkMenu";
 import { PhoneHome } from "./phoneHome/PhoneHome";
 import { legacyRepoLink } from "./repoAddress";
 import { useRepoLinks } from "./useRepoLinks";
-import { useNavRules } from "./navRules";
 
 /** Scheduled tasks with the settings page's project and machine pickers, kept on this page. */
 function ScheduledHubPage() {
@@ -113,20 +111,10 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
   return null;
 }
 
-/** Before one address, the address dropped item 0 (Agent asks). */
-export function withoutAgentAsks(search: FleetHubSearch): FleetHubSearch {
-  if (search.item !== 0) return search;
-  const { item: _item, ...rest } = search;
-  return rest;
-}
-
 /** Fleet fork: one of the hub's admin pages, full width beside the sidebar. */
-export function FleetHubPage({ page, search: parsed }: { page: string; search: FleetHubSearch }) {
-  // A link to item 0 (Agent asks) lands on it; off, it opens the chat's list as before.
-  const oneAddress = useOneAddress();
-  const search = oneAddress ? parsed : withoutAgentAsks(parsed);
+export function FleetHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
+  // A link to item 0 (Agent asks) lands on it.
   const item = useFleetNavItem(page);
-  const navRules = useNavRules();
   const { isMobile } = useSidebar();
   const path = search.path;
   // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,
@@ -168,8 +156,8 @@ export function FleetHubPage({ page, search: parsed }: { page: string; search: F
     );
   const src = path ?? item?.path;
   // Machines and Scheduled are T3's own; they need nothing from the hub's page list.
-  const native = NATIVE.has(page) && !path && (item !== undefined || navRules);
-  const label = item?.label ?? (navRules ? NATIVE_LABEL[page] : undefined) ?? "Fleet";
+  const native = NATIVE.has(page) && !path;
+  const label = item?.label ?? NATIVE_LABEL[page] ?? "Fleet";
   return (
     <SidebarInset
       {...workspaceAreaProps("fleet-hub", 1)}
@@ -195,10 +183,9 @@ export function FleetHubPage({ page, search: parsed }: { page: string; search: F
           onLoad={(event) => {
             installLinkMenu(event.currentTarget.contentDocument, event.currentTarget);
             // Its links to chats and repo pages open in place, not a new tab.
-            if (oneAddress)
-              installFrameLinksInPlace(event.currentTarget.contentDocument, (to) =>
-                router.history.push(to),
-              );
+            installFrameLinksInPlace(event.currentTarget.contentDocument, (to) =>
+              router.history.push(to),
+            );
           }}
         />
       ) : (

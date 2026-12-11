@@ -1,13 +1,7 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as Schema from "effect/Schema";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ExternalLinkIcon,
-  MonitorIcon,
-  XIcon,
-} from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, MonitorIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -42,7 +36,6 @@ import {
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
-import { useNavRules } from "../navRules";
 import { useSidebarMobile } from "~/components/ui/sidebar";
 
 /**
@@ -123,7 +116,6 @@ export function FleetSidebarTabs({
     ? needsYou.total
     : buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
   // One word list: Home and Repos, as on the tab bar and the column.
-  const navRules = useNavRules();
   const tab = (value: FleetSidebarView, label: ReactNode) => (
     <button
       type="button"
@@ -149,7 +141,7 @@ export function FleetSidebarTabs({
       {tab(
         "now",
         <>
-          {navRules ? "Home" : "Now"}
+          Home
           {nowCount > 0 ? (
             <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
               {nowCount}
@@ -157,7 +149,7 @@ export function FleetSidebarTabs({
           ) : null}
         </>,
       )}
-      {tab("repos", navRules ? "Repos" : "By repo")}
+      {tab("repos", "Repos")}
       {tab("all", "All")}
     </div>
   );
@@ -197,11 +189,10 @@ export function FleetSidebarList({
     Collapsed,
   );
   const links = useRepoLinks();
-  const navRules = useNavRules();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   // On the phone a pick closes the drawer, as the tab bar's Home and Answer do.
   const closeDrawer = () => {
-    if (navRules && isMobile) setOpenMobile(false);
+    if (isMobile) setOpenMobile(false);
   };
   const openRepoPage = (app: string, ticket?: string) => {
     closeDrawer();
@@ -372,79 +363,38 @@ export function FleetSidebarList({
         const empty = section.groups.length === 0 && section.done.length === 0;
         return (
           <section key={section.app}>
-            {navRules ? (
-              // The repo's name opens its page; the chevron folds. Nothing is hover-only.
-              <div className="flex items-center gap-0.5 rounded-md hover:bg-sidebar-row-hover">
-                <button
-                  type="button"
-                  aria-expanded={!isCollapsed}
-                  aria-label={isCollapsed ? `Show ${section.app}'s chats` : `Fold ${section.app}`}
-                  disabled={empty}
-                  onClick={() => toggleFold(section.app)}
-                  className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground hover:text-sidebar-foreground disabled:cursor-default"
-                >
-                  {empty ? null : isCollapsed ? (
-                    <ChevronRightIcon className="size-3.5" />
-                  ) : (
-                    <ChevronDownIcon className="size-3.5" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Open ${section.app}'s repo page`}
-                  onClick={() => openRepoPage(section.app)}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 pe-1.5 text-left text-sm font-medium"
-                >
-                  <span className={cn("truncate", empty && "text-sidebar-muted-foreground")}>
-                    {section.app}
+            {/* The repo's name opens its page; the chevron folds. Nothing is hover-only. */}
+            <div className="flex items-center gap-0.5 rounded-md hover:bg-sidebar-row-hover">
+              <button
+                type="button"
+                aria-expanded={!isCollapsed}
+                aria-label={isCollapsed ? `Show ${section.app}'s chats` : `Fold ${section.app}`}
+                disabled={empty}
+                onClick={() => toggleFold(section.app)}
+                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground hover:text-sidebar-foreground disabled:cursor-default"
+              >
+                {empty ? null : isCollapsed ? (
+                  <ChevronRightIcon className="size-3.5" />
+                ) : (
+                  <ChevronDownIcon className="size-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label={`Open ${section.app}'s repo page`}
+                onClick={() => openRepoPage(section.app)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 pe-1.5 text-left text-sm font-medium"
+              >
+                <span className={cn("truncate", empty && "text-sidebar-muted-foreground")}>
+                  {section.app}
+                </span>
+                {section.needsYou > 0 ? (
+                  <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
+                    {section.needsYou}
                   </span>
-                  {section.needsYou > 0 ? (
-                    <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
-                      {section.needsYou}
-                    </span>
-                  ) : null}
-                </button>
-              </div>
-            ) : (
-              <div className="group/repo flex items-center gap-1 rounded-md hover:bg-sidebar-row-hover">
-                <button
-                  type="button"
-                  aria-expanded={!isCollapsed}
-                  onClick={() =>
-                    setCollapsed((list) =>
-                      list.includes(section.app)
-                        ? list.filter((a) => a !== section.app)
-                        : [...list, section.app],
-                    )
-                  }
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-1.5 py-1.5 text-left text-sm font-medium"
-                >
-                  {empty ? (
-                    <span className="size-3.5 shrink-0" />
-                  ) : isCollapsed ? (
-                    <ChevronRightIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
-                  ) : (
-                    <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
-                  )}
-                  <span className={cn("truncate", empty && "text-sidebar-muted-foreground")}>
-                    {section.app}
-                  </span>
-                  {section.needsYou > 0 ? (
-                    <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
-                      {section.needsYou}
-                    </span>
-                  ) : null}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Open ${section.app}'s repo page`}
-                  onClick={() => openRepoPage(section.app)}
-                  className="mr-1 hidden cursor-pointer rounded p-1 text-sidebar-muted-foreground hover:text-sidebar-foreground group-hover/repo:block"
-                >
-                  <ExternalLinkIcon className="size-3.5" />
-                </button>
-              </div>
-            )}
+                ) : null}
+              </button>
+            </div>
             {isCollapsed || empty ? null : (
               <div className="ml-3 border-l border-sidebar-border pl-1">
                 {section.groups.map((group) => (

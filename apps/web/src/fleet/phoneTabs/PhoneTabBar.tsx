@@ -15,7 +15,6 @@ import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { urgentCount, usePhoneNow } from "../phoneNow/phoneNowData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
-import { useNavRules } from "../navRules";
 import { phoneTab } from "./phoneTabs";
 
 /** Set on <html> while the bar shows, so full-height screens leave room for it (index.css). */
@@ -47,8 +46,8 @@ function useTyping(): boolean {
  * phone's own pages (#2); Machines, pull requests and settings open from Now's menu.
  */
 export function PhoneTabBar() {
-  const { isMobile, openMobile, setOpenMobile } = useSidebar();
-  const { view, setView, onHub } = useFleetSidebarView();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const { setView, onHub } = useFleetSidebarView();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const threads = useVisibleThreadShells();
@@ -58,7 +57,6 @@ export function PhoneTabBar() {
   // #95: the Now badge is the one Needs you number, the same on every screen.
   const needsYou = useNeedsYouCount();
   const badge = needsYou ? needsYou.total : urgentCount(phone);
-  const rules = useNavRules();
   const typing = useTyping();
   // Focus inside a hub page's frame never reaches this document; the keyboard itself does (#5).
   const keyboardOpen = useSoftwareKeyboardOpen();
@@ -72,12 +70,7 @@ export function PhoneTabBar() {
   }, [shown]);
 
   if (!shown) return null;
-  const active = phoneTab(
-    pathname,
-    openMobile && view === "now",
-    openMobile && view === "repos",
-    rules,
-  );
+  const active = phoneTab(pathname);
   const go = (to: () => void) => () => {
     setOpenMobile(false);
     to();

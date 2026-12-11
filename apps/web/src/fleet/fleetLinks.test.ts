@@ -90,8 +90,8 @@ describe("#101 one Work Item address", () => {
   });
 });
 
-describe("#101 flag off: today's addresses", () => {
-  it("keeps the old Work Item address", () => {
+describe("a chat's Work Item address without Review", () => {
+  it("is the chat with the item open", () => {
     expect(itemHref("t1", "e1", 3)).toBe("/e1/t1?item=3");
     expect(itemHref("t1", "e1", 0)).toBe("/e1/t1?item=0");
     expect(itemHref("t1", "e1")).toBe("/e1/t1");

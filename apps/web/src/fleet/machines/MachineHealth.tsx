@@ -127,30 +127,6 @@ function SidebarMachine(props: {
 }
 
 /** One machine's flag for the desktop home's menu (#11): a dot when it needs attention. */
-function MachineFlag(props: {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly providers: ReadonlyArray<ServerProvider>;
-}) {
-  const { health } = useHealth(props.environmentId, props.label, props.providers);
-  if (health.level === "ok") return null;
-  return (
-    <span className={`block size-2 rounded-full ring-2 ring-background ${DOT[health.level]}`} />
-  );
-}
-
-/** A dot when any machine needs attention (only the first shows); nothing when all are fine. */
-export function MachinesAttentionDot(props: { readonly className?: string }) {
-  const machines = useMachines();
-  return (
-    <span aria-hidden className={`flex *:not-first:hidden ${props.className ?? ""}`}>
-      {machines.map((machine) => (
-        <MachineFlag key={machine.environmentId} {...machine} />
-      ))}
-    </span>
-  );
-}
-
 /** Fleet fork: each machine under Machines in the sidebar: a dot (fine, near a limit, signed out) and its session use. */
 export function SidebarMachineHealth() {
   const onHub = useFleetNav().length > 0;

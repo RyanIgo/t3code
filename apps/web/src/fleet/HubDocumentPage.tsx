@@ -2,7 +2,6 @@ import { ExternalLinkIcon } from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { useOneAddress } from "~/components/review/reviewWindow";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
@@ -16,7 +15,6 @@ import {
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { installFrameLinksInPlace } from "./fleetLinks";
 import { installLinkMenu } from "./linkMenu";
-import { useNavRules } from "./navRules";
 
 /** A hub page id is the hub's short hex id; anything else is not a hub page. */
 export function hubDocumentSrc(pageId: string, search: string): string | null {
@@ -38,11 +36,9 @@ export function hubDocumentTitle(documentTitle: string | null | undefined): stri
 /** Fleet fork: a hub page (test sheet, mockup, report) full width beside the sidebar. */
 export function HubDocumentPage(props: { readonly pageId: string; readonly search: string }) {
   const src = hubDocumentSrc(props.pageId, props.search);
-  const navRules = useNavRules();
-  const oneAddress = useOneAddress();
   const router = useRouter();
   const [ownTitle, setOwnTitle] = useState<string | null>(null);
-  const title = navRules ? hubDocumentTitle(ownTitle) : "Hub page";
+  const title = hubDocumentTitle(ownTitle);
   return (
     <SidebarInset
       {...workspaceAreaProps("fleet-hub", 1)}
@@ -77,12 +73,11 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
           onLoad={(event) => {
             installLinkMenu(event.currentTarget.contentDocument, event.currentTarget);
             // Its links to T3's own pages open in place, whatever their target.
-            if (oneAddress)
-              installFrameLinksInPlace(
-                event.currentTarget.contentDocument,
-                (to) => router.history.push(to),
-                true,
-              );
+            installFrameLinksInPlace(
+              event.currentTarget.contentDocument,
+              (to) => router.history.push(to),
+              true,
+            );
             setOwnTitle(event.currentTarget.contentDocument?.title ?? null);
           }}
         />

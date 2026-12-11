@@ -36,7 +36,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarTrigger,
   useSidebarMobile,
 } from "../ui/sidebar";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
@@ -54,7 +53,6 @@ import { SidebarOrderButton } from "./SidebarOrderButton";
 import { FleetHeaderLinks, FleetNavItems, FleetPanelReturn } from "~/fleet/FleetNav";
 import { SidebarMachineHealth } from "~/fleet/machines/MachineHealth";
 import { resetHomeView, showHomeChats } from "~/fleet/desktopHome/homeSidebar";
-import { useNavRules } from "~/fleet/navRules";
 import { useFleetSidebarView } from "~/fleet/sidebar/FleetSidebar";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
@@ -66,7 +64,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   chatList?: boolean;
 }) {
   const stageLabel = useEnvironmentStageLabel();
-  const navRules = useNavRules();
   const { setOpenMobile } = useSidebarMobile();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const gt = useGT();
@@ -88,24 +85,16 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     >
       {backdropVariant ? <SidebarStageBackdrop variant={backdropVariant} /> : null}
       <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)+1px-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
-        {navRules ? (
-          // The phone's drawer says how to leave it.
-          <Button
-            size="sm"
-            variant={backdropVariant ? "media-navigation" : "ghost"}
-            className="relative top-auto translate-y-0"
-            onClick={() => setOpenMobile(false)}
-          >
-            <XIcon />
-            {gt("Close", { $context: "button, closes the panel" })}
-          </Button>
-        ) : (
-          <SidebarTrigger
-            variant={backdropVariant ? "media-navigation" : "ghost"}
-            className="relative top-auto translate-y-0"
-            aria-label={gt("Toggle main sidebar")}
-          />
-        )}
+        {/* The phone's drawer says how to leave it. */}
+        <Button
+          size="sm"
+          variant={backdropVariant ? "media-navigation" : "ghost"}
+          className="relative top-auto translate-y-0"
+          onClick={() => setOpenMobile(false)}
+        >
+          <XIcon />
+          {gt("Close", { $context: "button, closes the panel" })}
+        </Button>
       </div>
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
         <div className="flex shrink-0 items-center gap-1">
@@ -205,10 +194,9 @@ function HistoryNavigationButton({
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
-  const navRules = useNavRules();
   const { onHub } = useFleetSidebarView();
   // On the hub the brand is Home, always: "/" waits on the hub and can land on the last chat.
-  if (navRules && onHub)
+  if (onHub)
     return (
       <Link
         aria-label="Home"
@@ -283,9 +271,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   readonly fleetPanel: boolean;
 }) {
   const navigate = useNavigate();
-  const navRules = useNavRules();
   const { setView } = useFleetSidebarView();
-  const allChats = navRules && fleetPanel;
+  const allChats = fleetPanel;
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();

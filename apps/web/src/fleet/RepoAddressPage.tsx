@@ -13,7 +13,7 @@ import { refreshHubHome, useHubHome, useHubHomeStatus } from "./phoneRepos/phone
 import { PhoneRepoPage } from "./phoneRepos/PhoneReposPage";
 import { RepoTicketAddress, type RepoTicketState } from "./phoneRepos/RepoTicketPanel";
 import { appForName, repoAddressOf } from "./repoAddress";
-import { moveTicket, useNavRules } from "./navRules";
+import { moveTicket } from "./navRules";
 import { useOpenReposPanel } from "./phoneHome/PhoneHome";
 
 /**
@@ -26,7 +26,6 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
   const repos = useHubHome().repos;
   const { loaded, error } = useHubHomeStatus();
   const router = useRouter();
-  const navRules = useNavRules();
   const app = appForName(repos, props.name);
   const own = app ? repoAddressOf(repos, app, props.ticket) : null;
   const forward = loaded && own && own !== router.state.location.pathname ? own : null;
@@ -40,7 +39,7 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
     (next) => {
       if (!app) return;
       // The panel takes one history entry, so Back never reopens a dismissed ticket.
-      moveTicket(router.history, repoAddressOf(repos, app, next), props.ticket, next, navRules);
+      moveTicket(router.history, repoAddressOf(repos, app, next), props.ticket, next);
     },
   ];
   const body =
@@ -48,23 +47,15 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
       <RepoTicketAddress.Provider value={ticket}>
         {isMobile ? <PhoneRepoPage key={app} app={app} /> : <DesktopRepoPage key={app} app={app} />}
       </RepoTicketAddress.Provider>
-    ) : navRules && loaded && !forward ? (
+    ) : loaded && !forward ? (
       <RepoProblem message={`No repo page is called “${props.name}”.`} />
-    ) : navRules && !loaded && error ? (
+    ) : !loaded && error ? (
       <RepoProblem
         message={`Can't read the hub's list of repos (${error}).`}
         onRetry={() => void refreshHubHome()}
       />
     ) : (
-      <div className="p-6 text-muted-foreground text-sm">
-        {forward
-          ? "Opening the repo page…"
-          : !loaded
-            ? error
-              ? `Can't read the hub's list of repos (${error}); trying again.`
-              : "Opening the repo page…"
-            : `No repo page is called “${props.name}”.`}
-      </div>
+      <div className="p-6 text-muted-foreground text-sm">Opening the repo page…</div>
     );
   return (
     <SidebarInset

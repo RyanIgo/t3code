@@ -7,16 +7,15 @@ import {
   setReviewView,
   type ReviewView,
   useIsReview,
-  useOneAddress,
   useReviewNavigation,
   useReviewView,
 } from "../../components/review/reviewWindow";
 import { useOnHub } from "../onHub";
-import { useNavRules } from "../navRules";
 
+// One word list: Work Items.
 const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string }> = [
   { value: "chat", label: "Chat" },
-  { value: "items", label: "Items" },
+  { value: "items", label: "Work Items" },
 ];
 
 /**
@@ -28,7 +27,7 @@ export function ReviewViewSwitch() {
   const onHub = useOnHub();
   // Only in Review: the desktop Home's Work Items pane shares this header.
   const isReview = useIsReview();
-  const exitShown = useOneAddress() && isReview;
+  const exitShown = isReview;
   if (!onHub) return null;
   return (
     <>
@@ -57,16 +56,13 @@ function ExitReviewButton() {
 
 function ViewTabs(props: { readonly view: ReviewView }) {
   const { view } = props;
-  // One word list: Work Items.
-  const navRules = useNavRules();
   return (
     <div
       role="tablist"
-      aria-label={navRules ? "Chat or Work Items (Alt+T)" : "Chat or Items (Alt+T)"}
+      aria-label="Chat or Work Items (Alt+T)"
       className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5 [-webkit-app-region:no-drag]"
     >
-      {VIEWS.map(({ value, label: oldLabel }) => {
-        const label = navRules && value === "items" ? "Work Items" : oldLabel;
+      {VIEWS.map(({ value, label }) => {
         return (
           <button
             key={value}

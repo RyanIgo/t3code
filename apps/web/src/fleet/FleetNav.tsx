@@ -17,7 +17,6 @@ import type { ComponentType, ReactNode } from "react";
 import { type FleetNavItem, useFleetNav } from "./fleetNavData";
 import { QuickTicketButton } from "./quickTicket/QuickTicketButton";
 import { SignInButton } from "./signIn/SignInButton";
-import { useNavRules } from "./navRules";
 
 const ICONS: Record<string, ReactNode> = {
   home: <HomeIcon />,
@@ -37,12 +36,10 @@ const iconOf = (item: FleetNavItem) => ICONS[item.icon ?? ""] ?? <LayoutDashboar
 export function FleetHeaderLinks() {
   // #95: the Repos board retired; Repos in the left panel covers it.
   // One Home on a computer: the column's Home (and the brand); no pinned Home icon.
-  const navRules = useNavRules();
   const desktop = !useSidebarMobile().isMobile;
   const nav = useFleetNav();
   const items = nav.filter(
-    (item) =>
-      item.pinned && item.id !== "repos" && !(navRules && desktop && item.id === "overview"),
+    (item) => item.pinned && item.id !== "repos" && !(desktop && item.id === "overview"),
   );
   const shown = nav.some((item) => item.pinned && item.id !== "repos");
   const navigate = useNavigate();

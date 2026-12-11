@@ -685,7 +685,6 @@ function NeedSheetBody({
       {need.item ? (
         <OpenNeedLink
           link={needLink(need)}
-          inPlace={!atComputer}
           onOpen={props.onClose}
           size="lg"
           variant="secondary"

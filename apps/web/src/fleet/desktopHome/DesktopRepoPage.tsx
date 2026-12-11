@@ -21,7 +21,6 @@ import {
 } from "lucide-react";
 import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 
-import { useOneAddress } from "~/components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -107,7 +106,6 @@ import { useRepoLinks } from "../useRepoLinks";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { settle } from "../settle";
 import { Folded } from "../formParts";
-import { useNavRules } from "../navRules";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -134,7 +132,6 @@ export function DesktopRepoPage(props: {
   const page = useRepoPage(props.app);
   const navigate = useNavigate();
   const links = useRepoLinks();
-  const navRules = useNavRules();
   // #17: the ticket open in the right-hand panel, kept in the address.
   const [ticket, setTicket] = useRepoTicket();
   const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
@@ -164,7 +161,7 @@ export function DesktopRepoPage(props: {
       <WorkspacePageHeader electron={isElectron} className="border-b bg-background">
         <Button size="sm" variant="ghost" onClick={home}>
           {/* ‹ is named for the page it goes to. */}
-          <ChevronLeftIcon /> {navRules ? "Home" : "Back to home"}
+          <ChevronLeftIcon /> Home
         </Button>
         <RepoBadge app={props.app} large />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -233,7 +230,6 @@ export function DesktopRepoPage(props: {
 /** ☰ on the repo page: the home (the repo switcher lists the repos). */
 function RepoMenu() {
   const navigate = useNavigate();
-  const oneAddress = useOneAddress();
   return (
     <Menu>
       <MenuTrigger
@@ -248,11 +244,6 @@ function RepoMenu() {
         <MenuIcon className="size-5" />
       </MenuTrigger>
       <MenuPopup align="end">
-        {oneAddress ? null : (
-          <MenuItem onClick={() => void navigate({ to: "/hub/$page", params: { page: "repos" } })}>
-            All repos
-          </MenuItem>
-        )}
         <MenuItem onClick={() => void navigate({ to: "/hub/$page", params: { page: "overview" } })}>
           Home
         </MenuItem>
@@ -358,10 +349,8 @@ function AgentCard(props: {
   const start = startAgentLink(page, agent);
   const [popup, setPopup] = useState<PopupChat | null>(null);
   // The agent's chats open in place, as from the role list; the pop-up is a Quick look.
-  const oneAddress = useOneAddress();
   const openChat = useOpenChat();
-  const openAgentChat = (entry: AgentChat) =>
-    oneAddress ? openChat(entry.threadId, entry.environmentId ?? null) : setPopup(popupOf(entry));
+  const openAgentChat = (entry: AgentChat) => openChat(entry.threadId, entry.environmentId ?? null);
   // #35: every chat of this agent that's open on a machine, not just the best one.
   const live = agent.chats.filter((entry) => entry.archived !== true && entry.state !== "none");
   const asks = look === "waiting" ? (chat?.ask ?? chat?.waitingFor ?? null) : null;
@@ -489,11 +478,9 @@ function AgentCard(props: {
             >
               <MessageSquareIcon /> Chat
             </Button>
-            {oneAddress ? (
-              <Button size="sm" variant="outline" onClick={() => setPopup(popupOf(chat))}>
-                <EyeIcon /> Quick look
-              </Button>
-            ) : null}
+            <Button size="sm" variant="outline" onClick={() => setPopup(popupOf(chat))}>
+              <EyeIcon /> Quick look
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -1147,7 +1134,6 @@ function WorkItemsList(props: {
 }) {
   const openItem = useOpenItem();
   const itemLink = useItemHref();
-  const navRules = useNavRules();
   const mine = props.rows.filter((row) => !row.muted);
   const agents = props.rows.filter((row) => row.muted);
   const row = (entry: RepoItemRow) => (
@@ -1180,11 +1166,7 @@ function WorkItemsList(props: {
   );
   return (
     <>
-      <ColumnTitle
-        title={navRules ? "Work Items" : "Work items"}
-        count={props.rows.length}
-        end="open"
-      />
+      <ColumnTitle title="Work Items" count={props.rows.length} end="open" />
       {props.rows.length === 0 ? (
         <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
           {props.loading ? "Loading…" : "No open Work Items."}

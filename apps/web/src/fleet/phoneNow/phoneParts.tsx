@@ -13,7 +13,6 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { useDictation } from "../workItems/dictation";
 import { Tip } from "../TipButton";
-import { useNavRules } from "../navRules";
 
 /**
  * Fleet fork (#12): set by the desktop home. At a computer everything can be done, so the phone's
@@ -89,17 +88,13 @@ export function PhoneTopBar(props: {
   readonly start?: ReactNode;
   readonly end?: ReactNode;
   readonly bordered?: boolean;
-  /** No floating sidebar button on this page (#50), so the bar starts at the edge. */
-  readonly noSidebar?: boolean;
 }) {
   // ☰ shows on every phone page, so every bar leaves room for it.
-  const navRules = useNavRules();
-  const noSidebar = props.noSidebar === true && !navRules;
   return (
     <header
       className={cn(
         "flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 bg-background pe-2",
-        noSidebar ? "ps-2" : "ps-(--workspace-titlebar-content-left)",
+        "ps-(--workspace-titlebar-content-left)",
         props.bordered && "border-b",
       )}
     >

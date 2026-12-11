@@ -73,7 +73,6 @@ import { FleetPanel } from "../fleet/panel/FleetPanel";
 import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
 import { useLinkMenu } from "../fleet/linkMenu";
-import { phoneHidesSidebarButton, useNavRules } from "../fleet/navRules";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -325,15 +324,10 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
-  // #50, #48: phone pages with their own way out (back button, bottom bar) had no sidebar;
-  // Now shows ☰ on every page.
-  const navRules = useNavRules();
-  const phoneNoSidebarPage = useLocation({
-    select: (location) => phoneHidesSidebarButton(location.pathname, navRules),
-  });
+  // R5: the phone shows ☰ on every page.
   const isReview = useReviewHidesSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar, isMobile } = useSidebar();
+  const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -405,8 +399,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         mobileSidebarSheetMounted && "hidden",
         // Fleet fork: the Review window has no sidebar to toggle.
         isReview && "hidden",
-        // #50, #48: nor do a chat's Work Items and the Repos pages on the phone.
-        isMobile && phoneNoSidebarPage && "hidden",
       )}
       data-sidebar-control=""
     >

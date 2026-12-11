@@ -1,49 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import {
-  CalendarClockIcon,
-  ChevronDownIcon,
-  CircleDotIcon,
-  FolderGit2Icon,
-  GaugeIcon,
-  MenuIcon,
-  MessagesSquareIcon,
-  MicIcon,
-  PlusIcon,
-  ServerIcon,
-  SettingsIcon,
-  XIcon,
-} from "lucide-react";
+import { ChevronDownIcon, MicIcon, PlusIcon, XIcon } from "lucide-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
-import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
-import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
 import { Button } from "~/components/ui/button";
-import {
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuSeparator,
-  MenuSub,
-  MenuSubPopup,
-  MenuSubTrigger,
-  MenuTrigger,
-} from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
-import {
-  useConnectedEnvironmentIds,
-  useIssuesSupported,
-  usePullRequestsSupported,
-} from "~/state/environments";
+import { useConnectedEnvironmentIds } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import type { FleetHubSearch } from "../FleetHubPage";
-import { MachinesAttentionDot, useMachines } from "../machines/MachineHealth";
+import { useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { answerNeed, needSourceText, refreshNeeds, snooze } from "../needs/needsData";
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
@@ -80,7 +50,6 @@ import {
   useHubHome,
   waitingFor,
 } from "../phoneRepos/phoneReposData";
-import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { timeAgo } from "../workItems/workItems";
 import { WorkItemsPanel } from "../workItems/WorkItemsPanel";
 import {
@@ -101,11 +70,11 @@ import {
 import { DesktopRepoPage } from "./DesktopRepoPage";
 import { CONNECT_GRACE_MS, itemsChatPlace } from "./itemsChat";
 import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
-import { FOR_YOU_LIST_ID, resetHomeView, showHomeChats } from "./homeSidebar";
+import { FOR_YOU_LIST_ID } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
 import { useRepoLinks } from "../useRepoLinks";
-import { columnSearch, historyFor, useNavRules } from "../navRules";
+import { columnSearch, historyFor } from "../navRules";
 import { SteerPanel } from "./SteerPanel";
 import { useSidebar } from "~/components/ui/sidebar";
 
@@ -202,9 +171,8 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   // Once a row is dealt with, the next one opens (the summary after the last).
   const onDone = (key: string) => openByKey(nextAfter(keys, key), true);
   // For you lives in the left panel; with the panel closed the home draws it itself.
-  const navRules = useNavRules();
   const { open: sidebarOpen } = useSidebar();
-  const columnInPage = navRules && !sidebarOpen;
+  const columnInPage = !sidebarOpen;
 
   // J / K step through For you; "/" goes to Steer. J / K replace the address so Back leaves the
   // home's walk-through in one step.
@@ -299,10 +267,8 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
  * New ticket, For you, Repos and Agents at work. A pick opens on the home.
  */
 export function FleetHomeColumn() {
-  const navRules = useNavRules();
   const search = useLocation({
-    select: (location) =>
-      columnSearch(location.pathname, location.search as FleetHubSearch, navRules),
+    select: (location) => columnSearch(location.pathname, location.search as FleetHubSearch),
   });
   const { chats, groups, openKey, data, show, openByKey } = useHomeWalk(search);
   // Steer and New ticket open beside the page you are on, not on the home.
@@ -317,17 +283,8 @@ export function FleetHomeColumn() {
       <LeftHeader
         machines={machines.length}
         working={working.length}
-        apps={home.repos.map((repo) => repo.app)}
-        onSteer={() =>
-          navRules ? setSteer({ app: null, text: "" }) : show({ kind: "steer", app: null })
-        }
-        onNewTicket={() => (navRules ? setFiling(true) : show({ kind: "ticket" }))}
-        rules={navRules}
-        onHome={() => {
-          // #33: Home resets the whole page: nothing open, list at the top.
-          resetHomeView();
-          show(null);
-        }}
+        onSteer={() => setSteer({ app: null, text: "" })}
+        onNewTicket={() => setFiling(true)}
       />
       <div
         id={FOR_YOU_LIST_ID}
@@ -347,13 +304,11 @@ export function FleetHomeColumn() {
         />
         <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} />
       </div>
-      {navRules ? (
-        <SteerPanel
-          target={steer}
-          apps={home.repos.map((repo) => repo.app)}
-          onClose={() => setSteer(null)}
-        />
-      ) : null}
+      <SteerPanel
+        target={steer}
+        apps={home.repos.map((repo) => repo.app)}
+        onClose={() => setSteer(null)}
+      />
       {filing ? <PhoneNewTicket panel onClose={() => setFiling(false)} /> : null}
     </AtComputerProvider>
   );
@@ -365,16 +320,11 @@ const STEER_BOX_ID = "desktop-home-steer";
 function LeftHeader(props: {
   readonly machines: number;
   readonly working: number;
-  readonly apps: ReadonlyArray<string>;
   readonly onSteer: () => void;
   readonly onNewTicket: () => void;
-  readonly onHome: () => void;
-  /**
-   * With the rules the heading is a plain label (the brand is the one Home) and the ☰ is gone
-   * (the footer under the column has every page it had).
-   */
-  readonly rules: boolean;
 }) {
+  // The heading is a plain label (the brand is the one Home); the footer under the column has
+  // every page the old ☰ had.
   const heading = (
     <>
       <span className="text-base leading-tight font-semibold">Home</span>
@@ -386,24 +336,13 @@ function LeftHeader(props: {
   );
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-      {props.rules ? (
-        <div className="flex min-w-0 flex-1 flex-col">{heading}</div>
-      ) : (
-        <button
-          type="button"
-          onClick={props.onHome}
-          className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
-        >
-          {heading}
-        </button>
-      )}
+      <div className="flex min-w-0 flex-1 flex-col">{heading}</div>
       <TipButton size="icon-sm" variant="ghost" label="Steer (/)" onClick={props.onSteer}>
         <MicIcon />
       </TipButton>
       <TipButton size="icon-sm" variant="ghost" label="New ticket" onClick={props.onNewTicket}>
         <PlusIcon />
       </TipButton>
-      {props.rules ? null : <HomeMenu apps={props.apps} />}
     </div>
   );
 }
@@ -476,11 +415,10 @@ function RightPane(props: {
   readonly onDone: (key: string) => void;
 }) {
   const { open } = props;
-  const navRules = useNavRules();
   // The summary's New ticket opens the same side panel as the column's +.
   const [filing, setFiling] = useState(false);
   // Close replaces the address, so Back never opens it again.
-  const close = () => props.onShow(null, historyFor("close", navRules) === "replace");
+  const close = () => props.onShow(null, historyFor("close") === "replace");
   const closeButton = (
     <TipButton size="icon" variant="ghost" label="Close" onClick={close}>
       <XIcon />
@@ -495,7 +433,7 @@ function RightPane(props: {
         machines={props.machines}
         working={props.working}
         onSteer={props.onSteer}
-        onNewTicket={() => (navRules ? setFiling(true) : props.onShow({ kind: "ticket" }))}
+        onNewTicket={() => setFiling(true)}
         onFirst={props.onFirst}
         repos={props.repos}
         nowMs={props.nowMs}
@@ -532,7 +470,7 @@ function RightPane(props: {
     );
   if (open.kind === "steer")
     return (
-      <Pane title={navRules ? "Steer" : null} end={closeButton}>
+      <Pane title="Steer" end={closeButton}>
         <div className="mx-auto w-full max-w-3xl">
           <SteerInline
             target={{ app: open.app, text: open.app ? "" : props.steerText }}
@@ -794,105 +732,6 @@ function DeveloperAgents(props: {
 }
 
 const DEV_ROLES: ReadonlyArray<HomeRepo["roster"][number]["role"]> = ["frontend", "developer"];
-
-/** ☰: the pages visited now and then; a dot when a machine needs attention. */
-function HomeMenu(props: { readonly apps: ReadonlyArray<string> }) {
-  const navigate = useNavigate();
-  const pullRequests = usePullRequestsSupported();
-  const issues = useIssuesSupported();
-  const { setView } = useFleetSidebarView();
-  // #95: Classic home and the Repos board retired; the left panel's Repos covers the board.
-  const links = useRepoLinks();
-  const hub = (page: string) => void navigate({ to: "/hub/$page", params: { page } });
-  const items: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void } | "-"> = [
-    {
-      label: "Machines",
-      icon: (
-        <span className="relative">
-          <ServerIcon />
-          <MachinesAttentionDot className="absolute -end-1 -top-1" />
-        </span>
-      ),
-      open: () => hub("machines"),
-    },
-    { label: "Scheduled tasks", icon: <CalendarClockIcon />, open: () => hub("scheduled") },
-    { label: "Usage", icon: <GaugeIcon />, open: () => void navigate({ to: "/usage" }) },
-    "-",
-    {
-      label: "All chats",
-      icon: <MessagesSquareIcon />,
-      open: () => {
-        setView("all");
-        showHomeChats(true);
-      },
-    },
-    ...(pullRequests
-      ? [
-          {
-            label: "Pull requests",
-            icon: <PullRequestGlyph.pullRequest />,
-            open: () =>
-              void navigate({ to: "/pull-requests", search: readPullRequestListPreferences() }),
-          },
-        ]
-      : []),
-    ...(issues
-      ? [
-          {
-            label: "Issues",
-            icon: <CircleDotIcon />,
-            open: () => void navigate({ to: "/issues", search: readIssueListPreferences() }),
-          },
-        ]
-      : []),
-    "-",
-    { label: "Settings", icon: <SettingsIcon />, open: () => void navigate({ to: "/settings" }) },
-  ];
-  return (
-    <Menu>
-      <Tip tip="More: machines, repos, settings">
-        <MenuTrigger
-          render={
-            <button
-              type="button"
-              aria-label="Menu"
-              className="relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
-            />
-          }
-        >
-          <MenuIcon className="size-5" />
-          <MachinesAttentionDot className="absolute end-1 top-1" />
-        </MenuTrigger>
-      </Tip>
-      <MenuPopup align="end">
-        <MenuSub>
-          <MenuSubTrigger>
-            <FolderGit2Icon />
-            Repos
-          </MenuSubTrigger>
-          <MenuSubPopup>
-            {props.apps.map((app) => (
-              <MenuItem key={app} onClick={() => links.open(app)}>
-                {app}
-              </MenuItem>
-            ))}
-          </MenuSubPopup>
-        </MenuSub>
-        {items.map((item, index) =>
-          item === "-" ? (
-            // oxlint-disable-next-line react/no-array-index-key -- separators are fixed in this list
-            <MenuSeparator key={`sep-${index}`} />
-          ) : (
-            <MenuItem key={item.label} onClick={item.open}>
-              {item.icon}
-              {item.label}
-            </MenuItem>
-          ),
-        )}
-      </MenuPopup>
-    </Menu>
-  );
-}
 
 function GroupTitle(props: {
   readonly title: string;

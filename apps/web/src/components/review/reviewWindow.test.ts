@@ -4,7 +4,6 @@ import { createMemoryHistory } from "@tanstack/react-router";
 
 import { hasReviewParam } from "../../fleet/fleetLinks";
 import {
-  reviewUrl,
   initialReviewView,
   linkedPanelFrom,
   linkedSurfaceFrom,
@@ -54,14 +53,6 @@ describe("review links", () => {
     );
     expect(linkedSurfaceFrom(`${base}&markup=https://other.example/x.png`).markup).toBeNull();
     expect(linkedSurfaceFrom(`${base}&browse=javascript:alert(1)`).browse).toBeNull();
-  });
-});
-
-describe("reviewUrl", () => {
-  it("keeps the page and adds review, so the same tab switches mode", () => {
-    expect(reviewUrl("/env/thread#x", "https://hub.example/home")).toBe(
-      "https://hub.example/env/thread?review=#x",
-    );
   });
 });
 

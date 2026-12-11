@@ -14,7 +14,6 @@ import {
   reviewRecoveryShown,
   unavailableChatItemsHref,
   useIsReview,
-  useOneAddress,
   useReviewNavigation,
 } from "./review/reviewWindow";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
@@ -71,7 +70,7 @@ export function ThreadRouteView({
   background?: boolean;
 }) {
   const navigate = useNavigate();
-  const reviewRecovery = useReviewRecoveryOn();
+  const reviewRecovery = useIsReview();
   const draftId = target.kind === "draft" ? target.draftId : null;
   const draftSession = useComposerDraftStore((store) =>
     draftId === null ? null : store.getDraftSession(draftId),
@@ -270,7 +269,7 @@ export function ThreadRouteView({
 }
 
 function UnreachableEnvironmentState(props: { readonly threadId: string | null }) {
-  const reviewExits = useReviewRecoveryOn();
+  const reviewExits = useIsReview();
   return (
     <Empty className="flex-1">
       <EmptyHeader>
@@ -308,12 +307,6 @@ function MissingReviewChatState(props: { readonly threadId: string | null }) {
       </EmptyContent>
     </Empty>
   );
-}
-
-/** Whether a dead end here gets Review's way out: the flag is on and the address is Review. */
-function useReviewRecoveryOn(): boolean {
-  const isReview = useIsReview();
-  return useOneAddress() && isReview;
 }
 
 /**

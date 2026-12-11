@@ -208,7 +208,7 @@ export function AnswerRun(props: {
               <span className="min-w-0">{needContext(ask)}</span>
               {ask.maybeSettled ? <MaybeSettledTag /> : null}
               <span className="ms-auto">
-                <OpenNeedLink link={needLink(ask)} inPlace={!props.desktop} />
+                <OpenNeedLink link={needLink(ask)} />
               </span>
             </p>
             <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>

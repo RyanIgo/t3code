@@ -14,9 +14,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { useOneAddress } from "~/components/review/reviewWindow";
 import { Button } from "~/components/ui/button";
-import { useSidebar } from "~/components/ui/sidebar";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
@@ -69,7 +67,7 @@ import {
 } from "./phoneItemsData";
 import { Tip } from "../TipButton";
 import { settle } from "../settle";
-import { upFromWorkItems, useNavRules } from "../navRules";
+import { upFromWorkItems } from "../navRules";
 
 const MODES: ReadonlyArray<{
   readonly id: WorkMode;
@@ -597,7 +595,6 @@ export function PhoneItemsPage(props: {
   readonly item?: number | null;
 }) {
   const { threadId } = props;
-  const { isMobile } = useSidebar();
   const { items, loaded, app, agent, meta, error, lastOkAt } = useWorkItems(threadId);
   const threads = useVisibleThreadShells();
   const chatTitle = threads.find((thread) => thread.id === threadId)?.title ?? null;
@@ -606,11 +603,9 @@ export function PhoneItemsPage(props: {
   const chatPath = useChatPath();
   const openChat = useOpenChat();
   // A link to item 0 opens the chat's Agent asks, as on the computer.
-  const oneAddress = useOneAddress();
   const [ownOpenId, setOwnOpenId] = useState<string | null>(() =>
-    oneAddress && props.item === 0 ? AGENT_ASKS_ID : null,
+    props.item === 0 ? AGENT_ASKS_ID : null,
   );
-  const navRules = useNavRules();
   // #94: a link's &item= opens that item until the person taps another or goes back.
   const [linked, setLinked] = useState<number | null>(() => props.item ?? null);
   const [status, setStatus] = useState<{ target: StatusTarget; closing: boolean } | null>(null);
@@ -634,7 +629,7 @@ export function PhoneItemsPage(props: {
         onClick={() =>
           open || asksOpen
             ? setOpenId(null)
-            : upFromWorkItems(router.history, chatPath(threadId, props.environmentId), navRules)
+            : upFromWorkItems(router.history, chatPath(threadId, props.environmentId))
         }
       >
         <ChevronLeftIcon />
@@ -682,7 +677,6 @@ export function PhoneItemsPage(props: {
         start={back}
         end={chatButton}
         bordered
-        noSidebar={isMobile}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-24">
         {asksOpen ? (
