@@ -60,7 +60,8 @@ import {
   type ReviewPage,
   type ReviewPullRequest,
 } from "./reviewItems.logic";
-import { useAppMessageSender } from "./reviewWindow";
+import { ChatPlaceCrumbs } from "~/fleet/chatPage/PlaceCrumbs";
+import { useAppMessageSender, useOneChatPage } from "./reviewWindow";
 
 const GUIDE_HEIGHT_KEY = "t3-fleet:review-guide-height";
 const MIN_GUIDE = 160;
@@ -136,6 +137,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
   };
   const appUrl = appTarget?.url ?? null;
   const onHub = useOnHub();
+  const oneChat = useOneChatPage();
   const fleetChat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
   const send = useAppMessageSender(threadKey);
   const openPullRequest = (pr: ReviewPullRequest) => {
@@ -174,7 +176,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
 
   return (
     <section
-      aria-label="Review"
+      aria-label={oneChat ? "Chat" : "Review"}
       data-review-keep=""
       style={page ? { height } : undefined}
       className={cn(
@@ -184,9 +186,18 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
     >
       <header className="flex min-w-0 items-center gap-2 border-b border-border py-2 pr-32 pl-3">
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-medium text-foreground">
-            {thread?.title ?? "Chat"}
-          </span>
+          {oneChat ? (
+            // Where this chat belongs, every step a link.
+            <ChatPlaceCrumbs
+              environmentId={props.threadRef.environmentId}
+              threadId={props.threadRef.threadId}
+              title={thread?.title ?? "Chat"}
+            />
+          ) : (
+            <span className="truncate text-sm font-medium text-foreground">
+              {thread?.title ?? "Chat"}
+            </span>
+          )}
           <span className="truncate text-2xs text-muted-foreground">
             {!onHub
               ? "Agent role unknown (not opened from the hub)"

@@ -14,6 +14,7 @@ import {
   reviewRecoveryShown,
   unavailableChatItemsHref,
   useIsReview,
+  useOneChatPage,
   useReviewNavigation,
 } from "./review/reviewWindow";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
@@ -315,6 +316,8 @@ function MissingReviewChatState(props: { readonly threadId: string | null }) {
  */
 function ReviewRecoveryActions(props: { readonly threadId: string | null }) {
   const review = useReviewNavigation();
+  // The one chat page has no Review to leave.
+  const oneChat = useOneChatPage();
   const router = useRouter();
   const searchStr = useLocation({ select: (location) => location.searchStr });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the layout to keep the sidebar while this dead end shows
@@ -331,9 +334,11 @@ function ReviewRecoveryActions(props: { readonly threadId: string | null }) {
           <T>Open in Work Items</T>
         </Button>
       ) : null}
-      <Button size="sm" variant="outline" onClick={review.leave}>
-        <T>Leave Review</T>
-      </Button>
+      {oneChat ? null : (
+        <Button size="sm" variant="outline" onClick={review.leave}>
+          <T>Leave Review</T>
+        </Button>
+      )}
     </>
   );
 }

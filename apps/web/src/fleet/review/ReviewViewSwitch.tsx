@@ -7,6 +7,7 @@ import {
   setReviewView,
   type ReviewView,
   useIsReview,
+  useOneChatPage,
   useReviewNavigation,
   useReviewView,
 } from "../../components/review/reviewWindow";
@@ -27,7 +28,9 @@ export function ReviewViewSwitch() {
   const onHub = useOnHub();
   // Only in Review: the desktop Home's Work Items pane shares this header.
   const isReview = useIsReview();
-  const exitShown = isReview;
+  // No Review mode to leave on the one chat page.
+  const oneChat = useOneChatPage();
+  const exitShown = isReview && !oneChat;
   if (!onHub) return null;
   return (
     <>

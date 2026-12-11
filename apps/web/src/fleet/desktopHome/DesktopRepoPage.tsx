@@ -101,7 +101,9 @@ import { LOOK_DOT, RepoBadge, useItemHref, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
 import { Tip } from "../TipButton";
-import { chatHref, linkClick } from "../fleetLinks";
+import { chatHref, linkClick, ONE_CHAT_FLAG } from "../fleetLinks";
+import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
+import { useReleaseFlag } from "../releaseFlags";
 import { useRepoLinks } from "../useRepoLinks";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { settle } from "../settle";
@@ -152,6 +154,12 @@ export function DesktopRepoPage(props: {
     };
   }, [dragging]);
   const openRepo = props.onOpenRepo ?? ((app: string) => links.open(app));
+  // The page shows where it belongs, read like the chat page: Home › repo › ticket.
+  const crumbs = useReleaseFlag(ONE_CHAT_FLAG);
+  const openTicket =
+    ticket && ticket !== ALL_TICKETS
+      ? (page?.tickets.find((entry) => entry.id === ticket) ?? null)
+      : null;
   const home =
     props.onClose ?? (() => void navigate({ to: "/hub/$page", params: { page: "overview" } }));
 
@@ -159,15 +167,43 @@ export function DesktopRepoPage(props: {
     <div className="flex min-h-0 flex-1 flex-col bg-muted/30">
       {/* #15: the repo has the whole window; Back to home returns to For you. */}
       <WorkspacePageHeader electron={isElectron} className="border-b bg-background">
-        <Button size="sm" variant="ghost" onClick={home}>
-          {/* ‹ is named for the page it goes to. */}
-          <ChevronLeftIcon /> Home
-        </Button>
+        {crumbs ? null : (
+          <Button size="sm" variant="ghost" onClick={home}>
+            {/* ‹ is named for the page it goes to. */}
+            <ChevronLeftIcon /> Home
+          </Button>
+        )}
         <RepoBadge app={props.app} large />
         <div className="flex min-w-0 flex-1 flex-col">
-          <h1 className="flex min-w-0 text-base leading-tight font-semibold">
-            <RepoSwitcher app={props.app} onPick={openRepo} className="-mx-1 px-1" />
-          </h1>
+          {crumbs ? (
+            <h1 className="flex min-w-0 text-base leading-tight font-semibold">
+              <PlaceCrumbs
+                large
+                tag={page?.machine ?? null}
+                crumbs={[
+                  HOME_CRUMB,
+                  {
+                    label: props.app,
+                    href: links.href(props.app),
+                    node: <RepoSwitcher app={props.app} onPick={openRepo} className="-mx-1 px-1" />,
+                  },
+                  ...(ticket && ticket !== ALL_TICKETS
+                    ? [
+                        {
+                          label: `Ticket ${ticket}`,
+                          href: links.href(props.app, ticket),
+                          ...(openTicket ? { title: openTicket.title } : {}),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </h1>
+          ) : (
+            <h1 className="flex min-w-0 text-base leading-tight font-semibold">
+              <RepoSwitcher app={props.app} onPick={openRepo} className="-mx-1 px-1" />
+            </h1>
+          )}
           {page ? (
             <span className="truncate text-xs text-muted-foreground">
               {[page.machine, page.repo].filter(Boolean).join(" · ") || "Where it lives: not set"}

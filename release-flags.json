@@ -5,6 +5,11 @@
       "stage": "dev",
       "what": "Chat status and wakes reach the hub, screens and dev threads in seconds: each machine reports a chat's change at once and holds the hub's live stream for wakes; screens listen for status",
       "item": "#103 Faster live updates: chat status and wakes in seconds"
+    },
+    "2729ed572064": {
+      "stage": "dev",
+      "what": "One chat page: every chat opens in the Review layout (chat beside its Work Items, app and files) with the sidebar; no Review button or Leave Review, and old ?review links forward to the chat",
+      "item": "#104 One chat page: the Review layout is the chat"
     }
   }
 }

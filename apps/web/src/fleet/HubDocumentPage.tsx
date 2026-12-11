@@ -13,7 +13,8 @@ import {
   WorkspaceBreadcrumbText,
 } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
-import { installFrameLinksInPlace } from "./fleetLinks";
+import { installFrameLinksInPlace, ONE_CHAT_FLAG } from "./fleetLinks";
+import { useReleaseFlag } from "./releaseFlags";
 import { installLinkMenu } from "./linkMenu";
 
 /** A hub page id is the hub's short hex id; anything else is not a hub page. */
@@ -37,6 +38,7 @@ export function hubDocumentTitle(documentTitle: string | null | undefined): stri
 export function HubDocumentPage(props: { readonly pageId: string; readonly search: string }) {
   const src = hubDocumentSrc(props.pageId, props.search);
   const router = useRouter();
+  const oneChat = useReleaseFlag(ONE_CHAT_FLAG);
   const [ownTitle, setOwnTitle] = useState<string | null>(null);
   const title = hubDocumentTitle(ownTitle);
   return (
@@ -77,6 +79,7 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
               event.currentTarget.contentDocument,
               (to) => router.history.push(to),
               true,
+              oneChat,
             );
             setOwnTitle(event.currentTarget.contentDocument?.title ?? null);
           }}

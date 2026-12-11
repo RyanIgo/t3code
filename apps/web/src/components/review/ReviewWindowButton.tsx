@@ -2,7 +2,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { PanelsLeftRightIcon } from "lucide-react";
 
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useIsReview, useReviewNavigation } from "./reviewWindow";
+import { useIsReview, useOneChatPage, useReviewNavigation } from "./reviewWindow";
 
 /** Fleet fork: shows this chat in Review mode, beside its pages, PRs and links. */
 export function ReviewWindowButton(props: {
@@ -12,8 +12,10 @@ export function ReviewWindowButton(props: {
   // Review opens in place by its address, in the desktop app too.
   const isReview = useIsReview();
   const review = useReviewNavigation();
+  // The chat is the one page; there is no Review to open.
+  const oneChat = useOneChatPage();
   const path = `/${encodeURIComponent(props.environmentId)}/${encodeURIComponent(props.threadId)}`;
-  if (isReview) return null;
+  if (isReview || oneChat) return null;
   return <ReviewButtonLook onClick={() => review.open(path)} />;
 }
 

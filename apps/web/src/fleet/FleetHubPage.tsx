@@ -21,7 +21,8 @@ import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
 import { useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { homeForward } from "./homeForwards";
-import { installFrameLinksInPlace } from "./fleetLinks";
+import { installFrameLinksInPlace, ONE_CHAT_FLAG } from "./fleetLinks";
+import { useReleaseFlag } from "./releaseFlags";
 import { installLinkMenu } from "./linkMenu";
 import { PhoneHome } from "./phoneHome/PhoneHome";
 import { legacyRepoLink } from "./repoAddress";
@@ -120,6 +121,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
   // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,
   // once the repo list says the page's name.
   const router = useRouter();
+  const oneChat = useReleaseFlag(ONE_CHAT_FLAG);
   const links = useRepoLinks();
   const home = useHubHomeStatus();
   const legacy = legacyRepoLink(page, search, router.state.location.hash);
@@ -183,8 +185,11 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
           onLoad={(event) => {
             installLinkMenu(event.currentTarget.contentDocument, event.currentTarget);
             // Its links to chats and repo pages open in place, not a new tab.
-            installFrameLinksInPlace(event.currentTarget.contentDocument, (to) =>
-              router.history.push(to),
+            installFrameLinksInPlace(
+              event.currentTarget.contentDocument,
+              (to) => router.history.push(to),
+              false,
+              oneChat,
             );
           }}
         />

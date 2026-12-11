@@ -4,7 +4,8 @@ import { useRouter } from "@tanstack/react-router";
 import { useSidebar } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
 
-import { itemAddressFor, itemHref } from "../fleetLinks";
+import { itemAddressFor, itemHref, ONE_CHAT_FLAG } from "../fleetLinks";
+import { useReleaseFlag } from "../releaseFlags";
 import { repoInitials } from "./desktopHomeData";
 
 /** Fleet fork (#11): pieces the desktop home and the desktop repo page share. */
@@ -49,8 +50,9 @@ export function useOpenItem() {
 /** itemHref as every link should use it here: the one Review address. */
 export function useItemHref() {
   const { isMobile } = useSidebar();
+  const oneChat = useReleaseFlag(ONE_CHAT_FLAG);
   return (threadId: string, environmentId: string | null, item?: number): string =>
-    itemAddressFor(itemHref(threadId, environmentId, item, true), isMobile);
+    itemAddressFor(itemHref(threadId, environmentId, item, true, oneChat), isMobile, oneChat);
 }
 
 /**

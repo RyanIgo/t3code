@@ -2,7 +2,21 @@ import { useRouter, useLocation } from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { hasReviewParam, itemHref, phoneItemAddress, withReview } from "../../fleet/fleetLinks";
+import {
+  hasReviewParam,
+  isChatPath,
+  itemHref,
+  ONE_CHAT_FLAG,
+  phoneItemAddress,
+  withReview,
+} from "../../fleet/fleetLinks";
+import { useReleaseFlag } from "../../fleet/releaseFlags";
+
+/** A chat has one page, today's Review layout, and `?review` only forwards to it. */
+export const useOneChatPage = (): boolean => useReleaseFlag(ONE_CHAT_FLAG);
+
+/** The sidebar's own phone width; the phone keeps its own screens. */
+const usePhoneWidth = (): boolean => useMediaQuery("(max-width: 767px)");
 
 /**
  * One address (rules R1-R4, R10): Review is set by the address (`?review`) alone, opens in place, and
@@ -50,6 +64,8 @@ export const reviewChatUnavailable = (): boolean => unavailableChats > 0;
 /** Whether Review hides the sidebar here: on, and its chat can open. */
 export function useReviewHidesSidebar(): boolean {
   const isReview = useIsReview();
+  // The one chat page keeps the sidebar, like chats did.
+  const oneChat = useOneChatPage();
   const unavailable = useSyncExternalStore(
     (listener) => {
       unavailableListeners.add(listener);
@@ -58,7 +74,7 @@ export function useReviewHidesSidebar(): boolean {
     reviewChatUnavailable,
     () => false,
   );
-  return isReview && !unavailable;
+  return isReview && !unavailable && !oneChat;
 }
 
 /**
@@ -91,20 +107,47 @@ export function reviewRecoveryShown(input: {
  * phone's Work Items screen, which fits; the desktop panel does not.
  */
 export function usePhoneItemsInstead(): void {
-  // The sidebar's own phone width.
-  const phone = useMediaQuery("(max-width: 767px)");
+  const phone = usePhoneWidth();
+  const oneChat = useOneChatPage();
   const router = useRouter();
-  const href = useLocation({ select: (location) => `${location.pathname}${location.searchStr}` });
-  const target = phone ? phoneItemAddress(href) : null;
+  const href = useLocation({
+    select: (location) =>
+      `${location.pathname}${location.searchStr}${location.hash ? `#${location.hash}` : ""}`,
+  });
+  const target = oneChatAddress(href, { phone, oneChat });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- swaps a Review item address for the phone's screen once per address
   useEffect(() => {
     if (target) router.history.replace(target);
   }, [router, target]);
 }
 
-/** Whether this page shows Review: by the address (`?review`). */
+/**
+ * Where an address opened on a chat goes instead, or null to stay. A phone swaps a chat's item
+ * address for its Work Items screen. With the one chat page an old `?review` address
+ * forwards to the same chat without it (R10), the item and the rest kept.
+ */
+export function oneChatAddress(
+  href: string,
+  options: { readonly phone: boolean; readonly oneChat: boolean },
+): string | null {
+  const phoneScreen = options.phone ? phoneItemAddress(href, options.oneChat) : null;
+  if (phoneScreen !== null) return phoneScreen;
+  if (!options.oneChat) return null;
+  const url = new URL(href, "http://x");
+  if (!isChatPath(url.pathname) || !url.searchParams.has("review")) return null;
+  return withReview(href, false);
+}
+
+/**
+ * Whether this page shows Review: by the address (`?review`). With the one chat page,
+ * every chat's own address on a computer; the phone keeps its own chat screen.
+ */
 export function useIsReview(): boolean {
+  const oneChat = useOneChatPage();
+  const phone = usePhoneWidth();
+  const chatPath = useLocation({ select: (location) => isChatPath(location.pathname) });
   const searchStr = useLocation({ select: (location) => location.searchStr });
+  if (oneChat) return !phone && chatPath;
   return hasReviewParam(searchStr);
 }
 

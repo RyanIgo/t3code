@@ -41,7 +41,13 @@ import {
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import { linkClick } from "../fleetLinks";
-import { linkedItemNumber, linkedPanel } from "../../components/review/reviewWindow";
+import {
+  linkedItemNumber,
+  linkedPanel,
+  useIsReview,
+  useOneChatPage,
+} from "../../components/review/reviewWindow";
+import { ChatPlaceCrumbs } from "../chatPage/PlaceCrumbs";
 import { ChatPopup } from "../chatPopup/ChatPopup";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { NeedsAlert } from "../needs/NeedsColumn";
@@ -297,6 +303,7 @@ function WorkItemsOnHub(props: {
           app={app}
           now={now}
           offline={offline}
+          item={active ? { number: active.number, title: active.title } : null}
         />
         {offline ? (
           <p className="shrink-0 border-b bg-warning/10 px-3 py-1.5 text-xs text-muted-foreground">
@@ -557,8 +564,14 @@ function ChatHeader(props: {
   readonly app: string | null;
   readonly now: Date;
   readonly offline: boolean;
+  /** The item open beside, the breadcrumb's last step. */
+  readonly item: { readonly number: number; readonly title: string } | null;
 }) {
   const repoLinks = useRepoHref();
+  // On the one chat page the name is a breadcrumb to where the chat belongs.
+  const onChatPage = useIsReview();
+  const oneChat = useOneChatPage();
+  const crumbs = onChatPage && oneChat;
   // The repo page opens in place at /repos/<name>; the chat pop-up is a labelled Quick look.
   const router = useRouter();
   const [chatOpen, setChatOpen] = useState(false);
@@ -595,7 +608,16 @@ function ChatHeader(props: {
         onClose={() => setChatOpen(false)}
       />
       <div className="flex min-w-0 flex-1 flex-col leading-tight">
-        <span className="truncate text-sm font-semibold">{props.title || "This chat"}</span>
+        {crumbs ? (
+          <ChatPlaceCrumbs
+            environmentId={props.threadRef.environmentId}
+            threadId={props.threadRef.threadId}
+            title={props.title}
+            item={props.item}
+          />
+        ) : (
+          <span className="truncate text-sm font-semibold">{props.title || "This chat"}</span>
+        )}
         <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
           <span className={cn("size-1.5 shrink-0 rounded-full", state.dot)} />
           <span className="truncate">
