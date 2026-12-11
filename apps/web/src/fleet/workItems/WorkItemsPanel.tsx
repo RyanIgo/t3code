@@ -47,7 +47,7 @@ import {
   useIsReview,
   useOneChatPage,
 } from "../../components/review/reviewWindow";
-import { ChatPlaceCrumbs } from "../chatPage/PlaceCrumbs";
+import { ChatPlaceLine } from "../chatPage/PlaceCrumbs";
 import { ChatPopup } from "../chatPopup/ChatPopup";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { NeedsAlert } from "../needs/NeedsColumn";
@@ -235,6 +235,10 @@ function WorkItemsOnHub(props: {
   const [creating, setCreating] = useState(() => props.item == null && linkedPanel() === "create");
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const groups = groupItems(items);
+  // The one chat page: where the chat belongs, on its own line above the bar.
+  const onChatPage = useIsReview();
+  const oneChat = useOneChatPage();
+  const placeLine = onChatPage && oneChat;
   const active =
     items.find((item) => item.id === selected) ??
     (selected === null && linked !== null
@@ -296,6 +300,14 @@ function WorkItemsOnHub(props: {
   return (
     <OpenLinkContext value={openLink}>
       <div data-work-items="" className="flex min-h-0 min-w-0 flex-1 flex-col border-l bg-muted/40">
+        {placeLine ? (
+          <ChatPlaceLine
+            environmentId={props.threadRef.environmentId}
+            threadId={props.threadRef.threadId}
+            title={props.title}
+            item={active ? { number: active.number, title: active.title } : null}
+          />
+        ) : null}
         <ChatHeader
           threadRef={props.threadRef}
           title={props.title}
@@ -303,7 +315,7 @@ function WorkItemsOnHub(props: {
           app={app}
           now={now}
           offline={offline}
-          item={active ? { number: active.number, title: active.title } : null}
+          named={placeLine}
         />
         {offline ? (
           <p className="shrink-0 border-b bg-warning/10 px-3 py-1.5 text-xs text-muted-foreground">
@@ -564,14 +576,10 @@ function ChatHeader(props: {
   readonly app: string | null;
   readonly now: Date;
   readonly offline: boolean;
-  /** The item open beside, the breadcrumb's last step. */
-  readonly item: { readonly number: number; readonly title: string } | null;
+  /** The one chat page names the chat in its breadcrumb line above this bar. */
+  readonly named: boolean;
 }) {
   const repoLinks = useRepoHref();
-  // On the one chat page the name is a breadcrumb to where the chat belongs.
-  const onChatPage = useIsReview();
-  const oneChat = useOneChatPage();
-  const crumbs = onChatPage && oneChat;
   // The repo page opens in place at /repos/<name>; the chat pop-up is a labelled Quick look.
   const router = useRouter();
   const [chatOpen, setChatOpen] = useState(false);
@@ -608,14 +616,7 @@ function ChatHeader(props: {
         onClose={() => setChatOpen(false)}
       />
       <div className="flex min-w-0 flex-1 flex-col leading-tight">
-        {crumbs ? (
-          <ChatPlaceCrumbs
-            environmentId={props.threadRef.environmentId}
-            threadId={props.threadRef.threadId}
-            title={props.title}
-            item={props.item}
-          />
-        ) : (
+        {props.named ? null : (
           <span className="truncate text-sm font-semibold">{props.title || "This chat"}</span>
         )}
         <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">

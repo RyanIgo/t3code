@@ -7,6 +7,7 @@ import {
   WorkspaceBreadcrumbSeparator,
   WorkspaceBreadcrumbText,
 } from "~/components/WorkspaceBreadcrumb";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useEnvironmentIdentities } from "~/state/environments";
 import { cn } from "~/lib/utils";
 
@@ -74,57 +75,73 @@ export function PlaceCrumbs(props: {
     <div
       data-place-crumbs=""
       className={cn(
-        "flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag]",
+        "flex min-w-0 items-center gap-3 overflow-hidden [-webkit-app-region:no-drag]",
         props.className,
       )}
     >
-      <WorkspaceBreadcrumb ariaLabel="Where this page belongs" className="min-w-0 flex-1">
+      <WorkspaceBreadcrumb
+        ariaLabel="Where this page belongs"
+        className="min-w-0 flex-1 overflow-hidden"
+      >
         {props.crumbs.map((crumb, index) => {
           const current = index === last;
+          const href = crumb.href ?? null;
+          // Long names end in an ellipsis; the whole name shows on hover.
+          const full = crumb.title ? `${crumb.label}: ${crumb.title}` : crumb.label;
           const text = (
-            <WorkspaceBreadcrumbText
-              className={cn(
-                current ? "max-w-[40ch]" : "max-w-48",
-                props.large ? "text-base" : "text-sm",
-              )}
-            >
+            <WorkspaceBreadcrumbText className={props.large ? "text-base" : "text-sm"}>
               {crumb.label}
             </WorkspaceBreadcrumbText>
           );
-          const href = crumb.href ?? null;
+          const linkClass =
+            "block min-w-0 max-w-full rounded-sm hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
           return (
             <PlaceCrumbStep
               key={`${crumb.href ?? ""}:${crumb.label}`}
               current={current}
               last={current}
+              grow={current}
             >
               {crumb.node ? (
                 crumb.node
-              ) : href === null ? (
-                <span className="min-w-0">{text}</span>
               ) : (
-                <a
-                  href={router.history.createHref(href)}
-                  aria-label={crumb.title ? `${crumb.label}: ${crumb.title}` : crumb.label}
-                  aria-current={current ? "page" : undefined}
-                  onClick={linkClick(() => router.history.push(href))}
-                  className="min-w-0 rounded-sm hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                <SharedTooltipTrigger
+                  side="bottom"
+                  label={full}
+                  render={
+                    href === null ? (
+                      <span className="block min-w-0 max-w-full" />
+                    ) : (
+                      <a
+                        href={router.history.createHref(href)}
+                        aria-label={full}
+                        aria-current={current ? "page" : undefined}
+                        onClick={linkClick(() => router.history.push(href))}
+                        className={linkClass}
+                      />
+                    )
+                  }
                 >
                   {text}
-                </a>
+                </SharedTooltipTrigger>
               )}
             </PlaceCrumbStep>
           );
         })}
       </WorkspaceBreadcrumb>
       {props.tag ? (
-        <span
-          data-place-tag=""
-          aria-label={`On ${props.tag}`}
-          className="shrink-0 rounded-full border px-1.5 text-2xs leading-4 font-medium whitespace-nowrap text-muted-foreground"
+        <SharedTooltipTrigger
+          side="bottom"
+          label={`This chat's machine: ${props.tag}`}
+          render={
+            <span
+              data-place-tag=""
+              className="block max-w-48 shrink-0 truncate rounded-full border px-1.5 text-2xs leading-4 font-medium whitespace-nowrap text-muted-foreground"
+            />
+          }
         >
           {props.tag}
-        </span>
+        </SharedTooltipTrigger>
       ) : null}
     </div>
   );
@@ -133,11 +150,16 @@ export function PlaceCrumbs(props: {
 function PlaceCrumbStep(props: {
   readonly current: boolean;
   readonly last: boolean;
+  /** The page itself takes what room is left; the steps before it shrink to their ellipsis. */
+  readonly grow: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <>
-      <WorkspaceBreadcrumbItem current={props.current} className={cn(props.current && "shrink")}>
+      <WorkspaceBreadcrumbItem
+        current={props.current}
+        className={cn("min-w-0 shrink", props.grow ? "max-w-[50ch]" : "max-w-56")}
+      >
         {props.children}
       </WorkspaceBreadcrumbItem>
       {props.last ? null : (
@@ -201,4 +223,17 @@ function ChatCrumbsOf(
       : null,
   });
   return <PlaceCrumbs crumbs={crumbs} tag={machine} className={props.className} />;
+}
+
+/**
+ * The breadcrumb as the one chat page's own full-width line, on top of the view (Chat or Work
+ * Items), so nothing else in a bar squeezes it.
+ */
+export function ChatPlaceLine(props: Parameters<typeof ChatPlaceCrumbs>[0]) {
+  return (
+    <ChatPlaceCrumbs
+      {...props}
+      className={cn("h-9 shrink-0 border-b bg-background px-3", props.className)}
+    />
+  );
 }

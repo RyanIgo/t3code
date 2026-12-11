@@ -152,6 +152,7 @@ import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
 import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
 import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
+import { ChatPlaceLine } from "../fleet/chatPage/PlaceCrumbs";
 import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
 import { ChatTicketPanel, useTicketChatShown } from "../fleet/chatPage/ChatTicketPanel";
 import { chatTicketPlacement } from "../fleet/chatPage/chatTicket";
@@ -160,6 +161,7 @@ import {
   lendAppMessageSender,
   useIsReview,
   useLinkedItemOpensItems,
+  useOneChatPage,
   usePhoneItemsInstead,
   useReviewView,
 } from "./review/reviewWindow";
@@ -2111,6 +2113,8 @@ export default function ChatView(props: ChatViewProps) {
   const reviewView = useReviewView();
   // Review is the address's (`?review`) with its flag on; a link to an item opens the Items.
   const isReview = useIsReview();
+  // The one chat page names the chat in a breadcrumb line on top, not in its header.
+  const oneChatPage = useOneChatPage() && isReview;
   const linkedItemKey = useLinkedItemOpensItems(isReview);
   // On a phone a Review item address opens the phone's Work Items screen instead.
   usePhoneItemsInstead();
@@ -3687,6 +3691,13 @@ export default function ChatView(props: ChatViewProps) {
       >
         {isReview && isServerThread && activeThreadRef ? (
           <>
+            {oneChatPage && !embedded ? (
+              <ChatPlaceLine
+                environmentId={activeThreadRef.environmentId}
+                threadId={activeThreadRef.threadId}
+                title={activeThread?.title ?? ""}
+              />
+            ) : null}
             <ReviewGuidePane key={activeThreadKey} threadRef={activeThreadRef} />
             <ReviewWindowHooks threadRef={activeThreadRef} />
           </>
@@ -3732,6 +3743,7 @@ export default function ChatView(props: ChatViewProps) {
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
               {...(isReview ? { trailing: <ReviewViewSwitch /> } : {})}
+              {...(oneChatPage ? { namedAbove: true } : {})}
             />
           </header>
         )}

@@ -66,6 +66,8 @@ interface ChatHeaderProps {
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
   /** Fleet fork: the Review tab's Chat | Page switch, at the header's right edge. */
   trailing?: ReactNode;
+  /** The one chat page names the chat (and its machine) in a breadcrumb line above this header. */
+  namedAbove?: boolean;
 }
 
 function resolveRenameCommit(input: {
@@ -92,6 +94,7 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenProjectSettings,
   onFindInThread,
   trailing,
+  namedAbove = false,
 }: ChatHeaderProps) {
   const gt = useGT();
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
@@ -276,7 +279,7 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {machineLabel !== null ? (
+        {machineLabel !== null && !namedAbove ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
@@ -399,13 +402,19 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={activeThreadTitle}
             >
-              <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
+              <h2
+                className={cn("min-w-0", namedAbove && "sr-only")}
+                dir={textDirection(activeThreadTitle)}
+              >
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>
               <ChevronDownIcon
                 aria-hidden
                 data-thread-title-chevron
-                className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
+                className={cn(
+                  "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100",
+                  namedAbove && "opacity-100",
+                )}
               />
             </SharedTooltipTrigger>
           ) : (
