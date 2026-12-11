@@ -160,6 +160,7 @@ import {
   lendAppMessageSender,
   useIsReview,
   useLinkedItemOpensItems,
+  usePhoneItemsInstead,
   useReviewView,
 } from "./review/reviewWindow";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
@@ -2111,6 +2112,8 @@ export default function ChatView(props: ChatViewProps) {
   // Review is the address's (`?review`) with its flag on; a link to an item opens the Items.
   const isReview = useIsReview();
   const linkedItemKey = useLinkedItemOpensItems(isReview);
+  // On a phone a Review item address opens the phone's Work Items screen instead.
+  usePhoneItemsInstead();
   const itemsView = isReview && reviewView === "items";
   const reviewSenderKey =
     isServerThread && activeThreadRef ? scopedThreadKey(activeThreadRef) : null;

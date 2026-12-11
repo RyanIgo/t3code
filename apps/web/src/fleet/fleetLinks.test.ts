@@ -6,6 +6,8 @@ import {
   frameLinkInPlace,
   isOutsideLink,
   itemAddress,
+  itemAddressFor,
+  phoneItemAddress,
   itemHref,
   repoHref,
   withReview,
@@ -119,5 +121,30 @@ describe("one address: links in a hub document", () => {
     expect(frameLinkInPlace({ href: "/images/x.png", target: "" }, origin, doc)).toBeNull();
     expect(frameLinkInPlace({ href: "/fleet/how", target: "" }, origin, doc)).toBeNull();
     expect(frameLinkInPlace({ href: "https://github.com/x", target: "" }, origin, doc)).toBeNull();
+  });
+});
+
+describe("one address on a phone: the phone's Work Items screen", () => {
+  it("turns a Review item address into the phone's screen, item 0 included", () => {
+    expect(phoneItemAddress("/env%201/t%3A1?review&item=4")).toBe(
+      "/hub/items?thread=t%3A1&env=env%201&item=4",
+    );
+    expect(phoneItemAddress("/e1/t1?review&item=0")).toBe("/hub/items?thread=t1&env=e1&item=0");
+    expect(phoneItemAddress("/e1/t1?review&items")).toBe("/hub/items?thread=t1&env=e1");
+  });
+
+  it("leaves every other address alone", () => {
+    expect(phoneItemAddress("/e1/t1?review")).toBeNull();
+    expect(phoneItemAddress("/e1/t1?item=3")).toBeNull();
+    expect(phoneItemAddress("/repos/precon?review&item=3")).toBeNull();
+    expect(phoneItemAddress("/hub/items?thread=t1&item=3")).toBeNull();
+    expect(phoneItemAddress("https://x.example/e/t?review&item=1")).toBeNull();
+  });
+
+  it("gives Needs you links the phone's screen on a phone and Review on a computer", () => {
+    const href = needLink({ threadId: "t1", environmentId: "e1", item: { number: 7 } })!.href;
+    expect(itemAddressFor(href, true)).toBe("/hub/items?thread=t1&env=e1&item=7");
+    expect(itemAddressFor(href, false)).toBe("/e1/t1?review&item=7");
+    expect(itemAddressFor("/e1/t1", true)).toBe("/e1/t1");
   });
 });

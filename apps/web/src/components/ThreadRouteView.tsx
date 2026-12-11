@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import ChatView from "./ChatView";
 import {
   markReviewChatUnavailable,
+  reviewRecoveryShown,
   unavailableChatItemsHref,
   useIsReview,
   useOneAddress,
@@ -70,6 +71,7 @@ export function ThreadRouteView({
   background?: boolean;
 }) {
   const navigate = useNavigate();
+  const reviewRecovery = useReviewRecoveryOn();
   const draftId = target.kind === "draft" ? target.draftId : null;
   const draftSession = useComposerDraftStore((store) =>
     draftId === null ? null : store.getDraftSession(draftId),
@@ -241,6 +243,19 @@ export function ThreadRouteView({
     );
   }
 
+  // A Review link whose chat can't show, for any reason, never leaves a blank page with no sidebar.
+  if (
+    reviewRecoveryShown({
+      review: reviewRecovery && target.kind === "server",
+      background,
+      hasView: view !== null,
+      hasRedirect: redirect !== null,
+      renderState,
+    })
+  ) {
+    view = <MissingReviewChatState threadId={serverThreadRef?.threadId ?? null} />;
+  }
+
   return (
     <SidebarInset
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
@@ -255,15 +270,7 @@ export function ThreadRouteView({
 }
 
 function UnreachableEnvironmentState(props: { readonly threadId: string | null }) {
-  // In Review, keep the sidebar and offer a way out: Leave Review, or the item on the hub.
-  const isReview = useIsReview();
-  const oneAddress = useOneAddress();
-  const review = useReviewNavigation();
-  const router = useRouter();
-  const searchStr = useLocation({ select: (location) => location.searchStr });
-  const reviewExits = oneAddress && isReview;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the layout to keep the sidebar while this dead end shows
-  useEffect(() => (reviewExits ? markReviewChatUnavailable() : undefined), [reviewExits]);
+  const reviewExits = useReviewRecoveryOn();
   return (
     <Empty className="flex-1">
       <EmptyHeader>
@@ -278,26 +285,62 @@ function UnreachableEnvironmentState(props: { readonly threadId: string | null }
         <Button render={<Link to="/settings/connections" />} size="sm">
           <T>Open Environments</T>
         </Button>
-        {reviewExits ? (
-          <>
-            {props.threadId ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  if (props.threadId)
-                    router.history.push(unavailableChatItemsHref(props.threadId, searchStr));
-                }}
-              >
-                <T>Open in Work Items</T>
-              </Button>
-            ) : null}
-            <Button size="sm" variant="outline" onClick={review.leave}>
-              <T>Leave Review</T>
-            </Button>
-          </>
-        ) : null}
+        {reviewExits ? <ReviewRecoveryActions threadId={props.threadId} /> : null}
       </EmptyContent>
     </Empty>
+  );
+}
+
+/** A Review link whose chat can't show here (deleted, missing): the same way out. */
+function MissingReviewChatState(props: { readonly threadId: string | null }) {
+  return (
+    <Empty className="flex-1">
+      <EmptyHeader>
+        <EmptyTitle>
+          <T>Chat not found</T>
+        </EmptyTitle>
+        <EmptyDescription>
+          <T>This chat was deleted or isn't on this machine any more.</T>
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <ReviewRecoveryActions threadId={props.threadId} />
+      </EmptyContent>
+    </Empty>
+  );
+}
+
+/** Whether a dead end here gets Review's way out: the flag is on and the address is Review. */
+function useReviewRecoveryOn(): boolean {
+  const isReview = useIsReview();
+  return useOneAddress() && isReview;
+}
+
+/**
+ * In Review, keeps the sidebar while it shows and offers a way out: the item on the hub's Work
+ * Items page, which still has it, or Leave Review.
+ */
+function ReviewRecoveryActions(props: { readonly threadId: string | null }) {
+  const review = useReviewNavigation();
+  const router = useRouter();
+  const searchStr = useLocation({ select: (location) => location.searchStr });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the layout to keep the sidebar while this dead end shows
+  useEffect(() => markReviewChatUnavailable(), []);
+  const { threadId } = props;
+  return (
+    <>
+      {threadId ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => router.history.push(unavailableChatItemsHref(threadId, searchStr))}
+        >
+          <T>Open in Work Items</T>
+        </Button>
+      ) : null}
+      <Button size="sm" variant="outline" onClick={review.leave}>
+        <T>Leave Review</T>
+      </Button>
+    </>
   );
 }

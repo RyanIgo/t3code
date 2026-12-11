@@ -62,6 +62,27 @@ export function itemAddress(href: string): string {
   return url.searchParams.has("item") ? withReview(href, true) : href;
 }
 
+/**
+ * A chat's Review item address as the phone's Work Items screen, which fits a phone; null for any
+ * other address. `?review&items` opens the chat's list there.
+ */
+export function phoneItemAddress(href: string): string | null {
+  if (!href.startsWith("/") || href.startsWith("//")) return null;
+  const url = new URL(href, "http://x");
+  if (!url.searchParams.has("review")) return null;
+  if (!url.searchParams.has("item") && !url.searchParams.has("items")) return null;
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (parts.length !== 2 || ["hub", "repos", "a", "fleet"].includes(parts[0]!)) return null;
+  const [env, thread] = parts.map((part) => decodeURIComponent(part)) as [string, string];
+  const raw = url.searchParams.get("item");
+  const item = raw !== null && /^\d+$/.test(raw) ? `&item=${raw}` : "";
+  return `/hub/items?thread=${encodeURIComponent(thread)}&env=${encodeURIComponent(env)}${item}`;
+}
+
+/** On a phone, the item address as the phone's screen; otherwise unchanged. */
+export const itemAddressFor = (href: string, phone: boolean): string =>
+  phone ? (phoneItemAddress(itemAddress(href)) ?? itemAddress(href)) : itemAddress(href);
+
 /** Whether a link leaves T3 (another site), the only kind that opens a new tab. */
 export function isOutsideLink(href: string, origin: string): boolean {
   try {

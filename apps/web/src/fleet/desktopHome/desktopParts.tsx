@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 
 import { openReviewWindow, useOneAddress } from "~/components/review/reviewWindow";
+import { useSidebar } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
 
-import { itemHref } from "../fleetLinks";
+import { itemAddressFor, itemHref } from "../fleetLinks";
 import { repoInitials } from "./desktopHomeData";
 
 /** Fleet fork (#11): pieces the desktop home and the desktop repo page share. */
@@ -52,8 +53,11 @@ export function useOpenItem() {
 /** itemHref as every link should use it here: the one Review address with the flag on. */
 export function useItemHref() {
   const oneAddress = useOneAddress();
-  return (threadId: string, environmentId: string | null, item?: number): string =>
-    itemHref(threadId, environmentId, item, oneAddress);
+  const { isMobile } = useSidebar();
+  return (threadId: string, environmentId: string | null, item?: number): string => {
+    const href = itemHref(threadId, environmentId, item, oneAddress);
+    return oneAddress ? itemAddressFor(href, isMobile) : href;
+  };
 }
 
 /**

@@ -2,7 +2,8 @@ import { useRouter, useLocation } from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { isElectron } from "../../env";
-import { hasReviewParam, itemHref, withReview } from "../../fleet/fleetLinks";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { hasReviewParam, itemHref, phoneItemAddress, withReview } from "../../fleet/fleetLinks";
 import { useReleaseFlag } from "../../fleet/releaseFlags";
 
 /**
@@ -73,6 +74,38 @@ export function unavailableChatItemsHref(threadId: string, searchStr: string): s
   const raw = new URLSearchParams(searchStr).get("item");
   const item = raw !== null && /^\d+$/.test(raw) ? Number(raw) : undefined;
   return itemHref(threadId, null, item);
+}
+
+/**
+ * Whether a Review route shows the way-out screen: its chat can't show (deleted or missing on a
+ * connected machine) and nothing else is on screen or on its way. A chat still loading waits.
+ */
+export function reviewRecoveryShown(input: {
+  readonly review: boolean;
+  readonly background: boolean;
+  readonly hasView: boolean;
+  readonly hasRedirect: boolean;
+  readonly renderState: "loading" | "ready" | "missing" | "unreachable";
+}): boolean {
+  if (!input.review || input.background || input.hasView || input.hasRedirect) return false;
+  return input.renderState === "missing";
+}
+
+/**
+ * A Review item address opened on a phone (a pasted link, an old bookmark) swaps itself for the
+ * phone's Work Items screen, which fits; the desktop panel does not.
+ */
+export function usePhoneItemsInstead(): void {
+  // The sidebar's own phone width.
+  const phone = useMediaQuery("(max-width: 767px)");
+  const router = useRouter();
+  const byAddress = useOneAddress();
+  const href = useLocation({ select: (location) => `${location.pathname}${location.searchStr}` });
+  const target = byAddress && phone ? phoneItemAddress(href) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- swaps a Review item address for the phone's screen once per address
+  useEffect(() => {
+    if (target) router.history.replace(target);
+  }, [router, target]);
 }
 
 /** Whether this page shows Review: by the address with the one-address flag on, else by the tab's name. */

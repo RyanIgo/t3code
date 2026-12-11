@@ -12,6 +12,7 @@ import {
   reviewChatUnavailable,
   reviewLeaveAddress,
   reviewOpenAddress,
+  reviewRecoveryShown,
   unavailableChatItemsHref,
 } from "./reviewWindow";
 
@@ -129,5 +130,28 @@ describe("one address: Review on a chat whose machine isn't connected", () => {
     expect(unavailableChatItemsHref("t1", "?review&item=0")).toBe("/hub/items?thread=t1&item=0");
     expect(unavailableChatItemsHref("t1", "?review&items")).toBe("/hub/items?thread=t1");
     expect(unavailableChatItemsHref("t1", "?review&item=x")).toBe("/hub/items?thread=t1");
+  });
+});
+
+describe("one address: Review on a chat that can't show on a connected machine", () => {
+  const base = {
+    review: true,
+    background: false,
+    hasView: false,
+    hasRedirect: false,
+    renderState: "missing" as const,
+  };
+
+  it("shows the way out for a deleted or missing chat with nothing else on screen", () => {
+    expect(reviewRecoveryShown(base)).toBe(true);
+  });
+
+  it("stays out of the way when not in Review, in the background, or when something else shows", () => {
+    expect(reviewRecoveryShown({ ...base, review: false })).toBe(false);
+    expect(reviewRecoveryShown({ ...base, background: true })).toBe(false);
+    expect(reviewRecoveryShown({ ...base, hasView: true })).toBe(false);
+    expect(reviewRecoveryShown({ ...base, hasRedirect: true })).toBe(false);
+    expect(reviewRecoveryShown({ ...base, renderState: "loading" })).toBe(false);
+    expect(reviewRecoveryShown({ ...base, renderState: "ready" })).toBe(false);
   });
 });
