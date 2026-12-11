@@ -38,7 +38,7 @@ import { SteerButton } from "../phoneRepos/PhoneReposPage";
 import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
 import { useDictation } from "../workItems/dictation";
 import { ForYouBox } from "../workItems/ForYouBox";
-import { Linked } from "../workItems/LinkedText";
+import { Linked, RichText } from "../workItems/LinkedText";
 import {
   AgentDot,
   ItemStatusSheet,
@@ -289,19 +289,20 @@ function CheckCard(props: {
       )}
     >
       <div className="flex items-start gap-2">
-        <span className={cn("min-w-0 flex-1 text-sm", computer && "text-muted-foreground")}>
-          <Linked text={check.test.text} />
+        <div className={cn("min-w-0 flex-1 text-sm", computer && "text-muted-foreground")}>
+          <RichText text={check.test.text} className="[&>p:first-child]:font-semibold" />
           {check.test.pass ? (
-            <span className="mt-1 block text-xs text-muted-foreground">
-              Passing: <Linked text={check.test.pass} />
-            </span>
+            <div className="mt-1 text-xs text-muted-foreground">
+              <span className="font-medium">Passing:</span>
+              <RichText text={check.test.pass} />
+            </div>
           ) : null}
           {check.test.build ? (
             <span className="mt-1 block text-xs text-muted-foreground">
               Build {check.test.build.slice(0, 7)}
             </span>
           ) : null}
-        </span>
+        </div>
         {atComputer ? null : <WhereTag where={check.where} short />}
       </div>
       {check.outcome ? (
@@ -429,11 +430,7 @@ function ItemView(props: {
           </p>
         ) : null}
         <ForYouBox key={item.id} item={item} touch />
-        {item.details ? (
-          <p className="text-sm whitespace-pre-wrap">
-            <Linked text={item.details} />
-          </p>
-        ) : null}
+        {item.details ? <RichText text={item.details} className="text-sm" /> : null}
         {item.images.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {item.images.map((id) => (

@@ -72,7 +72,7 @@ import { itemActivityRows, type ActivityRow } from "./activity";
 import { CreateItemForm } from "./CreateItemForm";
 import { ForYouBox } from "./ForYouBox";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
-import { Linked } from "./LinkedText";
+import { Linked, RichText } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import { ChatArchiveDelete, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
@@ -1371,11 +1371,7 @@ function ItemCard(props: {
           </Section>
         ) : null}
         <Section label="Details">
-          {item.details ? (
-            <p className="whitespace-pre-wrap">{item.details}</p>
-          ) : (
-            <Muted>None</Muted>
-          )}
+          {item.details ? <RichText text={item.details} /> : <Muted>None</Muted>}
           {item.right ? (
             <p className="mt-1.5">
               <span className="text-muted-foreground">Right looks like: </span>
@@ -1759,12 +1755,11 @@ function CommentCard(props: {
             </Tip>
           ) : null}
         </Kicker>
-        <div className="font-semibold">
-          <Linked text={comment.text} />
-        </div>
+        <RichText text={comment.text} className="[&>p:first-child]:font-semibold" />
         {comment.pass ? (
-          <div className="text-xs text-muted-foreground">
-            Pass: <Linked text={comment.pass} />
+          <div className="mt-1 text-xs text-muted-foreground">
+            <span className="font-medium">Pass:</span>
+            <RichText text={comment.pass} />
           </div>
         ) : null}
         {comment.build || comment.preview ? (
@@ -1805,9 +1800,7 @@ function CommentCard(props: {
     return (
       <div className="mb-2 rounded-lg border border-l-4 border-success/30 border-l-success bg-success/5 px-3 py-2">
         <Kicker tone="text-success">Decided</Kicker>
-        <div className="whitespace-pre-wrap">
-          <Linked text={comment.text} />
-        </div>
+        <RichText text={comment.text} />
         {comment.source ? (
           <div className="mt-1 text-xs text-muted-foreground">Where: {comment.source}</div>
         ) : null}
@@ -1843,9 +1836,7 @@ function CommentCard(props: {
     return (
       <div className="mb-2 rounded-lg border border-l-4 border-primary/30 border-l-primary bg-primary/5 px-3 py-2">
         <Kicker tone="text-primary">What I took from your review</Kicker>
-        <div className="whitespace-pre-wrap">
-          <Linked text={comment.text} />
-        </div>
+        <RichText text={comment.text} />
       </div>
     );
   }

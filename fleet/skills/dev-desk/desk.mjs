@@ -783,7 +783,7 @@ async function items(sub, allArgs) {
   items status <#n> waiting|parked "<reason>"   # Waiting: on whom/what. Parked: when to pick it up.
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
   items note <#n> "<text>"                      # what you did, with the link to look at
-  items test <#n> "<what to check>" --build <commit sha> --preview <url> [--pass "<what passing looks like>"] [--where phone|computer] [--replace <card id>]
+  items test <#n> "<what to check>" --build <commit sha> --preview <url> [--pass "<what passing looks like>"] [--where phone|computer] [--replace <card id>]   # layout: a title line, then one numbered step per line (max 6); --pass as "- " bullets
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items ask <#n> "<question>" "<choice>" "<choice>" [...]
   items ask-general "<question>" "<choice>" "<choice>" [...]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>

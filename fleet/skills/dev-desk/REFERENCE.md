@@ -88,6 +88,14 @@ desk audit list | audit summary [--since <iso>]
 
 **Cards**
 
+- **Card layout (Rigo 2026-12-10: no run-on sentences).** One short title line, then the steps one per line, numbered, each "do this → you see that", at most 6. Split a bigger check into more cards; group phone and computer into separate cards (`--where`). `--pass` is one or two short bullets. Write real line breaks in the argument:
+  ```
+  items test 101 "Review keeps your place
+  1. Open a repo chat, press Review → the sidebar hides, same tab
+  2. Press Leave Review → same chat, sidebar back
+  3. Open Review, press Back → where you were, with the sidebar" --pass "- Review never sticks" --build <sha> --preview <url> --where computer
+  ```
+  The card shows numbered lines and `-` bullets as lists.
 - A card's link opens the exact screen (Rigo 2026-12-10): for a Work Item, `<preview>/hub/items?thread=<url-encoded chat id>&item=<n>`, never the front page. The preview runs on a copy of hub data: before a card for an item created after that copy, restart it with `--fresh-data`, open the link yourself and see the item.
 - Every card names its build and preview (#82). The hub refuses a card without either, and a production link (live hub, an app's live site, any public host) unless the item went out in a deployed batch.
 - Say where a check can be done: `--where computer` (running app, Review window, Excel, dev build) or `--where phone` (a screenshot or the live site settles it). His phone marks each 📱 or 💻 and greys out the 💻 ones.
