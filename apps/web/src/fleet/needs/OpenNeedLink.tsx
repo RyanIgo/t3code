@@ -4,8 +4,7 @@ import { ArrowRightIcon, ExternalLinkIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { useSidebar } from "~/components/ui/sidebar";
 
-import { isOutsideLink, itemAddressFor, linkClick, ONE_CHAT_FLAG } from "../fleetLinks";
-import { useReleaseFlag } from "../releaseFlags";
+import { isOutsideLink, itemAddressFor, linkClick } from "../fleetLinks";
 import type { NeedLink } from "./needsData";
 
 /**
@@ -26,9 +25,8 @@ export function OpenNeedLink(props: {
   const router = useRouter();
   // On a phone an item opens on the phone's Work Items screen, which fits it.
   const { isMobile } = useSidebar();
-  const oneChat = useReleaseFlag(ONE_CHAT_FLAG);
   if (!props.link) return null;
-  const link = { ...props.link, href: itemAddressFor(props.link.href, isMobile, oneChat) };
+  const link = { ...props.link, href: itemAddressFor(props.link.href, isMobile) };
   const inPlace = !isOutsideLink(link.href, window.location.origin);
   const href = router.history.createHref(link.href);
   const Icon = inPlace ? ArrowRightIcon : ExternalLinkIcon;

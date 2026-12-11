@@ -9,14 +9,7 @@ import { T } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
-import {
-  markReviewChatUnavailable,
-  reviewRecoveryShown,
-  unavailableChatItemsHref,
-  useIsReview,
-  useOneChatPage,
-  useReviewNavigation,
-} from "./review/reviewWindow";
+import { reviewRecoveryShown, unavailableChatItemsHref, useIsReview } from "./review/reviewWindow";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
@@ -310,35 +303,19 @@ function MissingReviewChatState(props: { readonly threadId: string | null }) {
   );
 }
 
-/**
- * In Review, keeps the sidebar while it shows and offers a way out: the item on the hub's Work
- * Items page, which still has it, or Leave Review.
- */
+/** A way out of a chat that can't show: the item on the hub's Work Items page, which still has it. */
 function ReviewRecoveryActions(props: { readonly threadId: string | null }) {
-  const review = useReviewNavigation();
-  // The one chat page has no Review to leave.
-  const oneChat = useOneChatPage();
   const router = useRouter();
   const searchStr = useLocation({ select: (location) => location.searchStr });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the layout to keep the sidebar while this dead end shows
-  useEffect(() => markReviewChatUnavailable(), []);
   const { threadId } = props;
+  if (!threadId) return null;
   return (
-    <>
-      {threadId ? (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => router.history.push(unavailableChatItemsHref(threadId, searchStr))}
-        >
-          <T>Open in Work Items</T>
-        </Button>
-      ) : null}
-      {oneChat ? null : (
-        <Button size="sm" variant="outline" onClick={review.leave}>
-          <T>Leave Review</T>
-        </Button>
-      )}
-    </>
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => router.history.push(unavailableChatItemsHref(threadId, searchStr))}
+    >
+      <T>Open in Work Items</T>
+    </Button>
   );
 }

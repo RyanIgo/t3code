@@ -161,7 +161,6 @@ import {
   lendAppMessageSender,
   useIsReview,
   useLinkedItemOpensItems,
-  useOneChatPage,
   usePhoneItemsInstead,
   useReviewView,
 } from "./review/reviewWindow";
@@ -2111,10 +2110,8 @@ export default function ChatView(props: ChatViewProps) {
   const sendAppMessageStable = useStableCallback(sendAppMessage);
   // Fleet fork: Review pane pages send their feedback into this chat through it.
   const reviewView = useReviewView();
-  // Review is the address's (`?review`) with its flag on; a link to an item opens the Items.
+  // The one chat page (a chat's own address on a computer); a link to an item opens the Items.
   const isReview = useIsReview();
-  // The one chat page names the chat in a breadcrumb line on top, not in its header.
-  const oneChatPage = useOneChatPage() && isReview;
   const linkedItemKey = useLinkedItemOpensItems(isReview);
   // On a phone a Review item address opens the phone's Work Items screen instead.
   usePhoneItemsInstead();
@@ -3691,7 +3688,8 @@ export default function ChatView(props: ChatViewProps) {
       >
         {isReview && isServerThread && activeThreadRef ? (
           <>
-            {oneChatPage && !embedded ? (
+            {/* The one chat page names the chat in a breadcrumb line on top, not in its header. */}
+            {!embedded ? (
               <ChatPlaceLine
                 environmentId={activeThreadRef.environmentId}
                 threadId={activeThreadRef.threadId}
@@ -3743,7 +3741,7 @@ export default function ChatView(props: ChatViewProps) {
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
               {...(isReview ? { trailing: <ReviewViewSwitch /> } : {})}
-              {...(oneChatPage ? { namedAbove: true } : {})}
+              {...(isReview ? { namedAbove: true } : {})}
             />
           </header>
         )}

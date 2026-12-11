@@ -19,67 +19,50 @@ export const chatHref = (threadId: string, environmentId: string | null): string
     ? `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`
     : undefined;
 
-/** The one chat page's release flag: the Review layout is the chat; `?review` only forwards. */
-export const ONE_CHAT_FLAG = "2729ed572064";
-
 /**
  * A Work Item's address: its chat with the item open, or the hub's Work Items page when no machine
- * has the chat. With `review`, its Items open (`?review&item=N`, `?review&items`; item 0 is Agent
- * asks); with `oneChat` the same link without `?review`.
+ * has the chat. With `items`, the chat's Items open even with no item (`?items`; item 0 is Agent
+ * asks).
  */
 export const itemHref = (
   threadId: string,
   environmentId: string | null,
   item?: number,
-  review = false,
-  oneChat = false,
+  items = false,
 ): string => {
   const chat = chatHref(threadId, environmentId);
-  if (chat && review) {
-    const open = item === undefined ? "items" : `item=${item}`;
-    return oneChat ? `${chat}?${open}` : `${chat}?review&${open}`;
-  }
+  if (chat && items && item === undefined) return `${chat}?items`;
   if (chat) return item === undefined ? chat : `${chat}?item=${item}`;
   return `/hub/items?thread=${encodeURIComponent(threadId)}${item === undefined ? "" : `&item=${item}`}`;
 };
 
-/** Whether an address's search string asks for Review. */
-export const hasReviewParam = (search: string): boolean =>
-  new URLSearchParams(search).has("review");
-
-/** `href` (an in-app path) with Review on or off; everything else on it is kept. */
-export function withReview(href: string, on: boolean): string {
+/** `href` (an in-app path) without an old `?review` (R10); everything else on it is kept. */
+export function withoutReview(href: string): string {
   const url = new URL(href, "http://x");
   url.searchParams.delete("review");
   // A bare flag (`items`) stays bare, not `items=`.
-  const rest = url.searchParams.toString().replace(/=(?=&|$)/g, "");
-  // Review leads, so every link to the same item is the same address.
-  const search = on ? (rest ? `review&${rest}` : "review") : rest;
+  const search = url.searchParams.toString().replace(/=(?=&|$)/g, "");
   return `${url.pathname}${search ? `?${search}` : ""}${url.hash}`;
 }
 
 /**
- * An in-app link as the one address. A chat link to an item (`?item=N`) becomes its Review
- * Items address; everything else is unchanged. With `oneChat` the chat is that page: a
- * link loses any `?review` (an old address forwards) and keeps the rest.
+ * An in-app link as the one address. The chat is one page: a link loses any old `?review` (the
+ * address forwards) and keeps the rest; everything else is unchanged.
  */
-export function itemAddress(href: string, oneChat = false): string {
+export function itemAddress(href: string): string {
   if (!href.startsWith("/") || href.startsWith("//")) return href;
   const url = new URL(href, "http://x");
   if (url.pathname.startsWith("/hub/") || url.pathname.startsWith("/repos/")) return href;
-  if (oneChat) return url.searchParams.has("review") ? withReview(href, false) : href;
-  return url.searchParams.has("item") ? withReview(href, true) : href;
+  return url.searchParams.has("review") ? withoutReview(href) : href;
 }
 
 /**
- * A chat's Review item address as the phone's Work Items screen, which fits a phone; null for any
- * other address. `?review&items` opens the chat's list there. With `oneChat` a chat's
- * item address needs no `?review`.
+ * A chat's item address (`?item=N`, `?items`) as the phone's Work Items screen, which fits a
+ * phone; null for any other address.
  */
-export function phoneItemAddress(href: string, oneChat = false): string | null {
+export function phoneItemAddress(href: string): string | null {
   if (!href.startsWith("/") || href.startsWith("//")) return null;
   const url = new URL(href, "http://x");
-  if (!oneChat && !url.searchParams.has("review")) return null;
   if (!url.searchParams.has("item") && !url.searchParams.has("items")) return null;
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts.length !== 2 || ["hub", "repos", "a", "fleet"].includes(parts[0]!)) return null;
@@ -90,10 +73,8 @@ export function phoneItemAddress(href: string, oneChat = false): string | null {
 }
 
 /** On a phone, the item address as the phone's screen; otherwise unchanged. */
-export const itemAddressFor = (href: string, phone: boolean, oneChat = false): string =>
-  phone
-    ? (phoneItemAddress(itemAddress(href, oneChat), oneChat) ?? itemAddress(href, oneChat))
-    : itemAddress(href, oneChat);
+export const itemAddressFor = (href: string, phone: boolean): string =>
+  phone ? (phoneItemAddress(itemAddress(href)) ?? itemAddress(href)) : itemAddress(href);
 
 /** The first part of an in-app path that is a page of its own, not a chat's machine. */
 const NOT_A_MACHINE = new Set([
@@ -153,8 +134,6 @@ export function frameLinkInPlace(
     readonly anyTarget?: boolean;
     /** The framed page's own address, for its relative links. */
     readonly base?: string;
-    /** the chat is one page, so links drop `?review`. */
-    readonly oneChat?: boolean;
   } = {},
 ): string | null {
   const leaves =
@@ -169,7 +148,7 @@ export function frameLinkInPlace(
   }
   if (url.origin !== origin || url.pathname.startsWith("/fleet/")) return null;
   if (options.anyTarget && !isAppPagePath(url.pathname)) return null;
-  return itemAddress(`${url.pathname}${url.search}${url.hash}`, options.oneChat);
+  return itemAddress(`${url.pathname}${url.search}${url.hash}`);
 }
 
 /** One of T3's own pages: Home and hub screens, a repo, a document, or a chat; not a file. */
@@ -184,7 +163,6 @@ export function installFrameLinksInPlace(
   doc: Document | null | undefined,
   open: (path: string) => void,
   anyTarget = false,
-  oneChat = false,
 ): void {
   if (!doc || inPlaceDocs.has(doc)) return;
   inPlaceDocs.add(doc);
@@ -198,7 +176,7 @@ export function installFrameLinksInPlace(
     const path = frameLinkInPlace(
       { href: anchor.getAttribute("href") ?? "", target: anchor.target },
       window.location.origin,
-      { anyTarget, base: doc.URL, oneChat },
+      { anyTarget, base: doc.URL },
     );
     if (path === null) return;
     event.preventDefault();

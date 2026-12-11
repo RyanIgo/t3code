@@ -41,7 +41,7 @@ import {
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import { linkClick } from "../fleetLinks";
-import { useIsReview, useOneChatPage } from "../../components/review/reviewWindow";
+import { useIsReview } from "../../components/review/reviewWindow";
 import { ChatPlaceLine } from "../chatPage/PlaceCrumbs";
 import {
   itemVisitOf,
@@ -243,9 +243,7 @@ function WorkItemsOnHub(props: {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const groups = groupItems(items);
   // The one chat page: where the chat belongs, on its own line above the bar.
-  const onChatPage = useIsReview();
-  const oneChat = useOneChatPage();
-  const placeLine = onChatPage && oneChat;
+  const placeLine = useIsReview();
   const active = shownItem({ items, loaded, selected, linked });
   const missing = missingLinked({ items, loaded, selected, linked });
   // Where "next" goes: the next item that needs Rigo, else the next open item in the list.

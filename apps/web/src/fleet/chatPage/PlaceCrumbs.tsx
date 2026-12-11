@@ -234,7 +234,7 @@ function ChatCrumbsOf(
     item: props.item
       ? {
           ...props.item,
-          href: itemHref(props.threadId, props.environmentId, props.item.number, true, true),
+          href: itemHref(props.threadId, props.environmentId, props.item.number, true),
         }
       : null,
   });

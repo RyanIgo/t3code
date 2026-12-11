@@ -10,7 +10,7 @@ import {
   phoneItemAddress,
   itemHref,
   repoHref,
-  withReview,
+  withoutReview,
 } from "./fleetLinks";
 
 describe("fleet link addresses", () => {
@@ -35,14 +35,14 @@ describe("fleet link addresses", () => {
   });
 });
 
-// One address per Work Item, the chat's Review with the item open; every entry point.
+// One address per Work Item, the chat with the item open; every entry point.
 describe("#101 one Work Item address", () => {
   const ON = true;
 
-  it("is the chat's Review with the item, including item 0 (Agent asks)", () => {
-    expect(itemHref("t:1", "env 1", 34, ON)).toBe("/env%201/t%3A1?review&item=34");
-    expect(itemHref("t:1", "env 1", 0, ON)).toBe("/env%201/t%3A1?review&item=0");
-    expect(itemHref("t:1", "env 1", undefined, ON)).toBe("/env%201/t%3A1?review&items");
+  it("is the chat with the item, including item 0 (Agent asks)", () => {
+    expect(itemHref("t:1", "env 1", 34, ON)).toBe("/env%201/t%3A1?item=34");
+    expect(itemHref("t:1", "env 1", 0, ON)).toBe("/env%201/t%3A1?item=0");
+    expect(itemHref("t:1", "env 1", undefined, ON)).toBe("/env%201/t%3A1?items");
   });
 
   it("keeps the hub's Work Items page for a chat no machine has, item 0 included", () => {
@@ -65,9 +65,10 @@ describe("#101 one Work Item address", () => {
     expect(itemAddress("https://example.com/x?item=1")).toBe("https://example.com/x?item=1");
   });
 
-  it("sets and clears Review without touching the rest", () => {
-    expect(withReview("/e/t?item=3#a", true)).toBe("/e/t?review&item=3#a");
-    expect(withReview("/e/t?review&item=3", false)).toBe("/e/t?item=3");
+  it("clears an old ?review without touching the rest", () => {
+    expect(withoutReview("/e/t?review&item=3#a")).toBe("/e/t?item=3#a");
+    expect(withoutReview("/e/t?review&items")).toBe("/e/t?items");
+    expect(withoutReview("/e/t?review")).toBe("/e/t");
   });
 
   it("opens only other sites in a new tab", () => {
@@ -81,16 +82,14 @@ describe("#101 one Work Item address", () => {
     const origin = "https://hub.example";
     expect(frameLinkInPlace({ href: "/e/t", target: "_top" }, origin)).toBe("/e/t");
     expect(frameLinkInPlace({ href: "/e/t", target: "_blank" }, origin)).toBe("/e/t");
-    expect(frameLinkInPlace({ href: "/e/t?item=2", target: "_blank" }, origin)).toBe(
-      "/e/t?review&item=2",
-    );
+    expect(frameLinkInPlace({ href: "/e/t?item=2", target: "_blank" }, origin)).toBe("/e/t?item=2");
     expect(frameLinkInPlace({ href: "/fleet/how", target: "_top" }, origin)).toBeNull();
     expect(frameLinkInPlace({ href: "/e/t", target: "" }, origin)).toBeNull();
     expect(frameLinkInPlace({ href: "https://github.com/x", target: "_blank" }, origin)).toBeNull();
   });
 });
 
-describe("a chat's Work Item address without Review", () => {
+describe("a chat's Work Item address", () => {
   it("is the chat with the item open", () => {
     expect(itemHref("t1", "e1", 3)).toBe("/e1/t1?item=3");
     expect(itemHref("t1", "e1", 0)).toBe("/e1/t1?item=0");
@@ -107,7 +106,7 @@ describe("one address: links in a hub document", () => {
       "/repos/precon",
     );
     expect(frameLinkInPlace({ href: "/e1/t1?item=4", target: "" }, origin, doc)).toBe(
-      "/e1/t1?review&item=4",
+      "/e1/t1?item=4",
     );
     expect(frameLinkInPlace({ href: "/a/def456", target: "_self" }, origin, doc)).toBe("/a/def456");
     expect(frameLinkInPlace({ href: "/hub/overview", target: "" }, origin, doc)).toBe(
@@ -125,26 +124,28 @@ describe("one address: links in a hub document", () => {
 });
 
 describe("one address on a phone: the phone's Work Items screen", () => {
-  it("turns a Review item address into the phone's screen, item 0 included", () => {
-    expect(phoneItemAddress("/env%201/t%3A1?review&item=4")).toBe(
+  it("turns a chat's item address into the phone's screen, item 0 included", () => {
+    expect(phoneItemAddress("/env%201/t%3A1?item=4")).toBe(
       "/hub/items?thread=t%3A1&env=env%201&item=4",
     );
-    expect(phoneItemAddress("/e1/t1?review&item=0")).toBe("/hub/items?thread=t1&env=e1&item=0");
-    expect(phoneItemAddress("/e1/t1?review&items")).toBe("/hub/items?thread=t1&env=e1");
+    expect(phoneItemAddress("/e1/t1?item=0")).toBe("/hub/items?thread=t1&env=e1&item=0");
+    expect(phoneItemAddress("/e1/t1?items")).toBe("/hub/items?thread=t1&env=e1");
+    // An old Review address too.
+    expect(phoneItemAddress("/e1/t1?review&item=4")).toBe("/hub/items?thread=t1&env=e1&item=4");
   });
 
   it("leaves every other address alone", () => {
     expect(phoneItemAddress("/e1/t1?review")).toBeNull();
-    expect(phoneItemAddress("/e1/t1?item=3")).toBeNull();
+    expect(phoneItemAddress("/e1/t1")).toBeNull();
     expect(phoneItemAddress("/repos/precon?review&item=3")).toBeNull();
     expect(phoneItemAddress("/hub/items?thread=t1&item=3")).toBeNull();
     expect(phoneItemAddress("https://x.example/e/t?review&item=1")).toBeNull();
   });
 
-  it("gives Needs you links the phone's screen on a phone and Review on a computer", () => {
+  it("gives Needs you links the phone's screen on a phone and the chat on a computer", () => {
     const href = needLink({ threadId: "t1", environmentId: "e1", item: { number: 7 } })!.href;
     expect(itemAddressFor(href, true)).toBe("/hub/items?thread=t1&env=e1&item=7");
-    expect(itemAddressFor(href, false)).toBe("/e1/t1?review&item=7");
+    expect(itemAddressFor(href, false)).toBe("/e1/t1?item=7");
     expect(itemAddressFor("/e1/t1", true)).toBe("/e1/t1");
   });
 });

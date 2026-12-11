@@ -23,13 +23,11 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
-import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
-import { realtimeOn } from "./fleetReleaseFlags.ts";
 
 const POLL = Duration.seconds(15);
 const HEARTBEAT_MS = 2 * 60_000;
@@ -159,8 +157,6 @@ export const layer = Layer.effectDiscard(
       reportOnce(onChange).pipe(Effect.catchCause(reportFailure));
     // The regular check: any change, and the 2-minute heartbeat.
     yield* forkParked(report().pipe(Effect.repeat(Schedule.spaced(POLL))));
-    const config = yield* ServerConfig.ServerConfig;
-    if (!realtimeOn(config.devUrl !== undefined)) return;
     // Also report as soon as a chat's state changes, at most once a second.
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const changed = yield* Queue.sliding<void>(1);
