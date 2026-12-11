@@ -90,10 +90,10 @@ desk audit list | audit summary [--since <iso>]
 
 - **Card layout (Rigo 2026-12-10: no run-on sentences).** One short title line, then the steps one per line, numbered, each "do this → you see that", at most 6. Split a bigger check into more cards; group phone and computer into separate cards (`--where`). `--pass` is one or two short bullets. Write real line breaks in the argument:
   ```
-  items test 101 "Review keeps your place
-  1. Open a repo chat, press Review → the sidebar hides, same tab
-  2. Press Leave Review → same chat, sidebar back
-  3. Open Review, press Back → where you were, with the sidebar" --pass "- Review never sticks" --build <sha> --preview <url> --where computer
+  items test 104 "Top line leads back
+  1. Open a chat → top line reads Home › repo › chat
+  2. Click the repo step → the repo page
+  3. Press Back → the same chat, same item open" --pass "- Every step opens its page" --build <sha> --preview <url> --where computer
   ```
   The card shows numbered lines and `-` bullets as lists.
 - A card's link opens the exact screen (Rigo 2026-12-10): for a Work Item, `<preview>/hub/items?thread=<url-encoded chat id>&item=<n>`, never the front page. The preview runs on a copy of hub data: before a card for an item created after that copy, restart it with `--fresh-data`, open the link yourself and see the item.
