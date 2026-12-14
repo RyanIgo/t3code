@@ -40,6 +40,11 @@
       "stage": "dev",
       "what": "Sidebar views Needs me | Pinned | Repos (no Active): Needs you as icons, For your review one line per chat, an Agents working count; chats pinned per person on the hub, drag to sort; the Repos list busiest first",
       "item": "#127 Sidebar: Needs me, Pinned and Repos views"
+    },
+    "556eea0c1182": {
+      "stage": "dev",
+      "what": "Work Item card slimmed: one status chip (tap for the step trail), one Your turn block, the conversation takes the rest, details in a ⋯ menu; one reply box typed Answer / Feedback / Other, and the auditor reads Feedback",
+      "item": "#130 Work Item card: slimmer, one reply box with typed feedback"
     }
   }
 }
