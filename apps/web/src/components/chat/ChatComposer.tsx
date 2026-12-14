@@ -161,7 +161,11 @@ import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
-import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
+import {
+  ComposerSpeechButton,
+  ComposerSpeechRecordingPill,
+  ComposerSpeechSetupButton,
+} from "./ComposerSpeechButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
@@ -329,6 +333,7 @@ import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
 import { useReleaseFlag } from "~/fleet/releaseFlags";
+import { CHAT_PAGE_BITS_FLAG } from "~/fleet/chatPage/chatPageBits";
 import { PHONE_SEND_FLAG } from "~/fleet/phoneTabs/phoneTabs";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
@@ -2635,6 +2640,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
   // Fleet fork (#28): the collapsed phone composer keeps the mic beside send.
   const collapsedMicOn = useReleaseFlag(PHONE_SEND_FLAG);
+  const micAlwaysShown = useReleaseFlag(CHAT_PAGE_BITS_FLAG);
 
   // Escape dismisses the suggestion so Tab moves focus again.
   const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
@@ -4375,6 +4381,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           onStart={() => void speechInput.start()}
                         />
                       </>
+                    ) : micAlwaysShown ? (
+                      <ComposerSpeechSetupButton
+                        disabled={dictationDisabled}
+                        onOpen={() =>
+                          void navigate({
+                            to: "/settings/voice",
+                            hash: "voice-transcription-destination",
+                          })
+                        }
+                      />
                     ) : null}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}

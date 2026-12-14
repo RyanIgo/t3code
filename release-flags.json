@@ -15,6 +15,11 @@
       "stage": "dev",
       "what": "A repo's Work Items on a page of its own (/repos/<repo>/items): one click from Home's repo rows, the repo page and an agent's card; test cards run in place with the preview beside the item",
       "item": "#123 Repo page: a full-screen Work Items view, and a faster flow from the repo cards"
+    },
+    "0a096d45fe14": {
+      "stage": "dev",
+      "what": "Chat page: the mic is always in the composer (opens Voice settings when voice isn't set up), a pull request tab closes itself once its PR merges, and the chat header no longer repeats the repo the breadcrumb shows",
+      "item": "#126 Chat page: dictation, merged PRs close, header without repeats"
     }
   }
 }
