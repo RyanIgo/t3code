@@ -71,7 +71,11 @@ describe("remind me at my computer", () => {
 
   it("drops a need's reminder once what was raised is answered", () => {
     let state = apply(emptyItems(), { op: "create", title: "Datto" }).state;
-    state = apply(state, { op: "block", item: 1, kind: "stuck", text: "Reboot it" }, "agent").state;
+    state = apply(
+      state,
+      { op: "block", type: "blocking", item: 1, kind: "stuck", text: "Reboot it" },
+      "agent",
+    ).state;
     const doc = { workItems: { a: state } };
     const item = state.items[0];
     changeReminder(

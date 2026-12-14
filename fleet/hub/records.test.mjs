@@ -43,7 +43,14 @@ function hub() {
   items = step(items, { op: "create", title: "To Do links open in an embedded tab" }, at(1));
   items = step(
     items,
-    { op: "block", item: 29, kind: "question", text: "Build on HP-ENVY?", options: ["Yes", "No"] },
+    {
+      op: "block",
+      type: "blocking",
+      item: 29,
+      kind: "question",
+      text: "Build on HP-ENVY?",
+      options: ["Yes", "No"],
+    },
     at(2),
     "agent",
   );

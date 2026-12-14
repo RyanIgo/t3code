@@ -59,14 +59,11 @@ export function needsView(
   rowSnoozes = {},
   apps = new Map(),
   extra = [],
-  options = {},
 ) {
-  // Flag 87d92b07bf36: typed entries; a post-release ask stays off every list until live.
-  const types = options.types === true;
-  const listed = needsList(workItems, chats, nowMs, apps, extra, { types });
+  // Typed entries; a post-release ask stays off every list until live.
+  const listed = needsList(workItems, chats, nowMs, apps, extra);
   // What a phone ask shows of its type, and whether it waits for the deploy.
   const typed = (state, item, raised, fallback) => {
-    if (!types) return {};
     const type = typeOf(raised, fallback);
     if (type === "post-release" && !itemLive(state, item)) return null;
     return {
@@ -202,7 +199,8 @@ export function needsView(
     toTest,
     held,
     // The screens group Needs you by type in this order (the one constant, needTypes.mjs).
-    ...(types ? { typeOrder: NEED_ORDER, firstRoles: FIRST_ROLES } : {}),
+    typeOrder: NEED_ORDER,
+    firstRoles: FIRST_ROLES,
   };
 }
 

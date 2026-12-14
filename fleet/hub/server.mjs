@@ -84,7 +84,6 @@ import {
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
-import { needTypesOn } from "./needTypes.mjs";
 import { deployPickOn } from "./deployPick.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
 import { moveRetiredAsks, retiredAskError } from "./oneAsk.mjs";
@@ -153,8 +152,7 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
-// Every Needs you entry has a type (needTypes.mjs), behind release flag 87d92b07bf36: on a
-// preview hub, and on live once a release batch turned the flag on. HUB_NEED_TYPES=on|off overrides.
+// The release flags (release-flags.json), read once at boot.
 const RELEASE_FLAGS = (() => {
   for (const where of ["./release-flags.json", "../../release-flags.json"])
     try {
@@ -164,11 +162,6 @@ const RELEASE_FLAGS = (() => {
     }
   return null;
 })();
-const NEED_TYPES_ON = needTypesOn({
-  environment: HUB_ENVIRONMENT,
-  override: process.env.HUB_NEED_TYPES,
-  flags: RELEASE_FLAGS,
-});
 // Deploy names the batch it was pressed for; stale approved batches close (deployPick.mjs),
 // behind release flag 9568ff44b804. HUB_DEPLOY_PICK=on|off overrides.
 const DEPLOY_PICK_ON = deployPickOn({
@@ -1136,7 +1129,6 @@ setInterval(() => {
       Date.now(),
       projectAppsNow(),
       accountabilityNeeds(doc, chats),
-      { types: NEED_TYPES_ON },
     );
     const plan = planAlert(
       alertState,
@@ -1811,7 +1803,6 @@ function needsBody() {
     rowSnoozesOf(doc),
     projectAppsNow(),
     accountabilityNeeds(doc, chats),
-    { types: NEED_TYPES_ON },
   );
   // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
   const threads = reportedThreads();
@@ -1928,7 +1919,6 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       role: roleIn(doc),
       proof,
       handoffs: HANDOFFS_ON,
-      needTypes: NEED_TYPES_ON,
       deployPick: DEPLOY_PICK_ON,
     });
     if (result.error) {

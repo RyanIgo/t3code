@@ -2,7 +2,7 @@ import { cn } from "~/lib/utils";
 
 import { NEED_TYPE_LABEL, type NeedType } from "./needsData";
 
-/** Fleet fork (flag 87d92b07bf36): the grey tag naming a Needs you row's type. */
+/** Fleet fork: the grey tag naming a Needs you row's type. */
 export function NeedTypeBadge(props: { readonly type: NeedType; readonly className?: string }) {
   return (
     <span

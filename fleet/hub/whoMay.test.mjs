@@ -94,7 +94,7 @@ describe("#93: the table", () => {
     ["dev", { op: "comment", kind: "test" }, { kind: "ui" }, "go"],
     ["dev", { op: "comment", kind: "test" }, { kind: "plumbing" }, "refused"],
     ["helper", { op: "comment", kind: "test" }, { kind: "ui" }, "refused"],
-    ["helper", { op: "comment", kind: "question" }, null, "go"],
+    ["helper", { op: "comment", kind: "question", type: "question" }, null, "go"],
     ["helper", { op: "progress" }, null, "go"],
     ["auditor", { op: "comment", kind: "note" }, null, "refused"],
     ["rigo", { op: "status", status: "done" }, null, "go"],
@@ -217,7 +217,14 @@ describe("#93: changes the table refuses", () => {
     const state = twoItems();
     const asked = run(
       state,
-      { op: "comment", item: 1, kind: "question", text: "Which?", options: ["A", "B"] },
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Which?",
+        options: ["A", "B"],
+      },
       "10:00:00",
       "helper",
       HELPER,
@@ -225,7 +232,7 @@ describe("#93: changes the table refuses", () => {
     expect(asked.comment.routed).toBeUndefined();
     const raised = run(
       state,
-      { op: "block", item: 1, kind: "question", text: "Which?" },
+      { op: "block", type: "blocking", item: 1, kind: "question", text: "Which?" },
       "10:00:00",
       "helper",
       HELPER,

@@ -427,9 +427,6 @@ export const NEED_TYPE_LABEL: Record<NeedType, string> = {
   "post-release": "Post-release",
 };
 
-/** The Needs you types (release flag 87d92b07bf36). */
-export const NEED_TYPES_FLAG = "87d92b07bf36";
-
 /** The tag on a Needs you row: what kind of ask it is. */
 export function needTag(need: Need): string {
   if (need.deploy !== undefined) return "Deploy failed";

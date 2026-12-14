@@ -27,6 +27,7 @@ const asHelper = { actor: HELPER };
 const asRigo = { by: "Rigo", actor: undefined };
 const PUSH = {
   op: "ask-general",
+  type: "question",
   text: "Push to production?",
   options: ["Push now", "Wait for tonight", "Skip / decide later"],
 };
@@ -56,7 +57,11 @@ describe("#90: the pinned Agent asks entry", () => {
 
   it("refuses a question with fewer than two choices, and doesn't file the same one twice", () => {
     expect(
-      apply(emptyItems(), { op: "ask-general", text: "Ship?", options: ["Yes"] }, 1).error,
+      apply(
+        emptyItems(),
+        { op: "ask-general", type: "question", text: "Ship?", options: ["Yes"] },
+        1,
+      ).error,
     ).toMatch(/two options/);
     expect(apply(emptyItems(), { ...PUSH, text: "" }, 1).error).toMatch(/needs text/);
     const first = step(emptyItems(), PUSH, 1).state;
@@ -178,18 +183,27 @@ describe("#90: the pinned Agent asks entry", () => {
   it("the end-of-turn check files questions from chat there (no answer buttons needed)", () => {
     const filed = step(
       emptyItems(),
-      { op: "ask-general", questions: ["Push to production?", ""], fromChat: true },
+      {
+        op: "ask-general",
+        type: "question",
+        questions: ["Push to production?", ""],
+        fromChat: true,
+      },
       1,
     );
     expect(filed.added).toHaveLength(1);
     expect(filed.comment).toMatchObject({ fromChat: true, options: [] });
     expect(needs(filed.state)).toHaveLength(1);
     expect(
-      activityEntry({ op: "ask-general", questions: ["Push to production?"], by: "agent" }, filed, {
-        at: at(1),
-        by: "agent",
-        actor: DEV,
-      }),
+      activityEntry(
+        { op: "ask-general", type: "question", questions: ["Push to production?"], by: "agent" },
+        filed,
+        {
+          at: at(1),
+          by: "agent",
+          actor: DEV,
+        },
+      ),
     ).toMatchObject({ what: "asked on Agent asks: Push to production?", item: 0 });
   });
 });

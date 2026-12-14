@@ -46,6 +46,7 @@ describe("#74: a helper's question goes to its dev thread first", () => {
       op: "comment",
       item: 1,
       kind: "question",
+      type: "question",
       text: "Stamp every repo page, or only the ones with a record?\nThe record has the app.",
       options: ["Every page", "Only with a record"],
       by: "agent",
@@ -85,7 +86,14 @@ describe("#74: a helper's question goes to its dev thread first", () => {
   it("the dev thread's own question still goes straight to Rigo", () => {
     const state = step(
       withItem(),
-      { op: "comment", item: 1, kind: "question", text: "Which?", options: ["A", "B"] },
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Which?",
+        options: ["A", "B"],
+      },
       1,
     ).state;
     expect(state.items[0].comments.at(-1).routed).toBeUndefined();
@@ -96,7 +104,14 @@ describe("#74: a helper's question goes to its dev thread first", () => {
     let state = withItem();
     const asked = step(
       state,
-      { op: "comment", item: 1, kind: "question", text: "Which table?", options: ["A", "B"] },
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Which table?",
+        options: ["A", "B"],
+      },
       1,
       asHelper,
     );
@@ -113,7 +128,14 @@ describe("#74: a helper's question goes to its dev thread first", () => {
 
     const own = step(
       state,
-      { op: "comment", item: 1, kind: "question", text: "Ship today?", options: ["Yes", "No"] },
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Ship today?",
+        options: ["Yes", "No"],
+      },
       3,
     );
     expect(
@@ -129,6 +151,7 @@ describe("#74: a helper's question goes to its dev thread first", () => {
         op: "comment",
         item: 1,
         kind: "question",
+        type: "question",
         text: "Change the login screen?",
         options: ["Yes", "No"],
       },
@@ -161,6 +184,7 @@ describe("#74: a helper's question goes to its dev thread first", () => {
     let state = withItem();
     const body = {
       op: "block",
+      type: "blocking",
       item: 1,
       kind: "question",
       text: "Run the deploy script?",
@@ -189,7 +213,7 @@ describe("#74: a helper's question goes to its dev thread first", () => {
 
   it("a helper's approval to deploy is refused; other approvals and the dev thread's still go", () => {
     const state = withItem();
-    const approval = (text) => ({ op: "block", item: 1, kind: "approval", text });
+    const approval = (text) => ({ op: "block", type: "blocking", item: 1, kind: "approval", text });
     expect(apply(state, approval("OK to run the deploy script?"), 1, asHelper).error).toMatch(
       /never deploys/,
     );
@@ -210,7 +234,14 @@ describe("#74: a helper's question goes to its dev thread first", () => {
     ).state;
     state = step(
       state,
-      { op: "comment", item: 1, kind: "question", text: "Which?", options: ["A", "B"] },
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Which?",
+        options: ["A", "B"],
+      },
       2,
       asHelper,
     ).state;
@@ -265,6 +296,7 @@ describe("#75: decisions land on the Work Item, wherever they're made", () => {
         op: "comment",
         item: 1,
         kind: "question",
+        type: "question",
         text: "Schedule how?",
         options: ["A", "Skip / decide later"],
       },
@@ -286,7 +318,14 @@ describe("#75: decisions land on the Work Item, wherever they're made", () => {
     let state = withItem();
     const asked = step(
       state,
-      { op: "comment", item: 1, kind: "question", text: "Trade or %?", options: ["Trade", "%"] },
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Trade or %?",
+        options: ["Trade", "%"],
+      },
       1,
     );
     state = asked.state;
@@ -310,14 +349,25 @@ describe("#75: decisions land on the Work Item, wherever they're made", () => {
     let state = withItem();
     state = step(
       state,
-      { op: "block", item: 1, kind: "approval", text: "Drop column?", options: ["Yes", "No"] },
+      {
+        op: "block",
+        type: "blocking",
+        item: 1,
+        kind: "approval",
+        text: "Drop column?",
+        options: ["Yes", "No"],
+      },
       1,
     ).state;
     state = step(state, { op: "block-answer", item: 1, answer: "No" }, 2, asRigo).state;
     expect(state.items[0].comments.filter((c) => c.kind === "decided")).toMatchObject([
       { text: "Drop column? → No" },
     ]);
-    state = step(state, { op: "block", item: 1, kind: "issue", text: "Build down" }, 3).state;
+    state = step(
+      state,
+      { op: "block", type: "blocking", item: 1, kind: "issue", text: "Build down" },
+      3,
+    ).state;
     state = step(state, { op: "block-answer", item: 1 }, 4, asRigo).state;
     expect(state.items[0].comments.filter((c) => c.kind === "decided")).toHaveLength(1);
   });

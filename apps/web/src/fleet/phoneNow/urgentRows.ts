@@ -1,5 +1,3 @@
-import { NEED_TYPES_FLAG } from "../needs/needsData";
-import { useReleaseFlag } from "../releaseFlags";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import { buildNow } from "../sidebar/fleetSidebar.logic";
 import { useHubSidebar } from "../sidebar/fleetSidebarData";
@@ -25,20 +23,15 @@ export function useUrgentRows() {
   const hub = useHubSidebar();
   const { chats, byKey } = useFleetChats(NO_QUIET);
   const askChats = asksByChat(data.asks);
-  // Needs you types on: a question lifted from a chat reply isn't in the Answer list, so it
-  // stays a row of its own (it was counted but never listed).
-  const typesOn = useReleaseFlag(NEED_TYPES_FLAG);
   const nowEntries = buildNow(chats, hub);
   const all: UrgentRow[] = [
     // Questions the phone can answer are the asks, one row per chat here.
     ...data.needs
       .filter(
         (need) =>
-          !(
-            need.kind === "question" &&
-            needWhere(need) === "phone" &&
-            !(typesOn && need.chatAsk !== undefined)
-          ),
+          // A question lifted from a chat reply isn't in the Answer list, so it stays a row of
+          // its own (it was counted but never listed).
+          !(need.kind === "question" && needWhere(need) === "phone" && need.chatAsk === undefined),
       )
       .map((need): UrgentRow => ({ kind: "need", need, red: need.urgent, at: need.at })),
     ...askChats.map((chat): UrgentRow => ({

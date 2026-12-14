@@ -237,14 +237,11 @@ function newAsksEntry(at, by) {
  * the end-of-turn check (`fromChat`). A helper's goes to its dev thread first (#74); an open
  * question with the same words isn't filed twice.
  */
-function askGeneral(state, body, { at, by, id, actor, helper, needTypes = false }) {
+function askGeneral(state, body, { at, by, id, actor, helper }) {
   if (!isAgent(by)) return { error: "Only an agent files a question on Agent asks." };
   const fromChat = body.fromChat === true;
   // An agent's question says its type; one lifted from its chat reply is a question.
-  const typed = needFields(fromChat ? { ...body, type: "question" } : body, {
-    on: needTypes,
-    item: false,
-  });
+  const typed = needFields(fromChat ? { ...body, type: "question" } : body, { item: false });
   if (typed.error) return { error: typed.error };
   const asked = Array.isArray(body.questions)
     ? body.questions.map((text) => ({ text, options: [] }))
@@ -634,8 +631,6 @@ export function changeItems(current, body, context) {
     proof = null,
     // #98: the hand-off rules (handoffs.mjs).
     handoffs = false,
-    // Every Needs you entry has a type (needTypes.mjs), behind flag 87d92b07bf36.
-    needTypes = false,
     // Deploy names its batch; stale batches close (deployPick.mjs), flag 9568ff44b804.
     deployPick = false,
   } = context;
@@ -804,8 +799,7 @@ export function changeItems(current, body, context) {
     return result;
   }
   if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { ...context, at, by, id });
-  if (op === "ask-general")
-    return askGeneral(state, body, { at, by, id, actor, helper, needTypes });
+  if (op === "ask-general") return askGeneral(state, body, { at, by, id, actor, helper });
 
   const item = findItem(state, body?.item);
   if (!item)
@@ -933,7 +927,7 @@ export function changeItems(current, body, context) {
       comment.options = options;
       comment.answer = null;
       // Its type (blocking, question, pre-release, post-release), why and recommendation.
-      const typed = isAgent(by) ? needFields(body, { on: needTypes, item: !item.general }) : {};
+      const typed = isAgent(by) ? needFields(body, { item: !item.general }) : {};
       if (typed.error) return { error: typed.error };
       Object.assign(comment, typed);
       // #74: a helper's question goes to its dev thread first (the helper names its chat).
@@ -949,8 +943,7 @@ export function changeItems(current, body, context) {
       comment.pass = optional(body.pass, MAX.field);
       // A card on the live app is post-release (it's already live: the hub refuses one
       // before the deploy); a preview card stays as it was.
-      if (needTypes && isProductionUrl(target.preview, productionHosts))
-        comment.type = "post-release";
+      if (isProductionUrl(target.preview, productionHosts)) comment.type = "post-release";
     }
     // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
     if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
@@ -1304,7 +1297,7 @@ export function changeItems(current, body, context) {
           "A helper never deploys or releases, so it never asks to approve one. Merge into the dev branch and report; the dev thread runs the release.",
       };
     // What was raised says its type, and can say why and what the agent recommends.
-    const typed = needFields(body, { on: needTypes });
+    const typed = needFields(body);
     if (typed.error) return { error: typed.error };
     item.blocked = { kind: body.kind, text, at, answeredAt: null, options, ...typed };
     if (body.where) item.blocked.where = body.where;

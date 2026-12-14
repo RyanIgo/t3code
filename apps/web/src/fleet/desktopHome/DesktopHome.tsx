@@ -18,7 +18,6 @@ import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import {
   answerNeed,
   NEED_TYPE_LABEL,
-  NEED_TYPES_FLAG,
   type NeedType,
   needSourceText,
   refreshNeeds,
@@ -26,7 +25,6 @@ import {
 } from "../needs/needsData";
 import { NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
 import { type TypeGroup } from "../needs/needTypes";
-import { useReleaseFlag } from "../releaseFlags";
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
@@ -123,11 +121,10 @@ export function useHomeWalk(search: FleetHubSearch) {
   const chatOf = useChatOf();
   const open = parseHomeOpen(search);
   const openKey = homeOpenKey(open);
-  const typesOn = useReleaseFlag(NEED_TYPES_FLAG);
   const { groups, listed, testsInOrder, keys, total } = homeWalk(
     rows,
     data.toTest,
-    typesOn && data.typeOrder ? { order: data.typeOrder, firstRoles: data.firstRoles ?? [] } : null,
+    data.typeOrder ? { order: data.typeOrder, firstRoles: data.firstRoles ?? [] } : null,
   );
   const show = (next: HomeOpen | null, replace = false) => {
     // #95: a repo opens at its own address, /repos/<name>.
@@ -1126,7 +1123,7 @@ const GROUP_TONE_TEXT: Record<NeedType, string> = {
 };
 
 /**
- * Needs you by type (flag 87d92b07bf36), in the hub's order: Blocking, Question, Pre-release,
+ * Needs you by type, in the hub's order: Blocking, Question, Pre-release,
  * Post-release. Each group's number counts its asks; every row carries its type's badge.
  */
 function TypedGroups(props: {

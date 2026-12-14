@@ -16,7 +16,14 @@ describe("the web home screen", () => {
     a = step(a, { op: "stash", item: 2 }, "2026-12-04T10:00:02Z");
     a = step(
       a,
-      { op: "block", item: 1, kind: "approval", text: "Ship it?", options: ["Yes"] },
+      {
+        op: "block",
+        type: "blocking",
+        item: 1,
+        kind: "approval",
+        text: "Ship it?",
+        options: ["Yes"],
+      },
       "2026-12-04T10:01:00Z",
       "agent",
     );
@@ -40,7 +47,7 @@ describe("the web home screen", () => {
     let a = step(emptyItems(), { op: "create", title: "Bid split" }, "2026-12-04T10:00:00Z");
     a = step(
       a,
-      { op: "block", item: 1, kind: "question", text: "Trade?" },
+      { op: "block", type: "blocking", item: 1, kind: "question", text: "Trade?" },
       "2026-12-04T10:01:00Z",
       "agent",
     );

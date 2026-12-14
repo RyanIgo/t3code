@@ -33,11 +33,24 @@ function busyChat() {
     op: "comment",
     item: 1,
     kind: "question",
+    type: "question",
     text: "Trade or %?",
     options: ["Trade", "%"],
   });
-  state = step(state, { op: "block", item: 2, kind: "approval", text: "Ship it?" });
-  state = step(state, { op: "block", item: 3, kind: "stuck", text: "Token expired" });
+  state = step(state, {
+    op: "block",
+    type: "blocking",
+    item: 2,
+    kind: "approval",
+    text: "Ship it?",
+  });
+  state = step(state, {
+    op: "block",
+    type: "blocking",
+    item: 3,
+    kind: "stuck",
+    text: "Token expired",
+  });
   for (const text of ["Header fits", "Grid sorts"])
     state = step(state, {
       op: "comment",
@@ -47,7 +60,12 @@ function busyChat() {
       build: "a1b2c3d",
       preview: PREVIEW,
     });
-  state = step(state, { op: "ask-general", text: "Push to production?", options: ["Yes", "No"] });
+  state = step(state, {
+    op: "ask-general",
+    type: "question",
+    text: "Push to production?",
+    options: ["Yes", "No"],
+  });
   return state;
 }
 

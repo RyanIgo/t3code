@@ -16,7 +16,7 @@ function raised(kind, extra = {}) {
   const s = step(emptyItems(), { op: "create", title: "Datto sync" }, "2026-12-07T10:00:00Z");
   return step(
     s,
-    { op: "block", item: 1, kind, text: "Needs a reboot", ...extra },
+    { op: "block", type: "blocking", item: 1, kind, text: "Needs a reboot", ...extra },
     "2026-12-07T10:01:00Z",
     "agent",
   );
@@ -37,7 +37,7 @@ describe("phone or computer", () => {
     );
     const bad = changeItems(
       step(emptyItems(), { op: "create", title: "x" }, "2026-12-07T10:00:00Z"),
-      { op: "block", item: 1, kind: "stuck", text: "y", where: "tablet" },
+      { op: "block", type: "blocking", item: 1, kind: "stuck", text: "y", where: "tablet" },
       { at: "2026-12-07T10:01:00Z", by: "agent", id: "z" },
     );
     expect(bad.error).toMatch(/where/);
@@ -65,13 +65,27 @@ describe("the phone's Now", () => {
     let s = step(emptyItems(), { op: "create", title: "Alternates" }, "2026-12-07T10:00:00Z");
     s = step(
       s,
-      { op: "comment", item: 1, kind: "question", text: "Which round?", options: ["March", "May"] },
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Which round?",
+        options: ["March", "May"],
+      },
       "2026-12-07T10:01:00Z",
       "agent",
     );
     s = step(
       s,
-      { op: "comment", item: 1, kind: "question", text: "Own column?", options: ["Yes", "No"] },
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Own column?",
+        options: ["Yes", "No"],
+      },
       "2026-12-07T10:02:00Z",
       "agent",
     );
@@ -250,6 +264,7 @@ describe("one Needs you (#99)", () => {
         op: "comment",
         item: 1,
         kind: "question",
+        type: "question",
         text: "Blue or green?",
         options: ["Blue", "Green"],
       },
@@ -261,6 +276,7 @@ describe("one Needs you (#99)", () => {
       [
         "asks",
         "count",
+        "firstRoles",
         "held",
         "hotfixes",
         "needs",
@@ -269,6 +285,7 @@ describe("one Needs you (#99)", () => {
         "snoozedNeeds",
         "snoozedTickets",
         "toTest",
+        "typeOrder",
       ].toSorted(),
     );
     expect(view.needs).toEqual(needsList({ a: s }, chats, now).needs);

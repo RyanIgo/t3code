@@ -2,7 +2,7 @@ import type { NeedType } from "./needsData";
 import type { UrgentRow } from "../phoneNow/phoneNowData";
 
 /**
- * Fleet fork (release flag 87d92b07bf36): Needs you grouped by type, in the order the hub sends
+ * Fleet fork: Needs you grouped by type, in the order the hub sends
  * (its one constant), the developer and maintenance agents' rows first within a type, then
  * oldest first. A row holding several asks (a chat's questions) takes its highest type.
  */

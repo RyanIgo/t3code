@@ -163,7 +163,7 @@ export function homeWalk(
   toTest: ReadonlyArray<ToTestRow>,
   types: TypeOrder | null = null,
 ) {
-  // With the Needs you types on (flag 87d92b07bf36), the list reads by type, in the hub's order.
+  // With the hub's type order, the list reads by type, in the hub's order.
   const typed = types ? typeGroups(rows, types.order, types.firstRoles) : null;
   const groups = { ...forYouGroups(rows), typed };
   const listed = typed

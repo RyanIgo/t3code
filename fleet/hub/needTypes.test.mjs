@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { needsList } from "./needs.mjs";
-import { NEED_ORDER, itemLive, needTypesOn } from "./needTypes.mjs";
+import { NEED_ORDER, itemLive } from "./needTypes.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
-const run = (state, body, at, by = "agent", needTypes = true) =>
-  changeItems(state, body, { at, by, id: `n${at.slice(11, 19)}`, needTypes });
-const step = (state, body, at, by = "agent", needTypes = true) => {
-  const result = run(state, body, at, by, needTypes);
+const run = (state, body, at, by = "agent") =>
+  changeItems(state, body, { at, by, id: `n${at.slice(11, 19)}` });
+const step = (state, body, at, by = "agent") => {
+  const result = run(state, body, at, by);
   if (result.error) throw new Error(result.error);
   return result.state;
 };
@@ -22,16 +22,7 @@ function twoItems() {
 }
 
 describe("#107 Needs you types", () => {
-  it("is on for a preview hub, and on live only once a batch turned the flag on", () => {
-    expect(needTypesOn({ environment: "preview" })).toBe(true);
-    expect(needTypesOn({ environment: "live", flags: { flags: {} } })).toBe(false);
-    const flags = (stage) => ({ flags: { "87d92b07bf36": { stage } } });
-    expect(needTypesOn({ environment: "live", flags: flags("dev") })).toBe(false);
-    expect(needTypesOn({ environment: "live", flags: flags("everyone") })).toBe(true);
-    expect(needTypesOn({ environment: "preview", override: "off" })).toBe(false);
-  });
-
-  it("refuses an untyped new block, question or Agent asks question with the flag on", () => {
+  it("refuses an untyped new block, question or Agent asks question", () => {
     const state = twoItems();
     const block = { op: "block", item: 1, kind: "stuck", text: "Test build down" };
     expect(run(state, block, T(2)).error).toMatch(/--type blocking\|question/);
@@ -52,8 +43,6 @@ describe("#107 Needs you types", () => {
     expect(
       run(state, { op: "ask-general", questions: ["Ship it?"], fromChat: true }, T(2)).error,
     ).toBeUndefined();
-    // With the flag off, old callers keep working untyped.
-    expect(run(state, block, T(2), "agent", false).error).toBeUndefined();
   });
 
   it("carries type, why and recommendation onto Needs you and the phone's Answer tab", () => {
@@ -72,7 +61,7 @@ describe("#107 Needs you types", () => {
       },
       T(2),
     );
-    const { needs } = needsList({ a: state }, chats, NOW, new Map(), [], { types: true });
+    const { needs } = needsList({ a: state }, chats, NOW);
     expect(needs[0]).toMatchObject({
       type: "question",
       why: "The export layout depends on it.",
@@ -81,31 +70,33 @@ describe("#107 Needs you types", () => {
       threadId: "a",
       item: { number: 1 },
     });
-    const view = needsView({ a: state }, chats, [], NOW, {}, new Map(), [], { types: true });
+    const view = needsView({ a: state }, chats, [], NOW);
     expect(view.asks[0]).toMatchObject({ type: "question", rec: "Trade" });
-    // With the flag off nothing new shows.
-    const off = needsList({ a: state }, chats, NOW);
-    expect(off.needs[0].type).toBeUndefined();
-    expect(off.needs[0].why).toBeUndefined();
   });
 
   it("reads old entries by their source: a block is blocking, a question card a question", () => {
     let state = twoItems();
     state = step(
       state,
-      { op: "block", item: 1, kind: "issue", text: "Down" },
+      { op: "block", item: 1, kind: "issue", text: "Down", type: "blocking" },
       T(2),
-      "agent",
-      false,
     );
     state = step(
       state,
-      { op: "comment", item: 2, kind: "question", text: "A or B?", options: ["A", "B"] },
+      {
+        op: "comment",
+        item: 2,
+        kind: "question",
+        text: "A or B?",
+        options: ["A", "B"],
+        type: "question",
+      },
       T(3),
-      "agent",
-      false,
     );
-    const { needs } = needsList({ a: state }, chats, NOW, new Map(), [], { types: true });
+    // Entries saved before every ask said its type.
+    delete state.items[0].blocked.type;
+    for (const card of state.items[1].comments) delete card.type;
+    const { needs } = needsList({ a: state }, chats, NOW);
     expect(needs.map((need) => [need.item.number, need.type])).toEqual([
       [1, "blocking"],
       [2, "question"],
@@ -132,8 +123,8 @@ describe("#107 Needs you types", () => {
       T(3),
     );
     const lists = (s) => {
-      const listed = needsList({ a: s }, chats, NOW, new Map(), [], { types: true });
-      const view = needsView({ a: s }, chats, [], NOW, {}, new Map(), [], { types: true });
+      const listed = needsList({ a: s }, chats, NOW);
+      const view = needsView({ a: s }, chats, [], NOW);
       return { needs: listed.needs.length, count: listed.count.total, asks: view.asks.length };
     };
     expect(lists(state)).toEqual({ needs: 0, count: 0, asks: 0 });
@@ -151,8 +142,6 @@ describe("#107 Needs you types", () => {
       batches: [...used.batches, { ...batch, id: "b2", status: "proposed" }],
     };
     expect(itemLive(again, { number: 1 })).toBe(false);
-    // With the flag off, the older behavior: it shows straight away.
-    expect(needsList({ a: state }, chats, NOW).needs).toHaveLength(2);
   });
 
   it("types a test card on the live app post-release, and leaves preview cards alone", () => {
@@ -187,11 +176,10 @@ describe("#107 Needs you types", () => {
         { id: "d2", number: 2, status: "failed", summary: "build broke", finishedAt: T(6) },
       ],
     };
-    const on = needsList({ a: state }, chats, NOW, new Map(), [], { types: true }).needs;
+    const on = needsList({ a: state }, chats, NOW).needs;
     expect(on.map((need) => [need.deploy ?? need.deployed, need.type])).toEqual([
       ["d2", "blocking"],
     ]);
-    expect(needsList({ a: state }, chats, NOW).needs).toHaveLength(2);
   });
 
   it("orders by type (NEED_ORDER), developer and maintenance agents first within each", () => {
@@ -217,7 +205,7 @@ describe("#107 Needs you types", () => {
     dev.batches = [
       { id: "p", number: 1, status: "proposed", items: [2], summary: "s", proposedAt: T(4) },
     ];
-    const { needs } = needsList({ front, dev }, chats, NOW, new Map(), [], { types: true });
+    const { needs } = needsList({ front, dev }, chats, NOW);
     expect(needs.map((need) => [need.type, need.threadId])).toEqual([
       ["blocking", "front"],
       ["question", "dev"],
@@ -248,7 +236,7 @@ describe("#107 Needs you types", () => {
       T(5),
       "Rigo",
     );
-    const view = needsView({ a: state }, chats, [], NOW, {}, new Map(), [], { types: true });
+    const view = needsView({ a: state }, chats, [], NOW);
     expect(view.count.answer).toBe(1);
     expect(view.asks.map((ask) => ask.item.number)).toEqual([1]);
     expect(view.held.map((held) => held.item.number)).toEqual([2]);
@@ -267,10 +255,9 @@ describe("#107 Needs you types", () => {
       },
       T(2),
     );
-    const view = needsView({ a: state }, chats, [], NOW, {}, new Map(), [], { types: true });
+    const view = needsView({ a: state }, chats, [], NOW);
     expect(view.typeOrder).toEqual(NEED_ORDER);
     expect(view.firstRoles).toEqual(["developer", "maintenance"]);
     expect(view.asks[0]).toMatchObject({ type: "pre-release", role: "maintenance" });
-    expect(needsView({ a: state }, chats, [], NOW).typeOrder).toBeUndefined();
   });
 });

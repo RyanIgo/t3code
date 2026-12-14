@@ -159,20 +159,8 @@ describe("#84: once live, Rigo and the dev thread get a deployed notice", () => 
     return step(state, { op: "deploy-done", text: "Header live" }, "10:07:00", "agent", HELPER);
   };
 
-  it("Needs you shows an FYI (on the phone too) until Rigo has seen it", () => {
-    let state = live();
-    const { needs } = needsList({ [DEV]: state }, new Map(), NOW_MS);
-    expect(needs).toEqual([
-      expect.objectContaining({
-        id: expect.stringContaining(":deployed-"),
-        deployed: state.deploys[0].id,
-        urgent: false,
-        where: "phone",
-        text: "Deployed batch #1: Header live (#1)",
-      }),
-    ]);
-    expect(needs[0].deploy).toBeUndefined();
-    state = step(state, { op: "deploy-ack", deploy: state.deploys[0].id }, "10:08:00");
+  it("a deploy that went live is a status-only update: it stays off Needs you", () => {
+    const state = live();
     expect(needsList({ [DEV]: state }, new Map(), NOW_MS).needs).toEqual([]);
     // Only Rigo clears it.
     expect(run(live(), { op: "deploy-ack", deploy: "x" }, "10:08:00", "agent").error).toMatch(
@@ -194,12 +182,12 @@ describe("#84: once live, Rigo and the dev thread get a deployed notice", () => 
     expect(wake.text).toContain("items release cleanup 1");
   });
 
-  it("the dev thread deploying itself isn't woken about its own deploy, but Rigo still hears", () => {
+  it("the dev thread deploying itself isn't woken about its own deploy, and Needs you stays clear", () => {
     let state = approvedCut();
     state = step(state, { op: "deploy-start" }, "10:04:00", "agent");
     state = step(state, { op: "deploy-done", text: "live" }, "10:05:00", "agent");
     expect((state.phoneWakes ?? []).some((wake) => wake.kind === "deployed")).toBe(false);
-    expect(needsList({ [DEV]: state }, new Map(), NOW_MS).needs).toHaveLength(1);
+    expect(needsList({ [DEV]: state }, new Map(), NOW_MS).needs).toHaveLength(0);
   });
 });
 

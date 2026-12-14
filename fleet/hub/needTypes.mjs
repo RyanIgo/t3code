@@ -1,8 +1,4 @@
 // Every Needs you entry has a type, and post-release entries wait for the live deploy.
-// Behind release flag 87d92b07bf36: on a preview hub, and on live once a release batch turns it
-// on. HUB_NEED_TYPES=on|off overrides (tests). With it off, nothing here changes what Rigo sees.
-
-export const FLAG = "87d92b07bf36";
 
 /** The four types. No default action or deadline: each waits for Rigo's answer. */
 export const NEED_TYPES = ["blocking", "question", "pre-release", "post-release"];
@@ -13,15 +9,6 @@ export const NEED_ORDER = ["blocking", "question", "pre-release", "post-release"
 // Within each type, what the repo's developer and maintenance agents raised comes first.
 export const FIRST_ROLES = ["developer", "maintenance"];
 
-/** Whether the types are on: always on a preview hub; on live once a batch turned the flag on. */
-export function needTypesOn({ environment, flags, override } = {}) {
-  if (override === "on") return true;
-  if (override === "off") return false;
-  if (environment === "preview") return true;
-  const stage = flags?.flags?.[FLAG]?.stage;
-  return stage === "everyone" || stage === "me";
-}
-
 const clip = (text, max) => {
   const flat = String(text ?? "")
     .replace(/\s+/g, " ")
@@ -31,11 +18,10 @@ const clip = (text, max) => {
 
 /**
  * The type and its why / recommendation for a new block or question, or { error }. `fallback`
- * is the type an old entry without one is read as; with the flag on a new one must say its type.
+ * is the type an old entry without one is read as; a new one must say its type.
  * `item` false: not about one item (Agent asks, a chat's question), so it can't wait for a deploy.
  */
-export function needFields(body, { on, item = true } = {}) {
-  if (!on) return {};
+export function needFields(body, { item = true } = {}) {
   const type = body?.type;
   if (type === undefined || type === null || type === "")
     return {
@@ -74,7 +60,7 @@ export function itemLive(state, item) {
   return carrying.at(-1)?.status === "used";
 }
 
-/** Needs you order with the types on: type, then developer/maintenance first, urgent, newest. */
+/** Needs you order: type, then developer/maintenance first, urgent, newest. */
 export function byNeedOrder(a, b) {
   const rank = (need) => {
     const at = NEED_ORDER.indexOf(need.type);

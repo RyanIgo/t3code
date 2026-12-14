@@ -69,7 +69,7 @@ export function moveRetiredAsks(doc, at) {
     if (!text) continue;
     const body =
       options.length >= 2
-        ? { op: "ask-general", text, options }
+        ? { op: "ask-general", text, options, type: "question" }
         : { op: "ask-general", questions: [text], fromChat: true };
     if (!ask(decision.threadId, body, `d-${id}`.slice(0, 40))) continue;
     doc.decisions[id] = { ...decision, movedTo: "asks", movedAt: at };

@@ -89,7 +89,14 @@ describe("work items", () => {
     expect(
       changeItems(
         state,
-        { op: "comment", item: 1, kind: "question", text: "q", options: ["only"] },
+        {
+          op: "comment",
+          item: 1,
+          kind: "question",
+          type: "question",
+          text: "q",
+          options: ["only"],
+        },
         ctx("agent"),
       ).error,
     ).toMatch(/two options/);
@@ -186,6 +193,7 @@ describe("work items", () => {
         op: "comment",
         item: 1,
         kind: "question",
+        type: "question",
         text: "Hide in landscape?",
         options: ["Yes", "No"],
       },
@@ -400,7 +408,7 @@ describe("work items", () => {
     let { state } = apply(emptyItems(), { op: "create", title: "A" });
     state = apply(
       state,
-      { op: "block", item: 1, kind: "approval", text: "Drop the old column?" },
+      { op: "block", type: "blocking", item: 1, kind: "approval", text: "Drop the old column?" },
       "agent",
     ).state;
     expect(itemsView(state).items[0].summary).toMatchObject({
@@ -410,9 +418,13 @@ describe("work items", () => {
     state = apply(state, { op: "comment", item: 1, kind: "note", text: "Yes, drop it" }).state;
     expect(itemsView(state).items[0].summary).toMatchObject({ blocked: null, needsYou: false });
     expect(
-      changeItems(state, { op: "block", item: 1, kind: "stuck", text: "x" }, ctx()).error,
+      changeItems(
+        state,
+        { op: "block", type: "blocking", item: 1, kind: "stuck", text: "x" },
+        ctx(),
+      ).error,
     ).toMatch(/agent/);
-    state = apply(state, { op: "block", item: 1, clear: true }, "agent").state;
+    state = apply(state, { op: "block", type: "blocking", item: 1, clear: true }, "agent").state;
     expect(state.items[0].blocked).toBeUndefined();
   });
 
@@ -1595,6 +1607,7 @@ describe("wakes carry Rigo's full answer (#73)", () => {
         op: "comment",
         item: 1,
         kind: "question",
+        type: "question",
         text: longQuestion,
         options: ["Password", "Passkey"],
       },

@@ -103,7 +103,7 @@ describe("#99: one of each, on the running hub", () => {
     await items(DEV, { op: "create", title: "Header", by: "agent" }, fromChat(DEV));
     await items(
       DEV,
-      { op: "block", item: 1, kind: "approval", text: "Ship it?", by: "agent" },
+      { op: "block", type: "blocking", item: 1, kind: "approval", text: "Ship it?", by: "agent" },
       fromChat(DEV),
     );
     const needs = (await hubCall("/fleet/needs")).body;
@@ -136,7 +136,7 @@ describe("#99: one of each, on the running hub", () => {
     await items(DEV, { op: "create", title: "Footer", by: "agent" }, fromChat(DEV));
     await items(
       DEV,
-      { op: "block", item: 2, kind: "approval", text: "Merge it?", by: "agent" },
+      { op: "block", type: "blocking", item: 2, kind: "approval", text: "Merge it?", by: "agent" },
       fromChat(DEV),
     );
     const old = await hubCall("/fleet/phone-now");

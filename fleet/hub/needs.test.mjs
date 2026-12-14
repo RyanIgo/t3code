@@ -14,14 +14,21 @@ describe("the Needs you list", () => {
     let a = step(emptyItems(), { op: "create", title: "Bid split" }, "2026-12-04T10:00:00Z");
     a = step(
       a,
-      { op: "block", item: 1, kind: "question", text: "Trade or %?", options: ["Trade", "%"] },
+      {
+        op: "block",
+        type: "blocking",
+        item: 1,
+        kind: "question",
+        text: "Trade or %?",
+        options: ["Trade", "%"],
+      },
       "2026-12-04T10:01:00Z",
       "agent",
     );
     let b = step(emptyItems(), { op: "create", title: "Build" }, "2026-12-04T10:00:00Z");
     b = step(
       b,
-      { op: "block", item: 1, kind: "issue", text: "Test build down" },
+      { op: "block", type: "blocking", item: 1, kind: "issue", text: "Test build down" },
       "2026-12-04T10:05:00Z",
       "agent",
     );

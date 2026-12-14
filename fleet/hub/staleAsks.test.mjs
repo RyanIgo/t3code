@@ -29,12 +29,25 @@ function chatWithAsks() {
   ).state;
   state = step(
     state,
-    { op: "block", item: 1, kind: "approval", text: "OK to drop the old column?" },
+    {
+      op: "block",
+      type: "blocking",
+      item: 1,
+      kind: "approval",
+      text: "OK to drop the old column?",
+    },
     "2026-12-04T10:01:00Z",
   ).state;
   const asked = step(
     state,
-    { op: "comment", item: 1, kind: "question", text: "Trade or %?", options: ["Trade", "%"] },
+    {
+      op: "comment",
+      item: 1,
+      kind: "question",
+      type: "question",
+      text: "Trade or %?",
+      options: ["Trade", "%"],
+    },
     "2026-12-04T10:02:00Z",
   );
   return { state: asked.state, questionId: asked.comment.id };
@@ -77,7 +90,11 @@ describe("what a chat has in Rigo's court", () => {
 
   it("drops what was answered, cleared or withdrawn", () => {
     let { state, questionId } = chatWithAsks();
-    state = step(state, { op: "block", item: 1, clear: true }, "2026-12-04T10:05:00Z").state;
+    state = step(
+      state,
+      { op: "block", type: "blocking", item: 1, clear: true },
+      "2026-12-04T10:05:00Z",
+    ).state;
     state = step(
       state,
       { op: "withdraw-question", item: 1, question: questionId.slice(0, 6) },

@@ -24,7 +24,6 @@ import {
   clearReminder,
   needTag,
   NEED_TYPE_LABEL,
-  NEED_TYPES_FLAG,
   reminderLink,
   reminderTag,
   type Need,
@@ -39,7 +38,6 @@ import {
 } from "./needsData";
 import { useSeenOnScreen } from "./seenOnScreen";
 import { Tip } from "../TipButton";
-import { useReleaseFlag } from "../releaseFlags";
 
 const fail = (error: unknown) =>
   toastManager.add({
@@ -55,7 +53,6 @@ function NeedRow(props: {
   readonly onMoreInfo?: ((need: Need) => void) | undefined;
 }) {
   const { need } = props;
-  const typesOn = useReleaseFlag(NEED_TYPES_FLAG);
   const [busy, setBusy] = useState(false);
   const [replying, setReplying] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
@@ -95,7 +92,7 @@ function NeedRow(props: {
         >
           {needTag(need)}
         </span>
-        {typesOn && need.type ? (
+        {need.type ? (
           <span className="rounded-full bg-muted px-1.5 text-2xs font-medium text-muted-foreground">
             {NEED_TYPE_LABEL[need.type]}
           </span>
@@ -107,10 +104,10 @@ function NeedRow(props: {
       </div>
       <p className="mt-1 text-2xs leading-snug text-muted-foreground">{needContext(need)}</p>
       <p className="mt-0.5 text-sm leading-snug font-medium">{need.text}</p>
-      {typesOn && need.why ? (
+      {need.why ? (
         <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">Why: {need.why}</p>
       ) : null}
-      {typesOn && need.rec ? (
+      {need.rec ? (
         <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
           Recommended: {need.rec}
         </p>

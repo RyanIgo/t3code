@@ -14,11 +14,10 @@ import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItem
 export const roleKey = (state) => String(state?.record ?? "").split("|")[1] || null;
 
 /**
- * With the types on, an entry carries its type (blocking, question, pre-release,
- * post-release), the agent's why and recommendation, and the chat's role for the order.
+ * An entry carries its type (blocking, question, pre-release, post-release), the agent's why
+ * and recommendation, and the chat's role for the order.
  */
-function withType(need, types, type, raised) {
-  if (!types) return need;
+function withType(need, type, raised) {
   need.type = type;
   if (raised?.why) need.why = raised.why;
   if (raised?.rec) need.rec = raised.rec;
@@ -53,13 +52,10 @@ export function whereFor(raised) {
  * entries raised outside a chat's Work Items (the auditor's findings, #80).
  * Returns the alerts showing now, how many are snoozed, and (#95) the one Needs you count.
  */
-export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [], options = {}) {
-  // Flag 87d92b07bf36: typed entries, post-release ones held until live, in NEED_ORDER.
-  const types = options.types === true;
+export function needsList(workItems, chats, nowMs, apps = new Map(), extra = []) {
+  // Typed entries, post-release ones held until live, in NEED_ORDER.
   // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
-  const needs = types
-    ? extra.map((need) => withType({ ...need }, true, typeOf(need, "blocking"), need))
-    : [...extra];
+  const needs = extra.map((need) => withType({ ...need }, typeOf(need, "blocking"), need));
   let snoozed = 0;
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const chat = chats.get(threadId) ?? null;
@@ -74,7 +70,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       // The machine the chat runs on (#13): every chat link in the panel names it.
       machine: chat?.machine ?? null,
       // The role key, for the order (developer and maintenance first within a type).
-      ...(types ? { role: roleKey(state) } : {}),
+      role: roleKey(state),
     };
     for (const item of state?.items ?? []) {
       const raised = item.blocked;
@@ -85,7 +81,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       if (withDevThread(raised)) continue;
       // A post-release ask waits, unseen, until its item's deploy is live.
       const raisedType = typeOf(raised, "blocking");
-      if (types && raisedType === "post-release" && !itemLive(state, item)) continue;
+      if (raisedType === "post-release" && !itemLive(state, item)) continue;
       if (raised.snoozedUntil && Date.parse(raised.snoozedUntil) > nowMs) {
         snoozed += 1;
         continue;
@@ -103,7 +99,6 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             options: raised.options ?? [],
             at: raised.at,
           },
-          types,
           raisedType,
           raised,
         ),
@@ -131,7 +126,6 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             options: [],
             at: item.stallWokeAt,
           },
-          types,
           "blocking",
         ),
       );
@@ -146,9 +140,9 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
         if ((card.escalatedAt ?? card.at) <= (item.handedBackAt ?? "")) continue;
         // A held item's questions wait with it (Everything else), as its block does: counted
         // only where they are listed.
-        if (types && HOLD_STATUSES.includes(item.status)) continue;
+        if (HOLD_STATUSES.includes(item.status)) continue;
         const cardType = typeOf(card, "question");
-        if (types && cardType === "post-release" && !itemLive(state, item)) continue;
+        if (cardType === "post-release" && !itemLive(state, item)) continue;
         if (card.snoozedUntil && Date.parse(card.snoozedUntil) > nowMs) {
           snoozed += 1;
           continue;
@@ -169,7 +163,6 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
               options: card.options ?? [],
               at: card.at,
             },
-            types,
             cardType,
             card,
           ),
@@ -197,7 +190,6 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             options: ask.options ?? [],
             at: ask.at,
           },
-          types,
           "question",
         ),
       );
@@ -222,32 +214,13 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             options: ["Approve", "Decline"],
             at: batch.proposedAt,
           },
-          types,
           "pre-release",
         ),
       );
     }
     for (const deploy of state?.deploys ?? []) {
-      // Rigo, 2026-12-14: a status-only update stays in the chat, off Needs you and the phone.
-      if (types && deploy.status === "done") continue;
-      // #84: a deploy that went live is an FYI for Rigo (Needs you and his phone) until he sees it.
-      if (deploy.status === "done" && deploy.notice && !deploy.ackedAt) {
-        const batch = (state?.batches ?? []).find((entry) => entry.id === deploy.batch);
-        const items = batch?.items ?? deploy.items ?? [];
-        needs.push({
-          id: `${threadId}:deployed-${deploy.id}`,
-          ...where,
-          item: null,
-          deployed: deploy.id,
-          kind: "issue",
-          urgent: false,
-          where: "phone",
-          text: `Deployed${batch ? ` batch #${batch.number}` : ` #${deploy.number}`}: ${deploy.summary ?? "it's live"}${items.length ? ` (${items.map((n) => `#${n}`).join(", ")})` : ""}`,
-          options: [],
-          at: deploy.finishedAt ?? deploy.requestedAt,
-        });
-        continue;
-      }
+      // Rigo, 2026-12-14: a status-only update (a deploy that went live) stays in the chat,
+      // off Needs you and the phone.
       if (deploy.status !== "failed" || deploy.ackedAt) continue;
       needs.push(
         withType(
@@ -263,15 +236,13 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             options: [],
             at: deploy.finishedAt ?? deploy.requestedAt,
           },
-          types,
           "blocking",
         ),
       );
     }
   }
-  // With the types on, in NEED_ORDER (needTypes.mjs); else urgent first, newest first.
-  if (types) needs.sort(byNeedOrder);
-  else needs.sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.at.localeCompare(a.at));
+  // In NEED_ORDER (needTypes.mjs).
+  needs.sort(byNeedOrder);
   // #95: the one Needs you number (with its groups), the same on every screen.
   return { needs, snoozed, count: needsYouCount(needs, testCardsWaiting(workItems)) };
 }
