@@ -10,6 +10,11 @@
       "stage": "dev",
       "what": "Deploy names the batch it was pressed for (never an older approved one); an approved batch whose items went out in a later batch closes as superseded",
       "item": "#110 Deploy now picked an old batch (#5) instead of the one just approved (#11)"
+    },
+    "7ff1c3dcbb67": {
+      "stage": "dev",
+      "what": "Hub pages (mockups, reports) open full width with no side panel, and a page's Send reaches the chat that published it and shows sending, delivered or why not",
+      "item": "#113 Hub pages: no side panel, and Send marks shows it worked"
     }
   }
 }

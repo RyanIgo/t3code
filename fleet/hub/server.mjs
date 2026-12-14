@@ -47,6 +47,14 @@ import { sidebarView } from "./sidebarView.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
 import { artifactResponse } from "./artifactRoute.mjs";
+import {
+  deliveryJobs,
+  deliveryTarget,
+  hasQueued,
+  markDelivered,
+  pageDeliveryOn,
+  recordSubmission,
+} from "./pageDelivery.mjs";
 import { retiredPageForward } from "./retiredPages.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { howItWorks, howItWorksIndex } from "./howItWorks.mjs";
@@ -167,6 +175,13 @@ const RELEASE_FLAGS = (() => {
 const DEPLOY_PICK_ON = deployPickOn({
   environment: HUB_ENVIRONMENT,
   override: process.env.HUB_DEPLOY_PICK,
+  flags: RELEASE_FLAGS,
+});
+// A page's Send reaches the chat that published it, and shows whether it did
+// (pageDelivery.mjs), behind release flag 7ff1c3dcbb67. HUB_PAGE_DELIVERY=on|off overrides.
+const PAGE_DELIVERY_ON = pageDeliveryOn({
+  environment: HUB_ENVIRONMENT,
+  override: process.env.HUB_PAGE_DELIVERY,
   flags: RELEASE_FLAGS,
 });
 // #98: agents own their hand-offs (handoffs.mjs); HUB_HANDOFFS=off turns them off (tests only).
@@ -585,6 +600,7 @@ function artifactPage(artifact) {
     where: artifact.where ?? null,
     state: artifact.state ?? null,
     submittedAt: artifact.submissions?.at(-1)?.at ?? null,
+    ...(PAGE_DELIVERY_ON ? { delivers: true } : {}),
   }).replace(/</g, "\\u003c");
   const script = `<script>window.__T3_ARTIFACT__=${boot};</script><script>${ARTIFACT_BRIDGE}</script>`;
   let html = artifact.html;
@@ -606,6 +622,8 @@ function artifactPage(artifact) {
 
 // `t3.state`, `t3.save(state)`, `t3.submit(text, data)` and `t3.onChange(fn)` for artifact pages.
 // Saves go to the hub; a submit also reaches the chat the page is shown in, as a page message.
+// Flag on (`delivers`): the hub queues a submit for the chat that published the page and
+// returns it with its delivery; `submissions()` reads how far each got.
 const ARTIFACT_BRIDGE = `(function(){var A=window.__T3_ARTIFACT__,base=new URL(location.href).origin+"/fleet/artifacts/"+A.id,fns=[],n=0;
 function call(path,method,body){return fetch(base+path,{method:method,headers:{"content-type":"text/plain"},body:body===undefined?undefined:JSON.stringify(body)}).then(function(r){if(!r.ok)throw new Error("hub "+r.status);return r.json();});}
 function toChat(text,data){if(window.parent===window)return Promise.resolve(false);return new Promise(function(done){var id="t3a-"+(++n);function on(e){var m=e.data;if(m&&m.type==="t3-page:result"&&m.id===id){removeEventListener("message",on);done(m.ok===true);}}addEventListener("message",on);parent.postMessage({type:"t3-page:send",id:id,text:text,data:data},"*");setTimeout(function(){removeEventListener("message",on);done(false);},8000);});}
@@ -613,7 +631,8 @@ function refresh(){return call("","GET").then(function(a){if(a.version!==A.versi
 setInterval(function(){if(document.visibilityState==="visible")refresh();},15000);document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")refresh();});
 window.t3artifact={get state(){return A.state;},id:A.id,title:A.title,intro:A.intro,app:A.app,where:A.where,submittedAt:A.submittedAt,
 save:function(value){return call("/state","POST",{data:value}).then(function(a){A.state=a.state;return a.state;});},
-submit:function(text,data){return call("/submit","POST",{text:text}).then(function(){return toChat(text,data);}).then(function(chat){return{saved:true,chat:chat};});},
+submit:function(text,data){return call("/submit","POST",{text:text}).then(function(r){var s=r&&r.submission||null;if(s&&s.delivery&&(r.repeat||s.delivery.status==="queued"))return{saved:true,chat:false,submission:s,repeat:r.repeat===true};return toChat(text,data).then(function(chat){return{saved:true,chat:chat,submission:s,repeat:false};});});},
+submissions:function(){return call("","GET").then(function(a){return a.submissions||[];});},delivers:A.delivers===true,
 onChange:function(f){fns.push(f);},
 upload:function(file){return fetch(base+"/files?type="+encodeURIComponent(file.type),{method:"POST",headers:{"content-type":"text/plain"},body:file}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j&&j.error||("hub "+r.status));return new URL(location.href).origin+j.path;});});}};})();`;
 
@@ -747,6 +766,23 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     const at = new Date().toISOString();
     if (action === "submit") {
       const text = typeof body?.text === "string" ? body.text.slice(0, MAX_NOTE) : "";
+      if (PAGE_DELIVERY_ON) {
+        const target = deliveryTarget(artifact, pageChats());
+        const { submission, repeat } = recordSubmission(artifact, {
+          at,
+          by: login,
+          text,
+          id: NodeCrypto.randomBytes(6).toString("hex"),
+          target,
+        });
+        if (repeat) return { status: 200, body: { submission, repeat: true } };
+        pushHistory(artifact, { at, by: login, change: "submitted" });
+        if (target.status === "queued") queuedPages.add(artifact.id);
+        else log("page send undeliverable", { id: artifact.id, reason: target.reason });
+        artifact.stateUpdatedAt = at;
+        await writeArtifact(artifact);
+        return { status: 200, body: { submission, repeat: false } };
+      }
       artifact.submissions = [...(artifact.submissions ?? []), { at, by: login, text }].slice(-50);
       pushHistory(artifact, { at, by: login, change: "submitted" });
     } else {
@@ -1041,6 +1077,44 @@ function hubWakes(threadId) {
     Date.now() - (wakeCollectors.get(environmentId) ?? 0) < WAKE_COLLECTOR_MS
   );
 }
+// Pages with a Send still waiting for its chat's machine; filled from disk at boot.
+const queuedPages = new Set();
+if (PAGE_DELIVERY_ON)
+  void artifactSummaries()
+    .then(async (list) => {
+      for (const { id } of list) if (hasQueued(await readArtifact(id))) queuedPages.add(id);
+    })
+    .catch((error) => log("page deliveries not loaded", { error: String(error) }));
+/** The chats a page's Send can reach, as the machines last reported them. */
+function pageChats() {
+  const presence = chatPresence(chatReports.values());
+  return { thread: (id) => presence.get(id) ?? null, collects: hubWakes };
+}
+async function pageWakeJobs(hasThread) {
+  const jobs = [];
+  for (const id of queuedPages) {
+    const artifact = await readArtifact(id);
+    if (!hasQueued(artifact)) {
+      queuedPages.delete(id);
+      continue;
+    }
+    jobs.push(
+      ...deliveryJobs(artifact, hasThread, Date.now(), null).map(({ at: _at, ...job }) => job),
+    );
+  }
+  return jobs;
+}
+async function pagesDelivered(ids) {
+  if (![...ids].some((id) => id.startsWith("fleet-wake:page-"))) return;
+  await serialized(async () => {
+    for (const id of queuedPages) {
+      const artifact = await readArtifact(id);
+      if (artifact && markDelivered(artifact, ids, new Date().toISOString()))
+        await writeArtifact(artifact);
+      if (!hasQueued(artifact)) queuedPages.delete(id);
+    }
+  });
+}
 function planWakes() {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
@@ -1213,6 +1287,7 @@ async function handleDesk(pathname, req, res) {
             mode: wake.mode === "steer" ? "steer" : "queue",
           }));
       });
+    if (PAGE_DELIVERY_ON) jobs.push(...(await pageWakeJobs((id) => reported.has(id))));
     if (dropped.length > 0) {
       const ids = new Set(dropped);
       notes.change((doc) => {
@@ -1229,6 +1304,7 @@ async function handleDesk(pathname, req, res) {
     const ids = new Set(
       Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === "string") : [],
     );
+    if (PAGE_DELIVERY_ON) await pagesDelivered(ids);
     notes.change((doc) => {
       for (const state of Object.values(doc.workItems ?? {})) {
         if (state?.wake && ids.has(state.wake.id)) delete state.wake;

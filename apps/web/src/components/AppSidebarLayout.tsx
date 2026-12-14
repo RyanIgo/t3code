@@ -73,6 +73,8 @@ import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
 import { SignInOfferHost } from "../fleet/signIn/PhoneSignIn";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
 import { useLinkMenu } from "../fleet/linkMenu";
+import { HUB_PAGE_FULL_WIDTH_FLAG, isHubDocumentPath } from "../fleet/HubDocumentPage";
+import { useReleaseFlag } from "../fleet/releaseFlags";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -434,8 +436,11 @@ export function AppSidebarLayout({
   const sidebarContent = useSidebarContent();
   // #34: right-click on a fleet link offers Open in your browser and Copy link.
   useLinkMenu();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  // A hub page (/a/<id>) opens full width, with no side panel.
+  const hubPageFullWidth = useReleaseFlag(HUB_PAGE_FULL_WIDTH_FLAG) && isHubDocumentPath(pathname);
   // #35: a chat in the repo page's pop-up shows the chat alone.
-  const showSidebar = showSidebarProp && !isChatPopup;
+  const showSidebar = showSidebarProp && !isChatPopup && !hubPageFullWidth;
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt("Threads"));
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
@@ -444,7 +449,6 @@ export function AppSidebarLayout({
   }));
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
-  const pathname = useLocation({ select: (location) => location.pathname });
   const panelAnimationsSuppressed = usePanelNavigationSuppression(pathname);
   const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
   const isMacosDesktop = isElectron && isMacPlatform(navigator.platform);

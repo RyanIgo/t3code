@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { hubDocumentOwnTabSrc, hubDocumentSrc, hubDocumentTitle } from "./HubDocumentPage";
+import {
+  hubDocumentOwnTabSrc,
+  hubDocumentSrc,
+  hubDocumentTitle,
+  isHubDocumentPath,
+} from "./HubDocumentPage";
 
 describe("hubDocumentSrc", () => {
   it("frames a hub page by its id, keeping its query", () => {
@@ -28,5 +33,15 @@ describe("hubDocumentTitle", () => {
   it("falls back to Hub page when it has none", () => {
     expect(hubDocumentTitle("")).toBe("Hub page");
     expect(hubDocumentTitle(null)).toBe("Hub page");
+  });
+});
+
+describe("isHubDocumentPath", () => {
+  it("is a hub page only at /a/<id>", () => {
+    expect(isHubDocumentPath("/a/b3f2df8e99e0")).toBe(true);
+    expect(isHubDocumentPath("/a/b3f2df8e99e0/")).toBe(true);
+    expect(isHubDocumentPath("/")).toBe(false);
+    expect(isHubDocumentPath("/repos/precon")).toBe(false);
+    expect(isHubDocumentPath("/a/b3f2df8e99e0/more")).toBe(false);
   });
 });
