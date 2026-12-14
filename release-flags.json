@@ -20,6 +20,11 @@
       "stage": "dev",
       "what": "Hub pages (mockups, reports) open full width with no side panel, and a page's Send reaches the chat that published it and shows sending, delivered or why not",
       "item": "#113 Hub pages: no side panel, and Send marks shows it worked"
+    },
+    "047eaca8e55f": {
+      "stage": "dev",
+      "what": "Phone Needs you grouped by chat then work item, with chat and type filters, cards that say what, why and the recommendation, Later on every entry with a snoozed list, and the chat or item in a pop-up",
+      "item": "#108 Needs you on the phone: grouped by chat, filters, cards with context, chat in a pop-up"
     }
   }
 }

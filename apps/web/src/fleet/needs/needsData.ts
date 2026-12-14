@@ -187,9 +187,12 @@ const Held = Schema.Struct({
  * #99: the one Needs you read, for the computer and the phone. Everything past the list itself
  * is what the phone shows around it (phoneNowData); older hubs leave those out.
  */
+const LaterNeed = Schema.Struct({ ...Need.fields, until: Schema.String });
 const Needs = Schema.Struct({
   needs: Schema.Array(Need),
   snoozed: Schema.Number,
+  /** Every entry put off with Later, soonest back first; older hubs leave it out. */
+  later: Schema.optional(Schema.Array(LaterNeed)),
   count: Schema.optional(NeedsCount),
   reminders: Schema.optional(Schema.Array(Reminder)),
   snoozedNeeds: Schema.optional(Schema.Array(SnoozedNeed)),
@@ -204,6 +207,7 @@ const Needs = Schema.Struct({
   firstRoles: Schema.optional(Schema.Array(Schema.String)),
 });
 export type Need = typeof Need.Type;
+export type LaterNeed = typeof LaterNeed.Type;
 export type Reminder = typeof Reminder.Type;
 export { Reminder as ReminderSchema };
 export { Need as NeedSchema };
@@ -334,6 +338,8 @@ export type SnoozeTarget =
         readonly question?: string | undefined;
         readonly stalled?: boolean | undefined;
         readonly finding?: string | undefined;
+        readonly batch?: string | undefined;
+        readonly deploy?: string | undefined;
       };
     }
   | {
@@ -358,6 +364,8 @@ export function snooze(target: SnoozeTarget, until: Date | null): Promise<unknow
             question: target.need.question,
             stalled: target.need.stalled,
             finding: target.need.finding,
+            batch: target.need.batch,
+            deploy: target.need.deploy,
           },
         }
       : target;

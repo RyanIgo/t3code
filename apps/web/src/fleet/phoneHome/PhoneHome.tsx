@@ -15,6 +15,8 @@ import { PhoneMoreMenu } from "./PhoneMoreMenu";
 import { PhoneTopBar } from "../phoneNow/phoneParts";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
+import { PHONE_NEEDS_FLAG, PhoneNeedsList } from "../phoneNeeds/PhoneNeedsList";
+import { useReleaseFlag } from "../releaseFlags";
 
 /** Opens the left panel on its repos, which stands in for the retired Repos board (#95). */
 export function useOpenReposPanel() {
@@ -40,6 +42,7 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
   const openRepos = useOpenReposPanel();
   const now = new Date(useNowMinute());
   const [newTicket, setNewTicket] = useState(false);
+  const grouped = useReleaseFlag(PHONE_NEEDS_FLAG);
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
   const openRow = openKey === null ? null : (listed.find((row) => rowKey(row) === openKey) ?? null);
 
@@ -66,7 +69,17 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-2 pb-24 *:shrink-0">
         <PhoneSignInCard />
         <PhoneAlertsCard />
-        <ForYou groups={groups} now={now} toTest={data.toTest} openKey={openKey} onOpen={onOpen} />
+        {grouped ? (
+          <PhoneNeedsList now={now} />
+        ) : (
+          <ForYou
+            groups={groups}
+            now={now}
+            toTest={data.toTest}
+            openKey={openKey}
+            onOpen={onOpen}
+          />
+        )}
         <button
           type="button"
           onClick={openRepos}
