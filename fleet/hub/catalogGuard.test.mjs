@@ -33,47 +33,43 @@ const catalog = (credentials) =>
     remoteDpopTokens: [],
     disabledEnvironmentIds: [],
   });
-const kinds = (text) =>
-  Object.fromEntries(
-    JSON.parse(text).credentials.map((entry) => [entry.connectionId, entry.credential._tag]),
-  );
 
 // Nov 12 bearer logins (30 days, expired Dec 12) and the Dec 14 re-pairing.
 const OLD_BEARER_IAT = 1794499471274;
 const OLD_BEARER_EXP = 1797091471274;
 
 describe("keepWorkingLogins", () => {
-  it("keeps the hub's re-paired logins when an old tab pushes the expired list (v286→v287)", () => {
+  const credentialsOf = (text) => JSON.parse(text).credentials;
+  const entryFor = (text, connectionId) =>
+    credentialsOf(text).find((entry) => entry.connectionId === connectionId);
+
+  it("keeps the hub's shared logins when an old tab pushes the expired list (v286→v287 shape)", () => {
+    // The hub now holds the 90-day shared logins made on Dec 14 (any device) for B-E.
+    const SHARED_IAT = Date.parse("2026-12-14T16:00:00Z");
+    const SHARED_EXP = SHARED_IAT + 90 * 24 * HOUR;
     const hub = catalog([
-      dpop(A, 1797249367544, 1797249367544 + HOUR),
-      dpop(B, 1797255578014, 1797255578014 + HOUR),
-      dpop(C, 1797255692979, 1797255692979 + HOUR),
-      dpop(D, 1797255710342, 1797255710342 + HOUR),
-      dpop(E, 1797255726666, 1797255726666 + HOUR),
+      bearer(B, SHARED_IAT, SHARED_EXP),
+      bearer(C, SHARED_IAT + 1, SHARED_EXP + 1),
+      bearer(D, SHARED_IAT + 2, SHARED_EXP + 2),
+      bearer(E, SHARED_IAT + 3, SHARED_EXP + 3),
     ]);
+    // The old tab's list, as at v287: Nov 12 logins that expired Dec 12, and device-bound ones.
     const incoming = catalog([
       bearer(C, OLD_BEARER_IAT, OLD_BEARER_EXP),
       bearer(B, OLD_BEARER_IAT + 322786, OLD_BEARER_EXP + 322786),
       bearer(D, OLD_BEARER_IAT + 407621, OLD_BEARER_EXP + 407621),
       dpop(E, 1796312019577, 1796312019577 + HOUR),
-      // This device renewed its own login since: newer than the hub's, so it goes through.
       dpop(A, 1797256447545, 1797256447545 + HOUR),
     ]);
-    const now = Date.parse("2026-12-14T13:54:07.661Z");
+    const now = Date.parse("2026-12-14T17:54:07.661Z");
     const result = keepWorkingLogins(incoming, hub, now);
-    expect(result.kept.sort()).toEqual([B, C, D, E].sort());
-    const saved = JSON.parse(result.text).credentials;
-    const hubEntries = JSON.parse(hub).credentials;
-    for (const kept of [B, C, D, E])
-      expect(saved.find((entry) => entry.connectionId === kept)).toEqual(
-        hubEntries.find((entry) => entry.connectionId === kept),
-      );
-    expect(saved.find((entry) => entry.connectionId === A)).toEqual(
-      JSON.parse(incoming).credentials[4],
-    );
+    expect(result.kept).toEqual([C, B, D, E]);
+    for (const id of [B, C, D, E]) expect(entryFor(result.text, id)).toEqual(entryFor(hub, id));
+    // A's login only works on the device that paired it: never shared.
+    expect(entryFor(result.text, A)).toBeUndefined();
   });
 
-  it("lets a fresh re-pairing through over the hub's expired logins (v292→v293)", () => {
+  it("keeps device-bound logins out of the shared list (v292→v293 shape)", () => {
     const hub = catalog([
       bearer(C, OLD_BEARER_IAT, OLD_BEARER_EXP),
       bearer(B, OLD_BEARER_IAT + 322786, OLD_BEARER_EXP + 322786),
@@ -81,6 +77,7 @@ describe("keepWorkingLogins", () => {
       dpop(E, 1796312019577, 1796312019577 + HOUR),
       dpop(A, 1797259987546, 1797259987546 + HOUR),
     ]);
+    // The Dec 14 re-pairing from a hub tab, before pairing there made shared logins.
     const incoming = catalog([
       dpop(A, 1797249367544, 1797249367544 + HOUR),
       dpop(C, 1797259232050, 1797259232050 + HOUR),
@@ -90,32 +87,48 @@ describe("keepWorkingLogins", () => {
     ]);
     const now = Date.parse("2026-12-14T15:37:37.108Z");
     const result = keepWorkingLogins(incoming, hub, now);
-    // The new logins replace the hub's expired ones; only A, which this device holds an older,
-    // expired copy of, keeps the hub's newer working login.
-    expect(result.kept).toEqual([A]);
-    const saved = JSON.parse(result.text).credentials;
-    const incomingEntries = JSON.parse(incoming).credentials;
-    for (const through of [B, C, D, E])
-      expect(saved.find((entry) => entry.connectionId === through)).toEqual(
-        incomingEntries.find((entry) => entry.connectionId === through),
-      );
+    expect(result.kept).toEqual([C, D, B]);
+    expect(credentialsOf(result.text).map((entry) => entry.credential._tag)).toEqual([
+      "BearerConnectionCredential",
+      "BearerConnectionCredential",
+      "BearerConnectionCredential",
+    ]);
   });
 
-  it("never swaps a working shared login for a device-bound one", () => {
+  it("lets a newer shared login through over the hub's expired one", () => {
+    const now = Date.parse("2026-12-14T16:00:00Z");
+    const hub = catalog([bearer(B, OLD_BEARER_IAT, OLD_BEARER_EXP)]);
+    const incoming = catalog([bearer(B, now, now + 90 * 24 * HOUR)]);
+    expect(keepWorkingLogins(incoming, hub, now)).toEqual({ text: incoming, kept: [] });
+  });
+
+  it("drops the relay's device-bound tokens", () => {
     const now = Date.parse("2027-01-10T00:00:00Z");
-    const hub = catalog([bearer(A, now - 10 * 24 * HOUR, now + 80 * 24 * HOUR)]);
-    const incoming = catalog([dpop(A, now - HOUR, now + HOUR)]);
-    const result = keepWorkingLogins(incoming, hub, now);
-    expect(result.kept).toEqual([A]);
-    expect(kinds(result.text)).toEqual({ [A]: "BearerConnectionCredential" });
+    const incoming = JSON.stringify({
+      targets: [],
+      credentials: [],
+      remoteDpopTokens: [{ environmentId: "env-fake", accessToken: "fake-token" }],
+    });
+    expect(JSON.parse(keepWorkingLogins(incoming, null, now).text).remoteDpopTokens).toEqual([]);
   });
 
-  it("passes the document through untouched when nothing is kept or it can't be read", () => {
+  it("passes the document through untouched when nothing changes", () => {
     const now = Date.parse("2027-01-10T00:00:00Z");
     const text = catalog([bearer(A, now - HOUR, now + 24 * HOUR)]);
     expect(keepWorkingLogins(text, catalog([]), now)).toEqual({ text, kept: [] });
     expect(keepWorkingLogins(text, null, now)).toEqual({ text, kept: [] });
-    expect(keepWorkingLogins("not json", text, now)).toEqual({ text: "not json", kept: [] });
+    expect(keepWorkingLogins(text, "not json", now)).toEqual({ text, kept: [] });
+  });
+
+  it("refuses a catalog it can't read instead of throwing", () => {
+    const hub = catalog([]);
+    expect(keepWorkingLogins("not json", hub)).toEqual({ error: "catalog not valid JSON" });
+    expect(keepWorkingLogins("[]", hub)).toEqual({ error: "catalog not valid JSON" });
+    expect(keepWorkingLogins(JSON.stringify({ credentials: {} }), hub).error).toMatch(/list/);
+    for (const bad of [null, 5, {}, { credential: {} }])
+      expect(keepWorkingLogins(JSON.stringify({ credentials: [bad] }), hub).error).toMatch(
+        /name a connection/,
+      );
   });
 });
 

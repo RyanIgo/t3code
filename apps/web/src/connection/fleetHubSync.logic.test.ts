@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatSyncAge, hasRemoteAdditions, mergeCatalogDocuments } from "./fleetHubSync.logic";
+import {
+  formatSyncAge,
+  hasRemoteAdditions,
+  hubTextForDevice,
+  mergeCatalogDocuments,
+  sharedCatalog,
+  withDeviceLogins,
+} from "./fleetHubSync.logic";
 
 const target = (id: string, label = id) => ({ connectionId: id, label });
 const credential = (id: string, token = `t-${id}`) => ({ connectionId: id, credential: token });
@@ -64,6 +71,59 @@ describe("mergeCatalogDocuments", () => {
     );
     expect(ids(merged)).toEqual(["a", "b"]);
     expect(merged.disabledEnvironmentIds).toEqual(["x", "y"]);
+  });
+});
+
+// Logins bound to one device's key only work there; the hub shares the rest. Fake values only.
+const shared = (id: string) => ({
+  connectionId: id,
+  credential: { _tag: "BearerConnectionCredential", token: `fake-shared-${id}` },
+});
+const bound = (id: string) => ({
+  connectionId: id,
+  credential: { _tag: "DpopConnectionCredential", accessToken: `fake-bound-${id}` },
+});
+
+describe("sharedCatalog", () => {
+  it("leaves this device's device-bound logins and relay tokens out of what the hub gets", () => {
+    const document = {
+      ...doc(["a", "b"]),
+      credentials: [shared("a"), bound("b")],
+      remoteDpopTokens: [{ environmentId: "env-fake" }],
+    };
+    expect(sharedCatalog(document)).toEqual({
+      ...document,
+      credentials: [shared("a")],
+      remoteDpopTokens: [],
+    });
+  });
+});
+
+describe("withDeviceLogins", () => {
+  it("keeps this device's own logins for machines the hub has no shared login for", () => {
+    const hub = { ...doc(["a", "b", "c"]), credentials: [shared("a"), shared("b")] };
+    const device = {
+      ...doc(["a", "b", "c"]),
+      credentials: [bound("b"), bound("c")],
+      remoteDpopTokens: [{ environmentId: "env-fake" }],
+    };
+    expect(withDeviceLogins(hub, device)).toEqual({
+      ...hub,
+      credentials: [shared("a"), shared("b"), bound("c")],
+      remoteDpopTokens: [{ environmentId: "env-fake" }],
+    });
+    expect(withDeviceLogins(hub, null)).toBe(hub);
+  });
+
+  it("keeps the hub's text as saved unless this device adds its own logins", () => {
+    const hubText = JSON.stringify({ ...doc(["a", "c"]), credentials: [shared("a")] });
+    expect(hubTextForDevice(hubText, null)).toBe(hubText);
+    expect(hubTextForDevice("not json", null)).toBe("not json");
+    const device = JSON.stringify({ ...doc(["a", "c"]), credentials: [bound("c")] });
+    expect(JSON.parse(hubTextForDevice(hubText, device)).credentials).toEqual([
+      shared("a"),
+      bound("c"),
+    ]);
   });
 });
 

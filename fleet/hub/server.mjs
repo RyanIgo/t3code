@@ -353,7 +353,13 @@ async function handleDocument(name, req, res, login) {
     send(res, 400, { error: "expected { baseVersion: number, document: string }" });
     return;
   }
-  const parsed = JSON.parse(body.document);
+  let parsed;
+  try {
+    parsed = JSON.parse(body.document);
+  } catch {
+    send(res, 400, { error: `${name} not valid JSON` });
+    return;
+  }
   if (!DOCUMENTS[name](parsed)) {
     send(res, 400, { error: `not a ${name} document` });
     return;
@@ -386,13 +392,14 @@ async function handleDocument(name, req, res, login) {
     send(res, 200, outcome.saved);
     return;
   }
-  const result = (writeQueue = writeQueue.then(async () => {
+  const result = writeQueue.then(async () => {
     const current = await readDocument(name);
     if (current.version !== body.baseVersion) return { conflict: current };
     let document = body.document;
     if (name === "catalog") {
       // An old copy on another device must not put back expired machine logins.
       const guarded = keepWorkingLogins(document, current.document);
+      if (guarded.error) return { invalid: guarded.error };
       if (guarded.kept.length) log("catalog kept newer logins", { kept: guarded.kept, by: login });
       document = guarded.text;
     }
@@ -405,8 +412,14 @@ async function handleDocument(name, req, res, login) {
     await writeDocument(name, next);
     if (name === "catalog") catalogText = document;
     return { saved: next };
-  }));
+  });
+  // A failed save must not stop the ones queued after it.
+  writeQueue = result.catch(() => {});
   const outcome = await result;
+  if (outcome.invalid) {
+    send(res, 400, { error: outcome.invalid });
+    return;
+  }
   if (outcome.conflict) {
     send(res, 409, { error: "version-conflict", ...outcome.conflict });
     return;

@@ -152,6 +152,8 @@ export const bootstrapRemoteBearerSession = Effect.fn(
   readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
   readonly clientMetadata?: AuthClientPresentationMetadata;
   readonly timeoutMs?: number;
+  /** A fleet hub's shared login; hosts without it issue their usual bearer session. */
+  readonly sharedLogin?: boolean;
 }) {
   const client = yield* makeEnvironmentHttpApiGroupClient(input.httpBaseUrl, "auth");
   return yield* executeEnvironmentHttpRequest(
@@ -166,6 +168,7 @@ export const bootstrapRemoteBearerSession = Effect.fn(
         requested_token_type: AuthAccessTokenType,
         ...(input.scopes ? { scope: encodeOAuthScope(input.scopes) } : {}),
         ...clientMetadataTokenExchangeFields(input.clientMetadata),
+        ...(input.sharedLogin === true ? { shared_login: "1" as const } : {}),
       },
     }),
   );

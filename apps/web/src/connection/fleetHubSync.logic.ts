@@ -77,6 +77,64 @@ export function mergeCatalogDocuments(
   return merged;
 }
 
+const isDeviceBound = (entry: unknown) =>
+  (entry as { credential?: { _tag?: unknown } } | null)?.credential?._tag ===
+  "DpopConnectionCredential";
+
+/**
+ * What the hub may share: a device-bound (DPoP) login only works on the device that paired it,
+ * so it and the relay's device-bound tokens never leave this device.
+ */
+export function sharedCatalog(document: CatalogDocument): CatalogDocument {
+  const shared: CatalogDocument = { ...document };
+  if (Array.isArray(document.credentials)) {
+    shared.credentials = document.credentials.filter((entry) => !isDeviceBound(entry));
+  }
+  if (Array.isArray(document.remoteDpopTokens)) shared.remoteDpopTokens = [];
+  return shared;
+}
+
+/**
+ * The hub's list with this device's own device-bound logins kept, for machines the hub has no
+ * login for, so a reload does not sign this device out of a machine it paired for itself.
+ */
+export function withDeviceLogins(
+  hub: CatalogDocument,
+  device: CatalogDocument | null,
+): CatalogDocument {
+  const own = listOf(device, "credentials").filter(isDeviceBound) as Record<string, unknown>[];
+  const ownRelay = listOf(device, "remoteDpopTokens");
+  if (own.length === 0 && ownRelay.length === 0) return hub;
+  const hubCredentials = listOf(hub, "credentials") as Record<string, unknown>[];
+  const covered = new Set(hubCredentials.map((entry) => String(entry.connectionId)));
+  return {
+    ...hub,
+    credentials: [
+      ...hubCredentials,
+      ...own.filter((entry) => !covered.has(String(entry.connectionId))),
+    ],
+    ...(ownRelay.length > 0 ? { remoteDpopTokens: ownRelay } : {}),
+  };
+}
+
+/** The hub's saved text as this device keeps it: with its own device-bound logins added back. */
+export function hubTextForDevice(hubText: string, deviceText: string | null): string {
+  const parseText = (text: string | null): CatalogDocument | null => {
+    try {
+      const value: unknown = text === null ? null : JSON.parse(text);
+      return value !== null && typeof value === "object" && !Array.isArray(value)
+        ? (value as CatalogDocument)
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const hub = parseText(hubText);
+  if (hub === null) return hubText;
+  const kept = withDeviceLogins(hub, parseText(deviceText));
+  return kept === hub ? hubText : JSON.stringify(kept);
+}
+
 export function countTargets(document: CatalogDocument | null): number {
   return listOf(document, "targets").length;
 }

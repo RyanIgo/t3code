@@ -6,6 +6,7 @@ import {
 import type { DesktopSshEnvironmentTarget, EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { isFleetHubShared } from "./fleetHubSync";
 import { connectionAtomRuntime } from "./runtime";
 
 const onboardingScheduler = createAtomCommandScheduler();
@@ -17,9 +18,13 @@ export const connectPairing = createRuntimeCommand(connectionAtomRuntime, {
     mode: "singleFlight",
     key: (input: ConnectionOnboarding.PairingConnectionInput) => JSON.stringify(input),
   },
+  // On a fleet hub every device shares the saved connections, so the login must work on any of
+  // them; elsewhere the host may bind it to this device's key.
   execute: (input: ConnectionOnboarding.PairingConnectionInput) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
-      Effect.flatMap((onboarding) => onboarding.registerPairing(input)),
+      Effect.flatMap((onboarding) =>
+        onboarding.registerPairing(isFleetHubShared() ? { ...input, sharedLogin: true } : input),
+      ),
     ),
 });
 

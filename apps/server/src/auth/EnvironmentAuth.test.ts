@@ -424,6 +424,52 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
+    it.effect("makes a 90-day shared login, bound to no device, for a fleet hub's pairing", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const admin = yield* serverAuth.issueSession({ label: "Owner" });
+        const key = makeDpopKey();
+        const pair = (input: { proofKeyThumbprint?: string; sharedLogin?: boolean }) =>
+          serverAuth
+            .issuePairingCredential({ scopes: ["orchestration:read"] })
+            .pipe(
+              Effect.flatMap((pairing) =>
+                serverAuth.exchangeBootstrapCredentialForAccessToken(
+                  pairing.credential,
+                  undefined,
+                  requestMetadata,
+                  input,
+                ),
+              ),
+            );
+        const labelOf = (sessionId: string) =>
+          serverAuth
+            .listClientSessions(admin.sessionId)
+            .pipe(
+              Effect.map(
+                (listed) => listed.find((session) => session.sessionId === sessionId)?.client.label,
+              ),
+            );
+
+        const shared = yield* pair({ sharedLogin: true });
+        expect(shared.token_type).toBe("Bearer");
+        expect(shared.expires_in).toBe(90 * 24 * 60 * 60);
+        const verified = yield* sessions.verify(shared.access_token);
+        expect(verified.method).toBe("bearer-access-token");
+        expect(yield* labelOf(verified.sessionId)).toBe(EnvironmentAuth.SHARED_LOGIN_LABEL);
+
+        // With a proof key the request is for this device alone: it stays device-bound.
+        const bound = yield* pair({ sharedLogin: true, proofKeyThumbprint: key.thumbprint });
+        expect(bound.token_type).toBe("DPoP");
+        expect(bound.expires_in).toBe(60 * 60);
+
+        // A plain bearer pairing keeps its usual lifetime.
+        const plain = yield* pair({});
+        expect(plain.expires_in).toBe(30 * 24 * 60 * 60);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect("renews a pairing-link DPoP session in place while its device keeps using it", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

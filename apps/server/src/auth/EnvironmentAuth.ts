@@ -95,6 +95,10 @@ const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 const RENEWABLE_ACCESS_TOKEN_TTL = Duration.hours(1);
 const RENEWABLE_SESSION_WINDOW = Duration.days(30);
 const PAIRING_LINK_SUBJECT = "one-time-token";
+// A fleet hub's Add environment asks for a login every device that opens the hub can use: a plain
+// bearer session, not bound to a key, for the same 90 days as the hub's other shared logins.
+const SHARED_LOGIN_TTL = Duration.days(90);
+export const SHARED_LOGIN_LABEL = "fleet hub shared login (any device)";
 
 export interface McpClientSession {
   readonly sessionId: AuthSessionId;
@@ -525,6 +529,8 @@ export class EnvironmentAuth extends Context.Service<
       requestMetadata: AuthClientMetadata,
       input?: {
         readonly proofKeyThumbprint?: string;
+        /** A shared login for a fleet hub; only a pairing link without a proof key gets one. */
+        readonly sharedLogin?: boolean;
       },
     ) => Effect.Effect<
       AuthAccessTokenResult,
@@ -1172,9 +1178,15 @@ export const make = Effect.gen(function* () {
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
                 grant.subject === PAIRING_LINK_SUBJECT;
+              const shared =
+                input?.sharedLogin === true &&
+                input.proofKeyThumbprint === undefined &&
+                grant.method === "one-time-token" &&
+                grant.subject === PAIRING_LINK_SUBJECT;
               const issue = sessions
                 .issue({
                   method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
+                  ...(shared ? { ttl: SHARED_LOGIN_TTL } : {}),
                   subject: grant.subject,
                   scopes: grantedScopes,
                   ...(input?.proofKeyThumbprint
@@ -1188,6 +1200,7 @@ export const make = Effect.gen(function* () {
                   client: {
                     ...requestMetadata,
                     ...(grant.label ? { label: grant.label } : {}),
+                    ...(shared ? { label: SHARED_LOGIN_LABEL } : {}),
                   },
                 })
                 .pipe(

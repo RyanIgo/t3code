@@ -1,5 +1,5 @@
-// Guards for the shared machine logins in the connection catalog: an old copy on a device never
-// puts back expired logins over working ones, and Needs you warns a week before they expire.
+// Guards for the shared machine logins in the connection catalog: only logins any device can use
+// are shared, an old copy never puts back expired ones, and Needs you warns before they expire.
 // Tokens are `<base64url claims>.<signature>`; only the claims' iat/exp (epoch ms) are read, and
 // nothing here logs or returns a token.
 
@@ -34,37 +34,57 @@ const parse = (text) => {
   }
 };
 
+const isEntry = (entry) =>
+  entry !== null && typeof entry === "object" && typeof entry.connectionId === "string";
+
+const deviceBound = (entry) => entry?.credential?._tag === "DpopConnectionCredential";
+
 /**
- * Returns the incoming catalog text with stale logins swapped for the hub's working ones, and
- * the connection ids it kept. The hub's entry is kept when (a) the incoming login has expired
- * and the hub's was issued later, or (b) the incoming login is device-bound (DPoP) and the hub's
- * is a working shared (bearer) login. Anything else goes through unchanged.
+ * The catalog text to save and the ids where the hub kept its own login, or `{ error }` (never a
+ * throw). Device-bound (DPoP) logins and relay tokens never enter the shared list; an expired
+ * shared login gives way to the hub's when the hub's was issued later.
  */
 export function keepWorkingLogins(incomingText, currentText, now = Date.now()) {
   const incoming = parse(incomingText);
-  const current = parse(currentText);
-  if (!Array.isArray(incoming?.credentials) || !Array.isArray(current?.credentials)) {
-    return { text: incomingText, kept: [] };
+  if (incoming === null || typeof incoming !== "object" || Array.isArray(incoming)) {
+    return { error: "catalog not valid JSON" };
   }
-  const hub = new Map(current.credentials.map((c) => [c.connectionId, c]));
+  if (incoming.credentials !== undefined && !Array.isArray(incoming.credentials)) {
+    return { error: "catalog credentials must be a list" };
+  }
+  if ((incoming.credentials ?? []).some((entry) => !isEntry(entry))) {
+    return { error: "catalog credentials must each name a connection" };
+  }
+  const current = parse(currentText);
+  const hub = new Map(
+    (Array.isArray(current?.credentials) ? current.credentials : [])
+      .filter((entry) => isEntry(entry) && !deviceBound(entry))
+      .map((entry) => [entry.connectionId, entry]),
+  );
   const kept = [];
-  incoming.credentials = incoming.credentials.map((entry) => {
-    const theirs = hub.get(entry.connectionId);
-    const staleCopy = theirs && expired(entry, now) && newer(theirs, entry);
-    // A device-bound (DPoP) login only works on the device that paired it; a working shared
-    // (bearer) login on the hub is never swapped for one.
-    const deviceBoundOverShared =
-      theirs &&
-      theirs.credential?._tag === "BearerConnectionCredential" &&
-      entry.credential?._tag === "DpopConnectionCredential" &&
-      !expired(theirs, now);
-    if (staleCopy || deviceBoundOverShared) {
-      kept.push(entry.connectionId);
-      return theirs;
-    }
-    return entry;
-  });
-  return kept.length ? { text: JSON.stringify(incoming), kept } : { text: incomingText, kept };
+  let changed = false;
+  if (Array.isArray(incoming.credentials)) {
+    incoming.credentials = incoming.credentials.flatMap((entry) => {
+      const theirs = hub.get(entry.connectionId);
+      if (deviceBound(entry)) {
+        changed = true;
+        if (!theirs) return [];
+        kept.push(entry.connectionId);
+        return [theirs];
+      }
+      if (theirs && expired(entry, now) && newer(theirs, entry)) {
+        changed = true;
+        kept.push(entry.connectionId);
+        return [theirs];
+      }
+      return [entry];
+    });
+  }
+  if (Array.isArray(incoming.remoteDpopTokens) && incoming.remoteDpopTokens.length > 0) {
+    changed = true;
+    incoming.remoteDpopTokens = [];
+  }
+  return changed ? { text: JSON.stringify(incoming), kept } : { text: incomingText, kept };
 }
 
 /** A machine's name for Rigo: its profile's label, else the host in its connection id. */
