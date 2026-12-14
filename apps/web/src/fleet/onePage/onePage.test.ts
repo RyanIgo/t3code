@@ -4,7 +4,9 @@ import { parseWorkItems } from "../workItems/workItems";
 import {
   nextTestStop,
   ONE_PAGE_PANEL_WIDTH_KEY,
+  onePageDetailsMode,
   onePageListShown,
+  onePageTicketPlacement,
   onePageView,
   otherItems,
   rightPanelWidthKey,
@@ -190,5 +192,18 @@ describe("the middle column keeps its width", () => {
     // With the list in both states and one right-panel width, the middle is the rest: the same.
     for (const view of ["items", "chat"] as const)
       expect(onePageListShown({ view, loaded: true, empty: false })).toBe(true);
+  });
+});
+
+describe("nothing beside the chat changes the middle column's width", () => {
+  it("keeps the details box a pop-up on the one page", () => {
+    expect(onePageDetailsMode(true, "inline")).toBe("popover");
+    expect(onePageDetailsMode(false, "inline")).toBe("inline");
+  });
+
+  it("gives a ticket no column beside the chat on the one page", () => {
+    expect(onePageTicketPlacement(true, "aside")).toBe("none");
+    expect(onePageTicketPlacement(true, "panel")).toBe("panel");
+    expect(onePageTicketPlacement(false, "aside")).toBe("aside");
   });
 });

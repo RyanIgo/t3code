@@ -150,8 +150,12 @@ import {
 import { ReviewGuidePane } from "./review/ReviewGuidePane";
 import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
 import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
-import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
-import { rightPanelWidthKey } from "../fleet/onePage/onePage";
+import { itemsBrowserWidth, OnePageBars, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
+import {
+  onePageDetailsMode,
+  onePageTicketPlacement,
+  rightPanelWidthKey,
+} from "../fleet/onePage/onePage";
 import { OnePageNav } from "../fleet/onePage/OnePageNav";
 import { RepoOthers } from "../fleet/onePage/RepoOthers";
 import { useOnePage } from "../fleet/onePage/useOnePage";
@@ -2203,7 +2207,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
-  const threadPanelPresentation = useStore(
+  const resolvedThreadPanelPresentation = useStore(
     chatCanvasStore,
     (state) =>
       resolveChatCanvasModel({
@@ -2214,13 +2218,17 @@ export default function ChatView(props: ChatViewProps) {
         detailsCardInlineOpen: threadPanelInlineOpen || isTicketChat,
       }).detailsCardMode,
   );
-  const ticketPlacement = chatTicketPlacement({
+  // The one Work Items page: the details box is a pop-up and the ticket keeps no column beside
+  // the chat, so the middle column is as wide over the chat as over the item.
+  const threadPanelPresentation = onePageDetailsMode(onePage.on, resolvedThreadPanelPresentation);
+  const resolvedTicketPlacement = chatTicketPlacement({
     isTicketChat,
     narrowWindow: prefersPlanSidebarSheet,
     surfacePanelOpen: rightPanelOpen,
     detailsMode: threadPanelPresentation,
     detailsOpen: threadPanelInlineOpen,
   });
+  const ticketPlacement = onePageTicketPlacement(onePage.on, resolvedTicketPlacement);
   const ticketOfChat = activeThreadRef ? (
     <ChatTicketPanel
       environmentId={activeThreadRef.environmentId}
@@ -3702,23 +3710,36 @@ export default function ChatView(props: ChatViewProps) {
       >
         {isReview && isServerThread && activeThreadRef ? (
           <>
-            {/* The one chat page names the chat in a breadcrumb line on top, not in its header. */}
-            {!embedded ? (
-              <ChatPlaceLine
-                environmentId={activeThreadRef.environmentId}
-                threadId={activeThreadRef.threadId}
+            {onePage.on ? (
+              // The one Work Items page: the very bars the item shows, so flipping moves nothing.
+              <OnePageBars
+                threadRef={activeThreadRef}
                 title={activeThread?.title ?? ""}
+                working={isWorking}
+                view={shownView}
+                onView={onePage.setView}
               />
-            ) : null}
-            <ReviewGuidePane
-              key={activeThreadKey}
-              threadRef={activeThreadRef}
-              namedAbove={!embedded}
-            />
+            ) : (
+              <>
+                {/* The one chat page names the chat in a breadcrumb line on top, not in its header. */}
+                {!embedded ? (
+                  <ChatPlaceLine
+                    environmentId={activeThreadRef.environmentId}
+                    threadId={activeThreadRef.threadId}
+                    title={activeThread?.title ?? ""}
+                  />
+                ) : null}
+                <ReviewGuidePane
+                  key={activeThreadKey}
+                  threadRef={activeThreadRef}
+                  namedAbove={!embedded}
+                />
+              </>
+            )}
             <ReviewWindowHooks threadRef={activeThreadRef} />
           </>
         ) : null}
-        {embedded || isChatOnly ? null : (
+        {embedded || isChatOnly || onePage.on ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
@@ -4450,6 +4471,8 @@ export default function ChatView(props: ChatViewProps) {
             ? {
                 onePage: true,
                 listOnly: !itemsView,
+                view: shownView,
+                onView: onePage.setView,
                 onPicked: () => onePage.setView("items"),
                 listFooter: <RepoOthers threadId={activeThreadRef.threadId} />,
                 renderListTop: (open: number | null) => (
