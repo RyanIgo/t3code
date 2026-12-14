@@ -130,6 +130,7 @@ import {
   chatTokenOf,
   chatTokensOn,
   declineMachine,
+  emptyKeys,
   enrollMachine,
   loadKeys,
   MACHINE_KEY_THREAD,
@@ -141,6 +142,7 @@ import {
   waitingMachines,
 } from "./chatTokens.mjs";
 import { openNotesDb } from "./notesDb.mjs";
+import { loadReleaseFlags } from "./releaseFlags.mjs";
 import {
   addBacklogItem,
   addTicket,
@@ -181,15 +183,12 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
-const RELEASE_FLAGS = (() => {
-  for (const where of ["./release-flags.json", "../../release-flags.json"])
-    try {
-      return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
-    } catch {
-      // Next place.
-    }
-  return null;
-})();
+const RELEASE_FLAGS = loadReleaseFlags(
+  ["./release-flags.json", "../../release-flags.json"].map(
+    (where) => new URL(where, import.meta.url),
+  ),
+  { log },
+);
 // #88: per-machine keys and per-chat tokens, behind release flag 647b3619f620.
 const CHAT_TOKENS_ON = chatTokensOn({
   environment: HUB_ENVIRONMENT,
@@ -416,7 +415,8 @@ async function handleDocument(name, req, res, login) {
     // chat's role, and never makes a chat the auditor.
     const sender = senderOf(req.headers);
     // #88: a chat's notes write needs its token; Rigo's page (signed in or not) is unchanged.
-    const untrusted = sender || !fromHubPage(req) ? chatTrustError(req, "desknotes") : null;
+    const untrusted =
+      CHAT_TOKENS_ON || sender || !fromHubPage(req) ? chatTrustError(req, "desknotes") : null;
     if (untrusted) {
       send(res, 403, { error: untrusted });
       return;
@@ -1042,15 +1042,28 @@ async function tidyDesk() {
 let statusCache = null;
 const chatReports = new Map();
 // #88: each machine's hub key and which machine each chat belongs to (data/machine-keys.json, 0600).
-let machineKeys = (() => {
+// A file that can't be read fails closed: it is never overwritten or treated as empty; no key is
+// enrolled, allowed or declined, and (flag on) no chat token passes, until it reads again.
+let keysUnreadable = null;
+let machineKeys = emptyKeys();
+function readKeys() {
   try {
-    return loadKeys(DATA_ROOT);
+    machineKeys = loadKeys(DATA_ROOT);
+    if (keysUnreadable) log("machine keys readable again", {});
+    keysUnreadable = null;
   } catch (error) {
-    log("machine keys unreadable; starting empty", { error: String(error) });
-    return { machines: {}, pending: {}, chats: {} };
+    if (!keysUnreadable)
+      log(
+        "ERROR: machine-keys.json is unreadable; left untouched, no new enrolments until it is fixed",
+        { error: String(error.message ?? error) },
+      );
+    keysUnreadable = String(error.message ?? error);
   }
-})();
+  return !keysUnreadable;
+}
+readKeys();
 function keepKeys(next) {
+  if (keysUnreadable) return;
   machineKeys = next;
   try {
     saveKeys(DATA_ROOT, next);
@@ -1063,6 +1076,14 @@ function keepKeys(next) {
  * True when the report may be taken (always while the flag is off).
  */
 function trustReport(req, environmentId, machine, threads) {
+  if (keysUnreadable && !readKeys()) {
+    log(CHAT_TOKENS_ON ? "refused chats report" : "would refuse chats report", {
+      machine,
+      environmentId,
+      key: "keys file unreadable",
+    });
+    return !CHAT_TOKENS_ON;
+  }
   const at = new Date().toISOString();
   const enrolled = enrollMachine(machineKeys, {
     environmentId,
@@ -1070,6 +1091,7 @@ function trustReport(req, environmentId, machine, threads) {
     machine,
     at,
     policy: KEY_POLICY,
+    knownMachine: machineKnown(environmentId),
   });
   const trusted = enrolled.status === "known" || enrolled.status === "enrolled";
   let next = enrolled.store;
@@ -1086,6 +1108,17 @@ function trustReport(req, environmentId, machine, threads) {
   if (enrolled.status !== "known" || JSON.stringify(next) !== JSON.stringify(machineKeys))
     keepKeys(next);
   if (enrolled.status === "enrolled") log("machine key enrolled", { machine, environmentId });
+  if (enrolled.dropped)
+    log("dropped a second new key while one waits for Rigo", { machine, environmentId });
+  if (enrolled.status === "missing")
+    log(
+      CHAT_TOKENS_ON
+        ? "machine has no hub key; its chats are cut off until T3 there is updated"
+        : "machine has no hub key yet; update T3 there before the flag is turned on",
+      { machine, environmentId },
+    );
+  if (enrolled.status === "unknown")
+    log("key from a machine the hub doesn't know; not enrolled", { machine, environmentId });
   if (!trusted)
     log(CHAT_TOKENS_ON ? "refused chats report" : "would refuse chats report", {
       machine,
@@ -1093,6 +1126,32 @@ function trustReport(req, environmentId, machine, threads) {
       key: enrolled.status,
     });
   return trusted || !CHAT_TOKENS_ON;
+}
+/** #88: machines the hub knows from the saved catalog or an earlier chat report. */
+function catalogMachines() {
+  try {
+    const targets = JSON.parse(catalogText ?? "null")?.targets;
+    return new Set(
+      (Array.isArray(targets) ? targets : [])
+        .map((target) => target?.environmentId)
+        .filter((id) => typeof id === "string" && id !== ""),
+    );
+  } catch {
+    return new Set();
+  }
+}
+function machineKnown(environmentId) {
+  return chatReports.has(environmentId) || catalogMachines().has(environmentId);
+}
+/** #88: machines the hub knows that have no hub key yet (environment id and name). */
+function machinesMissingKeys() {
+  const names = new Map();
+  for (const environmentId of catalogMachines()) names.set(environmentId, environmentId);
+  for (const report of chatReports.values())
+    names.set(report.environmentId, report.machine ?? report.environmentId);
+  return [...names]
+    .filter(([environmentId]) => !machineKeys.machines[environmentId])
+    .map(([environmentId, machine]) => ({ environmentId, machine }));
 }
 function statusChanged() {
   statusCache = null;
@@ -1893,14 +1952,27 @@ async function handleSignIn(pathname, req, res) {
 const fromHubPage = (req) =>
   req.headers["sec-fetch-site"] === "same-origin" && req.headers["sec-fetch-mode"] === "cors";
 /** #93: Rigo is only his hub page (signed in once he has a password), never a chat's request. */
-const rigoFrom = (req) =>
-  fromHubPage(req) && !senderOf(req.headers) && (!rigoAuth.hash || rigoSignedIn(req));
+/**
+ * #88: with flag 647b3619f620 on, the owner path is only a signed-in session: page headers alone
+ * can be sent by any chat, so with no hub password nothing counts as Rigo.
+ */
+const ownerSession = (req) => (rigoAuth.hash ? rigoSignedIn(req) : !CHAT_TOKENS_ON);
+const rigoFrom = (req) => fromHubPage(req) && !senderOf(req.headers) && ownerSession(req);
+const NO_PASSWORD =
+  "Refused: the hub has no password, so the hub page can't prove it's Rigo. Set the hub password on the hub page, sign in, and try again (#88).";
+/** #88: the hub page asking as Rigo while the flag is on and no password is set. */
+const ownerWithoutPassword = (req) =>
+  CHAT_TOKENS_ON && !rigoAuth.hash && fromHubPage(req) && !senderOf(req.headers);
 /**
  * #88: why a chat's change isn't trusted (its token doesn't prove the chat it came from), or
  * null. Rigo's signed-in page needs no token. While the flag is off it only logs.
  */
 function chatTrustError(req, where) {
   if (rigoFrom(req)) return null;
+  if (ownerWithoutPassword(req)) {
+    log("refused hub page: no hub password", { where });
+    return NO_PASSWORD;
+  }
   const sender = senderOf(req.headers);
   const error = chatTokenError(machineKeys, { sender, token: chatTokenOf(req.headers) });
   if (!error) return null;
@@ -2225,7 +2297,7 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
 
 /** #80: Rigo marks a finding resolved or wrong, only from his hub page (signed in once set up). */
 function closeFindingFrom(req, res, body, login) {
-  const rigo = fromHubPage(req) && (!rigoAuth.hash || rigoSignedIn(req));
+  const rigo = fromHubPage(req) && ownerSession(req);
   const outcome = body?.outcome ?? "resolved";
   const result = changeProjects(login, (doc, at) =>
     closeFinding(doc, { ...body, outcome }, { at, rigo }),
@@ -2253,14 +2325,24 @@ async function handleMachineKeys(pathname, req, res) {
         chats: chats[environmentId] ?? 0,
       })),
       waiting: waitingMachines(machineKeys),
+      missing: machinesMissingKeys(),
+      ...(keysUnreadable ? { unreadable: true } : {}),
     });
     return true;
   }
   const match = /^\/fleet\/machine-keys\/([^/]+)$/.exec(pathname);
   if (!match || req.method !== "POST") return false;
+  if (ownerWithoutPassword(req)) return (send(res, 403, { error: NO_PASSWORD }), true);
   if (!rigoFrom(req))
     return (
       send(res, 403, { error: "Only Rigo allows a machine's key, from his hub page." }), true
+    );
+  if (keysUnreadable && !readKeys())
+    return (
+      send(res, 503, {
+        error: "The hub's machine-keys.json is unreadable; fix it before allowing or declining.",
+      }),
+      true
     );
   const environmentId = decodeURIComponent(match[1]);
   const body = await readJsonBody(req);

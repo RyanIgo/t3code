@@ -55,22 +55,33 @@ const sameSecret = (a, b) => {
   return left.length === right.length && NodeCrypto.timingSafeEqual(left, right);
 };
 
-export const emptyKeys = () => ({ machines: {}, pending: {}, chats: {} });
+export const emptyKeys = () => ({ machines: {}, pending: {}, chats: {}, declined: {} });
 
 function normalized(store) {
+  const declined = {};
+  for (const [environmentId, list] of Object.entries(store?.declined ?? {}))
+    if (Array.isArray(list)) declined[environmentId] = [...list];
   return {
     machines: { ...store?.machines },
     pending: { ...store?.pending },
     chats: { ...store?.chats },
+    declined,
   };
 }
 
+/** What the hub keeps of a declined key: its SHA-256, never the key. */
+export const keyPrint = (key) =>
+  NodeCrypto.createHash("sha256").update(`t3-fleet-declined:v1:${key}`).digest("base64url");
+
 /**
- * A report's key under `policy`: "first" takes a machine's first key and holds a later different
- * one for Rigo's Allow; "allow" holds every new key; "any" takes any key. Status: known,
- * enrolled, pending (untrusted until Allow) or missing.
+ * A report's key under `policy` ("first" | "allow" | "any"). Never enrols or holds a key from a
+ * machine the hub doesn't know (`knownMachine`), never re-raises a declined key, and never lets a
+ * later key replace a pending one (`dropped`). Status: known|enrolled|pending|declined|unknown|missing.
  */
-export function enrollMachine(store, { environmentId, key, machine = null, at, policy = "first" }) {
+export function enrollMachine(
+  store,
+  { environmentId, key, machine = null, at, policy = "first", knownMachine = true },
+) {
   const next = normalized(store);
   if (!key) return { status: "missing", store: next };
   const known = next.machines[environmentId];
@@ -78,15 +89,21 @@ export function enrollMachine(store, { environmentId, key, machine = null, at, p
     if (next.pending[environmentId]) delete next.pending[environmentId];
     return { status: "known", store: next };
   }
+  if (next.declined[environmentId]?.includes(keyPrint(key)))
+    return { status: "declined", store: next };
+  if (!known && !knownMachine) return { status: "unknown", store: next };
+  const waiting = next.pending[environmentId];
+  if (waiting && policy !== "any") {
+    // Rigo decides on the first waiting key; a later, different one is dropped until he does.
+    return { status: "pending", dropped: !sameSecret(waiting.key, key), store: next };
+  }
   const take = policy === "any" || (policy === "first" && !known);
   if (take) {
     next.machines[environmentId] = { key, machine, at };
     delete next.pending[environmentId];
     return { status: "enrolled", store: next };
   }
-  const waiting = next.pending[environmentId];
-  if (!waiting || !sameSecret(waiting.key, key))
-    next.pending[environmentId] = { key, machine, at, replaces: Boolean(known) };
+  next.pending[environmentId] = { key, machine, at, replaces: Boolean(known) };
   return { status: "pending", store: next };
 }
 
@@ -100,11 +117,17 @@ export function allowMachine(store, environmentId, at) {
   return { store: next };
 }
 
-/** Rigo's Decline: the waiting key is dropped; that machine's reports stay untrusted until it sends its old key. */
+/**
+ * Rigo's Decline: the waiting key is dropped and remembered for that machine, so it never comes
+ * back as a card; the machine's reports stay untrusted until it sends its old key.
+ */
 export function declineMachine(store, environmentId) {
   const next = normalized(store);
-  if (!next.pending[environmentId])
-    return { error: "No key is waiting for that machine.", store: next };
+  const waiting = next.pending[environmentId];
+  if (!waiting) return { error: "No key is waiting for that machine.", store: next };
+  const print = keyPrint(waiting.key);
+  const list = next.declined[environmentId] ?? [];
+  if (!list.includes(print)) next.declined[environmentId] = [...list, print].slice(-20);
   delete next.pending[environmentId];
   return { store: next };
 }
@@ -156,14 +179,29 @@ export function chatTokenError(store, { sender, token }) {
   return null;
 }
 
-/** The saved keys and pins; empty when there are none yet. */
+const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * The saved keys and pins; empty only when there is no file yet. A file that can't be read or
+ * isn't a keys document throws: the caller must fail closed and never treat it as empty.
+ */
 export function loadKeys(dataRoot) {
+  let raw;
   try {
-    return normalized(JSON.parse(NodeFS.readFileSync(NodePath.join(dataRoot, KEYS_FILE), "utf8")));
+    raw = NodeFS.readFileSync(NodePath.join(dataRoot, KEYS_FILE), "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return emptyKeys();
     throw error;
   }
+  const parsed = JSON.parse(raw);
+  if (
+    !isMap(parsed) ||
+    ["machines", "pending", "chats", "declined"].some(
+      (field) => parsed[field] !== undefined && !isMap(parsed[field]),
+    )
+  )
+    throw new Error(`${KEYS_FILE} is not a machine keys document`);
+  return normalized(parsed);
 }
 
 /** Writes the keys file readable by the hub's user only. */

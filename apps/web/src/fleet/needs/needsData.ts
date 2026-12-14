@@ -253,7 +253,7 @@ const resource = createHubResource(
 );
 
 /** #88: per-machine hub keys and per-chat tokens (the hub's Allow / Decline entries). */
-export const CHAT_TOKENS_FLAG = "647b3619f620";
+const CHAT_TOKENS_FLAG = "647b3619f620";
 
 /**
  * The Needs you list; empty off the hub. Refreshes every 15 s. A machine-key entry shows only

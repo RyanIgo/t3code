@@ -1,5 +1,8 @@
 // #88: per-machine hub keys and per-chat tokens, the rules on their own. Fake keys only.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
@@ -13,13 +16,17 @@ import {
   emptyKeys,
   enrollMachine,
   FLAG,
+  KEYS_FILE,
+  loadKeys,
   machineKeyNeeds,
   machineKeyOf,
   pinChats,
 } from "./chatTokens.mjs";
+import { loadReleaseFlags } from "./releaseFlags.mjs";
 
 const KEY_A = "fake-key-machine-a-000000000000000000000000000";
 const KEY_B = "fake-key-machine-b-000000000000000000000000000";
+const KEY_C = "fake-key-machine-c-000000000000000000000000000";
 const AT = "2026-12-14T12:00:00.000Z";
 const enrolled = (store, environmentId, key, policy = "first") =>
   enrollMachine(store, { environmentId, key, machine: environmentId, at: AT, policy });
@@ -132,5 +139,82 @@ describe("checking a chat's write", () => {
     expect(
       chatTokenError(pinned.store, { sender: "thread-1", token: chatToken(KEY_B, "thread-1") }),
     ).toMatch(/doesn't match/);
+  });
+});
+
+describe("review hardening (#88)", () => {
+  it("never brings a declined key back as a card", () => {
+    const { store } = enrolled(emptyKeys(), "env-a", KEY_A);
+    const declined = declineMachine(enrolled(store, "env-a", KEY_B).store, "env-a").store;
+    expect(JSON.stringify(declined)).not.toContain(KEY_B);
+    const again = enrolled(declined, "env-a", KEY_B);
+    expect(again.status).toBe("declined");
+    expect(machineKeyNeeds(again.store)).toEqual([]);
+    // Another machine may still send that key and be judged on its own.
+    expect(enrolled(declined, "env-b", KEY_B).status).toBe("enrolled");
+  });
+
+  it("keeps the first pending key; a later, different key is dropped until Rigo decides", () => {
+    const { store } = enrolled(emptyKeys(), "env-a", KEY_A);
+    const first = enrolled(store, "env-a", KEY_B);
+    const swap = enrolled(first.store, "env-a", KEY_C);
+    expect(swap).toMatchObject({ status: "pending", dropped: true });
+    expect(swap.store.pending["env-a"].key).toBe(KEY_B);
+    expect(enrolled(swap.store, "env-a", KEY_B).dropped).toBe(false);
+    const allowed = allowMachine(swap.store, "env-a", AT).store;
+    expect(allowed.machines["env-a"].key).toBe(KEY_B);
+  });
+
+  it("never enrols or holds a key from a machine the hub doesn't know", () => {
+    const stranger = enrollMachine(emptyKeys(), {
+      environmentId: "env-random",
+      key: KEY_A,
+      at: AT,
+      knownMachine: false,
+    });
+    expect(stranger.status).toBe("unknown");
+    expect(stranger.store).toEqual(emptyKeys());
+    // A machine that already has a key is judged by it, wherever the hub learnt of it.
+    const { store } = enrolled(emptyKeys(), "env-a", KEY_A);
+    expect(
+      enrollMachine(store, { environmentId: "env-a", key: KEY_A, at: AT, knownMachine: false })
+        .status,
+    ).toBe("known");
+  });
+
+  it("reads no keys file as empty, but throws on a corrupt or wrong-shaped one", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "keys-88-"));
+    try {
+      expect(loadKeys(dir)).toEqual(emptyKeys());
+      NodeFS.writeFileSync(NodePath.join(dir, KEYS_FILE), "{ not json");
+      expect(() => loadKeys(dir)).toThrow();
+      NodeFS.writeFileSync(NodePath.join(dir, KEYS_FILE), "null");
+      expect(() => loadKeys(dir)).toThrow(/not a machine keys document/);
+      NodeFS.writeFileSync(NodePath.join(dir, KEYS_FILE), JSON.stringify({ machines: [] }));
+      expect(() => loadKeys(dir)).toThrow(/not a machine keys document/);
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("warns when release-flags.json can't be found", () => {
+    const lines = [];
+    const missing = () => {
+      throw Object.assign(new Error("no file"), { code: "ENOENT" });
+    };
+    expect(
+      loadReleaseFlags(["./a.json", "./b.json"], {
+        read: missing,
+        log: (message, extra) => lines.push({ message, ...extra }),
+      }),
+    ).toBeNull();
+    expect(lines).toHaveLength(1);
+    expect(lines[0].message).toMatch(/WARNING: release-flags.json not found/);
+    expect(lines[0].tried).toHaveLength(2);
+    const quiet = [];
+    expect(
+      loadReleaseFlags(["./a.json"], { read: () => '{"flags":{}}', log: (m) => quiet.push(m) }),
+    ).toEqual({ flags: {} });
+    expect(quiet).toEqual([]);
   });
 });

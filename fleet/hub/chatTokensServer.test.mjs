@@ -25,6 +25,7 @@ const ENV_B = "env-machine-b";
 const KEY_A = "fake-key-machine-a-000000000000000000000000000";
 const KEY_A2 = "fake-key-machine-a-reinstalled-0000000000000000";
 const KEY_B = "fake-key-machine-b-000000000000000000000000000";
+const KEY_X = "fake-key-swapped-in-later-0000000000000000000000";
 const DEV = "thread:dev-thread-0088";
 const OTHER = "thread:other-thread-0089";
 const LOGIN = { "tailscale-user-login": "rigo@example.com" };
@@ -34,8 +35,9 @@ const asChat = (chat, token) => ({
   ...(token === undefined ? {} : { "x-t3-chat-token": token }),
 });
 
-async function startHub(chatTokens) {
+async function startHub(chatTokens, { seed } = {}) {
   const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-88-"));
+  seed?.(data);
   const port = await freePort();
   const child = NodeChildProcess.spawn(
     process.execPath,
@@ -78,10 +80,45 @@ async function startHub(chatTokens) {
     } catch {
       parsed = text;
     }
-    return { status: response.status, body: parsed, text };
+    return { status: response.status, body: parsed, text, headers: response.headers };
   };
+  let cookie = null;
   return {
     call,
+    data,
+    /** Puts these machines in the hub's catalog (made-up targets, no logins). */
+    catalog: async (environmentIds) => {
+      const current = await call("/fleet/catalog");
+      return call("/fleet/catalog", {
+        method: "PUT",
+        body: {
+          baseVersion: current.body?.version ?? 0,
+          document: JSON.stringify({
+            schemaVersion: 1,
+            targets: environmentIds.map((environmentId) => ({
+              _tag: "BearerConnectionTarget",
+              environmentId,
+            })),
+            profiles: [],
+            credentials: [],
+            remoteDpopTokens: [],
+            disabledEnvironmentIds: [],
+          }),
+        },
+      });
+    },
+    /** Sets a made-up hub password with the setup code from the log; keeps the session cookie. */
+    signIn: async () => {
+      const line = output.split("\n").find((entry) => entry.includes('"setupCode"'));
+      const answer = await call("/fleet/signin/password", {
+        method: "POST",
+        headers: PAGE,
+        body: { password: "made-up test password 88", setupCode: JSON.parse(line).setupCode },
+      });
+      cookie = (answer.headers.get("set-cookie") ?? "").split(";")[0];
+      return answer.status;
+    },
+    rigo: () => ({ ...PAGE, cookie }),
     report: (environmentId, key, threads) =>
       call("/fleet/chats", {
         method: "POST",
@@ -111,6 +148,8 @@ describe("#88 on the running hub, flag on", () => {
   let hub;
   beforeAll(async () => {
     hub = await startHub("on");
+    expect((await hub.catalog([ENV_A, ENV_B])).status).toBe(200);
+    expect(await hub.signIn()).toBe(200);
   });
   afterAll(() => hub?.stop());
 
@@ -146,8 +185,18 @@ describe("#88 on the running hub, flag on", () => {
     expect(refused.status).toBe(403);
   });
 
-  it("still takes Rigo's own page with no token", async () => {
-    expect((await hub.create(DEV, PAGE)).status).toBe(200);
+  it("still takes Rigo's own signed-in page with no token", async () => {
+    expect((await hub.create(DEV, hub.rigo())).status).toBe(200);
+  });
+
+  it("refuses page headers without Rigo's session once he has a password", async () => {
+    expect((await hub.create(DEV, PAGE)).status).toBe(403);
+    const allow = await hub.call(`/fleet/machine-keys/${ENV_A}`, {
+      method: "POST",
+      headers: PAGE,
+      body: { outcome: "allow" },
+    });
+    expect(allow.status).toBe(403);
   });
 
   it("keeps a chat on its first machine when a second machine reports it", async () => {
@@ -164,6 +213,11 @@ describe("#88 on the running hub, flag on", () => {
     expect(waiting).toHaveLength(1);
     expect(JSON.stringify(needs)).not.toContain(KEY_A2);
 
+    // A second, different key can't take the waiting one's place before Rigo decides.
+    expect((await hub.report(ENV_A, KEY_X, [DEV])).status).toBe(403);
+    expect((await hub.call("/fleet/machine-keys")).body.waiting).toHaveLength(1);
+    expect(hub.output()).toContain("dropped a second new key");
+
     // A chat can't allow a key; only Rigo's page can.
     const byChat = await hub.call(`/fleet/machine-keys/${ENV_A}`, {
       method: "POST",
@@ -174,10 +228,12 @@ describe("#88 on the running hub, flag on", () => {
 
     const allowed = await hub.call(`/fleet/machine-keys/${ENV_A}`, {
       method: "POST",
-      headers: PAGE,
+      headers: hub.rigo(),
       body: { outcome: "allow" },
     });
     expect(allowed.status).toBe(200);
+    // The key Rigo allowed is the first one that waited, not the swapped-in one.
+    expect((await hub.report(ENV_A, KEY_X, [DEV])).status).toBe(403);
     expect((await hub.report(ENV_A, KEY_A2, [DEV])).status).toBe(200);
     expect((await hub.create(DEV, asChat(DEV, chatToken(KEY_A2, DEV)))).status).toBe(200);
     expect((await hub.create(DEV, asChat(DEV, chatToken(KEY_A, DEV)))).status).toBe(403);
@@ -189,16 +245,110 @@ describe("#88 on the running hub, flag on", () => {
     expect((await hub.report(ENV_B, KEY_A, [])).status).toBe(403);
     const declined = await hub.call(`/fleet/machine-keys/${ENV_B}`, {
       method: "POST",
-      headers: PAGE,
+      headers: hub.rigo(),
       body: { outcome: "decline" },
     });
     expect(declined.status).toBe(200);
     expect((await hub.call("/fleet/machine-keys")).body.waiting).toEqual([]);
+    // The declined key stays declined: refused, and never a card again.
+    expect((await hub.report(ENV_B, KEY_A, [])).status).toBe(403);
+    expect((await hub.call("/fleet/machine-keys")).body.waiting).toEqual([]);
+    const needs = (await hub.call("/fleet/needs")).body.needs;
+    expect(needs.some((need) => need.machineKey === ENV_B)).toBe(false);
     expect((await hub.report(ENV_B, KEY_B, [])).status).toBe(200);
   });
 
-  it("refuses a chat report with no key", async () => {
+  it("refuses a chat report with no key, and logs the machine missing its key", async () => {
+    await hub.catalog([ENV_A, ENV_B, "env-no-key"]);
     expect((await hub.report("env-no-key", null, [])).status).toBe(403);
+    expect(hub.output()).toMatch(/machine has no hub key[^\n]*env-no-key/);
+    const keys = (await hub.call("/fleet/machine-keys")).body;
+    expect(keys.missing).toEqual([{ environmentId: "env-no-key", machine: "env-no-key" }]);
+  });
+
+  it("never enrols a machine the hub doesn't know from its catalog or chat reports", async () => {
+    expect((await hub.report("env-random", KEY_X, [OTHER])).status).toBe(403);
+    expect((await hub.report("env-random", KEY_X, [OTHER])).status).toBe(403);
+    const keys = (await hub.call("/fleet/machine-keys")).body;
+    expect(keys.machines.some((entry) => entry.environmentId === "env-random")).toBe(false);
+    expect(keys.waiting).toEqual([]);
+    expect(hub.output()).toContain("key from a machine the hub doesn't know");
+  });
+});
+
+describe("#88 flag on with no hub password", () => {
+  let hub;
+  beforeAll(async () => {
+    hub = await startHub("on");
+    await hub.catalog([ENV_A]);
+  });
+  afterAll(() => hub?.stop());
+
+  it("refuses the hub page's token-free writes and says to set the password", async () => {
+    expect((await hub.report(ENV_A, KEY_A, [DEV])).status).toBe(200);
+    const refused = await hub.create(DEV, PAGE);
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toMatch(/Set the hub password/);
+    const notes = await hub.call("/fleet/desknotes");
+    const write = await hub.call("/fleet/desknotes", {
+      method: "PUT",
+      headers: PAGE,
+      body: {
+        baseVersion: notes.body.version,
+        document: JSON.stringify({ apps: {} }),
+      },
+    });
+    expect(write.status).toBe(403);
+    expect(write.body.error).toMatch(/Set the hub password/);
+    // The chat itself, with its own token, still works.
+    expect((await hub.create(DEV, asChat(DEV, chatToken(KEY_A, DEV)))).status).toBe(200);
+  });
+
+  it("refuses allowing a key from page headers alone and says to set the password", async () => {
+    expect((await hub.report(ENV_A, KEY_A2, [DEV])).status).toBe(403);
+    const allow = await hub.call(`/fleet/machine-keys/${ENV_A}`, {
+      method: "POST",
+      headers: PAGE,
+      body: { outcome: "allow" },
+    });
+    expect(allow.status).toBe(403);
+    expect(allow.body.error).toMatch(/Set the hub password/);
+    expect((await hub.report(ENV_A, KEY_A2, [DEV])).status).toBe(403);
+  });
+});
+
+const CORRUPT = '{"machines": {"env-machine-a": {"key": "fake-key-trunc';
+
+describe("#88 with an unreadable machine-keys.json (fails closed)", () => {
+  let hub;
+  beforeAll(async () => {
+    hub = await startHub("on", {
+      seed: (data) => NodeFS.writeFileSync(NodePath.join(data, "machine-keys.json"), CORRUPT),
+    });
+    await hub.catalog([ENV_A]);
+    await hub.signIn();
+  });
+  afterAll(() => hub?.stop());
+
+  it("logs it loudly, enrols nothing, refuses chats and leaves the file untouched", async () => {
+    expect(hub.output()).toContain("ERROR: machine-keys.json is unreadable");
+    expect((await hub.report(ENV_A, KEY_A, [DEV])).status).toBe(403);
+    expect((await hub.create(DEV, asChat(DEV, chatToken(KEY_A, DEV)))).status).toBe(403);
+    const keys = (await hub.call("/fleet/machine-keys")).body;
+    expect(keys).toMatchObject({ unreadable: true, machines: [] });
+    const allow = await hub.call(`/fleet/machine-keys/${ENV_A}`, {
+      method: "POST",
+      headers: hub.rigo(),
+      body: { outcome: "allow" },
+    });
+    expect(allow.status).toBe(503);
+    expect(NodeFS.readFileSync(NodePath.join(hub.data, "machine-keys.json"), "utf8")).toBe(CORRUPT);
+  });
+
+  it("starts enrolling again once the file reads", async () => {
+    NodeFS.writeFileSync(NodePath.join(hub.data, "machine-keys.json"), "{}");
+    expect((await hub.report(ENV_A, KEY_A, [DEV])).status).toBe(200);
+    expect(hub.output()).toContain("machine keys readable again");
   });
 });
 
@@ -219,6 +369,10 @@ describe("#88 on the running hub, flag off (behaviour unchanged)", () => {
   it("takes a chat's write with no token or a wrong one", async () => {
     expect((await hub.create(DEV, asChat(DEV))).status).toBe(200);
     expect((await hub.create(DEV, asChat(DEV, chatToken(KEY_B, DEV)))).status).toBe(200);
+  });
+
+  it("takes Rigo's page with no password, as before", async () => {
+    expect((await hub.create(DEV, PAGE)).status).toBe(200);
   });
 
   it("puts no machine-key entry on Needs you", async () => {
