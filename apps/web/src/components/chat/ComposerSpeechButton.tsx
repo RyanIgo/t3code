@@ -151,6 +151,28 @@ export function ComposerSpeechButton(props: {
   );
 }
 
+/** Fleet fork: keeps the mic in place where voice input isn't ready; it opens Voice settings. */
+export function ComposerSpeechSetupButton(props: { disabled?: boolean; onOpen(): void }) {
+  const gt = useGT();
+  const label = gt("Set up voice input");
+  return (
+    <ShortcutTooltip label={label}>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost-muted"
+        aria-label={label}
+        disabled={props.disabled}
+        onPointerDown={keepFocus}
+        onClick={props.onOpen}
+        className="shrink-0"
+      >
+        <MicIcon />
+      </Button>
+    </ShortcutTooltip>
+  );
+}
+
 export function ComposerSpeechRecordingPill(props: {
   state: VoiceInputState;
   progress: DownloadProgress;

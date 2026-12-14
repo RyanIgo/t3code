@@ -125,6 +125,8 @@ import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { resolvePullRequestReferenceHost } from "./pullRequest/pullRequestDetail.logic";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
+import { CHAT_PAGE_BITS_FLAG, pullRequestJustMerged } from "~/fleet/chatPage/chatPageBits";
+import { useReleaseFlag } from "~/fleet/releaseFlags";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -709,6 +711,7 @@ function SurfaceIcon({
   theme,
   environmentId,
   pullRequestStatusSeed,
+  onPullRequestMerged,
 }: {
   surface: RightPanelSurface;
   previewUrl: string | null;
@@ -716,6 +719,7 @@ function SurfaceIcon({
   theme: "light" | "dark";
   environmentId: EnvironmentId | null;
   pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
+  onPullRequestMerged: () => void;
 }) {
   switch (surface.kind) {
     case "preview":
@@ -741,6 +745,7 @@ function SurfaceIcon({
           surface={surface}
           environmentId={environmentId}
           seed={pullRequestStatusSeed}
+          onMerged={onPullRequestMerged}
         />
       );
     case "pull-requests":
@@ -870,10 +875,12 @@ function PullRequestSurfaceIcon({
   surface,
   environmentId,
   seed,
+  onMerged,
 }: {
   surface: Extract<RightPanelSurface, { kind: "pull-request" }>;
   environmentId: EnvironmentId | null;
   seed: PullRequestTabStatusSeed | undefined;
+  onMerged: () => void;
 }) {
   const resolvedEnvironmentId =
     (surface.environmentId as EnvironmentId | undefined) ?? environmentId;
@@ -920,6 +927,15 @@ function PullRequestSurfaceIcon({
     { restoreDetail: true },
   );
   const status = summary ?? seed ?? null;
+  const closeWhenMerged = useReleaseFlag(CHAT_PAGE_BITS_FLAG);
+  const state = status?.state ?? null;
+  const seenState = useRef(state);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes this tab in the panel store once it sees its PR merge
+  useEffect(() => {
+    const previous = seenState.current;
+    seenState.current = state;
+    if (closeWhenMerged && pullRequestJustMerged(previous, state)) onMerged();
+  }, [state, closeWhenMerged, onMerged]);
   if (status === null) {
     return <PullRequestGlyph.pullRequest className="size-3 shrink-0 text-muted-foreground" />;
   }
@@ -1049,6 +1065,7 @@ function RightPanelTab(
     onStartRename,
     onFinishRename,
   } = props;
+  const closeMergedPullRequest = useStableCallback(() => onClose(surface));
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: surface.id,
     disabled: props.dragDisabled,
@@ -1090,6 +1107,7 @@ function RightPanelTab(
           theme={props.theme}
           environmentId={props.environmentId}
           pullRequestStatusSeed={props.pullRequestStatusSeed}
+          onPullRequestMerged={closeMergedPullRequest}
         />
         {props.pending ? (
           <span
