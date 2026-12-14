@@ -7,12 +7,12 @@
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     },
     "047eaca8e55f": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Phone Needs you grouped by chat then work item, with chat and type filters, cards that say what, why and the recommendation, Later on every entry with a snoozed list, and the chat or item in a pop-up",
       "item": "#108 Needs you on the phone: grouped by chat, filters, cards with context, chat in a pop-up"
     },
     "e83c09174d12": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Review queue: test cards, mockups and sheets wait in 'For your review' under Needs you on Home (computer and phone), not in Needs you (#109)",
       "item": "#109 Review queue: finished work that needs desk time, outside Needs you"
     }
