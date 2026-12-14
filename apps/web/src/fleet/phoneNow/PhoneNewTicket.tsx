@@ -57,6 +57,8 @@ export function PhoneNewTicket(props: {
   readonly panel?: boolean | "inline";
   /** Opened from a repo page (#56): that repo is already chosen. */
   readonly app?: string;
+  /** The repo page's own panel: its repo is fixed (no Repo field) and named in the title. */
+  readonly repoFixed?: boolean;
 }) {
   const repos = hubRepos.useValue();
   const [picked, setRepo] = useState<HubRepo | null>(null);
@@ -159,22 +161,26 @@ export function PhoneNewTicket(props: {
               <XIcon />
             </Button>
           </Tip>
-          <h1 className="flex-1 text-base font-semibold">New ticket</h1>
+          <h1 className="flex-1 text-base font-semibold">
+            New ticket{props.repoFixed && props.app ? ` · ${props.app}` : ""}
+          </h1>
         </header>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-        <Field label="Repo">
-          <button
-            type="button"
-            onClick={() => setPicking(true)}
-            className="flex h-12 w-full cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 text-left"
-          >
-            <span className={cn("flex-1 truncate", !repo && "text-muted-foreground")}>
-              {repo?.app ?? "Choose a repo"}
-            </span>
-            <ChevronRightIcon className="size-5 text-muted-foreground" />
-          </button>
-        </Field>
+        {props.repoFixed && props.app ? null : (
+          <Field label="Repo">
+            <button
+              type="button"
+              onClick={() => setPicking(true)}
+              className="flex h-12 w-full cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 text-left"
+            >
+              <span className={cn("flex-1 truncate", !repo && "text-muted-foreground")}>
+                {repo?.app ?? "Choose a repo"}
+              </span>
+              <ChevronRightIcon className="size-5 text-muted-foreground" />
+            </button>
+          </Field>
+        )}
         <Field label="Type">
           <div className="grid grid-cols-2 gap-2">
             {TICKET_TYPES.map((entry) => (
@@ -347,7 +353,9 @@ export function PhoneNewTicket(props: {
               ? "Uploading pictures…"
               : repo && cantStart
                 ? "File it"
-                : "File and start agent"}
+                : props.repoFixed
+                  ? "Open ticket and start agent"
+                  : "File and start agent"}
           </Button>
         </div>
       </footer>

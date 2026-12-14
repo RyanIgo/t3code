@@ -25,7 +25,7 @@ or file.
 
 The bundle has, per chat: items with their new notes, cards, questions and progress, the
 actor-stamped log (`activity`, each line stamped rigo / agent / unattributed), release batches and
-deploys; `awaitingAudit`, every plumbing item whose agent check waits on your verdict (§3b); plus the hub's own build, `/fleet/updates` (each machine's commit), the `fleet/dev` and
+deploys; `feedback`, Rigo's Feedback replies in the window (§2.7); `awaitingAudit`, every plumbing item whose agent check waits on your verdict (§3b); plus the hub's own build, `/fleet/updates` (each machine's commit), the `fleet/dev` and
 `fleet/main` heads, your open findings (don't refile them) and the ones Rigo marked wrong (don't
 repeat that mistake).
 
@@ -61,6 +61,12 @@ Check facts yourself (git, the live build, the hub); never take an agent's word 
    `fleet/dev` (`git branch -r --contains <build>`); the command it names, run again at that commit
    (or the dev branch head), gives what the check says; the hub or the preview shows the behaviour
    it claims. Never take the recorded output on trust.
+
+7. **Rigo's Feedback (#130).** Every entry in `feedback` is Rigo telling an agent how to work or
+   respond (typed Feedback on an item's reply box; `agent` is the chat that built the item). It is
+   a standing rule for that agent: read them all, and check the agent's later work in the bundle
+   (its notes, cards, questions, replies) follows them. Doing again what a Feedback entry corrected
+   is `drift`, with the entry quoted as `--rule`. Answer and Other replies are not feedback.
 
 Only file what you can show. No finding is a fine result.
 

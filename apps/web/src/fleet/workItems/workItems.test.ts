@@ -179,6 +179,21 @@ describe("groupItems and testOutcomes", () => {
     expect(item!.flag).toEqual({ name: "work-items", approved: "dev" });
   });
 
+  it("reads a reply's type; untyped and unknown types read as untyped", () => {
+    const [item] = parseWorkItems({
+      items: [
+        raw({
+          comments: [
+            { id: "a", kind: "note", text: "show totals", reply: "feedback" },
+            { id: "b", kind: "note", text: "old note" },
+            { id: "c", kind: "note", text: "?", reply: "rant" },
+          ],
+        }),
+      ],
+    });
+    expect(item!.comments.map((comment) => comment.reply)).toEqual(["feedback", null, null]);
+  });
+
   it("takes each test's latest result", () => {
     const [item] = parseWorkItems({
       items: [

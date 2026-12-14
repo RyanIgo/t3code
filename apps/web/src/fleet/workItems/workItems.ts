@@ -196,6 +196,14 @@ export type CommentKind =
   | "result"
   | "decided";
 
+/** What Rigo meant a reply as. Feedback is a training note for the agent; older entries have none. */
+export type ReplyType = "answer" | "feedback" | "other";
+export const REPLY_TYPES: ReadonlyArray<{ readonly id: ReplyType; readonly label: string }> = [
+  { id: "answer", label: "Answer" },
+  { id: "feedback", label: "Feedback" },
+  { id: "other", label: "Other" },
+];
+
 export interface ItemComment {
   readonly id: string;
   readonly kind: CommentKind;
@@ -225,6 +233,8 @@ export interface ItemComment {
   readonly withDev?: boolean;
   /** question: Rigo put it off ("Skip / decide later"); not a decision, it stays open (#75). */
   readonly skipped?: boolean;
+  /** Rigo's reply type (note, shot, voice); null on untyped and older entries. */
+  readonly reply?: ReplyType | null;
   /** test: earlier wordings, oldest first, when the agent replaced the card */
   readonly history: ReadonlyArray<{
     readonly at: string;
@@ -415,6 +425,7 @@ function parseComment(raw: unknown): ItemComment | null {
     source: strOrNull(entry.source),
     withDev: Boolean(entry.routed) && !entry.escalatedAt,
     skipped: Boolean(entry.skipped),
+    reply: oneOf<ReplyType | "">(entry.reply, ["answer", "feedback", "other"], "") || null,
     history: Array.isArray(entry.history)
       ? entry.history.flatMap((raw: unknown) => {
           const old = raw as Record<string, unknown> | null;

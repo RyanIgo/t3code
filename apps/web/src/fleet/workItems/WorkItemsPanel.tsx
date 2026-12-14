@@ -11,6 +11,7 @@ import {
   ClockIcon,
   CodeIcon,
   CopyIcon,
+  EllipsisIcon,
   FlagIcon,
   ExternalLinkIcon,
   EyeIcon,
@@ -60,7 +61,7 @@ import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
+import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS, useReleaseFlag } from "../releaseFlags";
 import {
   FLEET_GROUP_NAMES,
   retryHubSidebar,
@@ -73,6 +74,7 @@ import { HubLoadState } from "./HubLoadState";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Kbd } from "~/components/ui/kbd";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { cn, isMacPlatform } from "~/lib/utils";
@@ -103,6 +105,7 @@ import {
   ITEM_STEPS,
   ITEM_TYPES,
   type ItemComment,
+  nextFallback,
   type ItemType,
   type BlockKind,
   itemTrack,
@@ -110,6 +113,8 @@ import {
   splitHistory,
   openWork,
   pickupLabel,
+  REPLY_TYPES,
+  type ReplyType,
   stalledMinutes,
   testOutcomes,
   timeAgo,
@@ -144,6 +149,9 @@ function TypeTag(props: { readonly type: ItemType }) {
 function openInBrowser(url: string): void {
   window.postMessage({ type: "t3-fleet:open-link", url }, window.location.origin);
 }
+
+/** The release flag for the slim item card and its one typed reply box. */
+const SLIM_CARD_FLAG = "556eea0c1182";
 
 /** Where this view opens a link beside the item: the chat's browser, or the hub home's own pane. */
 const OpenLinkContext = createContext<(url: string) => void>(openInBrowser);
@@ -608,6 +616,7 @@ function WorkItemsOnHub(props: {
                     active.helper ? (meta.activityChats[active.helper.thread]?.title ?? null) : null
                   }
                   onKeep={() => setSelected(active.id)}
+                  mode={meta.mode}
                   next={next}
                   onNext={goNext}
                   onDeleted={() => setSelected(next?.id ?? null)}
@@ -889,6 +898,9 @@ function ItemBanner(props: {
   readonly onHandBack: () => Promise<void>;
 }) {
   const openLink = use(OpenLinkContext);
+  // The slim card shows where the item is on its status chip and what's next in Your turn;
+  // the banner keeps only what the agent raised, Saved for later and a stall.
+  const slim = useReleaseFlag(SLIM_CARD_FLAG);
   const { item } = props;
   const [sending, setSending] = useState(false);
   const [handingBack, setHandingBack] = useState(false);
@@ -913,6 +925,24 @@ function ItemBanner(props: {
   ].filter(Boolean);
   const box = "flex shrink-0 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs";
   if (!started && !item.block && !s.needsYou && item.status !== "agent") return null;
+  if (slim && !item.block && !saved && stalled === null) return null;
+  const stallLine =
+    stalled !== null ? (
+      <p className={cn("flex flex-wrap items-center gap-2 text-warning", !slim && "mt-1.5")}>
+        <span>No update from the agent for {stalled} min; it may be stalled.</span>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!props.canSend || asked}
+          onClick={() => {
+            setAsked(true);
+            void props.onAskStatus();
+          }}
+        >
+          {asked ? "Asked" : "Ask for status"}
+        </Button>
+      </p>
+    ) : null;
   return (
     <div className="flex shrink-0 flex-col gap-1.5">
       {item.block ? (
@@ -968,75 +998,66 @@ function ItemBanner(props: {
           </Tip>
         </div>
       ) : null}
-      <div
-        onClick={(event) => openLinksBeside(event, openLink)}
-        className="rounded-lg border bg-background px-3 py-2 text-xs"
-      >
-        <ol aria-label="Where this item is" className="flex flex-wrap items-center gap-1">
-          {track.map((step, index) => (
-            <li key={step.id} className="flex items-center gap-1">
-              {index > 0 ? (
-                <ChevronRightIcon aria-hidden className="size-3 text-muted-foreground/60" />
+      {slim ? (
+        stallLine ? (
+          <div className="rounded-lg border bg-background px-3 py-2 text-xs">{stallLine}</div>
+        ) : null
+      ) : (
+        <div
+          onClick={(event) => openLinksBeside(event, openLink)}
+          className="rounded-lg border bg-background px-3 py-2 text-xs"
+        >
+          <ol aria-label="Where this item is" className="flex flex-wrap items-center gap-1">
+            {track.map((step, index) => (
+              <li key={step.id} className="flex items-center gap-1">
+                {index > 0 ? (
+                  <ChevronRightIcon aria-hidden className="size-3 text-muted-foreground/60" />
+                ) : null}
+                <span
+                  aria-current={step.state === "current" ? "step" : undefined}
+                  className={cn("rounded-md border px-1.5 py-0.5", TRACK_TONE[step.state])}
+                >
+                  {step.state === "done" ? (
+                    <CheckIcon aria-hidden className="mr-0.5 inline size-3" />
+                  ) : null}
+                  {step.label}
+                  {step.at ? (
+                    <span className="ml-1 font-normal opacity-70">{clock(step.at)}</span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ol>
+          {lastAgent ? (
+            <p className="mt-1.5 line-clamp-2 text-muted-foreground">
+              <span className="font-medium text-foreground">Agent · {clock(lastAgent.at)}:</span>{" "}
+              <Linked text={lastAgent.text.split("\n")[0] ?? ""} />
+            </p>
+          ) : null}
+          {s.needsYou ? (
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              {needs.length > 0 ? (
+                <span className="font-medium text-warning">Needs you: {needs.join(" · ")}</span>
               ) : null}
-              <span
-                aria-current={step.state === "current" ? "step" : undefined}
-                className={cn("rounded-md border px-1.5 py-0.5", TRACK_TONE[step.state])}
-              >
-                {step.state === "done" ? (
-                  <CheckIcon aria-hidden className="mr-0.5 inline size-3" />
-                ) : null}
-                {step.label}
-                {step.at ? (
-                  <span className="ml-1 font-normal opacity-70">{clock(step.at)}</span>
-                ) : null}
-              </span>
-            </li>
-          ))}
-        </ol>
-        {lastAgent ? (
-          <p className="mt-1.5 line-clamp-2 text-muted-foreground">
-            <span className="font-medium text-foreground">Agent · {clock(lastAgent.at)}:</span>{" "}
-            <Linked text={lastAgent.text.split("\n")[0] ?? ""} />
-          </p>
-        ) : null}
-        {s.needsYou ? (
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            {needs.length > 0 ? (
-              <span className="font-medium text-warning">Needs you: {needs.join(" · ")}</span>
-            ) : null}
-            <Tip tip="Nothing more from you for now: moves it to Agent on it, tells the agent and opens the next item. Checks you didn't test stay on the item; it comes back to you when the agent posts new ones.">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={handingBack}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setHandingBack(true);
-                  void props.onHandBack().finally(() => setHandingBack(false));
-                }}
-              >
-                <UndoIcon /> Back to agent · next
-              </Button>
-            </Tip>
-          </div>
-        ) : null}
-        {stalled !== null ? (
-          <p className="mt-1.5 flex flex-wrap items-center gap-2 text-warning">
-            <span>No update from the agent for {stalled} min; it may be stalled.</span>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={!props.canSend || asked}
-              onClick={() => {
-                setAsked(true);
-                void props.onAskStatus();
-              }}
-            >
-              {asked ? "Asked" : "Ask for status"}
-            </Button>
-          </p>
-        ) : null}
-      </div>
+              <Tip tip="Nothing more from you for now: moves it to Agent on it, tells the agent and opens the next item. Checks you didn't test stay on the item; it comes back to you when the agent posts new ones.">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={handingBack}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setHandingBack(true);
+                    void props.onHandBack().finally(() => setHandingBack(false));
+                  }}
+                >
+                  <UndoIcon /> Back to agent · next
+                </Button>
+              </Tip>
+            </div>
+          ) : null}
+          {stallLine}
+        </div>
+      )}
     </div>
   );
 }
@@ -1244,31 +1265,11 @@ function Pictures(props: {
   );
 }
 
-/** One item as a contained card: header, details, comments, and the box to add feedback. */
-function ItemCard(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly item: WorkItem;
-  /** #67: who did what on the item, newest first. */
-  readonly activity: ReadonlyArray<ActivityRow>;
-  /** #85: the title of the helper chat building it, when a machine reports it. */
-  readonly helperTitle?: string | null;
-  /** Keeps this card open when pinning or stashing moves it in the list. */
-  readonly onKeep: () => void;
-  /** The item "Send & next" opens after this one, if any. */
-  readonly next: WorkItem | null;
-  readonly onNext: () => void;
-  /** After Delete (#29): the card closes. */
-  readonly onDeleted: () => void;
-}) {
-  const openLink = use(OpenLinkContext);
-  const { item } = props;
-  const threadId = props.threadRef.threadId;
-  const outcomes = testOutcomes(item);
-  const tests = new Map(item.comments.filter((c) => c.kind === "test").map((c) => [c.id, c]));
-  const change = (body: Record<string, unknown>) =>
-    changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
-  const { open, history } = splitHistory(item);
-  const [historyOpen, setHistoryOpen] = useState(false);
+/**
+ * What opening an item does on either card: the agent's new replies count as read after a moment,
+ * and Mark up's "Add to #n" files the picture on this item.
+ */
+function useItemCardWiring(threadId: ScopedThreadRef["threadId"], item: WorkItem): void {
   const unseen = newAgentReplies(item);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening the item reads the agent's new replies (after a moment, so a passing click doesn't)
   useEffect(() => {
@@ -1297,6 +1298,44 @@ function ItemCard(props: {
       }),
     [threadId, item.id, item.number],
   );
+}
+
+interface ItemCardProps {
+  readonly threadRef: ScopedThreadRef;
+  readonly item: WorkItem;
+  /** #67: who did what on the item, newest first. */
+  readonly activity: ReadonlyArray<ActivityRow>;
+  /** #85: the title of the helper chat building it, when a machine reports it. */
+  readonly helperTitle?: string | null;
+  /** Keeps this card open when pinning or stashing moves it in the list. */
+  readonly onKeep: () => void;
+  /** The item "Send & next" opens after this one, if any. */
+  readonly next: WorkItem | null;
+  readonly onNext: () => void;
+  /** After Delete (#29): the card closes. */
+  readonly onDeleted: () => void;
+  /** The chat's mode, for the step trail behind the slim card's status chip. */
+  readonly mode: WorkMode;
+}
+
+/** One item as a contained card: the slim card behind its flag, today's card otherwise. */
+function ItemCard(props: ItemCardProps) {
+  const slim = useReleaseFlag(SLIM_CARD_FLAG);
+  return slim ? <SlimItemCard {...props} /> : <ClassicItemCard {...props} />;
+}
+
+/** Today's card: header, details, comments, and the box to add feedback. */
+function ClassicItemCard(props: ItemCardProps) {
+  const openLink = use(OpenLinkContext);
+  const { item } = props;
+  const threadId = props.threadRef.threadId;
+  const outcomes = testOutcomes(item);
+  const tests = new Map(item.comments.filter((c) => c.kind === "test").map((c) => [c.id, c]));
+  const change = (body: Record<string, unknown>) =>
+    changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
+  const { open, history } = splitHistory(item);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useItemCardWiring(threadId, item);
   return (
     <div
       onClick={(event) => openLinksBeside(event, openLink)}
@@ -1488,6 +1527,402 @@ function ItemCard(props: {
         item={item}
         next={props.next}
         onNext={props.onNext}
+      />
+    </div>
+  );
+}
+
+/** The step trail behind the slim card's status chip: where the item is, with times. */
+function StepTrail(props: { readonly item: WorkItem; readonly mode: WorkMode }) {
+  const { item } = props;
+  const reason = item.summary.hold
+    ? `${item.status === "waiting" ? "Waiting on" : "Parked"}: ${item.summary.hold}`
+    : item.summary.wontDo
+      ? `Won't do: ${item.summary.wontDo}`
+      : openWork(item.summary);
+  return (
+    <div className="mb-2 border-b pb-2 text-xs">
+      <div className="mb-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+        Where it is
+      </div>
+      <ol aria-label="Where this item is" className="flex flex-col gap-0.5">
+        {itemTrack(item, props.mode).map((step) => (
+          <li
+            key={step.id}
+            aria-current={step.state === "current" ? "step" : undefined}
+            className={cn(
+              "flex items-center gap-1.5",
+              step.state === "todo" && "text-muted-foreground",
+              step.state === "current" && "font-semibold",
+            )}
+          >
+            {step.state === "done" ? (
+              <CheckIcon aria-hidden className="size-3 text-info" />
+            ) : (
+              <span
+                aria-hidden
+                className={cn(
+                  "mx-[3px] size-1.5 rounded-full",
+                  step.state === "current" ? "bg-warning" : "bg-muted-foreground/40",
+                )}
+              />
+            )}
+            {step.label}
+            {step.at ? <span className="font-normal opacity-70">{clock(step.at)}</span> : null}
+          </li>
+        ))}
+      </ol>
+      {reason ? <p className="mt-1 text-muted-foreground">{reason}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * The ⋯ menu on the slim card: what used to fill its header (kind, area, link, who built
+ * it, pin and stash, close, delete), the item's details and release, and the full history.
+ */
+function ItemMoreMenu(props: {
+  readonly threadId: ScopedThreadRef["threadId"];
+  readonly item: WorkItem;
+  readonly activity: ReadonlyArray<ActivityRow>;
+  readonly helperTitle?: string | null | undefined;
+  readonly onKeep: () => void;
+  readonly onDeleted: () => void;
+  readonly change: (body: Record<string, unknown>) => void;
+}) {
+  const { item, threadId, change } = props;
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tip tip="Details: link, who built it, kind, release and history">
+        <PopoverTrigger
+          aria-label={`More on #${item.number}`}
+          render={
+            <button
+              type="button"
+              className="cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            />
+          }
+        >
+          <EllipsisIcon className="size-4" />
+        </PopoverTrigger>
+      </Tip>
+      <PopoverPopup align="end" width="lg" padding="compact">
+        {open ? (
+          <div className="flex max-h-[70vh] flex-col overflow-y-auto text-sm">
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <TypeTag type={item.type} />
+              <span className="text-xs text-muted-foreground">
+                #{item.number}
+                {item.area ? ` · @${item.area}` : ""}
+              </span>
+              <Tip
+                tip={
+                  item.kind === "plumbing"
+                    ? "Plumbing: passes by the agent's check and the auditor, no test card for you"
+                    : "UI: passes by your test card on the preview"
+                }
+              >
+                <span className="rounded-full bg-muted px-1.5 text-2xs text-muted-foreground">
+                  {item.kind === "plumbing" ? "plumbing" : "UI"}
+                </span>
+              </Tip>
+              {item.stashed ? (
+                <span className="rounded-full bg-muted px-1.5 text-2xs text-muted-foreground">
+                  stashed
+                </span>
+              ) : null}
+              <span className="ml-auto flex items-center gap-0.5">
+                {item.stashed ? null : (
+                  <IconToggle
+                    label={item.pinned ? "Unpin" : "Pin to the top"}
+                    tip={
+                      item.pinned
+                        ? "Unpin: back to its group"
+                        : "Pin: keep it at the top of the list"
+                    }
+                    pressed={item.pinned}
+                    onClick={() => {
+                      props.onKeep();
+                      change({ op: "pin", on: !item.pinned });
+                    }}
+                  >
+                    {item.pinned ? <PinOffIcon /> : <PinIcon />}
+                  </IconToggle>
+                )}
+                <IconToggle
+                  label={item.stashed ? "Unstash" : "Stash: set aside, release back to Dev"}
+                  tip={
+                    item.stashed
+                      ? "Unstash: back into the list"
+                      : "Stash: set it aside; its release goes back to Dev"
+                  }
+                  pressed={item.stashed}
+                  onClick={() => {
+                    props.onKeep();
+                    change({ op: "stash", on: !item.stashed });
+                  }}
+                >
+                  {item.stashed ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                </IconToggle>
+              </span>
+            </div>
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              {item.status === "done" ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    props.onKeep();
+                    void sendItemStatus(
+                      { threadId, item },
+                      { status: "test" },
+                      `#${item.number} reopened`,
+                    );
+                  }}
+                >
+                  <Undo2Icon /> Reopen
+                </Button>
+              ) : (
+                <ItemClosePopover target={{ threadId, item }} onClosed={props.onKeep} />
+              )}
+              <ItemDeletePopover threadId={threadId} item={item} onDeleted={props.onDeleted} />
+            </div>
+            <LinkRow link={item.link} onSave={(link) => change({ op: "update", link })} />
+            {item.helper ? (
+              <p className="mb-2 text-xs text-muted-foreground">
+                Built by helper chat{" "}
+                {props.helperTitle ? `“${props.helperTitle}”` : item.helper.thread}
+                {" · a failed check goes back to it"}
+              </p>
+            ) : null}
+            {auditLine(item) ? (
+              <p className="mb-2 text-xs text-muted-foreground">{auditLine(item)}</p>
+            ) : null}
+            <Section label="Details">
+              {item.details ? <RichText text={item.details} /> : <Muted>None</Muted>}
+              {item.right ? (
+                <p className="mt-1.5">
+                  <span className="text-muted-foreground">Right looks like: </span>
+                  {item.right}
+                </p>
+              ) : null}
+              <Pictures ids={item.images} />
+            </Section>
+            <Release item={item} onChange={(body) => change({ op: "flag", ...body })} />
+            <ActivityList rows={props.activity} />
+          </div>
+        ) : null}
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+const firstLine = (text: string) => text.split("\n")[0] ?? "";
+
+/**
+ * The item card slimmed down. One status chip (tap it for the step trail, or to change the
+ * status), one Your turn block for what Rigo does now, the conversation in the rest of the height,
+ * the details in the ⋯ menu, and one reply box typed Answer / Feedback / Other.
+ */
+function SlimItemCard(props: ItemCardProps) {
+  const openLink = use(OpenLinkContext);
+  const { item } = props;
+  const threadId = props.threadRef.threadId;
+  const outcomes = testOutcomes(item);
+  const tests = new Map(item.comments.filter((c) => c.kind === "test").map((c) => [c.id, c]));
+  const change = (body: Record<string, unknown>) =>
+    void changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
+  const { open, history } = splitHistory(item);
+  const [turn, setTurn] = useState(0);
+  const at = Math.min(turn, Math.max(open.length - 1, 0));
+  const current = open[at] ?? null;
+  const question = current?.kind === "question" ? current : null;
+  const [picked, setPicked] = useState<ReplyType | null>(null);
+  const replyType: ReplyType = picked ?? (question ? "answer" : "other");
+  // After Fail…: the reply box asks what failed (the fail itself is recorded at once, as before).
+  const [hint, setHint] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const focusReply = () =>
+    cardRef.current?.querySelector<HTMLTextAreaElement>("[data-reply-box] textarea")?.focus();
+  useItemCardWiring(threadId, item);
+  const next = item.forYou.next ?? (item.summary.needsYou ? nextFallback(item) : null);
+  const kicker = "text-2xs font-semibold tracking-wide uppercase";
+  return (
+    <div
+      ref={cardRef}
+      onClick={(event) => openLinksBeside(event, openLink)}
+      className={cn(
+        "flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-t-4 bg-background shadow-sm",
+        TYPE_STYLE[item.type].edge,
+      )}
+    >
+      <div className="flex shrink-0 items-start gap-2 border-b px-3.5 py-2">
+        <div className="min-w-0 flex-1 text-base leading-snug font-semibold">
+          <span className="font-normal text-muted-foreground">#{item.number}</span> {item.title}
+          {item.urgent ? (
+            <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
+          ) : null}
+        </div>
+        <ItemStatusPopover
+          target={{
+            threadId,
+            item,
+            status: item.status,
+            move: item.summary.move,
+            hold: item.summary.hold,
+            wontDo: item.summary.wontDo,
+            toTest: item.summary.toTest,
+          }}
+          onChanged={props.onKeep}
+          trail={<StepTrail item={item} mode={props.mode} />}
+        />
+        <ItemMoreMenu
+          threadId={threadId}
+          item={item}
+          activity={props.activity}
+          helperTitle={props.helperTitle}
+          onKeep={props.onKeep}
+          onDeleted={props.onDeleted}
+          change={change}
+        />
+      </div>
+      {item.summary.audit === "disputed" && auditLine(item) ? (
+        <p className="shrink-0 border-b px-3.5 py-1 text-2xs text-destructive">{auditLine(item)}</p>
+      ) : null}
+      {current ? (
+        <section
+          aria-label="Your turn"
+          className="max-h-[45%] shrink-0 overflow-y-auto border-b bg-info/5 px-3.5 py-2.5 text-sm"
+        >
+          <div className={cn(kicker, "mb-1 text-info")}>
+            Your turn · {current.kind === "test" ? "check" : "question"} {at + 1} of {open.length}
+          </div>
+          {current.kind === "test" ? (
+            <>
+              <RichText text={current.text} className="[&>p:first-child]:font-semibold" />
+              {current.preview ? (
+                <a
+                  href={current.preview}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-1 inline-flex items-center gap-1 text-xs text-info underline-offset-2 hover:underline"
+                >
+                  Open preview <ExternalLinkIcon className="size-3" />
+                </a>
+              ) : null}
+              {current.pass ? (
+                <div className="mt-1 text-xs text-muted-foreground">
+                  <span className="font-medium">Passing:</span>
+                  <RichText text={current.pass} />
+                </div>
+              ) : null}
+              <Pictures ids={current.images} />
+            </>
+          ) : (
+            <Linked text={current.text} />
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {current.kind === "test" ? (
+              <>
+                <Tip tip="Records the fail now (it goes back to the agent), then asks what failed">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      change({ op: "result", test: current.id, outcome: "fail" });
+                      setHint(`What failed in “${firstLine(current.text)}”?`);
+                      focusReply();
+                    }}
+                  >
+                    Fail…
+                  </Button>
+                </Tip>
+                <Button
+                  size="xs"
+                  onClick={() => change({ op: "result", test: current.id, outcome: "pass" })}
+                >
+                  Pass
+                </Button>
+              </>
+            ) : (
+              current.options.map((option) => (
+                <Button
+                  key={option}
+                  size="xs"
+                  variant="outline"
+                  onClick={() => change({ op: "answer", question: current.id, answer: option })}
+                >
+                  {option}
+                </Button>
+              ))
+            )}
+            {open.length > 1 ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="ms-auto"
+                onClick={() => setTurn((at + 1) % open.length)}
+              >
+                Next <ChevronRightIcon />
+              </Button>
+            ) : null}
+          </div>
+        </section>
+      ) : next ? (
+        <section aria-label="Your turn" className="shrink-0 border-b bg-info/5 px-3.5 py-2 text-sm">
+          <span className={cn(kicker, "me-2 text-info")}>Your turn</span>
+          <Linked text={next} />
+        </section>
+      ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
+        <div className={cn(kicker, "mb-1.5 text-muted-foreground")}>Conversation</div>
+        {item.details ? (
+          <div className="mb-2 rounded-lg border border-dashed px-3 py-2 text-muted-foreground">
+            <div className={detailsOpen ? undefined : "line-clamp-2"}>
+              <RichText text={item.details} />
+            </div>
+            <button
+              type="button"
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((value) => !value)}
+              className="mt-0.5 cursor-pointer text-2xs font-medium hover:text-foreground"
+            >
+              {detailsOpen ? "Less" : "What was asked: show all"}
+            </button>
+          </div>
+        ) : null}
+        {history.length === 0 ? (
+          <Muted>Nothing yet. The agent's replies and yours show here.</Muted>
+        ) : (
+          history.map((comment) => (
+            <CommentCard
+              key={comment.id}
+              comment={comment}
+              outcome={outcomes.get(comment.id) ?? null}
+              testTitle={comment.testId ? (tests.get(comment.testId)?.text ?? null) : null}
+              onResult={(outcome) => change({ op: "result", test: comment.id, outcome })}
+              onAnswer={(answer) => change({ op: "answer", question: comment.id, answer })}
+            />
+          ))
+        )}
+      </div>
+      <FeedbackBox
+        threadRef={props.threadRef}
+        item={item}
+        next={props.next}
+        onNext={props.onNext}
+        typed={{
+          type: replyType,
+          onType: setPicked,
+          question,
+          hint,
+          onSent: () => {
+            setHint(null);
+            setPicked(null);
+          },
+        }}
       />
     </div>
   );
@@ -1797,6 +2232,19 @@ const Muted = (props: { readonly children: React.ReactNode }) => (
 
 const fromAgent = (comment: ItemComment) => comment.by === "agent";
 
+/** The chip on a typed reply in the history. */
+const REPLY_TONE: Record<ReplyType, string> = {
+  answer: "bg-info/10 text-info",
+  feedback: "bg-primary/10 text-primary",
+  other: "bg-muted text-muted-foreground",
+};
+const REPLY_TIP: Record<ReplyType, string> = {
+  answer: "Answer: to the agent's question",
+  feedback:
+    "Feedback: how the agent should work or respond. Kept as a training note for it; the review agent checks it in its audit",
+  other: "Other: anything else about this item",
+};
+
 function CommentCard(props: {
   readonly comment: ItemComment;
   readonly outcome: "pass" | "fail" | null;
@@ -1934,7 +2382,9 @@ function CommentCard(props: {
       ? comment.outcome === "pass"
         ? { text: "PASS", tone: "bg-success/10 text-success" }
         : { text: "FAIL", tone: "bg-destructive/10 text-destructive" }
-      : { text: comment.kind.toUpperCase(), tone: "bg-muted text-muted-foreground" };
+      : comment.reply
+        ? { text: comment.reply.toUpperCase(), tone: REPLY_TONE[comment.reply] }
+        : { text: comment.kind.toUpperCase(), tone: "bg-muted text-muted-foreground" };
   return (
     <div className="mb-1.5 rounded-lg border border-dashed bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground">
       <span className={cn("mr-1.5 rounded px-1 font-semibold", chip.tone)}>{chip.text}</span>
@@ -1979,6 +2429,9 @@ function format(box: HTMLTextAreaElement, how: { wrap: string } | { line: string
   return value.slice(0, lineStart) + block + value.slice(to);
 }
 
+/** The hub's limit on an answer's length; a longer Answer goes in as a typed note. */
+const ANSWER_MAX = 1000;
+
 /**
  * The feedback box pinned to the card: a note (light markdown, or dictated), pasted pictures, a
  * screenshot of the browser, or Mark up on it; everything goes to this item.
@@ -1988,7 +2441,18 @@ function FeedbackBox(props: {
   readonly item: WorkItem;
   readonly next: WorkItem | null;
   readonly onNext: () => void;
+  /** The slim card's one reply box: the reply's type, and what an Answer answers. */
+  readonly typed?: {
+    readonly type: ReplyType;
+    readonly onType: (type: ReplyType) => void;
+    /** The open question in Your turn: an Answer to it is recorded as its answer. */
+    readonly question: ItemComment | null;
+    /** After Fail…: what to ask in the box. */
+    readonly hint: string | null;
+    readonly onSent: () => void;
+  };
 }) {
+  const { typed } = props;
   const [text, setText] = useState("");
   const [pictures, setPictures] = useState<ReadonlyArray<string>>([]);
   const [busy, setBusy] = useState(false);
@@ -2058,15 +2522,29 @@ function FeedbackBox(props: {
           const note = [text.trim(), taken?.note ?? ""].filter(Boolean).join("\n\n");
           if (!note && images.length === 0 && !andNext) return;
           if (note || images.length > 0) {
-            await changeWorkItems(props.threadRef.threadId, {
-              op: "comment",
-              item: props.item.id,
-              kind: images.length > 0 ? "shot" : "note",
-              text: note,
-              images,
-            });
+            // An Answer to the open question is its answer (a Decided entry, as a tapped
+            // option is); anything else is a note carrying its type.
+            const answers =
+              typed?.type === "answer" &&
+              typed.question !== null &&
+              images.length === 0 &&
+              note.length <= ANSWER_MAX;
+            await changeWorkItems(
+              props.threadRef.threadId,
+              answers
+                ? { op: "answer", item: props.item.id, question: typed.question?.id, answer: note }
+                : {
+                    op: "comment",
+                    item: props.item.id,
+                    kind: images.length > 0 ? "shot" : "note",
+                    text: note,
+                    images,
+                    ...(typed ? { reply: typed.type } : {}),
+                  },
+            );
             setText("");
             setPictures([]);
+            typed?.onSent();
           }
           // Moving on means he's done here for now: hand it back so it leaves Needs you.
           if (andNext && props.item.summary.needsYou)
@@ -2087,23 +2565,51 @@ function FeedbackBox(props: {
   const tool =
     "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground";
   return (
-    <div ref={boxRef} className="shrink-0 border-t bg-muted/20 px-3 py-2">
-      <div
-        className={cn(
-          "mb-1 flex items-center gap-1.5 text-2xs font-semibold",
-          listening ? "text-destructive" : "text-primary",
-        )}
-      >
-        <span
+    <div ref={boxRef} data-reply-box className="shrink-0 border-t bg-muted/20 px-3 py-2">
+      {typed ? (
+        <div role="radiogroup" aria-label="Reply type" className="mb-1 flex items-center gap-1">
+          {REPLY_TYPES.map((entry) => (
+            <Tip key={entry.id} tip={REPLY_TIP[entry.id]}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={typed.type === entry.id}
+                onClick={() => typed.onType(entry.id)}
+                className={cn(
+                  "cursor-pointer rounded-full border px-2 py-0.5 text-2xs font-semibold",
+                  typed.type === entry.id
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {entry.label}
+              </button>
+            </Tip>
+          ))}
+          {listening ? (
+            <span className="ms-auto flex items-center gap-1 text-2xs font-semibold text-destructive">
+              <span className="size-1.5 animate-pulse rounded-full bg-destructive" /> Listening
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        <div
           className={cn(
-            "size-1.5 rounded-full",
-            listening ? "animate-pulse bg-destructive" : "bg-primary",
+            "mb-1 flex items-center gap-1.5 text-2xs font-semibold",
+            listening ? "text-destructive" : "text-primary",
           )}
-        />
-        {listening
-          ? `Listening: your words go into this note for #${props.item.number}`
-          : `Your feedback goes to #${props.item.number}`}
-      </div>
+        >
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              listening ? "animate-pulse bg-destructive" : "bg-primary",
+            )}
+          />
+          {listening
+            ? `Listening: your words go into this note for #${props.item.number}`
+            : `Your feedback goes to #${props.item.number}`}
+        </div>
+      )}
       <Pictures
         ids={pictures}
         onRemove={(id) => setPictures((list) => list.filter((entry) => entry !== id))}
@@ -2139,9 +2645,15 @@ function FeedbackBox(props: {
         placeholder={
           listening
             ? "Listening… speak, then press the mic (or Alt+V) again"
-            : "Note, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
+            : typed?.hint
+              ? `${typed.hint} (Ctrl+Enter sends)`
+              : typed
+                ? typed.type === "answer" && typed.question
+                  ? "Your answer to the agent's question… (Ctrl+Enter sends)"
+                  : "Message the agent, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
+                : "Note, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
         }
-        rows={5}
+        rows={typed ? 2 : 5}
         className="mt-1"
       />
       {askMarkup ? (
@@ -2152,37 +2664,41 @@ function FeedbackBox(props: {
         />
       ) : null}
       <div className="mt-1.5 flex flex-wrap items-center gap-0.5">
-        <Tip tip="Bold: wraps the selection in **">
-          <button
-            type="button"
-            aria-label="Bold"
-            onClick={() => apply({ wrap: "**" })}
-            className={tool}
-          >
-            <BoldIcon className="size-3.5" />
-          </button>
-        </Tip>
-        <Tip tip="Bulleted list: starts the line with -">
-          <button
-            type="button"
-            aria-label="Bulleted list"
-            onClick={() => apply({ line: "- " })}
-            className={tool}
-          >
-            <ListIcon className="size-3.5" />
-          </button>
-        </Tip>
-        <Tip tip="Code: wraps the selection in `">
-          <button
-            type="button"
-            aria-label="Code"
-            onClick={() => apply({ wrap: "`" })}
-            className={tool}
-          >
-            <CodeIcon className="size-3.5" />
-          </button>
-        </Tip>
-        <span className="mx-1 h-4 w-px bg-border" />
+        {typed ? null : (
+          <>
+            <Tip tip="Bold: wraps the selection in **">
+              <button
+                type="button"
+                aria-label="Bold"
+                onClick={() => apply({ wrap: "**" })}
+                className={tool}
+              >
+                <BoldIcon className="size-3.5" />
+              </button>
+            </Tip>
+            <Tip tip="Bulleted list: starts the line with -">
+              <button
+                type="button"
+                aria-label="Bulleted list"
+                onClick={() => apply({ line: "- " })}
+                className={tool}
+              >
+                <ListIcon className="size-3.5" />
+              </button>
+            </Tip>
+            <Tip tip="Code: wraps the selection in `">
+              <button
+                type="button"
+                aria-label="Code"
+                onClick={() => apply({ wrap: "`" })}
+                className={tool}
+              >
+                <CodeIcon className="size-3.5" />
+              </button>
+            </Tip>
+            <span className="mx-1 h-4 w-px bg-border" />
+          </>
+        )}
         {speech.available ? (
           <TextFieldSpeechControls speech={speech} disabled={busy} />
         ) : dictation.supported ? (

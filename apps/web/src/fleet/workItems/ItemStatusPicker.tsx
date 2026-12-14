@@ -1,5 +1,5 @@
 import { BanIcon, CheckIcon, ChevronDownIcon, CircleCheckBigIcon } from "lucide-react";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -286,6 +286,8 @@ export function ItemStatusPopover(props: {
   readonly target: StatusTarget;
   /** After a change is sent (the card keeps this item open when it moves in the list). */
   readonly onChanged?: (() => void) | undefined;
+  /** Shown above the choices (the slim card's step trail). */
+  readonly trail?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -306,6 +308,7 @@ export function ItemStatusPopover(props: {
         />
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="compact">
+        {open && props.trail ? props.trail : null}
         {open ? (
           <StatusChoices
             target={props.target}
