@@ -103,6 +103,7 @@ import { Tip } from "../TipButton";
 import { chatHref, linkClick } from "../fleetLinks";
 import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
 import { useRepoLinks } from "../useRepoLinks";
+import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { settle } from "../settle";
 import { useReleaseFlag } from "../releaseFlags";
@@ -218,6 +219,7 @@ export function DesktopRepoPage(props: {
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
+            <RepoReviewLine app={page.app} />
             {glance ? (
               <RepoGlance
                 page={page}

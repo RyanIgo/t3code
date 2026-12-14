@@ -47,6 +47,7 @@ import {
   assignBacklogItem,
 } from "./phoneReposData";
 import { Folded } from "../formParts";
+import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
 
 /** The chat's Work Items on the phone (#8), under the Repos tab's hub route. */
 const itemsSearch = (threadId: string, environmentId: string | null) => ({
@@ -388,6 +389,7 @@ export function PhoneRepoPage(props: { readonly app: string }) {
         bordered
       />
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-3 pb-24">
+        <RepoReviewLine app={page.app} phone />
         <Section title="Agents">
           <div className="flex flex-col gap-2">
             {page.roster.map((agent) => (
