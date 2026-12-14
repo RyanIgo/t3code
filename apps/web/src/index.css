@@ -2799,12 +2799,12 @@ html[data-fleet-tabbar="svh"] [data-slot="sidebar-wrapper"] .h-svh {
   }
 }
 
-/* Visual separation (flag dc5009f76861), light mode only, scheme C as Rigo picked it: the Home
+/* Visual separation, light mode only, scheme C as Rigo picked it: the Home
    side panel takes a faint wash of the app's blue over the sidebar grey (the same wash the blue
    chips use, strong enough to see beside the white page), Work Items sits one grey step down
    from the page (the accent grey), and a thin pink line (the guest token) marks
    where the right panel starts. Built from tokens only, so a theme's own colours carry through.
-   The root attribute is set by AppSidebarLayout while the flag is on. Unlayered so it beats the
+   The root attribute is set by AppSidebarLayout. Unlayered so it beats the
    components' own background utilities. */
 html[data-visual-separation]:not(.dark) [data-slot="sidebar-inner"],
 html[data-visual-separation]:not(.dark) [data-fleet-panel] {

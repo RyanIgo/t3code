@@ -50,11 +50,6 @@
       "stage": "dev",
       "what": "One Work Items page: a chat's address shows its Work Items list beside a middle column that toggles Work Item ⇄ Chat, with one shared right-panel width; a chat with no Work Items opens as just the chat; a repo Work Item link lands on its chat's page",
       "item": "#129 One Work Items page with a chat toggle and fixed widths"
-    },
-    "dc5009f76861": {
-      "stage": "everyone",
-      "what": "Home side panel and Work Items each get their own soft tint, and a thin pink line marks where the right panel starts (light mode)",
-      "item": "#134 Visual Separation"
     }
   }
 }

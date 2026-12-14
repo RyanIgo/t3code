@@ -200,7 +200,7 @@ export const ONE_PAGE_LIST_WIDTH = 224;
 /** The middle column (the item or the chat) never gets narrower than this. */
 export const ONE_PAGE_MIDDLE_MIN_WIDTH = 560;
 /** The right panel's own minimum, as the panel keeps it. */
-export const ONE_PAGE_PANEL_MIN_WIDTH = 360;
+const ONE_PAGE_PANEL_MIN_WIDTH = 360;
 
 /**
  * How the one page shares its row. The middle keeps its minimum; the right panel takes only what

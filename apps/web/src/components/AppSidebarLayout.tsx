@@ -74,22 +74,18 @@ import { SignInOfferHost } from "../fleet/signIn/PhoneSignIn";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
 import { useLinkMenu } from "../fleet/linkMenu";
 import { isHubDocumentPath } from "../fleet/HubDocumentPage";
-import { useReleaseFlag } from "../fleet/releaseFlags";
 
 /** Home side panel and Work Items get their own soft tint; a pink line opens the right panel. */
-const VISUAL_SEPARATION_FLAG = "dc5009f76861";
 const VISUAL_SEPARATION_ATTRIBUTE = "data-visual-separation";
 
-/** Marks the document root while the flag is on, so index.css can tint the areas (light mode). */
+/** Marks the document root, so index.css can tint the areas (light mode). */
 function useVisualSeparation(): void {
-  const on = useReleaseFlag(VISUAL_SEPARATION_FLAG);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the <html> attribute (a DOM node outside React) in step with the flag while mounted
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the <html> attribute (a DOM node outside React) set while mounted
   useEffect(() => {
-    if (!on) return;
     const root = document.documentElement;
     root.setAttribute(VISUAL_SEPARATION_ATTRIBUTE, "");
     return () => root.removeAttribute(VISUAL_SEPARATION_ATTRIBUTE);
-  }, [on]);
+  }, []);
 }
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
