@@ -166,6 +166,18 @@ describe("#84: the release helper's brief", () => {
     ).toBe("Preview: y. Its production is z, so one release is: cut it, deploy it.");
     expect(releaseStepsFrom("nothing here")).toBeNull();
   });
+
+  it("tells the helper to rebuild the machines' server program when server code changed", () => {
+    const text = releaseBrief(batch, { chat });
+    expect(text).toContain("fleet/build-server.sh");
+    expect(text).toContain("apps/server or packages");
+  });
+
+  it("puts the server build in this repo's own release steps", async () => {
+    const { readFileSync } = await import("node:fs");
+    const agents = readFileSync(new URL("../../../AGENTS.md", import.meta.url), "utf8");
+    expect(releaseStepsFrom(agents)).toContain("fleet/build-server.sh --batch <id>");
+  });
 });
 
 describe("#85: the fix brief after a failed card", () => {

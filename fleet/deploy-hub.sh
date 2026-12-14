@@ -12,7 +12,8 @@
 #
 # Option picked by comparing the files changed (since the commit the running UI was built from,
 # plus uncommitted edits) with what the UI build uses: hub files and pages ship in seconds
-# (--hub-only); a change under apps/ or packages/ needs the full UI build.
+# (--hub-only); a change under apps/ or packages/, or to release-flags.json, needs the full UI
+# build.
 #
 # Uploads only files that changed since the running release (rsync, hard links for the rest),
 # over one reused ssh connection.
@@ -21,7 +22,7 @@
 # a systemd user service behind `tailscale serve` (HTTPS on the host's tailnet name).
 set -euo pipefail
 
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 host="" setup=0 owner="" port=3790 hub_only=0 mode=auto plan=0 batch="${T3_RELEASE_BATCH:-}"
 while [[ $# -gt 0 ]]; do
@@ -79,7 +80,8 @@ if [[ "$mode" == auto && "$setup" == 0 ]]; then
     mode=full; reason="the running UI has no recorded commit"
   else
     changed="$( { git -C "$repo_root" diff --name-only "$web_commit" HEAD; git -C "$repo_root" status --porcelain | cut -c4-; } | sort -u)"
-    ui_files="$(printf '%s\n' "$changed" | grep -E '^(apps/|packages/|package\.json$|pnpm-|bun\.lock|vite|tsconfig)' | grep -v '^packages/shared/src/artifacts\.ts$' || true)"
+    # The UI's inputs, release-flags.json included: a flag-only release rebuilds the UI too.
+    ui_files="$(printf '%s\n' "$changed" | node "$repo_root/fleet/skills/dev-desk/releaseChanges.mjs" ui)"
     if [[ -n "$ui_files" ]]; then
       mode=full; reason="the UI changed: $(printf '%s\n' "$ui_files" | head -3 | tr '\n' ' ')…"
     else
