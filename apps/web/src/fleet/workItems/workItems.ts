@@ -12,7 +12,7 @@ export const ITEM_TYPES = [
 ] as const;
 export type ItemType = (typeof ITEM_TYPES)[number]["id"];
 
-export const ITEM_STEPS = [
+const ITEM_STEPS = [
   { id: "added", label: "Added" },
   { id: "sorted", label: "Sorted" },
   { id: "agent", label: "Agent" },

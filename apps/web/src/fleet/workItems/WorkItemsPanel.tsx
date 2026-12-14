@@ -27,7 +27,6 @@ import {
   SendIcon,
   TriangleAlertIcon,
   Undo2Icon,
-  UndoIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -61,7 +60,7 @@ import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS, useReleaseFlag } from "../releaseFlags";
+import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
 import {
   FLEET_GROUP_NAMES,
   retryHubSidebar,
@@ -83,7 +82,6 @@ import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFie
 import { ActivityList } from "./ActivityList";
 import { itemActivityRows, type ActivityRow } from "./activity";
 import { CreateItemForm } from "./CreateItemForm";
-import { ForYouBox } from "./ForYouBox";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
 import { Linked, RichText } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
@@ -102,7 +100,6 @@ import {
   MUTED_GROUPS,
   nothingForYou,
   imageUrl,
-  ITEM_STEPS,
   ITEM_TYPES,
   type ItemComment,
   nextFallback,
@@ -149,9 +146,6 @@ function TypeTag(props: { readonly type: ItemType }) {
 function openInBrowser(url: string): void {
   window.postMessage({ type: "t3-fleet:open-link", url }, window.location.origin);
 }
-
-/** The release flag for the slim item card and its one typed reply box. */
-const SLIM_CARD_FLAG = "556eea0c1182";
 
 /** Where this view opens a link beside the item: the chat's browser, or the hub home's own pane. */
 const OpenLinkContext = createContext<(url: string) => void>(openInBrowser);
@@ -571,12 +565,6 @@ function WorkItemsOnHub(props: {
                   onSendNow={() =>
                     notifier.handOver(active.id).catch((error: unknown) => void fail(error))
                   }
-                  onHandBack={() =>
-                    changeWorkItems(threadId, { op: "handback", item: active.id }).then(
-                      goNext,
-                      (error: unknown) => void fail(error),
-                    )
-                  }
                   onSetTime={(time) =>
                     void changeWorkItems(threadId, {
                       op: "later",
@@ -891,11 +879,6 @@ const timeLabel = (time: string) => {
   return at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 };
 
-const TRACK_TONE: Record<"done" | "current" | "todo", string> = {
-  done: "border-info/30 bg-info/10 text-info",
-  current: "border-warning bg-warning/15 font-semibold text-foreground",
-  todo: "bg-muted/40 text-muted-foreground",
-};
 const BLOCK_LABEL: Record<BlockKind, string> = {
   stuck: "Stuck",
   approval: "Needs your approval",
@@ -919,15 +902,11 @@ function ItemBanner(props: {
   readonly onSendNow: () => Promise<void>;
   readonly onSetTime: (time: string) => void;
   readonly onAskStatus: () => Promise<void>;
-  readonly onHandBack: () => Promise<void>;
 }) {
-  const openLink = use(OpenLinkContext);
-  // The slim card shows where the item is on its status chip and what's next in Your turn;
-  // the banner keeps only what the agent raised, Saved for later and a stall.
-  const slim = useReleaseFlag(SLIM_CARD_FLAG);
+  // The card shows where the item is on its status chip and what's next in Your turn; the
+  // banner keeps only what the agent raised, Saved for later and a stall.
   const { item } = props;
   const [sending, setSending] = useState(false);
-  const [handingBack, setHandingBack] = useState(false);
   const [asked, setAsked] = useState(false);
   const [now, setNow] = useState(() => new Date());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a minute clock for the stall warning
@@ -941,18 +920,13 @@ function ItemBanner(props: {
   const started =
     track.some((step) => step.state !== "todo" && step.id !== "sent") || item.unread.length > 0;
   const saved = props.mode === "later" && item.unread.length > 0 && !item.handedAt;
-  const lastAgent = item.comments.filter((comment) => comment.by === "agent").at(-1) ?? null;
   const stalled = stalledMinutes(item, now);
-  const needs = [
-    s.toTest > 0 ? `${s.toTest} check${s.toTest === 1 ? "" : "s"} to test` : null,
-    s.questions > 0 ? `${s.questions} question${s.questions === 1 ? "" : "s"} to answer` : null,
-  ].filter(Boolean);
   const box = "flex shrink-0 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs";
   if (!started && !item.block && !s.needsYou && item.status !== "agent") return null;
-  if (slim && !item.block && !saved && stalled === null) return null;
+  if (!item.block && !saved && stalled === null) return null;
   const stallLine =
     stalled !== null ? (
-      <p className={cn("flex flex-wrap items-center gap-2 text-warning", !slim && "mt-1.5")}>
+      <p className="flex flex-wrap items-center gap-2 text-warning">
         <span>No update from the agent for {stalled} min; it may be stalled.</span>
         <Button
           size="xs"
@@ -1022,66 +996,9 @@ function ItemBanner(props: {
           </Tip>
         </div>
       ) : null}
-      {slim ? (
-        stallLine ? (
-          <div className="rounded-lg border bg-background px-3 py-2 text-xs">{stallLine}</div>
-        ) : null
-      ) : (
-        <div
-          onClick={(event) => openLinksBeside(event, openLink)}
-          className="rounded-lg border bg-background px-3 py-2 text-xs"
-        >
-          <ol aria-label="Where this item is" className="flex flex-wrap items-center gap-1">
-            {track.map((step, index) => (
-              <li key={step.id} className="flex items-center gap-1">
-                {index > 0 ? (
-                  <ChevronRightIcon aria-hidden className="size-3 text-muted-foreground/60" />
-                ) : null}
-                <span
-                  aria-current={step.state === "current" ? "step" : undefined}
-                  className={cn("rounded-md border px-1.5 py-0.5", TRACK_TONE[step.state])}
-                >
-                  {step.state === "done" ? (
-                    <CheckIcon aria-hidden className="mr-0.5 inline size-3" />
-                  ) : null}
-                  {step.label}
-                  {step.at ? (
-                    <span className="ml-1 font-normal opacity-70">{clock(step.at)}</span>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ol>
-          {lastAgent ? (
-            <p className="mt-1.5 line-clamp-2 text-muted-foreground">
-              <span className="font-medium text-foreground">Agent · {clock(lastAgent.at)}:</span>{" "}
-              <Linked text={lastAgent.text.split("\n")[0] ?? ""} />
-            </p>
-          ) : null}
-          {s.needsYou ? (
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              {needs.length > 0 ? (
-                <span className="font-medium text-warning">Needs you: {needs.join(" · ")}</span>
-              ) : null}
-              <Tip tip="Nothing more from you for now: moves it to Agent on it, tells the agent and opens the next item. Checks you didn't test stay on the item; it comes back to you when the agent posts new ones.">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={handingBack}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setHandingBack(true);
-                    void props.onHandBack().finally(() => setHandingBack(false));
-                  }}
-                >
-                  <UndoIcon /> Back to agent · next
-                </Button>
-              </Tip>
-            </div>
-          ) : null}
-          {stallLine}
-        </div>
-      )}
+      {stallLine ? (
+        <div className="rounded-lg border bg-background px-3 py-2 text-xs">{stallLine}</div>
+      ) : null}
     </div>
   );
 }
@@ -1286,44 +1203,6 @@ function ListRow(props: {
   );
 }
 
-/** The current step's colour, matching the status pill: blue while the agent works, purple when it waits on Rigo, green when done. */
-const STEP_TONE: Record<(typeof ITEM_STEPS)[number]["id"], string> = {
-  added: "border-zinc-500 bg-zinc-500 text-white",
-  sorted: "border-zinc-700 bg-zinc-700 text-white",
-  agent: "border-sky-600 bg-sky-600 text-white",
-  test: "border-fuchsia-600 bg-fuchsia-600 text-white",
-  done: "border-emerald-600 bg-emerald-600 text-white",
-};
-
-function Steps(props: { readonly status: WorkItem["status"] }) {
-  // Waiting and Parked sit beside the track (the chip says which and why).
-  if (props.status === "waiting" || props.status === "parked")
-    return (
-      <div className="rounded-md border border-dashed px-1 py-0.5 text-center text-2xs text-muted-foreground">
-        On hold
-      </div>
-    );
-  const status = props.status;
-  const at = ITEM_STEPS.findIndex((step) => step.id === status);
-  return (
-    <div className="flex text-2xs">
-      {ITEM_STEPS.map((step, index) => (
-        <span
-          key={step.id}
-          className={cn(
-            "-ml-px flex-1 border px-1 py-0.5 text-center first:ml-0 first:rounded-l-md last:rounded-r-md",
-            index < at && "bg-muted text-muted-foreground",
-            index === at && cn("font-semibold", STEP_TONE[status]),
-            index > at && "bg-muted/50 text-muted-foreground",
-          )}
-        >
-          {step.label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function Pictures(props: {
   readonly ids: ReadonlyArray<string>;
   readonly onRemove?: (id: string) => void;
@@ -1411,218 +1290,9 @@ interface ItemCardProps {
   readonly mode: WorkMode;
 }
 
-/** One item as a contained card: the slim card behind its flag, today's card otherwise. */
+/** One item as a contained card. */
 function ItemCard(props: ItemCardProps) {
-  const slim = useReleaseFlag(SLIM_CARD_FLAG);
-  return slim ? <SlimItemCard {...props} /> : <ClassicItemCard {...props} />;
-}
-
-/** Today's card: header, details, comments, and the box to add feedback. */
-function ClassicItemCard(props: ItemCardProps) {
-  const openLink = use(OpenLinkContext);
-  const { item } = props;
-  const threadId = props.threadRef.threadId;
-  const outcomes = testOutcomes(item);
-  const tests = new Map(item.comments.filter((c) => c.kind === "test").map((c) => [c.id, c]));
-  const change = (body: Record<string, unknown>) =>
-    changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
-  const { open, history } = splitHistory(item);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  useItemCardWiring(threadId, item);
-  return (
-    <div
-      onClick={(event) => openLinksBeside(event, openLink)}
-      className={cn(
-        "flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-t-4 bg-background shadow-sm",
-        TYPE_STYLE[item.type].edge,
-      )}
-    >
-      <div className="shrink-0 border-b px-3.5 py-2.5">
-        <div className="mb-2 flex items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5">
-          <span className="text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
-            Status
-          </span>
-          <ItemStatusPopover
-            target={{
-              threadId,
-              item,
-              status: item.status,
-              move: item.summary.move,
-              hold: item.summary.hold,
-              wontDo: item.summary.wontDo,
-              toTest: item.summary.toTest,
-            }}
-            onChanged={props.onKeep}
-          />
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            {item.summary.hold
-              ? `${item.status === "waiting" ? "Waiting on" : "Parked"}: ${item.summary.hold}`
-              : item.summary.wontDo
-                ? `Won't do: ${item.summary.wontDo}`
-                : (openWork(item.summary) ?? "")}
-          </span>
-          {item.status === "done" ? (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                // The card stays on this item while it moves out of Done (#7).
-                props.onKeep();
-                void sendItemStatus(
-                  { threadId, item },
-                  { status: "test" },
-                  `#${item.number} reopened`,
-                );
-              }}
-            >
-              <Undo2Icon /> Reopen
-            </Button>
-          ) : (
-            <ItemClosePopover target={{ threadId, item }} onClosed={props.onKeep} />
-          )}
-          <ItemDeletePopover threadId={threadId} item={item} onDeleted={props.onDeleted} />
-        </div>
-        <div className="flex items-center gap-1.5">
-          <TypeTag type={item.type} />
-          <span className="text-xs text-muted-foreground">
-            #{item.number}
-            {item.area ? ` · @${item.area}` : ""}
-          </span>
-          {item.urgent ? (
-            <span className="text-xs font-semibold text-destructive">urgent</span>
-          ) : null}
-          {item.stashed ? (
-            <span className="rounded-full bg-muted px-1.5 text-2xs text-muted-foreground">
-              stashed
-            </span>
-          ) : null}
-          <Tip
-            tip={
-              item.kind === "plumbing"
-                ? "Plumbing: passes by the agent's check and the auditor, no test card for you"
-                : "UI: passes by your test card on the preview"
-            }
-          >
-            <span className="rounded-full bg-muted px-1.5 text-2xs text-muted-foreground">
-              {item.kind === "plumbing" ? "plumbing" : "UI"}
-            </span>
-          </Tip>
-          <span className="ml-auto flex items-center gap-0.5">
-            {item.stashed ? null : (
-              <IconToggle
-                label={item.pinned ? "Unpin" : "Pin to the top"}
-                tip={
-                  item.pinned ? "Unpin: back to its group" : "Pin: keep it at the top of the list"
-                }
-                pressed={item.pinned}
-                onClick={() => {
-                  props.onKeep();
-                  void change({ op: "pin", on: !item.pinned });
-                }}
-              >
-                {item.pinned ? <PinOffIcon /> : <PinIcon />}
-              </IconToggle>
-            )}
-            <IconToggle
-              label={item.stashed ? "Unstash" : "Stash: set aside, release back to Dev"}
-              tip={
-                item.stashed
-                  ? "Unstash: back into the list"
-                  : "Stash: set it aside; its release goes back to Dev"
-              }
-              pressed={item.stashed}
-              onClick={() => {
-                props.onKeep();
-                void change({ op: "stash", on: !item.stashed });
-              }}
-            >
-              {item.stashed ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-            </IconToggle>
-          </span>
-        </div>
-        <div className="mt-1 mb-1.5 text-base leading-snug font-semibold">{item.title}</div>
-        <LinkRow link={item.link} onSave={(link) => void change({ op: "update", link })} />
-        <Steps status={item.status} />
-        {item.helper ? (
-          <p className="mt-1 text-2xs text-muted-foreground">
-            Built by helper chat {props.helperTitle ? `“${props.helperTitle}”` : item.helper.thread}
-            {" · a failed check goes back to it"}
-          </p>
-        ) : null}
-        {auditLine(item) ? (
-          <p
-            className={cn(
-              "mt-1 text-2xs",
-              item.summary.audit === "disputed" ? "text-destructive" : "text-muted-foreground",
-            )}
-          >
-            {auditLine(item)}
-          </p>
-        ) : null}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
-        <ForYouBox key={item.id} item={item} />
-        {open.length > 0 ? (
-          <Section label="Open for you">
-            {open.map((comment) => (
-              <CommentCard
-                key={comment.id}
-                comment={comment}
-                outcome={null}
-                testTitle={null}
-                onResult={(outcome) => void change({ op: "result", test: comment.id, outcome })}
-                onAnswer={(answer) => void change({ op: "answer", question: comment.id, answer })}
-              />
-            ))}
-          </Section>
-        ) : null}
-        <Section label="Details">
-          {item.details ? <RichText text={item.details} /> : <Muted>None</Muted>}
-          {item.right ? (
-            <p className="mt-1.5">
-              <span className="text-muted-foreground">Right looks like: </span>
-              {item.right}
-            </p>
-          ) : null}
-          <Pictures ids={item.images} />
-        </Section>
-        <Release item={item} onChange={(body) => void change({ op: "flag", ...body })} />
-        <section className="mb-3">
-          <button
-            type="button"
-            aria-expanded={historyOpen}
-            onClick={() => setHistoryOpen((value) => !value)}
-            className="mb-1.5 flex cursor-pointer items-center gap-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase hover:text-foreground"
-          >
-            <ChevronRightIcon
-              className={cn("size-3.5 transition-transform", historyOpen && "rotate-90")}
-            />
-            History ({history.length})
-          </button>
-          {historyOpen && history.length === 0 ? (
-            <Muted>Nothing yet. The agent posts things to test here.</Muted>
-          ) : null}
-          {(historyOpen ? history : []).map((comment) => (
-            <CommentCard
-              key={comment.id}
-              comment={comment}
-              outcome={outcomes.get(comment.id) ?? null}
-              testTitle={comment.testId ? (tests.get(comment.testId)?.text ?? null) : null}
-              onResult={(outcome) => void change({ op: "result", test: comment.id, outcome })}
-              onAnswer={(answer) => void change({ op: "answer", question: comment.id, answer })}
-            />
-          ))}
-        </section>
-        <ActivityList rows={props.activity} />
-      </div>
-      <FeedbackBox
-        threadRef={props.threadRef}
-        item={item}
-        next={props.next}
-        onNext={props.onNext}
-      />
-    </div>
-  );
+  return <SlimItemCard {...props} />;
 }
 
 /** The step trail behind the slim card's status chip: where the item is, with times. */

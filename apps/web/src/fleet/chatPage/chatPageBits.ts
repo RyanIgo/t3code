@@ -2,8 +2,7 @@ import type { PullRequestState } from "@t3tools/contracts";
 
 import { FLEET_GROUP_NAMES, type FleetGroup } from "../sidebar/fleetSidebarData";
 
-/** Fleet fork: the mic always in the composer, merged PR tabs close, a header without repeats. */
-export const CHAT_PAGE_BITS_FLAG = "0a096d45fe14";
+/* Fleet fork: merged PR tabs close, and a header without repeats. */
 
 /**
  * A pull request tab closes once it watched its PR merge. One opened on an already merged PR

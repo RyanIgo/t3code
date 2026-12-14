@@ -6,11 +6,6 @@
       "what": "Phone chat: the send row clears the bottom bar, and the collapsed composer keeps its mic (#28; also closes #18's typing-in-a-box gap)",
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     },
-    "0a096d45fe14": {
-      "stage": "everyone",
-      "what": "Chat page: the mic is always in the composer (opens Voice settings when voice isn't set up), a pull request tab closes itself once its PR merges, and the chat header no longer repeats the repo the breadcrumb shows",
-      "item": "#126 Chat page: dictation, merged PRs close, header without repeats"
-    },
     "9a848f93b19c": {
       "stage": "everyone",
       "what": "Repo page: agents and tickets as one kind of card (status, one-line summary, Last active, Preview); the preview shows the live chat beside its Work Items with Open full screen; + New ticket in the header opens the New ticket panel",
@@ -20,11 +15,6 @@
       "stage": "everyone",
       "what": "Sidebar views Needs me | Pinned | Repos (no Active): Needs you as icons, For your review one line per chat, an Agents working count; chats pinned per person on the hub, drag to sort; the Repos list busiest first",
       "item": "#127 Sidebar: Needs me, Pinned and Repos views"
-    },
-    "556eea0c1182": {
-      "stage": "everyone",
-      "what": "Work Item card slimmed: one status chip (tap for the step trail), one Your turn block, the conversation takes the rest, details in a ⋯ menu; one reply box typed Answer / Feedback / Other, and the auditor reads Feedback",
-      "item": "#130 Work Item card: slimmer, one reply box with typed feedback"
     },
     "25aed9e1b8e2": {
       "stage": "everyone",

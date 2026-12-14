@@ -42,8 +42,6 @@ import {
   WorkspaceBreadcrumbSeparator,
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
-import { CHAT_PAGE_BITS_FLAG } from "~/fleet/chatPage/chatPageBits";
-import { useReleaseFlag } from "~/fleet/releaseFlags";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -99,7 +97,6 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const gt = useGT();
   // The breadcrumb above already names the repo, so the header stops repeating it.
-  const repoNamedAbove = useReleaseFlag(CHAT_PAGE_BITS_FLAG) && namedAbove;
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -301,7 +298,7 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        {activeProject && !repoNamedAbove ? (
+        {activeProject && !namedAbove ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <SharedTooltipTrigger

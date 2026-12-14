@@ -31,8 +31,7 @@ import {
 } from "~/fleet/review/useAppOnline";
 import { useOnHub } from "~/fleet/onHub";
 import { useFleetChat } from "~/fleet/sidebar/fleetSidebarData";
-import { CHAT_PAGE_BITS_FLAG, guideRoleLine } from "~/fleet/chatPage/chatPageBits";
-import { useReleaseFlag } from "~/fleet/releaseFlags";
+import { guideRoleLine } from "~/fleet/chatPage/chatPageBits";
 import { appActionBlock, appActionLabel } from "~/fleet/review/appLinks";
 import { useMachineStatus } from "~/fleet/review/useMachineStatus";
 import { useThreadMessageSender } from "~/fleet/review/useThreadMessageSender";
@@ -143,7 +142,6 @@ export function ReviewGuidePane(props: {
   const appUrl = appTarget?.url ?? null;
   const onHub = useOnHub();
   const fleetChat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
-  const roleOnly = useReleaseFlag(CHAT_PAGE_BITS_FLAG) && props.namedAbove === true;
   const send = useAppMessageSender(threadKey);
   const openPullRequest = (pr: ReviewPullRequest) => {
     if (!thread) return openInNewTab(pr.url);
@@ -193,7 +191,7 @@ export function ReviewGuidePane(props: {
         <span className="flex min-w-0 flex-1 flex-col">
           {/* The one chat page names the chat once, in the breadcrumb line above. */}
           <span className="truncate text-2xs text-muted-foreground">
-            {guideRoleLine({ onHub, chat: fleetChat, namedAbove: roleOnly })}
+            {guideRoleLine({ onHub, chat: fleetChat, namedAbove: props.namedAbove === true })}
           </span>
         </span>
       </header>

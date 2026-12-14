@@ -125,8 +125,7 @@ import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { resolvePullRequestReferenceHost } from "./pullRequest/pullRequestDetail.logic";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
-import { CHAT_PAGE_BITS_FLAG, pullRequestJustMerged } from "~/fleet/chatPage/chatPageBits";
-import { useReleaseFlag } from "~/fleet/releaseFlags";
+import { pullRequestJustMerged } from "~/fleet/chatPage/chatPageBits";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -927,15 +926,14 @@ function PullRequestSurfaceIcon({
     { restoreDetail: true },
   );
   const status = summary ?? seed ?? null;
-  const closeWhenMerged = useReleaseFlag(CHAT_PAGE_BITS_FLAG);
   const state = status?.state ?? null;
   const seenState = useRef(state);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes this tab in the panel store once it sees its PR merge
   useEffect(() => {
     const previous = seenState.current;
     seenState.current = state;
-    if (closeWhenMerged && pullRequestJustMerged(previous, state)) onMerged();
-  }, [state, closeWhenMerged, onMerged]);
+    if (pullRequestJustMerged(previous, state)) onMerged();
+  }, [state, onMerged]);
   if (status === null) {
     return <PullRequestGlyph.pullRequest className="size-3 shrink-0 text-muted-foreground" />;
   }
