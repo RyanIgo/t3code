@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   batchFlags,
+  batchStagePlan,
   batchStages,
   checkReleaseFix,
   cutReleaseBranch,
@@ -233,5 +234,57 @@ describe("staged release cut (flag 8777bf564368)", () => {
     const flags = JSON.parse(git("show", "release/b17-x:release-flags.json")).flags;
     expect(flags).toMatchObject({ wi_88: { stage: "dev" }, wi_90: { stage: "me" } });
     NodeFS.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+// The auditor's replay of 3c3637972a: items 1 and 2 share one flag; item 1 is approved dev and
+// item 2 names no stage. Cutting [1, 2] put the flag at everyone, [2, 1] kept it at dev.
+describe("staged cut: items sharing a flag (flag 8777bf564368)", () => {
+  const shared = (one, two) => [
+    { id: "wi_1", number: 1, flagged: true, flag: { name: "shared", ...one } },
+    { id: "wi_2", number: 2, flagged: true, flag: { name: "shared", ...two } },
+  ];
+  const approved = (stage) => ({ approved: stage, approvedAt: "t" });
+
+  it("an explicit dev approval beats the other item's implied everyone, in both batch orders", () => {
+    const items = shared(approved("dev"), { approved: "dev" });
+    for (const order of [
+      [1, 2],
+      [2, 1],
+    ]) {
+      const plan = batchStagePlan(items, order);
+      expect(plan.stages).toEqual({ shared: "dev" });
+      expect(plan.conflicts).toEqual([
+        {
+          name: "shared",
+          stage: "dev",
+          items: expect.arrayContaining([
+            { number: 1, stage: "dev" },
+            { number: 2, stage: "everyone (default)" },
+          ]),
+        },
+      ]);
+      const before = JSON.stringify({ flags: { shared: { stage: "dev" } } });
+      const text = releaseFlagsText(before, batchFlags(items, order), plan.stages).text;
+      expect(JSON.parse(text).flags.shared.stage).toBe("dev");
+    }
+  });
+
+  it("two explicit stages: the most restrictive wins, whatever the order", () => {
+    const items = shared(approved("everyone"), approved("me"));
+    expect(batchStages(items, [1, 2])).toEqual({ shared: "me" });
+    expect(batchStages(items, [2, 1])).toEqual({ shared: "me" });
+    expect(batchStages(items, [1, 2], { 1: "dev" })).toEqual({ shared: "dev" });
+  });
+
+  it("agreeing items, or none explicit: no conflict; none explicit ships to everyone", () => {
+    expect(batchStagePlan(shared(approved("me"), approved("me")), [1, 2])).toEqual({
+      stages: { shared: "me" },
+      conflicts: [],
+    });
+    expect(batchStagePlan(shared({}, {}), [2, 1])).toEqual({
+      stages: { shared: "everyone" },
+      conflicts: [],
+    });
   });
 });

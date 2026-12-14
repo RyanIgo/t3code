@@ -22,25 +22,49 @@ export function batchFlags(items, numbers) {
     .filter(Boolean);
 }
 
-export const SHIP_STAGES = ["dev", "me", "everyone"];
+const STAGE_RANK = { dev: 0, me: 1, everyone: 2 };
 
 /**
- * The stage each of a batch's flags ships at (staged rollout): `overrides` by item number (the
- * cut's --stage), else the stage Rigo approved on the item's card, else everyone.
+ * Each batch flag's stage, and where items sharing a flag disagree. An explicit stage (--stage
+ * by item number, or Rigo's approval) beats the implied everyone; among explicit ones the most
+ * restrictive wins (dev < me < everyone), so batch order never changes the result.
  */
-export function batchStages(items, numbers, overrides = {}) {
+export function batchStagePlan(items, numbers, overrides = {}) {
   const byNumber = new Map((items ?? []).map((item) => [item.number, item]));
-  const stages = {};
+  const wants = new Map();
   for (const n of numbers ?? []) {
     const item = byNumber.get(n);
     const name = item && itemBehindFlag(item) ? itemFlagName(item) : null;
     if (!name) continue;
     const approved = item.flag?.approvedAt ? item.flag.approved : null;
-    const stage = overrides[n] ?? approved ?? "everyone";
-    stages[name] = SHIP_STAGES.includes(stage) ? stage : "everyone";
+    const explicit = [overrides[n], approved].find((stage) => stage in STAGE_RANK) ?? null;
+    wants.set(name, [...(wants.get(name) ?? []), { number: n, stage: explicit }]);
   }
-  return stages;
+  const stages = {};
+  const conflicts = [];
+  for (const [name, list] of wants) {
+    const explicit = list.filter((entry) => entry.stage).map((entry) => entry.stage);
+    const stage = explicit.length
+      ? explicit.reduce((low, next) => (STAGE_RANK[next] < STAGE_RANK[low] ? next : low))
+      : "everyone";
+    stages[name] = stage;
+    const said = new Set(list.map((entry) => entry.stage ?? "everyone"));
+    if (said.size > 1)
+      conflicts.push({
+        name,
+        stage,
+        items: list.map((entry) => ({
+          number: entry.number,
+          stage: entry.stage ?? "everyone (default)",
+        })),
+      });
+  }
+  return { stages, conflicts };
 }
+
+/** The stage each of a batch's flags ships at (batchStagePlan without the conflicts). */
+export const batchStages = (items, numbers, overrides = {}) =>
+  batchStagePlan(items, numbers, overrides).stages;
 
 /** The cut's --stage value ("88=dev,90=me") by item number; throws on a bad entry. */
 export function parseStages(value) {

@@ -27,7 +27,7 @@ import {
 } from "./brief.mjs";
 import {
   batchFlags,
-  batchStages,
+  batchStagePlan,
   checkReleaseFix,
   cutReleaseBranch,
   parseStages,
@@ -1114,7 +1114,10 @@ async function items(sub, allArgs) {
             `--stage names ${outside.map((n) => `#${n}`).join(", ")}, not in batch #${batch.number}.`,
           );
       }
-      const stages = staged ? batchStages(answer.body.items, batch.items, overrides) : {};
+      const plan = staged
+        ? batchStagePlan(answer.body.items, batch.items, overrides)
+        : { stages: {}, conflicts: [] };
+      const { stages } = plan;
       // Batch numbers are per chat; the id keeps two chats on one repo apart.
       const branch = `release/b${batch.number}-${String(batch.id)
         .replace(/[^\w-]/g, "")
@@ -1184,6 +1187,10 @@ async function items(sub, allArgs) {
       else
         console.log(
           `Flags on: ${cut.on.join(", ") || "none changed"}${cut.missing.length ? ` · NOT IN ${FLAGS_FILE} (ungated in the code?): ${cut.missing.join(", ")}` : ""}`,
+        );
+      for (const conflict of plan.conflicts)
+        console.log(
+          `Items sharing flag ${conflict.name} disagree (${conflict.items.map((entry) => `#${entry.number} ${entry.stage}`).join(", ")}): it ships at ${conflict.stage}, the most restrictive stage named. Approve one stage for all of them, or --stage, to change it.`,
         );
       const held = Object.entries(stages).filter(([, stage]) => stage !== "everyone");
       if (held.length)
