@@ -45,6 +45,11 @@
       "stage": "dev",
       "what": "Work Item card slimmed: one status chip (tap for the step trail), one Your turn block, the conversation takes the rest, details in a ⋯ menu; one reply box typed Answer / Feedback / Other, and the auditor reads Feedback",
       "item": "#130 Work Item card: slimmer, one reply box with typed feedback"
+    },
+    "25aed9e1b8e2": {
+      "stage": "dev",
+      "what": "One Work Items page: a chat's address shows its Work Items list beside a middle column that toggles Work Item ⇄ Chat, with one shared right-panel width; a chat with no Work Items opens as just the chat; a repo Work Item link lands on its chat's page",
+      "item": "#129 One Work Items page with a chat toggle and fixed widths"
     }
   }
 }

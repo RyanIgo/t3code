@@ -98,6 +98,8 @@ token="$(gh auth token 2>/dev/null || true)"
 mkdir -p "$state/hub"
 find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! -name '*.test.mjs' \
   -exec cp {} "$state/hub/" \;
+# Like deploy-hub.sh: without the flag file every hub-side release flag reads as off on the preview.
+cp "$repo_root/release-flags.json" "$state/hub/release-flags.json"
 git -C "$repo_root" describe --always --dirty --abbrev=12 > "$state/hub/hub-commit"
 node --input-type=module -e '
   const shared = await import(process.argv[1]);
