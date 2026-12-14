@@ -1385,13 +1385,15 @@ function RepoRow(props: {
   readonly onOpen: () => void;
 }) {
   const { repo } = props;
+  // The sidebar's Repos view has no logos (Rigo: they add noise to a short list).
+  const viewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
   return (
     <button
       type="button"
       onClick={props.onOpen}
       className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-muted/60"
     >
-      <RepoBadge app={repo.app} />
+      {viewsOn ? null : <RepoBadge app={repo.app} />}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{repo.app}</span>
