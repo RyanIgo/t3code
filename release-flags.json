@@ -1,4 +1,10 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
-  "flags": {}
+  "flags": {
+    "56128829e1c4": {
+      "stage": "dev",
+      "what": "Phone: sign in on the phone (Home card, ⋯ menu, and a Sign in button on a refused answer) so answers count as Rigo's",
+      "item": "#106 Phone: sign in as Rigo so answers from the phone count"
+    }
+  }
 }

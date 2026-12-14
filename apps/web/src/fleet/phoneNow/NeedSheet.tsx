@@ -29,6 +29,7 @@ import {
 } from "../needs/needsData";
 import { useSeenOnScreen } from "../needs/seenOnScreen";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
+import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
 import { Linked } from "../workItems/LinkedText";
 import { TICKET_ENDINGS, timeAgo } from "../workItems/workItems";
@@ -172,6 +173,8 @@ export function SheetFrame({
             </Tip>
           </div>
         ) : null}
+        {/* Answers count as Rigo's only once this device is signed in. */}
+        <PhoneSignInCard />
         {children}
       </div>
     </div>

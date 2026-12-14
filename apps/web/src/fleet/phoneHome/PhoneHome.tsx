@@ -13,6 +13,7 @@ import { PhoneAlertsCard } from "../phoneNow/PhoneAlerts";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { PhoneMoreMenu } from "./PhoneMoreMenu";
 import { PhoneTopBar } from "../phoneNow/phoneParts";
+import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 
 /** Opens the left panel on its repos, which stands in for the retired Repos board (#95). */
@@ -63,6 +64,7 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
       />
       {/* Room at the end so the last row clears the New ticket button. */}
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-2 pb-24 *:shrink-0">
+        <PhoneSignInCard />
         <PhoneAlertsCard />
         <ForYou groups={groups} now={now} toTest={data.toTest} openKey={openKey} onOpen={onOpen} />
         <button

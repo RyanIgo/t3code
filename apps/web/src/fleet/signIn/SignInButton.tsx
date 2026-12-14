@@ -67,7 +67,7 @@ export function SignInButton() {
   );
 }
 
-function SignInDialog(props: { readonly onClose: () => void }) {
+export function SignInDialog(props: { readonly onClose: () => void }) {
   const state = signInState.useValue();
   const [changing, setChanging] = useState(false);
   const [current, setCurrent] = useState("");
