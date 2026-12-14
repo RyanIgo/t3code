@@ -73,8 +73,7 @@ import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
 import { SignInOfferHost } from "../fleet/signIn/PhoneSignIn";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
 import { useLinkMenu } from "../fleet/linkMenu";
-import { HUB_PAGE_FULL_WIDTH_FLAG, isHubDocumentPath } from "../fleet/HubDocumentPage";
-import { useReleaseFlag } from "../fleet/releaseFlags";
+import { isHubDocumentPath } from "../fleet/HubDocumentPage";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -438,7 +437,7 @@ export function AppSidebarLayout({
   useLinkMenu();
   const pathname = useLocation({ select: (location) => location.pathname });
   // A hub page (/a/<id>) opens full width, with no side panel.
-  const hubPageFullWidth = useReleaseFlag(HUB_PAGE_FULL_WIDTH_FLAG) && isHubDocumentPath(pathname);
+  const hubPageFullWidth = isHubDocumentPath(pathname);
   // #35: a chat in the repo page's pop-up shows the chat alone.
   const showSidebar = showSidebarProp && !isChatPopup && !hubPageFullWidth;
   const gt = useGT();

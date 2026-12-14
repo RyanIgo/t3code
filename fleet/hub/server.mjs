@@ -52,7 +52,6 @@ import {
   deliveryTarget,
   hasQueued,
   markDelivered,
-  pageDeliveryOn,
   recordSubmission,
 } from "./pageDelivery.mjs";
 import { retiredPageForward } from "./retiredPages.mjs";
@@ -93,7 +92,6 @@ import {
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
-import { deployPickOn } from "./deployPick.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
 import { moveRetiredAsks, retiredAskError } from "./oneAsk.mjs";
 import { handoffsOn } from "./handoffs.mjs";
@@ -161,30 +159,6 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
-// The release flags (release-flags.json), read once at boot.
-const RELEASE_FLAGS = (() => {
-  for (const where of ["./release-flags.json", "../../release-flags.json"])
-    try {
-      return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
-    } catch {
-      // Next place.
-    }
-  return null;
-})();
-// Deploy names the batch it was pressed for; stale approved batches close (deployPick.mjs),
-// behind release flag 9568ff44b804. HUB_DEPLOY_PICK=on|off overrides.
-const DEPLOY_PICK_ON = deployPickOn({
-  environment: HUB_ENVIRONMENT,
-  override: process.env.HUB_DEPLOY_PICK,
-  flags: RELEASE_FLAGS,
-});
-// A page's Send reaches the chat that published it, and shows whether it did
-// (pageDelivery.mjs), behind release flag 7ff1c3dcbb67. HUB_PAGE_DELIVERY=on|off overrides.
-const PAGE_DELIVERY_ON = pageDeliveryOn({
-  environment: HUB_ENVIRONMENT,
-  override: process.env.HUB_PAGE_DELIVERY,
-  flags: RELEASE_FLAGS,
-});
 // #98: agents own their hand-offs (handoffs.mjs); HUB_HANDOFFS=off turns them off (tests only).
 const HANDOFFS_ON = handoffsOn({ override: process.env.HUB_HANDOFFS });
 const OWNERS = new Set(
@@ -601,7 +575,7 @@ function artifactPage(artifact) {
     where: artifact.where ?? null,
     state: artifact.state ?? null,
     submittedAt: artifact.submissions?.at(-1)?.at ?? null,
-    ...(PAGE_DELIVERY_ON ? { delivers: true } : {}),
+    delivers: true,
   }).replace(/</g, "\\u003c");
   const script = `<script>window.__T3_ARTIFACT__=${boot};</script><script>${ARTIFACT_BRIDGE}</script>`;
   let html = artifact.html;
@@ -767,25 +741,21 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     const at = new Date().toISOString();
     if (action === "submit") {
       const text = typeof body?.text === "string" ? body.text.slice(0, MAX_NOTE) : "";
-      if (PAGE_DELIVERY_ON) {
-        const target = deliveryTarget(artifact, pageChats());
-        const { submission, repeat } = recordSubmission(artifact, {
-          at,
-          by: login,
-          text,
-          id: NodeCrypto.randomBytes(6).toString("hex"),
-          target,
-        });
-        if (repeat) return { status: 200, body: { submission, repeat: true } };
-        pushHistory(artifact, { at, by: login, change: "submitted" });
-        if (target.status === "queued") queuedPages.add(artifact.id);
-        else log("page send undeliverable", { id: artifact.id, reason: target.reason });
-        artifact.stateUpdatedAt = at;
-        await writeArtifact(artifact);
-        return { status: 200, body: { submission, repeat: false } };
-      }
-      artifact.submissions = [...(artifact.submissions ?? []), { at, by: login, text }].slice(-50);
+      const target = deliveryTarget(artifact, pageChats());
+      const { submission, repeat } = recordSubmission(artifact, {
+        at,
+        by: login,
+        text,
+        id: NodeCrypto.randomBytes(6).toString("hex"),
+        target,
+      });
+      if (repeat) return { status: 200, body: { submission, repeat: true } };
       pushHistory(artifact, { at, by: login, change: "submitted" });
+      if (target.status === "queued") queuedPages.add(artifact.id);
+      else log("page send undeliverable", { id: artifact.id, reason: target.reason });
+      artifact.stateUpdatedAt = at;
+      await writeArtifact(artifact);
+      return { status: 200, body: { submission, repeat: false } };
     } else {
       if (!("data" in (body ?? {}))) return { status: 400, body: { error: "expected { data }" } };
       const data = JSON.stringify(body.data);
@@ -1086,12 +1056,11 @@ function hubWakes(threadId) {
 }
 // Pages with a Send still waiting for its chat's machine; filled from disk at boot.
 const queuedPages = new Set();
-if (PAGE_DELIVERY_ON)
-  void artifactSummaries()
-    .then(async (list) => {
-      for (const { id } of list) if (hasQueued(await readArtifact(id))) queuedPages.add(id);
-    })
-    .catch((error) => log("page deliveries not loaded", { error: String(error) }));
+void artifactSummaries()
+  .then(async (list) => {
+    for (const { id } of list) if (hasQueued(await readArtifact(id))) queuedPages.add(id);
+  })
+  .catch((error) => log("page deliveries not loaded", { error: String(error) }));
 /** The chats a page's Send can reach, as the machines last reported them. */
 function pageChats() {
   const presence = chatPresence(chatReports.values());
@@ -1294,7 +1263,7 @@ async function handleDesk(pathname, req, res) {
             mode: wake.mode === "steer" ? "steer" : "queue",
           }));
       });
-    if (PAGE_DELIVERY_ON) jobs.push(...(await pageWakeJobs((id) => reported.has(id))));
+    jobs.push(...(await pageWakeJobs((id) => reported.has(id))));
     if (dropped.length > 0) {
       const ids = new Set(dropped);
       notes.change((doc) => {
@@ -1311,7 +1280,7 @@ async function handleDesk(pathname, req, res) {
     const ids = new Set(
       Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === "string") : [],
     );
-    if (PAGE_DELIVERY_ON) await pagesDelivered(ids);
+    await pagesDelivered(ids);
     notes.change((doc) => {
       for (const state of Object.values(doc.workItems ?? {})) {
         if (state?.wake && ids.has(state.wake.id)) delete state.wake;
@@ -1846,7 +1815,7 @@ async function handleWorkItems(pathname, req, res, login) {
       // as its repo page names it (#61: not the raw T3 project name).
       app: chatAppFor(doc, threadId) ?? itemsApp(doc.workItems?.[threadId], projectAppsNow()),
       agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
-      ...itemsView(doc.workItems?.[threadId], { deployPick: DEPLOY_PICK_ON }),
+      ...itemsView(doc.workItems?.[threadId]),
       ...activityWithChats(doc.workItems?.[threadId], threadId),
       hubWakes: hubWakes(threadId),
       // #84: batches other chats' dev threads handed this chat as their release helper (the guard).
@@ -2002,7 +1971,6 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       role: roleIn(doc),
       proof,
       handoffs: HANDOFFS_ON,
-      deployPick: DEPLOY_PICK_ON,
     });
     if (result.error) {
       // A refused Deploy press still saves the stale batches it closed (deployPick.mjs).

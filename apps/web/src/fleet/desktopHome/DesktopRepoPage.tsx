@@ -7,14 +7,11 @@ import {
   CircleCheckBigIcon,
   ClockIcon,
   EllipsisIcon,
-  EyeIcon,
   GripVerticalIcon,
   ListChecksIcon,
   MenuIcon,
-  MessageSquareIcon,
   MicIcon,
   PencilIcon,
-  PlusIcon,
   TicketPlusIcon,
   XIcon,
 } from "lucide-react";
@@ -46,7 +43,6 @@ import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
-import { OtherChatsList, SupportChatsList } from "../chatRole/ChatRoleSelect";
 import { useItemsHome } from "../home/itemsHomeData";
 import { TicketClose } from "../phoneNow/NeedSheet";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
@@ -57,14 +53,9 @@ import { TypeChip } from "../rowTypes/TypeChip";
 import { chatWhere } from "../phoneRepos/chatPresence";
 import {
   addBacklog,
-  type Agent,
-  type AgentChat,
   type AgentRole,
   assignBacklogItem,
   agentChat,
-  agentLine,
-  agentLook,
-  agentWhere,
   type BacklogItem,
   type BacklogLane,
   LANES,
@@ -85,7 +76,6 @@ import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
 import {
-  agentQueue,
   CHIP_ROLES,
   droppedOrder,
   nowChip,
@@ -96,22 +86,16 @@ import {
   nudged,
   repoWorkItems,
 } from "./desktopRepoData";
-import { LOOK_DOT, RepoBadge, useItemHref, useOpenItem } from "./desktopParts";
+import { RepoBadge, useItemHref, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
-import { Tip } from "../TipButton";
 import { chatHref, linkClick } from "../fleetLinks";
 import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
 import { useRepoLinks } from "../useRepoLinks";
 import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
-import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { settle } from "../settle";
-import { useReleaseFlag } from "../releaseFlags";
 import { RepoGlance } from "./RepoGlance";
 import { Folded } from "../formParts";
-
-/** The agents-first repo page (RepoGlance), dark on live until its release batch. */
-const REPO_GLANCE_FLAG = "747280cdf1b7";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -156,7 +140,6 @@ export function DesktopRepoPage(props: {
   }, [dragging]);
   const openRepo = props.onOpenRepo ?? ((app: string) => links.open(app));
   // The agents-first page; Backlog and Work Items open from the header, unchanged.
-  const glance = useReleaseFlag(REPO_GLANCE_FLAG);
   const [view, setView] = useState<"backlog" | "items" | null>(null);
   // The page shows where it belongs, read like the chat page: Home › repo › ticket.
   const openTicket =
@@ -200,7 +183,7 @@ export function DesktopRepoPage(props: {
             </span>
           ) : null}
         </div>
-        {glance && page ? (
+        {page ? (
           <>
             <Button size="sm" variant="outline" onClick={() => setView("backlog")}>
               <MenuIcon /> Backlog ·{" "}
@@ -220,64 +203,29 @@ export function DesktopRepoPage(props: {
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
             <RepoReviewLine app={page.app} />
-            {glance ? (
-              <RepoGlance
-                page={page}
-                nextStep={<NextStep page={page} />}
-                tickets={<TicketsColumn page={page} />}
-                more={<More page={page} />}
-              />
-            ) : (
-              <>
-                <NextStep page={page} />
-                {/* #35: open tickets above the agents, one row high; See all opens the full list. */}
-                <TicketsColumn page={page} />
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                  {page.roster.map((agent) => (
-                    <AgentCard key={agent.role} page={page} agent={agent} dragging={dragging} />
-                  ))}
-                  {/* #35: other chats as a fourth card, right of Maintenance; #32: Support on top. */}
-                  <section className="flex min-h-0 flex-col gap-3">
-                    <div className="flex flex-col">
-                      <ColumnTitle title="Support" count={page.support?.length ?? 0} />
-                      <div className="max-h-48 min-h-0 overflow-y-auto">
-                        <SupportChatsList page={page} />
-                      </div>
-                    </div>
-                    <div className="flex flex-col">
-                      <ColumnTitle title="Other chats" count={page.otherChats?.length ?? 0} />
-                      <div className="max-h-72 min-h-0 overflow-y-auto">
-                        <OtherChatsList page={page} />
-                      </div>
-                    </div>
-                  </section>
-                </div>
-                <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
-                  <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
-                  <WorkItemsColumn app={page.app} />
-                </div>
-                <More page={page} />
-              </>
-            )}
+            <RepoGlance
+              page={page}
+              nextStep={<NextStep page={page} />}
+              tickets={<TicketsColumn page={page} />}
+              more={<More page={page} />}
+            />
           </div>
-          {glance ? (
-            <Dialog open={view !== null} onOpenChange={(open) => !open && setView(null)}>
-              <DialogPopup bottomStickOnMobile={false} className="sm:max-w-5xl">
-                <DialogHeader>
-                  <DialogTitle>
-                    {view === "backlog" ? "Backlog" : "Work Items"} · {page.app}
-                  </DialogTitle>
-                </DialogHeader>
-                <DialogPanel>
-                  {view === "backlog" ? (
-                    <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
-                  ) : view === "items" ? (
-                    <WorkItemsColumn app={page.app} />
-                  ) : null}
-                </DialogPanel>
-              </DialogPopup>
-            </Dialog>
-          ) : null}
+          <Dialog open={view !== null} onOpenChange={(open) => !open && setView(null)}>
+            <DialogPopup bottomStickOnMobile={false} className="sm:max-w-5xl">
+              <DialogHeader>
+                <DialogTitle>
+                  {view === "backlog" ? "Backlog" : "Work Items"} · {page.app}
+                </DialogTitle>
+              </DialogHeader>
+              <DialogPanel>
+                {view === "backlog" ? (
+                  <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
+                ) : view === "items" ? (
+                  <WorkItemsColumn app={page.app} />
+                ) : null}
+              </DialogPanel>
+            </DialogPopup>
+          </Dialog>
         </div>
       ) : (
         <p className="p-4 text-sm text-muted-foreground">Loading {props.app}…</p>
@@ -398,189 +346,6 @@ function NextStep(props: { readonly page: RepoPage }) {
     </div>
   );
 }
-
-/** One agent: what it's on, its live chats, and Chat / Items, or Start chat when it has none. */
-function AgentCard(props: {
-  readonly page: RepoPage;
-  readonly agent: Agent;
-  readonly dragging: BacklogItem | null;
-}) {
-  const { agent, page } = props;
-  const nowMs = Date.parse(useNowMinute());
-  const chat = agentChat(agent, nowMs);
-  const look = agentLook(agent, nowMs);
-  const where = agentWhere(agent, nowMs);
-  const openItem = useOpenItem();
-  const itemLink = useItemHref();
-  const router = useRouter();
-  const start = startAgentLink(page, agent);
-  const [popup, setPopup] = useState<PopupChat | null>(null);
-  // The agent's chats open in place, as from the role list; the pop-up is a Quick look.
-  const openChat = useOpenChat();
-  const openAgentChat = (entry: AgentChat) => openChat(entry.threadId, entry.environmentId ?? null);
-  // #35: every chat of this agent that's open on a machine, not just the best one.
-  const live = agent.chats.filter((entry) => entry.archived !== true && entry.state !== "none");
-  const asks = look === "waiting" ? (chat?.ask ?? chat?.waitingFor ?? null) : null;
-  const queued = agentQueue(agent);
-  // #15: drop a backlog item here to queue it on this agent's live chat for its downtime.
-  const canTake =
-    props.dragging !== null &&
-    chat !== null &&
-    props.dragging.queuedFor?.threadId !== chat.threadId;
-  const drop = useDropTarget(canTake, page, (item) => {
-    if (chat) void queueItem(page, item, chat.threadId, agent.name);
-  });
-  return (
-    <div
-      {...drop.props}
-      aria-dropeffect={canTake ? "move" : undefined}
-      className={cn(
-        "flex flex-col gap-1.5 rounded-xl border bg-card p-3 transition-shadow",
-        look === "waiting" && "border-warning/60",
-        canTake && "border-dashed border-primary/60",
-        drop.over && "ring-2 ring-primary",
-        props.dragging !== null && chat === null && "opacity-60",
-      )}
-    >
-      <div className="flex items-center gap-2">
-        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", LOOK_DOT[look])} />
-        <span className="min-w-0 flex-1 truncate font-semibold">{agent.name}</span>
-        <span
-          className={cn(
-            "shrink-0 rounded-full px-2 text-2xs leading-5 font-semibold",
-            look === "waiting"
-              ? "bg-warning/15 text-warning-foreground"
-              : look === "working"
-                ? "bg-info/12 text-info-foreground"
-                : "bg-muted text-muted-foreground",
-          )}
-        >
-          {look === "waiting"
-            ? "Waiting on you"
-            : look === "working"
-              ? "Working"
-              : chat
-                ? "Idle"
-                : "No live chat"}
-        </span>
-      </div>
-      <p className="line-clamp-2 text-sm text-muted-foreground">
-        {asks ? (
-          <span className="font-medium text-warning-foreground">Asks: {asks}</span>
-        ) : (
-          agentLine(agent, nowMs)
-        )}
-      </p>
-      <p className="truncate text-2xs text-muted-foreground">
-        {where ? `Chat: ${where}` : "Messages go to the backlog until you start a chat"}
-      </p>
-      {canTake ? (
-        <p className="rounded-md bg-primary/8 px-2 py-1 text-xs font-medium text-primary">
-          Drop to queue for {agent.name}: handed over when its chat is idle
-        </p>
-      ) : props.dragging !== null && chat === null ? (
-        <p className="text-xs text-muted-foreground">No live chat to queue on: start one first</p>
-      ) : null}
-      {queued.length > 0 ? (
-        <div className="rounded-md border border-dashed px-2 py-1">
-          <p className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
-            <ClockIcon className="size-3" /> Queued: {queued.length}
-          </p>
-          <ul className="flex flex-col">
-            {queued.map((entry) => (
-              <li key={entry.id} className="flex items-center gap-1 text-xs">
-                <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-                <Tip tip="Pull back: take it off the queue">
-                  <button
-                    type="button"
-                    aria-label={`Pull back ${entry.title}`}
-                    className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted"
-                    onClick={() => void pullBack(page, entry.id, entry.title, entry.threadId)}
-                  >
-                    <XIcon className="size-3" />
-                  </button>
-                </Tip>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {/* #35: the agent's live chats; each opens in a pop-up over this page. */}
-      {live.length > 0 ? (
-        <ul className="flex flex-col border-t pt-1">
-          {live.map((entry) => (
-            <li key={entry.threadId}>
-              <a
-                href={chatHref(entry.threadId, entry.environmentId ?? null)}
-                onClick={linkClick(() => openAgentChat(entry))}
-                className="flex min-h-7 cursor-pointer items-center gap-2 rounded px-1 text-xs hover:bg-muted"
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    entry.state === "waiting"
-                      ? "bg-warning"
-                      : entry.state === "working"
-                        ? "bg-info"
-                        : "bg-success",
-                  )}
-                />
-                <span className="min-w-0 flex-1 truncate">{chatTitle(entry)}</span>
-                <span className="shrink-0 text-2xs text-muted-foreground">
-                  {entry.machine ?? ""}
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
-        {chat ? (
-          <>
-            <Button
-              size="sm"
-              render={<a href={chatHref(chat.threadId, chat.environmentId ?? null)} />}
-              onClick={linkClick(() => openAgentChat(chat))}
-            >
-              <MessageSquareIcon /> Chat
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setPopup(popupOf(chat))}>
-              <EyeIcon /> Quick look
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              render={<a href={itemLink(chat.threadId, chat.environmentId ?? null)} />}
-              onClick={linkClick(() =>
-                openItem({ threadId: chat.threadId, environmentId: chat.environmentId ?? null }),
-              )}
-            >
-              <ListChecksIcon /> Items
-            </Button>
-          </>
-        ) : (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={start === null}
-            onClick={() => start && router.history.push(start)}
-          >
-            <PlusIcon /> Start chat
-          </Button>
-        )}
-      </div>
-      <ChatPopup chat={popup} onClose={() => setPopup(null)} />
-    </div>
-  );
-}
-
-const chatTitle = (chat: AgentChat) => chat.title || chat.on || chat.threadId.slice(0, 8);
-const popupOf = (chat: AgentChat): PopupChat => ({
-  threadId: chat.threadId,
-  environmentId: chat.environmentId ?? null,
-  title: chatTitle(chat),
-});
 
 const LANE_PREVIEW = 6;
 

@@ -1,22 +1,10 @@
 // A page's Send reaches the chat that published it, even after it finished: queued as a wake its
 // machine collects (GET /fleet/wake), so the page can say whether the lead got it.
-// Behind release flag 7ff1c3dcbb67 (on for a preview hub); HUB_PAGE_DELIVERY=on|off overrides.
-
-export const FLAG = "7ff1c3dcbb67";
 
 /** Presses of the same text by the same person this close together are one send. */
 export const REPEAT_MS = 10_000;
 /** A queued delivery older than this is no longer handed out (the hub's wake limit). */
 export const DELIVERY_KEEP_MS = 24 * 60 * 60_000;
-
-/** Whether page delivery is on: always on a preview hub; on live once a batch turned it on. */
-export function pageDeliveryOn({ environment, flags, override } = {}) {
-  if (override === "on") return true;
-  if (override === "off") return false;
-  if (environment === "preview") return true;
-  const stage = flags?.flags?.[FLAG]?.stage;
-  return stage === "everyone" || stage === "me";
-}
 
 /**
  * Where a submission goes: the publishing chat when a machine reports it and collects wakes;

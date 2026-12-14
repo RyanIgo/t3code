@@ -24,7 +24,6 @@ import {
   type WorkItem,
 } from "./workItems";
 import { Tip } from "../TipButton";
-import { useReleaseFlag } from "../releaseFlags";
 
 /** The list's id for the Deploys entry, so it can be selected like an item. */
 export const DEPLOYS_ID = "deploys";
@@ -286,9 +285,6 @@ export function DeploysRow(props: {
   );
 }
 
-/** Deploy names its batch; stale batches close (fleet/hub/deployPick.mjs). */
-const DEPLOY_PICK_FLAG = "9568ff44b804";
-
 /** The Deploys view: ask for one (when free, or now), follow it, and look back at past ones. */
 export function DeploysView(props: {
   readonly deploys: ReadonlyArray<Deploy>;
@@ -323,8 +319,7 @@ export function DeploysView(props: {
   const heldBack = open === null && deployHeldBack(props.gate);
   // Held back: Deploy lists what hasn't passed and offers Deploy anyway (#89).
   // The press names the batch the hub's gate picked, so it can't land on an older one.
-  const namesBatch = useReleaseFlag(DEPLOY_PICK_FLAG);
-  const pressFor = namesBatch ? pressBatch(props.gate, canExpedite) : null;
+  const pressFor = pressBatch(props.gate, canExpedite);
   const press = (urgency: "wait" | "now") =>
     heldBack
       ? setAnywayFor(urgency)

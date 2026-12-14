@@ -41,7 +41,6 @@ beforeAll(async () => {
         HUB_WEB: data,
         HUB_OWNERS: "rigo@example.com",
         HUB_WHO_MAY: "off",
-        HUB_DEPLOY_PICK: "on",
         HUB_GITHUB_TOKEN: "",
       },
       stdio: ["ignore", "pipe", "pipe"],

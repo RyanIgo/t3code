@@ -15,12 +15,8 @@ import {
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { installFrameLinksInPlace } from "./fleetLinks";
 import { installLinkMenu } from "./linkMenu";
-import { useReleaseFlag } from "./releaseFlags";
 
-/** Hub pages open full width, with no side panel (they are for reference and response). */
-export const HUB_PAGE_FULL_WIDTH_FLAG = "7ff1c3dcbb67";
-
-/** Whether `pathname` is a hub page inside T3 (/a/<id>). */
+/** Whether `pathname` is a hub page inside T3 (/a/<id>); it opens full width, with no side panel. */
 export function isHubDocumentPath(pathname: string): boolean {
   return /^\/a\/[^/]+\/?$/.test(pathname);
 }
@@ -48,28 +44,25 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
   const router = useRouter();
   const [ownTitle, setOwnTitle] = useState<string | null>(null);
   const title = hubDocumentTitle(ownTitle);
-  // With no side panel, the header carries the way back.
-  const fullWidth = useReleaseFlag(HUB_PAGE_FULL_WIDTH_FLAG);
   return (
     <SidebarInset
       {...workspaceAreaProps("fleet-hub", 1)}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       <WorkspacePageHeader electron={isElectron} className="gap-1 border-b">
-        {fullWidth ? (
-          <Button
-            size="xs"
-            variant="ghost"
-            aria-label="Back"
-            onClick={() => {
-              if (window.history.length > 1) router.history.back();
-              else void router.navigate({ to: "/" });
-            }}
-          >
-            <ArrowLeftIcon />
-            Back
-          </Button>
-        ) : null}
+        {/* With no side panel, the header carries the way back. */}
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-label="Back"
+          onClick={() => {
+            if (window.history.length > 1) router.history.back();
+            else void router.navigate({ to: "/" });
+          }}
+        >
+          <ArrowLeftIcon />
+          Back
+        </Button>
         <WorkspaceBreadcrumb ariaLabel="Hub page" className="flex-1">
           <WorkspaceBreadcrumbItem current>
             <WorkspaceBreadcrumbText>{title}</WorkspaceBreadcrumbText>

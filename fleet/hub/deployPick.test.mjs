@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deployPickOn, supersedeStale, supersededBy } from "./deployPick.mjs";
+import { supersedeStale, supersededBy } from "./deployPick.mjs";
 import { approveForDeploy, deployGate } from "./releaseBatches.mjs";
 import { changeItems, deployMessage, itemsView } from "./workItems.mjs";
 
@@ -39,20 +39,9 @@ const incident = () => ({
 });
 
 describe("#110: Deploy names the batch it was pressed for", () => {
-  it("is on in preview, on live only once a batch turns the flag on, and overridable", () => {
-    expect(deployPickOn({ environment: "preview" })).toBe(true);
-    expect(deployPickOn({ environment: "live", flags: { flags: {} } })).toBe(false);
-    const flags = (stage) => ({ flags: { "9568ff44b804": { stage } } });
-    expect(deployPickOn({ environment: "live", flags: flags("dev") })).toBe(false);
-    expect(deployPickOn({ environment: "live", flags: flags("everyone") })).toBe(true);
-    expect(deployPickOn({ environment: "preview", override: "off" })).toBe(false);
-  });
-
-  it("the 2026-12-14 press: flag off reproduces batch #5; flag on deploys #11", () => {
-    const old = approveForDeploy(structuredClone(incident()), { at, id: "x" });
-    expect(old.batch.number).toBe(5); // the bug, kept for the flag-off path
+  it("the 2026-12-14 press deploys #11, not the stale #5", () => {
     const state = incident();
-    const picked = approveForDeploy(state, { at, id: "x", pick: true });
+    const picked = approveForDeploy(state, { at, id: "x" });
     expect(picked.batch.number).toBe(11);
     expect(picked.fromProposal).toBe(true);
   });
@@ -60,19 +49,17 @@ describe("#110: Deploy names the batch it was pressed for", () => {
   it("a press naming its batch deploys exactly that one", () => {
     const state = incident();
     state.batches.push(batch(12, "approved", [96]));
-    expect(approveForDeploy(state, { at, id: "x", pick: true, batch: "b11" }).batch.number).toBe(
-      11,
-    );
+    expect(approveForDeploy(state, { at, id: "x", batch: "b11" }).batch.number).toBe(11);
     const other = incident();
     other.batches.push(batch(12, "approved", [96]));
-    expect(approveForDeploy(other, { at, id: "x", pick: true }).batch.number).toBe(12);
+    expect(approveForDeploy(other, { at, id: "x" }).batch.number).toBe(12);
   });
 
   it("refuses a press naming a batch that isn't waiting, instead of picking another", () => {
     const state = incident();
-    const result = approveForDeploy(state, { at, id: "x", pick: true, batch: "b6" });
+    const result = approveForDeploy(state, { at, id: "x", batch: "b6" });
     expect(result.error).toMatch(/#6 is used/);
-    expect(approveForDeploy(incident(), { at, id: "x", pick: true, batch: "zz" }).error).toMatch(
+    expect(approveForDeploy(incident(), { at, id: "x", batch: "zz" }).error).toMatch(
       /No release batch zz/,
     );
   });
@@ -82,7 +69,7 @@ describe("#110: Deploy names the batch it was pressed for", () => {
     const result = changeItems(
       state,
       { op: "deploy-request", urgency: "now", batch: "b11" },
-      { at, by: "Rigo", id: "d1", deployPick: true },
+      { at, by: "Rigo", id: "d1" },
     );
     expect(result.error).toBeUndefined();
     expect(result.message).toContain("release batch #11 (id b11)");
@@ -91,8 +78,8 @@ describe("#110: Deploy names the batch it was pressed for", () => {
   });
 
   it("the Deploys view's gate points at the newest waiting batch", () => {
-    expect(deployGate(incident(), null, { pick: true }).batch.number).toBe(11);
-    expect(itemsView(incident(), { deployPick: true }).deployGate.batchNumber).toBe(11);
+    expect(deployGate(incident(), null).batch.number).toBe(11);
+    expect(itemsView(incident()).deployGate.batchNumber).toBe(11);
   });
 });
 
@@ -110,7 +97,7 @@ describe("#110: an approved batch whose items went out later closes as supersede
 
   it("a press closes the stale batch on the way", () => {
     const state = incident();
-    approveForDeploy(state, { at, id: "x", pick: true });
+    approveForDeploy(state, { at, id: "x" });
     expect(state.batches[0].status).toBe("superseded");
   });
 
@@ -122,7 +109,7 @@ describe("#110: an approved batch whose items went out later closes as supersede
       batches: [batch(5, "approved", [95]), batch(6, "approved", [95, 96])],
       deploys: [],
     };
-    const ctx = (by, id) => ({ at, by, id, deployPick: true });
+    const ctx = (by, id) => ({ at, by, id });
     const run = (body, by, id) => {
       const result = changeItems(state, body, ctx(by, id));
       if (result.error) throw new Error(result.error);
@@ -134,16 +121,10 @@ describe("#110: an approved batch whose items went out later closes as supersede
     expect(state.batches[1].status).toBe("used");
     expect(state.batches[0].status).toBe("superseded");
   });
-
-  it("flag off: nothing closes", () => {
-    const state = incident();
-    approveForDeploy(state, { at, id: "x" });
-    expect(state.batches[0].status).toBe("approved");
-  });
 });
 
 describe("the auditor's reproductions at b1191619c8", () => {
-  const ctx = (by, id) => ({ at, by, id, deployPick: true });
+  const ctx = (by, id) => ({ at, by, id });
 
   it("a press for #11 stays bound to #11: withdrawn before start, the start refuses (no #4)", () => {
     let state = {
@@ -167,9 +148,6 @@ describe("the auditor's reproductions at b1191619c8", () => {
     expect(state.batches[1].status).toBe("withdrawn");
     const start = changeItems(state, { op: "deploy-start" }, ctx("agent", "s1"));
     expect(start.error).toMatch(/b11/);
-    // Flag off keeps the old fallback (the reproduction): it starts #4.
-    const old = changeItems(state, { op: "deploy-start" }, { at, by: "agent", id: "s2" });
-    expect(old.state.deploys.at(-1).batch).toBe("b4");
   });
 
   it("#4 approved, #5 stale, #6 used: gate, view and press agree on #4; a refused #5 is kept closed", () => {
@@ -184,7 +162,7 @@ describe("the auditor's reproductions at b1191619c8", () => {
       ],
       deploys: [],
     };
-    const view = itemsView(state, { deployPick: true });
+    const view = itemsView(state);
     expect(view.deployGate.batch).toBe("b4");
     expect(view.batches.find((b) => b.number === 5).status).toBe("superseded");
     // An old page still naming #5: refused, but the hub keeps #5 closed so a reload won't offer it.
@@ -196,7 +174,7 @@ describe("the auditor's reproductions at b1191619c8", () => {
     expect(stale.error).toMatch(/#5 is superseded/);
     expect(stale.keep.batches[1].status).toBe("superseded");
     expect(stale.keep.deploys).toEqual([]);
-    expect(itemsView(stale.keep, { deployPick: true }).deployGate.batch).toBe("b4");
+    expect(itemsView(stale.keep).deployGate.batch).toBe("b4");
     const press = changeItems(
       stale.keep,
       { op: "deploy-request", urgency: "now", batch: "b4" },
@@ -207,7 +185,7 @@ describe("the auditor's reproductions at b1191619c8", () => {
 });
 
 describe("the auditor's reproduction at 630ad5ce7f", () => {
-  const ctx = (by, id) => ({ at, by, id, deployPick: true });
+  const ctx = (by, id) => ({ at, by, id });
   const asked = () => {
     const state = {
       version: 1,

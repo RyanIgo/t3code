@@ -5,7 +5,6 @@ import {
   deliveryTarget,
   hasQueued,
   markDelivered,
-  pageDeliveryOn,
   recordSubmission,
 } from "./pageDelivery.mjs";
 
@@ -14,16 +13,6 @@ const chats = (threads, collecting = Object.keys(threads)) => ({
   collects: (id) => collecting.includes(id),
 });
 const helper = { title: "#111 Mockup", machine: "mm-small", archived: false };
-
-describe("pageDeliveryOn", () => {
-  it("is on for a preview hub, off on live until a batch moves the flag on", () => {
-    expect(pageDeliveryOn({ environment: "preview" })).toBe(true);
-    expect(pageDeliveryOn({ environment: "live", flags: { flags: {} } })).toBe(false);
-    const me = { flags: { "7ff1c3dcbb67": { stage: "me" } } };
-    expect(pageDeliveryOn({ environment: "live", flags: me })).toBe(true);
-    expect(pageDeliveryOn({ environment: "preview", override: "off" })).toBe(false);
-  });
-});
 
 describe("deliveryTarget", () => {
   it("queues for the publishing chat when its machine collects, even after it finished", () => {

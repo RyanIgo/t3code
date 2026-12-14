@@ -1,18 +1,5 @@
 // A Deploy press deploys the batch it names (else the newest waiting one, never an older one), and
 // an approved batch whose items all went out in a later batch closes as "superseded".
-// Behind release flag 9568ff44b804: on a preview hub; on live once a batch turns it on.
-// HUB_DEPLOY_PICK=on|off overrides (tests).
-
-export const FLAG = "9568ff44b804";
-
-/** Whether the fix is on: always on a preview hub; on live once a batch turned the flag on. */
-export function deployPickOn({ environment, flags, override } = {}) {
-  if (override === "on") return true;
-  if (override === "off") return false;
-  if (environment === "preview") return true;
-  const stage = flags?.flags?.[FLAG]?.stage;
-  return stage === "everyone" || stage === "me";
-}
 
 /** The later used batch that carried every one of `batch`'s items, or null. */
 export function supersededBy(state, batch) {
