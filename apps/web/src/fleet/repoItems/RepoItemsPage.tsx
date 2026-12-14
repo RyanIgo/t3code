@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   ExternalLinkIcon,
   FlaskConicalIcon,
   MonitorIcon,
@@ -32,20 +33,25 @@ import { useReleaseFlag } from "../releaseFlags";
 import { appForName } from "../repoAddress";
 import { useRepoHref } from "../useRepoLinks";
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
-import { ItemsBrowserPane } from "../workItems/ItemsBrowserPane";
+import { ItemsBrowserPane, type PreviewSize } from "../workItems/ItemsBrowserPane";
 import { type WorkItem } from "../workItems/workItems";
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
 import {
+  chatSettled,
   filterRepoItems,
   findRow,
   firstToOpen,
+  groupFolded,
   groupRepoItems,
+  ITEMS_TIDY_FLAG,
   justTested,
   nextToTest,
   numberShared,
   openTests,
   previewFor,
   REPO_ITEMS_FLAG,
+  type RepoItemsGroup,
+  type RepoItemsGroupId,
   type RepoItemsSearch,
   type RepoItemsShow,
   repoItemsAddressOf,
@@ -105,10 +111,14 @@ export function RepoItemsAddressPage(props: {
 /** One chat's items, read live, handed up with whether they have loaded. */
 function ChatItems(props: {
   readonly threadId: string;
-  readonly render: (items: ReadonlyArray<WorkItem>, loaded: boolean) => ReactNode;
+  readonly render: (
+    items: ReadonlyArray<WorkItem>,
+    loaded: boolean,
+    error: string | null,
+  ) => ReactNode;
 }) {
-  const { items, loaded } = useWorkItems(props.threadId);
-  return <>{props.render(items, loaded)}</>;
+  const { items, loaded, error } = useWorkItems(props.threadId);
+  return <>{props.render(items, loaded, error)}</>;
 }
 
 interface Collected {
@@ -121,6 +131,8 @@ interface Collected {
 /** Every chat of the repo, read live: one store per chat, nested, then drawn together. */
 function WithRepoItems(props: {
   readonly chats: ReadonlyArray<HomeChat>;
+  /** A chat whose read failed counts as read, so the list doesn't wait on it. */
+  readonly settleOnError: boolean;
   readonly render: (rows: ReadonlyArray<RepoItemRow>, loaded: boolean) => ReactNode;
 }) {
   const collect = (at: number, acc: ReadonlyArray<Collected>, loaded: boolean): ReactNode => {
@@ -129,7 +141,7 @@ function WithRepoItems(props: {
     return (
       <ChatItems
         threadId={chat.threadId}
-        render={(items, chatLoaded) =>
+        render={(items, chatLoaded, chatError) =>
           collect(
             at + 1,
             [
@@ -141,7 +153,10 @@ function WithRepoItems(props: {
                 items,
               },
             ],
-            loaded && chatLoaded,
+            loaded &&
+              (props.settleOnError
+                ? chatSettled({ loaded: chatLoaded, error: chatError })
+                : chatLoaded),
           )
         }
       />
@@ -157,9 +172,11 @@ function RepoItemsPage(props: {
 }) {
   const home = useItemsHome();
   const chats = home?.repos.find((repo) => repo.app === props.app)?.chats ?? [];
+  const tidy = useReleaseFlag(ITEMS_TIDY_FLAG);
   return (
     <WithRepoItems
       chats={chats}
+      settleOnError={tidy}
       render={(rows, loaded) => (
         <ItemsBody {...props} chats={chats} rows={rows} loaded={home !== null && loaded} />
       )}
@@ -183,6 +200,9 @@ function ItemsBody(props: {
   const repoHref = useRepoHref();
   const { isMobile } = useSidebar();
   const wide = useMediaQuery("(min-width: 1400px)");
+  // The right side is only the preview (Pass / Fail stay on the card), with a size switch.
+  const tidy = useReleaseFlag(ITEMS_TIDY_FLAG);
+  const [previewSize, setPreviewSize] = useState<PreviewSize>("desktop");
   const show = showOf(props.search);
   const listRows = filterRepoItems(props.rows, show);
   const open = props.item === null ? null : findRow(props.rows, props.item, props.search.chat);
@@ -330,6 +350,7 @@ function ItemsBody(props: {
             openKey={openKey}
             loaded={props.loaded}
             full={isMobile}
+            folding={tidy}
             href={href}
             onOpen={(row) => go(row)}
             onShow={(next) => router.history.replace(href(null, next))}
@@ -361,6 +382,7 @@ function ItemsBody(props: {
               title={open.chat ?? props.app}
               working={false}
               bare
+              {...(tidy ? { quietOffline: true } : {})}
               onOpenLink={(url) => {
                 setPicked({ key: openKey!, url });
                 if (!besideWide) setSide("preview");
@@ -373,6 +395,9 @@ function ItemsBody(props: {
                         key={preview}
                         threadRef={threadRef}
                         url={preview}
+                        {...(tidy && !isMobile
+                          ? { size: previewSize, onSize: setPreviewSize }
+                          : {})}
                         onClose={() =>
                           besideWide ? setPicked({ key: openKey!, url: null }) : setSide("card")
                         }
@@ -387,7 +412,9 @@ function ItemsBody(props: {
                         }
                       />
                     )}
-                    {!besideWide ? <ResultBar row={open} onFail={() => setSide("card")} /> : null}
+                    {!besideWide && !tidy ? (
+                      <ResultBar row={open} onFail={() => setSide("card")} />
+                    ) : null}
                   </div>
                 ) : null
               }
@@ -419,12 +446,16 @@ function ItemsList(props: {
   readonly loaded: boolean;
   /** The phone: the list is the whole screen. */
   readonly full: boolean;
+  /** Each group folds away under its heading. */
+  readonly folding: boolean;
   readonly href: (row: RepoItemRow) => string;
   readonly onOpen: (row: RepoItemRow) => void;
   readonly onShow: (show: RepoItemsShow) => void;
 }) {
   const groups = groupRepoItems(props.rows);
   const chips = showChips(props.all, props.chats);
+  const [chosen, setChosen] = useState<ReadonlyMap<RepoItemsGroupId, boolean>>(new Map());
+  const folded = (group: RepoItemsGroup) => groupFolded(group, props.openKey, chosen);
   return (
     <nav
       aria-label="Work Items"
@@ -459,11 +490,35 @@ function ItemsList(props: {
         ) : null}
         {groups.map((group) => (
           <section key={group.id}>
-            <h2 className="flex items-center gap-1.5 px-3 pt-3 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
-              {group.muted ? <AgentDot /> : null}
-              {group.label} · {group.rows.length}
-            </h2>
-            <ul>
+            {props.folding ? (
+              <h2>
+                <button
+                  type="button"
+                  aria-expanded={!folded(group)}
+                  onClick={() =>
+                    setChosen((current) => new Map(current).set(group.id, !folded(group)))
+                  }
+                  className="flex w-full cursor-pointer items-center gap-1.5 border-b px-2 py-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase hover:bg-muted/60 hover:text-foreground"
+                >
+                  <ChevronRightIcon
+                    aria-hidden
+                    className={cn(
+                      "size-3.5 shrink-0 transition-transform",
+                      !folded(group) && "rotate-90",
+                    )}
+                  />
+                  {group.muted ? <AgentDot /> : null}
+                  <span className="flex-1 text-start">{group.label}</span>
+                  <span className="tabular-nums">{group.rows.length}</span>
+                </button>
+              </h2>
+            ) : (
+              <h2 className="flex items-center gap-1.5 px-3 pt-3 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+                {group.muted ? <AgentDot /> : null}
+                {group.label} · {group.rows.length}
+              </h2>
+            )}
+            <ul hidden={props.folding && folded(group)}>
               {group.rows.map((row) => {
                 const key = rowKeyOf(row);
                 const tests = openTests(row.item);

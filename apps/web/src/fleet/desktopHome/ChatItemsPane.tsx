@@ -33,6 +33,8 @@ export function HomeItems(props: {
   readonly working: boolean;
   /** only the item, for the repo's Work Items page (it draws the list itself). */
   readonly bare?: boolean;
+  /** no "machine isn't connected" banner over the item. */
+  readonly quietOffline?: boolean;
   /** where the item's links open. */
   readonly onOpenLink?: (url: string) => void;
   /** drawn beside the item once the chat's machine is known (the page's preview). */
@@ -64,6 +66,7 @@ export function HomeItems(props: {
         item={open.item}
         linksBeside
         {...(props.bare ? { bare: true } : {})}
+        {...(props.quietOffline ? { quietOffline: true } : {})}
         {...(props.onOpenLink ? { onOpenLink: props.onOpenLink } : {})}
       />
       {props.renderBeside?.(threadRef, place.live)}
