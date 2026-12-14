@@ -16,6 +16,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { showT3Layout } from "../../test/t3Layout";
 import { render } from "../../test/render";
 
 // The socket is the only fake layer.
@@ -44,6 +45,7 @@ it("offers snooze on an active thread row inside a boring sidebar folder", async
   });
   const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
   await router.load();
+  using _t3Layout = showT3Layout();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const row = page.getByTestId("sidebar-row-folder").filter({ hasText: thread.title });
   await expect.element(row.getByRole("button", { name: "Settle thread" })).toBeInTheDocument();

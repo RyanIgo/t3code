@@ -56,6 +56,7 @@ import {
   threadWithQuestion,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { showT3Layout } from "../../test/t3Layout";
 import { act, fakeTimers, render } from "../../test/render";
 
 const PNG = Uint8Array.from(
@@ -263,6 +264,7 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
   );
   await router.load();
+  using _t3Layout = showT3Layout();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,

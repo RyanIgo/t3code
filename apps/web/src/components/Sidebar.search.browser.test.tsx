@@ -16,6 +16,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { showT3Layout } from "../../test/t3Layout";
 import { render } from "../../test/render";
 
 vi.mock("~/environments/primary/auth", { spy: true });
@@ -47,6 +48,7 @@ it("keeps the search query and results after opening a result", async () => {
   );
   await router.load();
   // AppRoot owns the application router.
+  using _t3Layout = showT3Layout();
   await using screen = await render(<AppRoot router={router} />, { router: false });
   const search = screen.getByRole("combobox", { name: "Search threads" });
   const results = screen.getByRole("listbox", { name: "Thread search results" });

@@ -2366,7 +2366,8 @@ describe("MessagesTimeline agent messages", () => {
     expect(row.textContent).toContain("Review finished");
     expect(row.getAttribute("aria-expanded")).toBe("false");
     expect(screen.text()).not.toContain("drops the index");
-    expect(screen.buttons("Open thread")).toHaveLength(0);
+    // Fleet fork: the actions row (time, Open thread) stays mounted while folded; only the body waits.
+    expect(screen.buttons("Open thread")).toHaveLength(1);
 
     await click(row);
     expect(screen.text()).toContain("The migration drops the index before backfilling it.");
@@ -2378,7 +2379,8 @@ describe("MessagesTimeline agent messages", () => {
 
     // The linked sender shows the title it sent, and its thread cannot be opened from here.
     await click(screen.button(/^Release lead/));
-    expect(screen.buttons("Open thread")).toHaveLength(0);
+    // Only the reachable sender's row offers it.
+    expect(screen.buttons("Open thread")).toHaveLength(1);
   });
 
   it("leaves messages sent by T3 Code as full bubbles", async () => {
