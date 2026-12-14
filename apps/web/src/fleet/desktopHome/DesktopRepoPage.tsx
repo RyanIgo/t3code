@@ -87,6 +87,7 @@ import {
   repoWorkItems,
 } from "./desktopRepoData";
 import { RepoBadge, useItemHref, useOpenItem } from "./desktopParts";
+import { useRepoCards } from "./RepoCards";
 import { SteerPanel } from "./SteerPanel";
 import { useSteerOff } from "./steerOff";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
@@ -147,6 +148,9 @@ export function DesktopRepoPage(props: {
   const steerOff = useSteerOff();
   // The agents-first page; Backlog and Work Items open from the header, unchanged.
   const [view, setView] = useState<"backlog" | "items" | null>(null);
+  // Tickets are cards that open a preview; New ticket sits in the header.
+  const cards = useRepoCards();
+  const [filing, setFiling] = useState(false);
   // The page shows where it belongs, read like the chat page: Home › repo › ticket.
   const openTicket =
     ticket && ticket !== ALL_TICKETS
@@ -211,6 +215,11 @@ export function DesktopRepoPage(props: {
             )}
           </>
         ) : null}
+        {page && cards ? (
+          <Button size="sm" onClick={() => setFiling(true)}>
+            <TicketPlusIcon /> New ticket
+          </Button>
+        ) : null}
         {steerOff ? null : (
           <Button
             size="sm"
@@ -256,11 +265,23 @@ export function DesktopRepoPage(props: {
       <RepoTicketPanel
         page={page}
         app={props.app}
-        ticket={ticket}
+        // A ticket on the page opens in its card's preview; History and older ones stay here.
+        ticket={cards && openTicket ? null : ticket}
         onTicket={setTicket}
         side="right"
       />
       <SteerPanel target={steer} apps={[props.app]} onClose={() => setSteer(null)} />
+      {filing ? (
+        <PhoneNewTicket
+          panel
+          repoFixed
+          app={props.app}
+          onClose={() => {
+            setFiling(false);
+            void refreshRepoPage(props.app);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

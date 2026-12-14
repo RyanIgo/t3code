@@ -37,18 +37,13 @@ import {
 } from "../phoneRepos/phoneReposData";
 import { AskCard } from "../workItems/AgentAsksView";
 import { Linked } from "../workItems/LinkedText";
-import {
-  AGENT_ASKS_ID,
-  type Deploy,
-  type ItemsMeta,
-  timeAgo,
-  type WorkItem,
-} from "../workItems/workItems";
+import { AGENT_ASKS_ID, type Deploy, timeAgo } from "../workItems/workItems";
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
 import { HomeItems } from "./ChatItemsPane";
 import { linkClick } from "../fleetLinks";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { LOOK_DOT, useOpenItem } from "./desktopParts";
+import { cardThreadIds, type ChatData, RepoCards, useRepoCards } from "./RepoCards";
 import {
   type AgentGlance,
   agentGlance,
@@ -72,25 +67,23 @@ export function RepoGlance(props: {
   readonly more: ReactNode;
 }) {
   const nowMs = Date.parse(useNowMinute());
-  const threadIds = [
-    ...new Set(
-      props.page.roster.flatMap((agent) => {
-        const chat = agentChat(agent, nowMs);
-        return chat ? [chat.threadId] : [];
-      }),
-    ),
-  ];
+  // The cards also read each open ticket's chat.
+  const cards = useRepoCards();
+  const threadIds = cards
+    ? cardThreadIds(props.page, nowMs)
+    : [
+        ...new Set(
+          props.page.roster.flatMap((agent) => {
+            const chat = agentChat(agent, nowMs);
+            return chat ? [chat.threadId] : [];
+          }),
+        ),
+      ];
   return (
     <WithChats threadIds={threadIds}>
-      {(data) => <GlanceBody {...props} data={data} nowMs={nowMs} />}
+      {(data) => <GlanceBody {...props} data={data} nowMs={nowMs} cards={cards} />}
     </WithChats>
   );
-}
-
-interface ChatData {
-  readonly items: ReadonlyArray<WorkItem>;
-  readonly meta: ItemsMeta;
-  readonly loaded: boolean;
 }
 
 /** Each agent chat's Work Items, read live (one store per chat), handed down together. */
@@ -134,6 +127,7 @@ function GlanceBody(props: {
   readonly more: ReactNode;
   readonly data: ReadonlyMap<string, ChatData>;
   readonly nowMs: number;
+  readonly cards: boolean;
 }) {
   const { page, data, nowMs } = props;
   const now = new Date(nowMs);
@@ -160,27 +154,46 @@ function GlanceBody(props: {
     now: page.backlog.now.length,
     backlog: page.backlog.now.length + page.backlog.next.length + page.backlog.later.length,
   };
+  const summary = (
+    <section className="flex min-w-0 flex-col gap-2" aria-label="Summary">
+      <h2 className="text-sm font-semibold">Summary</h2>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat value={stats.needsYou} label="need you" tone="you" />
+        <Stat
+          value={stats.helpers}
+          label={`helper${stats.helpers === 1 ? "" : "s"} · ${stats.building} building`}
+        />
+        <Stat
+          value={stats.open}
+          label={`open item${stats.open === 1 ? "" : "s"} · ${stats.toTest} to test`}
+        />
+        <Stat value={stats.now} label={`backlog Now · ${stats.backlog} open`} />
+      </div>
+      <DeployBox deploys={deploys} machines={machines} now={now} />
+    </section>
+  );
+  // Agents, then tickets, as one kind of card; the summary and deploys below them.
+  if (props.cards)
+    return (
+      <>
+        {props.nextStep}
+        <RepoCards page={page} data={data} nowMs={nowMs} />
+        <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+          {summary}
+          <div className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold">Other chats</h2>
+            <OtherChatsCard page={page} />
+          </div>
+        </div>
+        {props.more}
+      </>
+    );
   return (
     <>
       {props.nextStep}
       <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
         <div className="min-w-0">{props.tickets}</div>
-        <section className="flex min-w-0 flex-col gap-2" aria-label="Summary">
-          <h2 className="text-sm font-semibold">Summary</h2>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat value={stats.needsYou} label="need you" tone="you" />
-            <Stat
-              value={stats.helpers}
-              label={`helper${stats.helpers === 1 ? "" : "s"} · ${stats.building} building`}
-            />
-            <Stat
-              value={stats.open}
-              label={`open item${stats.open === 1 ? "" : "s"} · ${stats.toTest} to test`}
-            />
-            <Stat value={stats.now} label={`backlog Now · ${stats.backlog} open`} />
-          </div>
-          <DeployBox deploys={deploys} machines={machines} now={now} />
-        </section>
+        {summary}
       </div>
       <section aria-label="Agents">
         <h2 className="mb-1.5 text-sm font-semibold">Agents</h2>
