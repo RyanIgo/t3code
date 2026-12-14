@@ -14,7 +14,10 @@ if [[ "${1:-}" != "status" ]]; then
   source "$(dirname "${BASH_SOURCE[0]}")/release-gate.sh"
   require_release_batch "$batch"
   # #93: the hub checks the batch is approved and this chat's (or handed to it).
-  curl -fsS -X POST -H "x-t3-thread: ${T3CODE_THREAD_ID:-}" "$hub/fleet/updates/request?batch=$batch" >/dev/null
+  # #88: and the chat's token, read from a file descriptor so it never shows in the process list.
+  curl -fsS -X POST -H "x-t3-thread: ${T3CODE_THREAD_ID:-}" \
+    -H @<(printf 'x-t3-chat-token: %s\n' "${T3CODE_HUB_TOKEN:-}") \
+    "$hub/fleet/updates/request?batch=$batch" >/dev/null
 fi
 curl -fsS "$hub/fleet/updates" | node -e '
 const { request, machines } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));

@@ -339,6 +339,7 @@ function EntryCard(props: {
     need.deploy === undefined &&
     need.stalled !== true &&
     need.finding === undefined &&
+    need.machineKey === undefined &&
     (need.item !== null || need.chatAsk !== undefined || need.question !== undefined);
   const tag = need ? needTag(need) : source.kind === "hotfix" ? "Hot fix" : null;
   const laterTarget = laterFor(card);
@@ -419,7 +420,7 @@ function EntryCard(props: {
             </button>
           ))}
         </div>
-      ) : need && !freeText && need.loginExpiry === undefined ? (
+      ) : need && !freeText && need.loginExpiry === undefined && need.machineKey === undefined ? (
         <Button
           size="sm"
           variant="outline"
@@ -506,7 +507,9 @@ function askOf(card: NeedCard): {
 function laterFor(card: NeedCard): Parameters<typeof snooze>[0] | null {
   const { source } = card;
   if (source.kind === "need")
-    return source.need.finding === undefined && source.need.loginExpiry === undefined
+    return source.need.finding === undefined &&
+      source.need.loginExpiry === undefined &&
+      source.need.machineKey === undefined
       ? { need: source.need }
       : null;
   if (source.kind === "hotfix") return { ticket: { app: source.ticket.app, id: source.ticket.id } };

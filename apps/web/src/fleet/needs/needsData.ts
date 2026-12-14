@@ -39,6 +39,8 @@ const Need = Schema.Struct({
   finding: Schema.optional(Schema.String),
   /** Shared machine logins expire on this day; clears once they are re-paired. */
   loginExpiry: Schema.optional(Schema.String),
+  /** #88: a machine whose hub key waits for Rigo's Allow (its environment id); older hubs leave it out. */
+  machineKey: Schema.optional(Schema.String),
   /** Which of the repo's agents asked ("Front-end developer"); older hubs leave it out. */
   agent: Schema.optional(Schema.NullOr(Schema.String)),
   kind: Schema.Literals(["stuck", "approval", "question", "issue"]),
@@ -333,9 +335,20 @@ export function snoozeTimes(
  * record (#80, #99), anything else is a change to its chat's Work Items.
  */
 export function answerNeed(
-  need: Parameters<typeof needAnswerBody>[0] & { readonly threadId: string },
+  need: Parameters<typeof needAnswerBody>[0] & {
+    readonly threadId: string;
+    readonly machineKey?: string | undefined;
+  },
   answer: string,
 ): Promise<unknown> {
+  // #88: Allow or Decline a machine's hub key; the hub takes it only from Rigo's page.
+  // Only the two buttons answer it: a "Got it" or a reply must never allow a key.
+  if (need.machineKey !== undefined)
+    return answer === "Allow" || answer === "Decline"
+      ? postHub(`/fleet/machine-keys/${encodeURIComponent(need.machineKey)}`, {
+          outcome: answer === "Decline" ? "decline" : "allow",
+        })
+      : Promise.reject(new Error("Allow or Decline the machine's key."));
   // #80: Wrong tunes the auditor; anything else (Resolved, Got it) marks it handled.
   if (need.finding !== undefined)
     return postHub(`/fleet/accountability/findings/${encodeURIComponent(need.finding)}`, {

@@ -119,6 +119,22 @@ import { createConnector } from "./connector.mjs";
 import { keepWorkingLogins, LOGIN_EXPIRY_THREAD, loginExpiryNeeds } from "./catalogGuard.mjs";
 import { createDesk } from "./desk.mjs";
 import { knownHelpers, senderError, senderOf, withSender } from "./sender.mjs";
+import {
+  allowMachine,
+  chatTokenError,
+  chatTokenOf,
+  chatTokensOn,
+  declineMachine,
+  enrollMachine,
+  loadKeys,
+  MACHINE_KEY_THREAD,
+  machineKeyNeeds,
+  machineKeyOf,
+  pinChats,
+  POLICIES,
+  saveKeys,
+  waitingMachines,
+} from "./chatTokens.mjs";
 import { openNotesDb } from "./notesDb.mjs";
 import {
   addBacklogItem,
@@ -160,6 +176,25 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
+const RELEASE_FLAGS = (() => {
+  for (const where of ["./release-flags.json", "../../release-flags.json"])
+    try {
+      return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
+    } catch {
+      // Next place.
+    }
+  return null;
+})();
+// #88: per-machine keys and per-chat tokens, behind release flag 647b3619f620.
+const CHAT_TOKENS_ON = chatTokensOn({
+  environment: HUB_ENVIRONMENT,
+  override: process.env.HUB_CHAT_TOKENS,
+  flags: RELEASE_FLAGS,
+});
+// How a machine's new or changed key is accepted (chatTokens.mjs enrollMachine).
+const KEY_POLICY = POLICIES.includes(process.env.HUB_KEY_POLICY)
+  ? process.env.HUB_KEY_POLICY
+  : "first";
 // #98: agents own their hand-offs (handoffs.mjs); HUB_HANDOFFS=off turns them off (tests only).
 const HANDOFFS_ON = handoffsOn({ override: process.env.HUB_HANDOFFS });
 const OWNERS = new Set(
@@ -336,6 +371,7 @@ readDocument("catalog").then(
 const hubNeeds = (doc, chats) => [
   ...accountabilityNeeds(doc, chats),
   ...loginExpiryNeeds(catalogText, Date.now()),
+  ...(CHAT_TOKENS_ON ? machineKeyNeeds(machineKeys) : []),
 ];
 
 async function handleDocument(name, req, res, login) {
@@ -362,6 +398,12 @@ async function handleDocument(name, req, res, login) {
     // #93: an agent's raw notes write never changes Work Items, records, hub settings or another
     // chat's role, and never makes a chat the auditor.
     const sender = senderOf(req.headers);
+    // #88: a chat's notes write needs its token; Rigo's page (signed in or not) is unchanged.
+    const untrusted = sender || !fromHubPage(req) ? chatTrustError(req, "desknotes") : null;
+    if (untrusted) {
+      send(res, 403, { error: untrusted });
+      return;
+    }
     // #95: nor files a "decide" card or sets the chat's "waiting on you" line.
     const agent = !rigoFrom(req);
     const check = agent
@@ -975,6 +1017,55 @@ async function tidyDesk() {
 // for phones and agents. Kept a minute; any change to its inputs clears it.
 let statusCache = null;
 const chatReports = new Map();
+// #88: each machine's hub key and which machine each chat belongs to (data/machine-keys.json, 0600).
+let machineKeys = (() => {
+  try {
+    return loadKeys(DATA_ROOT);
+  } catch (error) {
+    log("machine keys unreadable; starting empty", { error: String(error) });
+    return { machines: {}, pending: {}, chats: {} };
+  }
+})();
+function keepKeys(next) {
+  machineKeys = next;
+  try {
+    saveKeys(DATA_ROOT, next);
+  } catch (error) {
+    log("machine keys not saved", { error: String(error) });
+  }
+}
+/**
+ * #88: a chat report's machine key, checked and enrolled; its chats pinned to it once trusted.
+ * True when the report may be taken (always while the flag is off).
+ */
+function trustReport(req, environmentId, machine, threads) {
+  const at = new Date().toISOString();
+  const enrolled = enrollMachine(machineKeys, {
+    environmentId,
+    key: machineKeyOf(req.headers),
+    machine,
+    at,
+    policy: KEY_POLICY,
+  });
+  const trusted = enrolled.status === "known" || enrolled.status === "enrolled";
+  let next = enrolled.store;
+  if (trusted) {
+    const pinned = pinChats(next, environmentId, threads.map((thread) => thread?.id));
+    next = pinned.store;
+    if (pinned.conflicts.length)
+      log("chats reported by a second machine", { machine, chats: pinned.conflicts.length });
+  }
+  if (enrolled.status !== "known" || JSON.stringify(next) !== JSON.stringify(machineKeys))
+    keepKeys(next);
+  if (enrolled.status === "enrolled") log("machine key enrolled", { machine, environmentId });
+  if (!trusted)
+    log(CHAT_TOKENS_ON ? "refused chats report" : "would refuse chats report", {
+      machine,
+      environmentId,
+      key: enrolled.status,
+    });
+  return trusted || !CHAT_TOKENS_ON;
+}
 function statusChanged() {
   statusCache = null;
   broadcast("status");
@@ -1320,6 +1411,11 @@ async function handleDesk(pathname, req, res) {
     const environmentId = text(body?.environmentId, 120);
     if (!environmentId || !Array.isArray(body.threads) || !Array.isArray(body.projects)) {
       send(res, 400, { error: "expected { environmentId, machine, projects, threads }" });
+      return true;
+    }
+    // #88: only a machine with its hub key may say which chats it has (once the flag is on).
+    if (!trustReport(req, environmentId, text(body.machine, 80) ?? environmentId, body.threads)) {
+      send(res, 403, { error: "This machine's hub key isn't accepted (#88)." });
       return true;
     }
     const previous = chatReports.get(environmentId);
@@ -1771,11 +1867,26 @@ const fromHubPage = (req) =>
 /** #93: Rigo is only his hub page (signed in once he has a password), never a chat's request. */
 const rigoFrom = (req) =>
   fromHubPage(req) && !senderOf(req.headers) && (!rigoAuth.hash || rigoSignedIn(req));
+/**
+ * #88: why a chat's change isn't trusted (its token doesn't prove the chat it came from), or
+ * null. Rigo's signed-in page needs no token. While the flag is off it only logs.
+ */
+function chatTrustError(req, where) {
+  if (rigoFrom(req)) return null;
+  const sender = senderOf(req.headers);
+  const error = chatTokenError(machineKeys, { sender, token: chatTokenOf(req.headers) });
+  if (!error) return null;
+  log(CHAT_TOKENS_ON ? "refused chat token" : "would refuse chat token", { where, sender });
+  return CHAT_TOKENS_ON ? error : null;
+}
 /** #93: the auditor chat Rigo set on the hub, or null. */
 const hubAuditor = (doc) => doc.hubSettings?.auditor?.thread ?? null;
 /** #93: an agent's batch for a machine update: approved, usable, and this chat's or handed to it. */
 function updateBatchError(req, url) {
-  if (!RULES_ON || rigoFrom(req)) return null;
+  if (rigoFrom(req)) return null;
+  const untrusted = chatTrustError(req, "updates");
+  if (untrusted) return untrusted;
+  if (!RULES_ON) return null;
   const batchId = url.searchParams.get("batch") ?? req.headers["x-t3-release-batch"] ?? "";
   if (!batchId)
     return "Refused: machine updates need a release batch Rigo approved (--batch <id>).";
@@ -1913,6 +2024,8 @@ async function snoozeFrom(req, res, login) {
     return send(res, 400, { error: "Mark the finding Resolved or Wrong." });
   if (need.threadId === LOGIN_EXPIRY_THREAD)
     return send(res, 400, { error: "This clears once the machine logins are re-paired." });
+  if (need.threadId === MACHINE_KEY_THREAD)
+    return send(res, 400, { error: "Allow or Decline the machine's key." });
   const threadId = currentChat(notesDocument(), String(need.threadId));
   return writeWorkItems(threadId, needSnoozeBody(need, until), req, res, login);
 }
@@ -1922,6 +2035,11 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
   // The logins' expiry entry belongs to no chat; it clears once they are re-paired.
   if (threadId === LOGIN_EXPIRY_THREAD)
     return (send(res, 400, { error: "This clears once the machine logins are re-paired." }), true);
+  if (threadId === MACHINE_KEY_THREAD)
+    return (send(res, 400, { error: "Allow or Decline the machine's key." }), true);
+  // #88: the chat's token must prove the chat it came from.
+  const untrusted = chatTrustError(req, "workitems");
+  if (untrusted) return (send(res, 403, { error: untrusted }), true);
   // #86: the chat T3 ran the desk command in; a write that names no chat is that chat's.
   const sender = senderOf(req.headers);
   const body = withSender(rawBody, sender);
@@ -2087,6 +2205,49 @@ function closeFindingFrom(req, res, body, login) {
   send(res, result?.error ? (rigo ? 400 : 403) : 200, result);
 }
 
+/**
+ * #88: GET /fleet/machine-keys: which machines have a hub key, which wait for Rigo, and how many
+ * chats each has (never a key). POST /fleet/machine-keys/<environment id> { outcome: allow |
+ * decline }: Rigo's answer to a waiting key, only from his hub page.
+ */
+async function handleMachineKeys(pathname, req, res) {
+  if (pathname === "/fleet/machine-keys" && req.method === "GET") {
+    const chats = {};
+    for (const environmentId of Object.values(machineKeys.chats))
+      chats[environmentId] = (chats[environmentId] ?? 0) + 1;
+    send(res, 200, {
+      enforced: CHAT_TOKENS_ON,
+      policy: KEY_POLICY,
+      machines: Object.entries(machineKeys.machines).map(([environmentId, entry]) => ({
+        environmentId,
+        machine: entry.machine ?? environmentId,
+        since: entry.at ?? null,
+        chats: chats[environmentId] ?? 0,
+      })),
+      waiting: waitingMachines(machineKeys),
+    });
+    return true;
+  }
+  const match = /^\/fleet\/machine-keys\/([^/]+)$/.exec(pathname);
+  if (!match || req.method !== "POST") return false;
+  if (!rigoFrom(req))
+    return (send(res, 403, { error: "Only Rigo allows a machine's key, from his hub page." }), true);
+  const environmentId = decodeURIComponent(match[1]);
+  const body = await readJsonBody(req);
+  const result =
+    body?.outcome === "decline"
+      ? declineMachine(machineKeys, environmentId)
+      : allowMachine(machineKeys, environmentId, new Date().toISOString());
+  if (result.error) return (send(res, 404, { error: result.error }), true);
+  keepKeys(result.store);
+  log(body?.outcome === "decline" ? "machine key declined" : "machine key allowed", {
+    environmentId,
+  });
+  statusChanged();
+  send(res, 200, { ok: true });
+  return true;
+}
+
 // #80: the Accountability list. GET /fleet/accountability/findings (open + recent closed), POST
 // it to file one (the auditor only), POST /findings/<id> to close one (Rigo's page only), GET
 // /summary?since= (counts for the Friday review), GET /context?since= (an auditor run's bundle;
@@ -2109,6 +2270,8 @@ async function handleAccountability(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/accountability/findings" && req.method === "POST") {
+    const untrusted = chatTrustError(req, "findings");
+    if (untrusted) return (send(res, 403, { error: untrusted }), true);
     const body = withSender(await readJsonBody(req), senderOf(req.headers));
     // #86: the auditor files as itself, never as another chat.
     const refused = senderError({
@@ -2137,6 +2300,8 @@ async function handleAccountability(pathname, req, res, login) {
   }
   if (pathname === "/fleet/accountability/audit" && req.method === "POST") {
     // #91: the auditor confirms or disputes a plumbing item's agent check (auditor role only).
+    const untrusted = chatTrustError(req, "audit");
+    if (untrusted) return (send(res, 403, { error: untrusted }), true);
     const body = withSender(await readJsonBody(req), senderOf(req.headers));
     const refused = senderError({
       sender: senderOf(req.headers),
@@ -2302,6 +2467,8 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
   if (pathname.startsWith("/fleet/accountability/"))
     return handleAccountability(pathname, req, res, login);
+  if (pathname === "/fleet/machine-keys" || pathname.startsWith("/fleet/machine-keys/"))
+    return handleMachineKeys(pathname, req, res);
   if (pathname.startsWith("/fleet/release/")) return handleReleaseBatch(pathname, req, res);
   // #99 compat (2026-12-10): older T3 builds read GET and snooze rows by POST /fleet/phone-now.
   // Same builder and store as /fleet/needs and /fleet/snooze. Remove one batch after #99 ships.
