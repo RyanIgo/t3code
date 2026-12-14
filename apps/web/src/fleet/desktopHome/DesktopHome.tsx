@@ -79,6 +79,9 @@ import { useRepoLinks } from "../useRepoLinks";
 import { columnSearch, historyFor } from "../navRules";
 import { SteerPanel } from "./SteerPanel";
 import { useSidebar } from "~/components/ui/sidebar";
+import { linkClick } from "../fleetLinks";
+import { useItemsHome } from "../home/itemsHomeData";
+import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 
 const CHIP_TONE = {
   red: "bg-destructive/12 text-destructive",
@@ -609,6 +612,14 @@ function DeveloperAgents(props: {
   readonly onOpenRepo: (app: string) => void;
 }) {
   const openChat = useOpenChat();
+  // each repo's Work Items page, one click from here (behind its flag).
+  const itemsPage = useRepoItemsLinks();
+  const itemsHome = useItemsHome();
+  const toTest = (app: string) =>
+    (itemsHome?.repos.find((entry) => entry.app === app)?.chats ?? []).reduce(
+      (sum, chat) => sum + chat.counts.test,
+      0,
+    );
   const repos = props.repos.filter((repo) =>
     repo.roster.some((agent) => DEV_ROLES.includes(agent.role)),
   );
@@ -630,6 +641,23 @@ function DeveloperAgents(props: {
                   {repo.app}
                 </button>
               </Tip>
+              {itemsPage.on ? (
+                <Tip tip={`Open ${repo.app}'s Work Items, on the first item to test`}>
+                  <a
+                    href={itemsPage.href(repo.app)}
+                    onClick={linkClick(() => itemsPage.open(repo.app))}
+                    data-repo-items-link=""
+                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-primary/40 bg-primary/8 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/15"
+                  >
+                    Work Items
+                    {toTest(repo.app) > 0 ? (
+                      <span className="rounded-full bg-guest/15 px-1.5 text-2xs text-guest-foreground">
+                        {toTest(repo.app)} to test
+                      </span>
+                    ) : null}
+                  </a>
+                </Tip>
+              ) : null}
               {DEV_ROLES.map((role) => {
                 const agent = repo.roster.find((entry) => entry.role === role);
                 if (!agent) return null;

@@ -189,6 +189,13 @@ export function WorkItemsPanel(props: {
    * beside the item instead of the chat's browser.
    */
   readonly linksBeside?: boolean;
+  /**
+   * only the item (its banner and card), for the repo's Work Items page, which draws the
+   * list and the preview itself. Links open through `onOpenLink`.
+   */
+  readonly bare?: boolean;
+  /** where a link from the item opens (the repo Work Items page's preview). */
+  readonly onOpenLink?: (url: string) => void;
 }) {
   const onHub = useOnHub();
   const sidebarStatus = useHubSidebarStatus();
@@ -218,11 +225,14 @@ function WorkItemsOnHub(props: {
   readonly item?: number | null;
   readonly offline?: boolean;
   readonly linksBeside?: boolean;
+  readonly bare?: boolean;
+  readonly onOpenLink?: (url: string) => void;
 }) {
   const threadId = props.threadRef.threadId;
+  const bare = props.bare === true;
   const offline = props.offline === true;
   const [paneUrl, setPaneUrl] = useState<string | null>(null);
-  const openLink = props.linksBeside ? setPaneUrl : openInBrowser;
+  const openLink = props.onOpenLink ?? (props.linksBeside ? setPaneUrl : openInBrowser);
   const { items, loaded, app, meta, error, lastOkAt } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
   // The address says what to open (?item=N, item 0 = Agent asks; ?panel=deploys|create), read
@@ -304,7 +314,7 @@ function WorkItemsOnHub(props: {
   return (
     <OpenLinkContext value={openLink}>
       <div data-work-items="" className="flex min-h-0 min-w-0 flex-1 flex-col border-l bg-muted/40">
-        {placeLine ? (
+        {placeLine && !bare ? (
           <ChatPlaceLine
             environmentId={props.threadRef.environmentId}
             threadId={props.threadRef.threadId}
@@ -312,21 +322,23 @@ function WorkItemsOnHub(props: {
             item={active ? { number: active.number, title: active.title } : null}
           />
         ) : null}
-        <ChatHeader
-          threadRef={props.threadRef}
-          title={props.title}
-          working={props.working}
-          app={app}
-          now={now}
-          offline={offline}
-          named={placeLine}
-        />
+        {bare ? null : (
+          <ChatHeader
+            threadRef={props.threadRef}
+            title={props.title}
+            working={props.working}
+            app={app}
+            now={now}
+            offline={offline}
+            named={placeLine}
+          />
+        )}
         {offline ? (
           <p className="shrink-0 border-b bg-warning/10 px-3 py-1.5 text-xs text-muted-foreground">
             {OFFLINE_REASON}: the chat, sending to its agent and the app are off. Items, notes,
             status and Pass/Fail still work.
           </p>
-        ) : (
+        ) : bare ? null : (
           <ItemsAppBar
             threadRef={props.threadRef}
             itemLink={active?.link ?? null}
@@ -335,7 +347,9 @@ function WorkItemsOnHub(props: {
           />
         )}
         <div className="flex min-h-0 flex-1">
-          <div className="flex w-56 shrink-0 flex-col border-r bg-background">
+          <div
+            className={cn("flex w-56 shrink-0 flex-col border-r bg-background", bare && "hidden")}
+          >
             <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
               <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Work Items
@@ -561,7 +575,7 @@ function WorkItemsOnHub(props: {
               </div>
             )}
           </div>
-          {paneUrl !== null ? (
+          {paneUrl !== null && !bare ? (
             <ItemsBrowserPane
               threadRef={props.threadRef}
               url={paneUrl}
