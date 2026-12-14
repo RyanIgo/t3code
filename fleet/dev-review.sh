@@ -102,8 +102,11 @@ node --input-type=module -e '
 ' "$repo_root/packages/shared/src/artifacts.ts" "$state/hub/artifact-assets.json"
 
 # DEV_REVIEW_URL: the address you open it at (e.g. a tailscale serve HTTPS name); the hosted
-# app only recognises itself there.
-url="${DEV_REVIEW_URL:-http://localhost:$port}"
+# app only recognises itself there. Left unset, a restart keeps the address the last start used,
+# so a restart never strands a reviewer's open link on a 500 (fetch-session-state).
+saved_url=""
+[[ -f "$state/url" ]] && saved_url="$(cat "$state/url")"
+url="${DEV_REVIEW_URL:-${saved_url:-http://localhost:$port}}"
 echo "$url" > "$state/url"
 
 HUB_ENV=preview HUB_MIRROR_CHATS_FROM="$hub_url" HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
