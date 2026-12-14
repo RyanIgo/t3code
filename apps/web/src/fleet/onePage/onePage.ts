@@ -176,3 +176,21 @@ export function nextTestStop(order: ReadonlyArray<WalkStop>, current: Current): 
   const after = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))];
   return after.find((stop) => stop.toTest && indexOf([stop], current) < 0) ?? null;
 }
+
+/**
+ * The chat's details box on the one page: always a pop-up, never a column beside the chat, so
+ * the middle column is as wide over the chat as over the item.
+ */
+export const onePageDetailsMode = (
+  onePage: boolean,
+  resolved: "inline" | "popover",
+): "inline" | "popover" => (onePage ? "popover" : resolved);
+
+/**
+ * A ticket chat's ticket on the one page: never a column beside the chat (it still shows atop the
+ * open right panel, or in the details box), for the same reason.
+ */
+export const onePageTicketPlacement = <P extends string>(
+  onePage: boolean,
+  resolved: P,
+): P | "none" => (onePage && resolved === "aside" ? "none" : resolved);

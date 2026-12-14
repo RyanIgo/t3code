@@ -44,7 +44,7 @@ import {
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import { linkClick } from "../fleetLinks";
-import { useIsReview } from "../../components/review/reviewWindow";
+import { type ReviewView, useIsReview } from "../../components/review/reviewWindow";
 import { ChatPlaceLine } from "../chatPage/PlaceCrumbs";
 import {
   itemVisitOf,
@@ -218,6 +218,9 @@ export function WorkItemsPanel(props: {
   readonly listFooter?: ReactNode;
   /** above the list, given the item open in the card (Next to test). */
   readonly renderListTop?: (open: number | null) => ReactNode;
+  /** the one page's view and how its switch flips it. */
+  readonly view?: ReviewView;
+  readonly onView?: (view: ReviewView) => void;
 }) {
   const onHub = useOnHub();
   const sidebarStatus = useHubSidebarStatus();
@@ -256,6 +259,8 @@ function WorkItemsOnHub(props: {
   readonly onPicked?: () => void;
   readonly listFooter?: ReactNode;
   readonly renderListTop?: (open: number | null) => ReactNode;
+  readonly view?: ReviewView;
+  readonly onView?: (view: ReviewView) => void;
 }) {
   const threadId = props.threadRef.threadId;
   const onePage = props.onePage === true;
@@ -360,7 +365,8 @@ function WorkItemsOnHub(props: {
             environmentId={props.threadRef.environmentId}
             threadId={props.threadRef.threadId}
             title={props.title}
-            item={active ? { number: active.number, title: active.title } : null}
+            // The one page keeps the same line over the item and the chat.
+            item={active && !onePage ? { number: active.number, title: active.title } : null}
           />
         ) : null}
         {bare || listOnly ? null : (
@@ -372,6 +378,8 @@ function WorkItemsOnHub(props: {
             now={now}
             offline={offline}
             named={placeLine}
+            {...(props.view ? { view: props.view } : {})}
+            {...(props.onView ? { onView: props.onView } : {})}
           />
         )}
         {listOnly || (offline && props.quietOffline === true) ? null : offline ? (
@@ -613,6 +621,47 @@ function WorkItemsOnHub(props: {
 
 const OFFLINE_REASON = "This chat's machine isn't connected";
 
+/**
+ * The one Work Items page's bars over the chat: the same place line, chat bar (with the Chat |
+ * Work Items switch) and app bar the item shows, so flipping the middle column moves nothing.
+ */
+export function OnePageBars(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string;
+  readonly working: boolean;
+  readonly view: ReviewView;
+  readonly onView: (view: ReviewView) => void;
+}) {
+  const { app } = useWorkItems(props.threadRef.threadId);
+  const [now] = useState(() => new Date());
+  return (
+    <>
+      <ChatPlaceLine
+        environmentId={props.threadRef.environmentId}
+        threadId={props.threadRef.threadId}
+        title={props.title}
+      />
+      <ChatHeader
+        threadRef={props.threadRef}
+        title={props.title}
+        working={props.working}
+        app={app}
+        now={now}
+        offline={false}
+        named
+        view={props.view}
+        onView={props.onView}
+      />
+      <ItemsAppBar
+        threadRef={props.threadRef}
+        itemLink={null}
+        agentWorking={props.working}
+        linksBeside={false}
+      />
+    </>
+  );
+}
+
 /** The chat's name and state, the chat in a pop-up (#57), and its repo page in the browser. */
 function ChatHeader(props: {
   readonly threadRef: ScopedThreadRef;
@@ -623,6 +672,8 @@ function ChatHeader(props: {
   readonly offline: boolean;
   /** The one chat page names the chat in its breadcrumb line above this bar. */
   readonly named: boolean;
+  readonly view?: ReviewView;
+  readonly onView?: (view: ReviewView) => void;
 }) {
   const repoLinks = useRepoHref();
   // The repo page opens in place at /repos/<name>; the chat pop-up is a labelled Quick look.
@@ -688,7 +739,10 @@ function ChatHeader(props: {
       </div>
       {/* #38: Needs you as one alert that opens a pop-up, not a column on the left. */}
       <NeedsAlert now={props.now} />
-      <ReviewViewSwitch />
+      <ReviewViewSwitch
+        {...(props.view ? { view: props.view } : {})}
+        {...(props.onView ? { onView: props.onView } : {})}
+      />
       {app ? (
         <Button
           size="xs"
