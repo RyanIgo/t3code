@@ -8,9 +8,6 @@ import { type ItemComment, testOutcomes, type WorkItem } from "../workItems/work
  * which item it opens on, which item comes next, and which preview sits beside the item.
  */
 
-/** The page tidied (preview-only right side, Desktop/Phone switch, folding groups). */
-export const ITEMS_TIDY_FLAG = "bae2c01b669e";
-
 /** What the list shows: everything, only what waits for a test, or one chat's items. */
 export type RepoItemsShow = "all" | "test" | `chat:${string}`;
 

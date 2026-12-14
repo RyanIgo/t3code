@@ -10,8 +10,6 @@ import {
   GripVerticalIcon,
   ListChecksIcon,
   MenuIcon,
-  MicIcon,
-  PencilIcon,
   TicketPlusIcon,
   XIcon,
 } from "lucide-react";
@@ -64,7 +62,6 @@ import {
   type RepoPage,
   type RepoTicket,
   refreshRepoPage,
-  setNextStep,
   startAgentLink,
   ticketInSource,
   useRepoPage,
@@ -83,13 +80,10 @@ import {
 } from "./desktopRepoData";
 import { RepoBadge } from "./desktopParts";
 import { useRepoCards } from "./RepoCards";
-import { SteerPanel } from "./SteerPanel";
-import { useSteerOff } from "./steerOff";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
 import { chatHref, linkClick } from "../fleetLinks";
 import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
 import { useRepoLinks } from "../useRepoLinks";
-import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
 import { settle } from "../settle";
 import { RepoGlance } from "./RepoGlance";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
@@ -119,7 +113,6 @@ export function DesktopRepoPage(props: {
   const links = useRepoLinks();
   // #17: the ticket open in the right-hand panel, kept in the address.
   const [ticket, setTicket] = useRepoTicket();
-  const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
   // #15: the backlog item being dragged, so the agents and lanes light up as drop targets.
   const [dragging, setDragging] = useState<BacklogItem | null>(null);
   // #15: a row dropped into another lane is re-mounted there, so its own dragend never comes;
@@ -137,10 +130,8 @@ export function DesktopRepoPage(props: {
     };
   }, [dragging]);
   const openRepo = props.onOpenRepo ?? ((app: string) => links.open(app));
-  // Work Items open on a page of their own (behind its flag), not in the pop-up.
+  // Work Items open on a page of their own, not in the pop-up.
   const itemsPage = useRepoItemsLinks();
-  // Behind its flag: no Steer, For your review line or Next step bar.
-  const steerOff = useSteerOff();
   // The agents-first page; Backlog and Work Items open from the header, unchanged.
   const [view, setView] = useState<"backlog" | null>(null);
   // Tickets are cards that open a preview; New ticket sits in the header.
@@ -209,24 +200,13 @@ export function DesktopRepoPage(props: {
             <TicketPlusIcon /> New ticket
           </Button>
         ) : null}
-        {steerOff ? null : (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setSteer({ app: props.app, text: "" })}
-          >
-            <MicIcon /> Steer {props.app}
-          </Button>
-        )}
         <RepoMenu />
       </WorkspacePageHeader>
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
-            {steerOff ? null : <RepoReviewLine app={page.app} />}
             <RepoGlance
               page={page}
-              nextStep={steerOff ? null : <NextStep page={page} />}
               tickets={<TicketsColumn page={page} />}
               more={<More page={page} />}
             />
@@ -253,7 +233,6 @@ export function DesktopRepoPage(props: {
         onTicket={setTicket}
         side="right"
       />
-      <SteerPanel target={steer} apps={[props.app]} onClose={() => setSteer(null)} />
       {filing ? (
         <PhoneNewTicket
           panel
@@ -311,66 +290,6 @@ function ColumnTitle(props: {
         <span className="ms-auto text-xs font-normal text-muted-foreground">{props.end}</span>
       ) : null}
     </h2>
-  );
-}
-
-/** The repo's one-line next step, edited in place. */
-function NextStep(props: { readonly page: RepoPage }) {
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const save = () => {
-    setBusy(true);
-    void setNextStep(props.page.app, text.trim())
-      .then(() => setEditing(false))
-      .catch(failToast)
-      .finally(() => setBusy(false));
-  };
-  return (
-    <div className="flex items-center gap-3 rounded-xl border border-info/30 bg-info/8 px-3 py-2 text-sm">
-      <span className="shrink-0 text-2xs font-bold tracking-wide text-info-foreground uppercase">
-        Next step
-      </span>
-      {editing ? (
-        <form
-          className="flex min-w-0 flex-1 items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            save();
-          }}
-        >
-          <Input
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            aria-label="Next step"
-            className="h-8 flex-1"
-            autoFocus
-          />
-          <Button type="submit" size="sm" disabled={busy}>
-            Save
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>
-            Cancel
-          </Button>
-        </form>
-      ) : (
-        <>
-          <span className={cn("min-w-0 flex-1", !props.page.nextStep && "text-muted-foreground")}>
-            {props.page.nextStep ?? "No next step yet."}
-          </span>
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => {
-              setText(props.page.nextStep ?? "");
-              setEditing(true);
-            }}
-          >
-            <PencilIcon /> Edit
-          </Button>
-        </>
-      )}
-    </div>
   );
 }
 

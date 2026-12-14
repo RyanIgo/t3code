@@ -6,16 +6,6 @@
       "what": "Phone chat: the send row clears the bottom bar, and the collapsed composer keeps its mic (#28; also closes #18's typing-in-a-box gap)",
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     },
-    "41101edc7821": {
-      "stage": "everyone",
-      "what": "Home and repo pages lose Steer (the sidebar mic, Home's Steer box, the repo's Steer button) and the repo page's For your review line and Next step bar",
-      "item": "#124 Remove Steer and the unhelpful lines from Home and repo pages"
-    },
-    "bae2c01b669e": {
-      "stage": "everyone",
-      "what": "Repo Work Items page tidy: the right side is only the preview (no Pass/Fail bar under it), a Desktop/Phone size switch on the preview, list groups fold away, and a chat that can't be reached no longer leaves the list loading",
-      "item": "#125 Work Items page: preview-only right side, cleaner list, phone/desktop view"
-    },
     "0a096d45fe14": {
       "stage": "everyone",
       "what": "Chat page: the mic is always in the composer (opens Voice settings when voice isn't set up), a pull request tab closes itself once its PR merges, and the chat header no longer repeats the repo the breadcrumb shows",

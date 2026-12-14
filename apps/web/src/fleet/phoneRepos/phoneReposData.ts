@@ -306,12 +306,6 @@ export const addBacklog = (
     refreshRepoPage(app),
   );
 
-/** Changes the repo page's one-line next step (#11, the desktop repo page's Edit). */
-export const setNextStep = (app: string, nextStep: string) =>
-  postHub(`/fleet/projects/${encodeURIComponent(app)}`, { nextStep }).then(() =>
-    refreshRepoPage(app),
-  );
-
 /**
  * #16: makes a chat one of the repo's agents (frontend, developer, maintenance), or a plain chat
  * again with null. Every view of the repo follows through the hub's live events.

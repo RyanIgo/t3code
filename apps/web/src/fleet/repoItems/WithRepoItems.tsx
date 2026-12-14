@@ -29,8 +29,6 @@ interface Collected {
 /** Every chat of the repo, read live: one store per chat, nested, then drawn together. */
 export function WithRepoItems(props: {
   readonly chats: ReadonlyArray<HomeChat>;
-  /** A chat whose read failed counts as read, so the list doesn't wait on it. */
-  readonly settleOnError: boolean;
   readonly render: (rows: ReadonlyArray<RepoItemRow>, loaded: boolean) => ReactNode;
 }) {
   const collect = (at: number, acc: ReadonlyArray<Collected>, loaded: boolean): ReactNode => {
@@ -51,10 +49,8 @@ export function WithRepoItems(props: {
                 items,
               },
             ],
-            loaded &&
-              (props.settleOnError
-                ? chatSettled({ loaded: chatLoaded, error: chatError })
-                : chatLoaded),
+            // A chat whose read failed counts as read, so the list doesn't wait on it.
+            loaded && chatSettled({ loaded: chatLoaded, error: chatError }),
           )
         }
       />

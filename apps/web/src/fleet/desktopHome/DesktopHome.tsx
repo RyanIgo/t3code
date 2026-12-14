@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, MicIcon, PlusIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -77,12 +77,10 @@ import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
 import { useRepoLinks } from "../useRepoLinks";
 import { columnSearch, historyFor } from "../navRules";
-import { SteerPanel } from "./SteerPanel";
 import { useSidebar } from "~/components/ui/sidebar";
 import { linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
-import { useSteerOff } from "./steerOff";
 import { useReleaseFlag } from "../releaseFlags";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import {
@@ -170,7 +168,6 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   const now = new Date(useNowMinute());
   const nowMs = now.getTime();
   // What was typed in the summary's Steer box; the address only says Steer is open.
-  const [steerText, setSteerText] = useState("");
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
   const apps = home.repos.map((repo) => repo.app);
   const openByKey = walk.openByKey;
@@ -179,21 +176,15 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   // For you lives in the left panel; with the panel closed the home draws it itself.
   const { open: sidebarOpen } = useSidebar();
   const columnInPage = !sidebarOpen;
-  const steerOff = useSteerOff();
 
-  // J / K step through For you; "/" goes to Steer. J / K replace the address so Back leaves the
-  // home's walk-through in one step.
+  // J / K step through For you. They replace the address so Back leaves the home's walk-through
+  // in one step.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (typingIn(event)) return;
     if (event.key === "j" || event.key === "J") openByKey(stepKey(keys, openKey, 1), true);
     else if (event.key === "k" || event.key === "K") openByKey(stepKey(keys, openKey, -1), true);
-    else if (event.key === "/" && !steerOff) {
-      event.preventDefault();
-      if (open === null) document.getElementById(STEER_BOX_ID)?.focus();
-      else show({ kind: "steer", app: null });
-    }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window key listener for J / K and "/", removed on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window key listener for J / K, removed on unmount
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onKey(event);
     window.addEventListener("keydown", listener);
@@ -228,15 +219,6 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       working={working.length}
       workingThreads={working.map((chat) => chat.threadId)}
       chatTitle={(threadId) => chatOf(threadId)?.title ?? null}
-      steerText={steerText}
-      onSteer={
-        steerOff
-          ? null
-          : (text) => {
-              setSteerText(text);
-              show({ kind: "steer", app: null });
-            }
-      }
       onShow={show}
       onFirst={(key) => openByKey(key)}
       firstTest={
@@ -269,7 +251,7 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
 }
 
 /**
- * #59: the home's left column, the left panel on every page on a computer: Home with Steer and
+ * #59: the home's left column, the left panel on every page on a computer: Home with
  * New ticket, For you, Repos and Agents at work. A pick opens on the home.
  */
 export function FleetHomeColumn() {
@@ -277,14 +259,12 @@ export function FleetHomeColumn() {
     select: (location) => columnSearch(location.pathname, location.search as FleetHubSearch),
   });
   const { chats, groups, openKey, show, openByKey } = useHomeWalk(search);
-  // Steer and New ticket open beside the page you are on, not on the home.
-  const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
+  // New ticket opens beside the page you are on, not on the home.
   const [filing, setFiling] = useState(false);
   const home = useHubHome();
   const machines = useMachines();
   const now = new Date(useNowMinute());
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
-  const steerOff = useSteerOff();
   const viewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
   if (viewsOn)
     return (
@@ -292,7 +272,6 @@ export function FleetHomeColumn() {
         <LeftHeader
           machines={machines.length}
           working={working.length}
-          onSteer={steerOff ? null : () => setSteer({ app: null, text: "" })}
           onNewTicket={() => setFiling(true)}
         />
         <ColumnViews
@@ -302,11 +281,6 @@ export function FleetHomeColumn() {
           onOpen={(key) => openByKey(key)}
           onShowRepo={(app) => show({ kind: "repo", app })}
         />
-        <SteerPanel
-          target={steer}
-          apps={home.repos.map((repo) => repo.app)}
-          onClose={() => setSteer(null)}
-        />
         {filing ? <PhoneNewTicket panel onClose={() => setFiling(false)} /> : null}
       </AtComputerProvider>
     );
@@ -315,7 +289,6 @@ export function FleetHomeColumn() {
       <LeftHeader
         machines={machines.length}
         working={working.length}
-        onSteer={steerOff ? null : () => setSteer({ app: null, text: "" })}
         onNewTicket={() => setFiling(true)}
       />
       <div
@@ -331,11 +304,6 @@ export function FleetHomeColumn() {
         />
         <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} />
       </div>
-      <SteerPanel
-        target={steer}
-        apps={home.repos.map((repo) => repo.app)}
-        onClose={() => setSteer(null)}
-      />
       {filing ? <PhoneNewTicket panel onClose={() => setFiling(false)} /> : null}
     </AtComputerProvider>
   );
@@ -406,14 +374,10 @@ function ColumnViews(props: {
   );
 }
 
-const STEER_BOX_ID = "desktop-home-steer";
-
 /** The column's top: Home, how many machines and chats, and the few things to start. */
 function LeftHeader(props: {
   readonly machines: number;
   readonly working: number;
-  /** Null (behind its flag): no Steer button. */
-  readonly onSteer: (() => void) | null;
   readonly onNewTicket: () => void;
 }) {
   // The heading is a plain label (the brand is the one Home); the footer under the column has
@@ -430,11 +394,6 @@ function LeftHeader(props: {
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
       <div className="flex min-w-0 flex-1 flex-col">{heading}</div>
-      {props.onSteer ? (
-        <TipButton size="icon-sm" variant="ghost" label="Steer (/)" onClick={props.onSteer}>
-          <MicIcon />
-        </TipButton>
-      ) : null}
       <TipButton size="icon-sm" variant="ghost" label="New ticket" onClick={props.onNewTicket}>
         <PlusIcon />
       </TipButton>
@@ -457,8 +416,6 @@ function RightPane(props: {
   readonly working: number;
   readonly workingThreads: ReadonlyArray<string>;
   readonly chatTitle: (threadId: string) => string | null;
-  readonly steerText: string;
-  readonly onSteer: ((text: string) => void) | null;
   readonly onShow: (open: HomeOpen | null, replace?: boolean) => void;
   readonly onFirst: (key: string) => void;
   readonly onDone: (key: string) => void;
@@ -481,7 +438,6 @@ function RightPane(props: {
         firstTest={props.firstTest}
         machines={props.machines}
         working={props.working}
-        onSteer={props.onSteer}
         onNewTicket={() => setFiling(true)}
         onFirst={props.onFirst}
         repos={props.repos}
@@ -522,7 +478,7 @@ function RightPane(props: {
       <Pane title="Steer" end={closeButton}>
         <div className="mx-auto w-full max-w-3xl">
           <SteerInline
-            target={{ app: open.app, text: open.app ? "" : props.steerText }}
+            target={{ app: open.app, text: "" }}
             apps={open.app ? [open.app] : props.apps}
             onClose={close}
           />
@@ -582,15 +538,13 @@ function Pane(props: {
   );
 }
 
-/** Nothing picked: one Steer box, what is waiting by kind, and how to walk through it. */
+/** Nothing picked: what is waiting by kind, and how to walk through it. */
 function HomeSummary(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
   readonly toTestCount: number;
   readonly firstTest: string | null;
   readonly machines: number;
   readonly working: number;
-  /** Null (behind its flag): no Steer box. */
-  readonly onSteer: ((text: string) => void) | null;
   readonly onNewTicket: () => void;
   readonly onFirst: (key: string) => void;
   readonly repos: ReadonlyArray<HomeRepo>;
@@ -647,7 +601,6 @@ function HomeSummary(props: {
             the top.
           </p>
         </div>
-        {props.onSteer ? <SteerBox onSteer={props.onSteer} /> : null}
         <div className="grid grid-cols-3 gap-3">
           {shownTiles.map((tile) => (
             <button
@@ -686,44 +639,10 @@ function HomeSummary(props: {
           <span>
             <kbd className="rounded border px-1">J</kbd> /{" "}
             <kbd className="rounded border px-1">K</kbd> next and previous
-            {props.onSteer ? (
-              <>
-                {" "}
-                · <kbd className="rounded border px-1">/</kbd> Steer
-              </>
-            ) : null}
           </span>
         </div>
       </div>
     </div>
-  );
-}
-
-/** Home's one Steer box ("/" focuses it). */
-function SteerBox(props: { readonly onSteer: (text: string) => void }) {
-  const [text, setText] = useState("");
-  return (
-    <form
-      className="flex h-11 items-center gap-2 rounded-full border bg-background ps-4 pe-1.5 shadow-xs focus-within:border-ring"
-      onSubmit={(event) => {
-        event.preventDefault();
-        props.onSteer(text.trim());
-      }}
-    >
-      <MicIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      <input
-        id={STEER_BOX_ID}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        aria-label="Steer anything"
-        placeholder={`Steer anything: "Precon: vendor history next, park drawing compare"`}
-        className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-      />
-      <kbd className="rounded border px-1.5 text-2xs text-muted-foreground">/</kbd>
-      <Button type="submit" size="sm">
-        Steer
-      </Button>
-    </form>
   );
 }
 

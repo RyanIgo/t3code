@@ -2,7 +2,6 @@ import { CheckIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Sheet, SheetPopup } from "~/components/ui/sheet";
 import { Textarea } from "~/components/ui/textarea";
 
 import { SheetFrame } from "../phoneNow/NeedSheet";
@@ -17,41 +16,10 @@ import type { SteerMode } from "../phoneRepos/steerSend";
 import { splitSteer } from "./desktopHomeData";
 
 /**
- * Fleet fork (#11): the desktop's one Steer box, as a side panel. What was said is split by repo;
+ * Fleet fork: Steer, drawn in the desktop home's right-hand area. What was said is split by repo;
  * each part is the phone's Steer to untick or edit. One Send sends every part, says per repo what
  * went, and leaves only what failed.
  */
-export function SteerPanel(props: {
-  readonly target: { readonly app: string | null; readonly text: string } | null;
-  readonly apps: ReadonlyArray<string>;
-  readonly onClose: () => void;
-}) {
-  const body = useRef<HTMLDivElement>(null);
-  return (
-    <Sheet open={props.target !== null} onOpenChange={(open) => !open && props.onClose()}>
-      <SheetPopup
-        side="right"
-        showCloseButton
-        className="w-[32rem] max-w-[calc(100vw-3rem)]"
-        initialFocus={body}
-      >
-        {props.target ? (
-          <SheetFrame ref={body}>
-            <PanelBody
-              key={`${props.target.app ?? ""}:${props.target.text}`}
-              initialApp={props.target.app}
-              initialText={props.target.text}
-              apps={props.apps}
-              onClose={props.onClose}
-            />
-          </SheetFrame>
-        ) : null}
-      </SheetPopup>
-    </Sheet>
-  );
-}
-
-/** The same Steer, drawn in the desktop home's right-hand area (#11 pass 3). */
 export function SteerInline(props: {
   readonly target: { readonly app: string | null; readonly text: string };
   readonly apps: ReadonlyArray<string>;

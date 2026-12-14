@@ -12,7 +12,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
 import { SidebarInset, useSidebar } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
@@ -28,7 +27,6 @@ import { CONNECT_GRACE_MS, itemsChatPlace } from "../desktopHome/itemsChat";
 import { RepoBadge } from "../desktopHome/desktopParts";
 import { itemHref, linkClick } from "../fleetLinks";
 import { type HomeChat, useItemsHome } from "../home/itemsHomeData";
-import { failToast } from "../phoneNow/phoneParts";
 import { refreshHubHome, useHubHome, useHubHomeStatus } from "../phoneRepos/phoneReposData";
 import { useReleaseFlag } from "../releaseFlags";
 import { appForName } from "../repoAddress";
@@ -36,7 +34,6 @@ import { useRepoHref } from "../useRepoLinks";
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { ItemsBrowserPane, type PreviewSize } from "../workItems/ItemsBrowserPane";
 import { type WorkItem } from "../workItems/workItems";
-import { changeWorkItems } from "../workItems/workItemsStore";
 import { ONE_PAGE_FLAG } from "../onePage/onePage";
 import { useVisibleThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
@@ -48,7 +45,6 @@ import {
   firstToOpen,
   groupFolded,
   groupRepoItems,
-  ITEMS_TIDY_FLAG,
   justTested,
   nextToTest,
   numberShared,
@@ -116,11 +112,9 @@ function RepoItemsPage(props: {
 }) {
   const home = useItemsHome();
   const chats = home?.repos.find((repo) => repo.app === props.app)?.chats ?? [];
-  const tidy = useReleaseFlag(ITEMS_TIDY_FLAG);
   return (
     <WithRepoItems
       chats={chats}
-      settleOnError={tidy}
       render={(rows, loaded) => (
         <ItemsBody {...props} chats={chats} rows={rows} loaded={home !== null && loaded} />
       )}
@@ -145,7 +139,6 @@ function ItemsBody(props: {
   const { isMobile } = useSidebar();
   const wide = useMediaQuery("(min-width: 1400px)");
   // The right side is only the preview (Pass / Fail stay on the card), with a size switch.
-  const tidy = useReleaseFlag(ITEMS_TIDY_FLAG);
   const [previewSize, setPreviewSize] = useState<PreviewSize>("desktop");
   const show = showOf(props.search);
   const listRows = filterRepoItems(props.rows, show);
@@ -298,7 +291,6 @@ function ItemsBody(props: {
             openKey={openKey}
             loaded={props.loaded}
             full={isMobile}
-            folding={tidy}
             href={href}
             onOpen={(row) => go(row)}
             onShow={(next) => router.history.replace(href(null, next))}
@@ -330,7 +322,7 @@ function ItemsBody(props: {
               title={open.chat ?? props.app}
               working={false}
               bare
-              {...(tidy ? { quietOffline: true } : {})}
+              quietOffline
               onOpenLink={(url) => {
                 setPicked({ key: openKey!, url });
                 if (!besideWide) setSide("preview");
@@ -343,9 +335,7 @@ function ItemsBody(props: {
                         key={preview}
                         threadRef={threadRef}
                         url={preview}
-                        {...(tidy && !isMobile
-                          ? { size: previewSize, onSize: setPreviewSize }
-                          : {})}
+                        {...(isMobile ? {} : { size: previewSize, onSize: setPreviewSize })}
                         onClose={() =>
                           besideWide ? setPicked({ key: openKey!, url: null }) : setSide("card")
                         }
@@ -360,9 +350,6 @@ function ItemsBody(props: {
                         }
                       />
                     )}
-                    {!besideWide && !tidy ? (
-                      <ResultBar row={open} onFail={() => setSide("card")} />
-                    ) : null}
                   </div>
                 ) : null
               }
@@ -394,8 +381,6 @@ function ItemsList(props: {
   readonly loaded: boolean;
   /** The phone: the list is the whole screen. */
   readonly full: boolean;
-  /** Each group folds away under its heading. */
-  readonly folding: boolean;
   readonly href: (row: RepoItemRow) => string;
   readonly onOpen: (row: RepoItemRow) => void;
   readonly onShow: (show: RepoItemsShow) => void;
@@ -438,35 +423,28 @@ function ItemsList(props: {
         ) : null}
         {groups.map((group) => (
           <section key={group.id}>
-            {props.folding ? (
-              <h2>
-                <button
-                  type="button"
-                  aria-expanded={!folded(group)}
-                  onClick={() =>
-                    setChosen((current) => new Map(current).set(group.id, !folded(group)))
-                  }
-                  className="flex w-full cursor-pointer items-center gap-1.5 border-b px-2 py-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase hover:bg-muted/60 hover:text-foreground"
-                >
-                  <ChevronRightIcon
-                    aria-hidden
-                    className={cn(
-                      "size-3.5 shrink-0 transition-transform",
-                      !folded(group) && "rotate-90",
-                    )}
-                  />
-                  {group.muted ? <AgentDot /> : null}
-                  <span className="flex-1 text-start">{group.label}</span>
-                  <span className="tabular-nums">{group.rows.length}</span>
-                </button>
-              </h2>
-            ) : (
-              <h2 className="flex items-center gap-1.5 px-3 pt-3 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <h2>
+              <button
+                type="button"
+                aria-expanded={!folded(group)}
+                onClick={() =>
+                  setChosen((current) => new Map(current).set(group.id, !folded(group)))
+                }
+                className="flex w-full cursor-pointer items-center gap-1.5 border-b px-2 py-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase hover:bg-muted/60 hover:text-foreground"
+              >
+                <ChevronRightIcon
+                  aria-hidden
+                  className={cn(
+                    "size-3.5 shrink-0 transition-transform",
+                    !folded(group) && "rotate-90",
+                  )}
+                />
                 {group.muted ? <AgentDot /> : null}
-                {group.label} · {group.rows.length}
-              </h2>
-            )}
-            <ul hidden={props.folding && folded(group)}>
+                <span className="flex-1 text-start">{group.label}</span>
+                <span className="tabular-nums">{group.rows.length}</span>
+              </button>
+            </h2>
+            <ul hidden={folded(group)}>
               {group.rows.map((row) => {
                 const key = rowKeyOf(row);
                 const tests = openTests(row.item);
@@ -562,58 +540,6 @@ function NoPreview(props: {
           <ArrowLeftIcon /> Back to the item
         </Button>
       ) : null}
-    </div>
-  );
-}
-
-/**
- * Under the preview in a smaller window and on the phone: Pass / Fail for the first open test
- * card, so the result is recorded without leaving the preview. Fail needs a note.
- */
-function ResultBar(props: { readonly row: RepoItemRow; readonly onFail: () => void }) {
-  const test = openTests(props.row.item)[0] ?? null;
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  if (!test) return null;
-  const count = openTests(props.row.item).length;
-  const send = (outcome: "pass" | "fail") => {
-    if (outcome === "fail" && !note.trim()) {
-      toastManager.add({ type: "warning", title: "Say what went wrong in the note first." });
-      return;
-    }
-    setBusy(true);
-    void changeWorkItems(props.row.threadId, {
-      op: "result",
-      item: props.row.item.id,
-      test: test.id,
-      outcome,
-      ...(note.trim() ? { text: note.trim() } : {}),
-    })
-      .then(() => {
-        setNote("");
-        if (outcome === "fail") props.onFail();
-      })
-      .catch(failToast)
-      .finally(() => setBusy(false));
-  };
-  return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-l bg-background p-2">
-      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-        Check{count > 1 ? ` 1 of ${count}` : ""}: {test.text.split("\n")[0]}
-      </span>
-      <Input
-        value={note}
-        onChange={(event) => setNote(event.target.value)}
-        placeholder="Note (needed for Fail)"
-        className="h-8 w-56 max-w-full"
-        size="sm"
-      />
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => send("fail")}>
-        Fail
-      </Button>
-      <Button size="sm" disabled={busy} onClick={() => send("pass")}>
-        Pass
-      </Button>
     </div>
   );
 }

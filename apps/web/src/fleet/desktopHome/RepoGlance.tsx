@@ -61,7 +61,6 @@ import {
  */
 export function RepoGlance(props: {
   readonly page: RepoPage;
-  readonly nextStep: ReactNode;
   readonly tickets: ReactNode;
   readonly more: ReactNode;
 }) {
@@ -121,7 +120,6 @@ interface AgentView {
 
 function GlanceBody(props: {
   readonly page: RepoPage;
-  readonly nextStep: ReactNode;
   readonly tickets: ReactNode;
   readonly more: ReactNode;
   readonly data: ReadonlyMap<string, ChatData>;
@@ -175,7 +173,6 @@ function GlanceBody(props: {
   if (props.cards)
     return (
       <>
-        {props.nextStep}
         <RepoCards page={page} data={data} nowMs={nowMs} />
         <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
           {summary}
@@ -189,7 +186,6 @@ function GlanceBody(props: {
     );
   return (
     <>
-      {props.nextStep}
       <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
         <div className="min-w-0">{props.tickets}</div>
         {summary}
