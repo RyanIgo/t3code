@@ -102,6 +102,24 @@ describe("work items", () => {
     ).toMatch(/two options/);
   });
 
+  it("#130: keeps the type Rigo gives a reply; untyped stays untyped; agents can't type", () => {
+    const { state } = apply(emptyItems(), { op: "create", title: "x" });
+    const typed = apply(state, { op: "comment", item: 1, text: "show totals", reply: "feedback" });
+    expect(typed.comment.reply).toBe("feedback");
+    expect(typed.item.changes.at(-1).what).toMatch(/^feedback \(how you work/);
+    const plain = apply(typed.state, { op: "comment", item: 1, text: "fyi" });
+    expect(plain.comment).not.toHaveProperty("reply");
+    expect(
+      changeItems(plain.state, { op: "comment", item: 1, text: "t", reply: "rant" }, ctx()).error,
+    ).toMatch(/reply type/);
+    const agent = apply(
+      plain.state,
+      { op: "comment", item: 1, text: "t", reply: "feedback" },
+      "agent",
+    );
+    expect(agent.comment).not.toHaveProperty("reply");
+  });
+
   it("moves status with the cards: test, fail back to agent, all passed to done", () => {
     let { state } = apply(emptyItems(), { op: "create", title: "x" });
     const t1 = apply(

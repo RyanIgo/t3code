@@ -217,6 +217,54 @@ describe("auditContext", () => {
     expect(context.bypasses).toEqual([]);
   });
 
+  it("#130: lists Rigo's Feedback replies in the window for the agent that built the item", () => {
+    const doc = {
+      ...auditorDoc(),
+      accountability: { findings: [], lastRunAt: "2026-12-10T09:00:00Z" },
+      workItems: {
+        [DEV]: {
+          items: [
+            {
+              number: 3,
+              title: "Totals",
+              status: "test",
+              helper: { thread: "helper-chat" },
+              comments: [
+                {
+                  id: "a",
+                  kind: "note",
+                  reply: "feedback",
+                  at: "2026-12-10T08:00:00Z",
+                  text: "old",
+                },
+                {
+                  id: "b",
+                  kind: "note",
+                  reply: "feedback",
+                  at: "2026-12-10T09:30:00Z",
+                  text: "show totals",
+                },
+                { id: "c", kind: "note", reply: "other", at: "2026-12-10T09:31:00Z", text: "fyi" },
+                { id: "d", kind: "note", at: "2026-12-10T09:32:00Z", text: "untyped" },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const context = auditContext(doc, { nowMs: Date.parse("2026-12-10T10:00:00Z"), roles: {} });
+    expect(context.feedback).toEqual([
+      {
+        threadId: DEV,
+        item: 3,
+        title: "Totals",
+        at: "2026-12-10T09:30:00Z",
+        text: "show totals",
+        agent: "helper-chat",
+      },
+    ]);
+  });
+
   it("#89: lists Rigo's Deploy anyway presses as information, never a break", () => {
     const doc = {
       ...auditorDoc(),
