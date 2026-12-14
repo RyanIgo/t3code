@@ -1,5 +1,12 @@
 import { useRouter } from "@tanstack/react-router";
-import { CircleCheckBigIcon, Maximize2Icon, PlusIcon, XIcon } from "lucide-react";
+import {
+  CircleCheckBigIcon,
+  Maximize2Icon,
+  PinIcon,
+  PinOffIcon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -35,6 +42,7 @@ import { settle } from "../settle";
 import { StatusPill } from "../workItems/ItemStatusPicker";
 import { type ItemsMeta, timeAgo, type WorkItem } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
+import { usePinnedChats } from "../sidebar/pinnedChats";
 import { useItemHref, useOpenItem } from "./desktopParts";
 import {
   CARD_STATUS,
@@ -444,6 +452,7 @@ function PreviewBody(props: {
         </h2>
         <StatusChip status={card.status} />
         <span className="ms-auto flex shrink-0 items-center gap-1.5">
+          {card.chat ? <PinButton chat={card.chat} /> : null}
           {href && card.chat ? (
             <Button
               size="sm"
@@ -553,5 +562,29 @@ function PreviewItems(props: { readonly chat: PreviewChat }) {
       </h3>
       {body}
     </>
+  );
+}
+
+/** Pin to sidebar: adds the chat to the sidebar's Pinned view (or takes it off). */
+function PinButton(props: { readonly chat: PreviewChat }) {
+  const { isPinned, pin, unpin } = usePinnedChats();
+  const { environmentId, threadId } = props.chat;
+  if (environmentId === null)
+    return (
+      <Button size="sm" variant="outline" disabled title="Its machine hasn't reported in">
+        <PinIcon /> Pin to sidebar
+      </Button>
+    );
+  const ref = { environmentId, threadId };
+  const pinned = isPinned(ref);
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      aria-pressed={pinned}
+      onClick={() => void (pinned ? unpin(ref) : pin(ref)).catch(failToast)}
+    >
+      {pinned ? <PinOffIcon /> : <PinIcon />} {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
+    </Button>
   );
 }
