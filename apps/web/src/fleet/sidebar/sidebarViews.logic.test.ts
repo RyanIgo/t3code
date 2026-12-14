@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { UrgentRow } from "../phoneNow/phoneNowData";
-import { compactNeed } from "./sidebarViews.logic";
+import { compactNeed, pinContext } from "./sidebarViews.logic";
 
 const need = (kind: string, item: { number: number; title: string } | null) =>
   ({
@@ -43,5 +43,18 @@ describe("compactNeed", () => {
       title: "BizDev",
       hover: "BizDev Leads · 2 questions",
     });
+  });
+});
+
+describe("pinContext", () => {
+  it("names the repo and the kind of chat", () => {
+    expect(pinContext({ app: "Precon", group: "tickets" })).toBe("Precon · Ticket");
+    expect(pinContext({ app: "Precon", group: "frontend" })).toBe("Precon · Front-end");
+  });
+  it("leaves out what it doesn't know", () => {
+    expect(pinContext({ app: "Precon", group: "other" })).toBe("Precon");
+    expect(pinContext({ app: null, group: "developer" })).toBe("Developer");
+    expect(pinContext({ app: null, group: "other" })).toBeNull();
+    expect(pinContext(null)).toBeNull();
   });
 });

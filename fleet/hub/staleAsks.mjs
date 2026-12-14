@@ -2,6 +2,7 @@
 // desk.mjs `asks --hook` at each turn's end), and the hub's backstop: an ask whose chat moved on
 // is tagged "may be settled" and its agent woken once to confirm or clear it.
 
+import { shortQuestionId } from "./questionIds.mjs";
 import { ASKS_REF, ASKS_TITLE, withAsks } from "./workItems.mjs";
 
 const DESK = "node ~/.claude/skills/dev-desk/desk.mjs";
@@ -26,7 +27,7 @@ const afterHandBack = (item, comment) =>
 const withDev = (entry) => Boolean(entry?.routed && !entry.escalatedAt);
 
 /** The item asks still open on a chat's Work Items: raised blocks and question cards. */
-export function itemAsks(state) {
+export function itemAsks(state, { uniqueIds = false } = {}) {
   const asks = [];
   // #90: the pinned Agent asks entry's questions count too (`items unask asks <id>`).
   for (const item of withAsks(state)) {
@@ -50,16 +51,17 @@ export function itemAsks(state) {
     for (const card of item.comments ?? []) {
       if (card.kind !== "question" || card.answer || card.withdrawnAt) continue;
       if (withDev(card) || !afterHandBack(item, card)) continue;
+      const short = shortQuestionId(item, card.id, { unique: uniqueIds });
       asks.push({
         key: `question:${item.id}:${card.id}`,
         kind: "question",
         item: ref,
         text: card.text,
         at: card.at,
-        clear: `${DESK} items unask ${n} ${card.id.slice(0, 8)}`,
+        clear: `${DESK} items unask ${n} ${short}`,
         rewrite: item.general
-          ? `${DESK} items unask ${n} ${card.id.slice(0, 8)}, then items ask-general "<new question>" "<choice>" "<choice>"`
-          : `${DESK} items unask ${n} ${card.id.slice(0, 8)}, then items ask ${n} "<new question>" "<choice>" "<choice>"`,
+          ? `${DESK} items unask ${n} ${short}, then items ask-general "<new question>" "<choice>" "<choice>"`
+          : `${DESK} items unask ${n} ${short}, then items ask ${n} "<new question>" "<choice>" "<choice>"`,
         label: item.general ? `question on ${ASKS_TITLE}` : `question on ${n}`,
       });
     }
@@ -116,8 +118,8 @@ export function waitingItemNumbers(state) {
  * roster "waiting" line (doc.work[thread].waitingOnRigo), and tickets it is the agent of that wait
  * on him. `tickets` is the ticket list (projects.mjs ticketList). Oldest first.
  */
-export function chatAsks(doc, tickets, threadId) {
-  const asks = itemAsks(doc?.workItems?.[threadId]);
+export function chatAsks(doc, tickets, threadId, { uniqueIds = false } = {}) {
+  const asks = itemAsks(doc?.workItems?.[threadId], { uniqueIds });
   const work = doc?.work?.[threadId];
   if (work?.waitingOnRigo)
     asks.push({
@@ -227,7 +229,14 @@ export function settleWakeMessage(asks) {
  * once it has sat idle, unless the hub or the end-of-turn check (#76: `reminded`) already reminded
  * of them since Rigo last wrote. Never over another pending wake. Returns the state, or null.
  */
-export function planSettleWake(state, threadId, thread, at, reminded = {}) {
+export function planSettleWake(
+  state,
+  threadId,
+  thread,
+  at,
+  reminded = {},
+  { uniqueIds = false } = {},
+) {
   if (!state || !thread || state.wake) return null;
   const nowMs = Date.parse(at);
   const spoke = rigoSpokeAt(thread);
@@ -235,7 +244,7 @@ export function planSettleWake(state, threadId, thread, at, reminded = {}) {
   const completed = time(thread.latestRunCompletedAt);
   if (completed === null || completed < spoke || nowMs - completed < SETTLE_WAKE_IDLE_MS)
     return null;
-  const open = itemAsks(state);
+  const open = itemAsks(state, { uniqueIds });
   const woken = state.settleWoken ?? {};
   const latest = (key) => [woken[key], reminded?.[key]].filter(Boolean).toSorted().at(-1) ?? null;
   const due = open.filter((ask) => movedOn(thread, ask.at) && remindDue(latest(ask.key), spoke));
