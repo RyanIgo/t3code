@@ -77,6 +77,10 @@ fi
 if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
   echo "Copying the hub data from $from…"
   mkdir -p "$state/data" && chmod 700 "$state/data"
+  # The "t3hub" SSH alias exists only on some machines; elsewhere the hub takes root over Tailscale.
+  if [[ "$from" == t3hub ]] && ! ssh -o BatchMode=yes -o ConnectTimeout=6 t3hub true 2>/dev/null; then
+    from="root@t3-hub"
+  fi
   rsync -rlpt --delete --exclude github-token --exclude push-subscriptions.json --exclude push-vapid.json "$from:t3-fleet-hub/data/" "$state/data/"
 fi
 # The hub owner's login: ask the hub who this machine's user is (no SSH, so no Tailscale SSH
