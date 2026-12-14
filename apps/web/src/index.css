@@ -2798,3 +2798,19 @@ html[data-fleet-tabbar="svh"] [data-slot="sidebar-wrapper"] .h-svh {
     max-height: 100% !important;
   }
 }
+
+/* Visual separation (flag dc5009f76861), light mode only: the Home side panel gets a
+   soft cool tint, Work Items a soft warm one, so each reads as its own area at a glance, and
+   a thin pink line (the guest/pink token) marks where the right panel starts. The root
+   attribute is set by AppSidebarLayout while the flag is on. Unlayered so it beats the
+   components' own background utilities. */
+html[data-visual-separation]:not(.dark) [data-slot="sidebar-inner"] {
+  background-color: oklch(0.972 0.014 240);
+}
+html[data-visual-separation]:not(.dark) [data-work-items] {
+  background-color: oklch(0.978 0.016 80);
+}
+html[data-visual-separation]:not(.dark)
+  [data-preview-panel-mode="inline"][data-preview-panel-maximized="false"] {
+  border-left: 2px solid var(--guest);
+}
