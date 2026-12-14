@@ -87,6 +87,25 @@ export function keepWorkingLogins(incomingText, currentText, now = Date.now()) {
   return changed ? { text: JSON.stringify(incoming), kept } : { text: incomingText, kept };
 }
 
+/**
+ * The catalog as the hub serves it: device-bound (DPoP) logins and relay tokens left out, whatever
+ * is stored (a catalog saved before the guard may hold some). The stored text is not changed.
+ */
+export function servedCatalog(text) {
+  const catalog = parse(text);
+  if (catalog === null || typeof catalog !== "object" || Array.isArray(catalog)) return text;
+  let changed = false;
+  if (Array.isArray(catalog.credentials) && catalog.credentials.some(deviceBound)) {
+    catalog.credentials = catalog.credentials.filter((entry) => !deviceBound(entry));
+    changed = true;
+  }
+  if (Array.isArray(catalog.remoteDpopTokens) && catalog.remoteDpopTokens.length > 0) {
+    catalog.remoteDpopTokens = [];
+    changed = true;
+  }
+  return changed ? JSON.stringify(catalog) : text;
+}
+
 /** A machine's name for Rigo: its profile's label, else the host in its connection id. */
 function machineName(catalog, connectionId) {
   const profile = (catalog.profiles ?? []).find((entry) => entry?.connectionId === connectionId);

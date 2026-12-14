@@ -117,7 +117,10 @@ export function withDeviceLogins(
   };
 }
 
-/** The hub's saved text as this device keeps it: with its own device-bound logins added back. */
+/**
+ * The hub's saved text as this device keeps it: never another device's device-bound logins or
+ * relay tokens (an older hub may still serve them), with this device's own added back.
+ */
 export function hubTextForDevice(hubText: string, deviceText: string | null): string {
   const parseText = (text: string | null): CatalogDocument | null => {
     try {
@@ -131,8 +134,8 @@ export function hubTextForDevice(hubText: string, deviceText: string | null): st
   };
   const hub = parseText(hubText);
   if (hub === null) return hubText;
-  const kept = withDeviceLogins(hub, parseText(deviceText));
-  return kept === hub ? hubText : JSON.stringify(kept);
+  const kept = JSON.stringify(withDeviceLogins(sharedCatalog(hub), parseText(deviceText)));
+  return kept === JSON.stringify(hub) ? hubText : kept;
 }
 
 export function countTargets(document: CatalogDocument | null): number {

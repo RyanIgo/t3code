@@ -125,6 +125,19 @@ describe("withDeviceLogins", () => {
       bound("c"),
     ]);
   });
+
+  // regression: an older hub served another device's device-bound logins and relay tokens, and
+  // a fresh device took them into its own list.
+  it("never takes another device's device-bound logins or relay tokens from the hub", () => {
+    const hubText = JSON.stringify({
+      ...doc(["a", "z"]),
+      credentials: [shared("a"), bound("z")],
+      remoteDpopTokens: [{ environmentId: "env-fake", accessToken: "fake-relay" }],
+    });
+    const taken = JSON.parse(hubTextForDevice(hubText, null));
+    expect(taken.credentials).toEqual([shared("a")]);
+    expect(taken.remoteDpopTokens).toEqual([]);
+  });
 });
 
 describe("hasRemoteAdditions", () => {
