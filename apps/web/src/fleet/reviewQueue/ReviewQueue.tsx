@@ -56,9 +56,10 @@ const PHONE_FIRST = 3;
  * grouped by chat; a row opens in a pop-up, and finishing it returns to the list.
  * Draws nothing with its release flag off.
  */
-export function ReviewQueue(props: { readonly phone?: boolean }) {
+export function ReviewQueue(props: { readonly phone?: boolean; readonly app?: string }) {
   const on = useReviewQueueOn();
-  const rows = useReviewRows();
+  const everyRow = useReviewRows();
+  const rows = props.app ? everyRow.filter((row) => row.app === props.app) : everyRow;
   const nowMs = Date.parse(useNowMinute());
   const counts = whereCounts(rows);
   // The phone starts on what can be done on the phone, when there is any.
@@ -471,6 +472,42 @@ function PageBody(props: { readonly row: ReviewRow; readonly onFinished: () => v
           Marked another way
         </Button>
       </div>
+    </>
+  );
+}
+
+/**
+ * One line on a repo page: how many of its cards, mockups and sheets wait in the review queue.
+ * It opens the same list, this repo only. Draws nothing when none wait or the flag is off.
+ */
+export function RepoReviewLine(props: { readonly app: string; readonly phone?: boolean }) {
+  const on = useReviewQueueOn();
+  const rows = useReviewRows().filter((row) => row.app === props.app);
+  const [open, setOpen] = useState(false);
+  if (!on || rows.length === 0) return null;
+  const parts = kindChips(rows).map((chip) => `${chip.label.toLowerCase()} ${chip.n}`);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        data-repo-review=""
+        className="flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+      >
+        <ListChecksIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-sm">
+          <span className="font-semibold">For your review · {rows.length}</span>
+          <span className="text-muted-foreground">: {parts.join(", ")}</span>
+        </span>
+        <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogPopup bottomStickOnMobile={false} className="max-h-[90dvh] w-full sm:max-w-xl">
+          <div className="min-h-0 overflow-y-auto p-4">
+            <ReviewQueue app={props.app} {...(props.phone ? { phone: true } : {})} />
+          </div>
+        </DialogPopup>
+      </Dialog>
     </>
   );
 }
