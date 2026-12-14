@@ -4,6 +4,7 @@ import { chatHref, itemHref } from "../fleetLinks";
 import { createHubResource } from "../hubResource";
 import { postHub } from "../hubPost";
 import { changeWorkItems } from "../workItems/workItemsStore";
+import { useReleaseFlag } from "../releaseFlags";
 
 /** The four Needs you types: blocking, question, pre-release, post-release. */
 const NeedType = Schema.Literals(["blocking", "question", "pre-release", "post-release"]);
@@ -39,6 +40,8 @@ const Need = Schema.Struct({
   finding: Schema.optional(Schema.String),
   /** Shared machine logins expire on this day; clears once they are re-paired. */
   loginExpiry: Schema.optional(Schema.String),
+  /** #88: a machine whose hub key waits for Rigo's Allow (its environment id); older hubs leave it out. */
+  machineKey: Schema.optional(Schema.String),
   /** Which of the repo's agents asked ("Front-end developer"); older hubs leave it out. */
   agent: Schema.optional(Schema.NullOr(Schema.String)),
   kind: Schema.Literals(["stuck", "approval", "question", "issue"]),
@@ -249,8 +252,20 @@ const resource = createHubResource(
   { live: true },
 );
 
-/** The Needs you list; empty off the hub. Refreshes every 15 s. */
-export const useNeeds = resource.useValue;
+/** #88: per-machine hub keys and per-chat tokens (the hub's Allow / Decline entries). */
+const CHAT_TOKENS_FLAG = "647b3619f620";
+
+/**
+ * The Needs you list; empty off the hub. Refreshes every 15 s. A machine-key entry shows only
+ * while its release flag is on (the hub sends them only then too).
+ */
+export function useNeeds(): NeedsList {
+  const list = resource.useValue();
+  const keysOn = useReleaseFlag(CHAT_TOKENS_FLAG);
+  return keysOn || !list.needs.some((need) => need.machineKey !== undefined)
+    ? list
+    : { ...list, needs: list.needs.filter((need) => need.machineKey === undefined) };
+}
 export const refreshNeeds = resource.refresh;
 
 const NEED_LABEL: Record<Need["kind"], string> = {
@@ -333,9 +348,20 @@ export function snoozeTimes(
  * record (#80, #99), anything else is a change to its chat's Work Items.
  */
 export function answerNeed(
-  need: Parameters<typeof needAnswerBody>[0] & { readonly threadId: string },
+  need: Parameters<typeof needAnswerBody>[0] & {
+    readonly threadId: string;
+    readonly machineKey?: string | undefined;
+  },
   answer: string,
 ): Promise<unknown> {
+  // #88: Allow or Decline a machine's hub key; the hub takes it only from Rigo's page.
+  // Only the two buttons answer it: a "Got it" or a reply must never allow a key.
+  if (need.machineKey !== undefined)
+    return answer === "Allow" || answer === "Decline"
+      ? postHub(`/fleet/machine-keys/${encodeURIComponent(need.machineKey)}`, {
+          outcome: answer === "Decline" ? "decline" : "allow",
+        })
+      : Promise.reject(new Error("Allow or Decline the machine's key."));
   // #80: Wrong tunes the auditor; anything else (Resolved, Got it) marks it handled.
   if (need.finding !== undefined)
     return postHub(`/fleet/accountability/findings/${encodeURIComponent(need.finding)}`, {

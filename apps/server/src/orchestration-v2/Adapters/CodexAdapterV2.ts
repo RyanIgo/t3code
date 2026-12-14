@@ -71,6 +71,7 @@ import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
 import { oauthCallbackUrl } from "@t3tools/shared/oauthCallback";
+import { hubTokenEnvironment } from "@t3tools/shared/fleetChatToken";
 import type {
   ChatAttachment,
   OrchestrationV2AppThread,
@@ -1776,6 +1777,10 @@ function codexThreadRuntimeParams(input: {
           tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
+  // #88: the chat's fleet hub token, when this machine has a hub key.
+  const hubToken = Object.entries(
+    input.threadId === null ? {} : hubTokenEnvironment(input.threadId),
+  );
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
@@ -1790,12 +1795,21 @@ function codexThreadRuntimeParams(input: {
         ? {}
         : {
             [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
+            // #88: and its fleet hub token (redacted from protocol logs: the key ends in "token").
+            ...Object.fromEntries(
+              hubToken.map(([name, value]) => [`shell_environment_policy.set.${name}`, value]),
+            ),
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
               (input.stdioMcpServers ?? []).map((name) => [
                 `mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`,
                 input.threadId,
               ]),
+            ),
+            ...Object.fromEntries(
+              (input.stdioMcpServers ?? []).flatMap((name) =>
+                hubToken.map(([variable, value]) => [`mcp_servers.${name}.env.${variable}`, value]),
+              ),
             ),
           }),
       ...(t3Server === undefined

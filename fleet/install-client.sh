@@ -154,6 +154,25 @@ install_fleet_server() {
   echo "The standard server is kept at $bin_dir/t3.upstream; undo with: fleet/install-client.sh --restore"
 }
 
+# #88: this machine's own fleet hub key, made once and kept (only machines with a hub). T3 sends it
+# with its chat reports and derives each chat's token from it. Never printed.
+install_machine_key() {
+  local file="$HOME/.config/t3-fleet/machine-key"
+  [[ -f "$HOME/.config/t3-fleet/hub-url" ]] || return 0
+  if [[ -s "$file" ]]; then
+    echo "Fleet hub key: kept this machine's key."
+    return 0
+  fi
+  node -e '
+const fs = require("node:fs");
+try {
+  fs.writeFileSync(process.argv[1], require("node:crypto").randomBytes(32).toString("base64url") + "\n", { mode: 0o600, flag: "wx" });
+} catch (error) {
+  if (error.code !== "EEXIST") throw error;
+}' "$file"
+  echo "Fleet hub key: made this machine's own key (private to this user)."
+}
+
 # Agent skills that teach agents the fork's features, for Claude Code and Codex.
 install_agent_skills() {
   local skill name target
@@ -509,6 +528,7 @@ if [[ -n "$hub" ]]; then
   printf '%s\n' "$hub" > "$HOME/.config/t3-fleet/hub-url"
   echo "Agents here publish artifacts to $hub."
 fi
+install_machine_key
 
 detach_if_inside_t3
 

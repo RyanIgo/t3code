@@ -70,6 +70,17 @@ async function bounce(message) {
   fail(message);
 }
 
+/**
+ * #86: the chat T3 runs this in, so the hub can refuse a write that names another chat; #88: and
+ * the token T3 gave that chat, which proves it. Never printed.
+ */
+function chatHeaders() {
+  return {
+    ...(process.env.T3CODE_THREAD_ID ? { "x-t3-thread": process.env.T3CODE_THREAD_ID } : {}),
+    ...(process.env.T3CODE_HUB_TOKEN ? { "x-t3-chat-token": process.env.T3CODE_HUB_TOKEN } : {}),
+  };
+}
+
 async function call(path, init = {}) {
   let response;
   try {
@@ -77,8 +88,7 @@ async function call(path, init = {}) {
       ...init,
       headers: {
         "content-type": "application/json",
-        // #86: the chat T3 runs this in, so the hub can refuse a write that names another chat.
-        ...(process.env.T3CODE_THREAD_ID ? { "x-t3-thread": process.env.T3CODE_THREAD_ID } : {}),
+        ...chatHeaders(),
       },
       signal: AbortSignal.timeout(20_000),
     });
@@ -309,7 +319,7 @@ async function asks(options) {
       const post = (body) =>
         fetch(`${origin}/fleet/workitems/${encodeURIComponent(threadId)}`, {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", ...chatHeaders() },
           body: JSON.stringify({ ...body, by: "agent" }),
           signal: AbortSignal.timeout(4_000),
         }).catch(() => undefined);
