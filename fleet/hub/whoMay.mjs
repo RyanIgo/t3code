@@ -68,6 +68,8 @@ export const WHO_MAY = {
   foryou: row(YES),
   "release-propose": row(YES),
   "release-cut": row(YES),
+  // The dev thread records a fix made on a batch's release branch.
+  "release-fix": row(YES),
   "release-hand": row(YES),
   "release-withdraw": row(YES, YES),
   // Check-ins any working chat makes.

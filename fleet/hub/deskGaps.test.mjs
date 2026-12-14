@@ -1,0 +1,293 @@
+// Gaps between what the desk says and what the hub does: flag, helper questions, holds, release fixes.
+import { describe, expect, it } from "vite-plus/test";
+
+import { needsList } from "./needs.mjs";
+import { planHelperWake } from "./stalls.mjs";
+import { changeItems, emptyItems, flagOffReason, itemsView } from "./workItems.mjs";
+import { flagBody } from "../skills/dev-desk/flagArgs.mjs";
+import { unbatchedUnflagged } from "../skills/dev-desk/releaseCut.mjs";
+
+const DEV = "dev-thread-0001";
+const HELPER = "helper-thread-0001";
+const at = (minute) => `2026-12-14T10:${String(minute).padStart(2, "0")}:00.000Z`;
+/** One op on the dev thread's items. `role` set: the who-may-do-what rules are on (#93). */
+const run = (state, body, minute, { by = "agent", actor = DEV, role = null } = {}) =>
+  changeItems(state, body, { at: at(minute), by, id: `w${minute}`, actor, owner: DEV, role });
+const step = (...args) => {
+  const result = run(...args);
+  if (result.error) throw new Error(result.error);
+  return result;
+};
+const asRigo = { by: "Rigo", actor: undefined, role: "rigo" };
+const asDev = { role: "dev" };
+const needs = (state) => needsList({ [DEV]: state }, new Map(), Date.parse(at(59))).needs;
+
+/** #18's case: a legacy item (made before flags, flagged false) that Rigo passed: done. */
+function legacyDone() {
+  let { state } = step(emptyItems(), { op: "create", title: "Phone bottom bar" }, 0, asRigo);
+  state.items[0].flagged = false;
+  state = step(state, { op: "status", item: 1, status: "done" }, 1, asRigo).state;
+  return state;
+}
+
+describe("#112: `items flag N flagged` on a done item", () => {
+  it("the old body (only take back a `none`) is refused with the reason, not answered done", () => {
+    const state = legacyDone();
+    const result = run(state, { op: "flag", item: 1, none: null }, 2, asDev);
+    expect(result.error).toMatch(/nothing to take back/);
+    expect(result.error).toContain("items flag 1 on");
+  });
+
+  it("`flagged` now puts it behind its flag, so it stops blocking batches", () => {
+    let state = legacyDone();
+    state.items[0].progress = { stage: "merged" };
+    // The cut guard: a batch without #1 is refused while #1 ships with no flag.
+    expect(unbatchedUnflagged(state.items, { items: [] }).map((item) => item.number)).toEqual([1]);
+    state = step(state, flagBody(1, ["1", "flagged"]), 2, asDev).state;
+    expect(itemsView(state).items[0].flagged).toBe(true);
+    expect(flagOffReason(state, state.items[0])).toBeNull();
+    expect(unbatchedUnflagged(state.items, { items: [] })).toEqual([]);
+  });
+
+  it("`flagged` still takes back a `none` on an item that had one", () => {
+    let { state } = step(emptyItems(), { op: "create", title: "Schema" }, 0, asRigo);
+    state = step(state, flagBody(1, ["1", "none", "schema", "change"]), 1, asDev).state;
+    expect(state.items[0].unflaggable).toMatchObject({ reason: "schema change" });
+    state = step(state, flagBody(1, ["1", "flagged"]), 2, asDev).state;
+    expect(state.items[0]).not.toHaveProperty("unflaggable");
+    expect(state.items[0].flagged).toBe(true);
+  });
+
+  it("the desk's words map to the bodies the hub reads", () => {
+    expect(flagBody(3, ["3", "flagged"])).toEqual({
+      op: "flag",
+      item: 3,
+      none: null,
+      flagged: true,
+    });
+    expect(flagBody(3, ["3", "on"])).toEqual({ op: "flag", item: 3, flagged: true });
+    expect(flagBody(3, ["3", "reverted", "abc1234"])).toEqual({
+      op: "flag",
+      item: 3,
+      reverted: true,
+      revert: "abc1234",
+    });
+    expect(flagBody(3, ["3", "my-flag"])).toEqual({ op: "flag", item: 3, name: "my-flag" });
+  });
+});
+
+describe("#114: the wake says where a helper's question went, and the dev thread can act on it", () => {
+  const ask = {
+    op: "comment",
+    item: 1,
+    kind: "question",
+    type: "question",
+    text: "Archive the 302 chats now?",
+    options: ["Yes", "Later"],
+    by: "agent",
+  };
+  const wakeFor = (state, asked, body = ask) => {
+    planHelperWake(state, body, state.items[0], {
+      at: at(5),
+      id: "w5",
+      actor: HELPER,
+      owner: DEV,
+      comment: asked.comment ?? null,
+    });
+    return state.phoneWakes.at(-1).text;
+  };
+  const withItem = () =>
+    step(emptyItems(), { op: "create", title: "Fleet audit" }, 0, asRigo).state;
+
+  it("rules on: the question is on Rigo's list, and the wake says so (bc3ab5d2's case)", () => {
+    const asked = step(withItem(), ask, 1, { actor: HELPER, role: "helper" });
+    const { state } = asked;
+    expect(asked.comment.routed).toBeUndefined();
+    expect(needs(state)).toHaveLength(1);
+    const wake = wakeFor(state, asked);
+    expect(wake).not.toContain("NOT on Rigo's Needs you");
+    expect(wake).toContain("went straight to Rigo's Needs you");
+    const ref = asked.comment.id.slice(0, 8);
+    expect(wake).toContain(`items unask 1 ${ref}`);
+    expect(wake).not.toContain("items answer");
+    expect(wake).not.toContain("items escalate");
+    // What the wake offers works; what it no longer offers is what the hub refuses.
+    expect(
+      run(state, { op: "answer", item: 1, question: ref, answer: "Yes" }, 6, asDev).error,
+    ).toMatch(/Only Rigo answers/);
+    const taken = step(
+      state,
+      { op: "withdraw-question", item: 1, question: ref, reason: "answered the helper" },
+      6,
+      asDev,
+    ).state;
+    expect(needs(taken)).toEqual([]);
+  });
+
+  it("rules on: a raised question block is Rigo's too, and the wake says unblock (aecfc787's case)", () => {
+    const body = {
+      op: "block",
+      item: 1,
+      kind: "question",
+      type: "question",
+      text: "Which machine runs the batch?",
+      by: "agent",
+    };
+    const blocked = step(withItem(), body, 1, { actor: HELPER, role: "helper" });
+    const { state } = blocked;
+    expect(state.items[0].blocked.routed).toBeUndefined();
+    const wake = wakeFor(state, blocked, body);
+    expect(wake).toContain("went straight to Rigo's Needs you");
+    expect(wake).toContain("items unblock 1");
+    expect(wake).not.toContain("escalate");
+    expect(run(state, { op: "escalate", item: 1, question: "block" }, 6, asDev).error).toBeTruthy();
+    expect(
+      step(state, { op: "block", item: 1, clear: true }, 6, asDev).state.items[0].blocked,
+    ).toBeFalsy();
+  });
+
+  it("rules off (#74): still with the dev thread first; answer and escalate work as the wake says", () => {
+    const asked = step(withItem(), ask, 1, { actor: HELPER });
+    const { state } = asked;
+    expect(asked.comment.routed).toBe(HELPER);
+    const wake = wakeFor(state, asked);
+    expect(wake).toContain("NOT on Rigo's Needs you");
+    const ref = asked.comment.id.slice(0, 8);
+    expect(
+      step(state, { op: "answer", item: 1, question: ref, answer: "Yes" }, 6).error,
+    ).toBeUndefined();
+  });
+});
+
+describe("#115: Waiting or Parked can't hide a question from Rigo", () => {
+  const withQuestion = () => {
+    const { state } = step(emptyItems(), { op: "create", title: "Mockup" }, 0, asRigo);
+    return step(
+      state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Mark up the mockup, then I build it.",
+        options: ["Done", "Skip"],
+      },
+      1,
+      asDev,
+    );
+  };
+
+  it("the agent's move to Waiting or Parked is refused while it's open, with how to resolve it", () => {
+    const { state, comment } = withQuestion();
+    expect(needs(state)).toHaveLength(1);
+    for (const status of ["waiting", "parked"]) {
+      const result = run(state, { op: "status", item: 1, status, reason: "on Rigo" }, 2, asDev);
+      expect(result.error).toMatch(/hide it from his Needs you/);
+      expect(result.error).toContain(`items unask 1 ${comment.id.slice(0, 8)}`);
+    }
+    // Other moves are fine.
+    expect(run(state, { op: "status", item: 1, status: "agent" }, 2, asDev).error).toBeUndefined();
+  });
+
+  it("after the question is answered or taken back, it can wait", () => {
+    const { state, comment } = withQuestion();
+    const answered = step(
+      state,
+      { op: "answer", item: 1, question: comment.id, answer: "Done" },
+      2,
+      asRigo,
+    ).state;
+    expect(
+      run(answered, { op: "status", item: 1, status: "waiting", reason: "on IT" }, 3, asDev).error,
+    ).toBeUndefined();
+    const taken = step(
+      state,
+      { op: "withdraw-question", item: 1, question: comment.id, reason: "settled" },
+      2,
+      asDev,
+    ).state;
+    expect(
+      run(taken, { op: "status", item: 1, status: "parked", reason: "next week" }, 3, asDev).error,
+    ).toBeUndefined();
+  });
+
+  it("a raised question to Rigo blocks it too; Rigo himself may still park the item", () => {
+    const { state } = step(emptyItems(), { op: "create", title: "Mockup" }, 0, asRigo);
+    const blocked = step(
+      state,
+      { op: "block", item: 1, kind: "question", type: "question", text: "Which layout?" },
+      1,
+      asDev,
+    ).state;
+    expect(
+      run(blocked, { op: "status", item: 1, status: "waiting", reason: "x" }, 2, asDev).error,
+    ).toContain("items unblock 1");
+    expect(
+      run(blocked, { op: "status", item: 1, status: "parked", reason: "later" }, 2, asRigo).error,
+    ).toBeUndefined();
+  });
+});
+
+describe("#117: a fix on the release branch moves the batch's release commit", () => {
+  const OLD = "5cab33ff16aa";
+  const NEW = "3cfc6118f4bb";
+  function approvedCut() {
+    let { state } = step(emptyItems(), { op: "create", title: "Repo glance" }, 0, asRigo);
+    state = step(state, { op: "status", item: 1, status: "done" }, 1, asRigo).state;
+    state = step(state, { op: "release-propose", items: [1], summary: "Glance" }, 2, asDev).state;
+    state = step(state, { op: "release-approve", batch: 1 }, 3, asRigo).state;
+    return step(
+      state,
+      { op: "release-cut", batch: 1, branch: "release/b1-x", commit: OLD, from: "aaaa111" },
+      4,
+      asDev,
+    ).state;
+  }
+  const fix = { op: "release-fix", batch: 1, branch: "release/b1-x", commit: NEW, previous: OLD };
+
+  it("records the new commit, keeps the old one in its fixes, and logs the move", () => {
+    const state = step(
+      approvedCut(),
+      { ...fix, reason: "Mac build: rename repoGlance" },
+      5,
+      asDev,
+    ).state;
+    const batch = itemsView(state).batches[0];
+    expect(batch.release).toMatchObject({ branch: "release/b1-x", commit: NEW, from: "aaaa111" });
+    expect(batch.release.fixes).toEqual([
+      expect.objectContaining({
+        from: OLD,
+        commit: NEW,
+        by: DEV,
+        reason: "Mac build: rename repoGlance",
+      }),
+    ]);
+    expect(batch.log.at(-1)).toMatchObject({ what: "release branch fixed" });
+    expect(batch.log.at(-1).note).toContain(`${OLD.slice(0, 10)} -> ${NEW.slice(0, 10)}`);
+  });
+
+  it("refuses a stale previous commit, another branch, the same commit, Rigo, helpers, and no cut", () => {
+    const state = approvedCut();
+    expect(run(state, { ...fix, previous: "deadbeef" }, 5, asDev).error).toMatch(
+      /records 5cab33ff16/,
+    );
+    expect(run(state, { ...fix, branch: "release/b2-y" }, 5, asDev).error).toMatch(
+      /release branch is release\/b1-x/,
+    );
+    expect(run(state, { ...fix, commit: OLD }, 5, asDev).error).toMatch(/already records/);
+    expect(run(state, fix, 5, asRigo).error).toMatch(/dev thread/);
+    expect(run(state, fix, 5, { actor: HELPER, role: "helper" }).error).toBeTruthy();
+    expect(run(state, { ...fix, commit: "nope" }, 5, asDev).error).toMatch(/names the new commit/);
+  });
+
+  it("a second release-cut is refused (the by-hand workaround), pointing at release fix", () => {
+    const state = approvedCut();
+    const again = run(
+      state,
+      { op: "release-cut", batch: 1, branch: "release/b1-x", commit: NEW },
+      5,
+      asDev,
+    );
+    expect(again.error).toContain("items release fix 1 --at <sha>");
+  });
+});

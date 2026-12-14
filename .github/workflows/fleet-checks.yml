@@ -33,6 +33,10 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
 
+      # #116: two tracked paths (or modules) that differ only in case break a Mac checkout/build.
+      - name: Names that differ only in case
+        run: node fleet/caseCollisions.mjs
+
       - name: Format (fleet files)
         run: vp fmt --check fleet apps/web/src/fleet apps/web/src/components/board
 

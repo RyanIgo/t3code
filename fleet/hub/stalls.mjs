@@ -131,19 +131,31 @@ export function helperEvent(body, { actor, owner }) {
 const DESK = "node ~/.claude/skills/dev-desk/desk.mjs items";
 
 /**
- * #74: the dev thread's wake for a helper's question, with the whole question: it answers what is
- * its own call and escalates only Rigo's (scope, security, cost, anything users see).
+ * #74: the dev thread's wake for a helper's question, with the whole question. With the
+ * who-may-do-what rules on, a question that isn't `routed` is already on Rigo's Needs you and only
+ * he answers it, so the wake says that and how to take it back instead of answer / escalate.
  */
-function questionWake(item, { text, options = [], ref }) {
+function questionWake(item, { text, options = [], ref, routed = true }) {
   const n = item.general ? "asks" : item.number;
+  const where = item.general ? `${item.title} (not about one item)` : `#${n}`;
+  const choices = options.length ? [`Choices: ${options.join(" | ")}`] : [];
+  if (!routed)
+    return [
+      `[Hub] Helper question on ${where} (it went straight to Rigo's Needs you; only Rigo answers it):`,
+      text,
+      ...choices,
+      ref === "block"
+        ? `If it's your call, settle it: ${DESK} unblock ${n}, then tell the helper your answer. Otherwise leave it with Rigo.`
+        : `If it's your call, take it back: ${DESK} unask ${n} ${ref} "<why: you answered the helper>", then tell the helper your answer. Otherwise leave it with Rigo.`,
+    ].join("\n");
   const answer =
     ref === "block"
       ? `${DESK} unblock ${n}, then tell the helper your answer`
       : `${DESK} answer ${n} ${ref} "<answer>", then tell the helper`;
   return [
-    `[Hub] Helper question on ${item.general ? `${item.title} (not about one item)` : `#${n}`} (with you first; it is NOT on Rigo's Needs you):`,
+    `[Hub] Helper question on ${where} (with you first; it is NOT on Rigo's Needs you):`,
     text,
-    ...(options.length ? [`Choices: ${options.join(" | ")}`] : []),
+    ...choices,
     `Answer it yourself if it's yours: ${answer}.`,
     `Escalate only Rigo's calls (scope, security, cost, anything users see): ${DESK} escalate ${n} ${ref}`,
   ].join("\n");
@@ -169,6 +181,12 @@ export function planHelperWake(state, body, item, { at, id, actor, owner, commen
     item.mergeWakes = [...told, { at, sha }].slice(-10);
   }
   const routedBlock = event === "blocked" && item.blocked?.routed && !item.blocked.escalatedAt;
+  // A helper's question block that went straight to Rigo (rules on) is his, not routed.
+  const rigosBlock =
+    event === "blocked" &&
+    item.blocked?.kind === "question" &&
+    !item.blocked.routed &&
+    !item.blocked.answeredAt;
   const text =
     event === "merged"
       ? `[Hub] Helper finished #${item.number}: ${relayText(body.text)}\nNext: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.`
@@ -177,12 +195,14 @@ export function planHelperWake(state, body, item, { at, id, actor, owner, commen
             text: comment?.text ?? String(body.text ?? ""),
             options: comment?.options ?? body.options ?? [],
             ref: String(comment?.id ?? "<question id>").slice(0, 8),
+            routed: comment ? Boolean(comment.routed) : true,
           })
-        : routedBlock
+        : routedBlock || rigosBlock
           ? questionWake(item, {
               text: item.blocked.text,
               options: item.blocked.options ?? [],
               ref: "block",
+              routed: Boolean(routedBlock),
             })
           : `[Hub] Helper blocked on #${item.number}: ${relayText(body.text)}\nDecide it yourself if it's yours; otherwise file it for Rigo.`;
   state.phoneWakes = [
