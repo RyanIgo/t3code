@@ -3,25 +3,20 @@ import { useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 
-import { useReleaseFlag } from "../releaseFlags";
 import { hostSignInOffer, openSignIn, signInState, signInWanted } from "./signIn";
 import { SignInDialog } from "./SignInButton";
 
-/** The release flag for phone sign-in. */
-export const PHONE_SIGN_IN_FLAG = "56128829e1c4";
-
 /**
  * The one sign-in dialog any screen can open (a refused answer's toast, the phone's card).
- * Mounted once in the app layout; does nothing while the flag is off.
+ * Mounted once in the app layout.
  */
 export function SignInOfferHost() {
-  const on = useReleaseFlag(PHONE_SIGN_IN_FLAG);
   const [open, setOpen] = useState(false);
   // Read once so the hub's answer is known before the first refusal.
   signInState.useValue();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the one sign-in offer registration while mounted
-  useEffect(() => (on ? hostSignInOffer(() => setOpen(true)) : undefined), [on]);
-  return on && open ? <SignInDialog onClose={() => setOpen(false)} /> : null;
+  useEffect(() => hostSignInOffer(() => setOpen(true)), []);
+  return open ? <SignInDialog onClose={() => setOpen(false)} /> : null;
 }
 
 /**
@@ -29,9 +24,8 @@ export function SignInOfferHost() {
  * isn't signed in and a password is set.
  */
 export function PhoneSignInCard(props: { readonly className?: string }) {
-  const on = useReleaseFlag(PHONE_SIGN_IN_FLAG);
   const wanted = signInState.useSelect(signInWanted);
-  if (!on || !wanted) return null;
+  if (!wanted) return null;
   return (
     <div
       className={`flex items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 ${props.className ?? ""}`}
