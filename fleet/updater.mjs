@@ -7,6 +7,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { failureText } from "./failureText.mjs";
+import { CLIENT_PATHS } from "./skills/dev-desk/releaseChanges.mjs";
 
 const repo = NodePath.resolve(NodePath.dirname(new URL(import.meta.url).pathname), "..");
 const configDir = NodePath.join(NodeOS.homedir(), ".config", "t3-fleet");
@@ -93,7 +94,8 @@ function clientBehind() {
     return true;
   }
   try {
-    git("diff", "--quiet", installed, "HEAD", "--", "apps/web", "packages");
+    // release-flags.json too: the app is built with the flags, so a flag-only release needs Install.
+    git("diff", "--quiet", installed, "HEAD", "--", ...CLIENT_PATHS);
     return false;
   } catch {
     return true;
