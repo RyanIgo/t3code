@@ -411,6 +411,17 @@ function heldAway(item) {
   return null;
 }
 
+/**
+ * Why a question to Rigo on this item isn't on his Needs you (held, stashed, done), or null when
+ * it is listed. The helper-question wake says "on Rigo's Needs you" only when this is null.
+ */
+export function hiddenFromRigo(item) {
+  if (isHeld(item)) return `the item is ${item.status}`;
+  if (item.stashed) return "the item is stashed";
+  if (item.status === "done") return "the item is done";
+  return null;
+}
+
 /** #74: helper questions (cards and a raised question) waiting on the dev thread. */
 const devQuestions = (item) =>
   item.comments.filter(
@@ -987,8 +998,11 @@ export function changeItems(current, body, context) {
     }
     // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
     if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
-    // A new check or question is Rigo's move again: it takes the item off hold.
-    if (isHeld(item) && isAgent(by) && (kind === "test" || kind === "question") && !helper)
+    // A new check or question is Rigo's move again: it takes the item off hold. A helper's
+    // question that goes to Rigo (not routed to its dev thread) does too, or it would sit hidden
+    // on a held item, which the status rule above refuses for the same reason.
+    const toRigo = kind === "question" ? !comment.routed : !helper;
+    if (isHeld(item) && isAgent(by) && (kind === "test" || kind === "question") && toRigo)
       unhold(item, "test");
     item.comments.push(comment);
     // #98 gap 5: a merge note from any agent records the merge on the item too (the cut guard

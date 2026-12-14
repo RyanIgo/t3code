@@ -110,8 +110,10 @@ describe("#69 release cut", () => {
     NodeFS.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("#117: a release fix is a commit on the release branch on top of the recorded one", () => {
-    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-fix-"));
+  it("#117: a release fix is a commit on origin's release branch on top of the recorded one", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-fix-"));
+    const dir = NodePath.join(root, "work");
+    const origin = NodePath.join(root, "origin.git");
     const git = (...args) =>
       NodeChildProcess.execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
     const commit = (name) => {
@@ -120,33 +122,47 @@ describe("#69 release cut", () => {
       git("commit", "-q", "-m", name);
       return git("rev-parse", "HEAD");
     };
+    NodeFS.mkdirSync(dir);
+    NodeChildProcess.execFileSync("git", ["init", "-q", "--bare", origin]);
     git("init", "-q", "-b", "fleet/dev");
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "t");
+    git("remote", "add", "origin", origin);
+    const branch = "release/b14-x";
+    // What the desk does before the check (it refuses when this fetch fails).
+    const fetch = () => {
+      try {
+        git("fetch", "-q", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
+      } catch {}
+    };
     const base = commit("base");
-    git("checkout", "-q", "-b", "release/b14-x");
+    git("checkout", "-q", "-b", branch);
     const recorded = commit("flags");
     const fix = commit("mac-fix");
-    const branch = "release/b14-x";
-    expect(checkReleaseFix({ cwd: dir, branch, recorded, at: fix.slice(0, 10) })).toBe(fix);
+    const check =
+      (over = {}) =>
+      () =>
+        checkReleaseFix({ cwd: dir, branch, recorded, at: fix, ...over });
+
+    // Missing on origin: the local branch has the fix, but nothing is pushed.
+    fetch();
+    expect(check()).toThrow(/push the release branch first/);
+    // Unpushed: origin has the recorded commit, the fix is only local.
+    git("push", "-q", "origin", `${recorded}:refs/heads/${branch}`);
+    fetch();
+    expect(check()).toThrow(/isn't on origin's release\/b14-x .*push the release branch first/);
+    // Pushed: accepted, by short sha too.
+    git("push", "-q", "origin", branch);
+    fetch();
+    expect(check({ at: fix.slice(0, 10) })()).toBe(fix);
+
     // The recorded commit itself, an older one, a commit off the branch, and junk are refused.
-    expect(() => checkReleaseFix({ cwd: dir, branch, recorded, at: recorded })).toThrow(
-      /already records/,
-    );
-    expect(() => checkReleaseFix({ cwd: dir, branch, recorded: fix, at: recorded })).toThrow(
-      /doesn't descend/,
-    );
+    expect(check({ at: recorded })).toThrow(/already records/);
+    expect(check({ recorded: fix, at: recorded })).toThrow(/doesn't descend/);
     git("checkout", "-q", "fleet/dev");
     const elsewhere = commit("dev-work");
-    expect(() => checkReleaseFix({ cwd: dir, branch, recorded, at: elsewhere })).toThrow(
-      /isn't on release\/b14-x/,
-    );
-    expect(() => checkReleaseFix({ cwd: dir, branch, recorded: base, at: "nope" })).toThrow(
-      /isn't a commit/,
-    );
-    expect(() => checkReleaseFix({ cwd: dir, branch: "release/none", recorded, at: fix })).toThrow(
-      /No branch release\/none/,
-    );
-    NodeFS.rmSync(dir, { recursive: true, force: true });
+    expect(check({ at: elsewhere })).toThrow(/isn't on origin's release\/b14-x/);
+    expect(check({ recorded: base, at: "nope" })).toThrow(/isn't a commit/);
+    NodeFS.rmSync(root, { recursive: true, force: true });
   });
 });
