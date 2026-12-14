@@ -24,13 +24,20 @@ export function batchFlags(items, numbers) {
 
 const STAGE_RANK = { dev: 0, me: 1, everyone: 2 };
 
+const lower = (a, b) => (STAGE_RANK[b] < STAGE_RANK[a] ? b : a);
+
+/** Shipped already (or its merge reverted): it no longer holds a shared flag back. */
+const shipped = (item) => Boolean(item.deployedAt || item.live || item.reverted);
+
 /**
- * Each batch flag's stage, and where items sharing a flag disagree. An explicit stage (--stage
- * by item number, or Rigo's approval) beats the implied everyone; among explicit ones the most
- * restrictive wins (dev < me < everyone), so batch order never changes the result.
+ * Each batch flag's stage, and where items disagree. An explicit stage (--stage by item number,
+ * or Rigo's approval) beats the implied everyone; the most restrictive explicit one wins
+ * (dev < me < everyone), so batch order never matters. An unshipped item outside the batch on
+ * the same flag caps it at its approval, else the flag's stage now (`current`, default dev).
  */
-export function batchStagePlan(items, numbers, overrides = {}) {
+export function batchStagePlan(items, numbers, overrides = {}, current = {}) {
   const byNumber = new Map((items ?? []).map((item) => [item.number, item]));
+  const inBatch = new Set(numbers ?? []);
   const wants = new Map();
   for (const n of numbers ?? []) {
     const item = byNumber.get(n);
@@ -44,12 +51,25 @@ export function batchStagePlan(items, numbers, overrides = {}) {
   const conflicts = [];
   for (const [name, list] of wants) {
     const explicit = list.filter((entry) => entry.stage).map((entry) => entry.stage);
-    const stage = explicit.length
-      ? explicit.reduce((low, next) => (STAGE_RANK[next] < STAGE_RANK[low] ? next : low))
-      : "everyone";
+    let stage = explicit.length ? explicit.reduce(lower) : "everyone";
+    const outside = (items ?? [])
+      .filter(
+        (item) =>
+          !inBatch.has(item.number) &&
+          itemBehindFlag(item) &&
+          itemFlagName(item) === name &&
+          !shipped(item),
+      )
+      .map((item) => {
+        const approved = item.flag?.approvedAt ? item.flag.approved : null;
+        const now = current[name] in STAGE_RANK ? current[name] : "dev";
+        return { number: item.number, stage: approved in STAGE_RANK ? approved : now };
+      });
+    for (const entry of outside) stage = lower(stage, entry.stage);
     stages[name] = stage;
     const said = new Set(list.map((entry) => entry.stage ?? "everyone"));
-    if (said.size > 1)
+    const heldBack = outside.filter((entry) => STAGE_RANK[entry.stage] < STAGE_RANK.everyone);
+    if (said.size > 1 || heldBack.length)
       conflicts.push({
         name,
         stage,
@@ -57,14 +77,15 @@ export function batchStagePlan(items, numbers, overrides = {}) {
           number: entry.number,
           stage: entry.stage ?? "everyone (default)",
         })),
+        ...(heldBack.length ? { leftOut: heldBack } : {}),
       });
   }
   return { stages, conflicts };
 }
 
 /** The stage each of a batch's flags ships at (batchStagePlan without the conflicts). */
-export const batchStages = (items, numbers, overrides = {}) =>
-  batchStagePlan(items, numbers, overrides).stages;
+export const batchStages = (items, numbers, overrides = {}, current = {}) =>
+  batchStagePlan(items, numbers, overrides, current).stages;
 
 /** The cut's --stage value ("88=dev,90=me") by item number; throws on a bad entry. */
 export function parseStages(value) {

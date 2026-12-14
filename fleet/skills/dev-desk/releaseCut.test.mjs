@@ -288,3 +288,48 @@ describe("staged cut: items sharing a flag (flag 8777bf564368)", () => {
     });
   });
 });
+
+// The auditor's replay of b68f1b0a6a: item 1 approved dev and item 2 (no stage) share a flag at
+// dev, and the batch is [2] only: the flag went to everyone and turned item 1 on, left out.
+describe("staged cut: unshipped items left out of the batch (flag 8777bf564368)", () => {
+  const items = (one = {}) => [
+    {
+      id: "wi_1",
+      number: 1,
+      flagged: true,
+      flag: { name: "shared", approved: "dev", approvedAt: "t" },
+      ...one,
+    },
+    { id: "wi_2", number: 2, flagged: true, flag: { name: "shared" } },
+  ];
+
+  it("a left-out item approved dev keeps the flag at dev, reported as a conflict", () => {
+    const plan = batchStagePlan(items(), [2], {}, { shared: "dev" });
+    expect(plan.stages).toEqual({ shared: "dev" });
+    expect(plan.conflicts).toEqual([
+      {
+        name: "shared",
+        stage: "dev",
+        items: [{ number: 2, stage: "everyone (default)" }],
+        leftOut: [{ number: 1, stage: "dev" }],
+      },
+    ]);
+  });
+
+  it("a left-out item with no approval stays where the flag is now", () => {
+    const unapproved = items({ flag: { name: "shared" } });
+    expect(batchStages(unapproved, [2], {}, { shared: "me" })).toEqual({ shared: "me" });
+    expect(batchStages(unapproved, [2], {}, {})).toEqual({ shared: "dev" });
+  });
+
+  it("a left-out item that already shipped (or was reverted) holds nothing back", () => {
+    for (const done of [
+      { deployedAt: "t" },
+      { live: { build: "abc" } },
+      { reverted: { at: "t" } },
+    ]) {
+      const plan = batchStagePlan(items(done), [2], {}, { shared: "everyone" });
+      expect(plan).toEqual({ stages: { shared: "everyone" }, conflicts: [] });
+    }
+  });
+});
