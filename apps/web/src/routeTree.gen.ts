@@ -57,7 +57,9 @@ import { Route as ChatHubPageRouteImport } from './routes/_chat.hub.$page'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatAPageIdRouteImport } from './routes/_chat.a.$pageId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
+import { Route as ChatReposRepoItemsRouteImport } from './routes/_chat.repos.$repo_.items'
 import { Route as ChatReposRepoTicketsTicketRouteImport } from './routes/_chat.repos.$repo_.tickets.$ticket'
+import { Route as ChatReposRepoItemsItemRouteImport } from './routes/_chat.repos.$repo_.items_.$item'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
 
 const WelcomeRoute = WelcomeRouteImport.update({
@@ -305,12 +307,22 @@ const ChatEnvironmentIdThreadIdRoute =
     path: '/$environmentId/$threadId',
     getParentRoute: () => ChatRoute,
   } as any)
+const ChatReposRepoItemsRoute = ChatReposRepoItemsRouteImport.update({
+  id: '/repos/$repo_/items',
+  path: '/repos/$repo/items',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatReposRepoTicketsTicketRoute =
   ChatReposRepoTicketsTicketRouteImport.update({
     id: '/repos/$repo_/tickets/$ticket',
     path: '/repos/$repo/tickets/$ticket',
     getParentRoute: () => ChatRoute,
   } as any)
+const ChatReposRepoItemsItemRoute = ChatReposRepoItemsItemRouteImport.update({
+  id: '/repos/$repo_/items_/$item',
+  path: '/repos/$repo/items/$item',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute =
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport.update(
     {
@@ -368,7 +380,9 @@ export interface FileRoutesByFullPath {
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
+  '/repos/$repo/items': typeof ChatReposRepoItemsRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  '/repos/$repo/items/$item': typeof ChatReposRepoItemsItemRoute
   '/repos/$repo/tickets/$ticket': typeof ChatReposRepoTicketsTicketRoute
 }
 export interface FileRoutesByTo {
@@ -419,7 +433,9 @@ export interface FileRoutesByTo {
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
+  '/repos/$repo/items': typeof ChatReposRepoItemsRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  '/repos/$repo/items/$item': typeof ChatReposRepoItemsItemRoute
   '/repos/$repo/tickets/$ticket': typeof ChatReposRepoTicketsTicketRoute
 }
 export interface FileRoutesById {
@@ -472,7 +488,9 @@ export interface FileRoutesById {
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
+  '/_chat/repos/$repo_/items': typeof ChatReposRepoItemsRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  '/_chat/repos/$repo_/items_/$item': typeof ChatReposRepoItemsItemRoute
   '/_chat/repos/$repo_/tickets/$ticket': typeof ChatReposRepoTicketsTicketRoute
 }
 export interface FileRouteTypes {
@@ -525,7 +543,9 @@ export interface FileRouteTypes {
     | '/settings/voice'
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
+    | '/repos/$repo/items'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
+    | '/repos/$repo/items/$item'
     | '/repos/$repo/tickets/$ticket'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -576,7 +596,9 @@ export interface FileRouteTypes {
     | '/settings/voice'
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
+    | '/repos/$repo/items'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
+    | '/repos/$repo/items/$item'
     | '/repos/$repo/tickets/$ticket'
   id:
     | '__root__'
@@ -628,7 +650,9 @@ export interface FileRouteTypes {
     | '/_chat/settings/voice'
     | '/_chat/settings/worktrees'
     | '/threads/$environmentId/$threadId'
+    | '/_chat/repos/$repo_/items'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
+    | '/_chat/repos/$repo_/items_/$item'
     | '/_chat/repos/$repo_/tickets/$ticket'
   fileRoutesById: FileRoutesById
 }
@@ -982,11 +1006,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatEnvironmentIdThreadIdRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/repos/$repo_/items': {
+      id: '/_chat/repos/$repo_/items'
+      path: '/repos/$repo/items'
+      fullPath: '/repos/$repo/items'
+      preLoaderRoute: typeof ChatReposRepoItemsRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/repos/$repo_/tickets/$ticket': {
       id: '/_chat/repos/$repo_/tickets/$ticket'
       path: '/repos/$repo/tickets/$ticket'
       fullPath: '/repos/$repo/tickets/$ticket'
       preLoaderRoute: typeof ChatReposRepoTicketsTicketRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/repos/$repo_/items_/$item': {
+      id: '/_chat/repos/$repo_/items_/$item'
+      path: '/repos/$repo/items/$item'
+      fullPath: '/repos/$repo/items/$item'
+      preLoaderRoute: typeof ChatReposRepoItemsItemRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': {
@@ -1076,7 +1114,9 @@ interface ChatRouteChildren {
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatHubPageRoute: typeof ChatHubPageRoute
   ChatReposRepoRoute: typeof ChatReposRepoRoute
+  ChatReposRepoItemsRoute: typeof ChatReposRepoItemsRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
+  ChatReposRepoItemsItemRoute: typeof ChatReposRepoItemsItemRoute
   ChatReposRepoTicketsTicketRoute: typeof ChatReposRepoTicketsTicketRoute
 }
 
@@ -1093,8 +1133,10 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatHubPageRoute: ChatHubPageRoute,
   ChatReposRepoRoute: ChatReposRepoRoute,
+  ChatReposRepoItemsRoute: ChatReposRepoItemsRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,
+  ChatReposRepoItemsItemRoute: ChatReposRepoItemsItemRoute,
   ChatReposRepoTicketsTicketRoute: ChatReposRepoTicketsTicketRoute,
 }
 

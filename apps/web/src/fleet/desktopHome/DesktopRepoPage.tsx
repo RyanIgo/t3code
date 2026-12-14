@@ -95,6 +95,7 @@ import { useRepoLinks } from "../useRepoLinks";
 import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
 import { settle } from "../settle";
 import { RepoGlance } from "./RepoGlance";
+import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { Folded } from "../formParts";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
@@ -139,6 +140,8 @@ export function DesktopRepoPage(props: {
     };
   }, [dragging]);
   const openRepo = props.onOpenRepo ?? ((app: string) => links.open(app));
+  // Work Items open on a page of their own (behind its flag), not in the pop-up.
+  const itemsPage = useRepoItemsLinks();
   // The agents-first page; Backlog and Work Items open from the header, unchanged.
   const [view, setView] = useState<"backlog" | "items" | null>(null);
   // The page shows where it belongs, read like the chat page: Home › repo › ticket.
@@ -189,9 +192,20 @@ export function DesktopRepoPage(props: {
               <MenuIcon /> Backlog ·{" "}
               {page.backlog.now.length + page.backlog.next.length + page.backlog.later.length}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setView("items")}>
-              <ListChecksIcon /> Work Items
-            </Button>
+            {itemsPage.on ? (
+              <Button
+                size="sm"
+                variant="outline"
+                render={<a href={itemsPage.href(props.app)} />}
+                onClick={linkClick(() => itemsPage.open(props.app))}
+              >
+                <ListChecksIcon /> Work Items
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setView("items")}>
+                <ListChecksIcon /> Work Items
+              </Button>
+            )}
           </>
         ) : null}
         <Button size="sm" variant="outline" onClick={() => setSteer({ app: props.app, text: "" })}>

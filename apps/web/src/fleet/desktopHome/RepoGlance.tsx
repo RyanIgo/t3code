@@ -46,6 +46,8 @@ import {
 } from "../workItems/workItems";
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
 import { HomeItems } from "./ChatItemsPane";
+import { linkClick } from "../fleetLinks";
+import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { LOOK_DOT, useOpenItem } from "./desktopParts";
 import {
   type AgentGlance,
@@ -366,6 +368,7 @@ function AgentGlanceCard(props: {
         chat={chat}
         glance={glance}
         now={props.now}
+        app={props.page.app}
       />
     </>
   );
@@ -385,11 +388,15 @@ function AgentDialog(props: {
   readonly chat: AgentChat;
   readonly glance: AgentGlance | null;
   readonly now: Date;
+  /** the repo, for its Work Items page. */
+  readonly app: string;
 }) {
   const { agent, chat, glance } = props;
   const [row, setRow] = useState<GlanceRow | null>(null);
   const [peek, setPeek] = useState<PopupChat | null>(null);
   const [items, setItems] = useState(false);
+  // the agent's Work Items on the repo's page of its own, filtered to its chat (flag on).
+  const itemsPage = useRepoItemsLinks();
   const nowMs = props.now.getTime();
   const list = (title: string, rows: ReadonlyArray<GlanceRow>, tone: GlanceTone, empty: string) => (
     <section>
@@ -434,9 +441,20 @@ function AgentDialog(props: {
             <Button size="sm" onClick={() => setPeek(popupOf(chat))}>
               <MessageSquareIcon /> Chat
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setItems(true)}>
-              <ListChecksIcon /> Work Items
-            </Button>
+            {itemsPage.on ? (
+              <Button
+                size="sm"
+                variant="outline"
+                render={<a href={itemsPage.href(props.app, `chat:${chat.threadId}`)} />}
+                onClick={linkClick(() => itemsPage.open(props.app, `chat:${chat.threadId}`))}
+              >
+                <ListChecksIcon /> Work Items
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setItems(true)}>
+                <ListChecksIcon /> Work Items
+              </Button>
+            )}
           </div>
         </DialogHeader>
         <DialogPanel>

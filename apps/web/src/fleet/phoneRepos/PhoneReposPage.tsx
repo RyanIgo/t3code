@@ -47,6 +47,7 @@ import {
   assignBacklogItem,
 } from "./phoneReposData";
 import { Folded } from "../formParts";
+import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
 
 /** The chat's Work Items on the phone (#8), under the Repos tab's hub route. */
@@ -114,6 +115,8 @@ function AgentCard(props: {
   const openChat = useOpenChat();
   const navigate = useNavigate();
   const router = useRouter();
+  // the repo's Work Items page, on this agent's chat (behind its flag).
+  const itemsPage = useRepoItemsLinks();
   const look = agentLook(agent);
   const where = agentWhere(agent);
   const start = startAgentLink(page, agent);
@@ -168,11 +171,13 @@ function AgentCard(props: {
               variant="outline"
               className="h-11"
               onClick={() =>
-                void navigate({
-                  to: "/hub/$page",
-                  params: { page: "items" },
-                  search: itemsSearch(chat.threadId, chat.environmentId ?? null),
-                })
+                itemsPage.on
+                  ? itemsPage.open(props.page.app, `chat:${chat.threadId}`)
+                  : void navigate({
+                      to: "/hub/$page",
+                      params: { page: "items" },
+                      search: itemsSearch(chat.threadId, chat.environmentId ?? null),
+                    })
               }
             >
               <ListChecksIcon /> Items
