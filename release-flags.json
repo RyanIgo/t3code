@@ -6,16 +6,6 @@
       "what": "Phone chat: the send row clears the bottom bar, and the collapsed composer keeps its mic (#28; also closes #18's typing-in-a-box gap)",
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     },
-    "047eaca8e55f": {
-      "stage": "everyone",
-      "what": "Phone Needs you grouped by chat then work item, with chat and type filters, cards that say what, why and the recommendation, Later on every entry with a snoozed list, and the chat or item in a pop-up",
-      "item": "#108 Needs you on the phone: grouped by chat, filters, cards with context, chat in a pop-up"
-    },
-    "e83c09174d12": {
-      "stage": "everyone",
-      "what": "Review queue: test cards, mockups and sheets wait in 'For your review' under Needs you on Home (computer and phone), not in Needs you (#109)",
-      "item": "#109 Review queue: finished work that needs desk time, outside Needs you"
-    },
     "647b3619f620": {
       "stage": "dev",
       "what": "Per-machine hub keys and per-chat tokens: the hub refuses a chat's Work Items change unless its token proves the chat it came from; a machine's changed key waits for Rigo's Allow on Needs you",

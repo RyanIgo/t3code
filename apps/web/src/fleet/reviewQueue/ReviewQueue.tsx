@@ -34,7 +34,6 @@ import {
   type ReviewKind,
   type ReviewWhere,
   reviewGroups,
-  useReviewQueueOn,
   useReviewRows,
   waitingLabel,
   whereCounts,
@@ -54,10 +53,8 @@ const PHONE_FIRST = 3;
  * Fleet fork: "For your review", the review queue under Needs you on Home, on the
  * computer's left column and the phone's Home. Test cards, mockups and sheets waiting on Rigo,
  * grouped by chat; a row opens in a pop-up, and finishing it returns to the list.
- * Draws nothing with its release flag off.
  */
 export function ReviewQueue(props: { readonly phone?: boolean; readonly app?: string }) {
-  const on = useReviewQueueOn();
   const everyRow = useReviewRows();
   const rows = props.app ? everyRow.filter((row) => row.app === props.app) : everyRow;
   const nowMs = Date.parse(useNowMinute());
@@ -71,7 +68,7 @@ export function ReviewQueue(props: { readonly phone?: boolean; readonly app?: st
   const [open, setOpen] = useState<ReviewRow | null>(null);
   // A row the hub no longer lists (marks sent on its page, a card tested elsewhere) closes.
   const openRow = open && rows.some((row) => row.id === open.id) ? open : null;
-  if (!on || rows.length === 0) return null;
+  if (rows.length === 0) return null;
 
   const shown = filterRows(rows, { kind: filter.kind, where });
   const groups = reviewGroups(shown);
@@ -478,13 +475,12 @@ function PageBody(props: { readonly row: ReviewRow; readonly onFinished: () => v
 
 /**
  * One line on a repo page: how many of its cards, mockups and sheets wait in the review queue.
- * It opens the same list, this repo only. Draws nothing when none wait or the flag is off.
+ * It opens the same list, this repo only. Draws nothing when none wait.
  */
 export function RepoReviewLine(props: { readonly app: string; readonly phone?: boolean }) {
-  const on = useReviewQueueOn();
   const rows = useReviewRows().filter((row) => row.app === props.app);
   const [open, setOpen] = useState(false);
-  if (!on || rows.length === 0) return null;
+  if (rows.length === 0) return null;
   const parts = kindChips(rows).map((chip) => `${chip.label.toLowerCase()} ${chip.n}`);
   return (
     <>

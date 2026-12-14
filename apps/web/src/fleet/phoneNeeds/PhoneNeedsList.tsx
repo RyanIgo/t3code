@@ -40,9 +40,6 @@ import {
   type WaitingChat,
 } from "./phoneNeedsData";
 
-/** Fleet fork: this screen's release flag. */
-export const PHONE_NEEDS_FLAG = "047eaca8e55f";
-
 const TYPE_TONE: Record<NeedType, { readonly chip: string; readonly edge: string }> = {
   blocking: { chip: "bg-destructive/12 text-destructive", edge: "border-l-destructive" },
   question: { chip: "bg-guest/15 text-guest-foreground", edge: "border-l-guest" },

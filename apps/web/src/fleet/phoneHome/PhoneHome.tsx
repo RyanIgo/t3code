@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, FolderGit2Icon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -6,8 +5,8 @@ import { useSidebar } from "~/components/ui/sidebar";
 import { useNowMinute } from "~/hooks/useNowMinute";
 
 import type { FleetHubSearch } from "../FleetHubPage";
-import { ForYou, useHomeWalk } from "../desktopHome/DesktopHome";
-import { rowKey, testKey } from "../desktopHome/desktopHomeData";
+import { useHomeWalk } from "../desktopHome/DesktopHome";
+import { rowKey } from "../desktopHome/desktopHomeData";
 import { NeedSheet } from "../phoneNow/NeedSheet";
 import { PhoneAlertsCard } from "../phoneNow/PhoneAlerts";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
@@ -16,8 +15,7 @@ import { ReviewQueue } from "../reviewQueue/ReviewQueue";
 import { PhoneTopBar } from "../phoneNow/phoneParts";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
-import { PHONE_NEEDS_FLAG, PhoneNeedsList } from "../phoneNeeds/PhoneNeedsList";
-import { useReleaseFlag } from "../releaseFlags";
+import { PhoneNeedsList } from "../phoneNeeds/PhoneNeedsList";
 
 /** Opens the left panel on its repos, which stands in for the retired Repos board (#95). */
 export function useOpenReposPanel() {
@@ -30,33 +28,17 @@ export function useOpenReposPanel() {
 }
 
 /**
- * Fleet fork (#95 choice 1): the phone's home. The very list the computer's home shows in its
- * left panel (same rows, same order, same number), then Repos ›. A row opens its sheet over the
- * list and lives in the address like the computer's; a Ready-to-test row opens that chat's Work
- * Items. Replaces the phone's Now page.
+ * Fleet fork: the phone's home. Needs you grouped by chat then work item, For your review,
+ * then Repos ›. A row named in the home's address opens its sheet over the list, like the
+ * computer's. Replaces the phone's Now page.
  */
 export function PhoneHome(props: { readonly search: FleetHubSearch }) {
-  const { data, chats, chatOf, groups, listed, openKey, show, openByKey } = useHomeWalk(
-    props.search,
-  );
-  const navigate = useNavigate();
+  const { chats, listed, openKey, show } = useHomeWalk(props.search);
   const openRepos = useOpenReposPanel();
   const now = new Date(useNowMinute());
   const [newTicket, setNewTicket] = useState(false);
-  const grouped = useReleaseFlag(PHONE_NEEDS_FLAG);
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
   const openRow = openKey === null ? null : (listed.find((row) => rowKey(row) === openKey) ?? null);
-
-  const onOpen = (key: string) => {
-    const test = data.toTest.find((row) => testKey(row.threadId, row.item.number) === key);
-    if (!test) return openByKey(key);
-    const env = test.environmentId ?? chatOf(test.threadId)?.environmentId ?? null;
-    void navigate({
-      to: "/hub/$page",
-      params: { page: "items" },
-      search: { thread: test.threadId, ...(env ? { env } : {}), item: test.item.number },
-    });
-  };
 
   return (
     // No AtComputerProvider: the phone keeps its Phone / Needs a computer tags (#12).
@@ -70,17 +52,7 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-2 pb-24 *:shrink-0">
         <PhoneSignInCard />
         <PhoneAlertsCard />
-        {grouped ? (
-          <PhoneNeedsList now={now} />
-        ) : (
-          <ForYou
-            groups={groups}
-            now={now}
-            toTest={data.toTest}
-            openKey={openKey}
-            onOpen={onOpen}
-          />
-        )}
+        <PhoneNeedsList now={now} />
         <ReviewQueue phone />
         <button
           type="button"
