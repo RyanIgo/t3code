@@ -157,6 +157,37 @@ describe("#114: the wake says where a helper's question went, and the dev thread
       step(state, { op: "answer", item: 1, question: ref, answer: "Yes" }, 6).error,
     ).toBeUndefined();
   });
+
+  it("rules on, held item: a helper's question takes it off hold, so it is listed and the wake is true (auditor's case)", () => {
+    for (const status of ["waiting", "parked"]) {
+      let state = withItem();
+      state = step(state, { op: "status", item: 1, status, reason: "on IT" }, 1, asDev).state;
+      const asked = step(state, ask, 2, { actor: HELPER, role: "helper" });
+      state = asked.state;
+      expect(state.items[0].status).toBe("test");
+      expect(needs(state)).toHaveLength(1);
+      expect(wakeFor(state, asked)).toContain("went straight to Rigo's Needs you");
+    }
+  });
+
+  it("the wake never says 'on Rigo's Needs you' for a question that isn't listed", () => {
+    const asked = step(withItem(), ask, 1, { actor: HELPER, role: "helper" });
+    const { state } = asked;
+    // However the item ends up held or put away, the wake reads what Needs you shows.
+    for (const [over, why] of [
+      [{ status: "waiting" }, "the item is waiting"],
+      [{ stashed: true }, "the item is stashed"],
+      [{ status: "done" }, "the item is done"],
+    ]) {
+      const copy = structuredClone(state);
+      Object.assign(copy.items[0], over);
+      expect(needs(copy)).toEqual([]);
+      const wake = wakeFor(copy, asked);
+      expect(wake).not.toContain("went straight to Rigo's Needs you");
+      expect(wake).toContain(`NOT on Rigo's Needs you (${why})`);
+      expect(wake).toContain(`items unask 1 ${asked.comment.id.slice(0, 8)}`);
+    }
+  });
 });
 
 describe("#115: Waiting or Parked can't hide a question from Rigo", () => {

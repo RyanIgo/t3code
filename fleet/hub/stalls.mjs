@@ -3,7 +3,7 @@
 // #76: a merge wakes once, waits while the dev thread is busy, is dropped once the dev thread
 // acted on the item; stall checks stop at the merge note. Pure.
 
-import { relayText } from "./workItems.mjs";
+import { hiddenFromRigo, relayText } from "./workItems.mjs";
 
 export const STALL_MS = 20 * 60_000;
 const HELPER_STAGES = new Set(["helper", "building"]);
@@ -139,6 +139,16 @@ function questionWake(item, { text, options = [], ref, routed = true }) {
   const n = item.general ? "asks" : item.number;
   const where = item.general ? `${item.title} (not about one item)` : `#${n}`;
   const choices = options.length ? [`Choices: ${options.join(" | ")}`] : [];
+  const hidden = item.general ? null : hiddenFromRigo(item);
+  if (!routed && hidden)
+    return [
+      `[Hub] Helper question on ${where}: it is on the item but NOT on Rigo's Needs you (${hidden}), so nobody sees it:`,
+      text,
+      ...choices,
+      ref === "block"
+        ? `Settle it yourself (${DESK} unblock ${n}) and tell the helper, or move the item back where Rigo sees it (${DESK} status ${n} test).`
+        : `Settle it yourself (${DESK} unask ${n} ${ref} "<why: you answered the helper>") and tell the helper, or move the item back where Rigo sees it (${DESK} status ${n} test).`,
+    ].join("\n");
   if (!routed)
     return [
       `[Hub] Helper question on ${where} (it went straight to Rigo's Needs you; only Rigo answers it):`,
