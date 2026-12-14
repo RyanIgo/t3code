@@ -176,6 +176,15 @@ function disputeSection(item, comments) {
   ].filter(Boolean);
 }
 
+/** A staged cut's flags that don't go on for everyone, with the stage each ships at. */
+function stagedLines(release) {
+  const held = Object.entries(release?.stages ?? {}).filter(([, stage]) => stage !== "everyone");
+  if (!held.length) return [];
+  return [
+    `Ships at a staged rollout, not on for everyone: ${held.map(([name, stage]) => `${name} at ${stage} (${stage === "dev" ? "dark on live" : "the hub owner only"})`).join(", ")}. Say so in your report; don't turn them on.`,
+  ];
+}
+
 /**
  * #84: the release helper's brief: deploy exactly the approved batch the dev thread handed it,
  * from its release branch, by this repo's release steps; report each step; never anything else.
@@ -193,6 +202,7 @@ export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}
     release
       ? `Deploy it from release branch ${release.branch} at ${release.commit}${release.flags?.length ? ` (flags on: ${release.flags.join(", ")})` : ""}.`
       : "Its release branch isn't cut: stop and tell the dev thread (items release cut).",
+    ...stagedLines(release),
     release
       ? `Check it out on its own: git worktree add ${worktree ?? "<a path next to the repo>"} ${release.branch}. Work only there, and run pnpm install --frozen-lockfile in it before any build (a new checkout has no packages).`
       : "",

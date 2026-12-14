@@ -852,6 +852,7 @@ export function changeItems(current, body, context) {
       by,
       handoffs,
       passedOnly: hubFlags.deployPassedOnly === true,
+      stagedCut: hubFlags.stagedCut === true,
     });
     if (!result.error) touch(state, null, at, by);
     return result;

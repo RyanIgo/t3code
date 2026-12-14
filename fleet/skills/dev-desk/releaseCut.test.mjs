@@ -7,8 +7,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   batchFlags,
+  batchStagePlan,
+  batchStages,
   checkReleaseFix,
   cutReleaseBranch,
+  parseStages,
   releaseFlagsText,
   shippedFlags,
   unbatchedUnflagged,
@@ -164,5 +167,124 @@ describe("#69 release cut", () => {
     expect(check({ at: elsewhere })).toThrow(/isn't on origin's release\/b14-x/);
     expect(check({ recorded: base, at: "nope" })).toThrow(/isn't a commit/);
     NodeFS.rmSync(root, { recursive: true, force: true });
+  });
+});
+
+// Batch #17 carried #88 approved as switched off at first, but the cut put its flag at everyone.
+describe("staged release cut (flag 8777bf564368)", () => {
+  const items = [
+    { id: "wi_88", number: 88, flagged: true, flag: { approved: "dev", approvedAt: "t" } },
+    { id: "wi_89", number: 89, flagged: true, flag: { approved: "dev" } },
+    { id: "wi_90", number: 90, flagged: true, flag: { approved: "me", approvedAt: "t" } },
+    { id: "wi_91", number: 91, flagged: false },
+  ];
+
+  it("each item ships at the stage Rigo approved on its card, else everyone; --stage wins", () => {
+    expect(batchStages(items, [88, 89, 90, 91])).toEqual({
+      wi_88: "dev",
+      wi_89: "everyone",
+      wi_90: "me",
+    });
+    expect(batchStages(items, [88, 89], { 89: "me", 88: "everyone" })).toEqual({
+      wi_88: "everyone",
+      wi_89: "me",
+    });
+  });
+
+  it("--stage takes <item #>=dev|me|everyone, comma separated", () => {
+    expect(parseStages("88=dev, #90=me")).toEqual({ 88: "dev", 90: "me" });
+    expect(() => parseStages("88=off")).toThrow(/--stage takes/);
+  });
+
+  it("the cut leaves a staged flag at its stage; without stages it goes to everyone (the bug)", () => {
+    const before = file({ wi_88: { stage: "dev" }, wi_89: { stage: "dev" } });
+    const old = JSON.parse(releaseFlagsText(before, ["wi_88", "wi_89"]).text).flags;
+    expect(old.wi_88.stage).toBe("everyone");
+    const staged = releaseFlagsText(before, ["wi_88", "wi_89"], {
+      wi_88: "dev",
+      wi_89: "everyone",
+    });
+    const flags = JSON.parse(staged.text).flags;
+    expect(flags).toMatchObject({ wi_88: { stage: "dev" }, wi_89: { stage: "everyone" } });
+    expect(staged.on).toEqual(["wi_89"]);
+  });
+
+  it("cuts the release branch with each flag at its stage", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-cut-"));
+    const git = (...args) =>
+      NodeChildProcess.execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "fleet/dev");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    NodeFS.writeFileSync(
+      NodePath.join(dir, "release-flags.json"),
+      file({ wi_88: { stage: "dev" }, wi_90: { stage: "dev" } }),
+    );
+    git("add", ".");
+    git("commit", "-q", "-m", "base");
+    cutReleaseBranch({
+      cwd: dir,
+      base: "HEAD",
+      branch: "release/b17-x",
+      names: ["wi_88", "wi_90"],
+      stages: { wi_88: "dev", wi_90: "me" },
+      message: "Release batch #17",
+      tmpIndex: NodePath.join(dir, ".git", "cut.index"),
+    });
+    const flags = JSON.parse(git("show", "release/b17-x:release-flags.json")).flags;
+    expect(flags).toMatchObject({ wi_88: { stage: "dev" }, wi_90: { stage: "me" } });
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+// The auditor's replay of 3c3637972a: items 1 and 2 share one flag; item 1 is approved dev and
+// item 2 names no stage. Cutting [1, 2] put the flag at everyone, [2, 1] kept it at dev.
+describe("staged cut: items sharing a flag (flag 8777bf564368)", () => {
+  const shared = (one, two) => [
+    { id: "wi_1", number: 1, flagged: true, flag: { name: "shared", ...one } },
+    { id: "wi_2", number: 2, flagged: true, flag: { name: "shared", ...two } },
+  ];
+  const approved = (stage) => ({ approved: stage, approvedAt: "t" });
+
+  it("an explicit dev approval beats the other item's implied everyone, in both batch orders", () => {
+    const items = shared(approved("dev"), { approved: "dev" });
+    for (const order of [
+      [1, 2],
+      [2, 1],
+    ]) {
+      const plan = batchStagePlan(items, order);
+      expect(plan.stages).toEqual({ shared: "dev" });
+      expect(plan.conflicts).toEqual([
+        {
+          name: "shared",
+          stage: "dev",
+          items: expect.arrayContaining([
+            { number: 1, stage: "dev" },
+            { number: 2, stage: "everyone (default)" },
+          ]),
+        },
+      ]);
+      const before = JSON.stringify({ flags: { shared: { stage: "dev" } } });
+      const text = releaseFlagsText(before, batchFlags(items, order), plan.stages).text;
+      expect(JSON.parse(text).flags.shared.stage).toBe("dev");
+    }
+  });
+
+  it("two explicit stages: the most restrictive wins, whatever the order", () => {
+    const items = shared(approved("everyone"), approved("me"));
+    expect(batchStages(items, [1, 2])).toEqual({ shared: "me" });
+    expect(batchStages(items, [2, 1])).toEqual({ shared: "me" });
+    expect(batchStages(items, [1, 2], { 1: "dev" })).toEqual({ shared: "dev" });
+  });
+
+  it("agreeing items, or none explicit: no conflict; none explicit ships to everyone", () => {
+    expect(batchStagePlan(shared(approved("me"), approved("me")), [1, 2])).toEqual({
+      stages: { shared: "me" },
+      conflicts: [],
+    });
+    expect(batchStagePlan(shared({}, {}), [2, 1])).toEqual({
+      stages: { shared: "everyone" },
+      conflicts: [],
+    });
   });
 });

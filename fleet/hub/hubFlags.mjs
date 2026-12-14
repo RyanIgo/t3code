@@ -7,6 +7,8 @@ export const HUB_FLAG_IDS = {
   // Deploy with nothing waiting takes only passed, unreleased items; withdrawing a batch ends
   // the Deploy press still bound to it.
   deployPassedOnly: "affad1b6f500",
+  // A release cut ships each item at the stage Rigo approved (dev, me or everyone).
+  stagedCut: "8777bf564368",
   // Question ids: commands name the shortest unique prefix; an ambiguous one lists its matches.
   questionIds: "875bb08accf5",
 };
