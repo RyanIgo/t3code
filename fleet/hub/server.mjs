@@ -68,6 +68,7 @@ import {
 } from "./push.mjs";
 import { agentName, isSnoozeWrite, itemsApp, needSnoozeBody, needsList } from "./needs.mjs";
 import { needsView, rowSnoozesOf, snoozeRow } from "./phoneNow.mjs";
+import { closeReviewsForPage } from "./reviewQueue.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
 import {
   chatAsks,
@@ -796,6 +797,12 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     await writeArtifact(artifact);
     return { status: 200, body: { state: artifact.state, version: artifact.version } };
   });
+  // marks sent on a page close the review cards that link to it.
+  if (action === "submit" && outcome.status === 200 && !outcome.body?.repeat)
+    notes.change((doc, at) => {
+      const closed = closeReviewsForPage(doc.workItems, id, at, login);
+      if (closed > 0) log("review cards closed by marks", { id, closed });
+    }, login);
   reply(outcome.status, outcome.body);
   return true;
 }

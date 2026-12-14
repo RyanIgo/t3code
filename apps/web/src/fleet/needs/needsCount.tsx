@@ -1,5 +1,6 @@
 import { cn } from "~/lib/utils";
 
+import { useReviewQueueOn, withoutTests } from "../reviewQueue/reviewQueueData";
 import { type NeedsCount, useNeeds } from "./needsData";
 
 /**
@@ -31,7 +32,10 @@ export const needsGroupsText = (count: NeedsCount): string =>
  * counts). Every screen reads the same hub list, so they show the same number.
  */
 export function useNeedsYouCount(): NeedsCount | null {
-  return useNeeds().count ?? null;
+  const count = useNeeds().count ?? null;
+  // with the review queue on, test cards wait there, not in Needs you.
+  const reviewQueue = useReviewQueueOn();
+  return count && reviewQueue ? withoutTests(count) : count;
 }
 
 /** The groups line under a Needs you heading. */

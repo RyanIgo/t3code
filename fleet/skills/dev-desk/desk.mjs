@@ -785,6 +785,8 @@ async function items(sub, allArgs) {
   items note <#n> "<text>"                      # what you did, with the link to look at
   items test <#n> "<what to check>" --build <commit sha> --preview <url> [--pass "<what passing looks like>"] [--where phone|computer] [--replace <card id>]   # layout: a title line, then one numbered step per line (max 6); --pass as "- " bullets
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
+  items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--where phone|computer]   # #109: waits in Rigo's review queue (not Needs you); never raise a markup as a question. Marks sent on the page close it
+  items review-done <#n> <card id> ["<why>"]     # #109: take a mockup or sheet out of the review queue (replaced, or marked another way)
   items ask <#n> "<question>" "<choice>" "<choice>" [...] [--type question|blocking|pre-release|post-release] [--why "<one sentence>"] [--rec "<the choice you recommend>"]
   items ask-general "<question>" "<choice>" "<choice>" [...] [--type question|blocking|pre-release] [--why "…"] [--rec "…"]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
@@ -898,6 +900,10 @@ async function items(sub, allArgs) {
           );
         else if (box?.missing)
           console.log(`      for you: NOT SET (items foryou ${item.number} --next "…")`);
+        for (const card of item.comments.filter((c) => c.kind === "review"))
+          console.log(
+            `      ${card.review} to mark ${card.id.slice(0, 8)} (${card.doneAt ? `done${card.doneReason ? `: ${card.doneReason}` : ""}` : "in the review queue"}): ${card.text}`,
+          );
         for (const card of item.comments.filter((c) => c.kind === "test")) {
           const result = item.comments.findLast((c) => c.kind === "result" && c.testId === card.id);
           const state = card.withdrawnAt ? "withdrawn" : (result?.outcome ?? "not tested");
@@ -1253,6 +1259,22 @@ async function items(sub, allArgs) {
             preview: options.preview,
             ...(options.where ? { where: options.where } : {}),
           },
+    // a mockup or sheet for Rigo to mark waits in his review queue, not Needs you.
+    review: () => ({
+      op: "comment",
+      item: ref,
+      kind: "review",
+      review: positional[1],
+      text: positional.slice(2).join(" "),
+      link: options.link,
+      ...(options.where ? { where: options.where } : {}),
+    }),
+    "review-done": () => ({
+      op: "review-done",
+      item: ref,
+      review: positional[1],
+      reason: positional.slice(2).join(" ") || undefined,
+    }),
     withdraw: () => ({
       op: "withdraw-test",
       item: ref,

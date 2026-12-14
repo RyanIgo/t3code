@@ -81,7 +81,9 @@ const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
 // pass/fail, answers); the agent answers only with checks to test, questions with choices, and
 // its reading of the review.
 const HUMAN_KINDS = ["note", "shot", "voice"];
-const AGENT_KINDS = ["test", "question", "interpretation", "note"];
+const AGENT_KINDS = ["test", "question", "interpretation", "note", "review"];
+// what a review card asks Rigo to mark (it waits in the review queue, not Needs you).
+export const REVIEW_KINDS = ["mockup", "sheet"];
 
 const MAX = {
   title: 200,
@@ -394,7 +396,7 @@ const devQuestions = (item) =>
   ).length + (item.blocked && !item.blocked.answeredAt && withDevThread(item.blocked) ? 1 : 0);
 
 /** Untested checks still waiting on Rigo (not withdrawn, not parked by "Back to agent"). */
-function pendingTests(item) {
+export function pendingTests(item) {
   const results = testResults(item);
   return item.comments.filter(
     (c) => c.kind === "test" && results.get(c.id) === null && afterHandBack(item, c),
@@ -935,6 +937,20 @@ export function changeItems(current, body, context) {
       if (helper && !role) comment.routed = actor;
     }
     if (kind === "test" && !text) return { error: "A test card needs what to check." };
+    if (kind === "review") {
+      // a mockup or sheet for Rigo to mark: what it is, its page, phone or computer.
+      if (!REVIEW_KINDS.includes(body.review))
+        return { error: `A review card is one of: ${REVIEW_KINDS.join(", ")}.` };
+      const link = optional(body.link, MAX.field);
+      if (!link || !/^https?:\/\//.test(link))
+        return { error: "A review card needs the page's link (http or https)." };
+      if (!text) return { error: "A review card needs what to mark." };
+      comment.review = body.review;
+      comment.link = link;
+      // The link rides in the text too, so the item's thread shows it as a plain note.
+      if (!text.includes(link)) comment.text = clip(`${text} ${link}`, MAX.text);
+      if (BLOCK_WHERE.includes(body.where)) comment.where = body.where;
+    }
     if (kind === "test") {
       const target = testTarget(state, item, body, null, productionHosts);
       if (target.error) return { error: target.error };
@@ -1395,6 +1411,21 @@ export function changeItems(current, body, context) {
     if (on) item.blocked.notPhoneAt = at;
     else delete item.blocked.notPhoneAt;
     return { state, item };
+  }
+  if (op === "review-done") {
+    // a mockup or sheet was marked (or the agent took it back): it leaves the review queue.
+    const key = String(body.review ?? "").trim();
+    const cards = item.comments.filter((c) => c.kind === "review");
+    const prefixed = key.length >= 4 ? cards.filter((c) => c.id.startsWith(key)) : [];
+    const card = cards.find((c) => c.id === key) ?? (prefixed.length === 1 ? prefixed[0] : null);
+    if (!card) return { error: "No such review card on this item." };
+    if (card.doneAt) return { state, item, comment: card };
+    card.doneAt = at;
+    card.doneBy = by;
+    const reason = optional(body.reason, MAX.field);
+    if (reason) card.doneReason = reason;
+    touch(state, item, at, by);
+    return { state, item, comment: card };
   }
   if (op === "replace-test" || op === "withdraw-test") {
     // The agent fixes or takes back a check it posted, until Rigo has tested it. The old wording

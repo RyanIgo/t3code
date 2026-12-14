@@ -95,7 +95,8 @@ export function PhoneNeedsList(props: { readonly now: Date }) {
         ]
       : [],
   );
-  const cards = needCards(needs, data.hotfixes, waiting, data.toTest);
+  // Checks to test wait in the review queue, not here.
+  const cards = needCards(needs, data.hotfixes, waiting);
   // A chat the filter names that has nothing left reads as no filter.
   const chats = chatChoices(cards);
   const chatOn = filter.chat !== null && chats.some((chat) => chat.key === filter.chat);
@@ -492,12 +493,6 @@ function askOf(card: NeedCard): {
           source.chat.reason === "approval"
             ? "The chat is waiting for your approval."
             : "The chat asked you something.",
-        why: null,
-        rec: null,
-      };
-    case "test":
-      return {
-        what: `${source.test.toTest} check${source.test.toTest === 1 ? "" : "s"} to test before the release.`,
         why: null,
         rec: null,
       };

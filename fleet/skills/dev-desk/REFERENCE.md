@@ -46,6 +46,8 @@ desk items progress <#n> planned|helper|building|merged "<one line>"   # merged:
 desk items note <#n> "Fixed in <sha>: <what to look at, link>"
 desk items test <#n> "<what to check>" --build <sha> --preview <url> --pass "<what passing looks like>" [--where phone|computer] [--replace <card id>]
 desk items withdraw <#n> <card id> "<why>"
+desk items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--where phone|computer]   # #109: Rigo's review queue, not Needs you; marks sent on the page close it
+desk items review-done <#n> <card id> "<why>"   # #109: take a mockup or sheet out of the queue (replaced, or marked another way)
 desk items ask <#n> "<question>" "<choice>" "<choice>" [--type question|blocking|pre-release|post-release] [--why "…"] [--rec "…"]
 desk items ask-general "<question>" "<choice>" "<choice>" [--type question|blocking|pre-release] [--why "…"] [--rec "…"]   # #90: about no single item (Agent asks)
 desk items block <#n> approval|question|stuck|issue "<what you need>" [--options "A|B"] [--where phone|computer]

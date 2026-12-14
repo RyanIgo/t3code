@@ -1,4 +1,4 @@
-import type { Hotfix, Need, NeedType, ToTestRow } from "../needs/needsData";
+import type { Hotfix, Need, NeedType } from "../needs/needsData";
 
 /**
  * Fleet fork: the phone's Needs you, grouped by chat and then by work item. Entries keep the
@@ -20,8 +20,7 @@ export interface WaitingChat {
 export type CardSource =
   | { readonly kind: "need"; readonly need: Need }
   | { readonly kind: "hotfix"; readonly ticket: Hotfix }
-  | { readonly kind: "chat"; readonly chat: WaitingChat }
-  | { readonly kind: "test"; readonly test: ToTestRow };
+  | { readonly kind: "chat"; readonly chat: WaitingChat };
 
 export interface NeedCard {
   readonly key: string;
@@ -111,34 +110,13 @@ const chatCard = (chat: WaitingChat): NeedCard => ({
   at: chat.at,
 });
 
-/** Checks waiting on Rigo's test before a release: pre-release. */
-const testCard = (test: ToTestRow): NeedCard => ({
-  key: `test:${test.id}`,
-  type: "pre-release",
-  ticket: false,
-  chatKey: test.threadId,
-  chatName: chatName(test.chat, test.app),
-  app: test.app,
-  threadId: test.threadId,
-  environmentId: test.environmentId,
-  item: { number: test.item.number, title: test.item.title },
-  source: { kind: "test", test },
-  at: "",
-});
-
 /** Every entry as a card, in the list's order. `needs` come in the hub's order. */
 export function needCards(
   needs: ReadonlyArray<Need>,
   tickets: ReadonlyArray<Hotfix>,
   chats: ReadonlyArray<WaitingChat>,
-  tests: ReadonlyArray<ToTestRow> = [],
 ): NeedCard[] {
-  const cards = [
-    ...tickets.map(ticketCard),
-    ...needs.map(needCard),
-    ...chats.map(chatCard),
-    ...tests.map(testCard),
-  ];
+  const cards = [...tickets.map(ticketCard), ...needs.map(needCard), ...chats.map(chatCard)];
   const rank = (card: NeedCard) => NEED_TYPES.indexOf(card.type);
   // Stable: within a type, tickets first, then the hub's order.
   return cards.toSorted((a, b) => rank(a) - rank(b) || Number(b.ticket) - Number(a.ticket));
