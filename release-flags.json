@@ -26,6 +26,16 @@
       "what": "Question ids: commands print the shortest unique id (8+ characters); an ambiguous prefix lists its matches",
       "item": "#136 Question ids: accept the 8-character id the list shows"
     },
+    "e01339bbdb7e": {
+      "stage": "dev",
+      "what": "Chat bar: one calm row that never overlaps; archive and delete move into a ⋯ menu, the state is a dot with its words on hover",
+      "item": "#138 Clean up Nav UI on and overlapping items"
+    },
+    "80a8a72fda37": {
+      "stage": "dev",
+      "what": "Home: the Ready to test tile (always 0 since test cards moved to For your review) is gone",
+      "item": "#119 Home: remove the 'Ready to test' tile that always shows 0"
+    },
     "8777bf564368": {
       "stage": "dev",
       "what": "Release cut ships each batch item at the stage Rigo approved (dev, me or everyone); the brief and cleanup name what ships staged",
