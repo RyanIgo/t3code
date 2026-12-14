@@ -1050,7 +1050,11 @@ function trustReport(req, environmentId, machine, threads) {
   const trusted = enrolled.status === "known" || enrolled.status === "enrolled";
   let next = enrolled.store;
   if (trusted) {
-    const pinned = pinChats(next, environmentId, threads.map((thread) => thread?.id));
+    const pinned = pinChats(
+      next,
+      environmentId,
+      threads.map((thread) => thread?.id),
+    );
     next = pinned.store;
     if (pinned.conflicts.length)
       log("chats reported by a second machine", { machine, chats: pinned.conflicts.length });
@@ -2231,7 +2235,9 @@ async function handleMachineKeys(pathname, req, res) {
   const match = /^\/fleet\/machine-keys\/([^/]+)$/.exec(pathname);
   if (!match || req.method !== "POST") return false;
   if (!rigoFrom(req))
-    return (send(res, 403, { error: "Only Rigo allows a machine's key, from his hub page." }), true);
+    return (
+      send(res, 403, { error: "Only Rigo allows a machine's key, from his hub page." }), true
+    );
   const environmentId = decodeURIComponent(match[1]);
   const body = await readJsonBody(req);
   const result =
@@ -2787,6 +2793,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname.startsWith("/fleet/workpages/images") ||
         pathname.startsWith("/fleet/workitems/") ||
         pathname.startsWith("/fleet/accountability") ||
+        pathname.startsWith("/fleet/machine-keys") ||
         pathname.startsWith("/fleet/release/") ||
         pathname === "/fleet/home" ||
         pathname === "/fleet/tickets" ||

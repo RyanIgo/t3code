@@ -6,6 +6,7 @@
 import * as NodeOS from "node:os";
 
 import { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { ensureMachineKey } from "@t3tools/shared/fleetChatToken";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -104,6 +105,17 @@ export const layer = Layer.effectDiscard(
     const environmentId = yield* identity.getEnvironmentId;
     const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
     const machine = NodeOS.hostname();
+    // #88: this machine's own hub key, made once if the install didn't; it proves the machine's
+    // chat reports, and chats' tokens are derived from it. Never logged.
+    const machineKey = yield* Effect.sync(() => {
+      try {
+        return ensureMachineKey();
+      } catch {
+        return null;
+      }
+    });
+    if (machineKey === null)
+      yield* Effect.logWarning("fleet machine key unavailable; reporting without it");
     const last = yield* Ref.make({ body: "", at: 0, state: "" });
     yield* Effect.logInfo("fleet hub reporter on", { hub, machine });
 
@@ -133,6 +145,7 @@ export const layer = Layer.effectDiscard(
         .execute(
           HttpClientRequest.post(`${hub}/fleet/chats`).pipe(
             HttpClientRequest.bodyText(body, "application/json"),
+            machineKey === null ? (request) => request : HttpClientRequest.bearerToken(machineKey),
           ),
         )
         .pipe(Effect.timeout(Duration.seconds(10)));

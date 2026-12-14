@@ -1,10 +1,7 @@
-// Fleet hub (#88, Rigo 2026-12-10): each machine has its own hub key, made at install, and T3
-// hands each chat it starts a token derived from that key. A chat's write counts only when its
-// token matches the key of the machine that reported the chat first. Behind release flag
-// 647b3619f620: on a preview hub, on live once a batch turns it on; while off the hub still
-// enrolls keys and pins chats, and only logs what it would refuse. HUB_CHAT_TOKENS=on|off
-// overrides (tests). Known limit (decided): an agent that reads the key file or another chat's
-// environment on the same computer can still fake that chat. Pure, except `loadKeys`/`saveKeys`.
+// #88: a chat's write counts only when its token matches the key of the machine that reported
+// it first. Flag 647b3619f620 (HUB_CHAT_TOKENS=on|off overrides); while off, keys are still
+// enrolled and chats pinned, refusals only logged. Accepted limit: an agent on the same computer
+// that reads the key file or another chat's environment can fake that chat.
 
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -69,11 +66,9 @@ function normalized(store) {
 }
 
 /**
- * A chat report's key, under `policy`: "first" (the first key a machine sends is accepted; a
- * different one later waits for Rigo's Allow), "allow" (every new or changed key waits for his
- * Allow) or "any" (any key is taken, replacing the old). Returns { status, store }: "known"
- * (the key on file), "enrolled", "pending" (waiting for Allow; the report is not trusted) or
- * "missing" (no key sent).
+ * A report's key under `policy`: "first" takes a machine's first key and holds a later different
+ * one for Rigo's Allow; "allow" holds every new key; "any" takes any key. Status: known,
+ * enrolled, pending (untrusted until Allow) or missing.
  */
 export function enrollMachine(store, { environmentId, key, machine = null, at, policy = "first" }) {
   const next = normalized(store);
@@ -164,9 +159,7 @@ export function chatTokenError(store, { sender, token }) {
 /** The saved keys and pins; empty when there are none yet. */
 export function loadKeys(dataRoot) {
   try {
-    return normalized(
-      JSON.parse(NodeFS.readFileSync(NodePath.join(dataRoot, KEYS_FILE), "utf8")),
-    );
+    return normalized(JSON.parse(NodeFS.readFileSync(NodePath.join(dataRoot, KEYS_FILE), "utf8")));
   } catch (error) {
     if (error.code === "ENOENT") return emptyKeys();
     throw error;

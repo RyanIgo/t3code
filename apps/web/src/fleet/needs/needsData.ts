@@ -4,6 +4,7 @@ import { chatHref, itemHref } from "../fleetLinks";
 import { createHubResource } from "../hubResource";
 import { postHub } from "../hubPost";
 import { changeWorkItems } from "../workItems/workItemsStore";
+import { useReleaseFlag } from "../releaseFlags";
 
 /** The four Needs you types: blocking, question, pre-release, post-release. */
 const NeedType = Schema.Literals(["blocking", "question", "pre-release", "post-release"]);
@@ -251,8 +252,20 @@ const resource = createHubResource(
   { live: true },
 );
 
-/** The Needs you list; empty off the hub. Refreshes every 15 s. */
-export const useNeeds = resource.useValue;
+/** #88: per-machine hub keys and per-chat tokens (the hub's Allow / Decline entries). */
+export const CHAT_TOKENS_FLAG = "647b3619f620";
+
+/**
+ * The Needs you list; empty off the hub. Refreshes every 15 s. A machine-key entry shows only
+ * while its release flag is on (the hub sends them only then too).
+ */
+export function useNeeds(): NeedsList {
+  const list = resource.useValue();
+  const keysOn = useReleaseFlag(CHAT_TOKENS_FLAG);
+  return keysOn || !list.needs.some((need) => need.machineKey !== undefined)
+    ? list
+    : { ...list, needs: list.needs.filter((need) => need.machineKey === undefined) };
+}
 export const refreshNeeds = resource.refresh;
 
 const NEED_LABEL: Record<Need["kind"], string> = {

@@ -432,6 +432,8 @@ describe("CodexAdapterV2 native protocol logging", () => {
               "X-Access-Key": "secret-access-key",
             },
             env: { AWS_ACCESS_KEY_ID: "secret-aws-key" },
+            // #88: a chat's fleet hub token rides in its per-thread shell config.
+            config: { "shell_environment_policy.set.T3CODE_HUB_TOKEN": "fake-chat-token" },
             usage: { inputTokens: 12, outputTokens: 8, totalTokens: 20 },
           },
         },
@@ -461,6 +463,7 @@ describe("CodexAdapterV2 native protocol logging", () => {
               // A user MCP server's variables are hidden whatever they're called.
               http_headers: { Authorization: "[REDACTED]", "X-Access-Key": "[REDACTED]" },
               env: { AWS_ACCESS_KEY_ID: "[REDACTED]" },
+              config: { "shell_environment_policy.set.T3CODE_HUB_TOKEN": "[REDACTED]" },
               usage: { inputTokens: 12, outputTokens: 8, totalTokens: 20 },
             },
           },

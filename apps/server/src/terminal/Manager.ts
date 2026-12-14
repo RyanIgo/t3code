@@ -89,6 +89,7 @@ import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import { HUB_TOKEN_ENV, hubTokenEnvironment } from "@t3tools/shared/fleetChatToken";
 
 export {
   TerminalCwdError,
@@ -1775,6 +1776,9 @@ function createTerminalSpawnEnv(
     }
   }
   spawnEnv[PortScanner.AGENT_THREAD_ENV] = threadId;
+  // #88: the chat's own fleet hub token, never one inherited from another chat.
+  delete spawnEnv[HUB_TOKEN_ENV];
+  Object.assign(spawnEnv, hubTokenEnvironment(threadId));
   if (!spawnEnv.COLORTERM && runtimeEnv?.COLORTERM === undefined) {
     spawnEnv.COLORTERM = "truecolor";
   }
