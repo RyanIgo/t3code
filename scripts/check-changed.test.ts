@@ -38,6 +38,13 @@ describe("check:changed", () => {
     assert.strictEqual(defaultConcurrency(1, 64 * GiB), 1);
   });
 
+  it("checks the web app and server for a release flag change, not every package", () => {
+    const packages = readWorkspace();
+    const { affected } = decide(["release-flags.json"], packages, false);
+    assert.includeMembers(affected, ["@t3tools/web", "t3"]);
+    assert.isBelow(affected.length, packages.length);
+  });
+
   it("runs the server tests for the one guide they read and leaves other docs inert", () => {
     const packages = readWorkspace();
     assert.isTrue(
@@ -263,7 +270,7 @@ const env = {
 };
 
 // History A -> B -> C, with HEAD at C. Each remote's main points at A or B.
-function fixture(remotes: Record<string, "A" | "B">) {
+function fixture(remotes: Record<string, "A" | "B">, branches: Record<string, "A" | "B"> = {}) {
   const root = NodeFS.realpathSync(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-check-changed-")),
   );
@@ -286,6 +293,9 @@ function fixture(remotes: Record<string, "A" | "B">) {
     for (const [remote, commit] of Object.entries(remotes)) {
       git("remote", "add", remote, NodePath.join(root, "missing"));
       git("update-ref", `refs/remotes/${remote}/main`, commits[commit]!);
+    }
+    for (const [ref, commit] of Object.entries(branches)) {
+      git("update-ref", `refs/remotes/${ref}`, commits[commit]!);
     }
   } catch (error) {
     NodeFS.rmSync(root, { recursive: true, force: true });
@@ -321,6 +331,13 @@ it.each(["upstream", "team/upstream"])(
     assert.strictEqual(result.ref, remote + "/main");
   },
 );
+
+it("compares against the fork's fleet/dev when its main lags it", async () => {
+  using project = fixture({ origin: "A" }, { "origin/fleet/dev": "B" });
+  const result = await compare(project.root, Option.none());
+  assert.strictEqual(result.base, project.commits.B);
+  assert.strictEqual(result.ref, "origin/fleet/dev");
+});
 
 it("compares against an explicit ref instead of the closest remote main", async () => {
   using project = fixture({ origin: "A", upstream: "B" });
