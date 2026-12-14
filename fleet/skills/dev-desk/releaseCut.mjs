@@ -22,6 +22,65 @@ export function batchFlags(items, numbers) {
     .filter(Boolean);
 }
 
+const STAGE_RANK = { dev: 0, me: 1, everyone: 2 };
+
+/**
+ * Each batch flag's stage, and where items sharing a flag disagree. An explicit stage (--stage
+ * by item number, or Rigo's approval) beats the implied everyone; among explicit ones the most
+ * restrictive wins (dev < me < everyone), so batch order never changes the result.
+ */
+export function batchStagePlan(items, numbers, overrides = {}) {
+  const byNumber = new Map((items ?? []).map((item) => [item.number, item]));
+  const wants = new Map();
+  for (const n of numbers ?? []) {
+    const item = byNumber.get(n);
+    const name = item && itemBehindFlag(item) ? itemFlagName(item) : null;
+    if (!name) continue;
+    const approved = item.flag?.approvedAt ? item.flag.approved : null;
+    const explicit = [overrides[n], approved].find((stage) => stage in STAGE_RANK) ?? null;
+    wants.set(name, [...(wants.get(name) ?? []), { number: n, stage: explicit }]);
+  }
+  const stages = {};
+  const conflicts = [];
+  for (const [name, list] of wants) {
+    const explicit = list.filter((entry) => entry.stage).map((entry) => entry.stage);
+    const stage = explicit.length
+      ? explicit.reduce((low, next) => (STAGE_RANK[next] < STAGE_RANK[low] ? next : low))
+      : "everyone";
+    stages[name] = stage;
+    const said = new Set(list.map((entry) => entry.stage ?? "everyone"));
+    if (said.size > 1)
+      conflicts.push({
+        name,
+        stage,
+        items: list.map((entry) => ({
+          number: entry.number,
+          stage: entry.stage ?? "everyone (default)",
+        })),
+      });
+  }
+  return { stages, conflicts };
+}
+
+/** The stage each of a batch's flags ships at (batchStagePlan without the conflicts). */
+export const batchStages = (items, numbers, overrides = {}) =>
+  batchStagePlan(items, numbers, overrides).stages;
+
+/** The cut's --stage value ("88=dev,90=me") by item number; throws on a bad entry. */
+export function parseStages(value) {
+  const out = {};
+  for (const part of String(value ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)) {
+    const match = /^#?(\d+)=(dev|me|everyone)$/.exec(part);
+    if (!match)
+      throw new Error(`--stage takes <item #>=dev|me|everyone, comma separated; not "${part}".`);
+    out[Number(match[1])] = match[2];
+  }
+  return out;
+}
+
 /**
  * 0fecf16fd5b6: the cut refuses while the dev branch carries unflagged work (merged, test or done;
  * stashed counts, only reverted or live doesn't) that isn't in the approved batch or carried by
@@ -45,11 +104,12 @@ export function unbatchedUnflagged(items, batch) {
 }
 
 /**
- * The release-flags.json text for the release branch: each of `names` at stage "everyone" (on for
- * everyone on live); every other flag keeps its stage, so unpassed work stays at "dev" (dark).
- * `missing` lists names the file doesn't have (that item's work isn't gated in the code).
+ * The release-flags.json text for the release branch: each of `names` at its stage in `stages`
+ * (default "everyone": on for everyone on live); every other flag keeps its stage, so unpassed
+ * work stays at "dev" (dark). `on` lists the names whose stage changed; `missing` the names the
+ * file doesn't have (that item's work isn't gated in the code).
  */
-export function releaseFlagsText(fileText, names) {
+export function releaseFlagsText(fileText, names, stages = {}) {
   const file = JSON.parse(fileText);
   const flags = file.flags ?? {};
   const on = [];
@@ -59,8 +119,9 @@ export function releaseFlagsText(fileText, names) {
       missing.push(name);
       continue;
     }
-    if (flags[name].stage !== "everyone") on.push(name);
-    flags[name] = { ...flags[name], stage: "everyone" };
+    const stage = stages[name] ?? "everyone";
+    if (flags[name].stage !== stage) on.push(name);
+    flags[name] = { ...flags[name], stage };
   }
   return { text: `${JSON.stringify({ ...file, flags }, null, 2)}\n`, on, missing };
 }
@@ -86,7 +147,7 @@ function git(cwd, args, input, env) {
  * when the repo has no flags file or nothing changes). Never checks anything out. Returns the
  * branch's commit and what it turned on.
  */
-export function cutReleaseBranch({ cwd, base, branch, names, message, tmpIndex }) {
+export function cutReleaseBranch({ cwd, base, branch, names, message, tmpIndex, stages = {} }) {
   const from = git(cwd, ["rev-parse", "--verify", `${base}^{commit}`]);
   if (git(cwd, ["branch", "--list", branch]))
     throw new Error(`Branch ${branch} already exists; it was cut before.`);
@@ -99,7 +160,7 @@ export function cutReleaseBranch({ cwd, base, branch, names, message, tmpIndex }
   let commit = from;
   let result = { on: [], missing: [...names], noFile: fileText === null };
   if (fileText !== null) {
-    const flags = releaseFlagsText(fileText, names);
+    const flags = releaseFlagsText(fileText, names, stages);
     result = { on: flags.on, missing: flags.missing, noFile: false };
     if (flags.on.length > 0) {
       const blob = git(cwd, ["hash-object", "-w", "--stdin"], flags.text);

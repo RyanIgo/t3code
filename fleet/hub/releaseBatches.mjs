@@ -65,6 +65,18 @@ export const unflaggedBlockers = (state, batch = null) =>
 const blockerError = (blockers) =>
   `${blockers.map((item) => `#${item.number} ${item.title}`).join("; ")} can't sit behind a flag and hasn't passed, so it would ship live with any batch. It blocks the batch until it passes, or its merge is reverted from the dev branch (then: items flag <n> reverted <revert commit sha>).`;
 
+const SHIP_STAGES = new Set(["dev", "me", "everyone"]);
+/** A staged cut's flag stages, as sent: flag name to dev, me or everyone; null when none. */
+function shipStages(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out = {};
+  for (const [name, stage] of Object.entries(raw).slice(0, MAX_ITEMS)) {
+    const key = String(name).trim().slice(0, 80);
+    if (key && SHIP_STAGES.has(stage)) out[key] = stage;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 const log = (batch, at, by, what, note) => {
   batch.log = [...(batch.log ?? []), { at, by, what, ...(note ? { note } : {}) }].slice(-MAX_LOG);
 };
@@ -128,7 +140,17 @@ function newBatch(state, { at, id, by, items, summary }) {
 export function changeBatches(
   state,
   body,
-  { at, id, who, rigo, helper = false, by = "Rigo", handoffs = false },
+  {
+    at,
+    id,
+    who,
+    rigo,
+    helper = false,
+    by = "Rigo",
+    handoffs = false,
+    passedOnly = false,
+    stagedCut = false,
+  },
 ) {
   state.batches ??= [];
   const op = body.op;
@@ -136,7 +158,7 @@ export function changeBatches(
     return { error: "A helper never proposes or deploys a release batch; the dev thread does." };
   if (op === "release-override" && body.bypass === true) {
     if (!rigo) return { error: "Only Rigo deploys anyway." };
-    return deployAnyway(state, body, { at, id, who, by });
+    return deployAnyway(state, body, { at, id, who, by, passedOnly });
   }
   if (op === "release-override") {
     // #68: Rigo's logged way past the proposal step (the dev thread can't propose, the hub was
@@ -145,7 +167,7 @@ export function changeBatches(
     const reason = text(body.reason);
     if (!reason) return { error: "Say why you're overriding the batch step." };
     const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
-    const items = (Array.isArray(body.items) ? body.items : passedWaiting(state))
+    const items = (Array.isArray(body.items) ? body.items : passedWaiting(state, { passedOnly }))
       .map((n) => Number(String(n).replace(/^#/, "")))
       .filter((n) => byNumber.has(n));
     const batch = newBatch(state, { at, id, by: who, items, summary: `Override: ${reason}` });
@@ -230,8 +252,25 @@ export function changeBatches(
       .map((name) => String(name).trim().slice(0, 80))
       .filter(Boolean)
       .slice(0, MAX_ITEMS);
-    batch.release = { branch, commit, from, flags: flagsOn, at, by: who };
-    log(batch, at, who, "release branch cut", `${branch} at ${commit.slice(0, 10)}`);
+    // A staged cut records each flag's stage (dev, me or everyone); `flags` are those at everyone.
+    const stages = stagedCut ? shipStages(body.stages) : null;
+    batch.release = {
+      branch,
+      commit,
+      from,
+      flags: flagsOn,
+      ...(stages ? { stages } : {}),
+      at,
+      by: who,
+    };
+    const held = Object.entries(stages ?? {}).filter(([, stage]) => stage !== "everyone");
+    log(
+      batch,
+      at,
+      who,
+      "release branch cut",
+      `${branch} at ${commit.slice(0, 10)}${held.length ? `; staged: ${held.map(([name, stage]) => `${name} at ${stage}`).join(", ")}` : ""}`,
+    );
     return { state, batch };
   }
   if (op === "release-fix") {
@@ -317,6 +356,9 @@ export function changeBatches(
       return { error: `Batch #${batch.number} is ${batch.status}; nothing to withdraw.` };
     batch.status = "withdrawn";
     log(batch, at, who, "withdrawn", text(body.reason));
+    // A Deploy press still waiting on this batch can never start: it ends with the batch, so
+    // the next approved batch's deploy isn't refused for it.
+    if (passedOnly) endPressesFor(state, batch, { at, who });
     return { state, batch };
   }
   return {
@@ -355,7 +397,7 @@ export function deployGate(state, batchId = null) {
  * items and all. An unflaggable item (#69) still blocks unless his second confirm named it
  * (`carry`). Logged on the batch and in each bypassed item's History.
  */
-function deployAnyway(state, body, { at, id, who, by }) {
+function deployAnyway(state, body, { at, id, who, by, passedOnly = false }) {
   supersedeStale(state, { at, who });
   const gate = deployGate(state, body.batch ?? null);
   if (body.batch && !gate.batch)
@@ -379,7 +421,7 @@ function deployAnyway(state, body, { at, id, who, by }) {
       at,
       id,
       by: who,
-      items: passedWaiting(state),
+      items: passedWaiting(state, { passedOnly }),
       summary: "Rigo pressed Deploy anyway",
     });
   }
@@ -428,11 +470,50 @@ function deployAnyway(state, body, { at, id, who, by }) {
   return { state, batch, fromProposal };
 }
 
-/** Passed items no deploy has shipped yet: what a batch may carry. */
-export const passedWaiting = (state) =>
+/**
+ * Passed items no deploy has shipped yet: what a batch may carry. With `passedOnly`, only items a
+ * check actually passed (a passed test card, or the auditor's confirmation) that aren't live
+ * already or reverted: a Done set by hand with nothing tested, or one marked live, stays out.
+ */
+export const passedWaiting = (state, { passedOnly = false } = {}) =>
   (state.items ?? [])
-    .filter((item) => itemPassed(item) && !item.deployedAt && !item.stashed)
+    .filter(
+      (item) =>
+        itemPassed(item) &&
+        !item.deployedAt &&
+        !item.stashed &&
+        (!passedOnly || (!item.live && !item.reverted && checkPassed(item))),
+    )
     .map((item) => item.number);
+
+/**
+ * Whether the item's latest check passed: the auditor confirmed its check, or its newest test
+ * card (the last one posted or replaced, not withdrawn: the latest build) has a pass as its latest
+ * result, recorded after any edit of that card. Results on older cards never stand in for the newest one,
+ * whenever they were recorded.
+ */
+function checkPassed(item) {
+  if (item?.check?.audit?.outcome === "confirmed" && !item.check.reopenedAt) return true;
+  const comments = item?.comments ?? [];
+  const posted = (c) => c.editedAt ?? c.at ?? "";
+  const newest = comments
+    .filter((c) => c.kind === "test" && !c.withdrawnAt)
+    .reduce((last, c) => (!last || posted(c) >= posted(last) ? c : last), null);
+  if (!newest) return false;
+  const result = comments.findLast((c) => c.kind === "result" && c.testId === newest.id);
+  return result?.outcome === "pass" && (!newest.editedAt || result.at >= newest.editedAt);
+}
+
+/** Ends each Deploy press that hasn't started and was for `batch`; logged on the batch. */
+function endPressesFor(state, batch, { at, who }) {
+  for (const deploy of state.deploys ?? []) {
+    if (deploy.status !== "requested" || deploy.requestBatch !== batch.id) continue;
+    deploy.status = "cancelled";
+    deploy.finishedAt = at;
+    deploy.cancelReason = `batch #${batch.number} was withdrawn`;
+    log(batch, at, who, `deploy #${deploy.number} press ended`, "its batch was withdrawn");
+  }
+}
 
 /**
  * #68, G6: Rigo pressed Deploy, his one tap. It approves the batch the dev thread proposed and
@@ -440,9 +521,9 @@ export const passedWaiting = (state) =>
  * passed items only. Refused when the proposal carries an item that hasn't passed, or nothing
  * has passed.
  */
-export function approveForDeploy(state, { at, id, batch: batchId = null }) {
+export function approveForDeploy(state, { at, id, batch: batchId = null, passedOnly = false }) {
   state.batches ??= [];
-  return pickForDeploy(state, { at, id, batchId });
+  return pickForDeploy(state, { at, id, batchId, passedOnly });
 }
 
 /** Approve a proposal the press is for (#68), once none of its items is unpassed. */
@@ -464,7 +545,7 @@ function approveProposal(state, proposed, at) {
  * the press is for exactly the batch it names (the one the Deploys view showed), or, naming
  * none, the newest waiting batch. Stale approved batches (their items went out later) close first.
  */
-function pickForDeploy(state, { at, id, batchId }) {
+function pickForDeploy(state, { at, id, batchId, passedOnly = false }) {
   supersedeStale(state, { at, who: "rigo" });
   const named = namedBatch(state, batchId);
   if (batchId && !named) return { error: `No release batch ${batchId} in this chat.` };
@@ -485,9 +566,13 @@ function pickForDeploy(state, { at, id, batchId }) {
     return {
       error: `Batch #${target.number} is ${target.status}, so there's nothing to deploy from it. Reload Deploys and press again.`,
     };
-  const items = passedWaiting(state);
+  const items = passedWaiting(state, { passedOnly });
   if (items.length === 0)
-    return { error: "Nothing has passed your checks yet, so there's nothing to deploy." };
+    return {
+      error: passedOnly
+        ? "Nothing to deploy: no item has passed your checks since the last release."
+        : "Nothing has passed your checks yet, so there's nothing to deploy.",
+    };
   const batch = newBatch(state, { at, id, by: "rigo", items, summary: "Rigo pressed Deploy" });
   batch.status = "approved";
   batch.decidedAt = at;

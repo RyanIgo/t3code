@@ -147,6 +147,17 @@ describe("#84: the release helper's brief", () => {
     );
   });
 
+  it("a staged cut: the brief names each flag that ships at dev or me, and its stage", () => {
+    const staged = {
+      ...batch,
+      release: { ...batch.release, stages: { wi_61: "everyone", wi_62: "dev" } },
+    };
+    const text = releaseBrief(staged, { chat });
+    expect(text).toContain("flags on: wi_61");
+    expect(text).toContain("not on for everyone: wi_62 at dev (dark on live)");
+    expect(releaseBrief(batch, { chat })).not.toContain("staged rollout");
+  });
+
   it("reads the repo's release steps from its AGENTS.md line", () => {
     expect(
       releaseStepsFrom(

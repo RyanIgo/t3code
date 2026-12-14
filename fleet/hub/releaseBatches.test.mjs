@@ -126,3 +126,30 @@ describe("#69: unpassed work ships dark; unflaggable work blocks the batch", () 
     expect(batchClearance({ "chat-1": state }, "b1").batch.release.commit).toBe("a".repeat(40));
   });
 });
+
+describe("staged release cut on the hub (flag 8777bf564368)", () => {
+  const approved = () => ({
+    items: [{ number: 88, title: "Keys" }],
+    batches: [{ id: "b17", number: 17, status: "approved", items: [88], log: [] }],
+  });
+  const cut = {
+    op: "release-cut",
+    batch: "b17",
+    branch: "release/b17-x",
+    commit: "abcdef1234",
+    flags: [],
+    stages: { wi_88: "dev", bad: "off" },
+  };
+  const opts = { at: "2026-12-14T20:00:00.000Z", id: "c1", who: "dev", rigo: false };
+
+  it("flag on: the batch records each flag's stage and logs what is staged", () => {
+    const { batch } = changeBatches(approved(), cut, { ...opts, stagedCut: true });
+    expect(batch.release.stages).toEqual({ wi_88: "dev" });
+    expect(batch.log.at(-1).note).toContain("staged: wi_88 at dev");
+  });
+
+  it("flag off: stages are ignored, as before", () => {
+    const { batch } = changeBatches(approved(), cut, opts);
+    expect(batch.release.stages).toBeUndefined();
+  });
+});

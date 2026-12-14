@@ -14,6 +14,7 @@ import {
   turnStartedAt,
   unfiledQuestions,
   agentAsksLines,
+  shortQuestionId,
   splitBackup,
 } from "./asksHook.mjs";
 import {
@@ -26,8 +27,10 @@ import {
 } from "./brief.mjs";
 import {
   batchFlags,
+  batchStagePlan,
   checkReleaseFix,
   cutReleaseBranch,
+  parseStages,
   FLAGS_FILE,
   shippedFlags,
   unbatchedUnflagged,
@@ -816,7 +819,7 @@ async function items(sub, allArgs) {
   items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view)
   items release show | withdraw <batch #> ["<why>"]
   items release hand <batch #> --helper <thread id>   # #84: hand the approved, cut batch to its release helper (a background child); only it may deploy it
-  items release cut <batch #> [--at <dev commit, default HEAD>] [--push no]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
+  items release cut <batch #> [--at <dev commit, default HEAD>] [--push no] [--stage <item #>=dev|me|everyone,...]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
   items release fix <batch #> --at <sha> ["<what the fix is>"]   # #117: after a fix committed and pushed on the batch's release branch: the batch releases that commit (on the branch, on top of the recorded one); logged on the batch
   items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
   items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
@@ -855,7 +858,9 @@ async function items(sub, allArgs) {
     const general = answer.body.asks ?? null;
     if (list.length === 0 && !general) return console.log("No Work Items in this chat yet.");
     console.log(MODE_BANNERS[answer.body.mode] ?? MODE_BANNERS.handson);
-    for (const line of agentAsksLines(general)) console.log(line);
+    // Question ids long enough to be unique on their item, once the hub's flag is on.
+    const uniqueIds = answer.body.hubFlags?.questionIds === true;
+    for (const line of agentAsksLines(general, { uniqueIds })) console.log(line);
     const deploy = (answer.body.deploys ?? []).at(-1);
     if (deploy?.status === "requested")
       console.log(
@@ -936,7 +941,7 @@ async function items(sub, allArgs) {
           (c) => c.kind === "question" && !c.answer && !c.withdrawnAt,
         ))
           console.log(
-            `      ${card.routed && !card.escalatedAt ? "HELPER QUESTION (with you: answer or escalate)" : "open question"} ${card.id.slice(0, 8)}: ${card.text}${card.options?.length ? `  [${card.options.join(" | ")}]` : ""}`,
+            `      ${card.routed && !card.escalatedAt ? "HELPER QUESTION (with you: answer or escalate)" : "open question"} ${shortQuestionId(item, card.id, { unique: uniqueIds })}: ${card.text}${card.options?.length ? `  [${card.options.join(" | ")}]` : ""}`,
           );
         if (
           item.blocked &&
@@ -1041,6 +1046,14 @@ async function items(sub, allArgs) {
           fileText = NodeFS.readFileSync(NodePath.join(cwd, FLAGS_FILE), "utf8");
         } catch {}
         const left = fileText === null ? names : shippedFlags(fileText, names);
+        // Flags a staged cut left at dev or me aren't released yet: they stay, gates and all.
+        const kept = Object.entries(batch.release?.stages ?? {}).filter(
+          ([, stage]) => stage !== "everyone",
+        );
+        if (kept.length)
+          console.log(
+            `Kept (shipped at a staged rollout, not released): ${kept.map(([name, stage]) => `${name} at ${stage}`).join(", ")}. A later batch turns them on.`,
+          );
         if (left.length === 0)
           return console.log(`Batch #${batch.number}: no shipped flags left to remove here.`);
         console.log(
@@ -1082,6 +1095,30 @@ async function items(sub, allArgs) {
         (item) => batch.items.includes(item.number) && (item.flagged === false || item.unflaggable),
       );
       const names = batchFlags(answer.body.items, batch.items);
+      // Staged rollout, once the hub's flag is on: each item ships at the stage Rigo approved on
+      // its card (or --stage <item #>=dev|me|everyone), else everyone.
+      const staged = answer.body.hubFlags?.stagedCut === true;
+      let overrides = {};
+      if (options.stage !== undefined) {
+        if (!staged)
+          fail("--stage needs the hub's staged release cut, which isn't on for this hub yet.");
+        try {
+          overrides = parseStages(options.stage);
+        } catch (error) {
+          fail(error.message);
+        }
+        const outside = Object.keys(overrides)
+          .map(Number)
+          .filter((n) => !batch.items.includes(n));
+        if (outside.length)
+          fail(
+            `--stage names ${outside.map((n) => `#${n}`).join(", ")}, not in batch #${batch.number}.`,
+          );
+      }
+      const plan = staged
+        ? batchStagePlan(answer.body.items, batch.items, overrides)
+        : { stages: {}, conflicts: [] };
+      const { stages } = plan;
       // Batch numbers are per chat; the id keeps two chats on one repo apart.
       const branch = `release/b${batch.number}-${String(batch.id)
         .replace(/[^\w-]/g, "")
@@ -1094,8 +1131,16 @@ async function items(sub, allArgs) {
           base,
           branch,
           names,
-          message: `Release batch #${batch.number}: flags on for ${batch.items.map((n) => `#${n}`).join(", ")}\n\n${batch.summary}\n`,
+          message: `Release batch #${batch.number}: flags on for ${batch.items.map((n) => `#${n}`).join(", ")}\n\n${batch.summary}\n${
+            Object.entries(stages).some(([, stage]) => stage !== "everyone")
+              ? `\nStaged: ${Object.entries(stages)
+                  .filter(([, stage]) => stage !== "everyone")
+                  .map(([name, stage]) => `${name} at ${stage}`)
+                  .join(", ")}\n`
+              : ""
+          }`,
           tmpIndex: NodePath.join(NodeOS.tmpdir(), `release-cut-${process.pid}.index`),
+          stages,
         });
       } catch (error) {
         fail(`Couldn't cut ${branch}: ${String(error?.stderr || error?.message || error).trim()}`);
@@ -1121,7 +1166,12 @@ async function items(sub, allArgs) {
           branch,
           commit: cut.commit,
           from: cut.from,
-          flags: cut.on.length ? [...cut.on] : names.filter((n) => !cut.missing.includes(n)),
+          flags: staged
+            ? names.filter((n) => !cut.missing.includes(n) && stages[n] === "everyone")
+            : cut.on.length
+              ? [...cut.on]
+              : names.filter((n) => !cut.missing.includes(n)),
+          ...(staged ? { stages } : {}),
           by: "agent",
           actor,
         }),
@@ -1138,6 +1188,15 @@ async function items(sub, allArgs) {
       else
         console.log(
           `Flags on: ${cut.on.join(", ") || "none changed"}${cut.missing.length ? ` · NOT IN ${FLAGS_FILE} (ungated in the code?): ${cut.missing.join(", ")}` : ""}`,
+        );
+      for (const conflict of plan.conflicts)
+        console.log(
+          `Items sharing flag ${conflict.name} disagree (${conflict.items.map((entry) => `#${entry.number} ${entry.stage}`).join(", ")}): it ships at ${conflict.stage}, the most restrictive stage named. Approve one stage for all of them, or --stage, to change it.`,
+        );
+      const held = Object.entries(stages).filter(([, stage]) => stage !== "everyone");
+      if (held.length)
+        console.log(
+          `Ships at a staged rollout (not on for everyone): ${held.map(([name, stage]) => `${name} at ${stage}${stage === "dev" ? " (dark on live)" : " (the hub owner only)"}`).join(", ")}`,
         );
       if (blocked.length)
         console.log(`Ship as is (no flag): ${blocked.map((item) => `#${item.number}`).join(", ")}`);

@@ -25,7 +25,9 @@ import { useOpenItem } from "../desktopHome/desktopParts";
 import { reviewGroups, useReviewRows } from "../reviewQueue/reviewQueueData";
 import type { UrgentRow } from "../phoneNow/phoneNowData";
 import { type PinnedThreadRef, usePinnedChats } from "./pinnedChats";
-import { compactNeed, type NeedIcon } from "./sidebarViews.logic";
+import { compactNeed, type NeedIcon, pinContext } from "./sidebarViews.logic";
+import { fleetChatOf, useHubSidebar } from "./fleetSidebarData";
+import { useReleaseFlag } from "../releaseFlags";
 
 const SidebarView = Schema.Literals(["needs", "pinned", "repos"]);
 export type SidebarView = typeof SidebarView.Type;
@@ -103,6 +105,8 @@ export interface PinnedChatInfo {
   readonly unread: boolean;
 }
 
+const PIN_CONTEXT_FLAG = "96b487c75e3c";
+
 const pinKey = (ref: PinnedThreadRef) =>
   scopedThreadKey(scopeThreadRef(ref.environmentId as never, ref.threadId as never));
 
@@ -116,6 +120,9 @@ export function PinnedList(props: {
   readonly onOpen: (ref: PinnedThreadRef) => void;
 }) {
   const { pins, reorder, unpin } = usePinnedChats();
+  // Each pinned chat says which repo it's in and what kind of chat it is, under its name.
+  const showContext = useReleaseFlag(PIN_CONTEXT_FLAG);
+  const hub = useHubSidebar();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const ids = pins.map(pinKey);
   const onDragEnd = (event: DragEndEvent) => {
@@ -147,6 +154,9 @@ export function PinnedList(props: {
               key={ids[index]}
               id={ids[index]!}
               info={props.chats.get(ids[index]!) ?? null}
+              context={
+                showContext ? pinContext(fleetChatOf(hub, pin.environmentId, pin.threadId)) : null
+              }
               active={props.activeKey === ids[index]}
               onOpen={() => props.onOpen(pin)}
               onUnpin={() => void unpin(pin).catch(() => undefined)}
@@ -161,6 +171,7 @@ export function PinnedList(props: {
 function PinnedRow(props: {
   readonly id: string;
   readonly info: PinnedChatInfo | null;
+  readonly context: string | null;
   readonly active: boolean;
   readonly onOpen: () => void;
   readonly onUnpin: () => void;
@@ -200,7 +211,14 @@ function PinnedRow(props: {
           aria-hidden
           className={cn("size-2 shrink-0 rounded-full", statusDot(info?.status, info?.unread))}
         />
-        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {props.context ? (
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate">{title}</span>
+            <span className="truncate text-2xs text-muted-foreground">{props.context}</span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+        )}
         <span className="shrink-0 text-2xs text-muted-foreground">{word}</span>
       </button>
       <button
