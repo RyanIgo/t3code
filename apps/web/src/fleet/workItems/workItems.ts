@@ -497,7 +497,14 @@ function parseDeployGate(raw: unknown): DeployGate {
 export const deployHeldBack = (gate: DeployGate): boolean =>
   gate.unpassed.length > 0 || gate.blockers.length > 0;
 
-export type BatchStatus = "proposed" | "approved" | "declined" | "withdrawn" | "used";
+export type BatchStatus =
+  | "proposed"
+  | "approved"
+  | "declined"
+  | "withdrawn"
+  | "used"
+  // its items all went out in a later batch; closed by the hub.
+  | "superseded";
 export interface ReleaseBatch {
   readonly id: string;
   readonly number: number;
@@ -536,7 +543,7 @@ function parseBatch(raw: unknown): ReleaseBatch | null {
     number: num(entry.number),
     status: oneOf<BatchStatus>(
       entry.status,
-      ["proposed", "approved", "declined", "withdrawn", "used"],
+      ["proposed", "approved", "declined", "withdrawn", "used", "superseded"],
       "proposed",
     ),
     summary: str(entry.summary),
@@ -613,6 +620,18 @@ function parseDeploy(raw: unknown): Deploy | null {
 }
 
 /** The deploy asked for or running, if any. */
+/**
+ * the batch a Deploy press is for: the newest one waiting (proposed, or approved and not yet
+ * bound to a deploy), never an older approved one left behind.
+ */
+export const newestWaitingBatch = (batches: ReadonlyArray<ReleaseBatch>): ReleaseBatch | null =>
+  batches
+    .filter((b) => b.status === "proposed" || (b.status === "approved" && b.deploy === null))
+    .reduce<ReleaseBatch | null>(
+      (newest, b) => (!newest || b.number > newest.number ? b : newest),
+      null,
+    );
+
 export const openDeploy = (deploys: ReadonlyArray<Deploy>): Deploy | null =>
   deploys.findLast((d) => d.status === "requested" || d.status === "running") ?? null;
 

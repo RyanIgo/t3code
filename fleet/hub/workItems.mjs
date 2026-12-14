@@ -23,6 +23,7 @@ import {
   ridersError,
   verdictBuildError,
 } from "./handoffs.mjs";
+import { namedBatch } from "./deployPick.mjs";
 import { needFields } from "./needTypes.mjs";
 import { checkOp } from "./whoMay.mjs";
 
@@ -610,8 +611,8 @@ export function noteHelper(item, actor, at) {
  * One change to a chat's items: create, update, status, comment, result (pass/fail a test card),
  * answer (a question card) or remove. Returns { state, item?, comment? } or { error }.
  */
-function viewGate(state) {
-  const gate = deployGate(state);
+function viewGate(state, { deployPick = false } = {}) {
+  const gate = deployGate(state, null, { pick: deployPick });
   return {
     batch: gate.batch?.id ?? null,
     batchNumber: gate.batch?.number ?? null,
@@ -635,6 +636,8 @@ export function changeItems(current, body, context) {
     handoffs = false,
     // Every Needs you entry has a type (needTypes.mjs), behind flag 87d92b07bf36.
     needTypes = false,
+    // Deploy names its batch; stale batches close (deployPick.mjs), flag 9568ff44b804.
+    deployPick = false,
   } = context;
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
@@ -773,6 +776,7 @@ export function changeItems(current, body, context) {
       helper,
       repoBusy,
       rules: Boolean(role),
+      pick: deployPick,
     });
   if (op.startsWith("release-")) {
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
@@ -794,6 +798,7 @@ export function changeItems(current, body, context) {
       helper,
       by,
       handoffs,
+      pick: deployPick,
     });
     if (!result.error) touch(state, null, at, by);
     return result;
@@ -2071,7 +2076,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
 function changeDeploys(
   state,
   body,
-  { at, by, id, actor, helper = false, repoBusy = null, rules = false },
+  { at, by, id, actor, helper = false, repoBusy = null, rules = false, pick = false },
 ) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
@@ -2081,6 +2086,12 @@ function changeDeploys(
     if (isAgent(by)) return { error: "Only Rigo asks for a deploy." };
     if (!DEPLOY_URGENCIES.includes(body.urgency)) return { error: "urgency is wait or now" };
     if (current) {
+      // a press naming another batch than the one asked for isn't an expedite.
+      if (pick && body.batch) {
+        const named = namedBatch(state, body.batch);
+        if (!named || (named.id !== current.requestBatch && named.id !== current.batch))
+          return { error: "A deploy is already asked for or running." };
+      }
       // Asking again to expedite a waiting deploy hurries the one already asked for.
       if (body.urgency !== "now" || current.urgency === "now")
         return { error: "A deploy is already asked for or running." };
@@ -2118,12 +2129,18 @@ function changeDeploys(
           reason: body.anyway.reason,
           carry: body.anyway.carry,
         },
-        { at, id: `${id}-b`, who: "rigo", rigo: true, by },
+        { at, id: `${id}-b`, who: "rigo", rigo: true, by, pick },
       );
       if (bypassed.error) return bypassed;
     }
     // #68, G6: pressing Deploy is Rigo's one tap: it approves the proposed batch, nothing else.
-    const approved = approveForDeploy(state, { at, id: `${id}-b` });
+    // with the flag on, exactly the batch the press names (Deploy anyway: the one it approved).
+    const approved = approveForDeploy(state, {
+      at,
+      id: `${id}-b`,
+      pick,
+      batch: bypassed?.batch?.id ?? body.batch ?? null,
+    });
     if (approved.error) return approved;
     deploy.requestBatch = approved.batch.id;
     if (approved.fromProposal) deploy.approvedProposal = true;
@@ -2304,7 +2321,7 @@ function changeDeploys(
     current.finishedAt = at;
     current.summary = text;
     delete current.waitingFor;
-    finishBatch(state, current, { at, who, done: op === "deploy-done" });
+    finishBatch(state, current, { at, who, done: op === "deploy-done", pick });
     const prs = Array.isArray(body.prs) ? body.prs.filter((pr) => typeof pr === "string") : [];
     current.prs = [...new Set([...current.prs, ...prs])].slice(0, 10);
     if (op === "deploy-done") {
@@ -2379,7 +2396,7 @@ export function forYouView(item) {
   };
 }
 
-export function itemsView(state) {
+export function itemsView(state, { deployPick = false } = {}) {
   const current = state ?? emptyItems();
   const agentSeen = current.agentSeen ?? 0;
   return {
@@ -2393,7 +2410,7 @@ export function itemsView(state) {
     deploys: (current.deploys ?? []).map(({ version: _version, ...deploy }) => deploy),
     batches: current.batches ?? [],
     // #89: what Deploy would be held back by, so the Deploys view lists it and offers Deploy anyway.
-    deployGate: viewGate(current),
+    deployGate: viewGate(current, { deployPick }),
     lastPickupAt: current.lastPickupAt ?? null,
     items: (current.items ?? []).map((item) => viewItem(current, item, agentSeen)),
     // #90: the pinned Agent asks entry (null until an agent files a question there).

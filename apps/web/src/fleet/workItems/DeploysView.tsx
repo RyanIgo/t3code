@@ -16,6 +16,7 @@ import {
   type DeployGate,
   deployHeldBack,
   type DeployStatus,
+  newestWaitingBatch,
   openDeploy,
   type ReleaseBatch,
   timeAgo,
@@ -23,6 +24,7 @@ import {
   type WorkItem,
 } from "./workItems";
 import { Tip } from "../TipButton";
+import { useReleaseFlag } from "../releaseFlags";
 
 /** The list's id for the Deploys entry, so it can be selected like an item. */
 export const DEPLOYS_ID = "deploys";
@@ -66,6 +68,7 @@ const BATCH_TONE: Record<ReleaseBatch["status"], string> = {
   declined: "bg-destructive/15 text-destructive",
   withdrawn: "bg-muted text-muted-foreground",
   used: "bg-muted text-muted-foreground",
+  superseded: "bg-muted text-muted-foreground",
 };
 const BATCH_LABEL: Record<ReleaseBatch["status"], string> = {
   proposed: "waiting for you",
@@ -73,6 +76,7 @@ const BATCH_LABEL: Record<ReleaseBatch["status"], string> = {
   declined: "declined",
   withdrawn: "withdrawn",
   used: "deployed",
+  superseded: "went out in a later batch",
 };
 
 /** #65: a release batch the dev thread proposed; nothing deploys until Rigo approves one. */
@@ -282,6 +286,9 @@ export function DeploysRow(props: {
   );
 }
 
+/** Deploy names its batch; stale batches close (fleet/hub/deployPick.mjs). */
+const DEPLOY_PICK_FLAG = "9568ff44b804";
+
 /** The Deploys view: ask for one (when free, or now), follow it, and look back at past ones. */
 export function DeploysView(props: {
   readonly deploys: ReadonlyArray<Deploy>;
@@ -293,7 +300,12 @@ export function DeploysView(props: {
   readonly now: Date;
   /** #89: what holds Deploy back; with anything in it, Deploy opens Deploy anyway instead. */
   readonly gate: DeployGate;
-  readonly onRequest: (urgency: "wait" | "now", anyway?: DeployAnyway) => Promise<void>;
+  readonly onRequest: (
+    urgency: "wait" | "now",
+    anyway?: DeployAnyway,
+    /** the batch the press is for (the newest one waiting here). */
+    batch?: string,
+  ) => Promise<void>;
   readonly onCancel: () => Promise<void>;
   readonly onOpenItem: (id: string) => void;
 }) {
@@ -310,8 +322,11 @@ export function DeploysView(props: {
   const canExpedite = open?.status === "requested" && open.urgency === "wait";
   const heldBack = open === null && deployHeldBack(props.gate);
   // Held back: Deploy lists what hasn't passed and offers Deploy anyway (#89).
+  // the press names the newest batch waiting here, so it can't land on an older one.
+  const namesBatch = useReleaseFlag(DEPLOY_PICK_FLAG);
+  const pressFor = namesBatch && !canExpedite ? newestWaitingBatch(props.batches) : null;
   const press = (urgency: "wait" | "now") =>
-    heldBack ? setAnywayFor(urgency) : run(() => props.onRequest(urgency));
+    heldBack ? setAnywayFor(urgency) : run(() => props.onRequest(urgency, undefined, pressFor?.id));
   const titles = new Map(props.items.map((item) => [item.number, item.title]));
   const pending = props.batches.filter((b) => b.status === "proposed" || b.status === "approved");
   const pastBatches = props.batches
