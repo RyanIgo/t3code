@@ -7,6 +7,8 @@ const MAX_LOG = 20;
 const MAX_ITEMS = 40;
 const MAX_TEXT = 500;
 
+import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
+
 const HELPER_THREAD = /^[\w:%.-]{8,200}$/;
 const text = (value) =>
   typeof value === "string" ? value.trim().slice(0, MAX_TEXT) || null : null;
@@ -68,7 +70,7 @@ const log = (batch, at, by, what, note) => {
 };
 
 /** The approved batch that no deploy has used yet (one bound to an open deploy is in use). */
-export function usableBatch(state, batchId) {
+export function usableBatch(state, batchId, { pick = false } = {}) {
   const batches = state?.batches ?? [];
   const open = (state?.deploys ?? []).find(
     (deploy) => deploy.status === "requested" || deploy.status === "running",
@@ -78,9 +80,22 @@ export function usableBatch(state, batchId) {
       (batch) =>
         batch.status === "approved" &&
         (batchId ? batch.id === batchId || String(batch.number) === String(batchId) : true) &&
-        (!batch.deploy || batch.deploy === open?.id),
+        (!batch.deploy || batch.deploy === open?.id) &&
+        // one whose items all went out in a later batch is stale, never deployed again.
+        !(pick && supersededBy(state, batch)),
     ) ?? null
   );
+}
+
+/**
+ * the batch a Deploy press without a named batch is for: the newest one still waiting
+ * (approved and unused, or proposed), never an older approved one left behind.
+ */
+export function newestWaiting(state) {
+  const usable = usableBatch(state, undefined, { pick: true });
+  const proposed = (state?.batches ?? []).findLast((b) => b.status === "proposed") ?? null;
+  if (!usable || !proposed) return usable ?? proposed;
+  return proposed.number > usable.number ? proposed : usable;
 }
 
 function newBatch(state, { at, id, by, items, summary }) {
@@ -113,7 +128,7 @@ function newBatch(state, { at, id, by, items, summary }) {
 export function changeBatches(
   state,
   body,
-  { at, id, who, rigo, helper = false, by = "Rigo", handoffs = false },
+  { at, id, who, rigo, helper = false, by = "Rigo", handoffs = false, pick = false },
 ) {
   state.batches ??= [];
   const op = body.op;
@@ -121,7 +136,7 @@ export function changeBatches(
     return { error: "A helper never proposes or deploys a release batch; the dev thread does." };
   if (op === "release-override" && body.bypass === true) {
     if (!rigo) return { error: "Only Rigo deploys anyway." };
-    return deployAnyway(state, body, { at, id, who, by });
+    return deployAnyway(state, body, { at, id, who, by, pick });
   }
   if (op === "release-override") {
     // #68: Rigo's logged way past the proposal step (the dev thread can't propose, the hub was
@@ -250,7 +265,7 @@ export function changeBatches(
  * usable approved one, else the newest proposal), its items that haven't passed, and the
  * unflaggable items (#69) that would ship live with it. Empty lists mean Deploy goes through.
  */
-export function deployGate(state, batchId = null) {
+export function deployGate(state, batchId = null, { pick = false } = {}) {
   const batches = state?.batches ?? [];
   const named = batchId
     ? batches.find(
@@ -261,7 +276,11 @@ export function deployGate(state, batchId = null) {
     (named && (named.status === "proposed" || usableBatch(state, named.id) === named)
       ? named
       : null) ??
-    (batchId ? null : (usableBatch(state) ?? batches.findLast((b) => b.status === "proposed"))) ??
+    (batchId
+      ? null
+      : pick
+        ? newestWaiting(state)
+        : (usableBatch(state) ?? batches.findLast((b) => b.status === "proposed"))) ??
     null;
   const byNumber = new Map((state?.items ?? []).map((item) => [item.number, item]));
   const unpassed =
@@ -275,8 +294,9 @@ export function deployGate(state, batchId = null) {
  * items and all. An unflaggable item (#69) still blocks unless his second confirm named it
  * (`carry`). Logged on the batch and in each bypassed item's History.
  */
-function deployAnyway(state, body, { at, id, who, by }) {
-  const gate = deployGate(state, body.batch ?? null);
+function deployAnyway(state, body, { at, id, who, by, pick = false }) {
+  if (pick) supersedeStale(state, { at, who });
+  const gate = deployGate(state, body.batch ?? null, { pick });
   if (body.batch && !gate.batch)
     return { error: `Batch ${body.batch} isn't waiting for you or approved and unused.` };
   const carry = new Set(
@@ -359,8 +379,9 @@ export const passedWaiting = (state) =>
  * passed items only. Refused when the proposal carries an item that hasn't passed, or nothing
  * has passed.
  */
-export function approveForDeploy(state, { at, id }) {
+export function approveForDeploy(state, { at, id, batch: batchId = null, pick = false }) {
   state.batches ??= [];
+  if (pick) return pickForDeploy(state, { at, id, batchId });
   const ready = usableBatch(state);
   const blockers = unflaggedBlockers(state, ready);
   if (blockers.length) return { error: blockerError(blockers) };
@@ -379,6 +400,57 @@ export function approveForDeploy(state, { at, id }) {
     log(proposed, at, "rigo", "approved", "Deploy pressed");
     return { batch: proposed, fromProposal: true };
   }
+  const items = passedWaiting(state);
+  if (items.length === 0)
+    return { error: "Nothing has passed your checks yet, so there's nothing to deploy." };
+  const batch = newBatch(state, { at, id, by: "rigo", items, summary: "Rigo pressed Deploy" });
+  batch.status = "approved";
+  batch.decidedAt = at;
+  batch.decidedBy = "rigo";
+  log(batch, at, "rigo", "approved");
+  return { batch };
+}
+
+/** Approve a proposal the press is for (#68), once none of its items is unpassed. */
+function approveProposal(state, proposed, at) {
+  const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
+  const unpassed = proposed.items.filter((n) => !itemPassed(byNumber.get(n)));
+  if (unpassed.length > 0)
+    return {
+      error: `Batch #${proposed.number} carries ${unpassed.map((n) => `#${n}`).join(", ")}, which hasn't passed. Approve or decline it on Deploys.`,
+    };
+  proposed.status = "approved";
+  proposed.decidedAt = at;
+  proposed.decidedBy = "rigo";
+  log(proposed, at, "rigo", "approved", "Deploy pressed");
+  return { batch: proposed, fromProposal: true };
+}
+
+/**
+ * the press is for exactly the batch it names (the one the Deploys view showed), or, naming
+ * none, the newest waiting batch. Stale approved batches (their items went out later) close first.
+ */
+function pickForDeploy(state, { at, id, batchId }) {
+  supersedeStale(state, { at, who: "rigo" });
+  const named = namedBatch(state, batchId);
+  if (batchId && !named) return { error: `No release batch ${batchId} in this chat.` };
+  const target = named ?? newestWaiting(state);
+  if (target?.status === "approved") {
+    if (usableBatch(state, target.id, { pick: true }) !== target)
+      return {
+        error: `Batch #${target.number} is already bound to a deploy; reload Deploys and press again.`,
+      };
+    const blockers = unflaggedBlockers(state, target);
+    if (blockers.length) return { error: blockerError(blockers) };
+    return { batch: target, reused: true };
+  }
+  const blockers = unflaggedBlockers(state, null);
+  if (blockers.length) return { error: blockerError(blockers) };
+  if (target?.status === "proposed") return approveProposal(state, target, at);
+  if (target)
+    return {
+      error: `Batch #${target.number} is ${target.status}, so there's nothing to deploy from it. Reload Deploys and press again.`,
+    };
   const items = passedWaiting(state);
   if (items.length === 0)
     return { error: "Nothing has passed your checks yet, so there's nothing to deploy." };
@@ -410,13 +482,15 @@ export function bindBatch(state, deploy, batchId, { at, who }) {
 }
 
 /** deploy-done / failed / rollback: done uses the batch up; a failure hands it back for a retry. */
-export function finishBatch(state, deploy, { at, who, done }) {
+export function finishBatch(state, deploy, { at, who, done, pick = false }) {
   const batch = (state.batches ?? []).find((entry) => entry.id === deploy.batch);
   if (!batch) return;
   if (done) {
     batch.status = "used";
     batch.usedAt = at;
     log(batch, at, who, `deploy #${deploy.number} done`);
+    // an older approved batch whose items all just went out is closed, not left waiting.
+    if (pick) supersedeStale(state, { at, who });
   } else {
     batch.deploy = null;
     log(batch, at, who, `deploy #${deploy.number} failed`);
