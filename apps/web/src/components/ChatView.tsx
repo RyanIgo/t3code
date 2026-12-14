@@ -153,12 +153,14 @@ import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
 import { itemsBrowserWidth, OnePageBars, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
 import {
   onePageDetailsMode,
+  onePageReservedWidth,
   onePageTicketPlacement,
   rightPanelWidthKey,
 } from "../fleet/onePage/onePage";
 import { OnePageNav } from "../fleet/onePage/OnePageNav";
 import { RepoOthers } from "../fleet/onePage/RepoOthers";
 import { useOnePage } from "../fleet/onePage/useOnePage";
+import { useOnePageFit } from "../fleet/onePage/useOnePageFit";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { ChatPlaceLine } from "../fleet/chatPage/PlaceCrumbs";
 import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
@@ -2132,6 +2134,11 @@ export default function ChatView(props: ChatViewProps) {
     linked: linkedItemKey !== undefined,
   });
   const shownView = onePage.on ? onePage.view : reviewView;
+  // The middle column keeps its minimum: the right panel gets only what's left, and on a narrow
+  // window the list folds first.
+  const onePageFit = useOnePageFit(onePage.on ? workspaceLayoutElement : null);
+  const onePageList =
+    onePage.list && ((rightPanelOpen ? onePageFit.open : onePageFit.closed) ?? true);
   const itemsView = isReview && shownView === "items";
   const reviewSenderKey =
     isServerThread && activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
@@ -4458,7 +4465,7 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
       </div>
       {isReview &&
-      (itemsView || (onePage.on && onePage.list)) &&
+      (itemsView || (onePage.on && onePageList)) &&
       isServerThread &&
       activeThreadRef ? (
         <WorkItemsPanel
@@ -4471,6 +4478,7 @@ export default function ChatView(props: ChatViewProps) {
             ? {
                 onePage: true,
                 listOnly: !itemsView,
+                listFolded: !onePageList,
                 view: shownView,
                 onView: onePage.setView,
                 onPicked: () => onePage.setView("items"),
@@ -4498,6 +4506,7 @@ export default function ChatView(props: ChatViewProps) {
             threadKey: activeThreadKey,
           })}
           defaultWidth={itemsView || onePage.on ? itemsBrowserWidth() : undefined}
+          {...(onePage.on ? { reservedWidth: onePageReservedWidth(onePageList) } : {})}
           sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
           onCloseSheet={closePreviewPanelStable}
           open={rightPanelOpen}

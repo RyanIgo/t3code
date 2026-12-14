@@ -212,6 +212,8 @@ export function WorkItemsPanel(props: {
    */
   readonly onePage?: boolean;
   readonly listOnly?: boolean;
+  /** the window is too narrow for the list beside the middle's minimum: it folds away. */
+  readonly listFolded?: boolean;
   /** an item, Create, Deploys or Agent asks was picked in the list. */
   readonly onPicked?: () => void;
   /** under the list (the repo's other chats' items). */
@@ -256,6 +258,7 @@ function WorkItemsOnHub(props: {
   readonly onOpenLink?: (url: string) => void;
   readonly onePage?: boolean;
   readonly listOnly?: boolean;
+  readonly listFolded?: boolean;
   readonly onPicked?: () => void;
   readonly listFooter?: ReactNode;
   readonly renderListTop?: (open: number | null) => ReactNode;
@@ -401,6 +404,7 @@ function WorkItemsOnHub(props: {
               "flex w-56 shrink-0 flex-col border-r bg-background",
               bare && "hidden",
               onePage && "col-start-1 row-span-full min-h-0",
+              onePage && props.listFolded === true && "hidden",
             )}
           >
             <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">

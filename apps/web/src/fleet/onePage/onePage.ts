@@ -194,3 +194,37 @@ export const onePageTicketPlacement = <P extends string>(
   onePage: boolean,
   resolved: P,
 ): P | "none" => (onePage && resolved === "aside" ? "none" : resolved);
+
+/** The Work Items list's width on the one page (the list column is w-56). */
+export const ONE_PAGE_LIST_WIDTH = 224;
+/** The middle column (the item or the chat) never gets narrower than this. */
+export const ONE_PAGE_MIDDLE_MIN_WIDTH = 560;
+/** The right panel's own minimum, as the panel keeps it. */
+export const ONE_PAGE_PANEL_MIN_WIDTH = 360;
+
+/**
+ * How the one page shares its row. The middle keeps its minimum; the right panel takes only what
+ * is left after the middle and the list (its remembered width and its drag are capped to that).
+ * When even the panel's minimum can't fit beside the list, the list folds away, never the middle.
+ * `rowWidth` null: not measured yet, so the list shows.
+ */
+export function onePageLayout(input: {
+  readonly rowWidth: number | null;
+  readonly listWanted: boolean;
+  readonly panelOpen: boolean;
+}): { readonly list: boolean; readonly reserved: number } {
+  const needed =
+    ONE_PAGE_LIST_WIDTH +
+    ONE_PAGE_MIDDLE_MIN_WIDTH +
+    (input.panelOpen ? ONE_PAGE_PANEL_MIN_WIDTH : 0);
+  const list = input.listWanted && (input.rowWidth === null || input.rowWidth >= needed);
+  return { list, reserved: onePageReservedWidth(list) };
+}
+
+/** What the right panel leaves the rest of the row: the middle's minimum, and the list if shown. */
+export const onePageReservedWidth = (list: boolean): number =>
+  ONE_PAGE_MIDDLE_MIN_WIDTH + (list ? ONE_PAGE_LIST_WIDTH : 0);
+
+/** The right panel's widest on the one page: the row less what the middle and list keep. */
+export const onePagePanelMax = (rowWidth: number, reserved: number): number =>
+  Math.max(ONE_PAGE_PANEL_MIN_WIDTH, Math.floor(rowWidth) - reserved);
