@@ -83,6 +83,18 @@ import { linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { useSteerOff } from "./steerOff";
+import { useReleaseFlag } from "../releaseFlags";
+import { useFleetChats } from "../sidebar/FleetSidebar";
+import {
+  AgentsWorkingMeter,
+  NeedIconRows,
+  type PinnedChatInfo,
+  PinnedList,
+  ReviewLines,
+  SIDEBAR_VIEWS_FLAG,
+  SidebarViewSwitch,
+  useSidebarView,
+} from "../sidebar/SidebarViews";
 
 const CHIP_TONE = {
   red: "bg-destructive/12 text-destructive",
@@ -273,6 +285,31 @@ export function FleetHomeColumn() {
   const now = new Date(useNowMinute());
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
   const steerOff = useSteerOff();
+  const viewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
+  if (viewsOn)
+    return (
+      <AtComputerProvider>
+        <LeftHeader
+          machines={machines.length}
+          working={working.length}
+          onSteer={steerOff ? null : () => setSteer({ app: null, text: "" })}
+          onNewTicket={() => setFiling(true)}
+        />
+        <ColumnViews
+          groups={groups}
+          now={now}
+          openKey={openKey}
+          onOpen={(key) => openByKey(key)}
+          onShowRepo={(app) => show({ kind: "repo", app })}
+        />
+        <SteerPanel
+          target={steer}
+          apps={home.repos.map((repo) => repo.app)}
+          onClose={() => setSteer(null)}
+        />
+        {filing ? <PhoneNewTicket panel onClose={() => setFiling(false)} /> : null}
+      </AtComputerProvider>
+    );
   return (
     <AtComputerProvider>
       <LeftHeader
@@ -301,6 +338,71 @@ export function FleetHomeColumn() {
       />
       {filing ? <PhoneNewTicket panel onClose={() => setFiling(false)} /> : null}
     </AtComputerProvider>
+  );
+}
+
+const NO_QUIET: ReadonlySet<string> = new Set();
+
+/** The column behind its flag: one switch, Needs me | Pinned | Repos, remembered. */
+function ColumnViews(props: {
+  readonly groups: ReturnType<typeof homeWalk>["groups"];
+  readonly now: Date;
+  readonly openKey: string | null;
+  readonly onOpen: (key: string) => void;
+  readonly onShowRepo: (app: string) => void;
+}) {
+  const { groups, now } = props;
+  const [view, setView] = useSidebarView();
+  const home = useHubHome();
+  const openChat = useOpenChat();
+  const { chats, byKey } = useFleetChats(NO_QUIET);
+  const rows = (
+    groups.typed
+      ? groups.typed.flatMap((group) => group.rows)
+      : [...groups.urgent, ...groups.answers]
+  ).map((row) => ({ key: rowKey(row), row }));
+  const agents = agentsAtWork(home.repos, now.getTime()).reduce(
+    (sum, group) => sum + group.agents.length,
+    0,
+  );
+  const pinned = new Map<string, PinnedChatInfo>();
+  for (const chat of chats) {
+    const thread = byKey.get(chat.key);
+    if (thread) pinned.set(chat.key, { thread, status: chat.status, unread: chat.unread });
+  }
+  return (
+    <>
+      <SidebarViewSwitch
+        view={view}
+        onChange={setView}
+        needsCount={rows.length}
+        className="mx-3 mt-2"
+      />
+      <div
+        id={FOR_YOU_LIST_ID}
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 scrollbar-gutter-both"
+      >
+        {view === "needs" ? (
+          <>
+            <section className="flex flex-col gap-0.5">
+              <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                Needs you · {rows.length}
+              </h3>
+              <NeedIconRows rows={rows} openKey={props.openKey} onOpen={props.onOpen} />
+            </section>
+            <ReviewLines />
+            <AgentsWorkingMeter count={agents}>
+              <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} />
+            </AgentsWorkingMeter>
+            <EverythingElse now={now} />
+          </>
+        ) : view === "pinned" ? (
+          <PinnedList chats={pinned} onOpen={(ref) => openChat(ref.threadId, ref.environmentId)} />
+        ) : (
+          <ReposList repos={home.repos} nowMs={now.getTime()} onOpen={props.onShowRepo} />
+        )}
+      </div>
+    </>
   );
 }
 
