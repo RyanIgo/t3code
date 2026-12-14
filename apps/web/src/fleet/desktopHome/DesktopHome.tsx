@@ -494,6 +494,9 @@ function Pane(props: {
   );
 }
 
+/** Release flag: no Ready to test tile on the computer home. */
+const NO_TEST_TILE_FLAG = "80a8a72fda37";
+
 /** Nothing picked: what is waiting by kind, and how to walk through it. */
 function HomeSummary(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
@@ -540,10 +543,18 @@ function HomeSummary(props: {
     tone: GROUP_TONE_TEXT[group.type],
     first: group.rows[0] ? rowKey(group.rows[0]) : null,
   }));
-  const shownTiles = typedTiles ? [...typedTiles, tiles[2]!] : tiles;
+  // Test cards live in For your review, so the Ready to test tile always read 0: the flag drops
+  // it, and its count, from the summary.
+  const noTestTile = useReleaseFlag(NO_TEST_TILE_FLAG);
+  const toTest = noTestTile ? 0 : props.toTestCount;
+  const shownTiles = noTestTile
+    ? (typedTiles ?? tiles.slice(0, 2))
+    : typedTiles
+      ? [...typedTiles, tiles[2]!]
+      : tiles;
   const waiting = typedTiles
-    ? typedTiles.reduce((sum, tile) => sum + tile.count, 0) + props.toTestCount
-    : urgent.length + answers.length + props.toTestCount;
+    ? typedTiles.reduce((sum, tile) => sum + tile.count, 0) + toTest
+    : urgent.length + answers.length + toTest;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
