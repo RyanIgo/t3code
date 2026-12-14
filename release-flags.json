@@ -7,17 +7,17 @@
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     },
     "9568ff44b804": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Deploy names the batch it was pressed for (never an older approved one); an approved batch whose items went out in a later batch closes as superseded",
       "item": "#110 Deploy now picked an old batch (#5) instead of the one just approved (#11)"
     },
     "747280cdf1b7": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Agents-first repo page: tickets, summary numbers and a deploy box on top; agent cards in columns that open pop-ups (questions, alerts, helpers); a deploys pop-up; Backlog and Work Items behind header buttons",
       "item": "#111 REPO Page"
     },
     "7ff1c3dcbb67": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Hub pages (mockups, reports) open full width with no side panel, and a page's Send reaches the chat that published it and shows sending, delivered or why not",
       "item": "#113 Hub pages: no side panel, and Send marks shows it worked"
     },

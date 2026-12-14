@@ -55,7 +55,7 @@ import {
   type GlanceRow,
   type MachineState,
   machineStates,
-} from "./repoGlance";
+} from "./repoGlance.logic";
 
 /**
  * Fleet fork: the agents-first repo page, behind its release flag. Row 1: the tickets, then

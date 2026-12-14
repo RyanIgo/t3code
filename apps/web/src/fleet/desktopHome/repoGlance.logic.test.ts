@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseItemsMeta, parseWorkItems } from "../workItems/workItems";
-import { agentGlance, deployGlance, machineStates, needReason } from "./repoGlance";
+import { agentGlance, deployGlance, machineStates, needReason } from "./repoGlance.logic";
 
 const NOW = new Date("2026-12-14T15:30:00Z");
 
