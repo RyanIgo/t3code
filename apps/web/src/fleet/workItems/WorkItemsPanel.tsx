@@ -216,6 +216,8 @@ export function WorkItemsPanel(props: {
   readonly onPicked?: () => void;
   /** under the list (the repo's other chats' items). */
   readonly listFooter?: ReactNode;
+  /** above the list, given the item open in the card (Next to test). */
+  readonly renderListTop?: (open: number | null) => ReactNode;
 }) {
   const onHub = useOnHub();
   const sidebarStatus = useHubSidebarStatus();
@@ -253,6 +255,7 @@ function WorkItemsOnHub(props: {
   readonly listOnly?: boolean;
   readonly onPicked?: () => void;
   readonly listFooter?: ReactNode;
+  readonly renderListTop?: (open: number | null) => ReactNode;
 }) {
   const threadId = props.threadRef.threadId;
   const onePage = props.onePage === true;
@@ -425,6 +428,11 @@ function WorkItemsOnHub(props: {
                 )
               }
             />
+            {props.renderListTop?.(
+              creating || selected === DEPLOYS_ID || selected === AGENT_ASKS_ID
+                ? null
+                : (active?.number ?? null),
+            )}
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
               <HubLoadState
                 className="px-1 py-2 text-xs"

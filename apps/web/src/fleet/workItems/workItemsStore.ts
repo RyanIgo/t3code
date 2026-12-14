@@ -241,19 +241,22 @@ export function useChatItemsEmpty(threadId: string | null): {
   readonly loaded: boolean;
   readonly empty: boolean;
 } {
-  useSyncExternalStore(
+  // Only the state is the snapshot, so the chat page re-renders when it changes, not on every
+  // read of the hub.
+  const state = useSyncExternalStore(
     (listener) => (threadId === null ? () => undefined : subscribe(threadId, listener)),
-    () => (threadId === null ? 0 : storeOf(threadId).version),
-    () => 0,
+    () => (threadId === null ? "off" : itemsState(storeOf(threadId))),
+    () => "off",
   );
-  if (threadId === null) return { loaded: false, empty: false };
-  const store = storeOf(threadId);
-  return {
-    loaded: store.loaded,
-    empty:
-      store.items.length === 0 &&
-      store.meta.asks === null &&
-      store.meta.deploys.length === 0 &&
-      store.meta.batches.length === 0,
-  };
+  return { loaded: state === "empty" || state === "some", empty: state === "empty" };
+}
+
+function itemsState(store: Store): "loading" | "empty" | "some" {
+  if (!store.loaded) return "loading";
+  return store.items.length === 0 &&
+    store.meta.asks === null &&
+    store.meta.deploys.length === 0 &&
+    store.meta.batches.length === 0
+    ? "empty"
+    : "some";
 }

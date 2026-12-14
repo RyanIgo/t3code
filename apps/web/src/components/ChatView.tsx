@@ -151,7 +151,8 @@ import { ReviewGuidePane } from "./review/ReviewGuidePane";
 import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
 import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
 import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
-import { ONE_PAGE_PANEL_WIDTH_KEY } from "../fleet/onePage/onePage";
+import { rightPanelWidthKey } from "../fleet/onePage/onePage";
+import { OnePageNav } from "../fleet/onePage/OnePageNav";
 import { RepoOthers } from "../fleet/onePage/RepoOthers";
 import { useOnePage } from "../fleet/onePage/useOnePage";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
@@ -4440,7 +4441,8 @@ export default function ChatView(props: ChatViewProps) {
       isServerThread &&
       activeThreadRef ? (
         <WorkItemsPanel
-          key={linkedItemKey}
+          // The one page keeps its list (and its scroll) while the address moves between items.
+          key={onePage.on ? activeThreadKey : linkedItemKey}
           threadRef={activeThreadRef}
           title={activeThread?.title ?? ""}
           working={isWorking}
@@ -4450,6 +4452,13 @@ export default function ChatView(props: ChatViewProps) {
                 listOnly: !itemsView,
                 onPicked: () => onePage.setView("items"),
                 listFooter: <RepoOthers threadId={activeThreadRef.threadId} />,
+                renderListTop: (open: number | null) => (
+                  <OnePageNav
+                    threadId={activeThreadRef.threadId}
+                    environmentId={activeThreadRef.environmentId}
+                    open={open}
+                  />
+                ),
               }
             : {})}
         />
@@ -4460,13 +4469,11 @@ export default function ChatView(props: ChatViewProps) {
           ref={rightPanelTabsRef}
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}
-          widthStorageKey={
-            onePage.on
-              ? ONE_PAGE_PANEL_WIDTH_KEY
-              : itemsView
-                ? `t3code:items-browser-width:${activeThreadKey}`
-                : `t3code:preview-panel-width:${activeThreadKey}`
-          }
+          widthStorageKey={rightPanelWidthKey({
+            onePage: onePage.on,
+            itemsView,
+            threadKey: activeThreadKey,
+          })}
           defaultWidth={itemsView || onePage.on ? itemsBrowserWidth() : undefined}
           sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
           onCloseSheet={closePreviewPanelStable}
