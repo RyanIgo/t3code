@@ -35,6 +35,11 @@
       "stage": "dev",
       "what": "Repo page: agents and tickets as one kind of card (status, one-line summary, Last active, Preview); the preview shows the live chat beside its Work Items with Open full screen; + New ticket in the header opens the New ticket panel",
       "item": "#128 Repo page: tickets as agents, card status and summary, preview with Pin"
+    },
+    "f8d7d44b12d7": {
+      "stage": "dev",
+      "what": "Sidebar views Needs me | Pinned | Repos (no Active): Needs you as icons, For your review one line per chat, an Agents working count; chats pinned per person on the hub, drag to sort; the Repos list busiest first",
+      "item": "#127 Sidebar: Needs me, Pinned and Repos views"
     }
   }
 }
