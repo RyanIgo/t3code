@@ -21,11 +21,23 @@ export function hubLoadLine(
       ? { text: "Loading…", retry: false }
       : { text: `Couldn't load (${status.error})`, retry: true };
   if (status.error === null) return null;
+  if (status.misses !== undefined && !refreshMissWorthShowing(status, now.getTime())) return null;
   const asOf =
     status.lastOkAt === null
       ? ""
       : ` · as of ${timeAgo(new Date(status.lastOkAt).toISOString(), now)}`;
   return { text: `Couldn't refresh (${status.error})${asOf}`, retry: true };
+}
+
+/** Quiet refresh: one missed read while the data is fresh is not worth a red line. */
+const MISSES_BEFORE_SHOWING = 2;
+/** Quiet refresh: data older than this is shown as stale even after a single miss. */
+const STALE_AFTER_MS = 60_000;
+
+/** Whether a failed refresh should show: two misses in a row, or data older than a minute. */
+export function refreshMissWorthShowing(status: HubReadStatus, nowMs: number): boolean {
+  if ((status.misses ?? 0) >= MISSES_BEFORE_SHOWING) return true;
+  return status.lastOkAt === null || nowMs - status.lastOkAt > STALE_AFTER_MS;
 }
 
 /** The line from hubLoadLine with a Retry button (#94). */
