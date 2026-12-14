@@ -30,7 +30,9 @@ import {
   useAppLight,
 } from "~/fleet/review/useAppOnline";
 import { useOnHub } from "~/fleet/onHub";
-import { FLEET_GROUP_NAMES, useFleetChat } from "~/fleet/sidebar/fleetSidebarData";
+import { useFleetChat } from "~/fleet/sidebar/fleetSidebarData";
+import { CHAT_PAGE_BITS_FLAG, guideRoleLine } from "~/fleet/chatPage/chatPageBits";
+import { useReleaseFlag } from "~/fleet/releaseFlags";
 import { appActionBlock, appActionLabel } from "~/fleet/review/appLinks";
 import { useMachineStatus } from "~/fleet/review/useMachineStatus";
 import { useThreadMessageSender } from "~/fleet/review/useThreadMessageSender";
@@ -92,7 +94,11 @@ function sessionUrl(snapshot: { readonly navStatus: { readonly _tag: string } })
  * Fleet fork: the Review window's guide, above the chat. It holds what to review (pages, PRs,
  * links); the app itself opens in T3's browser on the right.
  */
-export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) {
+export function ReviewGuidePane(props: {
+  readonly threadRef: ScopedThreadRef;
+  /** A breadcrumb line above names the repo, ticket and chat. */
+  readonly namedAbove?: boolean;
+}) {
   const threadKey = scopedThreadKey(props.threadRef);
   const thread = useQuietThreadShell(props.threadRef);
   const turnItems = useThreadVisibleTurnItems(props.threadRef);
@@ -137,6 +143,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
   const appUrl = appTarget?.url ?? null;
   const onHub = useOnHub();
   const fleetChat = useFleetChat(props.threadRef.environmentId, props.threadRef.threadId);
+  const roleOnly = useReleaseFlag(CHAT_PAGE_BITS_FLAG) && props.namedAbove === true;
   const send = useAppMessageSender(threadKey);
   const openPullRequest = (pr: ReviewPullRequest) => {
     if (!thread) return openInNewTab(pr.url);
@@ -186,19 +193,7 @@ export function ReviewGuidePane(props: { readonly threadRef: ScopedThreadRef }) 
         <span className="flex min-w-0 flex-1 flex-col">
           {/* The one chat page names the chat once, in the breadcrumb line above. */}
           <span className="truncate text-2xs text-muted-foreground">
-            {!onHub
-              ? "Agent role unknown (not opened from the hub)"
-              : fleetChat === null || fleetChat.group === "other"
-                ? "No agent role"
-                : [
-                    fleetChat.group === "tickets"
-                      ? "Ticket agent"
-                      : FLEET_GROUP_NAMES[fleetChat.group],
-                    fleetChat.app,
-                    fleetChat.group === "tickets" ? fleetChat.label : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+            {guideRoleLine({ onHub, chat: fleetChat, namedAbove: roleOnly })}
           </span>
         </span>
       </header>
