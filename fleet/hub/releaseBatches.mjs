@@ -487,21 +487,21 @@ export const passedWaiting = (state, { passedOnly = false } = {}) =>
     .map((item) => item.number);
 
 /**
- * Whether the item's latest check passed: the auditor confirmed its check, or the newest result
- * on any of its test cards is a pass and no card posted after that pass is still untested. An
- * older pass doesn't count once a later card failed (even if the item was then marked Done).
+ * Whether the item's latest check passed: the auditor confirmed its check, or its newest test
+ * card (the last one posted or replaced, not withdrawn: the latest build) has a pass as its latest
+ * result, recorded after any edit of that card. Results on older cards never stand in for the newest one,
+ * whenever they were recorded.
  */
 function checkPassed(item) {
   if (item?.check?.audit?.outcome === "confirmed" && !item.check.reopenedAt) return true;
   const comments = item?.comments ?? [];
-  const cards = new Map(
-    comments.filter((c) => c.kind === "test" && !c.withdrawnAt).map((c) => [c.id, c]),
-  );
-  const results = comments.filter((c) => c.kind === "result" && cards.has(c.testId));
-  const latest = results.reduce((last, c) => (!last || c.at >= last.at ? c : last), null);
-  if (latest?.outcome !== "pass") return false;
-  const tested = new Set(results.map((c) => c.testId));
-  return ![...cards.values()].some((card) => !tested.has(card.id) && card.at > latest.at);
+  const posted = (c) => c.editedAt ?? c.at ?? "";
+  const newest = comments
+    .filter((c) => c.kind === "test" && !c.withdrawnAt)
+    .reduce((last, c) => (!last || posted(c) >= posted(last) ? c : last), null);
+  if (!newest) return false;
+  const result = comments.findLast((c) => c.kind === "result" && c.testId === newest.id);
+  return result?.outcome === "pass" && (!newest.editedAt || result.at >= newest.editedAt);
 }
 
 /** Ends each Deploy press that hasn't started and was for `batch`; logged on the batch. */

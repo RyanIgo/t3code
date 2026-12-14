@@ -412,3 +412,98 @@ describe("Deploy now: an older pass doesn't count after a later failed card (fla
     expect(approveForDeploy(state, { at, id: "x", passedOnly: true }).batch.items).toEqual([1]);
   });
 });
+
+// The auditor's second replay (cc9ad95ecf): a pass recorded late on an older card covered a newer
+// build that failed or was never tested. Only the newest card decides, whatever the result order.
+describe("Deploy now: only the newest card decides, not when results were recorded (flag affad1b6f500)", () => {
+  let n = 0;
+  const step = (state, body, by = "Rigo") => {
+    const result = changeItems(state, body, {
+      at: `2026-12-15T00:${String(Math.floor(++n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}.000Z`,
+      by,
+      id: `o${n}`,
+      hubFlags: { deployPassedOnly: true },
+    });
+    if (result.error) throw new Error(result.error);
+    return result;
+  };
+  const post = (state, build) =>
+    step(
+      state,
+      { op: "comment", item: 1, kind: "test", build, preview: "http://localhost/", text: "check" },
+      "agent",
+    );
+  const result = (state, test, outcome) =>
+    step(state, { op: "result", item: 1, test: test.id, outcome }).state;
+  const done = (state) => step(state, { op: "status", item: 1, status: "done" }).state;
+  const eligible = (state) =>
+    !approveForDeploy(structuredClone(state), { at, id: "x", passedOnly: true }).error;
+  // Two cards posted: older on build aaa1111, newer on build bbb2222.
+  const twoCards = () => {
+    const created = step(emptyItems(), { op: "create", title: "Fix" }).state;
+    const older = post(created, "aaa1111");
+    const newer = post(older.state, "bbb2222");
+    return { state: newer.state, older: older.comment, newer: newer.comment };
+  };
+
+  it("newer card failed, then a late pass on the older card: still out (the auditor's case 1)", () => {
+    const { state, older, newer } = twoCards();
+    const s = done(result(result(state, newer, "fail"), older, "pass"));
+    expect(eligible(s)).toBe(false);
+    const press = changeItems(
+      s,
+      { op: "deploy-request", urgency: "now" },
+      {
+        at: "2026-12-15T01:00:00.000Z",
+        by: "Rigo",
+        id: "p1",
+        hubFlags: { deployPassedOnly: true },
+      },
+    );
+    expect(press.error).toMatch(/^Nothing to deploy/);
+  });
+
+  it("newer card untested, then a pass on the older card: still out (the auditor's case 2)", () => {
+    const { state, older } = twoCards();
+    expect(eligible(done(result(state, older, "pass")))).toBe(false);
+  });
+
+  it("older card passed, newer card failed (the first dispute): out", () => {
+    const { state, older, newer } = twoCards();
+    expect(eligible(done(result(result(state, older, "pass"), newer, "fail")))).toBe(false);
+  });
+
+  it("the newest card passed: in, whatever the older card says", () => {
+    const { state, older, newer } = twoCards();
+    expect(eligible(done(result(result(state, newer, "pass"), older, "fail")))).toBe(true);
+  });
+
+  it("the newest card failed then passed on a retest: in", () => {
+    const { state, newer } = twoCards();
+    expect(eligible(done(result(result(state, newer, "fail"), newer, "pass")))).toBe(true);
+  });
+
+  it("a withdrawn newer card hands the decision back to the older card", () => {
+    const { state, older, newer } = twoCards();
+    const withdrawn = step(state, { op: "withdraw-test", item: 1, test: newer.id }, "agent").state;
+    expect(eligible(done(result(withdrawn, older, "pass")))).toBe(true);
+  });
+
+  it("an older card replaced onto a later build becomes the newest: its own result decides", () => {
+    const { state, older, newer } = twoCards();
+    const passedNewer = result(state, newer, "pass");
+    const replaced = step(
+      passedNewer,
+      {
+        op: "replace-test",
+        item: 1,
+        test: older.id,
+        build: "ccc3333",
+        preview: "http://localhost/",
+      },
+      "agent",
+    ).state;
+    expect(eligible(done(replaced))).toBe(false);
+    expect(eligible(done(result(replaced, older, "pass")))).toBe(true);
+  });
+});
