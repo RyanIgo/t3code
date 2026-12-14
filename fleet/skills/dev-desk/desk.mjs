@@ -785,15 +785,16 @@ async function items(sub, allArgs) {
   items note <#n> "<text>"                      # what you did, with the link to look at
   items test <#n> "<what to check>" --build <commit sha> --preview <url> [--pass "<what passing looks like>"] [--where phone|computer] [--replace <card id>]   # layout: a title line, then one numbered step per line (max 6); --pass as "- " bullets
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
-  items ask <#n> "<question>" "<choice>" "<choice>" [...]
-  items ask-general "<question>" "<choice>" "<choice>" [...]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>
+  items ask <#n> "<question>" "<choice>" "<choice>" [...] [--type question|blocking|pre-release|post-release] [--why "<one sentence>"] [--rec "<the choice you recommend>"]
+  items ask-general "<question>" "<choice>" "<choice>" [...] [--type question|blocking|pre-release] [--why "…"] [--rec "…"]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
   items answer <#n> <question id> "<answer>"     # dev thread (#74): answer a helper's question that is yours to decide; never Rigo's
   items escalate <#n> <question id>|block        # dev thread (#74): pass a helper's question on to Rigo (his call: scope, security, cost, anything users see)
   items decided <#n> "<decision>" [--source "<where Rigo said it>"]   # #75: record a decision Rigo made anywhere, before anyone acts on it
   items progress <#n> planned|helper|building|merged "<one line: what's happening>"   # merged: "<sha>: <what changed, how to check it>" (#98: the hub writes the merge note); helper on a shared item: "<helper chat id>: <its part>"
   items foryou <#n> --next "<one or two plain lines: what Rigo does next>" [--answer "<short answer to his latest note>"]   |   items foryou <#n> --clear
-  items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer]   |   items unblock <#n>
+  items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer] [--type blocking|question|pre-release|post-release] [--why "<one sentence>"] [--rec "<what you recommend>"]   |   items unblock <#n>
+    # #107 Needs you types: blocking (you can't go on), question (a choice), pre-release (approve or acknowledge before it ships), post-release (test once live: stays hidden until the item's deploy is live). Defaults: block = blocking, ask = question.
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
   items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>] [--fix]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards; --fix (#85): after a failed card, for the helper that built it (the failure, the card, what passing looks like)
   items brief release <batch #> [--worktree <path>]   # #84: the release helper's brief: deploy exactly this approved, cut batch, nothing else
@@ -1195,6 +1196,12 @@ async function items(sub, allArgs) {
       console.log("\n(No failed check on this item: this is the usual brief.)");
     return;
   }
+  // A Needs you ask's type (the hub's default when --type is left out), why and recommendation.
+  const needOptions = (type) => ({
+    type: options.type || type,
+    ...(options.why ? { why: options.why } : {}),
+    ...(options.rec ? { rec: options.rec } : {}),
+  });
   const bodies = {
     add: () => ({
       op: "create",
@@ -1252,13 +1259,19 @@ async function items(sub, allArgs) {
       test: positional[1],
       reason: positional.slice(2).join(" ") || undefined,
     }),
-    "ask-general": () => ({ op: "ask-general", text: positional[0], options: positional.slice(1) }),
+    "ask-general": () => ({
+      op: "ask-general",
+      text: positional[0],
+      options: positional.slice(1),
+      ...needOptions("question"),
+    }),
     ask: () => ({
       op: "comment",
       item: ref,
       kind: "question",
       text: positional[1],
       options: positional.slice(2),
+      ...needOptions("question"),
     }),
     answer: () => ({
       op: "answer",
@@ -1312,6 +1325,7 @@ async function items(sub, allArgs) {
       text: positional.slice(2).join(" "),
       options: options.options ? options.options.split("|").map((o) => o.trim()) : undefined,
       where: options.where || undefined,
+      ...needOptions("blocking"),
     }),
     unblock: () => ({ op: "block", item: ref, clear: true }),
     foryou: () =>

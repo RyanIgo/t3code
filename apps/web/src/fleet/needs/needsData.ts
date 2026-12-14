@@ -44,6 +44,11 @@ const Need = Schema.Struct({
   at: Schema.String,
   /** The chat moved on since this was raised (#6); older hubs leave it out. */
   maybeSettled: Schema.optional(Schema.Boolean),
+  /** Blocking, question, pre-release or post-release; hubs with the types off leave it out. */
+  type: Schema.optional(Schema.Literals(["blocking", "question", "pre-release", "post-release"])),
+  /** Why it matters and what the agent recommends, in a sentence each. */
+  why: Schema.optional(Schema.String),
+  rec: Schema.optional(Schema.String),
 });
 /** "Remind me at my computer" (#8): a check or need saved on the hub until Rigo is at one. */
 const Reminder = Schema.Struct({
@@ -401,6 +406,17 @@ export interface NeedLink {
 }
 
 /** The entry's Work Item (or chat, for a chat-only ask); null while its machine is unknown. */
+/** The type a Needs you entry was raised as, in plain words. */
+export const NEED_TYPE_LABEL: Record<NonNullable<Need["type"]>, string> = {
+  blocking: "Blocking next step",
+  question: "Question",
+  "pre-release": "Pre-release",
+  "post-release": "Post-release",
+};
+
+/** The Needs you types (release flag 87d92b07bf36). */
+export const NEED_TYPES_FLAG = "87d92b07bf36";
+
 /** The tag on a Needs you row: what kind of ask it is. */
 export function needTag(need: Need): string {
   if (need.deploy !== undefined) return "Deploy failed";

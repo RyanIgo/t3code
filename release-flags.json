@@ -1,4 +1,10 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
-  "flags": {}
+  "flags": {
+    "87d92b07bf36": {
+      "stage": "dev",
+      "what": "Needs you: every entry has a type (blocking, question, pre-release, post-release), a why and a recommendation; post-release ones wait for the live deploy",
+      "item": "#107 Needs you: every item has a type, and post-release items wait for the live deploy"
+    }
+  }
 }

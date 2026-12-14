@@ -3,6 +3,7 @@
 // fix tickets, checks waiting on a computer (Ready to test), held items and what is snoozed.
 
 import { agentName, itemsApp, needsList, whereFor } from "./needs.mjs";
+import { itemLive, typeOf } from "./needTypes.mjs";
 import { ticketSnoozed } from "./projects.mjs";
 import { HOLD_STATUSES, itemSummary, withAsks, withDevThread } from "./workItems.mjs";
 
@@ -58,8 +59,22 @@ export function needsView(
   rowSnoozes = {},
   apps = new Map(),
   extra = [],
+  options = {},
 ) {
-  const listed = needsList(workItems, chats, nowMs, apps, extra);
+  // Flag 87d92b07bf36: typed entries; a post-release ask stays off every list until live.
+  const types = options.types === true;
+  const listed = needsList(workItems, chats, nowMs, apps, extra, { types });
+  // What a phone ask shows of its type, and whether it waits for the deploy.
+  const typed = (state, item, raised, fallback) => {
+    if (!types) return {};
+    const type = typeOf(raised, fallback);
+    if (type === "post-release" && !itemLive(state, item)) return null;
+    return {
+      type,
+      ...(raised.why ? { why: raised.why } : {}),
+      ...(raised.rec ? { rec: raised.rec } : {}),
+    };
+  };
   // Every need, item questions included: the phone walks those in its Answer tab (asks below).
   const { needs, snoozed } = listed;
   const asks = [];
@@ -96,7 +111,8 @@ export function needsView(
       }
       const raised = item.blocked;
       // #74: a helper's question waits on its dev thread until escalated.
-      if (raised && !raised.answeredAt && !withDevThread(raised)) {
+      const raisedType = raised ? typed(state, item, raised, "blocking") : null;
+      if (raised && raisedType && !raised.answeredAt && !withDevThread(raised)) {
         const until = raised.snoozedUntil ? Date.parse(raised.snoozedUntil) : 0;
         if (until > nowMs)
           snoozedNeeds.push({
@@ -117,6 +133,7 @@ export function needsView(
             text: raised.text,
             options: raised.options ?? [],
             at: raised.at,
+            ...raisedType,
           });
       }
       for (const card of item.comments ?? []) {
@@ -124,6 +141,8 @@ export function needsView(
           continue;
         if (withDevThread(card)) continue;
         if (!afterHandBack(item, card)) continue;
+        const cardType = typed(state, item, card, "question");
+        if (!cardType) continue;
         asks.push({
           id: `${threadId}:${item.id}:${card.id}`,
           ...where,
@@ -132,6 +151,7 @@ export function needsView(
           text: card.text,
           options: card.options ?? [],
           at: card.at,
+          ...cardType,
         });
       }
       const summary = itemSummary(item);

@@ -23,6 +23,7 @@ import {
   ridersError,
   verdictBuildError,
 } from "./handoffs.mjs";
+import { needFields } from "./needTypes.mjs";
 import { checkOp } from "./whoMay.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
@@ -235,9 +236,15 @@ function newAsksEntry(at, by) {
  * the end-of-turn check (`fromChat`). A helper's goes to its dev thread first (#74); an open
  * question with the same words isn't filed twice.
  */
-function askGeneral(state, body, { at, by, id, actor, helper }) {
+function askGeneral(state, body, { at, by, id, actor, helper, needTypes = false }) {
   if (!isAgent(by)) return { error: "Only an agent files a question on Agent asks." };
   const fromChat = body.fromChat === true;
+  // An agent's question says its type; one lifted from its chat reply is a question.
+  const typed = needFields(fromChat ? { ...body, type: "question" } : body, {
+    on: needTypes,
+    item: false,
+  });
+  if (typed.error) return { error: typed.error };
   const asked = Array.isArray(body.questions)
     ? body.questions.map((text) => ({ text, options: [] }))
     : [{ text: body.text, options: body.options }];
@@ -278,6 +285,7 @@ function askGeneral(state, body, { at, by, id, actor, helper }) {
       images: [],
       options: question.options,
       answer: null,
+      ...typed,
     };
     if (fromChat) comment.fromChat = true;
     // #74: a helper's question goes to its dev thread first.
@@ -625,6 +633,8 @@ export function changeItems(current, body, context) {
     proof = null,
     // #98: the hand-off rules (handoffs.mjs).
     handoffs = false,
+    // Every Needs you entry has a type (needTypes.mjs), behind flag 87d92b07bf36.
+    needTypes = false,
   } = context;
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
@@ -789,7 +799,8 @@ export function changeItems(current, body, context) {
     return result;
   }
   if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { ...context, at, by, id });
-  if (op === "ask-general") return askGeneral(state, body, { at, by, id, actor, helper });
+  if (op === "ask-general")
+    return askGeneral(state, body, { at, by, id, actor, helper, needTypes });
 
   const item = findItem(state, body?.item);
   if (!item)
@@ -916,6 +927,10 @@ export function changeItems(current, body, context) {
       if (options.length < 2) return { error: "A question needs at least two options." };
       comment.options = options;
       comment.answer = null;
+      // Its type (blocking, question, pre-release, post-release), why and recommendation.
+      const typed = isAgent(by) ? needFields(body, { on: needTypes, item: !item.general }) : {};
+      if (typed.error) return { error: typed.error };
+      Object.assign(comment, typed);
       // #74: a helper's question goes to its dev thread first (the helper names its chat).
       // #93: Rigo changed that: with the rules on, a helper asks him directly.
       if (helper && !role) comment.routed = actor;
@@ -927,6 +942,10 @@ export function changeItems(current, body, context) {
       comment.build = target.build;
       comment.preview = target.preview;
       comment.pass = optional(body.pass, MAX.field);
+      // A card on the live app is post-release (it's already live: the hub refuses one
+      // before the deploy); a preview card stays as it was.
+      if (needTypes && isProductionUrl(target.preview, productionHosts))
+        comment.type = "post-release";
     }
     // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
     if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
@@ -1279,7 +1298,10 @@ export function changeItems(current, body, context) {
         error:
           "A helper never deploys or releases, so it never asks to approve one. Merge into the dev branch and report; the dev thread runs the release.",
       };
-    item.blocked = { kind: body.kind, text, at, answeredAt: null, options };
+    // What was raised says its type, and can say why and what the agent recommends.
+    const typed = needFields(body, { on: needTypes });
+    if (typed.error) return { error: typed.error };
+    item.blocked = { kind: body.kind, text, at, answeredAt: null, options, ...typed };
     if (body.where) item.blocked.where = body.where;
     // #74: a helper's question goes to its dev thread first; Rigo sees it once escalated.
     if (helper && body.kind === "question" && !role) item.blocked.routed = actor;

@@ -6,8 +6,24 @@
 import { projectApp } from "./chatSummary.mjs";
 import { needsYouCount, testCardsWaiting } from "./oneAsk.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
+import { byNeedOrder, itemLive, typeOf } from "./needTypes.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
+
+/** The chat's role key from its record ("developer"), else null. */
+const roleKey = (state) => String(state?.record ?? "").split("|")[1] || null;
+
+/**
+ * With the types on, an entry carries its type (blocking, question, pre-release,
+ * post-release), the agent's why and recommendation, and the chat's role for the order.
+ */
+function withType(need, types, type, raised) {
+  if (!types) return need;
+  need.type = type;
+  if (raised?.why) need.why = raised.why;
+  if (raised?.rec) need.rec = raised.rec;
+  return need;
+}
 
 /** Which of the repo's agents a chat is ("Front-end developer"), from its record; else null. */
 export const agentName = (state) => ROLE_NAMES[String(state?.record ?? "").split("|")[1]] ?? null;
@@ -37,9 +53,13 @@ export function whereFor(raised) {
  * entries raised outside a chat's Work Items (the auditor's findings, #80).
  * Returns the alerts showing now, how many are snoozed, and (#95) the one Needs you count.
  */
-export function needsList(workItems, chats, nowMs, apps = new Map(), extra = []) {
+export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [], options = {}) {
+  // Flag 87d92b07bf36: typed entries, post-release ones held until live, in NEED_ORDER.
+  const types = options.types === true;
   // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
-  const needs = [...extra];
+  const needs = types
+    ? extra.map((need) => withType({ ...need }, true, typeOf(need, "blocking"), need))
+    : [...extra];
   let snoozed = 0;
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const chat = chats.get(threadId) ?? null;
@@ -53,6 +73,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
       agent: agentName(state),
       // The machine the chat runs on (#13): every chat link in the panel names it.
       machine: chat?.machine ?? null,
+      // The role key, for the order (developer and maintenance first within a type).
+      ...(types ? { role: roleKey(state) } : {}),
     };
     for (const item of state?.items ?? []) {
       const raised = item.blocked;
@@ -61,21 +83,31 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
         continue;
       // #74: a helper's question waits on its dev thread until escalated.
       if (withDevThread(raised)) continue;
+      // A post-release ask waits, unseen, until its item's deploy is live.
+      const raisedType = typeOf(raised, "blocking");
+      if (types && raisedType === "post-release" && !itemLive(state, item)) continue;
       if (raised.snoozedUntil && Date.parse(raised.snoozedUntil) > nowMs) {
         snoozed += 1;
         continue;
       }
-      needs.push({
-        id: `${threadId}:${item.id}`,
-        ...where,
-        item: { id: item.id, number: item.number, title: item.title },
-        kind: raised.kind,
-        urgent: URGENT.has(raised.kind),
-        where: whereFor(raised),
-        text: raised.text,
-        options: raised.options ?? [],
-        at: raised.at,
-      });
+      needs.push(
+        withType(
+          {
+            id: `${threadId}:${item.id}`,
+            ...where,
+            item: { id: item.id, number: item.number, title: item.title },
+            kind: raised.kind,
+            urgent: URGENT.has(raised.kind),
+            where: whereFor(raised),
+            text: raised.text,
+            options: raised.options ?? [],
+            at: raised.at,
+          },
+          types,
+          raisedType,
+          raised,
+        ),
+      );
     }
     // #68: a helper still quiet 20 minutes after its dev thread was woken about it.
     for (const item of state?.items ?? []) {
@@ -85,18 +117,24 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
         continue;
       }
       const quiet = Math.round((nowMs - Date.parse(lastAgentAt(item))) / 60_000);
-      needs.push({
-        id: `${threadId}:${item.id}:stall-${item.stallWokeAt}`,
-        ...where,
-        item: { id: item.id, number: item.number, title: item.title },
-        stalled: true,
-        kind: "stuck",
-        urgent: true,
-        where: "computer",
-        text: `Stalled: the helper on #${item.number} hasn't checked in for ${quiet} min, and the dev thread didn't move it after being told${item.progress?.text ? ` (last: ${item.progress.text})` : ""}. To move it: open the dev thread and have it restart the helper or hand the item to a new one.`,
-        options: [],
-        at: item.stallWokeAt,
-      });
+      needs.push(
+        withType(
+          {
+            id: `${threadId}:${item.id}:stall-${item.stallWokeAt}`,
+            ...where,
+            item: { id: item.id, number: item.number, title: item.title },
+            stalled: true,
+            kind: "stuck",
+            urgent: true,
+            where: "computer",
+            text: `Stalled: the helper on #${item.number} hasn't checked in for ${quiet} min, and the dev thread didn't move it after being told${item.progress?.text ? ` (last: ${item.progress.text})` : ""}. To move it: open the dev thread and have it restart the helper or hand the item to a new one.`,
+            options: [],
+            at: item.stallWokeAt,
+          },
+          types,
+          "blocking",
+        ),
+      );
     }
     // Questions the agent asked on a Work Item (`items ask`), or on the chat's pinned Agent asks
     // entry (`items ask-general`, #90): each one is his to answer.
@@ -106,24 +144,33 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
         if (card.kind !== "question" || card.answer || card.withdrawnAt) continue;
         if (withDevThread(card)) continue;
         if ((card.escalatedAt ?? card.at) <= (item.handedBackAt ?? "")) continue;
+        const cardType = typeOf(card, "question");
+        if (types && cardType === "post-release" && !itemLive(state, item)) continue;
         if (card.snoozedUntil && Date.parse(card.snoozedUntil) > nowMs) {
           snoozed += 1;
           continue;
         }
-        needs.push({
-          id: `${threadId}:${item.id}:q-${card.id}`,
-          ...where,
-          item: item.general
-            ? { id: item.id, number: item.number, title: item.title, general: true }
-            : { id: item.id, number: item.number, title: item.title },
-          question: card.id,
-          kind: "question",
-          urgent: true,
-          where: card.notPhoneAt ? "computer" : "phone",
-          text: card.text,
-          options: card.options ?? [],
-          at: card.at,
-        });
+        needs.push(
+          withType(
+            {
+              id: `${threadId}:${item.id}:q-${card.id}`,
+              ...where,
+              item: item.general
+                ? { id: item.id, number: item.number, title: item.title, general: true }
+                : { id: item.id, number: item.number, title: item.title },
+              question: card.id,
+              kind: "question",
+              urgent: true,
+              where: card.notPhoneAt ? "computer" : "phone",
+              text: card.text,
+              options: card.options ?? [],
+              at: card.at,
+            },
+            types,
+            cardType,
+            card,
+          ),
+        );
       }
     }
     // #54: questions the agent left only in its chat reply.
@@ -132,19 +179,25 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
         snoozed += 1;
         continue;
       }
-      needs.push({
-        id: `${threadId}:chat-${ask.id}`,
-        ...where,
-        item: null,
-        chatAsk: ask.id,
-        kind: "question",
-        urgent: true,
-        where: "phone",
-        text: ask.text,
-        // #93: an op waiting on Rigo's OK offers Allow / Decline.
-        options: ask.options ?? [],
-        at: ask.at,
-      });
+      needs.push(
+        withType(
+          {
+            id: `${threadId}:chat-${ask.id}`,
+            ...where,
+            item: null,
+            chatAsk: ask.id,
+            kind: "question",
+            urgent: true,
+            where: "phone",
+            text: ask.text,
+            // #93: an op waiting on Rigo's OK offers Allow / Decline.
+            options: ask.options ?? [],
+            at: ask.at,
+          },
+          types,
+          "question",
+        ),
+      );
     }
     // #68: a release batch the dev thread proposed waits on Rigo's Approve, on the phone too.
     for (const batch of state?.batches ?? []) {
@@ -152,20 +205,28 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
       const unpassed = batch.notPassed?.length
         ? ` ${batch.notPassed.map((n) => `#${n}`).join(", ")} hasn't passed.`
         : "";
-      needs.push({
-        id: `${threadId}:batch-${batch.id}`,
-        ...where,
-        item: null,
-        batch: batch.id,
-        kind: "approval",
-        urgent: true,
-        where: "phone",
-        text: `Release batch #${batch.number} waiting for your approval: ${batch.summary} (${batch.items.map((n) => `#${n}`).join(", ")}).${unpassed}`,
-        options: ["Approve", "Decline"],
-        at: batch.proposedAt,
-      });
+      needs.push(
+        withType(
+          {
+            id: `${threadId}:batch-${batch.id}`,
+            ...where,
+            item: null,
+            batch: batch.id,
+            kind: "approval",
+            urgent: true,
+            where: "phone",
+            text: `Release batch #${batch.number} waiting for your approval: ${batch.summary} (${batch.items.map((n) => `#${n}`).join(", ")}).${unpassed}`,
+            options: ["Approve", "Decline"],
+            at: batch.proposedAt,
+          },
+          types,
+          "pre-release",
+        ),
+      );
     }
     for (const deploy of state?.deploys ?? []) {
+      // Rigo, 2026-12-14: a status-only update stays in the chat, off Needs you and the phone.
+      if (types && deploy.status === "done") continue;
       // #84: a deploy that went live is an FYI for Rigo (Needs you and his phone) until he sees it.
       if (deploy.status === "done" && deploy.notice && !deploy.ackedAt) {
         const batch = (state?.batches ?? []).find((entry) => entry.id === deploy.batch);
@@ -185,21 +246,29 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
         continue;
       }
       if (deploy.status !== "failed" || deploy.ackedAt) continue;
-      needs.push({
-        id: `${threadId}:deploy-${deploy.id}`,
-        ...where,
-        item: null,
-        deploy: deploy.id,
-        kind: "issue",
-        urgent: false,
-        where: "computer",
-        text: `Deploy #${deploy.number} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
-        options: [],
-        at: deploy.finishedAt ?? deploy.requestedAt,
-      });
+      needs.push(
+        withType(
+          {
+            id: `${threadId}:deploy-${deploy.id}`,
+            ...where,
+            item: null,
+            deploy: deploy.id,
+            kind: "issue",
+            urgent: false,
+            where: "computer",
+            text: `Deploy #${deploy.number} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
+            options: [],
+            at: deploy.finishedAt ?? deploy.requestedAt,
+          },
+          types,
+          "blocking",
+        ),
+      );
     }
   }
-  needs.sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.at.localeCompare(a.at));
+  // With the types on, in NEED_ORDER (needTypes.mjs); else urgent first, newest first.
+  if (types) needs.sort(byNeedOrder);
+  else needs.sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.at.localeCompare(a.at));
   // #95: the one Needs you number (with its groups), the same on every screen.
   return { needs, snoozed, count: needsYouCount(needs, testCardsWaiting(workItems)) };
 }

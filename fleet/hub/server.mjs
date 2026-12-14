@@ -84,6 +84,7 @@ import {
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
+import { needTypesOn } from "./needTypes.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
 import { moveRetiredAsks, retiredAskError } from "./oneAsk.mjs";
 import { handoffsOn } from "./handoffs.mjs";
@@ -151,6 +152,21 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
+// Every Needs you entry has a type (needTypes.mjs), behind release flag 87d92b07bf36: on a
+// preview hub, and on live once a release batch turned the flag on. HUB_NEED_TYPES=on|off overrides.
+const NEED_TYPES_ON = needTypesOn({
+  environment: HUB_ENVIRONMENT,
+  override: process.env.HUB_NEED_TYPES,
+  flags: (() => {
+    for (const where of ["./release-flags.json", "../../release-flags.json"])
+      try {
+        return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
+      } catch {
+        // Next place.
+      }
+    return null;
+  })(),
+});
 // #98: agents own their hand-offs (handoffs.mjs); HUB_HANDOFFS=off turns them off (tests only).
 const HANDOFFS_ON = handoffsOn({ override: process.env.HUB_HANDOFFS });
 const OWNERS = new Set(
@@ -1111,6 +1127,7 @@ setInterval(() => {
       Date.now(),
       projectAppsNow(),
       accountabilityNeeds(doc, chats),
+      { types: NEED_TYPES_ON },
     );
     const plan = planAlert(
       alertState,
@@ -1785,6 +1802,7 @@ function needsBody() {
     rowSnoozesOf(doc),
     projectAppsNow(),
     accountabilityNeeds(doc, chats),
+    { types: NEED_TYPES_ON },
   );
   // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
   const threads = reportedThreads();
@@ -1901,6 +1919,7 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       role: roleIn(doc),
       proof,
       handoffs: HANDOFFS_ON,
+      needTypes: NEED_TYPES_ON,
     });
     if (result.error) return result;
     // #93: Rigo set (or allowed) the auditor chat: a hub setting, not a chat's own claim.

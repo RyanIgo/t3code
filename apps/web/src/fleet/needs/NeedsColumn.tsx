@@ -23,6 +23,8 @@ import {
   needsOfChat,
   clearReminder,
   needTag,
+  NEED_TYPE_LABEL,
+  NEED_TYPES_FLAG,
   reminderLink,
   reminderTag,
   type Need,
@@ -37,6 +39,7 @@ import {
 } from "./needsData";
 import { useSeenOnScreen } from "./seenOnScreen";
 import { Tip } from "../TipButton";
+import { useReleaseFlag } from "../releaseFlags";
 
 const fail = (error: unknown) =>
   toastManager.add({
@@ -52,6 +55,7 @@ function NeedRow(props: {
   readonly onMoreInfo?: ((need: Need) => void) | undefined;
 }) {
   const { need } = props;
+  const typesOn = useReleaseFlag(NEED_TYPES_FLAG);
   const [busy, setBusy] = useState(false);
   const [replying, setReplying] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
@@ -91,6 +95,11 @@ function NeedRow(props: {
         >
           {needTag(need)}
         </span>
+        {typesOn && need.type ? (
+          <span className="rounded-full bg-muted px-1.5 text-2xs font-medium text-muted-foreground">
+            {NEED_TYPE_LABEL[need.type]}
+          </span>
+        ) : null}
         {need.maybeSettled ? <MaybeSettledTag /> : null}
         <span className="ms-auto text-2xs text-muted-foreground">
           {timeAgo(need.at, props.now)}
@@ -98,6 +107,14 @@ function NeedRow(props: {
       </div>
       <p className="mt-1 text-2xs leading-snug text-muted-foreground">{needContext(need)}</p>
       <p className="mt-0.5 text-sm leading-snug font-medium">{need.text}</p>
+      {typesOn && need.why ? (
+        <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">Why: {need.why}</p>
+      ) : null}
+      {typesOn && need.rec ? (
+        <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
+          Recommended: {need.rec}
+        </p>
+      ) : null}
       <div className="mt-1.5 flex flex-wrap gap-1">
         {need.options.map((option) => (
           <Button key={option} size="xs" disabled={busy} onClick={() => answer(option)}>
