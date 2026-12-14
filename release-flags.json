@@ -10,6 +10,11 @@
       "stage": "dev",
       "what": "Deploy names the batch it was pressed for (never an older approved one); an approved batch whose items went out in a later batch closes as superseded",
       "item": "#110 Deploy now picked an old batch (#5) instead of the one just approved (#11)"
+    },
+    "747280cdf1b7": {
+      "stage": "dev",
+      "what": "Agents-first repo page: tickets, summary numbers and a deploy box on top; agent cards in columns that open pop-ups (questions, alerts, helpers); a deploys pop-up; Backlog and Work Items behind header buttons",
+      "item": "#111 REPO Page"
     }
   }
 }

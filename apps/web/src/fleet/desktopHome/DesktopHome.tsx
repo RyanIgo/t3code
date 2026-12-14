@@ -1,16 +1,11 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, MicIcon, PlusIcon, XIcon } from "lucide-react";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
-import { useVisibleThreadShells } from "~/state/entities";
-import { useConnectedEnvironmentIds } from "~/state/environments";
-import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import type { FleetHubSearch } from "../FleetHubPage";
 import { useMachines } from "../machines/MachineHealth";
@@ -60,7 +55,6 @@ import {
   waitingFor,
 } from "../phoneRepos/phoneReposData";
 import { timeAgo } from "../workItems/workItems";
-import { WorkItemsPanel } from "../workItems/WorkItemsPanel";
 import {
   agentsAtWork,
   type HomeOpen,
@@ -77,7 +71,7 @@ import {
   testKey,
 } from "./desktopHomeData";
 import { DesktopRepoPage } from "./DesktopRepoPage";
-import { CONNECT_GRACE_MS, itemsChatPlace } from "./itemsChat";
+import { HomeItems } from "./ChatItemsPane";
 import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
 import { FOR_YOU_LIST_ID } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
@@ -355,52 +349,6 @@ function LeftHeader(props: {
       <TipButton size="icon-sm" variant="ghost" label="New ticket" onClick={props.onNewTicket}>
         <PlusIcon />
       </TipButton>
-    </div>
-  );
-}
-
-/** True once `ms` have passed since `key` was first seen: a machine's grace to connect (#61). */
-function useWaited(ms: number, key: string): boolean {
-  const [waitedKey, setWaitedKey] = useState<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-shot timer per opened chat
-  useEffect(() => {
-    const timer = window.setTimeout(() => setWaitedKey(key), ms);
-    return () => window.clearTimeout(timer);
-  }, [ms, key]);
-  return waitedKey === key;
-}
-
-/** A chat's Work Items on the machine that has it, or hub-only when none is connected (#61). */
-function HomeItems(props: {
-  readonly open: Extract<HomeOpen, { kind: "items" }>;
-  readonly title: string;
-  readonly working: boolean;
-}) {
-  const { open } = props;
-  const waited = useWaited(CONNECT_GRACE_MS, `${open.threadId}:${open.environmentId ?? ""}`);
-  const place = itemsChatPlace(
-    open,
-    useVisibleThreadShells(open.environmentId === null),
-    useAtomValue(primaryEnvironmentIdAtom),
-    useConnectedEnvironmentIds(),
-    waited,
-  );
-  if (place === null)
-    return <p className="p-6 text-sm text-muted-foreground">Connecting to this machine…</p>;
-  return (
-    <div className="flex min-h-0 flex-1">
-      <WorkItemsPanel
-        key={`${open.threadId}:${open.item ?? ""}`}
-        threadRef={{
-          environmentId: place.environmentId as EnvironmentId,
-          threadId: open.threadId as ThreadId,
-        }}
-        offline={!place.live}
-        title={props.title}
-        working={props.working}
-        item={open.item}
-        linksBeside
-      />
     </div>
   );
 }

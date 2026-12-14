@@ -50,7 +50,7 @@ export function AgentAsksRow(props: {
 }
 
 /** One open question: its choices, Skip / decide later, or an answer in words. */
-function AskCard(props: {
+export function AskCard(props: {
   readonly question: ItemComment;
   readonly onAnswer: (answer: string) => Promise<void>;
 }) {

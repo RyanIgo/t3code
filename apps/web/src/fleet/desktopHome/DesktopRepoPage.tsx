@@ -105,7 +105,12 @@ import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
 import { useRepoLinks } from "../useRepoLinks";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { settle } from "../settle";
+import { useReleaseFlag } from "../releaseFlags";
+import { RepoGlance } from "./RepoGlance";
 import { Folded } from "../formParts";
+
+/** The agents-first repo page (RepoGlance), dark on live until its release batch. */
+const REPO_GLANCE_FLAG = "747280cdf1b7";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -149,6 +154,9 @@ export function DesktopRepoPage(props: {
     };
   }, [dragging]);
   const openRepo = props.onOpenRepo ?? ((app: string) => links.open(app));
+  // The agents-first page; Backlog and Work Items open from the header, unchanged.
+  const glance = useReleaseFlag(REPO_GLANCE_FLAG);
+  const [view, setView] = useState<"backlog" | "items" | null>(null);
   // The page shows where it belongs, read like the chat page: Home › repo › ticket.
   const openTicket =
     ticket && ticket !== ALL_TICKETS
@@ -191,6 +199,17 @@ export function DesktopRepoPage(props: {
             </span>
           ) : null}
         </div>
+        {glance && page ? (
+          <>
+            <Button size="sm" variant="outline" onClick={() => setView("backlog")}>
+              <MenuIcon /> Backlog ·{" "}
+              {page.backlog.now.length + page.backlog.next.length + page.backlog.later.length}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setView("items")}>
+              <ListChecksIcon /> Work Items
+            </Button>
+          </>
+        ) : null}
         <Button size="sm" variant="outline" onClick={() => setSteer({ app: props.app, text: "" })}>
           <MicIcon /> Steer {props.app}
         </Button>
@@ -199,35 +218,64 @@ export function DesktopRepoPage(props: {
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
-            <NextStep page={page} />
-            {/* #35: open tickets above the agents, one row high; See all opens the full list. */}
-            <TicketsColumn page={page} />
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              {page.roster.map((agent) => (
-                <AgentCard key={agent.role} page={page} agent={agent} dragging={dragging} />
-              ))}
-              {/* #35: other chats as a fourth card, right of Maintenance; #32: Support on top. */}
-              <section className="flex min-h-0 flex-col gap-3">
-                <div className="flex flex-col">
-                  <ColumnTitle title="Support" count={page.support?.length ?? 0} />
-                  <div className="max-h-48 min-h-0 overflow-y-auto">
-                    <SupportChatsList page={page} />
-                  </div>
+            {glance ? (
+              <RepoGlance
+                page={page}
+                nextStep={<NextStep page={page} />}
+                tickets={<TicketsColumn page={page} />}
+                more={<More page={page} />}
+              />
+            ) : (
+              <>
+                <NextStep page={page} />
+                {/* #35: open tickets above the agents, one row high; See all opens the full list. */}
+                <TicketsColumn page={page} />
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                  {page.roster.map((agent) => (
+                    <AgentCard key={agent.role} page={page} agent={agent} dragging={dragging} />
+                  ))}
+                  {/* #35: other chats as a fourth card, right of Maintenance; #32: Support on top. */}
+                  <section className="flex min-h-0 flex-col gap-3">
+                    <div className="flex flex-col">
+                      <ColumnTitle title="Support" count={page.support?.length ?? 0} />
+                      <div className="max-h-48 min-h-0 overflow-y-auto">
+                        <SupportChatsList page={page} />
+                      </div>
+                    </div>
+                    <div className="flex flex-col">
+                      <ColumnTitle title="Other chats" count={page.otherChats?.length ?? 0} />
+                      <div className="max-h-72 min-h-0 overflow-y-auto">
+                        <OtherChatsList page={page} />
+                      </div>
+                    </div>
+                  </section>
                 </div>
-                <div className="flex flex-col">
-                  <ColumnTitle title="Other chats" count={page.otherChats?.length ?? 0} />
-                  <div className="max-h-72 min-h-0 overflow-y-auto">
-                    <OtherChatsList page={page} />
-                  </div>
+                <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
+                  <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
+                  <WorkItemsColumn app={page.app} />
                 </div>
-              </section>
-            </div>
-            <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
-              <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
-              <WorkItemsColumn app={page.app} />
-            </div>
-            <More page={page} />
+                <More page={page} />
+              </>
+            )}
           </div>
+          {glance ? (
+            <Dialog open={view !== null} onOpenChange={(open) => !open && setView(null)}>
+              <DialogPopup bottomStickOnMobile={false} className="sm:max-w-5xl">
+                <DialogHeader>
+                  <DialogTitle>
+                    {view === "backlog" ? "Backlog" : "Work Items"} · {page.app}
+                  </DialogTitle>
+                </DialogHeader>
+                <DialogPanel>
+                  {view === "backlog" ? (
+                    <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
+                  ) : view === "items" ? (
+                    <WorkItemsColumn app={page.app} />
+                  ) : null}
+                </DialogPanel>
+              </DialogPopup>
+            </Dialog>
+          ) : null}
         </div>
       ) : (
         <p className="p-4 text-sm text-muted-foreground">Loading {props.app}…</p>
