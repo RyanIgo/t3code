@@ -25,6 +25,11 @@
       "stage": "dev",
       "what": "Question ids: commands print the shortest unique id (8+ characters); an ambiguous prefix lists its matches",
       "item": "#136 Question ids: accept the 8-character id the list shows"
+    },
+    "8777bf564368": {
+      "stage": "dev",
+      "what": "Release cut ships each batch item at the stage Rigo approved (dev, me or everyone); the brief and cleanup name what ships staged",
+      "item": "#120 Release cut always switches a batch's items on for everyone"
     }
   }
 }

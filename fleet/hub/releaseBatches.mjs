@@ -65,6 +65,18 @@ export const unflaggedBlockers = (state, batch = null) =>
 const blockerError = (blockers) =>
   `${blockers.map((item) => `#${item.number} ${item.title}`).join("; ")} can't sit behind a flag and hasn't passed, so it would ship live with any batch. It blocks the batch until it passes, or its merge is reverted from the dev branch (then: items flag <n> reverted <revert commit sha>).`;
 
+const SHIP_STAGES = new Set(["dev", "me", "everyone"]);
+/** A staged cut's flag stages, as sent: flag name to dev, me or everyone; null when none. */
+function shipStages(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out = {};
+  for (const [name, stage] of Object.entries(raw).slice(0, MAX_ITEMS)) {
+    const key = String(name).trim().slice(0, 80);
+    if (key && SHIP_STAGES.has(stage)) out[key] = stage;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 const log = (batch, at, by, what, note) => {
   batch.log = [...(batch.log ?? []), { at, by, what, ...(note ? { note } : {}) }].slice(-MAX_LOG);
 };
@@ -128,7 +140,17 @@ function newBatch(state, { at, id, by, items, summary }) {
 export function changeBatches(
   state,
   body,
-  { at, id, who, rigo, helper = false, by = "Rigo", handoffs = false, passedOnly = false },
+  {
+    at,
+    id,
+    who,
+    rigo,
+    helper = false,
+    by = "Rigo",
+    handoffs = false,
+    passedOnly = false,
+    stagedCut = false,
+  },
 ) {
   state.batches ??= [];
   const op = body.op;
@@ -230,8 +252,25 @@ export function changeBatches(
       .map((name) => String(name).trim().slice(0, 80))
       .filter(Boolean)
       .slice(0, MAX_ITEMS);
-    batch.release = { branch, commit, from, flags: flagsOn, at, by: who };
-    log(batch, at, who, "release branch cut", `${branch} at ${commit.slice(0, 10)}`);
+    // A staged cut records each flag's stage (dev, me or everyone); `flags` are those at everyone.
+    const stages = stagedCut ? shipStages(body.stages) : null;
+    batch.release = {
+      branch,
+      commit,
+      from,
+      flags: flagsOn,
+      ...(stages ? { stages } : {}),
+      at,
+      by: who,
+    };
+    const held = Object.entries(stages ?? {}).filter(([, stage]) => stage !== "everyone");
+    log(
+      batch,
+      at,
+      who,
+      "release branch cut",
+      `${branch} at ${commit.slice(0, 10)}${held.length ? `; staged: ${held.map(([name, stage]) => `${name} at ${stage}`).join(", ")}` : ""}`,
+    );
     return { state, batch };
   }
   if (op === "release-fix") {
