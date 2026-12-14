@@ -226,6 +226,8 @@ function WorkItemsOnHub(props: {
   readonly offline?: boolean;
   readonly linksBeside?: boolean;
   readonly bare?: boolean;
+  /** leave out the "machine isn't connected" banner (the repo's tidied Work Items page). */
+  readonly quietOffline?: boolean;
   readonly onOpenLink?: (url: string) => void;
 }) {
   const threadId = props.threadRef.threadId;
@@ -333,7 +335,7 @@ function WorkItemsOnHub(props: {
             named={placeLine}
           />
         )}
-        {offline ? (
+        {offline && props.quietOffline === true ? null : offline ? (
           <p className="shrink-0 border-b bg-warning/10 px-3 py-1.5 text-xs text-muted-foreground">
             {OFFLINE_REASON}: the chat, sending to its agent and the app are off. Items, notes,
             status and Pass/Fail still work.

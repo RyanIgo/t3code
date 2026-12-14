@@ -15,6 +15,11 @@
       "stage": "dev",
       "what": "A repo's Work Items on a page of its own (/repos/<repo>/items): one click from Home's repo rows, the repo page and an agent's card; test cards run in place with the preview beside the item",
       "item": "#123 Repo page: a full-screen Work Items view, and a faster flow from the repo cards"
+    },
+    "bae2c01b669e": {
+      "stage": "dev",
+      "what": "Repo Work Items page tidy: the right side is only the preview (no Pass/Fail bar under it), a Desktop/Phone size switch on the preview, list groups fold away, and a chat that can't be reached no longer leaves the list loading",
+      "item": "#125 Work Items page: preview-only right side, cleaner list, phone/desktop view"
     }
   }
 }
