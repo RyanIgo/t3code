@@ -43,6 +43,11 @@ theme variables, like `html_render` pages, and `window.t3artifact`:
 - `t3artifact.state`: the last save, `{ data, by, at }`, or null.
 - `t3artifact.save(data)`: saves `data` (JSON, up to 256 KB) for everyone.
 - `t3artifact.submit(text, data)`: records a submission and, in this chat, sends you `text` and `data`.
+  Where the hub has delivery on (`t3artifact.delivers`), it instead queues `text` for the chat that
+  published the page (yours), which gets it as a new message even after you finished, and resolves
+  with `{ submission }`: its `delivery` is `queued`, `delivered` (with `deliveredAt`) or
+  `undeliverable` (with `reason`). `t3artifact.submissions()` reads them again. The same text sent
+  twice within 10 seconds is one send (`repeat: true`).
 - `t3artifact.onChange(fn)`: called when someone else's save arrives.
 
 ## Mockups
@@ -51,7 +56,7 @@ For a story's mockup round (dev-desk "Mockup first"), publish an HTML page with 
 `<section data-screen="<id>" data-title="<name>">` per screen and `<body data-round="<n>">`, and
 paste `mockup-marks.html` (next to this file) at the end of the body. Rigo marks each screen Right,
 Change this, Flag TODO or Not relevant, with a note, and "Send marks to the lead" sends them to you
-as one message. Publish later rounds in place (same `id`, round + 1).
+as one message; the page shows whether it reached you. Publish later rounds in place (same `id`, round + 1).
 
 ## Rules
 

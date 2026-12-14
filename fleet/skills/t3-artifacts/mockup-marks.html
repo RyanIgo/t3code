@@ -58,6 +58,14 @@
       13px system-ui,
       sans-serif;
   }
+  .t3m-foot [data-state="undeliverable"] {
+    color: var(--destructive, #c62828);
+    font-weight: 600;
+  }
+  .t3m-foot button:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
   .t3m-foot button {
     font: inherit;
     font-weight: 600;
@@ -139,7 +147,52 @@
     const send = document.createElement("button");
     send.type = "button";
     send.textContent = "Send marks to the lead";
-    send.addEventListener("click", () => {
+    // Hub flag on (api.delivers): the send says how far it got (sending, waiting for the
+    // chat's machine, delivered, or why it couldn't be), and the same marks never go twice by accident.
+    const clock = (iso) =>
+      new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const chatName = (d) =>
+      d && d.to && d.to.title
+        ? `"${d.to.title}"${d.to.machine ? ` on ${d.to.machine}` : ""}`
+        : "the chat that published this page";
+    const describe = (s) => {
+      const d = s.delivery;
+      if (!d) return `Sent at ${clock(s.at)}.`;
+      if (d.status === "delivered")
+        return `Delivered to ${chatName(d)} at ${clock(d.deliveredAt || s.at)} (sent ${clock(s.at)}).`;
+      if (d.status === "queued")
+        return `Sent at ${clock(s.at)}; waiting for ${chatName(d)} to pick it up…`;
+      return `Not delivered: ${d.reason || "the hub couldn't reach the chat."} Your marks are saved on this page; tell the lead in the chat.`;
+    };
+    let last = null;
+    let watching = 0;
+    const show = (s) => {
+      last = s;
+      status.textContent = describe(s);
+      status.dataset.state = (s.delivery && s.delivery.status) || "sent";
+    };
+    const watch = () => {
+      const mine = ++watching;
+      let tries = 0;
+      const tick = () => {
+        if (mine !== watching || !last || !last.delivery || last.delivery.status !== "queued")
+          return;
+        if (++tries > 60) {
+          status.textContent = `${describe(last)} Still waiting after 3 minutes: its machine may be off.`;
+          return;
+        }
+        api.submissions().then(
+          (list) => {
+            const now = list.find((s) => s.delivery && s.delivery.id === last.delivery.id);
+            if (now) show(now);
+            setTimeout(tick, 3000);
+          },
+          () => setTimeout(tick, 3000),
+        );
+      };
+      setTimeout(tick, 3000);
+    };
+    const marksText = () => {
       const missing = screens.filter((s) => !(marks[s.dataset.screen] || {}).mark).length;
       const line = (s) => {
         const m = marks[s.dataset.screen] || {};
@@ -148,20 +201,64 @@
           m.mark === "irrelevant" ? (m.where === "backlog" ? " → Backlog" : " → dropped") : "";
         return `- ${s.dataset.title || s.dataset.screen}: ${label}${where}${m.note ? ` — ${m.note}` : ""}`;
       };
-      const text = `Mockup round ${round} marks${missing ? ` (${missing} not marked)` : ""}:\n${screens.map(line).join("\n")}`;
+      return `Mockup round ${round} marks${missing ? ` (${missing} not marked)` : ""}:\n${screens.map(line).join("\n")}`;
+    };
+    send.addEventListener("click", () => {
+      const text = marksText();
       if (!api) {
         status.textContent = "This page isn't on the hub, so marks can't be sent.";
         return;
       }
+      if (!api.delivers) {
+        api.submit(text, { round, marks }).then(
+          () => {
+            status.textContent = "Sent to the lead.";
+          },
+          () => {
+            status.textContent = "Didn't send. Try again.";
+          },
+        );
+        return;
+      }
+      if (
+        last &&
+        last.text === text &&
+        !window.confirm(`These same marks went to the lead at ${clock(last.at)}. Send them again?`)
+      )
+        return;
+      send.disabled = true;
+      send.textContent = "Sending…";
+      status.textContent = "";
       api.submit(text, { round, marks }).then(
-        () => {
-          status.textContent = "Sent to the lead.";
+        (result) => {
+          send.disabled = false;
+          send.textContent = "Send marks to the lead";
+          if (!result.submission) {
+            status.textContent = "Saved, but the hub didn't say where it went.";
+            return;
+          }
+          show(result.submission);
+          if (result.chat) status.textContent += " It also went to this chat.";
+          watch();
         },
         () => {
-          status.textContent = "Didn't send. Try again.";
+          send.disabled = false;
+          send.textContent = "Send marks to the lead";
+          status.textContent = "Didn't send: the hub didn't answer. Try again.";
         },
       );
     });
+    if (api && api.delivers)
+      api.submissions().then(
+        (list) => {
+          const mine = list.filter((s) => s.delivery).at(-1);
+          if (mine) {
+            show(mine);
+            watch();
+          }
+        },
+        () => undefined,
+      );
     foot.append(send, status);
     document.body.append(foot);
     if (api)
