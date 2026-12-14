@@ -10,6 +10,11 @@
       "stage": "dev",
       "what": "Sidebar Repos view: every repo always shown, A to Z, no quiet fold",
       "item": "#137 Sidebar Repos view: all repos always shown, fixed order"
+    },
+    "96b487c75e3c": {
+      "stage": "dev",
+      "what": "Pinned chats show their repo and kind of chat (Front-end, Developer, Ticket\u2026) under the name",
+      "item": "#140 Pinned chats show their repo and type"
     }
   }
 }
