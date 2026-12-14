@@ -5,6 +5,11 @@
       "stage": "dev",
       "what": "Needs you: every entry has a type (blocking, question, pre-release, post-release), a why and a recommendation; post-release ones wait for the live deploy",
       "item": "#107 Needs you: every item has a type, and post-release items wait for the live deploy"
+    },
+    "60d7664d662a": {
+      "stage": "dev",
+      "what": "Phone chat: the send row clears the bottom bar, and the collapsed composer keeps its mic (#28; also closes #18's typing-in-a-box gap)",
+      "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     }
   }
 }

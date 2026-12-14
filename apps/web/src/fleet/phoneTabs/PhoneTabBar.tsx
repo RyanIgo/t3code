@@ -15,7 +15,8 @@ import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { urgentCount, usePhoneNow } from "../phoneNow/phoneNowData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
-import { phoneTab } from "./phoneTabs";
+import { useReleaseFlag } from "../releaseFlags";
+import { PHONE_SEND_FLAG, phoneTab } from "./phoneTabs";
 
 /** Set on <html> while the bar shows, so full-height screens leave room for it (index.css). */
 const ROOM_ATTRIBUTE = "data-fleet-tabbar";
@@ -61,13 +62,15 @@ export function PhoneTabBar() {
   // Focus inside a hub page's frame never reaches this document; the keyboard itself does (#5).
   const keyboardOpen = useSoftwareKeyboardOpen();
   const shown = isMobile && onHub && !typing && !keyboardOpen;
+  // #28: "svh" also shortens the phone chat column (h-svh), so its send row clears the bar.
+  const room = useReleaseFlag(PHONE_SEND_FLAG) ? "svh" : "";
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the page CSS to leave room for the bar while it shows
   useEffect(() => {
     if (!shown) return;
-    document.documentElement.setAttribute(ROOM_ATTRIBUTE, "");
+    document.documentElement.setAttribute(ROOM_ATTRIBUTE, room);
     return () => document.documentElement.removeAttribute(ROOM_ATTRIBUTE);
-  }, [shown]);
+  }, [shown, room]);
 
   if (!shown) return null;
   const active = phoneTab(pathname);

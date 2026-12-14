@@ -2760,6 +2760,10 @@ code {
 html[data-fleet-tabbar] [data-slot="sidebar-wrapper"] .h-dvh {
   height: calc(100dvh - var(--fleet-tabbar-height));
 }
+/* #28: the chat's main column is h-svh on phones (md:h-dvh only from tablet width up). */
+html[data-fleet-tabbar="svh"] [data-slot="sidebar-wrapper"] .h-svh {
+  height: calc(100svh - var(--fleet-tabbar-height));
+}
 
 /* Fleet fork (#5): iOS Safari ignores interactive-widget=resizes-content, so with the keyboard up
    the layout viewport stays full height and the keyboard covers send buttons pinned to the bottom.
