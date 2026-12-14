@@ -280,6 +280,7 @@ describe("one Needs you (#99)", () => {
         "held",
         "hotfixes",
         "needs",
+        "review",
         "rowSnoozes",
         "snoozed",
         "snoozedNeeds",

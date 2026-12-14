@@ -75,6 +75,7 @@ const COMMENT_WHAT = {
   interpretation: "reading",
   shot: "picture",
   voice: "voice note",
+  review: "mockup or sheet to mark",
 };
 
 /** What an op did, in a few words; null for ops that aren't worth an audit line (reads, snoozes). */
@@ -120,6 +121,8 @@ export function activityWhat(body, result) {
       return withText("withdrew a card", body.reason);
     case "withdraw-question":
       return withText("withdrew a question", body.reason);
+    case "review-done":
+      return withText("closed a mockup or sheet", body.reason);
     case "escalate":
       return "escalated a helper's question to Rigo";
     // #90: a question on the chat's pinned Agent asks entry (not about one item).

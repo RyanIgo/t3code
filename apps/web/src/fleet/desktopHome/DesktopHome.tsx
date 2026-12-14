@@ -20,6 +20,8 @@ import {
 } from "../needs/needsData";
 import { NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
 import { type TypeGroup } from "../needs/needTypes";
+import { ReviewQueue } from "../reviewQueue/ReviewQueue";
+import { useReviewQueueOn } from "../reviewQueue/reviewQueueData";
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
@@ -109,7 +111,10 @@ const testOpen = (row: TestRow): HomeOpen => ({
 
 /** For you in walk order (J / K and the column), and how a pick lands in the home's address. */
 export function useHomeWalk(search: FleetHubSearch) {
-  const { data, urgent: rows, chats } = useUrgentRows();
+  const { data: read, urgent: rows, chats } = useUrgentRows();
+  // with the review queue on, test cards wait there (For your review), not in Needs you.
+  const reviewQueue = useReviewQueueOn();
+  const data = reviewQueue ? { ...read, toTest: [] } : read;
   const navigate = useNavigate();
   const links = useRepoLinks();
   const chatOf = useChatOf();
@@ -303,6 +308,7 @@ export function FleetHomeColumn() {
           openKey={openKey}
           onOpen={(key) => openByKey(key)}
         />
+        <ReviewQueue />
         <ReposList
           repos={home.repos}
           nowMs={now.getTime()}

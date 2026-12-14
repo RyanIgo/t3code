@@ -12,6 +12,7 @@ import { NeedSheet } from "../phoneNow/NeedSheet";
 import { PhoneAlertsCard } from "../phoneNow/PhoneAlerts";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { PhoneMoreMenu } from "./PhoneMoreMenu";
+import { ReviewQueue } from "../reviewQueue/ReviewQueue";
 import { PhoneTopBar } from "../phoneNow/phoneParts";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
@@ -67,6 +68,7 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
         <PhoneSignInCard />
         <PhoneAlertsCard />
         <ForYou groups={groups} now={now} toTest={data.toTest} openKey={openKey} onOpen={onOpen} />
+        <ReviewQueue phone />
         <button
           type="button"
           onClick={openRepos}

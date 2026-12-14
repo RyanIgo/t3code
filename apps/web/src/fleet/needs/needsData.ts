@@ -173,6 +173,20 @@ const ToTest = Schema.Struct({
   /** The item's status (#7); older hubs leave it out. */
   status: Schema.optional(Schema.String),
 });
+/** one row of the review queue: a test card, or a mockup or sheet to mark. */
+const ReviewRow = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  kind: Schema.Literals(["test", "mockup", "sheet"]),
+  card: Schema.String,
+  text: Schema.String,
+  where: Schema.NullOr(Schema.Literals(["phone", "computer"])),
+  build: Schema.NullOr(Schema.String),
+  link: Schema.NullOr(Schema.String),
+  pass: Schema.NullOr(Schema.String),
+  at: Schema.String,
+});
 /** An item waiting on someone else or parked (#7), with its reason. */
 const Held = Schema.Struct({
   id: Schema.String,
@@ -199,6 +213,8 @@ const Needs = Schema.Struct({
   rowSnoozes: Schema.optional(Schema.Array(RowSnooze)),
   toTest: Schema.optional(Schema.Array(ToTest)),
   held: Schema.optional(Schema.Array(Held)),
+  /** the review queue; older hubs leave it out. */
+  review: Schema.optional(Schema.Array(ReviewRow)),
   /** The order Needs you groups by type in, and the roles first within one; hubs with the types off leave them out. */
   typeOrder: Schema.optional(Schema.Array(NeedType)),
   firstRoles: Schema.optional(Schema.Array(Schema.String)),
@@ -209,6 +225,7 @@ export { Reminder as ReminderSchema };
 export { Need as NeedSchema };
 export type NeedsList = typeof Needs.Type;
 export type Ask = typeof Ask.Type;
+export type ReviewRow = typeof ReviewRow.Type;
 export type SnoozedNeed = typeof SnoozedNeed.Type;
 export type Hotfix = typeof Hotfix.Type;
 export type SnoozedTicket = typeof SnoozedTicket.Type;

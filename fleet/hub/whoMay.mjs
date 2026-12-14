@@ -72,6 +72,8 @@ export const WHO_MAY = {
   progress: row(YES, YES, YES),
   block: row(YES, YES, YES),
   "withdraw-question": row(YES, YES),
+  // The agent that posted a mockup or sheet closes it once marked; Rigo marks it done.
+  "review-done": row(YES, YES),
   "ask-general": row(YES, YES),
   "chat-asks": row(YES, YES, YES),
   "chat-ask-clear": row(YES, YES, YES),

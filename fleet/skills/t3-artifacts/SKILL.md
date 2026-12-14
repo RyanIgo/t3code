@@ -56,7 +56,9 @@ For a story's mockup round (dev-desk "Mockup first"), publish an HTML page with 
 `<section data-screen="<id>" data-title="<name>">` per screen and `<body data-round="<n>">`, and
 paste `mockup-marks.html` (next to this file) at the end of the body. Rigo marks each screen Right,
 Change this, Flag TODO or Not relevant, with a note, and "Send marks to the lead" sends them to you
-as one message; the page shows whether it reached you. Publish later rounds in place (same `id`, round + 1).
+as one message; the page shows whether it reached you. Publish later rounds in place (same `id`, round + 1). Then put it in Rigo's review queue on its Work Item (dev-desk):
+`items review <#n> mockup "<what to mark>" --link <url> --where phone|computer` (a sheet: `sheet`).
+It leaves the queue when he sends his marks; don't also ask him to mark it (#109).
 
 ## Rules
 

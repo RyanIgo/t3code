@@ -5,6 +5,7 @@
 import { agentName, itemsApp, needsList, roleKey, whereFor } from "./needs.mjs";
 import { FIRST_ROLES, NEED_ORDER, itemLive, typeOf } from "./needTypes.mjs";
 import { ticketSnoozed } from "./projects.mjs";
+import { reviewRows } from "./reviewQueue.mjs";
 import { HOLD_STATUSES, itemSummary, withAsks, withDevThread } from "./workItems.mjs";
 
 const afterHandBack = (item, comment) =>
@@ -197,6 +198,8 @@ export function needsView(
     snoozedTickets,
     rowSnoozes: activeRowSnoozes(rowSnoozes, nowMs),
     toTest,
+    // test cards, mockups and sheets waiting on Rigo's desk time (the review queue).
+    review: reviewRows(workItems, chats, apps),
     held,
     // The screens group Needs you by type in this order (the one constant, needTypes.mjs).
     typeOrder: NEED_ORDER,
