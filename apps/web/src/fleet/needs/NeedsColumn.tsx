@@ -280,6 +280,9 @@ export function NeedsAlert(props: {
   readonly now: Date;
   /** #59: only what this chat raised (a chat's repo line); every chat's when left out. */
   readonly threadId?: string;
+  /** The calm chat bar: classes that swap the words for the bare count when the bar is narrow. */
+  readonly labelClassName?: string;
+  readonly countClassName?: string;
 }) {
   const all = useNeeds();
   const {
@@ -307,7 +310,10 @@ export function NeedsAlert(props: {
         )}
       >
         <BellIcon className="size-3.5" />
-        {count > 0 ? label : "Needs you"}
+        <span className={props.labelClassName}>{count > 0 ? label : "Needs you"}</span>
+        {count > 0 && props.countClassName ? (
+          <span className={props.countClassName}>{count}</span>
+        ) : null}
         {reminders.length > 0 ? (
           <span className="flex items-center gap-0.5 text-muted-foreground">
             <MonitorIcon className="size-3" /> {reminders.length}

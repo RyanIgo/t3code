@@ -12,6 +12,7 @@ import {
 } from "../phoneRepos/phoneReposData";
 import { type ChatRole, ROLE_CHOICES, chatRoleOf, plainLabel, roleHint } from "./chatRole";
 import { chatHref, linkClick } from "../fleetLinks";
+import { Tip } from "../TipButton";
 
 const PLAIN = "plain";
 
@@ -66,11 +67,21 @@ export function ChatRoleLine(props: {
   readonly threadId: string;
   readonly className?: string;
   readonly selectClassName?: string;
+  /** The calm chat bar: the hint goes in the dropdown's hover text instead of beside it. */
+  readonly hintAsTip?: boolean;
 }) {
   const page = useRepoPage(props.app);
   if (!page) return null;
   const role = chatRoleOf(page, props.threadId);
   const hint = roleHint(role);
+  const select = (
+    <ChatRoleSelect
+      app={props.app}
+      threadId={props.threadId}
+      role={role}
+      {...(props.selectClassName ? { className: props.selectClassName } : {})}
+    />
+  );
   return (
     <span
       data-chat-role={role.role ?? (role.ticket ? "ticket" : "plain")}
@@ -79,13 +90,8 @@ export function ChatRoleLine(props: {
         props.className,
       )}
     >
-      <ChatRoleSelect
-        app={props.app}
-        threadId={props.threadId}
-        role={role}
-        {...(props.selectClassName ? { className: props.selectClassName } : {})}
-      />
-      {hint ? <span className="truncate">{hint}</span> : null}
+      {props.hintAsTip && hint ? <Tip tip={hint}>{select}</Tip> : select}
+      {hint && !props.hintAsTip ? <span className="truncate">{hint}</span> : null}
     </span>
   );
 }

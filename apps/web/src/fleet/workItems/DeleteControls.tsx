@@ -3,13 +3,24 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { ArchiveIcon, Trash2Icon } from "lucide-react";
+import { ArchiveIcon, EllipsisIcon, EyeIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { toastManager } from "~/components/ui/toast";
 import { useThreadActions } from "~/hooks/useThreadActions";
+import { cn } from "~/lib/utils";
 
 import type { WorkItem } from "./workItems";
 import { changeWorkItems } from "./workItemsStore";
@@ -108,6 +119,14 @@ export function ItemDeletePopover(props: {
   );
 }
 
+type ActionResult = Parameters<typeof isAtomCommandInterrupted>[0];
+
+function report(title: string, result: ActionResult) {
+  if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    failed(title, squashAtomCommandFailure(result));
+  }
+}
+
 /** Archive and Delete for the chat itself, beside its role dropdown. */
 export function ChatArchiveDelete(props: {
   readonly threadRef: ScopedThreadRef;
@@ -115,11 +134,6 @@ export function ChatArchiveDelete(props: {
 }) {
   // Our own confirm: the desktop dialog behind confirmAndDeleteThread is missing on the web.
   const { archiveThread, deleteThread } = useThreadActions();
-  const report = (title: string, result: Parameters<typeof isAtomCommandInterrupted>[0]) => {
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      failed(title, squashAtomCommandFailure(result));
-    }
-  };
   return (
     <span className="flex shrink-0 items-center">
       <Tip tip="Archive this chat (undo from the notice, or Settings → Archived)">
@@ -148,5 +162,90 @@ export function ChatArchiveDelete(props: {
         }}
       />
     </span>
+  );
+}
+
+/**
+ * The chat bar's ⋯ menu: Archive and Delete for the chat (asked once in a dialog), and Quick look
+ * once the bar is too narrow to show it as a button.
+ */
+export function ChatMoreMenu(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string;
+  readonly offline: boolean;
+  readonly onQuickLook: () => void;
+  readonly quickLookInMenu: boolean;
+}) {
+  const { archiveThread, deleteThread } = useThreadActions();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    setBusy(true);
+    await settle(
+      async () => {
+        const result = await deleteThread(props.threadRef);
+        report("Couldn't delete this chat", result);
+        if (result._tag !== "Failure") setConfirming(false);
+      },
+      () => {
+        setBusy(false);
+      },
+    );
+  };
+  return (
+    <>
+      <Menu>
+        <Tip tip="More: Quick look, archive or delete this chat">
+          <MenuTrigger
+            aria-label="More for this chat"
+            render={<button type="button" className={cn(iconButton, "shrink-0")} />}
+          >
+            <EllipsisIcon />
+          </MenuTrigger>
+        </Tip>
+        <MenuPopup align="end">
+          {props.quickLookInMenu ? (
+            <MenuItem disabled={props.offline} onClick={props.onQuickLook}>
+              <EyeIcon /> Quick look
+            </MenuItem>
+          ) : null}
+          {props.offline ? null : (
+            <>
+              {props.quickLookInMenu ? <MenuSeparator /> : null}
+              <MenuItem
+                onClick={() =>
+                  void archiveThread(props.threadRef).then((result) =>
+                    report("Couldn't archive this chat", result),
+                  )
+                }
+              >
+                <ArchiveIcon /> Archive this chat
+              </MenuItem>
+              <MenuItem variant="destructive" onClick={() => setConfirming(true)}>
+                <Trash2Icon /> Delete this chat…
+              </MenuItem>
+            </>
+          )}
+        </MenuPopup>
+      </Menu>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the chat "{props.title}"?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its conversation history is gone for good. Archive keeps it instead.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button size="sm" variant="outline" />}>
+              Cancel
+            </AlertDialogClose>
+            <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove()}>
+              <Trash2Icon /> Delete
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </>
   );
 }

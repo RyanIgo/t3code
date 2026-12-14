@@ -60,7 +60,7 @@ import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
+import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS, useReleaseFlag } from "../releaseFlags";
 import {
   FLEET_GROUP_NAMES,
   retryHubSidebar,
@@ -76,6 +76,7 @@ import { Kbd } from "~/components/ui/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
+import { observeResize } from "~/lib/observeResize";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 
@@ -85,7 +86,7 @@ import { CreateItemForm } from "./CreateItemForm";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
 import { Linked, RichText } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
-import { ChatArchiveDelete, ItemDeletePopover } from "./DeleteControls";
+import { ChatArchiveDelete, ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
 import { MarkupPrompt } from "./MarkupPrompt";
@@ -613,6 +614,11 @@ function WorkItemsOnHub(props: {
 
 const OFFLINE_REASON = "This chat's machine isn't connected";
 
+/** Release flag: the calm chat bar (nothing overlaps; archive and delete in a ⋯ menu). */
+const CALM_BAR_FLAG = "e01339bbdb7e";
+/** Below this bar width (44rem, the container query below) Quick look moves into the ⋯ menu. */
+const QUICK_LOOK_FOLD_PX = 704;
+
 /**
  * The one Work Items page's bars over the chat: the same place line, chat bar (with the Chat |
  * Work Items switch) and app bar the item shows, so flipping the middle column moves nothing.
@@ -681,6 +687,107 @@ function ChatHeader(props: {
         : { text: "Idle", dot: "bg-muted-foreground/50" };
   const role = chat ? FLEET_GROUP_NAMES[chat.group] : null;
   const app = chat?.app ?? props.app;
+  const calm = useReleaseFlag(CALM_BAR_FLAG);
+  // The ⋯ menu opens outside the bar, so its Quick look entry follows the bar's measured width
+  // (the bar's own buttons fold with container queries at the same width).
+  const [barNarrow, setBarNarrow] = useState(false);
+  const barRef = (node: HTMLDivElement | null) => {
+    if (!node) return;
+    return observeResize(node, ([entry]) => {
+      if (entry) setBarNarrow(entry.contentRect.width < QUICK_LOOK_FOLD_PX);
+    });
+  };
+  const popup = (
+    <ChatPopup
+      chat={
+        chatOpen
+          ? {
+              threadId: props.threadRef.threadId,
+              environmentId: props.threadRef.environmentId,
+              title: props.title || "This chat",
+            }
+          : null
+      }
+      onClose={() => setChatOpen(false)}
+    />
+  );
+  if (calm) {
+    // One calm row at any middle width: the state is a dot with its words on hover, archive and
+    // delete live in the ⋯ menu, and as the bar narrows Quick look folds into that menu and
+    // Needs you drops to its count. Chat | Work Items and Repo page always stay.
+    const stateTip = [state.text, app, role && !app ? role : null].filter(Boolean).join(" · ");
+    return (
+      <div
+        ref={barRef}
+        data-chat-bar="calm"
+        className="@container/chat-bar h-11 shrink-0 border-b bg-background"
+      >
+        <div className="flex h-full min-w-0 items-center gap-2 px-2">
+          <Button
+            size="xs"
+            variant="outline"
+            className="shrink-0 @max-[44rem]/chat-bar:hidden"
+            disabled={props.offline}
+            onClick={() => setChatOpen(true)}
+          >
+            <EyeIcon /> Quick look
+          </Button>
+          {popup}
+          {props.named ? null : (
+            <Tip tip={props.title || "This chat"}>
+              <span className="min-w-0 truncate text-sm font-semibold">
+                {props.title || "This chat"}
+              </span>
+            </Tip>
+          )}
+          <Tip tip={stateTip}>
+            <span
+              role="img"
+              aria-label={stateTip}
+              className={cn("size-2 shrink-0 rounded-full", state.dot)}
+            />
+          </Tip>
+          {app ? (
+            <ChatRoleLine
+              app={app}
+              threadId={props.threadRef.threadId}
+              className="shrink-0"
+              selectClassName="max-w-none [field-sizing:content]"
+              hintAsTip
+            />
+          ) : null}
+          <span className="min-w-0 flex-1" />
+          <NeedsAlert
+            now={props.now}
+            labelClassName="@max-[38rem]/chat-bar:hidden"
+            countClassName="hidden @max-[38rem]/chat-bar:inline"
+          />
+          <ReviewViewSwitch
+            {...(props.view ? { view: props.view } : {})}
+            {...(props.onView ? { onView: props.onView } : {})}
+          />
+          {app ? (
+            <Button
+              size="xs"
+              variant="outline"
+              className="shrink-0"
+              render={<a href={repoLinks.href(app)} />}
+              onClick={linkClick(() => router.history.push(repoLinks.href(app)))}
+            >
+              <ArrowRightIcon /> Repo page
+            </Button>
+          ) : null}
+          <ChatMoreMenu
+            threadRef={props.threadRef}
+            title={props.title || "This chat"}
+            offline={props.offline}
+            onQuickLook={() => setChatOpen(true)}
+            quickLookInMenu={barNarrow}
+          />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2">
       <Button
@@ -691,18 +798,7 @@ function ChatHeader(props: {
       >
         <EyeIcon /> Quick look
       </Button>
-      <ChatPopup
-        chat={
-          chatOpen
-            ? {
-                threadId: props.threadRef.threadId,
-                environmentId: props.threadRef.environmentId,
-                title: props.title || "This chat",
-              }
-            : null
-        }
-        onClose={() => setChatOpen(false)}
-      />
+      {popup}
       <div className="flex min-w-0 flex-1 flex-col leading-tight">
         {props.named ? null : (
           <span className="truncate text-sm font-semibold">{props.title || "This chat"}</span>
