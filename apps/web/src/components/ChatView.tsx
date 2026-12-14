@@ -151,6 +151,9 @@ import { ReviewGuidePane } from "./review/ReviewGuidePane";
 import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
 import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
 import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
+import { ONE_PAGE_PANEL_WIDTH_KEY } from "../fleet/onePage/onePage";
+import { RepoOthers } from "../fleet/onePage/RepoOthers";
+import { useOnePage } from "../fleet/onePage/useOnePage";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { ChatPlaceLine } from "../fleet/chatPage/PlaceCrumbs";
 import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
@@ -2115,7 +2118,14 @@ export default function ChatView(props: ChatViewProps) {
   const linkedItemKey = useLinkedItemOpensItems(isReview);
   // On a phone a Review item address opens the phone's Work Items screen instead.
   usePhoneItemsInstead();
-  const itemsView = isReview && reviewView === "items";
+  // The one Work Items page: list | Work Item ⇄ Chat | right panel at one width.
+  const onePage = useOnePage({
+    threadId:
+      isReview && !embedded && isServerThread && activeThreadId !== null ? activeThreadId : null,
+    linked: linkedItemKey !== undefined,
+  });
+  const shownView = onePage.on ? onePage.view : reviewView;
+  const itemsView = isReview && shownView === "items";
   const reviewSenderKey =
     isServerThread && activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds a registry entry (this chat's sender) for review pages until unmount
@@ -3676,7 +3686,7 @@ export default function ChatView(props: ChatViewProps) {
           "data-[review-view=items]:hidden",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
-        data-review-view={isReview ? reviewView : undefined}
+        data-review-view={isReview ? shownView : undefined}
         data-chat-column
         style={
           {
@@ -3744,7 +3754,15 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-              {...(isReview ? { trailing: <ReviewViewSwitch /> } : {})}
+              {...(isReview
+                ? {
+                    trailing: onePage.on ? (
+                      <ReviewViewSwitch view={shownView} onView={onePage.setView} />
+                    ) : (
+                      <ReviewViewSwitch />
+                    ),
+                  }
+                : {})}
               {...(isReview ? { namedAbove: true } : {})}
             />
           </header>
@@ -4414,12 +4432,23 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
       </div>
-      {isReview && reviewView === "items" && isServerThread && activeThreadRef ? (
+      {isReview &&
+      (itemsView || (onePage.on && onePage.list)) &&
+      isServerThread &&
+      activeThreadRef ? (
         <WorkItemsPanel
           key={linkedItemKey}
           threadRef={activeThreadRef}
           title={activeThread?.title ?? ""}
           working={isWorking}
+          {...(onePage.on
+            ? {
+                onePage: true,
+                listOnly: !itemsView,
+                onPicked: () => onePage.setView("items"),
+                listFooter: <RepoOthers threadId={activeThreadRef.threadId} />,
+              }
+            : {})}
         />
       ) : null}
 
@@ -4429,11 +4458,13 @@ export default function ChatView(props: ChatViewProps) {
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}
           widthStorageKey={
-            itemsView
-              ? `t3code:items-browser-width:${activeThreadKey}`
-              : `t3code:preview-panel-width:${activeThreadKey}`
+            onePage.on
+              ? ONE_PAGE_PANEL_WIDTH_KEY
+              : itemsView
+                ? `t3code:items-browser-width:${activeThreadKey}`
+                : `t3code:preview-panel-width:${activeThreadKey}`
           }
-          defaultWidth={itemsView ? itemsBrowserWidth() : undefined}
+          defaultWidth={itemsView || onePage.on ? itemsBrowserWidth() : undefined}
           sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
           onCloseSheet={closePreviewPanelStable}
           open={rightPanelOpen}

@@ -32,8 +32,10 @@ import {
 import {
   createContext,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   use,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
 } from "react";
@@ -196,6 +198,16 @@ export function WorkItemsPanel(props: {
   readonly bare?: boolean;
   /** where a link from the item opens (the repo Work Items page's preview). */
   readonly onOpenLink?: (url: string) => void;
+  /**
+   * The one Work Items page: the list stands full height on the left, the chat's bar and
+   * the item to its right; `listOnly` while the middle column shows the chat.
+   */
+  readonly onePage?: boolean;
+  readonly listOnly?: boolean;
+  /** an item, Create, Deploys or Agent asks was picked in the list. */
+  readonly onPicked?: () => void;
+  /** under the list (the repo's other chats' items). */
+  readonly listFooter?: ReactNode;
 }) {
   const onHub = useOnHub();
   const sidebarStatus = useHubSidebarStatus();
@@ -229,8 +241,16 @@ function WorkItemsOnHub(props: {
   /** leave out the "machine isn't connected" banner (the repo's tidied Work Items page). */
   readonly quietOffline?: boolean;
   readonly onOpenLink?: (url: string) => void;
+  readonly onePage?: boolean;
+  readonly listOnly?: boolean;
+  readonly onPicked?: () => void;
+  readonly listFooter?: ReactNode;
 }) {
   const threadId = props.threadRef.threadId;
+  const onePage = props.onePage === true;
+  const listOnly = onePage && props.listOnly === true;
+  const picked = () => props.onPicked?.();
+  const pickedByKey = useEffectEvent(picked);
   const bare = props.bare === true;
   const offline = props.offline === true;
   const [paneUrl, setPaneUrl] = useState<string | null>(null);
@@ -307,6 +327,7 @@ function WorkItemsOnHub(props: {
       if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyN") {
         event.preventDefault();
         setCreating(true);
+        pickedByKey();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -315,8 +336,16 @@ function WorkItemsOnHub(props: {
 
   return (
     <OpenLinkContext value={openLink}>
-      <div data-work-items="" className="flex min-h-0 min-w-0 flex-1 flex-col border-l bg-muted/40">
-        {placeLine && !bare ? (
+      <div
+        data-work-items=""
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col border-l bg-muted/40",
+          // The one page: the list full height on the left; up to three bars, then the item, beside it.
+          onePage && "grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto_auto_minmax(0,1fr)]",
+          listOnly && "order-first flex-none grid-cols-[auto]",
+        )}
+      >
+        {placeLine && !bare && !listOnly ? (
           <ChatPlaceLine
             environmentId={props.threadRef.environmentId}
             threadId={props.threadRef.threadId}
@@ -324,7 +353,7 @@ function WorkItemsOnHub(props: {
             item={active ? { number: active.number, title: active.title } : null}
           />
         ) : null}
-        {bare ? null : (
+        {bare || listOnly ? null : (
           <ChatHeader
             threadRef={props.threadRef}
             title={props.title}
@@ -335,7 +364,7 @@ function WorkItemsOnHub(props: {
             named={placeLine}
           />
         )}
-        {offline && props.quietOffline === true ? null : offline ? (
+        {listOnly || (offline && props.quietOffline === true) ? null : offline ? (
           <p className="shrink-0 border-b bg-warning/10 px-3 py-1.5 text-xs text-muted-foreground">
             {OFFLINE_REASON}: the chat, sending to its agent and the app are off. Items, notes,
             status and Pass/Fail still work.
@@ -348,9 +377,13 @@ function WorkItemsOnHub(props: {
             linksBeside={props.linksBeside === true}
           />
         )}
-        <div className="flex min-h-0 flex-1">
+        <div className={cn("flex min-h-0 flex-1", onePage && "contents")}>
           <div
-            className={cn("flex w-56 shrink-0 flex-col border-r bg-background", bare && "hidden")}
+            className={cn(
+              "flex w-56 shrink-0 flex-col border-r bg-background",
+              bare && "hidden",
+              onePage && "col-start-1 row-span-full min-h-0",
+            )}
           >
             <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
               <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -359,7 +392,10 @@ function WorkItemsOnHub(props: {
               <Tip tip="Create a work item (Alt+N)">
                 <Button
                   size="xs"
-                  onClick={() => setCreating(true)}
+                  onClick={() => {
+                    setCreating(true);
+                    picked();
+                  }}
                   aria-label="Create a work item (Alt+N)"
                 >
                   <PlusIcon /> Create
@@ -398,6 +434,7 @@ function WorkItemsOnHub(props: {
                   onSelect={() => {
                     setCreating(false);
                     setSelected(DEPLOYS_ID);
+                    picked();
                   }}
                 />
               ) : null}
@@ -408,6 +445,7 @@ function WorkItemsOnHub(props: {
                   onSelect={() => {
                     setCreating(false);
                     setSelected(AGENT_ASKS_ID);
+                    picked();
                   }}
                 />
               ) : null}
@@ -465,15 +503,23 @@ function WorkItemsOnHub(props: {
                         onSelect={() => {
                           setCreating(false);
                           setSelected(item.id);
+                          picked();
                         }}
                       />
                     ))}
                   </div>
                 ),
               )}
+              {props.listFooter}
             </div>
           </div>
-          <div className="flex min-h-0 min-w-72 flex-1 p-2.5">
+          <div
+            className={cn(
+              "flex min-h-0 min-w-72 flex-1 p-2.5",
+              onePage && "col-start-2 row-start-4",
+              listOnly && "hidden",
+            )}
+          >
             {creating ? (
               <CreateItemForm
                 threadRef={props.threadRef}
