@@ -205,3 +205,57 @@ describe("the auditor's reproductions at b1191619c8", () => {
     expect(press.message).toContain("release batch #4 (id b4)");
   });
 });
+
+describe("the auditor's reproduction at 630ad5ce7f", () => {
+  const ctx = (by, id) => ({ at, by, id, deployPick: true });
+  const asked = () => {
+    const state = {
+      version: 1,
+      humanVersion: 1,
+      items: [item(4), item(106)],
+      batches: [batch(4, "approved", [4]), batch(11, "proposed", [106])],
+      deploys: [],
+    };
+    return changeItems(
+      state,
+      { op: "deploy-request", urgency: "now", batch: "b11" },
+      ctx("Rigo", "d1"),
+    ).state;
+  };
+
+  it("a start naming #4 can't override Rigo's Deploy now for #11; naming #11 starts it", () => {
+    const state = asked();
+    const other = changeItems(state, { op: "deploy-start", batch: "b4" }, ctx("agent", "s1"));
+    expect(other.error).toMatch(/batch #11 \(id b11\)/);
+    expect(
+      changeItems(state, { op: "deploy-start", batch: "4" }, ctx("agent", "s2")).error,
+    ).toMatch(/#11/);
+    const own = changeItems(state, { op: "deploy-start", batch: "b11" }, ctx("agent", "s3"));
+    expect(own.state.deploys.at(-1)).toMatchObject({ status: "running", batch: "b11" });
+    expect(
+      changeItems(state, { op: "deploy-start" }, ctx("agent", "s4")).state.deploys.at(-1).batch,
+    ).toBe("b11");
+  });
+
+  it("a release helper handed #4 can't start it while the request is for #11", () => {
+    const state = asked();
+    state.batches[0].releaseHelper = { thread: "thread:release-helper-04", at, by: "dev" };
+    state.batches[0].release = { branch: "release/b4", commit: "abcdef1" };
+    const start = changeItems(
+      state,
+      { op: "deploy-start", batch: "b4" },
+      {
+        ...ctx("agent", "s1"),
+        actor: "thread:release-helper-04",
+        owner: "thread:dev-thread-0001",
+      },
+    );
+    expect(start.error).toMatch(/batch #11 \(id b11\)/);
+  });
+
+  it("once Rigo cancels the request, a start may name another approved batch", () => {
+    const cancelled = changeItems(asked(), { op: "deploy-cancel" }, ctx("Rigo", "c1")).state;
+    const start = changeItems(cancelled, { op: "deploy-start", batch: "b4" }, ctx("agent", "s1"));
+    expect(start.state.deploys.at(-1)).toMatchObject({ status: "running", batch: "b4" });
+  });
+});

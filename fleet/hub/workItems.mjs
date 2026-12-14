@@ -2255,6 +2255,15 @@ function changeDeploys(
         return {
           error: `Another chat on this repo is deploying (${repoBusy}). Wait for it, then rebuild this batch on the live commit.`,
         };
+      // While Rigo's Deploy press is recorded, the start runs exactly his batch, nothing else.
+      if (pick && deploy.requestBatch) {
+        const asked = (state.batches ?? []).find((b) => b.id === deploy.requestBatch);
+        const named = handed ?? (body.batch ? namedBatch(state, body.batch) : null);
+        if ((handed || body.batch) && named?.id !== deploy.requestBatch)
+          return {
+            error: `Rigo's Deploy press asked for batch #${asked?.number ?? "?"} (id ${deploy.requestBatch}); start that one, or he cancels the request first.`,
+          };
+      }
       let bound = bindBatch(state, deploy, handed?.id ?? body.batch ?? deploy.requestBatch, {
         at,
         who,
