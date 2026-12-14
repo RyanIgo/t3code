@@ -26,6 +26,7 @@ import {
 import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
 import { needFields } from "./needTypes.mjs";
 import { checkOp } from "./whoMay.mjs";
+import { ambiguousQuestion, shortQuestionId } from "./questionIds.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
 /**
@@ -334,8 +335,11 @@ function findTest(item, ref) {
   };
 }
 
-/** A question card by id, or by a unique prefix of at least 4 characters. */
-function findQuestion(item, ref) {
+/**
+ * A question card by id, or by a unique prefix of at least 4 characters. With `listMatches`, an
+ * ambiguous prefix names each question it matches.
+ */
+function findQuestion(item, ref, { listMatches = false } = {}) {
   const key = String(ref ?? "").trim();
   const questions = item.comments.filter((c) => c.kind === "question");
   const exact = questions.find((c) => c.id === key);
@@ -345,7 +349,9 @@ function findQuestion(item, ref) {
   return {
     error:
       matches.length > 1
-        ? `More than one question starts with ${key}.`
+        ? listMatches
+          ? ambiguousQuestion(key, matches)
+          : `More than one question starts with ${key}.`
         : "No such question on this item.",
   };
 }
@@ -399,7 +405,7 @@ const openQuestions = (item) =>
  * Why the agent may not put the item in Waiting or Parked: an open question to Rigo (a card,
  * or what was raised) would drop off his Needs you. null when nothing of his is open.
  */
-function heldAway(item) {
+function heldAway(item, { uniqueIds = false } = {}) {
   const card = item.comments.find(
     (c) =>
       c.kind === "question" &&
@@ -410,8 +416,10 @@ function heldAway(item) {
   );
   const n = item.number;
   const why = "Waiting and Parked hide it from his Needs you, so he'd never see it.";
-  if (card)
-    return `#${n} has a question open for Rigo ("${quoteShort(card.text)}", ${card.id.slice(0, 8)}). ${why} Take it back first (items unask ${n} ${card.id.slice(0, 8)} "<why>"), or leave the item where he sees it until he answers.`;
+  if (card) {
+    const short = shortQuestionId(item, card.id, { unique: uniqueIds });
+    return `#${n} has a question open for Rigo ("${quoteShort(card.text)}", ${short}). ${why} Take it back first (items unask ${n} ${short} "<why>"), or leave the item where he sees it until he answers.`;
+  }
   if (raisedToRigo(item))
     return `#${n} has a ${item.blocked.kind} open for Rigo ("${quoteShort(item.blocked.text)}"). ${why} Clear it first (items unblock ${n}), or leave the item where he sees it until he answers.`;
   return null;
@@ -918,7 +926,7 @@ export function changeItems(current, body, context) {
     // Waiting and Parked fold an item's questions away from Rigo's Needs you, so an agent
     // can't hold an item while a question to him is open (he'd never see it). Rigo may.
     if (held && isAgent(by)) {
-      const hidden = heldAway(item);
+      const hidden = heldAway(item, { uniqueIds: hubFlags.questionIds === true });
       if (hidden) return { error: hidden };
     }
     const reopened = item.status === "done" && body.status !== "done";
@@ -1078,7 +1086,7 @@ export function changeItems(current, body, context) {
     return { state, item, comment };
   }
   if (op === "answer") {
-    const found = findQuestion(item, body.question);
+    const found = findQuestion(item, body.question, { listMatches: hubFlags.questionIds === true });
     if (found.error) return { error: found.error };
     const { question } = found;
     if (question.withdrawnAt) return { error: "The agent withdrew that question." };
@@ -1136,7 +1144,7 @@ export function changeItems(current, body, context) {
       touch(state, item, at, by);
       return { state, item };
     }
-    const found = findQuestion(item, body.question);
+    const found = findQuestion(item, body.question, { listMatches: hubFlags.questionIds === true });
     if (found.error) return { error: found.error };
     const { question } = found;
     if (!withDevThread(question) || question.answer || question.withdrawnAt)
@@ -1187,7 +1195,9 @@ export function changeItems(current, body, context) {
       return {
         error:
           matches.length > 1
-            ? `More than one question starts with ${key}.`
+            ? hubFlags.questionIds === true
+              ? ambiguousQuestion(key, matches)
+              : `More than one question starts with ${key}.`
             : "No such question on this item.",
       };
     const [question] = matches;

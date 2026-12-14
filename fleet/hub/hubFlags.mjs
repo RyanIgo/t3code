@@ -1,4 +1,4 @@
-// Release flags for the hub's own logic (release batches, deploys). The hub reads
+// Release flags for the hub's own logic (release batches, deploys, question ids). The hub reads
 // release-flags.json once at start: a preview hub runs every flag on; the live hub turns one on
 // once a release batch moved it to "me" or "everyone". HUB_FLAG_<id>=on|off overrides (tests).
 
@@ -7,6 +7,8 @@ export const HUB_FLAG_IDS = {
   // Deploy with nothing waiting takes only passed, unreleased items; withdrawing a batch ends
   // the Deploy press still bound to it.
   deployPassedOnly: "affad1b6f500",
+  // Question ids: commands name the shortest unique prefix; an ambiguous one lists its matches.
+  questionIds: "875bb08accf5",
 };
 
 /** Whether flag `id` is on for this hub. */

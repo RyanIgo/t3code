@@ -20,6 +20,11 @@
       "stage": "dev",
       "what": "Hub: Deploy with nothing proposed takes only passed, unreleased items; withdrawing a batch ends the Deploy press bound to it",
       "item": "#122 Deploy now with nothing proposed sweeps old untested items into a batch"
+    },
+    "875bb08accf5": {
+      "stage": "dev",
+      "what": "Question ids: commands print the shortest unique id (8+ characters); an ambiguous prefix lists its matches",
+      "item": "#136 Question ids: accept the 8-character id the list shows"
     }
   }
 }
