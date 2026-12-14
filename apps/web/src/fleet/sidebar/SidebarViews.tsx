@@ -27,7 +27,7 @@ import type { UrgentRow } from "../phoneNow/phoneNowData";
 import { type PinnedThreadRef, usePinnedChats } from "./pinnedChats";
 import { compactNeed, type NeedIcon } from "./sidebarViews.logic";
 
-/** The flag for the Needs me | Pinned | Repos switch and everything it brings. */
+/** The flag for the Me | Pinned | Repos switch and everything it brings. */
 export const SIDEBAR_VIEWS_FLAG = "f8d7d44b12d7";
 
 const SidebarView = Schema.Literals(["needs", "pinned", "repos"]);
@@ -39,7 +39,7 @@ export function useSidebarView() {
 }
 
 const VIEWS: ReadonlyArray<{ readonly id: SidebarView; readonly label: string }> = [
-  { id: "needs", label: "Needs me" },
+  { id: "needs", label: "Me" },
   { id: "pinned", label: "Pinned" },
   { id: "repos", label: "Repos" },
 ];

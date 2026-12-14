@@ -343,7 +343,7 @@ export function FleetHomeColumn() {
 
 const NO_QUIET: ReadonlySet<string> = new Set();
 
-/** The column behind its flag: one switch, Needs me | Pinned | Repos, remembered. */
+/** The column behind its flag: one switch, Me | Pinned | Repos, remembered. */
 function ColumnViews(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
   readonly now: Date;

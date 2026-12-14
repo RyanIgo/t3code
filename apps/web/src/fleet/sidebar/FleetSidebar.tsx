@@ -76,7 +76,7 @@ export function useFleetSidebarView() {
   const [picked, setPicked] = useSidebarView();
   const viewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
   const onHub = useOnHub();
-  // Behind the flag the tabs are Needs me | Pinned | Repos (the one choice the computer's column
+  // Behind the flag the tabs are Me | Pinned | Repos (the one choice the computer's column
   // remembers too); T3's full list stays reachable from the footer's All chats.
   const view: FleetDrawerView = !viewsOn
     ? stored

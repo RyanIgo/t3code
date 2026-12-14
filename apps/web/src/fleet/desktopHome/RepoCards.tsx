@@ -55,7 +55,7 @@ import {
 import { agentGlance } from "./repoGlance.logic";
 
 /** The release flag for the repo page's agent and ticket cards, their preview and New ticket. */
-export const REPO_CARDS_FLAG = "9a848f93b19c";
+const REPO_CARDS_FLAG = "9a848f93b19c";
 export const useRepoCards = () => useReleaseFlag(REPO_CARDS_FLAG);
 
 export interface ChatData {
