@@ -3696,7 +3696,11 @@ export default function ChatView(props: ChatViewProps) {
                 title={activeThread?.title ?? ""}
               />
             ) : null}
-            <ReviewGuidePane key={activeThreadKey} threadRef={activeThreadRef} />
+            <ReviewGuidePane
+              key={activeThreadKey}
+              threadRef={activeThreadRef}
+              namedAbove={!embedded}
+            />
             <ReviewWindowHooks threadRef={activeThreadRef} />
           </>
         ) : null}
