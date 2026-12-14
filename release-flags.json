@@ -15,6 +15,11 @@
       "stage": "dev",
       "what": "A repo's Work Items on a page of its own (/repos/<repo>/items): one click from Home's repo rows, the repo page and an agent's card; test cards run in place with the preview beside the item",
       "item": "#123 Repo page: a full-screen Work Items view, and a faster flow from the repo cards"
+    },
+    "41101edc7821": {
+      "stage": "dev",
+      "what": "Home and repo pages lose Steer (the sidebar mic, Home's Steer box, the repo's Steer button) and the repo page's For your review line and Next step bar",
+      "item": "#124 Remove Steer and the unhelpful lines from Home and repo pages"
     }
   }
 }
