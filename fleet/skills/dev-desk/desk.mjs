@@ -384,6 +384,22 @@ async function asks(options) {
 
 const LANE_NAMES = ["now", "next", "later", "parked", "done"];
 
+/** Each flag's stage in release-flags.json at `ref` (empty when the repo has none). */
+function flagStagesAt(cwd, ref) {
+  try {
+    const text = NodeChildProcess.execFileSync("git", ["show", `${ref}:${FLAGS_FILE}`], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return Object.fromEntries(
+      Object.entries(JSON.parse(text).flags ?? {}).map(([name, flag]) => [name, flag?.stage]),
+    );
+  } catch {
+    return {};
+  }
+}
+
 /** The app a repo-page command is about: --app, else this chat's app, else the repo it runs in. */
 async function pageApp(given) {
   if (given.app) return resolveApp(given.app);
@@ -1094,6 +1110,7 @@ async function items(sub, allArgs) {
         (item) => batch.items.includes(item.number) && (item.flagged === false || item.unflaggable),
       );
       const names = batchFlags(answer.body.items, batch.items);
+      const base = options.at || "HEAD";
       // Staged rollout, once the hub's flag is on: each item ships at the stage Rigo approved on
       // its card (or --stage <item #>=dev|me|everyone), else everyone.
       const staged = answer.body.hubFlags?.stagedCut === true;
@@ -1115,14 +1132,13 @@ async function items(sub, allArgs) {
           );
       }
       const plan = staged
-        ? batchStagePlan(answer.body.items, batch.items, overrides)
+        ? batchStagePlan(answer.body.items, batch.items, overrides, flagStagesAt(cwd, base))
         : { stages: {}, conflicts: [] };
       const { stages } = plan;
       // Batch numbers are per chat; the id keeps two chats on one repo apart.
       const branch = `release/b${batch.number}-${String(batch.id)
         .replace(/[^\w-]/g, "")
         .slice(-6)}`;
-      const base = options.at || "HEAD";
       let cut;
       try {
         cut = cutReleaseBranch({
@@ -1190,7 +1206,14 @@ async function items(sub, allArgs) {
         );
       for (const conflict of plan.conflicts)
         console.log(
-          `Items sharing flag ${conflict.name} disagree (${conflict.items.map((entry) => `#${entry.number} ${entry.stage}`).join(", ")}): it ships at ${conflict.stage}, the most restrictive stage named. Approve one stage for all of them, or --stage, to change it.`,
+          `Items sharing flag ${conflict.name} disagree (${[
+            ...conflict.items.map((entry) => `#${entry.number} ${entry.stage}`),
+            ...(conflict.leftOut ?? []).map(
+              (entry) => `#${entry.number} ${entry.stage}, left out of the batch and not shipped`,
+            ),
+          ].join(
+            "; ",
+          )}): it ships at ${conflict.stage}, the most restrictive stage. Approve one stage for all of them, or --stage, to change it.`,
         );
       const held = Object.entries(stages).filter(([, stage]) => stage !== "everyone");
       if (held.length)
