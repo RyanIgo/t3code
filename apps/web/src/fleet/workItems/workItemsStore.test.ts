@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   changeWorkItems,
   freshWorkItems,
+  retryWorkItems,
+  setQuietRefresh,
   WRITE_TIMEOUT_MESSAGE,
   WRITE_TIMEOUT_MS,
   workItemsStatus,
@@ -158,5 +160,65 @@ describe("hub that doesn't answer (#94)", () => {
     );
     await freshWorkItems(thread);
     expect(workItemsStatus(thread).error).toBe("bad answer");
+  });
+});
+
+// The list's red "Couldn't refresh (unreachable)" flashed all the time: every poll and hub event
+// started its own 1 MB read, they stacked up, and one that timed out behind the others read as
+// unreachable while the next one worked.
+describe("quiet refresh", () => {
+  it("joins the read on its way instead of starting another", async () => {
+    const thread = "t-quiet-join";
+    setQuietRefresh(thread, true);
+    let answer: (response: Response) => void = () => undefined;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
+    vi.stubGlobal("fetch", fetchMock);
+    const first = retryWorkItems(thread);
+    const later = retryWorkItems(thread);
+    const another = retryWorkItems(thread);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    answer(json({ items: [item("test", { move: "you" })] }));
+    await first;
+    // The callers that came while it was out get one more read between them, not one each.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    answer(json({ items: [item("test", { move: "you" })] }));
+    await Promise.all([later, another]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts misses in a row, calls a timeout timed out, and clears on a good read", async () => {
+    const thread = "t-quiet-misses";
+    setQuietRefresh(thread, true);
+    let fail: Error | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        fail ? Promise.reject(fail) : Promise.resolve(json({ items: [item("test", {})] })),
+      ),
+    );
+    await freshWorkItems(thread);
+    fail = new DOMException("signal timed out", "TimeoutError");
+    await freshWorkItems(thread);
+    expect(workItemsStatus(thread)).toMatchObject({ error: "timed out", misses: 1 });
+    fail = new TypeError("Failed to fetch");
+    await freshWorkItems(thread);
+    expect(workItemsStatus(thread)).toMatchObject({ error: "unreachable", misses: 2 });
+    fail = null;
+    await freshWorkItems(thread);
+    expect(workItemsStatus(thread)).toMatchObject({ error: null, misses: 0 });
+  });
+
+  it("leaves the store as it was with the flag off", async () => {
+    const thread = "t-quiet-off";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
+    );
+    await freshWorkItems(thread);
+    expect(workItemsStatus(thread)).toEqual({
+      loaded: false,
+      error: "unreachable",
+      lastOkAt: null,
+    });
   });
 });

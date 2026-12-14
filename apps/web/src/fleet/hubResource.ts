@@ -21,6 +21,8 @@ export interface HubReadStatus {
   readonly loaded: boolean;
   readonly error: string | null;
   readonly lastOkAt: number | null;
+  /** Failed reads in a row, where a reader counts them (quiet refresh on the Work Items list). */
+  readonly misses?: number;
 }
 
 /** What a failed fetch reads as: a timeout or network error is "unreachable". */

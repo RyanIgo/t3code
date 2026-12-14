@@ -35,6 +35,11 @@
       "stage": "dev",
       "what": "Home: the Ready to test tile (always 0 since test cards moved to For your review) is gone",
       "item": "#119 Home: remove the 'Ready to test' tile that always shows 0"
+    },
+    "c820938ef151": {
+      "stage": "dev",
+      "what": "Work Items list: one refresh at a time (no stacked 1 MB reads timing out), and 'Couldn't refresh' only after two misses in a row or data over a minute old",
+      "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
     }
   }
 }

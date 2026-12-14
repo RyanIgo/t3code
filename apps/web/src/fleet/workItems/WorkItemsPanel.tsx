@@ -269,7 +269,7 @@ function WorkItemsOnHub(props: {
   const offline = props.offline === true;
   const [paneUrl, setPaneUrl] = useState<string | null>(null);
   const openLink = props.onOpenLink ?? (props.linksBeside ? setPaneUrl : openInBrowser);
-  const { items, loaded, app, meta, error, lastOkAt } = useWorkItems(threadId);
+  const { items, loaded, app, meta, error, lastOkAt, misses } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
   // The address says what to open (?item=N, item 0 = Agent asks; ?panel=deploys|create), read
   // live, so a link opened again re-opens its item even after another one was picked.
@@ -443,7 +443,7 @@ function WorkItemsOnHub(props: {
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
               <HubLoadState
                 className="px-1 py-2 text-xs"
-                status={{ loaded, error, lastOkAt }}
+                status={{ loaded, error, lastOkAt, ...(misses === undefined ? {} : { misses }) }}
                 onRetry={() => void retryWorkItems(threadId)}
               />
               {loaded ? (
