@@ -27,7 +27,7 @@ const afterHandBack = (item, comment) =>
 const withDev = (entry) => Boolean(entry?.routed && !entry.escalatedAt);
 
 /** The item asks still open on a chat's Work Items: raised blocks and question cards. */
-export function itemAsks(state, { uniqueIds = false } = {}) {
+export function itemAsks(state) {
   const asks = [];
   // #90: the pinned Agent asks entry's questions count too (`items unask asks <id>`).
   for (const item of withAsks(state)) {
@@ -51,7 +51,7 @@ export function itemAsks(state, { uniqueIds = false } = {}) {
     for (const card of item.comments ?? []) {
       if (card.kind !== "question" || card.answer || card.withdrawnAt) continue;
       if (withDev(card) || !afterHandBack(item, card)) continue;
-      const short = shortQuestionId(item, card.id, { unique: uniqueIds });
+      const short = shortQuestionId(item, card.id);
       asks.push({
         key: `question:${item.id}:${card.id}`,
         kind: "question",
@@ -118,8 +118,8 @@ export function waitingItemNumbers(state) {
  * roster "waiting" line (doc.work[thread].waitingOnRigo), and tickets it is the agent of that wait
  * on him. `tickets` is the ticket list (projects.mjs ticketList). Oldest first.
  */
-export function chatAsks(doc, tickets, threadId, { uniqueIds = false } = {}) {
-  const asks = itemAsks(doc?.workItems?.[threadId], { uniqueIds });
+export function chatAsks(doc, tickets, threadId) {
+  const asks = itemAsks(doc?.workItems?.[threadId]);
   const work = doc?.work?.[threadId];
   if (work?.waitingOnRigo)
     asks.push({
@@ -229,14 +229,7 @@ export function settleWakeMessage(asks) {
  * once it has sat idle, unless the hub or the end-of-turn check (#76: `reminded`) already reminded
  * of them since Rigo last wrote. Never over another pending wake. Returns the state, or null.
  */
-export function planSettleWake(
-  state,
-  threadId,
-  thread,
-  at,
-  reminded = {},
-  { uniqueIds = false } = {},
-) {
+export function planSettleWake(state, threadId, thread, at, reminded = {}) {
   if (!state || !thread || state.wake) return null;
   const nowMs = Date.parse(at);
   const spoke = rigoSpokeAt(thread);
@@ -244,7 +237,7 @@ export function planSettleWake(
   const completed = time(thread.latestRunCompletedAt);
   if (completed === null || completed < spoke || nowMs - completed < SETTLE_WAKE_IDLE_MS)
     return null;
-  const open = itemAsks(state, { uniqueIds });
+  const open = itemAsks(state);
   const woken = state.settleWoken ?? {};
   const latest = (key) => [woken[key], reminded?.[key]].filter(Boolean).toSorted().at(-1) ?? null;
   const due = open.filter((ask) => movedOn(thread, ask.at) && remindDue(latest(ask.key), spoke));

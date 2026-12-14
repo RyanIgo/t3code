@@ -149,14 +149,11 @@ export function onRigosList(state, owner, item, ref, at) {
  * it is: on Rigo's Needs you (`listed`, from needsList; only he answers), with the dev thread
  * (`routed`; it answers or escalates), or on the item where nobody sees it (`hidden` says why).
  */
-function questionWake(
-  item,
-  { text, options = [], ref, routed, listed, hidden, uniqueIds = false },
-) {
+function questionWake(item, { text, options = [], ref, routed, listed, hidden }) {
   const n = item.general ? "asks" : item.number;
   const where = item.general ? `${item.title} (not about one item)` : `#${n}`;
   const choices = options.length ? [`Choices: ${options.join(" | ")}`] : [];
-  const short = ref === "block" ? "block" : shortQuestionId(item, ref, { unique: uniqueIds });
+  const short = ref === "block" ? "block" : shortQuestionId(item, ref);
   const takeBack =
     ref === "block"
       ? `${DESK} unblock ${n}`
@@ -189,7 +186,7 @@ function questionWake(
 }
 
 /** The wake for a question card; without the card (a repeat ask) it keeps the routed wording. */
-function askedWake(state, item, { owner, at, comment, body, uniqueIds }) {
+function askedWake(state, item, { owner, at, comment, body }) {
   const card = comment?.id ? comment : null;
   return questionWake(item, {
     text: comment?.text ?? String(body.text ?? ""),
@@ -202,7 +199,6 @@ function askedWake(state, item, { owner, at, comment, body, uniqueIds }) {
           live: typeOf(card, "question") !== "post-release" || itemLive(state, item),
         })
       : null,
-    uniqueIds,
   });
 }
 
@@ -210,12 +206,7 @@ function askedWake(state, item, { owner, at, comment, body, uniqueIds }) {
  * Queues one wake on the dev thread for a helper that finished or blocked, keyed by the write's
  * id so a repeat never wakes twice, and logs it on the item. Returns whether it queued one.
  */
-export function planHelperWake(
-  state,
-  body,
-  item,
-  { at, id, actor, owner, comment = null, uniqueIds = false },
-) {
+export function planHelperWake(state, body, item, { at, id, actor, owner, comment = null }) {
   const event = helperEvent(body, { actor, owner });
   if (!event || !state || !item) return false;
   const wakeId = `fleet-wake:helper-${owner}-${id}`;
@@ -241,7 +232,7 @@ export function planHelperWake(
     event === "merged"
       ? `[Hub] Helper finished #${item.number}: ${relayText(body.text)}\nNext: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.`
       : event === "asked"
-        ? askedWake(state, item, { owner, at, comment, body, uniqueIds })
+        ? askedWake(state, item, { owner, at, comment, body })
         : routedBlock || rigosBlock
           ? questionWake(item, {
               text: item.blocked.text,

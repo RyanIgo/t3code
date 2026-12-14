@@ -242,13 +242,12 @@ export function splitBackup(questions) {
 }
 
 /**
- * A question id as `items show` prints it: with `unique`, the shortest prefix (8 characters or
- * more) no other question on the item shares, so unask, answer and escalate take it as printed;
- * otherwise its first 8 characters. The hub keeps its own copy (fleet/hub/questionIds.mjs).
+ * A question id as `items show` prints it: the shortest prefix (8 characters or more) no other
+ * question on the item shares, so unask, answer and escalate take it as printed. The hub keeps
+ * its own copy (fleet/hub/questionIds.mjs).
  */
-export function shortQuestionId(item, id, { unique = false } = {}) {
+export function shortQuestionId(item, id) {
   const full = String(id ?? "");
-  if (!unique) return full.slice(0, 8);
   const others = (item?.comments ?? [])
     .filter((c) => c.kind === "question" && c.id !== full)
     .map((c) => String(c.id));
@@ -263,7 +262,7 @@ export function shortQuestionId(item, id, { unique = false } = {}) {
  * #90: the chat's pinned Agent asks entry in `items show`: its open questions (ids for unask,
  * helper questions waiting on the dev thread) and Rigo's latest decisions there.
  */
-export function agentAsksLines(general, { uniqueIds = false } = {}) {
+export function agentAsksLines(general) {
   if (!general) return [];
   const comments = general.comments ?? [];
   const open = comments.filter((c) => c.kind === "question" && !c.answer && !c.withdrawnAt);
@@ -272,7 +271,7 @@ export function agentAsksLines(general, { uniqueIds = false } = {}) {
   const lines = [`\nAgent asks (questions not about one item; ref "asks")`];
   for (const card of open)
     lines.push(
-      `      ${card.routed && !card.escalatedAt ? "HELPER QUESTION (with you: answer or escalate)" : card.skipped ? "open question (Rigo skipped it for now: still open)" : "open question"} ${shortQuestionId(general, card.id, { unique: uniqueIds })}: ${card.text}${card.options?.length ? `  [${card.options.join(" | ")}]` : ""}`,
+      `      ${card.routed && !card.escalatedAt ? "HELPER QUESTION (with you: answer or escalate)" : card.skipped ? "open question (Rigo skipped it for now: still open)" : "open question"} ${shortQuestionId(general, card.id)}: ${card.text}${card.options?.length ? `  [${card.options.join(" | ")}]` : ""}`,
     );
   for (const entry of decided)
     lines.push(

@@ -9,8 +9,7 @@ import { agentAsksLines, shortQuestionId as deskShortId } from "../skills/dev-de
 
 const at = "2026-12-14T15:00:00.000Z";
 const DEV = "dev-thread-0001";
-const ctx = (flags, id = "w2") => ({ at, by: "agent", id, actor: DEV, owner: DEV, ...flags });
-const flagOn = { hubFlags: { questionIds: true } };
+const ctx = (id = "w2") => ({ at, by: "agent", id, actor: DEV, owner: DEV });
 
 // Two questions filed in one go: ids abcdef123456-0 and abcdef123456-1.
 const twoAsked = () => {
@@ -22,49 +21,40 @@ const twoAsked = () => {
       questions: ["Push to production?", "Turn the flag on for everyone?"],
       fromChat: true,
     },
-    ctx({}, "abcdef123456"),
+    ctx("abcdef123456"),
   );
   if (asked.error) throw new Error(asked.error);
   return asked.state;
 };
 
-describe("question ids: the printed id works, an ambiguous one lists its matches (flag 875bb08accf5)", () => {
+describe("question ids: the printed id works, an ambiguous one lists its matches", () => {
   it("the two questions share their first 8 characters (the 14 Dec case)", () => {
     const ids = twoAsked().generalAsks.comments.map((c) => c.id);
     expect(ids).toEqual(["abcdef123456-0", "abcdef123456-1"]);
   });
 
-  it("flag off: the 8-character id is refused without saying which questions match (the bug)", () => {
-    const result = changeItems(
-      twoAsked(),
-      { op: "withdraw-question", item: "asks", question: "abcdef12" },
-      ctx({}),
-    );
-    expect(result.error).toBe("More than one question starts with abcdef12.");
-  });
-
-  it("flag on: an ambiguous prefix names each match for unask, answer and escalate", () => {
+  it("an ambiguous prefix names each match for unask, answer and escalate", () => {
     for (const op of ["withdraw-question", "answer", "escalate"]) {
       const result = changeItems(
         twoAsked(),
         { op, item: "asks", question: "abcdef12", answer: "yes" },
-        ctx(flagOn),
+        ctx(),
       );
       expect(result.error).toContain('abcdef123456-0 ("Push to production?")');
       expect(result.error).toContain('abcdef123456-1 ("Turn the flag on for everyone?")');
     }
   });
 
-  it("flag on: ids print long enough to be unique, and that id withdraws exactly one question", () => {
+  it("ids print long enough to be unique, and that id withdraws exactly one question", () => {
     const state = twoAsked();
     const [first, second] = state.generalAsks.comments;
-    const short = shortQuestionId(state.generalAsks, first.id, { unique: true });
+    const short = shortQuestionId(state.generalAsks, first.id);
     expect(short).toBe("abcdef123456-0");
-    expect(deskShortId(state.generalAsks, second.id, { unique: true })).toBe("abcdef123456-1");
+    expect(deskShortId(state.generalAsks, second.id)).toBe("abcdef123456-1");
     const done = changeItems(
       state,
       { op: "withdraw-question", item: "asks", question: short },
-      ctx(flagOn),
+      ctx(),
     );
     expect(done.error).toBeUndefined();
     expect(done.comment.id).toBe(first.id);
@@ -77,16 +67,14 @@ describe("question ids: the printed id works, an ambiguous one lists its matches
         { kind: "question", id: "ffff00001111" },
       ],
     };
-    expect(shortQuestionId(item, "0123456789ab", { unique: true })).toBe("01234567");
     expect(shortQuestionId(item, "0123456789ab")).toBe("01234567");
   });
 
-  it("flag on: the hub's clear commands and items show print the unique id", () => {
+  it("the hub's clear commands and items show print the unique id", () => {
     const state = twoAsked();
-    const clears = itemAsks(state, { uniqueIds: true }).map((ask) => ask.clear);
+    const clears = itemAsks(state).map((ask) => ask.clear);
     expect(clears.some((line) => line.endsWith("unask asks abcdef123456-0"))).toBe(true);
-    expect(itemAsks(state).map((ask) => ask.clear)[0]).toMatch(/unask asks abcdef12$/);
-    const lines = agentAsksLines(state.generalAsks, { uniqueIds: true }).join("\n");
+    const lines = agentAsksLines(state.generalAsks).join("\n");
     expect(lines).toContain("abcdef123456-0: Push to production?");
     expect(lines).toContain("abcdef123456-1: Turn the flag on for everyone?");
   });

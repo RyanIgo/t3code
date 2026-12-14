@@ -336,10 +336,10 @@ function findTest(item, ref) {
 }
 
 /**
- * A question card by id, or by a unique prefix of at least 4 characters. With `listMatches`, an
- * ambiguous prefix names each question it matches.
+ * A question card by id, or by a unique prefix of at least 4 characters; an ambiguous prefix
+ * names each question it matches.
  */
-function findQuestion(item, ref, { listMatches = false } = {}) {
+function findQuestion(item, ref) {
   const key = String(ref ?? "").trim();
   const questions = item.comments.filter((c) => c.kind === "question");
   const exact = questions.find((c) => c.id === key);
@@ -347,12 +347,7 @@ function findQuestion(item, ref, { listMatches = false } = {}) {
   const matches = key.length >= 4 ? questions.filter((c) => c.id.startsWith(key)) : [];
   if (matches.length === 1) return { question: matches[0] };
   return {
-    error:
-      matches.length > 1
-        ? listMatches
-          ? ambiguousQuestion(key, matches)
-          : `More than one question starts with ${key}.`
-        : "No such question on this item.",
+    error: matches.length > 1 ? ambiguousQuestion(key, matches) : "No such question on this item.",
   };
 }
 
@@ -405,7 +400,7 @@ const openQuestions = (item) =>
  * Why the agent may not put the item in Waiting or Parked: an open question to Rigo (a card,
  * or what was raised) would drop off his Needs you. null when nothing of his is open.
  */
-function heldAway(item, { uniqueIds = false } = {}) {
+function heldAway(item) {
   const card = item.comments.find(
     (c) =>
       c.kind === "question" &&
@@ -417,7 +412,7 @@ function heldAway(item, { uniqueIds = false } = {}) {
   const n = item.number;
   const why = "Waiting and Parked hide it from his Needs you, so he'd never see it.";
   if (card) {
-    const short = shortQuestionId(item, card.id, { unique: uniqueIds });
+    const short = shortQuestionId(item, card.id);
     return `#${n} has a question open for Rigo ("${quoteShort(card.text)}", ${short}). ${why} Take it back first (items unask ${n} ${short} "<why>"), or leave the item where he sees it until he answers.`;
   }
   if (raisedToRigo(item))
@@ -829,7 +824,6 @@ export function changeItems(current, body, context) {
       helper,
       repoBusy,
       rules: Boolean(role),
-      passedOnly: hubFlags.deployPassedOnly === true,
     });
   if (op.startsWith("release-")) {
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
@@ -851,7 +845,6 @@ export function changeItems(current, body, context) {
       helper,
       by,
       handoffs,
-      passedOnly: hubFlags.deployPassedOnly === true,
       stagedCut: hubFlags.stagedCut === true,
     });
     if (!result.error) touch(state, null, at, by);
@@ -927,7 +920,7 @@ export function changeItems(current, body, context) {
     // Waiting and Parked fold an item's questions away from Rigo's Needs you, so an agent
     // can't hold an item while a question to him is open (he'd never see it). Rigo may.
     if (held && isAgent(by)) {
-      const hidden = heldAway(item, { uniqueIds: hubFlags.questionIds === true });
+      const hidden = heldAway(item);
       if (hidden) return { error: hidden };
     }
     const reopened = item.status === "done" && body.status !== "done";
@@ -1087,7 +1080,7 @@ export function changeItems(current, body, context) {
     return { state, item, comment };
   }
   if (op === "answer") {
-    const found = findQuestion(item, body.question, { listMatches: hubFlags.questionIds === true });
+    const found = findQuestion(item, body.question);
     if (found.error) return { error: found.error };
     const { question } = found;
     if (question.withdrawnAt) return { error: "The agent withdrew that question." };
@@ -1145,7 +1138,7 @@ export function changeItems(current, body, context) {
       touch(state, item, at, by);
       return { state, item };
     }
-    const found = findQuestion(item, body.question, { listMatches: hubFlags.questionIds === true });
+    const found = findQuestion(item, body.question);
     if (found.error) return { error: found.error };
     const { question } = found;
     if (!withDevThread(question) || question.answer || question.withdrawnAt)
@@ -1195,11 +1188,7 @@ export function changeItems(current, body, context) {
     if (matches.length !== 1)
       return {
         error:
-          matches.length > 1
-            ? hubFlags.questionIds === true
-              ? ambiguousQuestion(key, matches)
-              : `More than one question starts with ${key}.`
-            : "No such question on this item.",
+          matches.length > 1 ? ambiguousQuestion(key, matches) : "No such question on this item.",
       };
     const [question] = matches;
     if (question.answer) return { error: "Rigo already answered that question." };
@@ -2186,7 +2175,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
 function changeDeploys(
   state,
   body,
-  { at, by, id, actor, helper = false, repoBusy = null, rules = false, passedOnly = false },
+  { at, by, id, actor, helper = false, repoBusy = null, rules = false },
 ) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
@@ -2249,7 +2238,7 @@ function changeDeploys(
           reason: body.anyway.reason,
           carry: body.anyway.carry,
         },
-        { at, id: `${id}-b`, who: "rigo", rigo: true, by, passedOnly },
+        { at, id: `${id}-b`, who: "rigo", rigo: true, by },
       );
       if (bypassed.error) return refused(bypassed);
     }
@@ -2259,7 +2248,6 @@ function changeDeploys(
       at,
       id: `${id}-b`,
       batch: bypassed?.batch?.id ?? body.batch ?? null,
-      passedOnly,
     });
     if (approved.error) return refused(approved);
     deploy.requestBatch = approved.batch.id;
@@ -2321,7 +2309,7 @@ function changeDeploys(
       changeBatches(
         state,
         { op: "release-withdraw", batch: asked.id },
-        { at, id, who, rigo: true, passedOnly },
+        { at, id, who, rigo: true },
       );
     touch(state, null, at, by);
     return { state, deploy: current };

@@ -25,6 +25,24 @@ const apply = (state, body, by) => {
   return result;
 };
 
+// A Done item counts toward a Deploy press only when a check passed it: give it a passed card.
+const withPassedCard = (state, n) => {
+  const next = structuredClone(state);
+  const item = next.items.find((entry) => entry.number === n);
+  item.comments.push(
+    { id: `t-${n}`, kind: "test", by: "agent", at: "2026-12-01T00:00:00.000Z", text: "check" },
+    {
+      id: `r-${n}`,
+      kind: "result",
+      testId: `t-${n}`,
+      outcome: "pass",
+      by: "Rigo",
+      at: "2026-12-01T00:00:01.000Z",
+    },
+  );
+  return next;
+};
+
 describe("work items", () => {
   it("creates an item with only a title, numbered per chat, as a bug by default", () => {
     const { state, item } = apply(emptyItems(), { op: "create", title: "  Bar covers keyboard " });
@@ -816,7 +834,10 @@ describe("work items", () => {
 
     it("Rigo asks, the agent is woken (steering when expedited), reports steps, and items ship", () => {
       let { state } = step(emptyItems(), { op: "create", title: "Header" }, "20:00:00");
-      state = step(state, { op: "status", item: 1, status: "done" }, "20:00:01").state;
+      state = withPassedCard(
+        step(state, { op: "status", item: 1, status: "done" }, "20:00:01").state,
+        1,
+      );
       const asked = step(state, { op: "deploy-request", urgency: "wait" }, "20:00:02");
       state = asked.state;
       expect(asked.message).toContain("Deploy when free");
@@ -958,7 +979,7 @@ describe("work items", () => {
     const twoItems = () => {
       let state = step(emptyItems(), { op: "create", title: "Header" }, "09:00:00");
       state = step(state, { op: "create", title: "Footer" }, "09:00:01");
-      return step(state, { op: "status", item: 1, status: "done" }, "09:00:02");
+      return withPassedCard(step(state, { op: "status", item: 1, status: "done" }, "09:00:02"), 1);
     };
 
     it("propose, approve, deploy, done: each step logged with who and when; the batch is used once", () => {
@@ -1080,8 +1101,8 @@ describe("work items", () => {
       let state = emptyItems();
       for (const title of ["Header", "Footer", "Sidebar", "Menu"])
         state = step(state, { op: "create", title }, "09:00:00");
-      state = step(state, { op: "status", item: 1, status: "done" }, "09:00:01");
-      state = step(state, { op: "status", item: 3, status: "done" }, "09:00:02");
+      state = withPassedCard(step(state, { op: "status", item: 1, status: "done" }, "09:00:01"), 1);
+      state = withPassedCard(step(state, { op: "status", item: 3, status: "done" }, "09:00:02"), 3);
       return step(
         state,
         { op: "status", item: 4, status: "done", outcome: "wontdo", reason: "dropped" },
@@ -1129,7 +1150,7 @@ describe("work items", () => {
       let nothing = emptyItems();
       nothing = step(nothing, { op: "create", title: "Open" }, "09:00:00");
       expect(error(nothing, { op: "deploy-request", urgency: "wait" }, "Rigo")).toMatch(
-        /Nothing has passed/,
+        /no item has passed your checks/,
       );
     });
 

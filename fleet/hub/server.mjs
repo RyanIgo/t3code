@@ -1330,7 +1330,6 @@ function planWakes() {
           threads.get(threadId),
           nowIso,
           notesDocument().asksReminded?.[threadId],
-          { uniqueIds: HUB_FLAGS.questionIds },
         ) !== null),
   );
   // #15: a backlog item queued on an agent chat is handed over once that chat goes idle.
@@ -1356,7 +1355,6 @@ function planWakes() {
         threads.get(threadId),
         at,
         doc.asksReminded?.[threadId],
-        { uniqueIds: HUB_FLAGS.questionIds },
       );
       if (settle) {
         doc.workItems[threadId] = settle;
@@ -2277,7 +2275,6 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       actor: actorOf(body),
       owner: threadId,
       comment: result.comment ?? null,
-      uniqueIds: HUB_FLAGS.questionIds,
     });
     // #98 gap 5: a helper's `progress merged` wrote the merge note: it wakes the dev thread like
     // the note itself would.
@@ -2292,7 +2289,6 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
           actor: actorOf(body),
           owner: threadId,
           comment: result.comment,
-          uniqueIds: HUB_FLAGS.questionIds,
         },
       );
     // #85: a failed card on a helper's item goes back to that helper, through the dev thread.
@@ -2665,12 +2661,10 @@ async function handleProjects(pathname, req, res, login) {
       threadId,
       // #76: when each ask was last reminded, and when Rigo last wrote in the chat, so the
       // end-of-turn check reminds once per ask per Rigo message.
-      asks: chatAsks(doc, ticketList(doc), threadId, { uniqueIds: HUB_FLAGS.questionIds }).map(
-        (ask) => ({
-          ...ask,
-          remindedAt: reminded[ask.key] ?? null,
-        }),
-      ),
+      asks: chatAsks(doc, ticketList(doc), threadId).map((ask) => ({
+        ...ask,
+        remindedAt: reminded[ask.key] ?? null,
+      })),
       rigoSpokeAt: spoke === null ? null : new Date(spoke).toISOString(),
       waiting: waitingItemNumbers(doc?.workItems?.[threadId]),
       // #98 gap 8: release batches already on Rigo's list for his Approve; a reply line about

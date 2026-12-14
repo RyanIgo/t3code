@@ -875,9 +875,7 @@ async function items(sub, allArgs) {
     const general = answer.body.asks ?? null;
     if (list.length === 0 && !general) return console.log("No Work Items in this chat yet.");
     console.log(MODE_BANNERS[answer.body.mode] ?? MODE_BANNERS.handson);
-    // Question ids long enough to be unique on their item, once the hub's flag is on.
-    const uniqueIds = answer.body.hubFlags?.questionIds === true;
-    for (const line of agentAsksLines(general, { uniqueIds })) console.log(line);
+    for (const line of agentAsksLines(general)) console.log(line);
     const deploy = (answer.body.deploys ?? []).at(-1);
     if (deploy?.status === "requested")
       console.log(
@@ -958,7 +956,7 @@ async function items(sub, allArgs) {
           (c) => c.kind === "question" && !c.answer && !c.withdrawnAt,
         ))
           console.log(
-            `      ${card.routed && !card.escalatedAt ? "HELPER QUESTION (with you: answer or escalate)" : "open question"} ${shortQuestionId(item, card.id, { unique: uniqueIds })}: ${card.text}${card.options?.length ? `  [${card.options.join(" | ")}]` : ""}`,
+            `      ${card.routed && !card.escalatedAt ? "HELPER QUESTION (with you: answer or escalate)" : "open question"} ${shortQuestionId(item, card.id)}: ${card.text}${card.options?.length ? `  [${card.options.join(" | ")}]` : ""}`,
           );
         if (
           item.blocked &&

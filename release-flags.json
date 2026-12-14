@@ -16,25 +16,10 @@
       "what": "Pinned chats show their repo and kind of chat (Front-end, Developer, Ticket…) under the name",
       "item": "#140 Pinned chats show their repo and type"
     },
-    "affad1b6f500": {
-      "stage": "everyone",
-      "what": "Hub: Deploy with nothing proposed takes only passed, unreleased items; withdrawing a batch ends the Deploy press bound to it",
-      "item": "#122 Deploy now with nothing proposed sweeps old untested items into a batch"
-    },
-    "875bb08accf5": {
-      "stage": "everyone",
-      "what": "Question ids: commands print the shortest unique id (8+ characters); an ambiguous prefix lists its matches",
-      "item": "#136 Question ids: accept the 8-character id the list shows"
-    },
     "e01339bbdb7e": {
       "stage": "dev",
       "what": "Chat bar: one calm row that never overlaps; archive and delete move into a ⋯ menu, the state is a dot with its words on hover",
       "item": "#138 Clean up Nav UI on and overlapping items"
-    },
-    "80a8a72fda37": {
-      "stage": "everyone",
-      "what": "Home: the Ready to test tile (always 0 since test cards moved to For your review) is gone",
-      "item": "#119 Home: remove the 'Ready to test' tile that always shows 0"
     },
     "8777bf564368": {
       "stage": "dev",

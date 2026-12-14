@@ -3,10 +3,9 @@
 
 const SHORT = 8;
 
-/** `id` shortened for a command; with `unique` off, its first 8 characters as before. */
-export function shortQuestionId(item, id, { unique = false } = {}) {
+/** `id` shortened for a command. */
+export function shortQuestionId(item, id) {
   const full = String(id ?? "");
-  if (!unique) return full.slice(0, SHORT);
   const others = (item?.comments ?? [])
     .filter((c) => c.kind === "question" && c.id !== full)
     .map((c) => String(c.id));

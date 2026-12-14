@@ -50,7 +50,6 @@ import {
   roleShort,
   rowKey,
   stepKey,
-  testKey,
 } from "./desktopHomeData";
 import { DesktopRepoPage } from "./DesktopRepoPage";
 import { HomeItems } from "./ChatItemsPane";
@@ -144,7 +143,7 @@ export function useHomeWalk(search: FleetHubSearch) {
  */
 export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   const walk = useHomeWalk(props.search);
-  const { data, chats, chatOf, open, openKey, groups, listed, testsInOrder, keys, show } = walk;
+  const { chats, chatOf, open, openKey, groups, listed, keys, show } = walk;
   const home = useHubHome();
   const machines = useMachines();
   const now = new Date(useNowMinute());
@@ -193,7 +192,6 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       repos={home.repos}
       nowMs={nowMs}
       rows={listed}
-      toTestCount={data.toTest.length}
       groups={groups}
       now={now}
       apps={apps}
@@ -203,9 +201,6 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       chatTitle={(threadId) => chatOf(threadId)?.title ?? null}
       onShow={show}
       onFirst={(key) => openByKey(key)}
-      firstTest={
-        testsInOrder[0] ? testKey(testsInOrder[0].threadId, testsInOrder[0].item.number) : null
-      }
       onDone={onDone}
     />
   );
@@ -364,8 +359,6 @@ function RightPane(props: {
   readonly nowMs: number;
   readonly rows: ReadonlyArray<UrgentRow>;
   readonly groups: ReturnType<typeof homeWalk>["groups"];
-  readonly toTestCount: number;
-  readonly firstTest: string | null;
   readonly now: Date;
   readonly apps: ReadonlyArray<string>;
   readonly machines: number;
@@ -390,8 +383,6 @@ function RightPane(props: {
     const summary = (
       <HomeSummary
         groups={props.groups}
-        toTestCount={props.toTestCount}
-        firstTest={props.firstTest}
         machines={props.machines}
         working={props.working}
         onNewTicket={() => setFiling(true)}
@@ -494,14 +485,9 @@ function Pane(props: {
   );
 }
 
-/** Release flag: no Ready to test tile on the computer home. */
-const NO_TEST_TILE_FLAG = "80a8a72fda37";
-
 /** Nothing picked: what is waiting by kind, and how to walk through it. */
 function HomeSummary(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
-  readonly toTestCount: number;
-  readonly firstTest: string | null;
   readonly machines: number;
   readonly working: number;
   readonly onNewTicket: () => void;
@@ -529,32 +515,19 @@ function HomeSummary(props: {
       tone: "text-guest-foreground",
       first: answers[0] ? rowKey(answers[0]) : null,
     },
-    {
-      label: "Ready to test",
-      count: props.toTestCount,
-      tone: "text-foreground",
-      first: props.firstTest,
-    },
   ];
-  // Needs you types on: one tile per type that has something, then Ready to test.
+  // Needs you types on: one tile per type that has something.
   const typedTiles = props.groups.typed?.map((group) => ({
     label: NEED_TYPE_LABEL[group.type],
     count: group.count,
     tone: GROUP_TONE_TEXT[group.type],
     first: group.rows[0] ? rowKey(group.rows[0]) : null,
   }));
-  // Test cards live in For your review, so the Ready to test tile always read 0: the flag drops
-  // it, and its count, from the summary.
-  const noTestTile = useReleaseFlag(NO_TEST_TILE_FLAG);
-  const toTest = noTestTile ? 0 : props.toTestCount;
-  const shownTiles = noTestTile
-    ? (typedTiles ?? tiles.slice(0, 2))
-    : typedTiles
-      ? [...typedTiles, tiles[2]!]
-      : tiles;
+  // Test cards live in For your review, so the summary has no Ready to test tile.
+  const shownTiles = typedTiles ?? tiles;
   const waiting = typedTiles
-    ? typedTiles.reduce((sum, tile) => sum + tile.count, 0) + toTest
-    : urgent.length + answers.length + toTest;
+    ? typedTiles.reduce((sum, tile) => sum + tile.count, 0)
+    : urgent.length + answers.length;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
