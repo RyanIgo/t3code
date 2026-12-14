@@ -10,6 +10,8 @@ import { type ItemComment, testOutcomes, type WorkItem } from "../workItems/work
 
 /** The release flag the page and its entry points sit behind. */
 export const REPO_ITEMS_FLAG = "92d414b2bd6b";
+/** The page tidied (preview-only right side, Desktop/Phone switch, folding groups). */
+export const ITEMS_TIDY_FLAG = "bae2c01b669e";
 
 /** What the list shows: everything, only what waits for a test, or one chat's items. */
 export type RepoItemsShow = "all" | "test" | `chat:${string}`;
@@ -120,6 +122,29 @@ export function groupRepoItems(rows: ReadonlyArray<RepoItemRow>): ReadonlyArray<
     rows: rows.filter((row) => groupOf(row) === group.id),
   })).filter((group) => group.rows.length > 0);
 }
+
+/**
+ * Whether a group of the list is folded: what Rigo last chose for it, else the agents' groups
+ * start folded unless the open item is in one, and Rigo's groups start open.
+ */
+export function groupFolded(
+  group: Pick<RepoItemsGroup, "id" | "muted" | "rows">,
+  openKey: string | null,
+  chosen: ReadonlyMap<RepoItemsGroupId, boolean>,
+): boolean {
+  const choice = chosen.get(group.id);
+  if (choice !== undefined) return choice;
+  return group.muted && !group.rows.some((row) => rowKeyOf(row) === openKey);
+}
+
+/**
+ * A chat counts as read once its items loaded or its read failed, so a chat whose machine or
+ * hub can't be reached leaves the list showing the others instead of "Loading…" forever.
+ */
+export const chatSettled = (chat: {
+  readonly loaded: boolean;
+  readonly error: string | null;
+}): boolean => chat.loaded || chat.error !== null;
 
 /** The rows the list shows for a filter. */
 export function filterRepoItems(

@@ -81,6 +81,12 @@ const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
 // pass/fail, answers); the agent answers only with checks to test, questions with choices, and
 // its reading of the review.
 const HUMAN_KINDS = ["note", "shot", "voice"];
+/** The types Rigo gives a reply; how each reads in the message to the agent. */
+export const REPLY_TYPES = ["answer", "feedback", "other"];
+const REPLY_RELAY = {
+  answer: "answer",
+  feedback: "feedback (how you work: keep it as a standing note)",
+};
 const AGENT_KINDS = ["test", "question", "interpretation", "note", "review"];
 // what a review card asks Rigo to mark (it waits in the review queue, not Needs you).
 export const REVIEW_KINDS = ["mockup", "sheet"];
@@ -962,6 +968,13 @@ export function changeItems(current, body, context) {
     const pictures = images(body.images);
     if (!text && pictures.length === 0) return { error: "A comment needs text or a picture." };
     const comment = { id, kind, by, at, text, images: pictures };
+    // What Rigo meant his reply as (Answer, Feedback, Other). Feedback is a training note for
+    // the agent the auditor reads. Optional and additive: older entries stay untyped.
+    if (!isAgent(by) && body.reply !== undefined && body.reply !== null) {
+      if (!REPLY_TYPES.includes(body.reply))
+        return { error: `A reply type is one of: ${REPLY_TYPES.join(", ")}.` };
+      comment.reply = body.reply;
+    }
     if (kind === "question") {
       const options = Array.isArray(body.options)
         ? body.options
@@ -1020,7 +1033,13 @@ export function changeItems(current, body, context) {
       noteMerge(item, merged, actor ?? null, at);
     }
     settleStatus(item);
-    touch(state, item, at, by, `${kind}: ${relayText(text) || "a picture"}`);
+    touch(
+      state,
+      item,
+      at,
+      by,
+      `${REPLY_RELAY[comment.reply] ?? kind}: ${relayText(text) || "a picture"}`,
+    );
     return { state, item, comment };
   }
   if (op === "result") {

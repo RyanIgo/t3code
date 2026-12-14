@@ -271,6 +271,10 @@ import {
   FleetSidebarTabs,
   useFleetSidebarView,
 } from "~/fleet/sidebar/FleetSidebar";
+import { usePinnedChats } from "~/fleet/sidebar/pinnedChats";
+import { SIDEBAR_VIEWS_FLAG } from "~/fleet/sidebar/SidebarViews";
+import { useReleaseFlag } from "~/fleet/releaseFlags";
+import { useOnHub } from "~/fleet/onHub";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -2723,6 +2727,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  // Fleet fork: behind its flag on the hub, a chat's Pin puts it on the sidebar's Pinned view
+  // (pinned per person on the hub) instead of T3's own pin.
+  const sidebarPins = usePinnedChats();
+  const sidebarViewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
+  const onFleetHub = useOnHub();
+  const hubPinsOn = sidebarViewsOn && onFleetHub;
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -2760,7 +2770,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const isRegeneratingTitle = thread.titleRegeneration != null;
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
-        const isPinned = thread.pinnedAt != null;
+        const isPinned = hubPinsOn
+          ? sidebarPins.isPinned({ environmentId: thread.environmentId, threadId: thread.id })
+          : thread.pinnedAt != null;
         const snoozePresets = resolveSnoozePresets(
           new Date(),
           timestampFormat,
@@ -2888,10 +2900,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             attemptUnsnooze(threadRef);
             return;
           case "pin":
-            attemptPin(threadRef);
+            if (hubPinsOn) void sidebarPins.pin(threadRef).catch(() => undefined);
+            else attemptPin(threadRef);
             return;
           case "unpin":
-            attemptUnpin(threadRef);
+            if (hubPinsOn) void sidebarPins.unpin(threadRef).catch(() => undefined);
+            else attemptUnpin(threadRef);
             return;
           case "turn-into-project": {
             const result = await turnThreadIntoProject(threadRef);
@@ -3200,6 +3214,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 view={fleetSidebar.view}
                 onChange={fleetSidebar.setView}
                 quietKeys={fleetQuietKeys}
+                viewsOn={fleetSidebar.viewsOn}
               />
             ) : null}
             <SidebarThreadHeader
@@ -3476,6 +3491,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             view={fleetListView}
             renderThread={renderFleetThread}
             quietKeys={fleetQuietKeys}
+            onOpenThread={(ref) =>
+              openFleetThread(
+                scopeThreadRef(ref.environmentId as EnvironmentId, ref.threadId as ThreadId),
+              )
+            }
           />
         ) : null}
         <SidebarGroup className="flex-1" role="presentation" hidden={fleetListView !== null}>

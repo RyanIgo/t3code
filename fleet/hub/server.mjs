@@ -44,6 +44,7 @@ import {
 } from "./rigoSignIn.mjs";
 import { chatPlaces, chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
+import { changePins, pinsOf } from "./pins.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
 import { artifactResponse } from "./artifactRoute.mjs";
@@ -2723,6 +2724,18 @@ async function handleProjects(pathname, req, res, login) {
     send(res, 200, itemsHome(notesDocument().workItems, reportedChats(), Date.now()));
     return true;
   }
+  // The caller's pinned chats (the sidebar's Pinned view), shared by phone and computer.
+  if (pathname === "/fleet/pins" && req.method === "GET")
+    return (send(res, 200, { pins: pinsOf(notesDocument(), login) }), true);
+  if (pathname === "/fleet/pins" && req.method === "POST") {
+    const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
+    // A person's own list: a chat (an agent) never writes it.
+    if (senderOf(req.headers))
+      return (send(res, 403, { error: "Only a person pins chats." }), true);
+    const result = changeProjects(login, (doc, at) => changePins(doc, login, body, at));
+    send(res, result?.error ? 400 : 200, result);
+    return true;
+  }
   if (pathname === "/fleet/sidebar" && req.method === "GET") {
     send(res, 200, sidebarView(notesDocument(), workStatus().chats));
     return true;
@@ -2914,6 +2927,7 @@ const server = NodeHttp.createServer(async (req, res) => {
       (PAGES[pathname] ||
         pathname === "/fleet/nav" ||
         pathname === "/fleet/sidebar" ||
+        pathname === "/fleet/pins" ||
         pathname === "/fleet/needs" ||
         pathname === "/fleet/phone-now" ||
         pathname === "/fleet/snooze" ||

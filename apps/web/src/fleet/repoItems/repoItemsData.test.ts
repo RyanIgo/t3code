@@ -3,9 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { repoWorkItems } from "../desktopHome/desktopRepoData";
 import { parseWorkItems } from "../workItems/workItems";
 import {
+  chatSettled,
   filterRepoItems,
   findRow,
   firstToOpen,
+  groupFolded,
   groupRepoItems,
   itemNumberOf,
   justTested,
@@ -123,6 +125,37 @@ describe("repoItemsAddress", () => {
     });
     expect(parseRepoItemsSearch({ show: "chat:dev" })).toEqual({ show: "chat:dev" });
     expect(parseRepoItemsSearch({ show: "bogus", chat: "" })).toEqual({});
+  });
+});
+
+describe("groupFolded", () => {
+  const byId = () => new Map(groupRepoItems(repoRows()).map((group) => [group.id, group]));
+  it("starts the agents' groups folded and Rigo's open", () => {
+    const groups = byId();
+    const none = new Map();
+    expect(groupFolded(groups.get("test")!, null, none)).toBe(false);
+    expect(groupFolded(groups.get("you")!, null, none)).toBe(false);
+    expect(groupFolded(groups.get("agent")!, null, none)).toBe(true);
+    expect(groupFolded(groups.get("held")!, null, none)).toBe(true);
+  });
+  it("opens an agents' group that holds the open item, unless Rigo folded it", () => {
+    const held = byId().get("held")!;
+    const open = rowKeyOf(held.rows[0]!);
+    expect(groupFolded(held, open, new Map())).toBe(false);
+    expect(groupFolded(held, open, new Map([["held", true]]))).toBe(true);
+  });
+  it("keeps what Rigo chose for a group", () => {
+    const groups = byId();
+    expect(groupFolded(groups.get("test")!, null, new Map([["test", true]]))).toBe(true);
+    expect(groupFolded(groups.get("agent")!, null, new Map([["agent", false]]))).toBe(false);
+  });
+});
+
+describe("chatSettled", () => {
+  it("counts a chat as read once it loaded or its read failed", () => {
+    expect(chatSettled({ loaded: false, error: null })).toBe(false);
+    expect(chatSettled({ loaded: true, error: null })).toBe(true);
+    expect(chatSettled({ loaded: false, error: "hub unreachable" })).toBe(true);
   });
 });
 

@@ -12,6 +12,8 @@ type ChatRightPanelProps = Omit<
   readonly widthStorageKey: string;
   /** Width before one is dragged; the Work Items view starts the browser wide. */
   readonly defaultWidth?: number | undefined;
+  /** What the panel's siblings keep of the row (the one Work Items page's list and middle). */
+  readonly reservedWidth?: number | undefined;
   readonly sheetAnimationDurationMs: number;
   readonly onCloseSheet: () => void;
 };
@@ -27,6 +29,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     workspaceLayoutElement,
     widthStorageKey,
     defaultWidth,
+    reservedWidth,
     sheetAnimationDurationMs,
     onCloseSheet,
     maximized,
@@ -37,6 +40,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     container: workspaceLayoutElement,
     widthStorageKey,
     defaultWidth,
+    reservedWidth,
   });
   if (!sheet) {
     return <RightPanelTabs {...tabs} mode="inline" maximized={maximized} inlineSize={inlineSize} />;

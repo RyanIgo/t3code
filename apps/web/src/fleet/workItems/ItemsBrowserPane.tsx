@@ -1,6 +1,12 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { ExternalLinkIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import {
+  ExternalLinkIcon,
+  MonitorIcon,
+  SmartphoneIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { resolveBrowserDefaults } from "~/browser/browserDefaults";
@@ -14,6 +20,12 @@ import { appPaneTarget } from "../review/appLinks";
 import { useAppLight } from "../review/useAppOnline";
 import { useMachineStatus } from "../review/useMachineStatus";
 import { TipButton } from "../TipButton";
+import { cn } from "~/lib/utils";
+
+/** How wide the preview draws the app: the whole pane, or a phone's width. */
+export type PreviewSize = "desktop" | "phone";
+/** A common phone's CSS width; the app below it lays out as on a phone. */
+const PHONE_WIDTH_PX = 390;
 
 /**
  * Fleet fork: a link from a Work Item shown beside it where the chat itself isn't open (the hub
@@ -25,7 +37,11 @@ export function ItemsBrowserPane(props: {
   readonly threadRef: ScopedThreadRef;
   readonly url: string;
   readonly onClose: () => void;
+  /** With `onSize`, a Desktop / Phone switch in the header. */
+  readonly size?: PreviewSize;
+  readonly onSize?: (size: PreviewSize) => void;
 }) {
+  const phone = props.size === "phone";
   const status = useMachineStatus(props.threadRef.environmentId);
   const target = appPaneTarget({ ...props, ...status, machineBaseUrl: status.baseUrl });
   return (
@@ -38,6 +54,7 @@ export function ItemsBrowserPane(props: {
           {target.kind === "machine-browser" ? `${status.machine} · ` : null}
           {props.url}
         </span>
+        {props.onSize ? <SizeSwitch size={props.size ?? "desktop"} onSize={props.onSize} /> : null}
         {target.kind === "frame" ? (
           <TipButton
             size="icon-xs"
@@ -52,19 +69,60 @@ export function ItemsBrowserPane(props: {
           <XIcon />
         </TipButton>
       </header>
-      {target.kind === "machine-browser" ? (
-        <MachineBrowser
-          key={target.url}
-          threadRef={props.threadRef}
-          url={target.url}
-          machine={status.machine}
-        />
-      ) : target.kind === "frame" ? (
-        <FramedApp key={target.url} url={target.url} machine={status.machine} />
-      ) : (
-        <PaneReason text={target.reason} />
-      )}
+      <div
+        className={cn("flex min-h-0 flex-1 flex-col", phone && "bg-muted/40 py-2")}
+        data-preview-size={props.size}
+      >
+        <div
+          className={cn(
+            "flex min-h-0 w-full flex-1 flex-col",
+            phone && "mx-auto max-w-full border bg-background shadow-sm",
+          )}
+          style={phone ? { width: PHONE_WIDTH_PX } : undefined}
+        >
+          {target.kind === "machine-browser" ? (
+            <MachineBrowser
+              key={target.url}
+              threadRef={props.threadRef}
+              url={target.url}
+              machine={status.machine}
+            />
+          ) : target.kind === "frame" ? (
+            <FramedApp key={target.url} url={target.url} machine={status.machine} />
+          ) : (
+            <PaneReason text={target.reason} />
+          )}
+        </div>
+      </div>
     </section>
+  );
+}
+
+/** Desktop (the whole pane) or Phone (a phone's width): the app re-lays itself out to fit. */
+function SizeSwitch(props: {
+  readonly size: PreviewSize;
+  readonly onSize: (size: PreviewSize) => void;
+}) {
+  return (
+    <div role="group" aria-label="Preview size" className="flex items-center rounded-md border">
+      {(
+        [
+          { size: "desktop", label: "Desktop: the full width", Icon: MonitorIcon },
+          { size: "phone", label: `Phone: ${PHONE_WIDTH_PX}px wide`, Icon: SmartphoneIcon },
+        ] as const
+      ).map(({ size, label, Icon }) => (
+        <TipButton
+          key={size}
+          size="icon-xs"
+          variant={props.size === size ? "secondary" : "ghost"}
+          label={label}
+          aria-pressed={props.size === size}
+          onClick={() => props.onSize(size)}
+        >
+          <Icon />
+        </TipButton>
+      ))}
+    </div>
   );
 }
 

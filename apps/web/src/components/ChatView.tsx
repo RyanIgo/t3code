@@ -150,13 +150,24 @@ import {
 import { ReviewGuidePane } from "./review/ReviewGuidePane";
 import { ReviewTerminalToggle } from "./review/ReviewTerminalToggle";
 import { ReviewWindowHooks } from "../fleet/review/ReviewWindowHooks";
-import { itemsBrowserWidth, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
+import { itemsBrowserWidth, OnePageBars, WorkItemsPanel } from "../fleet/workItems/WorkItemsPanel";
+import {
+  onePageDetailsMode,
+  onePageReservedWidth,
+  onePageTicketPlacement,
+  rightPanelWidthKey,
+} from "../fleet/onePage/onePage";
+import { OnePageNav } from "../fleet/onePage/OnePageNav";
+import { RepoOthers } from "../fleet/onePage/RepoOthers";
+import { useOnePage } from "../fleet/onePage/useOnePage";
+import { useOnePageFit } from "../fleet/onePage/useOnePageFit";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { ChatPlaceLine } from "../fleet/chatPage/PlaceCrumbs";
 import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
 import { ChatTicketPanel, useTicketChatShown } from "../fleet/chatPage/ChatTicketPanel";
 import { chatTicketPlacement } from "../fleet/chatPage/chatTicket";
 import { useTabAttention } from "../fleet/review/useTabAttention";
+import { isChatOnly } from "../fleet/chatPopup/chatPopupMode";
 import {
   lendAppMessageSender,
   useIsReview,
@@ -2111,11 +2122,24 @@ export default function ChatView(props: ChatViewProps) {
   // Fleet fork: Review pane pages send their feedback into this chat through it.
   const reviewView = useReviewView();
   // The one chat page (a chat's own address on a computer); a link to an item opens the Items.
-  const isReview = useIsReview();
+  // A card preview's frame is the conversation alone: no Work Items page, place line or app bar.
+  const isReview = useIsReview() && !isChatOnly;
   const linkedItemKey = useLinkedItemOpensItems(isReview);
   // On a phone a Review item address opens the phone's Work Items screen instead.
   usePhoneItemsInstead();
-  const itemsView = isReview && reviewView === "items";
+  // The one Work Items page: list | Work Item ⇄ Chat | right panel at one width.
+  const onePage = useOnePage({
+    threadId:
+      isReview && !embedded && isServerThread && activeThreadId !== null ? activeThreadId : null,
+    linked: linkedItemKey !== undefined,
+  });
+  const shownView = onePage.on ? onePage.view : reviewView;
+  // The middle column keeps its minimum: the right panel gets only what's left, and on a narrow
+  // window the list folds first.
+  const onePageFit = useOnePageFit(onePage.on ? workspaceLayoutElement : null);
+  const onePageList =
+    onePage.list && ((rightPanelOpen ? onePageFit.open : onePageFit.closed) ?? true);
+  const itemsView = isReview && shownView === "items";
   const reviewSenderKey =
     isServerThread && activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds a registry entry (this chat's sender) for review pages until unmount
@@ -2190,7 +2214,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
-  const threadPanelPresentation = useStore(
+  const resolvedThreadPanelPresentation = useStore(
     chatCanvasStore,
     (state) =>
       resolveChatCanvasModel({
@@ -2201,13 +2225,17 @@ export default function ChatView(props: ChatViewProps) {
         detailsCardInlineOpen: threadPanelInlineOpen || isTicketChat,
       }).detailsCardMode,
   );
-  const ticketPlacement = chatTicketPlacement({
+  // The one Work Items page: the details box is a pop-up and the ticket keeps no column beside
+  // the chat, so the middle column is as wide over the chat as over the item.
+  const threadPanelPresentation = onePageDetailsMode(onePage.on, resolvedThreadPanelPresentation);
+  const resolvedTicketPlacement = chatTicketPlacement({
     isTicketChat,
     narrowWindow: prefersPlanSidebarSheet,
     surfacePanelOpen: rightPanelOpen,
     detailsMode: threadPanelPresentation,
     detailsOpen: threadPanelInlineOpen,
   });
+  const ticketPlacement = onePageTicketPlacement(onePage.on, resolvedTicketPlacement);
   const ticketOfChat = activeThreadRef ? (
     <ChatTicketPanel
       environmentId={activeThreadRef.environmentId}
@@ -3676,11 +3704,12 @@ export default function ChatView(props: ChatViewProps) {
           "data-[review-view=items]:hidden",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
-        data-review-view={isReview ? reviewView : undefined}
+        data-review-view={isReview ? shownView : undefined}
         data-chat-column
         style={
           {
-            "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
+            "--chat-header-height":
+              embedded || isChatOnly ? "0px" : "var(--workspace-topbar-height)",
           } as CSSProperties
         }
         inert={rightPanelMaximized}
@@ -3688,19 +3717,36 @@ export default function ChatView(props: ChatViewProps) {
       >
         {isReview && isServerThread && activeThreadRef ? (
           <>
-            {/* The one chat page names the chat in a breadcrumb line on top, not in its header. */}
-            {!embedded ? (
-              <ChatPlaceLine
-                environmentId={activeThreadRef.environmentId}
-                threadId={activeThreadRef.threadId}
+            {onePage.on ? (
+              // The one Work Items page: the very bars the item shows, so flipping moves nothing.
+              <OnePageBars
+                threadRef={activeThreadRef}
                 title={activeThread?.title ?? ""}
+                working={isWorking}
+                view={shownView}
+                onView={onePage.setView}
               />
-            ) : null}
-            <ReviewGuidePane key={activeThreadKey} threadRef={activeThreadRef} />
+            ) : (
+              <>
+                {/* The one chat page names the chat in a breadcrumb line on top, not in its header. */}
+                {!embedded ? (
+                  <ChatPlaceLine
+                    environmentId={activeThreadRef.environmentId}
+                    threadId={activeThreadRef.threadId}
+                    title={activeThread?.title ?? ""}
+                  />
+                ) : null}
+                <ReviewGuidePane
+                  key={activeThreadKey}
+                  threadRef={activeThreadRef}
+                  namedAbove={!embedded}
+                />
+              </>
+            )}
             <ReviewWindowHooks threadRef={activeThreadRef} />
           </>
         ) : null}
-        {embedded ? null : (
+        {embedded || isChatOnly || onePage.on ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
@@ -3740,7 +3786,15 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-              {...(isReview ? { trailing: <ReviewViewSwitch /> } : {})}
+              {...(isReview
+                ? {
+                    trailing: onePage.on ? (
+                      <ReviewViewSwitch view={shownView} onView={onePage.setView} />
+                    ) : (
+                      <ReviewViewSwitch />
+                    ),
+                  }
+                : {})}
               {...(isReview ? { namedAbove: true } : {})}
             />
           </header>
@@ -4410,26 +4464,49 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
       </div>
-      {isReview && reviewView === "items" && isServerThread && activeThreadRef ? (
+      {isReview &&
+      (itemsView || (onePage.on && onePageList)) &&
+      isServerThread &&
+      activeThreadRef ? (
         <WorkItemsPanel
-          key={linkedItemKey}
+          // The one page keeps its list (and its scroll) while the address moves between items.
+          key={onePage.on ? activeThreadKey : linkedItemKey}
           threadRef={activeThreadRef}
           title={activeThread?.title ?? ""}
           working={isWorking}
+          {...(onePage.on
+            ? {
+                onePage: true,
+                listOnly: !itemsView,
+                listFolded: !onePageList,
+                view: shownView,
+                onView: onePage.setView,
+                onPicked: () => onePage.setView("items"),
+                listFooter: <RepoOthers threadId={activeThreadRef.threadId} />,
+                renderListTop: (open: number | null) => (
+                  <OnePageNav
+                    threadId={activeThreadRef.threadId}
+                    environmentId={activeThreadRef.environmentId}
+                    open={open}
+                  />
+                ),
+              }
+            : {})}
         />
       ) : null}
 
-      {rightPanelPresent && activeThreadRef && !embedded ? (
+      {rightPanelPresent && activeThreadRef && !embedded && !isChatOnly ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}
-          widthStorageKey={
-            itemsView
-              ? `t3code:items-browser-width:${activeThreadKey}`
-              : `t3code:preview-panel-width:${activeThreadKey}`
-          }
-          defaultWidth={itemsView ? itemsBrowserWidth() : undefined}
+          widthStorageKey={rightPanelWidthKey({
+            onePage: onePage.on,
+            itemsView,
+            threadKey: activeThreadKey,
+          })}
+          defaultWidth={itemsView || onePage.on ? itemsBrowserWidth() : undefined}
+          {...(onePage.on ? { reservedWidth: onePageReservedWidth(onePageList) } : {})}
           sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
           onCloseSheet={closePreviewPanelStable}
           open={rightPanelOpen}

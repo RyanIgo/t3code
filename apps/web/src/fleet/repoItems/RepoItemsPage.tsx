@@ -2,12 +2,14 @@ import { useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   ExternalLinkIcon,
   FlaskConicalIcon,
   MonitorIcon,
   SmartphoneIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -21,9 +23,10 @@ import { cn } from "~/lib/utils";
 
 import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
 import { HomeItems } from "../desktopHome/ChatItemsPane";
-import { type RepoItemRow, repoWorkItems } from "../desktopHome/desktopRepoData";
+import { type RepoItemRow } from "../desktopHome/desktopRepoData";
+import { CONNECT_GRACE_MS, itemsChatPlace } from "../desktopHome/itemsChat";
 import { RepoBadge } from "../desktopHome/desktopParts";
-import { linkClick } from "../fleetLinks";
+import { itemHref, linkClick } from "../fleetLinks";
 import { type HomeChat, useItemsHome } from "../home/itemsHomeData";
 import { failToast } from "../phoneNow/phoneParts";
 import { refreshHubHome, useHubHome, useHubHomeStatus } from "../phoneRepos/phoneReposData";
@@ -32,20 +35,29 @@ import { useReleaseFlag } from "../releaseFlags";
 import { appForName } from "../repoAddress";
 import { useRepoHref } from "../useRepoLinks";
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
-import { ItemsBrowserPane } from "../workItems/ItemsBrowserPane";
+import { ItemsBrowserPane, type PreviewSize } from "../workItems/ItemsBrowserPane";
 import { type WorkItem } from "../workItems/workItems";
-import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
+import { changeWorkItems } from "../workItems/workItemsStore";
+import { ONE_PAGE_FLAG } from "../onePage/onePage";
+import { useVisibleThreadShells } from "~/state/entities";
+import { useConnectedEnvironmentIds } from "~/state/environments";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { WithRepoItems } from "./WithRepoItems";
 import {
   filterRepoItems,
   findRow,
   firstToOpen,
+  groupFolded,
   groupRepoItems,
+  ITEMS_TIDY_FLAG,
   justTested,
   nextToTest,
   numberShared,
   openTests,
   previewFor,
   REPO_ITEMS_FLAG,
+  type RepoItemsGroup,
+  type RepoItemsGroupId,
   type RepoItemsSearch,
   type RepoItemsShow,
   repoItemsAddressOf,
@@ -102,54 +114,6 @@ export function RepoItemsAddressPage(props: {
   );
 }
 
-/** One chat's items, read live, handed up with whether they have loaded. */
-function ChatItems(props: {
-  readonly threadId: string;
-  readonly render: (items: ReadonlyArray<WorkItem>, loaded: boolean) => ReactNode;
-}) {
-  const { items, loaded } = useWorkItems(props.threadId);
-  return <>{props.render(items, loaded)}</>;
-}
-
-interface Collected {
-  readonly threadId: string;
-  readonly environmentId: string | null;
-  readonly chat: string | null;
-  readonly items: ReadonlyArray<WorkItem>;
-}
-
-/** Every chat of the repo, read live: one store per chat, nested, then drawn together. */
-function WithRepoItems(props: {
-  readonly chats: ReadonlyArray<HomeChat>;
-  readonly render: (rows: ReadonlyArray<RepoItemRow>, loaded: boolean) => ReactNode;
-}) {
-  const collect = (at: number, acc: ReadonlyArray<Collected>, loaded: boolean): ReactNode => {
-    const chat = props.chats[at];
-    if (!chat) return props.render(repoWorkItems(acc), loaded);
-    return (
-      <ChatItems
-        threadId={chat.threadId}
-        render={(items, chatLoaded) =>
-          collect(
-            at + 1,
-            [
-              ...acc,
-              {
-                threadId: chat.threadId,
-                environmentId: chat.environmentId,
-                chat: chat.chat,
-                items,
-              },
-            ],
-            loaded && chatLoaded,
-          )
-        }
-      />
-    );
-  };
-  return <>{collect(0, [], true)}</>;
-}
-
 function RepoItemsPage(props: {
   readonly app: string;
   readonly item: number | null;
@@ -157,9 +121,11 @@ function RepoItemsPage(props: {
 }) {
   const home = useItemsHome();
   const chats = home?.repos.find((repo) => repo.app === props.app)?.chats ?? [];
+  const tidy = useReleaseFlag(ITEMS_TIDY_FLAG);
   return (
     <WithRepoItems
       chats={chats}
+      settleOnError={tidy}
       render={(rows, loaded) => (
         <ItemsBody {...props} chats={chats} rows={rows} loaded={home !== null && loaded} />
       )}
@@ -183,6 +149,9 @@ function ItemsBody(props: {
   const repoHref = useRepoHref();
   const { isMobile } = useSidebar();
   const wide = useMediaQuery("(min-width: 1400px)");
+  // The right side is only the preview (Pass / Fail stay on the card), with a size switch.
+  const tidy = useReleaseFlag(ITEMS_TIDY_FLAG);
+  const [previewSize, setPreviewSize] = useState<PreviewSize>("desktop");
   const show = showOf(props.search);
   const listRows = filterRepoItems(props.rows, show);
   const open = props.item === null ? null : findRow(props.rows, props.item, props.search.chat);
@@ -264,6 +233,9 @@ function ItemsBody(props: {
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
+  // An item opens on its chat's page, the one Work Items page, once its machine is here.
+  const onePage = useReleaseFlag(ONE_PAGE_FLAG) && !isMobile;
+
   const nextTest = nextToTest(listRows, openKey);
   const showList = !isMobile || open === null;
   const showItem = open !== null;
@@ -271,6 +243,7 @@ function ItemsBody(props: {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-muted/30" data-repo-items="">
+      {onePage && open ? <ForwardToChat key={openKey} row={open} /> : null}
       <WorkspacePageHeader electron={isElectron} className="border-b bg-background">
         {isMobile && open ? (
           <Button
@@ -330,6 +303,7 @@ function ItemsBody(props: {
             openKey={openKey}
             loaded={props.loaded}
             full={isMobile}
+            folding={tidy}
             href={href}
             onOpen={(row) => go(row)}
             onShow={(next) => router.history.replace(href(null, next))}
@@ -361,6 +335,7 @@ function ItemsBody(props: {
               title={open.chat ?? props.app}
               working={false}
               bare
+              {...(tidy ? { quietOffline: true } : {})}
               onOpenLink={(url) => {
                 setPicked({ key: openKey!, url });
                 if (!besideWide) setSide("preview");
@@ -373,6 +348,9 @@ function ItemsBody(props: {
                         key={preview}
                         threadRef={threadRef}
                         url={preview}
+                        {...(tidy && !isMobile
+                          ? { size: previewSize, onSize: setPreviewSize }
+                          : {})}
                         onClose={() =>
                           besideWide ? setPicked({ key: openKey!, url: null }) : setSide("card")
                         }
@@ -387,7 +365,9 @@ function ItemsBody(props: {
                         }
                       />
                     )}
-                    {!besideWide ? <ResultBar row={open} onFail={() => setSide("card")} /> : null}
+                    {!besideWide && !tidy ? (
+                      <ResultBar row={open} onFail={() => setSide("card")} />
+                    ) : null}
                   </div>
                 ) : null
               }
@@ -419,12 +399,16 @@ function ItemsList(props: {
   readonly loaded: boolean;
   /** The phone: the list is the whole screen. */
   readonly full: boolean;
+  /** Each group folds away under its heading. */
+  readonly folding: boolean;
   readonly href: (row: RepoItemRow) => string;
   readonly onOpen: (row: RepoItemRow) => void;
   readonly onShow: (show: RepoItemsShow) => void;
 }) {
   const groups = groupRepoItems(props.rows);
   const chips = showChips(props.all, props.chats);
+  const [chosen, setChosen] = useState<ReadonlyMap<RepoItemsGroupId, boolean>>(new Map());
+  const folded = (group: RepoItemsGroup) => groupFolded(group, props.openKey, chosen);
   return (
     <nav
       aria-label="Work Items"
@@ -459,11 +443,35 @@ function ItemsList(props: {
         ) : null}
         {groups.map((group) => (
           <section key={group.id}>
-            <h2 className="flex items-center gap-1.5 px-3 pt-3 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
-              {group.muted ? <AgentDot /> : null}
-              {group.label} · {group.rows.length}
-            </h2>
-            <ul>
+            {props.folding ? (
+              <h2>
+                <button
+                  type="button"
+                  aria-expanded={!folded(group)}
+                  onClick={() =>
+                    setChosen((current) => new Map(current).set(group.id, !folded(group)))
+                  }
+                  className="flex w-full cursor-pointer items-center gap-1.5 border-b px-2 py-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase hover:bg-muted/60 hover:text-foreground"
+                >
+                  <ChevronRightIcon
+                    aria-hidden
+                    className={cn(
+                      "size-3.5 shrink-0 transition-transform",
+                      !folded(group) && "rotate-90",
+                    )}
+                  />
+                  {group.muted ? <AgentDot /> : null}
+                  <span className="flex-1 text-start">{group.label}</span>
+                  <span className="tabular-nums">{group.rows.length}</span>
+                </button>
+              </h2>
+            ) : (
+              <h2 className="flex items-center gap-1.5 px-3 pt-3 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+                {group.muted ? <AgentDot /> : null}
+                {group.label} · {group.rows.length}
+              </h2>
+            )}
+            <ul hidden={props.folding && folded(group)}>
               {group.rows.map((row) => {
                 const key = rowKeyOf(row);
                 const tests = openTests(row.item);
@@ -613,4 +621,33 @@ function ResultBar(props: { readonly row: RepoItemRow; readonly onFail: () => vo
       </Button>
     </div>
   );
+}
+
+/**
+ * Sends the open item to its chat's page (the one Work Items page) once the chat's
+ * machine is connected; with no machine it stays here, hub-only.
+ */
+function ForwardToChat(props: { readonly row: RepoItemRow }) {
+  const router = useRouter();
+  const { row } = props;
+  const [waited, setWaited] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-shot grace for the chat's machine to connect
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaited(true), CONNECT_GRACE_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const place = itemsChatPlace(
+    row,
+    useVisibleThreadShells(row.environmentId === null),
+    useAtomValue(primaryEnvironmentIdAtom),
+    useConnectedEnvironmentIds(),
+    waited,
+  );
+  const target =
+    place?.live === true ? itemHref(row.threadId, place.environmentId, row.item.number) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the item's address moves to its chat's page once the chat can open
+  useEffect(() => {
+    if (target) router.history.replace(target);
+  }, [target, router]);
+  return null;
 }

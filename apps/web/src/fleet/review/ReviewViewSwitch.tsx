@@ -17,14 +17,21 @@ const VIEWS: ReadonlyArray<{ readonly value: ReviewView; readonly label: string 
  * Fleet fork: Chat | Items switch for the left panel, in the Review tab's chat header (#5: Work
  * Items replaced the old Page).
  */
-export function ReviewViewSwitch() {
-  const view = useReviewView();
+export function ReviewViewSwitch(props: {
+  /** The one Work Items page: the view it shows, and how it flips. */
+  readonly view?: ReviewView;
+  readonly onView?: (view: ReviewView) => void;
+}) {
+  const stored = useReviewView();
   const onHub = useOnHub();
   if (!onHub) return null;
-  return <ViewTabs view={view} />;
+  return <ViewTabs view={props.view ?? stored} onView={props.onView ?? setReviewView} />;
 }
 
-function ViewTabs(props: { readonly view: ReviewView }) {
+function ViewTabs(props: {
+  readonly view: ReviewView;
+  readonly onView: (view: ReviewView) => void;
+}) {
   const { view } = props;
   return (
     <div
@@ -40,7 +47,7 @@ function ViewTabs(props: { readonly view: ReviewView }) {
             role="tab"
             aria-selected={view === value}
             aria-label={`${label} (Alt+T)`}
-            onClick={() => setReviewView(value)}
+            onClick={() => props.onView(value)}
             className={cn(
               "cursor-pointer rounded px-2 py-0.5 text-xs font-medium",
               view === value

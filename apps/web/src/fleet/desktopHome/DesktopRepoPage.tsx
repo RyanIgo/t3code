@@ -87,7 +87,9 @@ import {
   repoWorkItems,
 } from "./desktopRepoData";
 import { RepoBadge, useItemHref, useOpenItem } from "./desktopParts";
+import { useRepoCards } from "./RepoCards";
 import { SteerPanel } from "./SteerPanel";
+import { useSteerOff } from "./steerOff";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
 import { chatHref, linkClick } from "../fleetLinks";
 import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
@@ -142,8 +144,13 @@ export function DesktopRepoPage(props: {
   const openRepo = props.onOpenRepo ?? ((app: string) => links.open(app));
   // Work Items open on a page of their own (behind its flag), not in the pop-up.
   const itemsPage = useRepoItemsLinks();
+  // Behind its flag: no Steer, For your review line or Next step bar.
+  const steerOff = useSteerOff();
   // The agents-first page; Backlog and Work Items open from the header, unchanged.
   const [view, setView] = useState<"backlog" | "items" | null>(null);
+  // Tickets are cards that open a preview; New ticket sits in the header.
+  const cards = useRepoCards();
+  const [filing, setFiling] = useState(false);
   // The page shows where it belongs, read like the chat page: Home › repo › ticket.
   const openTicket =
     ticket && ticket !== ALL_TICKETS
@@ -208,18 +215,29 @@ export function DesktopRepoPage(props: {
             )}
           </>
         ) : null}
-        <Button size="sm" variant="outline" onClick={() => setSteer({ app: props.app, text: "" })}>
-          <MicIcon /> Steer {props.app}
-        </Button>
+        {page && cards ? (
+          <Button size="sm" onClick={() => setFiling(true)}>
+            <TicketPlusIcon /> New ticket
+          </Button>
+        ) : null}
+        {steerOff ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setSteer({ app: props.app, text: "" })}
+          >
+            <MicIcon /> Steer {props.app}
+          </Button>
+        )}
         <RepoMenu />
       </WorkspacePageHeader>
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
-            <RepoReviewLine app={page.app} />
+            {steerOff ? null : <RepoReviewLine app={page.app} />}
             <RepoGlance
               page={page}
-              nextStep={<NextStep page={page} />}
+              nextStep={steerOff ? null : <NextStep page={page} />}
               tickets={<TicketsColumn page={page} />}
               more={<More page={page} />}
             />
@@ -247,11 +265,23 @@ export function DesktopRepoPage(props: {
       <RepoTicketPanel
         page={page}
         app={props.app}
-        ticket={ticket}
+        // A ticket on the page opens in its card's preview; History and older ones stay here.
+        ticket={cards && openTicket ? null : ticket}
         onTicket={setTicket}
         side="right"
       />
       <SteerPanel target={steer} apps={[props.app]} onClose={() => setSteer(null)} />
+      {filing ? (
+        <PhoneNewTicket
+          panel
+          repoFixed
+          app={props.app}
+          onClose={() => {
+            setFiling(false);
+            void refreshRepoPage(props.app);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

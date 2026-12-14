@@ -232,3 +232,31 @@ export async function changeWorkItems(
   signalHubChange();
   return { item: answer.item ?? null, message: answer.message ?? null };
 }
+
+/**
+ * Fleet fork: whether a chat's Work Items have loaded and are empty (no items, no Agent
+ * asks, no deploys), read live; null threadId reads nothing (off the hub, a draft).
+ */
+export function useChatItemsEmpty(threadId: string | null): {
+  readonly loaded: boolean;
+  readonly empty: boolean;
+} {
+  // Only the state is the snapshot, so the chat page re-renders when it changes, not on every
+  // read of the hub.
+  const state = useSyncExternalStore(
+    (listener) => (threadId === null ? () => undefined : subscribe(threadId, listener)),
+    () => (threadId === null ? "off" : itemsState(storeOf(threadId))),
+    () => "off",
+  );
+  return { loaded: state === "empty" || state === "some", empty: state === "empty" };
+}
+
+function itemsState(store: Store): "loading" | "empty" | "some" {
+  if (!store.loaded) return "loading";
+  return store.items.length === 0 &&
+    store.meta.asks === null &&
+    store.meta.deploys.length === 0 &&
+    store.meta.batches.length === 0
+    ? "empty"
+    : "some";
+}

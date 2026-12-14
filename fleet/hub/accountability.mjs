@@ -312,10 +312,27 @@ export function auditContext(doc, { since = null, nowMs, chats = new Map(), role
         carried: batch.bypass.carried ?? [],
       })),
   );
+  // Rigo's Feedback replies in the window: how he wants an agent to work. Training notes for
+  // the agent that built the item (its helper, else the chat's own agent); check later work keeps them.
+  const feedback = Object.entries(doc?.workItems ?? {}).flatMap(([threadId, state]) =>
+    (state?.items ?? []).flatMap((item) =>
+      (item.comments ?? [])
+        .filter((comment) => comment.reply === "feedback" && after(comment.at))
+        .map((comment) => ({
+          threadId,
+          item: item.number,
+          title: item.title,
+          at: comment.at,
+          text: comment.text ?? "",
+          agent: item.helper?.thread ?? threadId,
+        })),
+    ),
+  );
   return {
     since: new Date(start).toISOString(),
     lastRunAt: doc?.accountability?.lastRunAt ?? null,
     chats: out,
+    feedback,
     // #91: plumbing items passed by an agent check, each waiting on your confirm or dispute.
     awaitingAudit: awaitingAuditList(doc),
     bypasses,
