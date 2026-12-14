@@ -70,6 +70,7 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useSidebarContent } from "../fleet/desktopHome/homeSidebar";
 import { FleetPanel } from "../fleet/panel/FleetPanel";
 import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
+import { SignInOfferHost } from "../fleet/signIn/PhoneSignIn";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
 import { useLinkMenu } from "../fleet/linkMenu";
 
@@ -517,6 +518,7 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <PhoneTabBar />
+        <SignInOfferHost />
         <BackgroundThreadAnnouncer />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}

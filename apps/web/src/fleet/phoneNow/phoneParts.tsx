@@ -11,6 +11,7 @@ import { useVisibleThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
+import { openSignIn, refusalToast, signInOffered, signInState } from "../signIn/signIn";
 import { useDictation } from "../workItems/dictation";
 import { Tip } from "../TipButton";
 
@@ -110,12 +111,22 @@ export function PhoneTopBar(props: {
   );
 }
 
-export const failToast = (error: unknown) =>
+export const failToast = (error: unknown) => {
+  // Signed out on this device, a refused write offers Sign in right on the toast.
+  const shown = refusalToast(
+    error instanceof Error ? error.message : String(error),
+    signInState.current(),
+    signInOffered(),
+  );
   toastManager.add({
     type: "error",
-    title: "Couldn't send that",
-    description: error instanceof Error ? error.message : String(error),
+    title: shown.title,
+    description: shown.description,
+    ...(shown.offerSignIn
+      ? { actionProps: { children: "Sign in", onClick: () => void openSignIn() } }
+      : {}),
   });
+};
 
 /** Opens a chat by thread id, among the chats this T3 knows. */
 export function useOpenChat() {
