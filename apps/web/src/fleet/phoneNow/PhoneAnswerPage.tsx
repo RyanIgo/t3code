@@ -8,6 +8,7 @@ import { cn } from "~/lib/utils";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { needContext, needLink, needSourceText, refreshNeeds } from "../needs/needsData";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
+import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useDictation } from "../workItems/dictation";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { type Ask, asksByChat, usePhoneNow } from "./phoneNowData";
@@ -203,6 +204,8 @@ export function AnswerRun(props: {
       ) : (
         <>
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            {/* Answers count as Rigo's only once this device is signed in. */}
+            <PhoneSignInCard />
             <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               {/* Who is asking, in full: repo › agent › Work Item. */}
               <span className="min-w-0">{needContext(ask)}</span>

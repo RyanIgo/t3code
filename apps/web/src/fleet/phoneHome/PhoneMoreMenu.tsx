@@ -4,8 +4,10 @@ import {
   CircleDotIcon,
   EllipsisIcon,
   GaugeIcon,
+  LockIcon,
   ServerIcon,
   SettingsIcon,
+  ShieldCheckIcon,
 } from "lucide-react";
 import { type ReactNode } from "react";
 
@@ -15,11 +17,18 @@ import { readPullRequestListPreferences } from "~/components/pullRequest/pullReq
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
+import { useReleaseFlag } from "../releaseFlags";
+import { PHONE_SIGN_IN_FLAG } from "../signIn/PhoneSignIn";
+import { openSignIn, signInState } from "../signIn/signIn";
+
 /** The phone home's ⋯ menu: pull requests, issues, machines, scheduled tasks, usage, settings. */
 export function PhoneMoreMenu() {
   const navigate = useNavigate();
   const pullRequests = usePullRequestsSupported();
   const issues = useIssuesSupported();
+  // Sign in (or see that you are) from the phone; the dialog also signs out.
+  const signInOn = useReleaseFlag(PHONE_SIGN_IN_FLAG);
+  const signIn = signInState.useValue();
   const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
     ...(pullRequests
       ? [
@@ -50,6 +59,15 @@ export function PhoneMoreMenu() {
       icon: <CalendarClockIcon />,
       open: () => void navigate({ to: "/hub/$page", params: { page: "scheduled" } }),
     },
+    ...(signInOn && signIn.known
+      ? [
+          {
+            label: signIn.signedIn ? "Signed in as Rigo" : "Sign in",
+            icon: signIn.signedIn ? <ShieldCheckIcon /> : <LockIcon />,
+            open: () => void openSignIn(),
+          },
+        ]
+      : []),
     { label: "Usage", icon: <GaugeIcon />, open: () => void navigate({ to: "/usage" }) },
     { label: "Settings", icon: <SettingsIcon />, open: () => void navigate({ to: "/settings" }) },
   ];
