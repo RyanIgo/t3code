@@ -3,6 +3,8 @@
 // #76: a merge wakes once, waits while the dev thread is busy, is dropped once the dev thread
 // acted on the item; stall checks stop at the merge note. Pure.
 
+import { needsList } from "./needs.mjs";
+import { itemLive, typeOf } from "./needTypes.mjs";
 import { hiddenFromRigo, relayText } from "./workItems.mjs";
 
 export const STALL_MS = 20 * 60_000;
@@ -131,44 +133,72 @@ export function helperEvent(body, { actor, owner }) {
 const DESK = "node ~/.claude/skills/dev-desk/desk.mjs items";
 
 /**
- * #74: the dev thread's wake for a helper's question, with the whole question. With the
- * who-may-do-what rules on, a question that isn't `routed` is already on Rigo's Needs you and only
- * he answers it, so the wake says that and how to take it back instead of answer / escalate.
+ * Whether this exact question (a card id, or "block" for what was raised) is on Rigo's Needs you
+ * right now, by needsList itself on the state after the write, so the wake and the list can't drift.
  */
-function questionWake(item, { text, options = [], ref, routed = true }) {
+export function onRigosList(state, owner, item, ref, at) {
+  const id = ref === "block" ? `${owner}:${item.id}` : `${owner}:${item.id}:q-${ref}`;
+  return needsList({ [owner]: state }, new Map(), Date.parse(at)).needs.some(
+    (need) => need.id === id,
+  );
+}
+
+/**
+ * #74: the dev thread's wake for a helper's question, with the whole question, worded from where
+ * it is: on Rigo's Needs you (`listed`, from needsList; only he answers), with the dev thread
+ * (`routed`; it answers or escalates), or on the item where nobody sees it (`hidden` says why).
+ */
+function questionWake(item, { text, options = [], ref, routed, listed, hidden }) {
   const n = item.general ? "asks" : item.number;
   const where = item.general ? `${item.title} (not about one item)` : `#${n}`;
   const choices = options.length ? [`Choices: ${options.join(" | ")}`] : [];
-  const hidden = item.general ? null : hiddenFromRigo(item);
-  if (!routed && hidden)
-    return [
-      `[Hub] Helper question on ${where}: it is on the item but NOT on Rigo's Needs you (${hidden}), so nobody sees it:`,
-      text,
-      ...choices,
-      ref === "block"
-        ? `Settle it yourself (${DESK} unblock ${n}) and tell the helper, or move the item back where Rigo sees it (${DESK} status ${n} test).`
-        : `Settle it yourself (${DESK} unask ${n} ${ref} "<why: you answered the helper>") and tell the helper, or move the item back where Rigo sees it (${DESK} status ${n} test).`,
-    ].join("\n");
-  if (!routed)
+  const short = ref === "block" ? "block" : ref.slice(0, 8);
+  const takeBack =
+    ref === "block"
+      ? `${DESK} unblock ${n}`
+      : `${DESK} unask ${n} ${short} "<why: you answered the helper>"`;
+  if (listed)
     return [
       `[Hub] Helper question on ${where} (it went straight to Rigo's Needs you; only Rigo answers it):`,
       text,
       ...choices,
-      ref === "block"
-        ? `If it's your call, settle it: ${DESK} unblock ${n}, then tell the helper your answer. Otherwise leave it with Rigo.`
-        : `If it's your call, take it back: ${DESK} unask ${n} ${ref} "<why: you answered the helper>", then tell the helper your answer. Otherwise leave it with Rigo.`,
+      `If it's your call, take it back: ${takeBack}, then tell the helper your answer. Otherwise leave it with Rigo.`,
+    ].join("\n");
+  if (!routed)
+    return [
+      `[Hub] Helper question on ${where}: it is on the item but NOT on Rigo's Needs you (${hidden ?? "it isn't listed"}), so nobody sees it yet:`,
+      text,
+      ...choices,
+      `Settle it yourself (${takeBack}) and tell the helper, or wait until it shows for Rigo.`,
     ].join("\n");
   const answer =
     ref === "block"
       ? `${DESK} unblock ${n}, then tell the helper your answer`
-      : `${DESK} answer ${n} ${ref} "<answer>", then tell the helper`;
+      : `${DESK} answer ${n} ${short} "<answer>", then tell the helper`;
   return [
     `[Hub] Helper question on ${where} (with you first; it is NOT on Rigo's Needs you):`,
     text,
     ...choices,
     `Answer it yourself if it's yours: ${answer}.`,
-    `Escalate only Rigo's calls (scope, security, cost, anything users see): ${DESK} escalate ${n} ${ref}`,
+    `Escalate only Rigo's calls (scope, security, cost, anything users see): ${DESK} escalate ${n} ${short}`,
   ].join("\n");
+}
+
+/** The wake for a question card; without the card (a repeat ask) it keeps the routed wording. */
+function askedWake(state, item, { owner, at, comment, body }) {
+  const card = comment?.id ? comment : null;
+  return questionWake(item, {
+    text: comment?.text ?? String(body.text ?? ""),
+    options: comment?.options ?? body.options ?? [],
+    ref: card ? card.id : "<question id>",
+    routed: card ? Boolean(card.routed) : true,
+    listed: card ? onRigosList(state, owner, item, card.id, at) : false,
+    hidden: card
+      ? hiddenFromRigo(item, {
+          live: typeOf(card, "question") !== "post-release" || itemLive(state, item),
+        })
+      : null,
+  });
 }
 
 /**
@@ -201,18 +231,17 @@ export function planHelperWake(state, body, item, { at, id, actor, owner, commen
     event === "merged"
       ? `[Hub] Helper finished #${item.number}: ${relayText(body.text)}\nNext: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.`
       : event === "asked"
-        ? questionWake(item, {
-            text: comment?.text ?? String(body.text ?? ""),
-            options: comment?.options ?? body.options ?? [],
-            ref: String(comment?.id ?? "<question id>").slice(0, 8),
-            routed: comment ? Boolean(comment.routed) : true,
-          })
+        ? askedWake(state, item, { owner, at, comment, body })
         : routedBlock || rigosBlock
           ? questionWake(item, {
               text: item.blocked.text,
               options: item.blocked.options ?? [],
               ref: "block",
               routed: Boolean(routedBlock),
+              listed: onRigosList(state, owner, item, "block", at),
+              hidden: hiddenFromRigo(item, {
+                live: typeOf(item.blocked, "blocking") !== "post-release" || itemLive(state, item),
+              }),
             })
           : `[Hub] Helper blocked on #${item.number}: ${relayText(body.text)}\nDecide it yourself if it's yours; otherwise file it for Rigo.`;
   state.phoneWakes = [
