@@ -1931,7 +1931,14 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       needTypes: NEED_TYPES_ON,
       deployPick: DEPLOY_PICK_ON,
     });
-    if (result.error) return result;
+    if (result.error) {
+      // A refused Deploy press still saves the stale batches it closed (deployPick.mjs).
+      if (result.keep) {
+        doc.workItems ??= {};
+        doc.workItems[threadId] = result.keep;
+      }
+      return { error: result.error, kept: Boolean(result.keep) };
+    }
     // #93: Rigo set (or allowed) the auditor chat: a hub setting, not a chat's own claim.
     if (result.auditor) {
       doc.hubSettings ??= {};
@@ -1991,7 +1998,8 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
     };
   };
   const preview = apply(notesDocument(), new Date().toISOString());
-  if (preview.error) return (send(res, 400, preview), true);
+  if (preview.error && preview.kept) notes.change((doc, at) => void apply(doc, at), login);
+  if (preview.error) return (send(res, 400, { error: preview.error }), true);
   let outcome = preview;
   notes.change((doc, at) => {
     outcome = apply(doc, at);

@@ -621,16 +621,11 @@ function parseDeploy(raw: unknown): Deploy | null {
 
 /** The deploy asked for or running, if any. */
 /**
- * the batch a Deploy press is for: the newest one waiting (proposed, or approved and not yet
- * bound to a deploy), never an older approved one left behind.
+ * The batch a Deploy press names: exactly the one the hub's gate picked (the newest waiting,
+ * stale ones skipped), or none when expediting the deploy already asked for.
  */
-export const newestWaitingBatch = (batches: ReadonlyArray<ReleaseBatch>): ReleaseBatch | null =>
-  batches
-    .filter((b) => b.status === "proposed" || (b.status === "approved" && b.deploy === null))
-    .reduce<ReleaseBatch | null>(
-      (newest, b) => (!newest || b.number > newest.number ? b : newest),
-      null,
-    );
+export const pressBatch = (gate: DeployGate, expediting: boolean): string | null =>
+  expediting ? null : gate.batch;
 
 export const openDeploy = (deploys: ReadonlyArray<Deploy>): Deploy | null =>
   deploys.findLast((d) => d.status === "requested" || d.status === "running") ?? null;

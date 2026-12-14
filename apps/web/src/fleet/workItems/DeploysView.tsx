@@ -16,7 +16,7 @@ import {
   type DeployGate,
   deployHeldBack,
   type DeployStatus,
-  newestWaitingBatch,
+  pressBatch,
   openDeploy,
   type ReleaseBatch,
   timeAgo,
@@ -322,11 +322,13 @@ export function DeploysView(props: {
   const canExpedite = open?.status === "requested" && open.urgency === "wait";
   const heldBack = open === null && deployHeldBack(props.gate);
   // Held back: Deploy lists what hasn't passed and offers Deploy anyway (#89).
-  // the press names the newest batch waiting here, so it can't land on an older one.
+  // The press names the batch the hub's gate picked, so it can't land on an older one.
   const namesBatch = useReleaseFlag(DEPLOY_PICK_FLAG);
-  const pressFor = namesBatch && !canExpedite ? newestWaitingBatch(props.batches) : null;
+  const pressFor = namesBatch ? pressBatch(props.gate, canExpedite) : null;
   const press = (urgency: "wait" | "now") =>
-    heldBack ? setAnywayFor(urgency) : run(() => props.onRequest(urgency, undefined, pressFor?.id));
+    heldBack
+      ? setAnywayFor(urgency)
+      : run(() => props.onRequest(urgency, undefined, pressFor ?? undefined));
   const titles = new Map(props.items.map((item) => [item.number, item.title]));
   const pending = props.batches.filter((b) => b.status === "proposed" || b.status === "approved");
   const pastBatches = props.batches

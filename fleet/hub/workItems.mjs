@@ -23,7 +23,7 @@ import {
   ridersError,
   verdictBuildError,
 } from "./handoffs.mjs";
-import { namedBatch } from "./deployPick.mjs";
+import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
 import { needFields } from "./needTypes.mjs";
 import { checkOp } from "./whoMay.mjs";
 
@@ -2085,12 +2085,22 @@ function changeDeploys(
   if (op === "deploy-request") {
     if (isAgent(by)) return { error: "Only Rigo asks for a deploy." };
     if (!DEPLOY_URGENCIES.includes(body.urgency)) return { error: "urgency is wait or now" };
+    // A refused press still closes the stale batches it found (`keep`), so a reload doesn't
+    // offer the same one again.
+    const before = pick ? structuredClone(state) : null;
+    const refused = (result) => {
+      if (!before || !result.error) return result;
+      const keep = before;
+      if (supersedeStale(keep, { at, who: "rigo" }).length === 0) return result;
+      touch(keep, null, at, by);
+      return { error: result.error, keep };
+    };
     if (current) {
       // a press naming another batch than the one asked for isn't an expedite.
       if (pick && body.batch) {
         const named = namedBatch(state, body.batch);
         if (!named || (named.id !== current.requestBatch && named.id !== current.batch))
-          return { error: "A deploy is already asked for or running." };
+          return refused({ error: "A deploy is already asked for or running." });
       }
       // Asking again to expedite a waiting deploy hurries the one already asked for.
       if (body.urgency !== "now" || current.urgency === "now")
@@ -2131,7 +2141,7 @@ function changeDeploys(
         },
         { at, id: `${id}-b`, who: "rigo", rigo: true, by, pick },
       );
-      if (bypassed.error) return bypassed;
+      if (bypassed.error) return refused(bypassed);
     }
     // #68, G6: pressing Deploy is Rigo's one tap: it approves the proposed batch, nothing else.
     // with the flag on, exactly the batch the press names (Deploy anyway: the one it approved).
@@ -2141,7 +2151,7 @@ function changeDeploys(
       pick,
       batch: bypassed?.batch?.id ?? body.batch ?? null,
     });
-    if (approved.error) return approved;
+    if (approved.error) return refused(approved);
     deploy.requestBatch = approved.batch.id;
     if (approved.fromProposal) deploy.approvedProposal = true;
     if (approved.reused) deploy.reusedBatch = true;
@@ -2249,7 +2259,8 @@ function changeDeploys(
         at,
         who,
       });
-      if (bound.error && !body.batch && !handed)
+      // A deploy Rigo asked for runs his batch or nothing: never an older one if his is gone.
+      if (bound.error && !body.batch && !handed && !(pick && deploy.requestBatch))
         bound = bindBatch(state, deploy, undefined, { at, who });
       if (bound.error) return bound;
       deploy.items = [...bound.batch.items];
@@ -2408,7 +2419,12 @@ export function itemsView(state, { deployPick = false } = {}) {
     laterZone: validZone(current.laterZone) ? current.laterZone : DEFAULT_LATER_ZONE,
     toldVersion: current.toldVersion ?? 0,
     deploys: (current.deploys ?? []).map(({ version: _version, ...deploy }) => deploy),
-    batches: current.batches ?? [],
+    // A stale approved batch reads as superseded even before a write closes it, so the Deploys
+    // view never offers it again after the hub refused it.
+    batches: (current.batches ?? []).map((batch) => {
+      const by = deployPick ? supersededBy(current, batch) : null;
+      return by ? { ...batch, status: "superseded", supersededBy: by.id } : batch;
+    }),
     // #89: what Deploy would be held back by, so the Deploys view lists it and offers Deploy anyway.
     deployGate: viewGate(current, { deployPick }),
     lastPickupAt: current.lastPickupAt ?? null,

@@ -283,6 +283,8 @@ function WorkItemsOnHub(props: {
         await changeWorkItems(threadId, { op: "told", version: fresh.meta.humanVersion });
       }
     } catch (error) {
+      // Refused: re-read first, so the view shows the batch that's waiting now (or none).
+      await freshWorkItems(threadId).catch(() => undefined);
       fail(error);
     }
   };

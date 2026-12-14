@@ -141,3 +141,67 @@ describe("#110: an approved batch whose items went out later closes as supersede
     expect(state.batches[0].status).toBe("approved");
   });
 });
+
+describe("the auditor's reproductions at b1191619c8", () => {
+  const ctx = (by, id) => ({ at, by, id, deployPick: true });
+
+  it("a press for #11 stays bound to #11: withdrawn before start, the start refuses (no #4)", () => {
+    let state = {
+      version: 1,
+      humanVersion: 1,
+      items: [item(4), item(106)],
+      batches: [batch(4, "approved", [4]), batch(11, "proposed", [106])],
+      deploys: [],
+    };
+    const press = changeItems(
+      state,
+      { op: "deploy-request", urgency: "now", batch: "b11" },
+      ctx("Rigo", "d1"),
+    );
+    expect(press.deploy.requestBatch).toBe("b11");
+    state = changeItems(
+      press.state,
+      { op: "release-withdraw", batch: "b11" },
+      ctx("Rigo", "w1"),
+    ).state;
+    expect(state.batches[1].status).toBe("withdrawn");
+    const start = changeItems(state, { op: "deploy-start" }, ctx("agent", "s1"));
+    expect(start.error).toMatch(/b11/);
+    // Flag off keeps the old fallback (the reproduction): it starts #4.
+    const old = changeItems(state, { op: "deploy-start" }, { at, by: "agent", id: "s2" });
+    expect(old.state.deploys.at(-1).batch).toBe("b4");
+  });
+
+  it("#4 approved, #5 stale, #6 used: gate, view and press agree on #4; a refused #5 is kept closed", () => {
+    const state = {
+      version: 1,
+      humanVersion: 1,
+      items: [item(4), { ...item(95), deployedAt: "2026-12-10T22:27:50.124Z" }, item(96)],
+      batches: [
+        batch(4, "approved", [4]),
+        batch(5, "approved", [95]),
+        batch(6, "used", [95, 96], { deploy: "d33" }),
+      ],
+      deploys: [],
+    };
+    const view = itemsView(state, { deployPick: true });
+    expect(view.deployGate.batch).toBe("b4");
+    expect(view.batches.find((b) => b.number === 5).status).toBe("superseded");
+    // An old page still naming #5: refused, but the hub keeps #5 closed so a reload won't offer it.
+    const stale = changeItems(
+      state,
+      { op: "deploy-request", urgency: "now", batch: "b5" },
+      ctx("Rigo", "d1"),
+    );
+    expect(stale.error).toMatch(/#5 is superseded/);
+    expect(stale.keep.batches[1].status).toBe("superseded");
+    expect(stale.keep.deploys).toEqual([]);
+    expect(itemsView(stale.keep, { deployPick: true }).deployGate.batch).toBe("b4");
+    const press = changeItems(
+      stale.keep,
+      { op: "deploy-request", urgency: "now", batch: "b4" },
+      ctx("Rigo", "d2"),
+    );
+    expect(press.message).toContain("release batch #4 (id b4)");
+  });
+});
