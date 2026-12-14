@@ -41,6 +41,8 @@ async function startHub(handoffs) {
         HUB_OWNERS: "rigo@example.com",
         HUB_GITHUB_TOKEN: "",
         HUB_WHO_MAY: "on",
+        // Not a chat-token test: tokens are off here (chatTokensServer covers them).
+        HUB_CHAT_TOKENS: "off",
         HUB_HANDOFFS: handoffs,
       },
       stdio: ["ignore", "pipe", "pipe"],

@@ -54,6 +54,8 @@ beforeAll(async () => {
         HUB_WEB: data,
         HUB_OWNERS: "rigo@example.com",
         HUB_GITHUB_TOKEN: "",
+        // Not a chat-token test: tokens are off here (chatTokensServer covers them).
+        HUB_CHAT_TOKENS: "off",
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
