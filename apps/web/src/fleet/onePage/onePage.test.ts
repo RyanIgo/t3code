@@ -4,7 +4,11 @@ import { parseWorkItems } from "../workItems/workItems";
 import {
   nextTestStop,
   ONE_PAGE_PANEL_WIDTH_KEY,
+  ONE_PAGE_LIST_WIDTH,
+  ONE_PAGE_MIDDLE_MIN_WIDTH,
   onePageDetailsMode,
+  onePageLayout,
+  onePagePanelMax,
   onePageListShown,
   onePageTicketPlacement,
   onePageView,
@@ -205,5 +209,35 @@ describe("nothing beside the chat changes the middle column's width", () => {
     expect(onePageTicketPlacement(true, "aside")).toBe("none");
     expect(onePageTicketPlacement(true, "panel")).toBe("panel");
     expect(onePageTicketPlacement(false, "aside")).toBe("aside");
+  });
+});
+
+describe("the middle column never gets crushed", () => {
+  it("caps a remembered wide panel so the middle keeps its minimum beside the list", () => {
+    // 1280 wide, sidebar open: the page row is about 1024; a remembered 640 panel would leave
+    // the middle 160.
+    const { list, reserved } = onePageLayout({ rowWidth: 1200, listWanted: true, panelOpen: true });
+    expect(list).toBe(true);
+    const panel = Math.min(640, onePagePanelMax(1200, reserved));
+    expect(1200 - ONE_PAGE_LIST_WIDTH - panel).toBeGreaterThanOrEqual(ONE_PAGE_MIDDLE_MIN_WIDTH);
+  });
+
+  it("folds the list first when list, middle and the smallest panel can't all fit", () => {
+    const { list, reserved } = onePageLayout({ rowWidth: 1024, listWanted: true, panelOpen: true });
+    expect(list).toBe(false);
+    const panel = Math.min(640, onePagePanelMax(1024, reserved));
+    expect(1024 - panel).toBeGreaterThanOrEqual(ONE_PAGE_MIDDLE_MIN_WIDTH);
+  });
+
+  it("keeps the list with the panel closed when list and middle fit", () => {
+    expect(onePageLayout({ rowWidth: 1024, listWanted: true, panelOpen: false }).list).toBe(true);
+  });
+
+  it("shows no list for a chat with no items, whatever the width", () => {
+    expect(onePageLayout({ rowWidth: 2000, listWanted: false, panelOpen: false }).list).toBe(false);
+  });
+
+  it("shows the list until the row is measured", () => {
+    expect(onePageLayout({ rowWidth: null, listWanted: true, panelOpen: true }).list).toBe(true);
   });
 });
