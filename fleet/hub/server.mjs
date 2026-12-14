@@ -116,7 +116,12 @@ import {
   updateRecord,
 } from "./records.mjs";
 import { createConnector } from "./connector.mjs";
-import { keepWorkingLogins, LOGIN_EXPIRY_THREAD, loginExpiryNeeds } from "./catalogGuard.mjs";
+import {
+  keepWorkingLogins,
+  LOGIN_EXPIRY_THREAD,
+  loginExpiryNeeds,
+  servedCatalog,
+} from "./catalogGuard.mjs";
 import { createDesk } from "./desk.mjs";
 import { knownHelpers, senderError, senderOf, withSender } from "./sender.mjs";
 import { openNotesDb } from "./notesDb.mjs";
@@ -338,10 +343,16 @@ const hubNeeds = (doc, chats) => [
   ...loginExpiryNeeds(catalogText, Date.now()),
 ];
 
+/** What a client gets of a stored record: the catalog never carries device-bound logins. */
+const served = (name, record) =>
+  name === "catalog" && typeof record?.document === "string"
+    ? { ...record, document: servedCatalog(record.document) }
+    : record;
+
 async function handleDocument(name, req, res, login) {
   if (req.method === "GET") {
     const record = name === "desknotes" ? notes.read() : await readDocument(name);
-    send(res, 200, record);
+    send(res, 200, served(name, record));
     return;
   }
   if (req.method !== "PUT") {
@@ -394,7 +405,7 @@ async function handleDocument(name, req, res, login) {
   }
   const result = writeQueue.then(async () => {
     const current = await readDocument(name);
-    if (current.version !== body.baseVersion) return { conflict: current };
+    if (current.version !== body.baseVersion) return { conflict: served(name, current) };
     let document = body.document;
     if (name === "catalog") {
       // An old copy on another device must not put back expired machine logins.
