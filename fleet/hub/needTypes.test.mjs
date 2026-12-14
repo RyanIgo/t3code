@@ -226,4 +226,51 @@ describe("#107 Needs you types", () => {
       ["pre-release", "dev"],
     ]);
   });
+
+  it("counts only questions it lists: a waiting item's questions wait with it", () => {
+    let state = twoItems();
+    for (const item of [1, 2])
+      state = step(
+        state,
+        {
+          op: "comment",
+          item,
+          kind: "question",
+          text: `Q${item}?`,
+          options: ["A", "B"],
+          type: "question",
+        },
+        T(2 + item),
+      );
+    state = step(
+      state,
+      { op: "status", item: 2, status: "waiting", reason: "on Ops" },
+      T(5),
+      "Rigo",
+    );
+    const view = needsView({ a: state }, chats, [], NOW, {}, new Map(), [], { types: true });
+    expect(view.count.answer).toBe(1);
+    expect(view.asks.map((ask) => ask.item.number)).toEqual([1]);
+    expect(view.held.map((held) => held.item.number)).toEqual([2]);
+  });
+
+  it("sends the screens the type order and each ask's role", () => {
+    const state = step(
+      { ...twoItems(), record: "app|maintenance" },
+      {
+        op: "comment",
+        item: 1,
+        kind: "question",
+        text: "Q?",
+        options: ["A", "B"],
+        type: "pre-release",
+      },
+      T(2),
+    );
+    const view = needsView({ a: state }, chats, [], NOW, {}, new Map(), [], { types: true });
+    expect(view.typeOrder).toEqual(NEED_ORDER);
+    expect(view.firstRoles).toEqual(["developer", "maintenance"]);
+    expect(view.asks[0]).toMatchObject({ type: "pre-release", role: "maintenance" });
+    expect(needsView({ a: state }, chats, [], NOW).typeOrder).toBeUndefined();
+  });
 });

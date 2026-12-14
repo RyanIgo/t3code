@@ -5,6 +5,10 @@ import { createHubResource } from "../hubResource";
 import { postHub } from "../hubPost";
 import { changeWorkItems } from "../workItems/workItemsStore";
 
+/** The four Needs you types: blocking, question, pre-release, post-release. */
+const NeedType = Schema.Literals(["blocking", "question", "pre-release", "post-release"]);
+export type NeedType = typeof NeedType.Type;
+
 /**
  * Fleet fork (#27, #99): the hub's GET /fleet/needs (fleet/hub/phoneNow.mjs), everything agents
  * raised to Rigo across every chat — approvals, questions, being stuck, issues, failed deploys —
@@ -45,10 +49,12 @@ const Need = Schema.Struct({
   /** The chat moved on since this was raised (#6); older hubs leave it out. */
   maybeSettled: Schema.optional(Schema.Boolean),
   /** Blocking, question, pre-release or post-release; hubs with the types off leave it out. */
-  type: Schema.optional(Schema.Literals(["blocking", "question", "pre-release", "post-release"])),
+  type: Schema.optional(NeedType),
   /** Why it matters and what the agent recommends, in a sentence each. */
   why: Schema.optional(Schema.String),
   rec: Schema.optional(Schema.String),
+  /** The asking chat's role ("developer"), for the order within a type. */
+  role: Schema.optional(Schema.NullOr(Schema.String)),
 });
 /** "Remind me at my computer" (#8): a check or need saved on the hub until Rigo is at one. */
 const Reminder = Schema.Struct({
@@ -98,6 +104,10 @@ const Ask = Schema.Struct({
   at: Schema.String,
   /** The chat moved on since this was asked (#6); older hubs leave it out. */
   maybeSettled: Schema.optional(Schema.Boolean),
+  type: Schema.optional(NeedType),
+  why: Schema.optional(Schema.String),
+  rec: Schema.optional(Schema.String),
+  role: Schema.optional(Schema.NullOr(Schema.String)),
 });
 const SnoozedNeed = Schema.Struct({
   id: Schema.String,
@@ -189,6 +199,9 @@ const Needs = Schema.Struct({
   rowSnoozes: Schema.optional(Schema.Array(RowSnooze)),
   toTest: Schema.optional(Schema.Array(ToTest)),
   held: Schema.optional(Schema.Array(Held)),
+  /** The order Needs you groups by type in, and the roles first within one; hubs with the types off leave them out. */
+  typeOrder: Schema.optional(Schema.Array(NeedType)),
+  firstRoles: Schema.optional(Schema.Array(Schema.String)),
 });
 export type Need = typeof Need.Type;
 export type Reminder = typeof Reminder.Type;
@@ -407,7 +420,7 @@ export interface NeedLink {
 
 /** The entry's Work Item (or chat, for a chat-only ask); null while its machine is unknown. */
 /** The type a Needs you entry was raised as, in plain words. */
-export const NEED_TYPE_LABEL: Record<NonNullable<Need["type"]>, string> = {
+export const NEED_TYPE_LABEL: Record<NeedType, string> = {
   blocking: "Blocking next step",
   question: "Question",
   "pre-release": "Pre-release",

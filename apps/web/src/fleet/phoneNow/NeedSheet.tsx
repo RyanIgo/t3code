@@ -18,6 +18,7 @@ import { cn } from "~/lib/utils";
 
 import {
   needTag,
+  NEED_TYPES_FLAG,
   type Need,
   answerNeed,
   needLink,
@@ -28,6 +29,8 @@ import {
   reminderKey,
 } from "../needs/needsData";
 import { useSeenOnScreen } from "../needs/seenOnScreen";
+import { NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
+import { useReleaseFlag } from "../releaseFlags";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
@@ -567,6 +570,7 @@ function NeedSheetBody({
       () => undefined,
     );
   });
+  const typesOn = useReleaseFlag(NEED_TYPES_FLAG);
   const answer = (text: string) => act(answerNeed(need, text));
   const dismiss = () =>
     act(answerNeed(need, need.chatAsk !== undefined ? "got it" : "Dismissed from the phone"));
@@ -592,7 +596,9 @@ function NeedSheetBody({
         where={where}
       />
       <PanelTitle>{need.item?.title ?? need.chat ?? "Needs you"}</PanelTitle>
+      {typesOn && need.type ? <NeedTypeBadge type={need.type} className="self-start" /> : null}
       <p className="text-sm whitespace-pre-wrap">{need.text}</p>
+      {typesOn ? <NeedWhyRec why={need.why} rec={need.rec} /> : null}
       <p className="text-xs text-muted-foreground">{timeAgo(need.at, props.now)}</p>
       {computer ? (
         <div className="flex items-start gap-2 rounded-lg border border-dashed bg-muted/40 p-3 text-sm">

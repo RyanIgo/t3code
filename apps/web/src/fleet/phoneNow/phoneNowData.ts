@@ -5,6 +5,7 @@ import {
   type HeldItem,
   type Hotfix,
   type Need,
+  type NeedType,
   type NeedLink,
   needLink,
   type NeedsCount,
@@ -48,6 +49,9 @@ export interface PhoneNow {
   readonly toTest: ReadonlyArray<ToTestRow>;
   readonly held?: ReadonlyArray<HeldItem> | undefined;
   readonly reminders?: ReadonlyArray<Reminder> | undefined;
+  /** The Needs you types' order and the roles first within one; hubs with the types off leave them out. */
+  readonly typeOrder?: ReadonlyArray<NeedType> | undefined;
+  readonly firstRoles?: ReadonlyArray<string> | undefined;
 }
 
 /** The phone's view of the Needs you read. */
@@ -64,6 +68,8 @@ function phoneNowOf(list: NeedsList): PhoneNow {
     toTest: list.toTest ?? [],
     held: list.held ?? [],
     reminders: list.reminders ?? [],
+    typeOrder: list.typeOrder,
+    firstRoles: list.firstRoles,
   };
 }
 

@@ -1,3 +1,5 @@
+import type { NeedType } from "../needs/needsData";
+import { typeGroups } from "../needs/needTypes";
 import { type ToTestRow, toTestByChat, type UrgentRow } from "../phoneNow/phoneNowData";
 import { type Agent, agentChat, agentLook, type HomeRepo } from "../phoneRepos/phoneReposData";
 import { sentences } from "../phoneRepos/steer";
@@ -115,7 +117,7 @@ export function nextAfter(keys: ReadonlyArray<string>, done: string): string | n
 }
 
 /** A For-you row that a chat is waiting to hear back on: questions and approvals. */
-const isAnswerRow = (row: UrgentRow): boolean =>
+export const isAnswerRow = (row: UrgentRow): boolean =>
   row.kind === "asks" ||
   row.kind === "chat" ||
   (row.kind === "need" && row.need.deploy === undefined && row.need.kind === "question");
@@ -135,6 +137,12 @@ export function forYouGroups(rows: ReadonlyArray<UrgentRow>): {
   };
 }
 
+/** The hub's Needs you type order and the roles first within a type. */
+export interface TypeOrder {
+  readonly order: ReadonlyArray<NeedType>;
+  readonly firstRoles: ReadonlyArray<string>;
+}
+
 /** A row's key, to find it again for J / K and in the address. */
 export const rowKey = (row: UrgentRow) =>
   row.kind === "need"
@@ -150,9 +158,17 @@ export const rowKey = (row: UrgentRow) =>
  * and the phone's tab badge all read, so they show the same rows, in the same order, with the
  * same number. Ready to test walks chat by chat, as the list groups it (#14).
  */
-export function homeWalk(rows: ReadonlyArray<UrgentRow>, toTest: ReadonlyArray<ToTestRow>) {
-  const groups = forYouGroups(rows);
-  const listed = [...groups.urgent, ...groups.answers];
+export function homeWalk(
+  rows: ReadonlyArray<UrgentRow>,
+  toTest: ReadonlyArray<ToTestRow>,
+  types: TypeOrder | null = null,
+) {
+  // With the Needs you types on (flag 87d92b07bf36), the list reads by type, in the hub's order.
+  const typed = types ? typeGroups(rows, types.order, types.firstRoles) : null;
+  const groups = { ...forYouGroups(rows), typed };
+  const listed = typed
+    ? typed.flatMap((group) => group.rows)
+    : [...groups.urgent, ...groups.answers];
   const testsInOrder = toTestByChat(toTest).flatMap((group) => group.rows);
   const keys = [
     ...listed.map(rowKey),

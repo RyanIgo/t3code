@@ -11,7 +11,7 @@ import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
 
 /** The chat's role key from its record ("developer"), else null. */
-const roleKey = (state) => String(state?.record ?? "").split("|")[1] || null;
+export const roleKey = (state) => String(state?.record ?? "").split("|")[1] || null;
 
 /**
  * With the types on, an entry carries its type (blocking, question, pre-release,
@@ -144,6 +144,9 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
         if (card.kind !== "question" || card.answer || card.withdrawnAt) continue;
         if (withDevThread(card)) continue;
         if ((card.escalatedAt ?? card.at) <= (item.handedBackAt ?? "")) continue;
+        // A held item's questions wait with it (Everything else), as its block does: counted
+        // only where they are listed.
+        if (types && HOLD_STATUSES.includes(item.status)) continue;
         const cardType = typeOf(card, "question");
         if (types && cardType === "post-release" && !itemLive(state, item)) continue;
         if (card.snoozedUntil && Date.parse(card.snoozedUntil) > nowMs) {

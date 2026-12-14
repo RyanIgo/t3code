@@ -2,8 +2,8 @@
 // raised (needsList), plus the questions to answer one by one (the phone's Answer tab), open hot
 // fix tickets, checks waiting on a computer (Ready to test), held items and what is snoozed.
 
-import { agentName, itemsApp, needsList, whereFor } from "./needs.mjs";
-import { itemLive, typeOf } from "./needTypes.mjs";
+import { agentName, itemsApp, needsList, roleKey, whereFor } from "./needs.mjs";
+import { FIRST_ROLES, NEED_ORDER, itemLive, typeOf } from "./needTypes.mjs";
 import { ticketSnoozed } from "./projects.mjs";
 import { HOLD_STATUSES, itemSummary, withAsks, withDevThread } from "./workItems.mjs";
 
@@ -71,6 +71,7 @@ export function needsView(
     if (type === "post-release" && !itemLive(state, item)) return null;
     return {
       type,
+      role: roleKey(state),
       ...(raised.why ? { why: raised.why } : {}),
       ...(raised.rec ? { rec: raised.rec } : {}),
     };
@@ -200,6 +201,8 @@ export function needsView(
     rowSnoozes: activeRowSnoozes(rowSnoozes, nowMs),
     toTest,
     held,
+    // The screens group Needs you by type in this order (the one constant, needTypes.mjs).
+    ...(types ? { typeOrder: NEED_ORDER, firstRoles: FIRST_ROLES } : {}),
   };
 }
 

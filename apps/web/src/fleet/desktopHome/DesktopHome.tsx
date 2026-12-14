@@ -15,7 +15,18 @@ import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import type { FleetHubSearch } from "../FleetHubPage";
 import { useMachines } from "../machines/MachineHealth";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { answerNeed, needSourceText, refreshNeeds, snooze } from "../needs/needsData";
+import {
+  answerNeed,
+  NEED_TYPE_LABEL,
+  NEED_TYPES_FLAG,
+  type NeedType,
+  needSourceText,
+  refreshNeeds,
+  snooze,
+} from "../needs/needsData";
+import { NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
+import { type TypeGroup } from "../needs/needTypes";
+import { useReleaseFlag } from "../releaseFlags";
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
@@ -54,7 +65,6 @@ import { timeAgo } from "../workItems/workItems";
 import { WorkItemsPanel } from "../workItems/WorkItemsPanel";
 import {
   agentsAtWork,
-  forYouGroups,
   type HomeOpen,
   homeOpenKey,
   homeOpenSearch,
@@ -63,6 +73,7 @@ import {
   orderRepos,
   parseHomeOpen,
   roleShort,
+  isAnswerRow,
   rowKey,
   stepKey,
   testKey,
@@ -112,7 +123,12 @@ export function useHomeWalk(search: FleetHubSearch) {
   const chatOf = useChatOf();
   const open = parseHomeOpen(search);
   const openKey = homeOpenKey(open);
-  const { groups, listed, testsInOrder, keys, total } = homeWalk(rows, data.toTest);
+  const typesOn = useReleaseFlag(NEED_TYPES_FLAG);
+  const { groups, listed, testsInOrder, keys, total } = homeWalk(
+    rows,
+    data.toTest,
+    typesOn && data.typeOrder ? { order: data.typeOrder, firstRoles: data.firstRoles ?? [] } : null,
+  );
   const show = (next: HomeOpen | null, replace = false) => {
     // #95: a repo opens at its own address, /repos/<name>.
     if (next?.kind === "repo") return links.open(next.app, null, replace);
@@ -398,7 +414,7 @@ function RightPane(props: {
   readonly repos: ReadonlyArray<HomeRepo>;
   readonly nowMs: number;
   readonly rows: ReadonlyArray<UrgentRow>;
-  readonly groups: ReturnType<typeof forYouGroups>;
+  readonly groups: ReturnType<typeof homeWalk>["groups"];
   readonly toTestCount: number;
   readonly firstTest: string | null;
   readonly now: Date;
@@ -534,7 +550,7 @@ function Pane(props: {
 
 /** Nothing picked: one Steer box, what is waiting by kind, and how to walk through it. */
 function HomeSummary(props: {
-  readonly groups: ReturnType<typeof forYouGroups>;
+  readonly groups: ReturnType<typeof homeWalk>["groups"];
   readonly toTestCount: number;
   readonly firstTest: string | null;
   readonly machines: number;
@@ -573,7 +589,17 @@ function HomeSummary(props: {
       first: props.firstTest,
     },
   ];
-  const waiting = urgent.length + answers.length + props.toTestCount;
+  // Needs you types on: one tile per type that has something, then Ready to test.
+  const typedTiles = props.groups.typed?.map((group) => ({
+    label: NEED_TYPE_LABEL[group.type],
+    count: group.count,
+    tone: GROUP_TONE_TEXT[group.type],
+    first: group.rows[0] ? rowKey(group.rows[0]) : null,
+  }));
+  const shownTiles = typedTiles ? [...typedTiles, tiles[2]!] : tiles;
+  const waiting = typedTiles
+    ? typedTiles.reduce((sum, tile) => sum + tile.count, 0) + props.toTestCount
+    : urgent.length + answers.length + props.toTestCount;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
@@ -609,7 +635,7 @@ function HomeSummary(props: {
           </Button>
         </form>
         <div className="grid grid-cols-3 gap-3">
-          {tiles.map((tile) => (
+          {shownTiles.map((tile) => (
             <button
               key={tile.label}
               type="button"
@@ -757,7 +783,7 @@ function GroupTitle(props: {
 }
 
 export function ForYou(props: {
-  readonly groups: ReturnType<typeof forYouGroups>;
+  readonly groups: ReturnType<typeof homeWalk>["groups"];
   readonly now: Date;
   readonly toTest: ReadonlyArray<TestRow>;
   readonly openKey: string | null;
@@ -766,21 +792,38 @@ export function ForYou(props: {
   const { groups, now } = props;
   // #95: the one Needs you number (the same as the sidebar and the phone), with its groups.
   const needsYou = useNeedsYouCount();
-  const total = needsYou
-    ? needsYou.total
-    : groups.urgent.length + groups.answers.length + props.toTest.length;
+  const typed = groups.typed;
+  // Types on: the number and its groups count exactly what is listed below (a chat's questions
+  // one each, as its row says).
+  const total = typed
+    ? typed.reduce((sum, group) => sum + group.count, 0) + props.toTest.length
+    : needsYou
+      ? needsYou.total
+      : groups.urgent.length + groups.answers.length + props.toTest.length;
   return (
     <section className="flex flex-col gap-4">
       <h2 className="flex flex-wrap items-baseline gap-2 text-sm font-semibold">
         {needsYou ? "Needs you" : "For you"}
         <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{total}</span>
-        {needsYou ? <NeedsGroupsLine count={needsYou} /> : null}
+        {typed ? (
+          <span className="text-xs font-normal text-muted-foreground">
+            {[
+              ...typed.map((group) => `${NEED_TYPE_LABEL[group.type]} ${group.count}`),
+              ...(props.toTest.length > 0 ? [`Test ${props.toTest.length}`] : []),
+            ].join(" · ")}
+          </span>
+        ) : needsYou ? (
+          <NeedsGroupsLine count={needsYou} />
+        ) : null}
         <span className="ms-auto text-xs font-normal text-muted-foreground max-md:hidden">
           <kbd className="rounded border px-1">J</kbd> <kbd className="rounded border px-1">K</kbd>{" "}
           to step
         </span>
       </h2>
-      <div>
+      {typed ? (
+        <TypedGroups groups={typed} now={now} openKey={props.openKey} onOpen={props.onOpen} />
+      ) : null}
+      <div className={cn(typed && "hidden")}>
         <GroupTitle title="Urgent" count={groups.urgent.length} tone="red" />
         {groups.urgent.length === 0 ? (
           <Empty>Nothing urgent.</Empty>
@@ -799,7 +842,7 @@ export function ForYou(props: {
           </ul>
         )}
       </div>
-      <div>
+      <div className={cn(typed && "hidden")}>
         <GroupTitle title="Answers" count={groups.answers.length} tone="purple" />
         {groups.answers.length === 0 ? (
           <Empty>No questions waiting.</Empty>
@@ -1069,12 +1112,69 @@ function Empty(props: { readonly children: ReactNode }) {
   );
 }
 
+const GROUP_TONE: Record<NeedType, "red" | "purple" | "muted"> = {
+  blocking: "red",
+  question: "purple",
+  "pre-release": "muted",
+  "post-release": "muted",
+};
+const GROUP_TONE_TEXT: Record<NeedType, string> = {
+  blocking: "text-destructive",
+  question: "text-guest-foreground",
+  "pre-release": "text-foreground",
+  "post-release": "text-foreground",
+};
+
+/**
+ * Needs you by type (flag 87d92b07bf36), in the hub's order: Blocking, Question, Pre-release,
+ * Post-release. Each group's number counts its asks; every row carries its type's badge.
+ */
+function TypedGroups(props: {
+  readonly groups: ReadonlyArray<TypeGroup>;
+  readonly now: Date;
+  readonly openKey: string | null;
+  readonly onOpen: (key: string) => void;
+}) {
+  return (
+    <>
+      {props.groups.map((group) => (
+        <div key={group.type} data-need-group={group.type}>
+          <GroupTitle
+            title={NEED_TYPE_LABEL[group.type]}
+            count={group.count}
+            tone={GROUP_TONE[group.type]}
+          />
+          <ul className="flex flex-col gap-1.5">
+            {group.rows.map((row) => {
+              const key = rowKey(row);
+              const card = {
+                row,
+                now: props.now,
+                selected: props.openKey === key,
+                onOpen: () => props.onOpen(key),
+                needType: group.type,
+              };
+              return (
+                <li key={key}>
+                  {isAnswerRow(row) ? <AnswerCard {...card} /> : <UrgentCard {...card} />}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </>
+  );
+}
+
 /** An Urgent row: what it is, where you can act, and its choices right on the card. */
 function UrgentCard(props: {
   readonly row: UrgentRow;
   readonly now: Date;
   readonly selected: boolean;
   readonly onOpen: () => void;
+  /** Needs you types on: the row's type, shown as a badge. */
+  readonly needType?: NeedType | undefined;
 }) {
   const { row, now } = props;
   const [busy, setBusy] = useState(false);
@@ -1145,6 +1245,7 @@ function UrgentCard(props: {
       >
         <span className="flex w-full items-center gap-1.5 text-xs">
           <TypeChip type={urgentRowType(row)} />
+          {props.needType ? <NeedTypeBadge type={props.needType} /> : null}
           {view.settled ? <MaybeSettledTag /> : null}
         </span>
         {/* Who is asking, in full: repo › agent › Work Item. */}
@@ -1152,6 +1253,9 @@ function UrgentCard(props: {
         <span className="line-clamp-1 text-sm font-semibold">{view.title}</span>
         {view.text ? (
           <span className="line-clamp-2 text-xs text-muted-foreground">{view.text}</span>
+        ) : null}
+        {props.needType && row.kind === "need" ? (
+          <NeedWhyRec why={row.need.why} rec={row.need.rec} />
         ) : null}
       </button>
       <span className="flex flex-wrap items-center gap-1.5">
@@ -1181,6 +1285,8 @@ function AnswerCard(props: {
   readonly now: Date;
   readonly selected: boolean;
   readonly onOpen: () => void;
+  /** Needs you types on: the row's type (a chat's questions: the highest), shown as a badge. */
+  readonly needType?: NeedType | undefined;
 }) {
   const { row, now } = props;
   const machineOf = useMachineOf();
@@ -1228,6 +1334,9 @@ function AnswerCard(props: {
       >
         <TypeBadge type={urgentRowType(row)} />
         <span className="min-w-0 flex-1">
+          {props.needType ? (
+            <NeedTypeBadge type={props.needType} className="mb-0.5 inline-block" />
+          ) : null}
           <span className="block text-sm leading-snug font-semibold">{view.title}</span>
           <span className="block truncate text-xs text-muted-foreground">{view.detail}</span>
           {view.settled ? <MaybeSettledTag /> : null}

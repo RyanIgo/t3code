@@ -6,7 +6,15 @@ import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { needContext, needLink, needSourceText, refreshNeeds } from "../needs/needsData";
+import {
+  NEED_TYPES_FLAG,
+  needContext,
+  needLink,
+  needSourceText,
+  refreshNeeds,
+} from "../needs/needsData";
+import { NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
+import { useReleaseFlag } from "../releaseFlags";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useDictation } from "../workItems/dictation";
@@ -99,6 +107,7 @@ export function AnswerRun(props: {
 }) {
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [answered, setAnswered] = useState<ReadonlyArray<string>>([]);
+  const typesOn = useReleaseFlag(NEED_TYPES_FLAG);
   const [choice, setChoice] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -207,6 +216,7 @@ export function AnswerRun(props: {
             {/* Answers count as Rigo's only once this device is signed in. */}
             <PhoneSignInCard />
             <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              {typesOn && ask.type ? <NeedTypeBadge type={ask.type} /> : null}
               {/* Who is asking, in full: repo › agent › Work Item. */}
               <span className="min-w-0">{needContext(ask)}</span>
               {ask.maybeSettled ? <MaybeSettledTag /> : null}
@@ -215,6 +225,7 @@ export function AnswerRun(props: {
               </span>
             </p>
             <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>
+            {typesOn ? <NeedWhyRec why={ask.why} rec={ask.rec} /> : null}
             {ask.options.length > 0 ? (
               <div className="flex flex-col gap-2">
                 {ask.options.map((option, index) => (
