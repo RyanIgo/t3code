@@ -2116,7 +2116,8 @@ export default function ChatView(props: ChatViewProps) {
   // Fleet fork: Review pane pages send their feedback into this chat through it.
   const reviewView = useReviewView();
   // The one chat page (a chat's own address on a computer); a link to an item opens the Items.
-  const isReview = useIsReview();
+  // A card preview's frame is the conversation alone: no Work Items page, place line or app bar.
+  const isReview = useIsReview() && !isChatOnly;
   const linkedItemKey = useLinkedItemOpensItems(isReview);
   // On a phone a Review item address opens the phone's Work Items screen instead.
   usePhoneItemsInstead();
@@ -3692,7 +3693,8 @@ export default function ChatView(props: ChatViewProps) {
         data-chat-column
         style={
           {
-            "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
+            "--chat-header-height":
+              embedded || isChatOnly ? "0px" : "var(--workspace-topbar-height)",
           } as CSSProperties
         }
         inert={rightPanelMaximized}
@@ -3716,7 +3718,7 @@ export default function ChatView(props: ChatViewProps) {
             <ReviewWindowHooks threadRef={activeThreadRef} />
           </>
         ) : null}
-        {embedded ? null : (
+        {embedded || isChatOnly ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header

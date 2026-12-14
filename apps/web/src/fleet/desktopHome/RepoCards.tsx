@@ -7,7 +7,7 @@ import {
   PlusIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -39,11 +39,11 @@ import {
 import { ALL_TICKETS, useRepoTicket } from "../phoneRepos/RepoTicketPanel";
 import { useReleaseFlag } from "../releaseFlags";
 import { settle } from "../settle";
-import { StatusPill } from "../workItems/ItemStatusPicker";
 import { type ItemsMeta, timeAgo, type WorkItem } from "../workItems/workItems";
+import { ItemGroups } from "../workItems/WorkItemsPanel";
 import { useWorkItems } from "../workItems/workItemsStore";
 import { usePinnedChats } from "../sidebar/pinnedChats";
-import { useItemHref, useOpenItem } from "./desktopParts";
+import { useOpenItem } from "./desktopParts";
 import {
   CARD_STATUS,
   type CardInput,
@@ -55,7 +55,7 @@ import {
 import { agentGlance } from "./repoGlance.logic";
 
 /** The release flag for the repo page's agent and ticket cards, their preview and New ticket. */
-export const REPO_CARDS_FLAG = "9a848f93b19c";
+const REPO_CARDS_FLAG = "9a848f93b19c";
 export const useRepoCards = () => useReleaseFlag(REPO_CARDS_FLAG);
 
 export interface ChatData {
@@ -498,7 +498,7 @@ function PreviewBody(props: {
         </div>
         <aside className="flex w-80 shrink-0 flex-col overflow-y-auto bg-muted/30 p-3">
           {card.chat ? (
-            <PreviewItems chat={card.chat} />
+            <PreviewItems chat={card.chat} working={card.status === "working"} now={props.now} />
           ) : (
             <p className="text-xs text-muted-foreground">No chat, so no Work Items.</p>
           )}
@@ -509,58 +509,37 @@ function PreviewBody(props: {
 }
 
 /** The chat's Work Items, open ones first; a row opens the item. */
-function PreviewItems(props: { readonly chat: PreviewChat }) {
+function PreviewItems(props: {
+  readonly chat: PreviewChat;
+  readonly working: boolean;
+  readonly now: Date;
+}) {
   const { items, loaded } = useWorkItems(props.chat.threadId);
-  const itemLink = useItemHref();
   const openItem = useOpenItem();
-  const shown = items
-    .filter((item) => !item.general && !item.stashed)
-    .toSorted(
-      (a, b) =>
-        Number(a.status === "done") - Number(b.status === "done") ||
-        b.updatedAt.localeCompare(a.updatedAt),
-    );
-  let body: ReactNode;
-  if (shown.length === 0)
-    body = (
-      <p className="text-xs text-muted-foreground">
-        {loaded ? "No Work Items yet." : "Reading its Work Items…"}
-      </p>
-    );
-  else
-    body = (
-      <ul className="flex flex-col gap-1.5">
-        {shown.map((item) => (
-          <li key={item.id}>
-            <a
-              href={itemLink(props.chat.threadId, props.chat.environmentId, item.number)}
-              onClick={linkClick(() => openItem(props.chat, item.number))}
-              className={cn(
-                "flex flex-col gap-1 rounded-lg border bg-card px-2 py-1.5 text-sm hover:border-ring/60",
-                item.status === "done" && "opacity-60",
-              )}
-            >
-              <StatusPill
-                move={item.summary.move}
-                wontDo={item.summary.wontDo}
-                toTest={item.summary.toTest}
-                changeable={false}
-                className="self-start"
-              />
-              <span className="line-clamp-2 font-medium">
-                #{item.number} {item.title}
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    );
+  const live = items.filter((item) => !item.general);
+  const open = live.filter((item) => !item.stashed && item.status !== "done").length;
   return (
     <>
-      <h3 className="mb-2 text-xs font-semibold text-muted-foreground uppercase">
-        Work Items · {shown.filter((item) => item.status !== "done").length}
+      <h3 className="mb-1 text-xs font-semibold text-muted-foreground uppercase">
+        Work Items · {open}
       </h3>
-      {body}
+      {live.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {loaded ? "No Work Items yet." : "Reading its Work Items…"}
+        </p>
+      ) : (
+        <ItemGroups
+          items={live}
+          threadId={props.chat.threadId}
+          now={props.now}
+          activeId={null}
+          working={props.working}
+          onSelect={(id) => {
+            const item = live.find((entry) => entry.id === id);
+            if (item) openItem(props.chat, item.number);
+          }}
+        />
+      )}
     </>
   );
 }

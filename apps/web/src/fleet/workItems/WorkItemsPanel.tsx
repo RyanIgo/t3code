@@ -283,7 +283,6 @@ function WorkItemsOnHub(props: {
   const setSelected = (id: string | null) => setPick({ visit: visitId(visit), id });
   const linked = visit.item;
   const [creating, setCreating] = useState(() => visit.panel === "create");
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const groups = groupItems(items);
   // The one chat page: where the chat belongs, on its own line above the bar.
   const placeLine = useIsReview();
@@ -473,59 +472,18 @@ function WorkItemsOnHub(props: {
                   No items yet. Create one (Alt+N); a screenshot can start it.
                 </p>
               ) : null}
-              {groups.map((group) =>
-                group.items.length === 0 ? null : (
-                  <div key={group.id}>
-                    {FOLDED_GROUPS.has(group.id) ? (
-                      <button
-                        type="button"
-                        aria-expanded={unfolded.has(group.id)}
-                        onClick={() =>
-                          setUnfolded((open) => {
-                            const next = new Set(open);
-                            if (!next.delete(group.id)) next.add(group.id);
-                            return next;
-                          })
-                        }
-                        className="mt-2 mb-1.5 flex cursor-pointer items-center gap-1 px-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
-                      >
-                        <ChevronRightIcon
-                          className={cn(
-                            "size-3.5 transition-transform",
-                            unfolded.has(group.id) && "rotate-90",
-                          )}
-                        />
-                        {group.label} · {group.items.length}
-                      </button>
-                    ) : (
-                      <div className="mt-2 mb-1.5 flex items-center gap-1.5 px-1 text-xs font-semibold text-muted-foreground">
-                        {MUTED_GROUPS.has(group.id) ? <AgentDot working={props.working} /> : null}
-                        {group.label} · {group.items.length}
-                      </div>
-                    )}
-                    {(!FOLDED_GROUPS.has(group.id) ||
-                    unfolded.has(group.id) ||
-                    group.items.some((item) => item.id === active?.id)
-                      ? group.items
-                      : []
-                    ).map((item) => (
-                      <ListRow
-                        key={item.id}
-                        item={item}
-                        threadId={props.threadRef.threadId}
-                        now={now}
-                        active={!creating && item.id === active?.id}
-                        muted={MUTED_GROUPS.has(group.id)}
-                        onSelect={() => {
-                          setCreating(false);
-                          setSelected(item.id);
-                          picked();
-                        }}
-                      />
-                    ))}
-                  </div>
-                ),
-              )}
+              <ItemGroups
+                items={items}
+                threadId={props.threadRef.threadId}
+                now={now}
+                activeId={creating ? null : (active?.id ?? null)}
+                working={props.working}
+                onSelect={(id) => {
+                  setCreating(false);
+                  setSelected(id);
+                  picked();
+                }}
+              />
               {props.listFooter}
             </div>
           </div>
@@ -1067,6 +1025,75 @@ function ItemBanner(props: {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The Work Items list in its groups (Pinned, Needs you, New, Agent on it, Waiting, Parked, Done,
+ * Stashed), the later ones folded; the chat's panel and the repo page's card preview share it.
+ */
+export function ItemGroups(props: {
+  readonly items: ReadonlyArray<WorkItem>;
+  readonly threadId: string;
+  readonly now: Date;
+  /** The open item, kept in view even in a folded group. */
+  readonly activeId: string | null;
+  readonly working: boolean;
+  readonly onSelect: (id: string) => void;
+}) {
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  return (
+    <>
+      {groupItems(props.items).map((group) =>
+        group.items.length === 0 ? null : (
+          <div key={group.id}>
+            {FOLDED_GROUPS.has(group.id) ? (
+              <button
+                type="button"
+                aria-expanded={unfolded.has(group.id)}
+                onClick={() =>
+                  setUnfolded((open) => {
+                    const next = new Set(open);
+                    if (!next.delete(group.id)) next.add(group.id);
+                    return next;
+                  })
+                }
+                className="mt-2 mb-1.5 flex cursor-pointer items-center gap-1 px-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
+              >
+                <ChevronRightIcon
+                  className={cn(
+                    "size-3.5 transition-transform",
+                    unfolded.has(group.id) && "rotate-90",
+                  )}
+                />
+                {group.label} · {group.items.length}
+              </button>
+            ) : (
+              <div className="mt-2 mb-1.5 flex items-center gap-1.5 px-1 text-xs font-semibold text-muted-foreground">
+                {MUTED_GROUPS.has(group.id) ? <AgentDot working={props.working} /> : null}
+                {group.label} · {group.items.length}
+              </div>
+            )}
+            {(!FOLDED_GROUPS.has(group.id) ||
+            unfolded.has(group.id) ||
+            group.items.some((item) => item.id === props.activeId)
+              ? group.items
+              : []
+            ).map((item) => (
+              <ListRow
+                key={item.id}
+                item={item}
+                threadId={props.threadId}
+                now={props.now}
+                active={item.id === props.activeId}
+                muted={MUTED_GROUPS.has(group.id)}
+                onSelect={() => props.onSelect(item.id)}
+              />
+            ))}
+          </div>
+        ),
+      )}
+    </>
   );
 }
 
