@@ -1385,7 +1385,7 @@ function RepoRow(props: {
   readonly onOpen: () => void;
 }) {
   const { repo } = props;
-  // The sidebar's Repos view has no logos (Rigo: they add noise to a short list).
+  // The sidebar's Repos view has no logos (Rigo's note on the sidebar card).
   const viewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
   return (
     <button
