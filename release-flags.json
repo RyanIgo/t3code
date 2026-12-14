@@ -10,6 +10,11 @@
       "stage": "dev",
       "what": "Sidebar Repos view: every repo always shown, A to Z, no quiet fold",
       "item": "#137 Sidebar Repos view: all repos always shown, fixed order"
+    },
+    "affad1b6f500": {
+      "stage": "dev",
+      "what": "Hub: Deploy with nothing proposed takes only passed, unreleased items; withdrawing a batch ends the Deploy press bound to it",
+      "item": "#122 Deploy now with nothing proposed sweeps old untested items into a batch"
     }
   }
 }

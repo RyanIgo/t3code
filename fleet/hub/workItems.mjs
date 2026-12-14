@@ -681,6 +681,8 @@ export function changeItems(current, body, context) {
     proof = null,
     // #98: the hand-off rules (handoffs.mjs).
     handoffs = false,
+    // The hub's own release flags (hubFlags.mjs), by key.
+    hubFlags = {},
   } = context;
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
@@ -819,6 +821,7 @@ export function changeItems(current, body, context) {
       helper,
       repoBusy,
       rules: Boolean(role),
+      passedOnly: hubFlags.deployPassedOnly === true,
     });
   if (op.startsWith("release-")) {
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
@@ -840,6 +843,7 @@ export function changeItems(current, body, context) {
       helper,
       by,
       handoffs,
+      passedOnly: hubFlags.deployPassedOnly === true,
     });
     if (!result.error) touch(state, null, at, by);
     return result;
@@ -2171,7 +2175,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
 function changeDeploys(
   state,
   body,
-  { at, by, id, actor, helper = false, repoBusy = null, rules = false },
+  { at, by, id, actor, helper = false, repoBusy = null, rules = false, passedOnly = false },
 ) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
@@ -2234,7 +2238,7 @@ function changeDeploys(
           reason: body.anyway.reason,
           carry: body.anyway.carry,
         },
-        { at, id: `${id}-b`, who: "rigo", rigo: true, by },
+        { at, id: `${id}-b`, who: "rigo", rigo: true, by, passedOnly },
       );
       if (bypassed.error) return refused(bypassed);
     }
@@ -2244,6 +2248,7 @@ function changeDeploys(
       at,
       id: `${id}-b`,
       batch: bypassed?.batch?.id ?? body.batch ?? null,
+      passedOnly,
     });
     if (approved.error) return refused(approved);
     deploy.requestBatch = approved.batch.id;
@@ -2305,7 +2310,7 @@ function changeDeploys(
       changeBatches(
         state,
         { op: "release-withdraw", batch: asked.id },
-        { at, id, who, rigo: true },
+        { at, id, who, rigo: true, passedOnly },
       );
     touch(state, null, at, by);
     return { state, deploy: current };

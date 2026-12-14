@@ -237,3 +237,106 @@ describe("the auditor's reproduction at 630ad5ce7f", () => {
     expect(start.state.deploys.at(-1)).toMatchObject({ status: "running", batch: "b4" });
   });
 });
+
+// On 2026-12-14, with nothing proposed, Deploy now made batch #19 of eight older items: #28 Done by
+// hand and never tested, #61 and #63 not passed, the rest already live. Withdrawing #19 then left
+// the press (deploy #44) bound to it, so the next approved batch's deploy start was refused.
+describe("Deploy now takes only passed, unreleased items (flag affad1b6f500)", () => {
+  const flagOn = { hubFlags: { deployPassedOnly: true } };
+  const ctx = (by, id, flags = flagOn) => ({ at, by, id, ...flags });
+  const card = (n, outcome) => [
+    { id: `t${n}`, kind: "test", by: "agent", at, text: "check" },
+    ...(outcome ? [{ id: `r${n}`, kind: "result", testId: `t${n}`, outcome, by: "Rigo", at }] : []),
+  ];
+  const sweep = () => ({
+    version: 1,
+    humanVersion: 1,
+    items: [
+      { ...item(28), flagged: true },
+      { ...item(61), comments: card(61, "fail") },
+      { ...item(63), comments: card(63, null) },
+      { ...item(40), live: { build: "abc1234", at, by: "agent" }, comments: card(40, "pass") },
+      { ...item(41), reverted: { at }, comments: card(41, "pass") },
+      { ...item(70), comments: card(70, "pass") },
+      {
+        ...item(71),
+        kind: "plumbing",
+        check: { build: "x", what: "tests", audit: { outcome: "confirmed", at } },
+      },
+    ],
+    batches: [],
+    deploys: [],
+  });
+
+  it("flag off: the press still sweeps every Done item (the bug, kept for the flag-off path)", () => {
+    const press = approveForDeploy(sweep(), { at, id: "x" });
+    expect(press.batch.items).toEqual([28, 61, 63, 40, 41, 70, 71]);
+  });
+
+  it("flag on: only items a check passed, not live, not reverted", () => {
+    const press = approveForDeploy(sweep(), { at, id: "x", passedOnly: true });
+    expect(press.batch.items).toEqual([70, 71]);
+  });
+
+  it("flag on: with nothing passed and unreleased, the press says there is nothing to deploy", () => {
+    const state = sweep();
+    state.items = state.items.filter((i) => ![70, 71].includes(i.number));
+    const press = changeItems(state, { op: "deploy-request", urgency: "now" }, ctx("Rigo", "p1"));
+    expect(press.error).toMatch(/^Nothing to deploy/);
+  });
+
+  it("flag on: a Deploy now press through the hub makes a batch of the passed items only", () => {
+    const press = changeItems(sweep(), { op: "deploy-request", urgency: "now" }, ctx("Rigo", "p1"));
+    expect(press.error).toBeUndefined();
+    expect(press.deploy.items).toEqual([70, 71]);
+  });
+
+  // Batch #19 withdrawn while deploy #44 still waited on it; batch #20 approved after.
+  const stuck = () => ({
+    version: 1,
+    humanVersion: 1,
+    items: [item(70), item(72)],
+    batches: [batch(19, "approved", [70]), batch(20, "approved", [72])],
+    deploys: [
+      {
+        id: "d44",
+        number: 44,
+        status: "requested",
+        requestBatch: "b19",
+        urgency: "now",
+        steps: [],
+        items: [70],
+      },
+    ],
+  });
+  const withdrawThenStart = (flags) => {
+    const withdrawn = changeItems(
+      stuck(),
+      { op: "release-withdraw", batch: "b19", by: "agent" },
+      { ...ctx("agent", "w1", flags), actor: "dev", owner: "dev" },
+    );
+    expect(withdrawn.error).toBeUndefined();
+    const start = changeItems(
+      withdrawn.state,
+      { op: "deploy-start", batch: "b20" },
+      { ...ctx("agent", "s1", flags), actor: "dev", owner: "dev" },
+    );
+    return { withdrawn: withdrawn.state, start };
+  };
+
+  it("flag off: the withdrawn batch's press blocks the next batch's start (the bug)", () => {
+    const { start } = withdrawThenStart({});
+    expect(start.error).toMatch(/batch #19/);
+  });
+
+  it("flag on: withdrawing a batch ends the press bound to it, logged; the next batch starts", () => {
+    const { withdrawn, start } = withdrawThenStart(flagOn);
+    expect(withdrawn.deploys[0]).toMatchObject({ status: "cancelled", finishedAt: at });
+    expect(withdrawn.batches[0].log.at(-1)).toMatchObject({
+      what: "deploy #44 press ended",
+      note: "its batch was withdrawn",
+    });
+    expect(start.error).toBeUndefined();
+    expect(start.state.deploys.at(-1)).toMatchObject({ status: "running", batch: "b20" });
+  });
+});

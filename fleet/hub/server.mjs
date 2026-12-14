@@ -124,6 +124,7 @@ import {
   servedCatalog,
 } from "./catalogGuard.mjs";
 import { createDesk } from "./desk.mjs";
+import { hubFlags } from "./hubFlags.mjs";
 import { knownHelpers, senderError, senderOf, withSender } from "./sender.mjs";
 import {
   allowMachine,
@@ -183,6 +184,21 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
+// The hub's own release flags (hubFlags.mjs): release-flags.json shipped beside the hub.
+const RELEASE_FLAGS = (() => {
+  for (const where of ["./release-flags.json", "../../release-flags.json"])
+    try {
+      return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
+    } catch {
+      // Next place.
+    }
+  return null;
+})();
+const HUB_FLAGS = hubFlags({
+  environment: HUB_ENVIRONMENT,
+  flags: RELEASE_FLAGS,
+  env: process.env,
+});
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({
   environment: HUB_ENVIRONMENT,
@@ -2066,6 +2082,7 @@ async function handleWorkItems(pathname, req, res, login) {
       agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
       ...itemsView(doc.workItems?.[threadId]),
       ...activityWithChats(doc.workItems?.[threadId], threadId),
+      hubFlags: HUB_FLAGS,
       hubWakes: hubWakes(threadId),
       // #84: batches other chats' dev threads handed this chat as their release helper (the guard).
       releaseHandoffs: releaseHandoffs(doc.workItems, threadId),
@@ -2232,6 +2249,7 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       role: roleIn(doc),
       proof,
       handoffs: HANDOFFS_ON,
+      hubFlags: HUB_FLAGS,
     });
     if (result.error) {
       // A refused Deploy press still saves the stale batches it closed (deployPick.mjs).
