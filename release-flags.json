@@ -11,6 +11,11 @@
       "what": "Sidebar Repos view: every repo always shown, A to Z, no quiet fold",
       "item": "#137 Sidebar Repos view: all repos always shown, fixed order"
     },
+    "96b487c75e3c": {
+      "stage": "dev",
+      "what": "Pinned chats show their repo and kind of chat (Front-end, Developer, Ticket…) under the name",
+      "item": "#140 Pinned chats show their repo and type"
+    },
     "affad1b6f500": {
       "stage": "dev",
       "what": "Hub: Deploy with nothing proposed takes only passed, unreleased items; withdrawing a batch ends the Deploy press bound to it",
