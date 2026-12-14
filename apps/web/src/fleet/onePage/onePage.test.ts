@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { onePageListShown, onePageView } from "./onePage";
+import { parseWorkItems } from "../workItems/workItems";
+import {
+  nextTestStop,
+  ONE_PAGE_PANEL_WIDTH_KEY,
+  onePageListShown,
+  onePageView,
+  otherItems,
+  rightPanelWidthKey,
+  stepWalk,
+  walkOrder,
+} from "./onePage";
 
 describe("onePageView", () => {
   it("opens a chat with no Work Items as just the chat", () => {
@@ -33,5 +43,152 @@ describe("onePageListShown", () => {
 
   it("always shows it with the Work Items open", () => {
     expect(onePageListShown({ view: "items", loaded: true, empty: true })).toBe(true);
+  });
+});
+
+const raw = (over: Record<string, unknown>) => ({
+  id: "a",
+  number: 1,
+  type: "feature",
+  title: "t",
+  status: "added",
+  updatedAt: "2026-12-08T10:00:00Z",
+  comments: [],
+  summary: {},
+  ...over,
+});
+
+const testing = (id: string, number: number) =>
+  raw({
+    id,
+    number,
+    status: "test",
+    summary: { move: "you", needsYou: true, toTest: 1 },
+    comments: [
+      { id: `t-${id}`, kind: "test", by: "agent", at: "2026-12-14T10:00:00Z", text: "Check it" },
+    ],
+  });
+
+const home = {
+  repos: [
+    {
+      app: "precon",
+      chats: [
+        { threadId: "me", environmentId: "env-a", chat: "Dev", needsYou: [] },
+        {
+          threadId: "other",
+          environmentId: "env-b",
+          chat: "Ticket chat",
+          needsYou: [
+            { number: 9, title: "Question", why: "1 question" },
+            { number: 7, title: "Totals", why: "1 to test" },
+          ],
+        },
+      ],
+    },
+    {
+      app: "bizdev",
+      chats: [
+        {
+          threadId: "elsewhere",
+          environmentId: "env-c",
+          chat: "x",
+          needsYou: [{ number: 1, title: "t", why: "2 to test" }],
+        },
+      ],
+    },
+  ],
+};
+
+function walk() {
+  const own = parseWorkItems({
+    items: [
+      raw({ id: "q", number: 2, summary: { move: "you", needsYou: true } }),
+      testing("own-test", 3),
+      raw({ id: "parked", number: 4, status: "parked", summary: { move: "parked" } }),
+    ],
+  });
+  const others = otherItems(home, "precon", "me");
+  return walkOrder({ threadId: "me", environmentId: "env-a", items: own }, others);
+}
+
+describe("walkOrder", () => {
+  it("walks this chat's open items, then the other chats' items shown under the list", () => {
+    const order = walk().map((stop) => `${stop.threadId}#${stop.number}`);
+    expect(order).toContain("me#2");
+    expect(order).toContain("me#3");
+    expect(order).toContain("other#7");
+    // Folded (parked) items and other repos are not on the walk.
+    expect(order).not.toContain("me#4");
+    expect(order).not.toContain("elsewhere#1");
+    expect(order.indexOf("me#3")).toBeLessThan(order.indexOf("other#7"));
+  });
+});
+
+describe("stepWalk", () => {
+  it("J from nothing open goes to the top; K to the bottom; null past an end", () => {
+    const order = walk();
+    expect(stepWalk(order, null, 1)).toBe(order[0]);
+    expect(stepWalk(order, null, -1)).toBe(order.at(-1));
+    const last = order.at(-1)!;
+    expect(stepWalk(order, { threadId: last.threadId, number: last.number }, 1)).toBeNull();
+  });
+});
+
+describe("nextTestStop", () => {
+  it("goes to the next item waiting for a test, across chats, wrapping round", () => {
+    const order = walk();
+    expect(nextTestStop(order, { threadId: "me", number: 3 })).toMatchObject({
+      threadId: "other",
+      number: 7,
+      environmentId: "env-b",
+    });
+    expect(nextTestStop(order, { threadId: "other", number: 7 })).toMatchObject({
+      threadId: "me",
+      number: 3,
+    });
+  });
+
+  it("is null when nothing else waits for a test", () => {
+    const order = walk().filter((stop) => !(stop.threadId === "other"));
+    expect(nextTestStop(order, { threadId: "me", number: 3 })).toBeNull();
+  });
+});
+
+describe("otherItems", () => {
+  it("lists the repo's other chats' items that need Rigo, to test first, not this chat's", () => {
+    const items = otherItems(home, "precon", "me");
+    expect(items.map((item) => [item.threadId, item.number, item.toTest])).toEqual([
+      ["other", 7, true],
+      ["other", 9, false],
+    ]);
+  });
+
+  it("is empty off the hub or for a chat with no repo", () => {
+    expect(otherItems(null, "precon", "me")).toEqual([]);
+    expect(otherItems(home, null, "me")).toEqual([]);
+  });
+});
+
+describe("rightPanelWidthKey", () => {
+  it("keeps one right-panel width on the one page for both toggle states and every chat", () => {
+    const keys = [true, false].flatMap((itemsView) =>
+      ["a", "b"].map((threadKey) => rightPanelWidthKey({ onePage: true, itemsView, threadKey })),
+    );
+    expect(new Set(keys)).toEqual(new Set([ONE_PAGE_PANEL_WIDTH_KEY]));
+  });
+
+  it("keeps the old per-chat, per-view widths with the flag off", () => {
+    expect(rightPanelWidthKey({ onePage: false, itemsView: true, threadKey: "a" })).not.toBe(
+      rightPanelWidthKey({ onePage: false, itemsView: false, threadKey: "a" }),
+    );
+  });
+});
+
+describe("the middle column keeps its width", () => {
+  it("has the list beside it in both toggle states once the chat has items", () => {
+    // With the list in both states and one right-panel width, the middle is the rest: the same.
+    for (const view of ["items", "chat"] as const)
+      expect(onePageListShown({ view, loaded: true, empty: false })).toBe(true);
   });
 });
