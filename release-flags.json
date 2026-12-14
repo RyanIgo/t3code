@@ -7,7 +7,7 @@
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     },
     "647b3619f620": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Per-machine hub keys and per-chat tokens: the hub refuses a chat's Work Items change unless its token proves the chat it came from; a machine's changed key waits for Rigo's Allow on Needs you",
       "item": "#88 Per-machine hub keys and per-chat tokens"
     },
