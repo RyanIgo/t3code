@@ -11,6 +11,7 @@ import {
   batchStages,
   checkReleaseFix,
   cutReleaseBranch,
+  gitStageReader,
   parseStages,
   releaseFlagsText,
   shippedFlags,
@@ -466,5 +467,99 @@ describe("staged cut: other items on a shared flag cap it at their latest event 
     ];
     expect(batchStages(items, [2], { 2: "dev" })).toEqual({ shared: "dev" });
     expect(batchStages(items, [2], { 2: "everyone" })).toEqual({ shared: "me" });
+  });
+});
+
+// Batch #17 was cut before stage records: the cut set #88's flag to everyone, then its release
+// commit b95784d0ea put it back to dev. Its used batch has no release.stages, so the planner
+// assumed everyone and a later batch of a sibling on the flag widened it.
+describe("staged cut: a shipped batch's stage comes from its release commit (flag 8777bf564368)", () => {
+  const item88 = {
+    id: "wi_88",
+    number: 88,
+    flagged: true,
+    flag: { name: "keys", approved: "everyone", approvedAt: "2026-12-14T09:00:00Z" },
+    deployedAt: "2026-12-14T12:00:00Z",
+  };
+  const sibling = { id: "wi_99", number: 99, flagged: true, flag: { name: "keys" } };
+  const batch17 = (commit) => ({
+    id: "b17",
+    number: 17,
+    status: "used",
+    items: [88],
+    usedAt: "2026-12-14T12:00:00Z",
+    release: { branch: "release/b17-x", commit, flags: ["keys"] },
+  });
+
+  it("the batch #17 history in git: the release commit's dev holds the sibling batch at dev", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-cut-"));
+    const git = (...args) =>
+      NodeChildProcess.execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "fleet/dev");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    const write = (stage) =>
+      NodeFS.writeFileSync(NodePath.join(dir, "release-flags.json"), file({ keys: { stage } }));
+    write("dev");
+    git("add", ".");
+    git("commit", "-q", "-m", "base");
+    git("checkout", "-q", "-b", "release/b17-x");
+    write("everyone");
+    git("commit", "-qam", "Release batch #17: flags on");
+    write("dev");
+    git("commit", "-qam", "Put #88 back to dev");
+    const fix = git("rev-parse", "HEAD");
+    git("checkout", "-q", "fleet/dev");
+    const plan = batchStagePlan([item88, sibling], [99], {}, { keys: "everyone" }, [batch17(fix)], {
+      readStage: gitStageReader(dir),
+    });
+    expect(plan.stages).toEqual({ keys: "dev" });
+    expect(plan.conflicts[0].leftOut).toEqual([
+      { number: 88, stage: "dev", why: `shipped at it in batch #17 (${fix.slice(0, 10)})` },
+    ]);
+    // An unknown commit can't be read: null, after trying to fetch it.
+    expect(gitStageReader(dir)({ commit: "0123456789abcdef" }, "keys")).toBeNull();
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("the release commit beats the stages the cut recorded", () => {
+    const recorded = {
+      ...batch17("abcdef1234"),
+      release: { ...batch17("abcdef1234").release, stages: { keys: "everyone" } },
+    };
+    const stages = batchStages([item88, sibling], [99], {}, {}, [recorded], {
+      readStage: () => "me",
+    });
+    expect(stages).toEqual({ keys: "me" });
+  });
+
+  it("unreadable, nothing recorded: the narrower of the flag now and the approval, marked unknown", () => {
+    const unreadable = { readStage: () => null };
+    const plan = batchStagePlan(
+      [item88, sibling],
+      [99],
+      {},
+      { keys: "dev" },
+      [batch17("abcdef1234")],
+      unreadable,
+    );
+    expect(plan.stages).toEqual({ keys: "dev" });
+    expect(plan.conflicts[0].leftOut[0].why).toMatch(/stage unknown .*assumed dev/);
+    const approvedMe = { ...item88, flag: { ...item88.flag, approved: "me" } };
+    expect(
+      batchStages(
+        [approvedMe, sibling],
+        [99],
+        {},
+        { keys: "everyone" },
+        [batch17("abcdef1234")],
+        unreadable,
+      ),
+    ).toEqual({ keys: "me" });
+    // No release record at all (a deploy before release branches): the same, never everyone.
+    const bare = { ...batch17(undefined), release: undefined };
+    expect(batchStages([item88, sibling], [99], {}, {}, [bare], unreadable)).toEqual({
+      keys: "dev",
+    });
   });
 });

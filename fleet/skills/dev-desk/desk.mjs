@@ -30,6 +30,7 @@ import {
   batchStagePlan,
   checkReleaseFix,
   cutReleaseBranch,
+  gitStageReader,
   parseStages,
   FLAGS_FILE,
   shippedFlags,
@@ -1139,6 +1140,7 @@ async function items(sub, allArgs) {
             overrides,
             flagStagesAt(cwd, base),
             answer.body.batches,
+            { readStage: gitStageReader(cwd) },
           )
         : { stages: {}, conflicts: [] };
       const { stages } = plan;
