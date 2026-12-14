@@ -17,6 +17,7 @@ import {
 import type { ReactNode } from "react";
 
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 
@@ -82,7 +83,7 @@ export function SidebarViewSwitch(props: {
 }
 
 /** Where a chat stands, as one dot: working, waiting on you, failed, finished or quiet. */
-export function statusDot(status: string | undefined, unread = false): string {
+function statusDot(status: string | undefined, unread = false): string {
   if (status === "working" || status === "preparing") return "bg-info";
   if (status === "approval" || status === "input" || status === "request") return "bg-warning";
   if (status === "failed" || status === "limited") return "bg-destructive";
@@ -194,7 +195,6 @@ function PinnedRow(props: {
       </button>
       <button
         type="button"
-        title={`${title} · ${word}`}
         onClick={props.onOpen}
         disabled={!info}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 text-left text-sm disabled:cursor-default disabled:text-muted-foreground"
@@ -209,7 +209,6 @@ function PinnedRow(props: {
       <button
         type="button"
         aria-label={`Unpin ${title}`}
-        title="Unpin"
         onClick={props.onUnpin}
         className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground max-md:opacity-100"
       >
@@ -232,14 +231,23 @@ export function ReviewLines(props: { readonly onOpen?: () => void }) {
       <ul className="flex flex-col">
         {groups.map((group) => (
           <li key={group.threadId}>
-            <button
-              type="button"
-              title={group.rows.map((row) => `#${row.item.number} ${row.item.title}`).join("\n")}
-              onClick={() => {
-                props.onOpen?.();
-                openItem(group, group.rows[0]!.item.number);
-              }}
-              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60"
+            <SharedTooltipTrigger
+              side="right"
+              label={
+                <span className="whitespace-pre-line">
+                  {group.rows.map((row) => `#${row.item.number} ${row.item.title}`).join("\n")}
+                </span>
+              }
+              render={
+                <button
+                  type="button"
+                  onClick={() => {
+                    props.onOpen?.();
+                    openItem(group, group.rows[0]!.item.number);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60"
+                />
+              }
             >
               <span className="min-w-0 flex-1 truncate">
                 {group.chat ?? group.app ?? "A chat"}
@@ -250,7 +258,7 @@ export function ReviewLines(props: { readonly onOpen?: () => void }) {
               <span className="shrink-0 rounded-full bg-info/15 px-1.5 text-2xs leading-4 font-semibold text-info-foreground">
                 {group.rows.length}
               </span>
-            </button>
+            </SharedTooltipTrigger>
           </li>
         ))}
       </ul>
@@ -311,22 +319,31 @@ export function NeedIconRows(props: {
         const Icon = NEED_ICONS[view.icon];
         return (
           <li key={key}>
-            <button
-              type="button"
-              title={[view.title, view.hover].filter(Boolean).join("\n")}
-              aria-current={props.openKey === key ? "true" : undefined}
-              onClick={() => props.onOpen(key)}
-              className={cn(
-                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60",
-                props.openKey === key && "bg-accent",
-              )}
+            <SharedTooltipTrigger
+              side="right"
+              label={
+                <span className="whitespace-pre-line">
+                  {[view.title, view.hover].filter(Boolean).join("\n")}
+                </span>
+              }
+              render={
+                <button
+                  type="button"
+                  aria-current={props.openKey === key ? "true" : undefined}
+                  onClick={() => props.onOpen(key)}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60",
+                    props.openKey === key && "bg-accent",
+                  )}
+                />
+              }
             >
               <Icon
                 aria-label={view.icon}
                 className={cn("size-3.5 shrink-0", view.red ? "text-destructive" : "text-warning")}
               />
               <span className="min-w-0 flex-1 truncate">{view.title}</span>
-            </button>
+            </SharedTooltipTrigger>
           </li>
         );
       })}

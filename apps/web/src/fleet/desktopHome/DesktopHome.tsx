@@ -357,7 +357,9 @@ function ColumnViews(props: {
   const openChat = useOpenChat();
   const { chats, byKey } = useFleetChats(NO_QUIET);
   const rows = (
-    groups.typed ? groups.typed.flatMap((group) => group.rows) : [...groups.urgent, ...groups.answers]
+    groups.typed
+      ? groups.typed.flatMap((group) => group.rows)
+      : [...groups.urgent, ...groups.answers]
   ).map((row) => ({ key: rowKey(row), row }));
   const agents = agentsAtWork(home.repos, now.getTime()).reduce(
     (sum, group) => sum + group.agents.length,
@@ -395,10 +397,7 @@ function ColumnViews(props: {
             <EverythingElse now={now} />
           </>
         ) : view === "pinned" ? (
-          <PinnedList
-            chats={pinned}
-            onOpen={(ref) => openChat(ref.threadId, ref.environmentId)}
-          />
+          <PinnedList chats={pinned} onOpen={(ref) => openChat(ref.threadId, ref.environmentId)} />
         ) : (
           <ReposList repos={home.repos} nowMs={now.getTime()} onOpen={props.onShowRepo} />
         )}

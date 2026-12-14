@@ -38,7 +38,13 @@ import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
 import { useSidebarMobile } from "~/components/ui/sidebar";
 import { useReleaseFlag } from "../releaseFlags";
-import { PinnedList, type PinnedChatInfo, SIDEBAR_VIEWS_FLAG, SidebarViewSwitch, useSidebarView } from "./SidebarViews";
+import {
+  PinnedList,
+  type PinnedChatInfo,
+  SIDEBAR_VIEWS_FLAG,
+  SidebarViewSwitch,
+  useSidebarView,
+} from "./SidebarViews";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
