@@ -30,6 +30,11 @@
       "stage": "dev",
       "what": "Chat page: the mic is always in the composer (opens Voice settings when voice isn't set up), a pull request tab closes itself once its PR merges, and the chat header no longer repeats the repo the breadcrumb shows",
       "item": "#126 Chat page: dictation, merged PRs close, header without repeats"
+    },
+    "f8d7d44b12d7": {
+      "stage": "dev",
+      "what": "Sidebar views Needs me | Pinned | Repos (no Active): Needs you as icons, For your review one line per chat, an Agents working count; chats pinned per person on the hub, drag to sort; the Repos list busiest first",
+      "item": "#127 Sidebar: Needs me, Pinned and Repos views"
     }
   }
 }
