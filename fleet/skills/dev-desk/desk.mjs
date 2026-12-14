@@ -36,7 +36,7 @@ import {
   unbatchedUnflagged,
 } from "./releaseCut.mjs";
 import { flagBody } from "./flagArgs.mjs";
-import { hubServerCommit, releaseServerGap } from "./releaseChanges.mjs";
+import { deployDoneServerGap, hubServerCommit } from "./releaseChanges.mjs";
 
 function fail(message) {
   console.error(message);
@@ -1293,11 +1293,25 @@ async function items(sub, allArgs) {
     if (action === "done" && options["server-skip"]) {
       serverNote = ` (server build skipped: ${options["server-skip"]})`;
     } else if (action === "done") {
-      // The bound batch's recorded release commit, not this checkout's HEAD: an older checkout
-      // must not pass a release whose server code the hub's build lacks.
-      const state = await call(`${path}?reader=agent`);
-      const running = (state.body?.deploys ?? []).find((deploy) => deploy.status === "running");
-      const batch = (state.body?.batches ?? []).find((entry) => entry.id === running?.batch);
+      // Checked against the bound batch's recorded release commit, failing closed (see
+      // deployDoneServerGap): a lookup that fails never stands in for "no build needed".
+      let state;
+      try {
+        const response = await fetch(`${hubUrl()}${path}?reader=agent`, {
+          headers: chatHeaders(),
+          signal: AbortSignal.timeout(20_000),
+        });
+        const raw = await response.text();
+        let body = null;
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          state = { error: `unreadable answer, status ${response.status}` };
+        }
+        state ??= { status: response.status, body };
+      } catch (error) {
+        state = { error: error.cause?.code ?? error.message };
+      }
       let root = "";
       try {
         root = NodeChildProcess.execFileSync("git", ["rev-parse", "--show-toplevel"], {
@@ -1305,20 +1319,11 @@ async function items(sub, allArgs) {
           stdio: ["ignore", "pipe", "ignore"],
         }).trim();
       } catch {}
-      const fleet = root && NodeFS.existsSync(NodePath.join(root, "fleet", "build-server.sh"));
-      let gap = null;
-      if (batch?.release?.commit) {
-        try {
-          gap = releaseServerGap(root, {
-            built: await hubServerCommit(hubUrl()),
-            release: batch.release.commit,
-          });
-        } catch (error) {
-          gap = `Couldn't read the hub's server build (${error.message}).`;
-        }
-      } else if (batch && fleet) {
-        gap = `Batch #${batch.number} has no recorded release commit to check the server build against (items release cut ${batch.number}).`;
-      }
+      const gap = await deployDoneServerGap({
+        state,
+        root,
+        readBuilt: () => hubServerCommit(hubUrl()),
+      });
       if (gap)
         fail(`${gap}\nThen run deploy done again, or record why not: --server-skip "<why>".`);
     }

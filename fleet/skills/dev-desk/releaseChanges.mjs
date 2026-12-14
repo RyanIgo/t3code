@@ -68,44 +68,68 @@ const hasCommit = (root, commit) => {
   }
 };
 
-/** The commit of the hub's current fleet server build, or null when it has none. */
+/** The commit of the hub's current fleet server build; throws when it can't be read. */
 export async function hubServerCommit(hub, channel = "main") {
   const response = await fetch(`${hub}/fleet/server/${channel}/meta.json`, {
     signal: AbortSignal.timeout(15_000),
   });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`the hub answered ${response.status}`);
-  const meta = await response.json();
-  return typeof meta?.commit === "string" && meta.commit ? meta.commit : null;
+  if (!response.ok) throw new Error(`meta.json: the hub answered ${response.status}`);
+  const meta = JSON.parse(await response.text());
+  if (typeof meta?.commit !== "string" || !meta.commit) throw new Error("meta.json has no commit");
+  return meta.commit;
 }
 
 /**
- * For `items deploy done`: why the machines' server build (`built`, the hub's meta.json commit)
- * lacks server changes of `release`, the bound batch's recorded release commit. Checked against
- * that commit wherever it runs (not this checkout's HEAD); fetched from origin when missing here.
- * null when the release has no fleet/build-server.sh (another repo) or the build is current.
+ * For `items deploy done`: why it must not record the deploy yet, or null. Fails closed (any
+ * lookup or git failure refuses; only --server-skip gets past) and checks the bound batch's
+ * release commit, never this checkout's HEAD. A release without fleet/build-server.sh passes.
  */
-export function releaseServerGap(root, { built, release }) {
-  if (!root)
-    return "Run deploy done from a checkout of the repo: it checks the release's server build.";
-  if (!hasCommit(root, release)) {
-    try {
-      git(root, ["fetch", "--quiet", "origin", release]);
-    } catch {}
-    if (!hasCommit(root, release))
-      return `The release commit ${release} isn't in this checkout and couldn't be fetched; fetch it (git fetch origin <release branch>) and run deploy done again.`;
-  }
+export async function deployDoneServerGap({ state, root, readBuilt }) {
   try {
-    git(root, ["cat-file", "-e", `${release}:fleet/build-server.sh`]);
-  } catch {
-    return null;
+    const body = state?.body;
+    if (!state || state.error || !(state.status >= 200 && state.status < 300))
+      return `Couldn't read this chat's deploys from the hub (${state?.error ?? `it answered ${state?.status}`}).`;
+    if (!body || typeof body !== "object" || !Array.isArray(body.deploys))
+      return "The hub's answer has no deploys to check.";
+    const running = body.deploys.find((deploy) => deploy?.status === "running");
+    if (!running) return "There is no running deploy on the hub (items deploy start first).";
+    const batch = (Array.isArray(body.batches) ? body.batches : []).find(
+      (entry) => entry?.id === running.batch,
+    );
+    if (!batch) return `The running deploy's batch (${running.batch ?? "none"}) isn't on the hub.`;
+    const release = batch.release?.commit;
+    if (typeof release !== "string" || !/^[0-9a-f]{7,64}$/.test(release))
+      return `Batch #${batch.number} has no recorded release commit to check the server build against (items release cut ${batch.number}).`;
+    if (!root)
+      return "Run deploy done from a checkout of the repo: it checks the release's server build.";
+    if (!hasCommit(root, release)) {
+      try {
+        git(root, ["fetch", "--quiet", "origin", release]);
+      } catch {}
+      if (!hasCommit(root, release))
+        return `The release commit ${release} isn't in this checkout and couldn't be fetched; fetch it (git fetch origin <release branch>) and run deploy done again.`;
+    }
+    const fleet = git(root, ["ls-tree", "--name-only", release, "--", "fleet/build-server.sh"]);
+    if (!fleet.trim()) return null;
+    let built;
+    try {
+      built = await readBuilt();
+    } catch (error) {
+      return `Couldn't read the hub's server build (${error.message}).`;
+    }
+    if (!hasCommit(root, built)) {
+      try {
+        git(root, ["fetch", "--quiet", "origin", built]);
+      } catch {}
+    }
+    return serverBuildGap({
+      built,
+      release: release.slice(0, 10),
+      changed: changedSince(root, built, SERVER_PATHS, release),
+    });
+  } catch (error) {
+    return `The server build check failed (${error.message}).`;
   }
-  const short = release.slice(0, 10);
-  return serverBuildGap({
-    built,
-    release: short,
-    changed: built ? changedSince(root, built, SERVER_PATHS, release) : null,
-  });
 }
 
 function hubUrl() {

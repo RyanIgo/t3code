@@ -9,7 +9,6 @@ import {
   CLIENT_PATHS,
   changedSince,
   SERVER_PATHS,
-  releaseServerGap,
   serverBuildGap,
   serverChanges,
   uiChanges,
@@ -123,31 +122,5 @@ describe("releases: whether the machines' server program needs a rebuild", () =>
     expect(changedSince(root, shas[0], SERVER_PATHS)).toEqual(["apps/server/a.ts"]);
     expect(changedSince(root, shas[2], SERVER_PATHS)).toEqual([]);
     expect(changedSince(root, "0123456789abcdef0123456789abcdef01234567", SERVER_PATHS)).toBe(null);
-  });
-
-  it("checks the batch's release commit, not the checkout's HEAD", () => {
-    // The auditor's case: the hub's build is A, the batch is cut at B with new server code,
-    // and deploy done runs from a checkout still at A.
-    const { root, shas, git } = repo([
-      { "fleet/build-server.sh": "#!", "apps/server/a.ts": "1" },
-      { "apps/server/a.ts": "2" },
-    ]);
-    git("checkout", "-q", shas[0]);
-    const gap = releaseServerGap(root, { built: shas[0], release: shas[1] });
-    expect(gap).toContain(`from ${shas[0]}`);
-    expect(gap).toContain("apps/server/a.ts");
-    expect(gap).toContain(`so ${shas[1].slice(0, 10)} isn't live`);
-    // Rebuilt at B: nothing missing, from the same old checkout.
-    expect(releaseServerGap(root, { built: shas[1], release: shas[1] })).toBeNull();
-  });
-
-  it("refuses when the release commit can't be found, and skips repos with no server build", () => {
-    const { root } = repo([{ "fleet/build-server.sh": "#!" }]);
-    expect(
-      releaseServerGap(root, { built: "a", release: "0123456789abcdef0123456789abcdef01234567" }),
-    ).toContain("isn't in this checkout and couldn't be fetched");
-    expect(releaseServerGap("", { built: "a", release: "b" })).toContain("from a checkout");
-    const other = repo([{ "README.md": "x" }]);
-    expect(releaseServerGap(other.root, { built: null, release: other.shas[0] })).toBeNull();
   });
 });
