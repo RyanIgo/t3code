@@ -41,7 +41,7 @@ desk role auditor                                 # asks Rigo; the chat is the a
 desk items show                                   # grouped by status, with recent comments; prints the mode
 desk items add bug|fix|feature "<title>" [--details "…"] [--status sorted|added]
 desk items status <#n> agent|test                 # added → sorted → agent → test → done (Done is Rigo's)
-desk items status <#n> waiting|parked "<reason>"
+desk items status <#n> waiting|parked "<reason>"   # refused while a question to Rigo is open on it (#115): unask/unblock it first, or leave the item where he sees it
 desk items progress <#n> planned|helper|building|merged "<one line>"   # merged: "<sha>: <what>"; helper part: "<chat id>: <part>"
 desk items note <#n> "Fixed in <sha>: <what to look at, link>"
 desk items test <#n> "<what to check>" --build <sha> --preview <url> --pass "<what passing looks like>" [--where phone|computer] [--replace <card id>]
@@ -60,7 +60,7 @@ desk items verify <#n> "<what was checked>" --result "<command and its output>" 
 desk items flag <#n> none "<why>" | flagged | reverted <revert sha> | live <build> | merged-again
 desk items brief <#n> --worktree <path> --branch <branch> [--dev <dev branch>] [--fix]
 desk items brief release <batch #> [--worktree <path>]
-desk items release show|propose|cut|hand|cleanup|withdraw …
+desk items release show|propose|cut|fix|hand|cleanup|withdraw …   # fix <batch #> --at <sha>: a fix pushed on the release branch becomes the batch's release commit (#117)
 desk items deploy start [--batch <#>] | step "<what>" | wait "<why>" --item <#n> | done "<what went out>" --pr <url> | failed "<why>" | rollback "<what>"
 desk asks [none]                                  # what this chat still has in Rigo's court
 desk image <id> <file>                            # save a pasted screenshot
@@ -124,7 +124,7 @@ desk audit list | audit summary [--since <iso>]
 **Flags in detail**
 
 - The preview is a dev build, so every flag is on there. Entry: `"<id>": { "stage": "dev", "what": "…", "item": "<chat> #<n> <title>" }`. A repo without `release-flags.json` uses its own flag, off on live by default. Rigo can take a flag to Me on the card (live for him only); copy his stage into the file.
-- `items flag <#n> flagged` takes back a `none`. An item whose flag Rigo switched off counts as unflaggable. After its merge is reverted, `items flag <#n> reverted <revert sha>` (the hub checks it against git).
+- `items flag <#n> flagged` puts the item behind its flag: it takes back a `none` and switches the flag on (#112; a done legacy item stops blocking batches). An item whose flag Rigo switched off counts as unflaggable. After its merge is reverted, `items flag <#n> reverted <revert sha>` (the hub checks it against git).
 
 ## 4. Helpers and wakes
 

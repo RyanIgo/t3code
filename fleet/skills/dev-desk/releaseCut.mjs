@@ -118,3 +118,47 @@ export function cutReleaseBranch({ cwd, base, branch, names, message, tmpIndex }
   git(cwd, ["branch", branch, commit]);
   return { from, commit, ...result };
 }
+
+const isAncestor = (cwd, older, newer) => {
+  try {
+    git(cwd, ["merge-base", "--is-ancestor", older, newer]);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Checks a fix on a batch's release branch before the hub moves its release commit: `at`
+ * is a commit on `branch` (its remote copy when there is one, else the local branch) that
+ * descends from the recorded commit. Returns the full sha; throws with the reason otherwise.
+ */
+export function checkReleaseFix({ cwd, branch, recorded, at }) {
+  const resolve = (ref) => {
+    try {
+      return git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    } catch {
+      return null;
+    }
+  };
+  const commit = resolve(at);
+  if (!commit) throw new Error(`${at} isn't a commit here (fetch the release branch first).`);
+  const was = resolve(recorded);
+  if (!was) throw new Error(`The recorded release commit ${recorded} isn't here; fetch it first.`);
+  if (commit === was) throw new Error(`The batch already records ${recorded.slice(0, 10)}.`);
+  const tips = [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`]
+    .map((ref) => [ref, resolve(ref)])
+    .filter(([, sha]) => sha);
+  if (tips.length === 0) throw new Error(`No branch ${branch} here (git fetch origin ${branch}).`);
+  // Pushed when there is a remote copy: the release scripts deploy what origin has.
+  const [ref, tip] = tips[0];
+  if (!isAncestor(cwd, commit, tip))
+    throw new Error(
+      `${commit.slice(0, 10)} isn't on ${branch} (${ref.replace("refs/", "")} is at ${tip.slice(0, 10)}). Commit the fix on the release branch and push it.`,
+    );
+  if (!isAncestor(cwd, was, commit))
+    throw new Error(
+      `${commit.slice(0, 10)} doesn't descend from the recorded release commit ${was.slice(0, 10)}; a fix goes on top of it.`,
+    );
+  return commit;
+}

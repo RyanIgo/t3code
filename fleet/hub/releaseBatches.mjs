@@ -220,12 +220,68 @@ export function changeBatches(
     const from =
       typeof body.from === "string" && /^[0-9a-f]{7,40}$/.test(body.from) ? body.from : null;
     if (!branch || !commit) return { error: "A release cut names its branch and commit." };
+    // A cut is recorded once. A fix on the release branch moves its commit with
+    // `items release fix`, which checks the new commit and logs the move.
+    if (batch.release)
+      return {
+        error: `Batch #${batch.number} already has release branch ${batch.release.branch} at ${batch.release.commit.slice(0, 10)}. After a fix on it: items release fix ${batch.number} --at <sha>.`,
+      };
     const flagsOn = (Array.isArray(body.flags) ? body.flags : [])
       .map((name) => String(name).trim().slice(0, 80))
       .filter(Boolean)
       .slice(0, MAX_ITEMS);
     batch.release = { branch, commit, from, flags: flagsOn, at, by: who };
     log(batch, at, who, "release branch cut", `${branch} at ${commit.slice(0, 10)}`);
+    return { state, batch };
+  }
+  if (op === "release-fix") {
+    // A fix committed on the batch's release branch (a build break found while releasing)
+    // moves the commit the release scripts deploy. The desk checked in git that the new commit is
+    // on that branch and descends from the recorded one; the hub checks it names that branch and
+    // the commit it records now, so a stale or mistyped fix can't move it.
+    if (rigo) return { error: "The dev thread records a fix on the release branch." };
+    if (batch.status !== "approved")
+      return {
+        error: `Batch #${batch.number} is ${batch.status}; only an approved batch's release moves.`,
+      };
+    if (!batch.release)
+      return {
+        error: `Batch #${batch.number} has no release branch yet: items release cut ${batch.number}.`,
+      };
+    const sha = (value) =>
+      typeof value === "string" && /^[0-9a-f]{7,40}$/.test(value) ? value : null;
+    const commit = sha(body.commit);
+    const previous = sha(body.previous);
+    if (!commit || !previous)
+      return { error: "A release fix names the new commit and the one it replaces." };
+    const recorded = batch.release.commit;
+    const same = (a, b) => a.startsWith(b) || b.startsWith(a);
+    if (text(body.branch) !== batch.release.branch)
+      return {
+        error: `Batch #${batch.number}'s release branch is ${batch.release.branch}, not ${text(body.branch) || "(none named)"}.`,
+      };
+    if (!same(previous, recorded))
+      return {
+        error: `Batch #${batch.number} records ${recorded.slice(0, 10)}, not ${previous.slice(0, 10)}; read the batch again (items release show) and retry.`,
+      };
+    if (same(commit, recorded))
+      return { error: `Batch #${batch.number} already records ${recorded.slice(0, 10)}.` };
+    const reason = text(body.reason);
+    batch.release = {
+      ...batch.release,
+      commit,
+      fixes: [
+        ...(batch.release.fixes ?? []),
+        { from: recorded, commit, at, by: who, ...(reason ? { reason } : {}) },
+      ].slice(-MAX_LOG),
+    };
+    log(
+      batch,
+      at,
+      who,
+      "release branch fixed",
+      `${batch.release.branch}: ${recorded.slice(0, 10)} -> ${commit.slice(0, 10)}${reason ? ` (${reason})` : ""}`,
+    );
     return { state, batch };
   }
   if (op === "release-hand") {
@@ -265,7 +321,7 @@ export function changeBatches(
   }
   return {
     error:
-      "release op is release-propose, release-approve, release-decline, release-snooze, release-cut, release-hand, release-withdraw or release-override",
+      "release op is release-propose, release-approve, release-decline, release-snooze, release-cut, release-fix, release-hand, release-withdraw or release-override",
   };
 }
 

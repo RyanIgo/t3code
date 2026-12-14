@@ -112,7 +112,7 @@ export function helperBrief(item, { chat, worktree, branch, dev, fix = false } =
     "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",
     `1. Now, before anything else: ${desk} progress ${num} building "<what you're about to do>" ${at}`,
     `2. If you can't go on (stuck, or a question): ${desk} block ${num} stuck|question "<what you need>" ${at}`,
-    `   Then stop and report back; don't guess. Your questions go to the dev thread first, not to Rigo: it answers what it can and escalates only Rigo's calls. Never ask to approve a deploy or release (the hub refuses it): you never deploy.`,
+    `   Then stop and report back; don't guess. Your question goes on Rigo's Needs you and the hub tells your dev thread, which takes it back and answers you when it's its own call; ask only what you can't settle from the brief and the code. Never ask to approve a deploy or release (the hub refuses it): you never deploy.`,
     `3. Every 15 minutes of work, or at each milestone: ${desk} progress ${num} building "<where you are>" ${at}`,
     `4. Once merged: ${desk} note ${num} "Merged into the dev branch at <sha>: <what changed, what to look at>" ${at}`,
     "   The hub tells the dev thread when you merge, block or ask; you needn't message it. Then end with: the merge sha, checks run and their result, and what passing looks like for Rigo.",

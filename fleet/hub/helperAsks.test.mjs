@@ -248,9 +248,11 @@ describe("#74: a helper's question goes to its dev thread first", () => {
     expect(stallOf(state.items[0], Date.parse("2026-12-10T11:30:00.000Z"))).toBeNull();
   });
 
-  it("the helper brief says questions go to the dev thread and approvals to deploy are refused", () => {
+  it("the helper brief says where questions go (Rigo's list, dev thread told) and approvals to deploy are refused", () => {
     const text = helperBrief({ number: 9, type: "fix", title: "T", comments: [] }, { chat: DEV });
-    expect(text).toContain("Your questions go to the dev thread first, not to Rigo");
+    expect(text).toContain(
+      "Your question goes on Rigo's Needs you and the hub tells your dev thread",
+    );
     expect(text).toContain("Never ask to approve a deploy or release");
     expect(text).not.toContain("stuck|approval|question");
   });
