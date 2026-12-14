@@ -1,6 +1,6 @@
 import { cn } from "~/lib/utils";
 
-import { useReviewQueueOn, withoutTests } from "../reviewQueue/reviewQueueData";
+import { withoutTests } from "../reviewQueue/reviewQueueData";
 import { type NeedsCount, useNeeds } from "./needsData";
 
 /**
@@ -33,9 +33,8 @@ export const needsGroupsText = (count: NeedsCount): string =>
  */
 export function useNeedsYouCount(): NeedsCount | null {
   const count = useNeeds().count ?? null;
-  // with the review queue on, test cards wait there, not in Needs you.
-  const reviewQueue = useReviewQueueOn();
-  return count && reviewQueue ? withoutTests(count) : count;
+  // Test cards wait in the review queue (For your review), not in Needs you.
+  return count ? withoutTests(count) : count;
 }
 
 /** The groups line under a Needs you heading. */

@@ -21,7 +21,6 @@ import {
 import { NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
 import { type TypeGroup } from "../needs/needTypes";
 import { ReviewQueue } from "../reviewQueue/ReviewQueue";
-import { useReviewQueueOn } from "../reviewQueue/reviewQueueData";
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
@@ -32,8 +31,6 @@ import {
   onMachine,
   shortLinks,
   ticketNext,
-  testGroupLines,
-  toTestByChat,
   type UrgentRow,
   urgentRowLink,
   askChatSource,
@@ -100,21 +97,11 @@ const typingIn = (event: KeyboardEvent) =>
     ),
   );
 
-type TestRow = ReturnType<typeof useUrgentRows>["data"]["toTest"][number];
-
-const testOpen = (row: TestRow): HomeOpen => ({
-  kind: "items",
-  threadId: row.threadId,
-  environmentId: row.environmentId ?? null,
-  item: row.item.number,
-});
-
 /** For you in walk order (J / K and the column), and how a pick lands in the home's address. */
 export function useHomeWalk(search: FleetHubSearch) {
   const { data: read, urgent: rows, chats } = useUrgentRows();
-  // with the review queue on, test cards wait there (For your review), not in Needs you.
-  const reviewQueue = useReviewQueueOn();
-  const data = reviewQueue ? { ...read, toTest: [] } : read;
+  // Test cards wait in the review queue (For your review), not in Needs you.
+  const data = { ...read, toTest: [] };
   const navigate = useNavigate();
   const links = useRepoLinks();
   const chatOf = useChatOf();
@@ -137,16 +124,7 @@ export function useHomeWalk(search: FleetHubSearch) {
   };
   const openByKey = (key: string | null, replace = false) => {
     if (key === null) return show(null, replace);
-    const test = data.toTest.find((row) => testKey(row.threadId, row.item.number) === key);
-    show(
-      test
-        ? testOpen({
-            ...test,
-            environmentId: test.environmentId ?? chatOf(test.threadId)?.environmentId ?? null,
-          })
-        : { kind: "row", key },
-      replace,
-    );
+    show({ kind: "row", key }, replace);
   };
   return {
     data,
@@ -232,11 +210,7 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       machines={machines.length}
       working={working.length}
       workingThreads={working.map((chat) => chat.threadId)}
-      chatTitle={(threadId) =>
-        data.toTest.find((row) => row.threadId === threadId)?.chat ??
-        chatOf(threadId)?.title ??
-        null
-      }
+      chatTitle={(threadId) => chatOf(threadId)?.title ?? null}
       steerText={steerText}
       onSteer={(text) => {
         setSteerText(text);
@@ -281,7 +255,7 @@ export function FleetHomeColumn() {
   const search = useLocation({
     select: (location) => columnSearch(location.pathname, location.search as FleetHubSearch),
   });
-  const { chats, groups, openKey, data, show, openByKey } = useHomeWalk(search);
+  const { chats, groups, openKey, show, openByKey } = useHomeWalk(search);
   // Steer and New ticket open beside the page you are on, not on the home.
   const [steer, setSteer] = useState<{ app: string | null; text: string } | null>(null);
   const [filing, setFiling] = useState(false);
@@ -301,13 +275,7 @@ export function FleetHomeColumn() {
         id={FOR_YOU_LIST_ID}
         className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3 scrollbar-gutter-both"
       >
-        <ForYou
-          groups={groups}
-          now={now}
-          toTest={data.toTest}
-          openKey={openKey}
-          onOpen={(key) => openByKey(key)}
-        />
+        <ForYou groups={groups} now={now} openKey={openKey} onOpen={(key) => openByKey(key)} />
         <ReviewQueue />
         <ReposList
           repos={home.repos}
@@ -733,10 +701,9 @@ function GroupTitle(props: {
   );
 }
 
-export function ForYou(props: {
+function ForYou(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
   readonly now: Date;
-  readonly toTest: ReadonlyArray<TestRow>;
   readonly openKey: string | null;
   readonly onOpen: (key: string) => void;
 }) {
@@ -747,10 +714,10 @@ export function ForYou(props: {
   // Types on: the number and its groups count exactly what is listed below (a chat's questions
   // one each, as its row says).
   const total = typed
-    ? typed.reduce((sum, group) => sum + group.count, 0) + props.toTest.length
+    ? typed.reduce((sum, group) => sum + group.count, 0)
     : needsYou
       ? needsYou.total
-      : groups.urgent.length + groups.answers.length + props.toTest.length;
+      : groups.urgent.length + groups.answers.length;
   return (
     <section className="flex flex-col gap-4">
       <h2 className="flex flex-wrap items-baseline gap-2 text-sm font-semibold">
@@ -758,10 +725,7 @@ export function ForYou(props: {
         <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{total}</span>
         {typed ? (
           <span className="text-xs font-normal text-muted-foreground">
-            {[
-              ...typed.map((group) => `${NEED_TYPE_LABEL[group.type]} ${group.count}`),
-              ...(props.toTest.length > 0 ? [`Test ${props.toTest.length}`] : []),
-            ].join(" · ")}
+            {typed.map((group) => `${NEED_TYPE_LABEL[group.type]} ${group.count}`).join(" · ")}
           </span>
         ) : needsYou ? (
           <NeedsGroupsLine count={needsYou} />
@@ -812,102 +776,8 @@ export function ForYou(props: {
           </ul>
         )}
       </div>
-      {props.toTest.length > 0 ? (
-        <div>
-          <GroupTitle title="Ready to test" count={props.toTest.length} tone="muted" />
-          <ReadyToTest toTest={props.toTest} openKey={props.openKey} onOpen={props.onOpen} />
-        </div>
-      ) : null}
       <EverythingElse now={now} />
     </section>
-  );
-}
-
-/**
- * Ready to test grouped by where it came from (#14): a header per chat (its name, repo and the
- * machine it runs on), its items under it. An item opens that chat's Work Items on the right.
- */
-function ReadyToTest(props: {
-  readonly toTest: ReadonlyArray<TestRow>;
-  readonly openKey: string | null;
-  readonly onOpen: (key: string) => void;
-}) {
-  const machineOf = useMachineOf();
-  const chatOf = useChatOf();
-  return (
-    <ul className="flex flex-col">
-      {toTestByChat(props.toTest).map((group, index) => {
-        const keys = group.rows.map((row) => testKey(row.threadId, row.item.number));
-        const active = props.openKey !== null && keys.includes(props.openKey);
-        const first = keys[0];
-        const lines = testGroupLines(
-          group,
-          chatOf(group.threadId)?.title ?? null,
-          machineOf(group.environmentId, group.machine, group.threadId),
-        );
-        return (
-          <li
-            key={group.threadId}
-            className={cn("flex flex-col py-1.5", index > 0 && "border-t border-border/60")}
-          >
-            {/* The chat's header opens its first item (#14). */}
-            <button
-              type="button"
-              onClick={() => first && props.onOpen(first)}
-              className={cn(
-                "flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted/70",
-                active && "bg-accent/60",
-              )}
-            >
-              <RepoBadge app={group.app ?? "?"} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-semibold">{lines.title}</span>
-                {lines.detail ? (
-                  <span className="block truncate text-2xs text-muted-foreground">
-                    {lines.detail}
-                  </span>
-                ) : null}
-              </span>
-              <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-                {group.rows.length}
-              </span>
-            </button>
-            <ul
-              className={cn(
-                "ms-4 mt-0.5 flex flex-col border-s-2 ps-1.5 transition-colors",
-                active ? "border-primary" : "border-border",
-              )}
-            >
-              {group.rows.map((row) => {
-                const key = testKey(row.threadId, row.item.number);
-                const selected = props.openKey === key;
-                return (
-                  <li key={row.id}>
-                    <button
-                      type="button"
-                      aria-current={selected ? "true" : undefined}
-                      onClick={() => props.onOpen(key)}
-                      className={cn(
-                        "flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted/70 active:bg-muted",
-                        selected && "bg-primary/10 font-medium text-foreground hover:bg-primary/15",
-                      )}
-                    >
-                      <TypeBadge type="test" className="size-5" />
-                      <span className="min-w-0 flex-1 truncate text-sm">
-                        #{row.item.number} {row.item.title}
-                      </span>
-                      <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-                        {row.toTest} check{row.toTest === 1 ? "" : "s"}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 

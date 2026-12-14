@@ -1,21 +1,14 @@
 import type { NeedsCount, ReviewRow } from "../needs/needsData";
 import { useNeeds } from "../needs/needsData";
-import { useReleaseFlag } from "../releaseFlags";
 
 /**
  * Fleet fork: the review queue. Finished work that needs desk time (test
  * cards, mockups and sheets to mark) is its own list under Needs you, apart from it: Needs you
- * keeps the one-tap decisions. Behind its release flag; off, test cards stay in Needs you.
+ * keeps the one-tap decisions.
  */
-const REVIEW_QUEUE_FLAG = "e83c09174d12";
 
 export type ReviewKind = ReviewRow["kind"];
 export type ReviewWhere = "phone" | "computer";
-
-/** Whether the review queue is on here (its release flag). */
-export function useReviewQueueOn(): boolean {
-  return useReleaseFlag(REVIEW_QUEUE_FLAG);
-}
 
 /** The queue's rows from the one Needs you read; empty off the hub or on an older hub. */
 export function useReviewRows(): ReadonlyArray<ReviewRow> {
