@@ -37,6 +37,8 @@ import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
 import { useSidebarMobile } from "~/components/ui/sidebar";
+import { useReleaseFlag } from "../releaseFlags";
+import { PinnedList, type PinnedChatInfo, SIDEBAR_VIEWS_FLAG, SidebarViewSwitch, useSidebarView } from "./SidebarViews";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
@@ -60,14 +62,31 @@ const REASONS: Record<NowReason, string> = {
 
 /** Which view the sidebar shows, and whether the fleet views apply (T3 opened from the hub). */
 export function useFleetSidebarView() {
-  const [view, setView] = useLocalStorage<FleetSidebarView, FleetSidebarView>(
+  const [stored, setStored] = useLocalStorage<FleetSidebarView, FleetSidebarView>(
     VIEW_KEY,
     "now",
     FleetSidebarView,
   );
+  const [picked, setPicked] = useSidebarView();
+  const viewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
   const onHub = useOnHub();
-  return { view: onHub ? view : "all", setView, onHub } as const;
+  // Behind the flag the tabs are Needs me | Pinned | Repos (the one choice the computer's column
+  // remembers too); T3's full list stays reachable from the footer's All chats.
+  const view: FleetDrawerView = !viewsOn
+    ? stored
+    : stored === "all"
+      ? "all"
+      : picked === "needs"
+        ? "now"
+        : picked;
+  const setView = (next: FleetDrawerView) => {
+    if (!viewsOn || next === "all") return setStored(next === "pinned" ? "now" : next);
+    setStored("now");
+    setPicked(next === "now" ? "needs" : next);
+  };
+  return { view: onHub ? view : "all", setView, onHub, viewsOn } as const;
 }
+type FleetDrawerView = FleetSidebarView | "pinned";
 
 export function useFleetChats(quietKeys: ReadonlySet<string>): {
   chats: FleetChat[];
@@ -102,10 +121,12 @@ export function FleetSidebarTabs({
   view,
   onChange,
   quietKeys,
+  viewsOn = false,
 }: {
-  view: FleetSidebarView;
-  onChange: (view: FleetSidebarView) => void;
+  view: FleetDrawerView;
+  onChange: (view: FleetDrawerView) => void;
   quietKeys: ReadonlySet<string>;
+  viewsOn?: boolean;
 }) {
   const { chats } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
@@ -115,6 +136,15 @@ export function FleetSidebarTabs({
   const nowCount = needsYou
     ? needsYou.total
     : buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
+  if (viewsOn)
+    return (
+      <SidebarViewSwitch
+        view={view === "now" || view === "all" ? "needs" : view}
+        onChange={(next) => onChange(next === "needs" ? "now" : next)}
+        needsCount={nowCount}
+        className="mx-2 mb-1"
+      />
+    );
   // One word list: Home and Repos, as on the tab bar and the column.
   const tab = (value: FleetSidebarView, label: ReactNode) => (
     <button
@@ -167,8 +197,11 @@ export function FleetSidebarList({
   view,
   renderThread,
   quietKeys,
+  onOpenThread,
 }: {
-  view: "now" | "repos";
+  /** Opens a pinned chat. */
+  onOpenThread?: (ref: { environmentId: string; threadId: string }) => void;
+  view: "now" | "repos" | "pinned";
   renderThread: (thread: EnvironmentThreadShell) => ReactNode;
   /** Chats T3 has settled or snoozed. */
   quietKeys: ReadonlySet<string>;
@@ -204,6 +237,25 @@ export function FleetSidebarList({
     const thread = byKey.get(chat.key);
     return thread ? <li key={chat.key}>{renderThread(thread)}</li> : null;
   };
+
+  if (view === "pinned") {
+    const pinned = new Map<string, PinnedChatInfo>();
+    for (const chat of chats) {
+      const thread = byKey.get(chat.key);
+      if (thread) pinned.set(chat.key, { thread, status: chat.status, unread: chat.unread });
+    }
+    return (
+      <div className="px-2">
+        <PinnedList
+          chats={pinned}
+          onOpen={(ref) => {
+            closeDrawer();
+            onOpenThread?.(ref);
+          }}
+        />
+      </div>
+    );
+  }
 
   if (view === "now") {
     const entries = buildNow(chats, hub);
