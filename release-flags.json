@@ -5,6 +5,11 @@
       "stage": "dev",
       "what": "Phone chat: the send row clears the bottom bar, and the collapsed composer keeps its mic (#28; also closes #18's typing-in-a-box gap)",
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
+    },
+    "fdd445b32855": {
+      "stage": "dev",
+      "what": "Sidebar Repos view: every repo always shown, A to Z, no quiet fold",
+      "item": "#137 Sidebar Repos view: all repos always shown, fixed order"
     }
   }
 }

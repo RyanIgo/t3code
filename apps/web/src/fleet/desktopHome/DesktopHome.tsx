@@ -63,6 +63,7 @@ import { columnSearch, historyFor } from "../navRules";
 import { useSidebar } from "~/components/ui/sidebar";
 import { linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
+import { useReleaseFlag } from "../releaseFlags";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import {
@@ -858,6 +859,8 @@ const GROUP_TONE_TEXT: Record<NeedType, string> = {
   "post-release": "text-foreground",
 };
 
+const FIXED_REPOS_FLAG = "fdd445b32855";
+
 /** Repos busiest first, one line each; a repo opens its page on the right. */
 function ReposList(props: {
   readonly repos: ReadonlyArray<HomeRepo>;
@@ -868,17 +871,25 @@ function ReposList(props: {
   const [showQuiet, setShowQuiet] = useState(false);
   const waiting = new Map(props.repos.map((repo) => [repo.app, waitingFor(repo.app, phone, repo)]));
   const empty = { chips: [], total: 0, red: 0 };
+  // Every repo, always, in one fixed order (A to Z), so a row never moves under the pointer.
+  const fixedOrder = useReleaseFlag(FIXED_REPOS_FLAG);
   const { busy, quiet } = orderRepos(
     props.repos,
     (repo) => waiting.get(repo.app) ?? empty,
     props.nowMs,
   );
-  const shown = showQuiet ? [...busy, ...quiet] : busy;
+  const shown = fixedOrder
+    ? props.repos.toSorted((a, b) => a.app.localeCompare(b.app))
+    : showQuiet
+      ? [...busy, ...quiet]
+      : busy;
   return (
     <section className="flex flex-col gap-1.5">
       <h2 className="flex items-baseline gap-2 text-sm font-semibold">
         Repos
-        <span className="text-xs font-normal text-muted-foreground">busiest first</span>
+        {fixedOrder ? null : (
+          <span className="text-xs font-normal text-muted-foreground">busiest first</span>
+        )}
       </h2>
       {props.repos.length === 0 ? (
         <Empty>Loading the repos…</Empty>
@@ -896,7 +907,7 @@ function ReposList(props: {
           ))}
         </ul>
       )}
-      {quiet.length > 0 ? (
+      {!fixedOrder && quiet.length > 0 ? (
         <button
           type="button"
           onClick={() => setShowQuiet(!showQuiet)}
