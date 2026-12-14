@@ -83,9 +83,13 @@ async function startHub(chatTokens, { seed } = {}) {
     return { status: response.status, body: parsed, text, headers: response.headers };
   };
   let cookie = null;
+  // saveKeys writes machine-keys.json.<pid>.tmp first; a directory there makes every save fail.
+  const blocker = NodePath.join(data, `machine-keys.json.${child.pid}.tmp`);
   return {
     call,
     data,
+    breakKeyWrites: () => NodeFS.mkdirSync(blocker),
+    fixKeyWrites: () => NodeFS.rmSync(blocker, { recursive: true, force: true }),
     /** Puts these machines in the hub's catalog (made-up targets, no logins). */
     catalog: async (environmentIds) => {
       const current = await call("/fleet/catalog");
@@ -378,5 +382,59 @@ describe("#88 on the running hub, flag off (behaviour unchanged)", () => {
   it("puts no machine-key entry on Needs you", async () => {
     const needs = (await hub.call("/fleet/needs")).body.needs;
     expect(needs.some((need) => need.machineKey !== undefined)).toBe(false);
+  });
+});
+
+describe("#88 when the key store can't be written (flag on)", () => {
+  let hub;
+  const keys = async () => (await hub.call("/fleet/machine-keys")).body;
+  const answer = (outcome) =>
+    hub.call(`/fleet/machine-keys/${ENV_A}`, {
+      method: "POST",
+      headers: hub.rigo(),
+      body: { outcome },
+    });
+  beforeAll(async () => {
+    hub = await startHub("on");
+    await hub.catalog([ENV_A]);
+    expect(await hub.signIn()).toBe(200);
+  });
+  afterAll(() => hub?.stop());
+
+  it("doesn't enrol a first key it couldn't save, and answers 503", async () => {
+    hub.breakKeyWrites();
+    expect((await hub.report(ENV_A, KEY_A, [DEV])).status).toBe(503);
+    expect((await keys()).machines).toEqual([]);
+    expect((await hub.create(DEV, asChat(DEV, chatToken(KEY_A, DEV)))).status).toBe(403);
+    hub.fixKeyWrites();
+    expect((await hub.report(ENV_A, KEY_A, [DEV])).status).toBe(200);
+    expect((await keys()).machines).toEqual([
+      expect.objectContaining({ environmentId: ENV_A, chats: 1 }),
+    ]);
+  });
+
+  it("doesn't pin a chat it couldn't save, and answers 503", async () => {
+    hub.breakKeyWrites();
+    expect((await hub.report(ENV_A, KEY_A, [DEV, OTHER])).status).toBe(503);
+    expect((await keys()).machines[0].chats).toBe(1);
+    expect((await hub.create(OTHER, asChat(OTHER, chatToken(KEY_A, OTHER)))).status).toBe(403);
+    hub.fixKeyWrites();
+  });
+
+  it("doesn't take an Allow it couldn't save, and answers 503", async () => {
+    expect((await hub.report(ENV_A, KEY_A2, [DEV])).status).toBe(403);
+    hub.breakKeyWrites();
+    expect((await answer("allow")).status).toBe(503);
+    expect((await keys()).waiting).toHaveLength(1);
+    expect((await hub.report(ENV_A, KEY_A2, [DEV])).status).toBe(403);
+    expect((await hub.create(DEV, asChat(DEV, chatToken(KEY_A, DEV)))).status).toBe(200);
+  });
+
+  it("doesn't take a Decline it couldn't save, and answers 503", async () => {
+    expect((await answer("decline")).status).toBe(503);
+    expect((await keys()).waiting).toHaveLength(1);
+    hub.fixKeyWrites();
+    expect((await answer("decline")).status).toBe(200);
+    expect((await keys()).waiting).toEqual([]);
   });
 });

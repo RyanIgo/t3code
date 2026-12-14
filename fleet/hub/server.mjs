@@ -1062,18 +1062,25 @@ function readKeys() {
   return !keysUnreadable;
 }
 readKeys();
+/**
+ * Saves `next` and only then makes it the hub's keys: a failed write leaves memory as it was, so
+ * nothing is trusted, pinned, allowed or declined that wouldn't survive a restart. True if saved.
+ */
 function keepKeys(next) {
-  if (keysUnreadable) return;
-  machineKeys = next;
+  if (keysUnreadable) return false;
   try {
     saveKeys(DATA_ROOT, next);
   } catch (error) {
-    log("machine keys not saved", { error: String(error) });
+    log("ERROR: machine keys not saved; nothing changed", { error: String(error) });
+    return false;
   }
+  machineKeys = next;
+  return true;
 }
 /**
  * #88: a chat report's machine key, checked and enrolled; its chats pinned to it once trusted.
- * True when the report may be taken (always while the flag is off).
+ * `ok` when the report may be taken (always while the flag is off); `unsaved` when the key store
+ * couldn't be written (flag on: the report is answered 503 and nothing is kept).
  */
 function trustReport(req, environmentId, machine, threads) {
   if (keysUnreadable && !readKeys()) {
@@ -1082,7 +1089,7 @@ function trustReport(req, environmentId, machine, threads) {
       environmentId,
       key: "keys file unreadable",
     });
-    return !CHAT_TOKENS_ON;
+    return { ok: !CHAT_TOKENS_ON };
   }
   const at = new Date().toISOString();
   const enrolled = enrollMachine(machineKeys, {
@@ -1105,8 +1112,13 @@ function trustReport(req, environmentId, machine, threads) {
     if (pinned.conflicts.length)
       log("chats reported by a second machine", { machine, chats: pinned.conflicts.length });
   }
-  if (enrolled.status !== "known" || JSON.stringify(next) !== JSON.stringify(machineKeys))
-    keepKeys(next);
+  if (JSON.stringify(next) !== JSON.stringify(machineKeys) && !keepKeys(next)) {
+    log(CHAT_TOKENS_ON ? "refused chats report: keys not saved" : "keys not saved", {
+      machine,
+      environmentId,
+    });
+    return { ok: !CHAT_TOKENS_ON, unsaved: CHAT_TOKENS_ON };
+  }
   if (enrolled.status === "enrolled") log("machine key enrolled", { machine, environmentId });
   if (enrolled.dropped)
     log("dropped a second new key while one waits for Rigo", { machine, environmentId });
@@ -1125,7 +1137,7 @@ function trustReport(req, environmentId, machine, threads) {
       environmentId,
       key: enrolled.status,
     });
-  return trusted || !CHAT_TOKENS_ON;
+  return { ok: trusted || !CHAT_TOKENS_ON };
 }
 /** #88: machines the hub knows from the saved catalog or an earlier chat report. */
 function catalogMachines() {
@@ -1501,7 +1513,17 @@ async function handleDesk(pathname, req, res) {
       return true;
     }
     // #88: only a machine with its hub key may say which chats it has (once the flag is on).
-    if (!trustReport(req, environmentId, text(body.machine, 80) ?? environmentId, body.threads)) {
+    const trust = trustReport(
+      req,
+      environmentId,
+      text(body.machine, 80) ?? environmentId,
+      body.threads,
+    );
+    if (trust.unsaved) {
+      send(res, 503, { error: "The hub couldn't save its machine keys; try again (#88)." });
+      return true;
+    }
+    if (!trust.ok) {
       send(res, 403, { error: "This machine's hub key isn't accepted (#88)." });
       return true;
     }
@@ -2351,7 +2373,11 @@ async function handleMachineKeys(pathname, req, res) {
       ? declineMachine(machineKeys, environmentId)
       : allowMachine(machineKeys, environmentId, new Date().toISOString());
   if (result.error) return (send(res, 404, { error: result.error }), true);
-  keepKeys(result.store);
+  if (!keepKeys(result.store))
+    return (
+      send(res, 503, { error: "The hub couldn't save that answer; nothing changed. Try again." }),
+      true
+    );
   log(body?.outcome === "decline" ? "machine key declined" : "machine key allowed", {
     environmentId,
   });
