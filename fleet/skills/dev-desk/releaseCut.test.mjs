@@ -289,127 +289,182 @@ describe("staged cut: items sharing a flag (flag 8777bf564368)", () => {
   });
 });
 
-// The auditor's replay of b68f1b0a6a: item 1 approved dev and item 2 (no stage) share a flag at
-// dev, and the batch is [2] only: the flag went to everyone and turned item 1 on, left out.
-describe("staged cut: unshipped items left out of the batch (flag 8777bf564368)", () => {
-  const items = (one = {}) => [
+// Another item on the shared flag, left out of the batch, caps the flag at its latest event: a
+// used batch that shipped it (at its deploy-done time, with the stage its cut recorded) or Rigo's
+// stage approval on its card. Reverted caps nothing. The batch here is item 2 alone, no stage.
+describe("staged cut: other items on a shared flag cap it at their latest event (flag 8777bf564368)", () => {
+  const T = (n) => `2026-12-15T10:${String(n).padStart(2, "0")}:00.000Z`;
+  /** Replays `events` on item 1: ["ship", stage] | ["approve", stage] | ["revert"]. */
+  const replay = (events) => {
+    const one = { id: "wi_1", number: 1, flagged: true, flag: { name: "shared" } };
+    const batches = [];
+    events.forEach(([kind, stage], index) => {
+      const at = T(index + 1);
+      if (kind === "ship") {
+        // deploy-done keeps the first deploy time, as the hub does.
+        one.deployedAt ??= at;
+        batches.push({
+          id: `b${index}`,
+          number: 10 + index,
+          status: "used",
+          items: [1],
+          usedAt: at,
+          release: { flags: [], stages: { shared: stage } },
+        });
+      }
+      if (kind === "approve") one.flag = { name: "shared", approved: stage, approvedAt: at };
+      if (kind === "revert") one.reverted = { at };
+    });
+    const items = [one, { id: "wi_2", number: 2, flagged: true, flag: { name: "shared" } }];
+    return batchStagePlan(items, [2], {}, { shared: "dev" }, batches);
+  };
+  const S = ["dev", "me", "everyone"];
+  const cases = [
+    // The auditor's cases.
+    { name: "approved dev, left out", events: [["approve", "dev"]], cap: "dev" },
     {
-      id: "wi_1",
-      number: 1,
-      flagged: true,
-      flag: { name: "shared", approved: "dev", approvedAt: "t" },
-      ...one,
+      name: "shipped dark at dev",
+      events: [
+        ["approve", "dev"],
+        ["ship", "dev"],
+      ],
+      cap: "dev",
     },
-    { id: "wi_2", number: 2, flagged: true, flag: { name: "shared" } },
+    {
+      name: "shipped dark, then approved everyone",
+      events: [
+        ["approve", "dev"],
+        ["ship", "dev"],
+        ["approve", "everyone"],
+      ],
+      cap: "everyone",
+    },
+    {
+      name: "shipped dark, approved everyone, shipped dark again (staged override)",
+      events: [
+        ["approve", "dev"],
+        ["ship", "dev"],
+        ["approve", "everyone"],
+        ["ship", "dev"],
+      ],
+      cap: "dev",
+    },
+    // Repeats and reverts.
+    { name: "shipped at everyone", events: [["ship", "everyone"]], cap: "everyone" },
+    {
+      name: "shipped me then everyone",
+      events: [
+        ["ship", "me"],
+        ["ship", "everyone"],
+      ],
+      cap: "everyone",
+    },
+    {
+      name: "shipped everyone then me",
+      events: [
+        ["ship", "everyone"],
+        ["ship", "me"],
+      ],
+      cap: "me",
+    },
+    {
+      name: "approved twice after shipping",
+      events: [
+        ["ship", "everyone"],
+        ["approve", "everyone"],
+        ["approve", "me"],
+      ],
+      cap: "me",
+    },
+    {
+      name: "approved me, then shipped everyone",
+      events: [
+        ["approve", "me"],
+        ["ship", "everyone"],
+      ],
+      cap: "everyone",
+    },
+    {
+      name: "reverted after shipping dark",
+      events: [["ship", "dev"], ["revert"]],
+      cap: "everyone",
+    },
+    {
+      name: "reverted, then approved dev",
+      events: [["revert"], ["approve", "dev"]],
+      cap: "everyone",
+    },
+    { name: "no event, flag at dev", events: [], cap: "dev" },
   ];
+  // Every two-event sequence too: the cap is always the latest event's stage.
+  for (const a of S)
+    for (const b of S)
+      for (const [x, y] of [
+        ["ship", "ship"],
+        ["ship", "approve"],
+        ["approve", "ship"],
+        ["approve", "approve"],
+      ])
+        cases.push({
+          name: `${x} ${a}, then ${y} ${b}`,
+          events: [
+            [x, a],
+            [y, b],
+          ],
+          cap: b,
+        });
 
-  it("a left-out item approved dev keeps the flag at dev, reported as a conflict", () => {
-    const plan = batchStagePlan(items(), [2], {}, { shared: "dev" });
-    expect(plan.stages).toEqual({ shared: "dev" });
-    expect(plan.conflicts).toEqual([
+  it.each(cases)("$name: the flag ships at $cap", ({ events, cap }) => {
+    const plan = replay(events);
+    expect(plan.stages).toEqual({ shared: cap });
+    const left = plan.conflicts[0]?.leftOut ?? [];
+    expect(left.map((entry) => [entry.number, entry.stage])).toEqual(
+      cap === "everyone" ? [] : [[1, cap]],
+    );
+  });
+
+  it("the conflict says why: the batch that shipped it, or its card", () => {
+    expect(replay([["ship", "dev"]]).conflicts[0].leftOut[0].why).toBe(
+      "shipped at it in batch #10",
+    );
+    expect(replay([["approve", "me"]]).conflicts[0].leftOut[0].why).toBe("approved on its card");
+  });
+
+  it("an unshipped item with no approval stays where the flag is now", () => {
+    const items = [
+      { id: "wi_1", number: 1, flagged: true, flag: { name: "shared" } },
+      { id: "wi_2", number: 2, flagged: true, flag: { name: "shared" } },
+    ];
+    expect(batchStages(items, [2], {}, { shared: "me" })).toEqual({ shared: "me" });
+    expect(batchStages(items, [2], {}, {})).toEqual({ shared: "dev" });
+  });
+
+  it("shipped outside any recorded batch: the flag's stage now, else everyone", () => {
+    const items = [
       {
-        name: "shared",
-        stage: "dev",
-        items: [{ number: 2, stage: "everyone (default)" }],
-        leftOut: [{ number: 1, stage: "dev", why: "approved, not shipped" }],
+        id: "wi_1",
+        number: 1,
+        flagged: true,
+        flag: { name: "shared" },
+        live: { build: "a", at: "t" },
       },
-    ]);
-  });
-
-  it("a left-out item with no approval stays where the flag is now", () => {
-    const unapproved = items({ flag: { name: "shared" } });
-    expect(batchStages(unapproved, [2], {}, { shared: "me" })).toEqual({ shared: "me" });
-    expect(batchStages(unapproved, [2], {}, {})).toEqual({ shared: "dev" });
-  });
-
-  it("a left-out item shipped at everyone (or reverted) holds nothing back", () => {
-    for (const done of [
-      { deployedAt: "t" },
-      { live: { build: "abc", at: "t" } },
-      { reverted: { at: "t" } },
-    ]) {
-      const plan = batchStagePlan(items(done), [2], {}, { shared: "everyone" });
-      expect(plan).toEqual({ stages: { shared: "everyone" }, conflicts: [] });
-    }
-  });
-});
-
-// The auditor's replay of 507a9aadcb: item 1 shipped dark at dev in batch #17 (flag still dev),
-// then a batch of item 2 alone (no stage) put the shared flag at everyone with no warning.
-describe("staged cut: items sharing a flag that already shipped (flag 8777bf564368)", () => {
-  const shippedDark = (one = {}) => [
-    {
-      id: "wi_1",
-      number: 1,
-      flagged: true,
-      flag: { name: "shared", approved: "dev", approvedAt: "2026-12-14T10:00:00Z" },
-      deployedAt: "2026-12-14T12:00:00Z",
-      ...one,
-    },
-    { id: "wi_2", number: 2, flagged: true, flag: { name: "shared" } },
-  ];
-  const batch17 = (stage) => [
-    {
-      id: "b17",
-      number: 17,
-      status: "used",
-      items: [1],
-      release: { flags: [], stages: { shared: stage } },
-    },
-  ];
-
-  it("shipped dark at dev: a later batch of item 2 keeps the flag at dev, naming item 1", () => {
-    const plan = batchStagePlan(shippedDark(), [2], {}, { shared: "dev" }, batch17("dev"));
-    expect(plan.stages).toEqual({ shared: "dev" });
-    expect(plan.conflicts[0].leftOut).toEqual([
-      { number: 1, stage: "dev", why: "shipped at it in batch #17" },
-    ]);
-  });
-
-  it("the recorded ship stage counts over the file and an approval from before it shipped", () => {
-    const items = shippedDark({
-      flag: { name: "shared", approved: "everyone", approvedAt: "2026-12-14T09:00:00Z" },
-    });
-    expect(batchStages(items, [2], {}, { shared: "everyone" }, batch17("me"))).toEqual({
-      shared: "me",
-    });
-  });
-
-  it("Rigo approving a wider stage after it shipped lets the flag widen", () => {
-    const items = shippedDark({
-      flag: { name: "shared", approved: "everyone", approvedAt: "2026-12-15T09:00:00Z" },
-    });
-    expect(batchStagePlan(items, [2], {}, { shared: "dev" }, batch17("dev"))).toEqual({
-      stages: { shared: "everyone" },
-      conflicts: [],
-    });
-  });
-
-  it("shipped at everyone: nothing held back", () => {
-    expect(
-      batchStagePlan(shippedDark(), [2], {}, { shared: "everyone" }, batch17("everyone")),
-    ).toEqual({ stages: { shared: "everyone" }, conflicts: [] });
-  });
-
-  it("shipped with no recorded stage: the flag's stage in the file now, else everyone", () => {
-    expect(batchStages(shippedDark(), [2], {}, { shared: "dev" }, [])).toEqual({ shared: "dev" });
-    expect(batchStages(shippedDark(), [2], {}, {}, [])).toEqual({ shared: "everyone" });
-  });
-
-  it("reverted after shipping dark: nothing held back", () => {
-    const items = shippedDark({ reverted: { at: "2026-12-14T13:00:00Z" } });
-    expect(batchStages(items, [2], {}, { shared: "dev" }, batch17("dev"))).toEqual({
-      shared: "everyone",
-    });
+      { id: "wi_2", number: 2, flagged: true, flag: { name: "shared" } },
+    ];
+    expect(batchStages(items, [2], {}, { shared: "dev" }, [])).toEqual({ shared: "dev" });
+    expect(batchStages(items, [2], {}, {}, [])).toEqual({ shared: "everyone" });
   });
 
   it("the batch's own explicit stages still apply under the cap", () => {
-    const items = shippedDark();
-    expect(batchStages(items, [2], { 2: "dev" }, { shared: "me" }, batch17("me"))).toEqual({
-      shared: "dev",
-    });
-    expect(batchStages(items, [2], { 2: "everyone" }, { shared: "me" }, batch17("me"))).toEqual({
-      shared: "me",
-    });
+    const items = [
+      {
+        id: "wi_1",
+        number: 1,
+        flagged: true,
+        flag: { name: "shared", approved: "me", approvedAt: "t" },
+      },
+      { id: "wi_2", number: 2, flagged: true, flag: { name: "shared" } },
+    ];
+    expect(batchStages(items, [2], { 2: "dev" })).toEqual({ shared: "dev" });
+    expect(batchStages(items, [2], { 2: "everyone" })).toEqual({ shared: "me" });
   });
 });

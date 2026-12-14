@@ -26,41 +26,41 @@ const STAGE_RANK = { dev: 0, me: 1, everyone: 2 };
 
 const lower = (a, b) => (STAGE_RANK[b] < STAGE_RANK[a] ? b : a);
 
-/** When the item went out (a deploy, or marked live), or null. */
-const shippedAt = (item) => item.deployedAt ?? item.live?.at ?? (item.live ? "" : null);
-
-/** The stage flag `name` went out at with `item`: its used batch's record, else `fallback`. */
-function shippedStage(item, name, batches, fallback) {
-  const batch = (batches ?? []).findLast(
-    (b) =>
-      b.status === "used" && (b.items ?? []).includes(item.number) && b.release?.stages?.[name],
-  );
-  return batch
-    ? { stage: batch.release.stages[name], why: `shipped at it in batch #${batch.number}` }
-    : fallback;
+/**
+ * Each time `item` went out on flag `name`: every used batch carrying it, at its deploy-done
+ * time, with the stage its cut recorded (no record: a pre-staging cut, which went to everyone).
+ */
+function shipEvents(item, name, batches) {
+  return (batches ?? [])
+    .filter((b) => b.status === "used" && (b.items ?? []).includes(item.number))
+    .map((b) => ({
+      at: b.usedAt ?? b.decidedAt ?? "",
+      stage: b.release?.stages?.[name] in STAGE_RANK ? b.release.stages[name] : "everyone",
+      why: `shipped at it in batch #${b.number}`,
+    }));
 }
 
 /**
- * How far another item on flag `name`, outside the batch, lets the flag go: reverted, nothing;
- * a stage Rigo approved after it shipped (or, unshipped, any approval); shipped, the stage it
- * went out at; unshipped, where the flag is now. `current` is each flag's stage at the cut's base.
+ * How far another item on flag `name`, outside the batch, lets the flag go: its latest event
+ * decides, a ship (shipEvents) or Rigo's latest stage approval on its card; reverted, nothing.
+ * With no event: shipped outside batches, the flag's stage now else everyone; unshipped, the
+ * flag's stage now else dev. `current` is each flag's stage at the cut's base.
  */
 function outsideCap(item, name, current, batches) {
   if (item.reverted) return null;
   const now = current[name] in STAGE_RANK ? current[name] : null;
-  const approved =
-    item.flag?.approvedAt && item.flag.approved in STAGE_RANK ? item.flag.approved : null;
-  const at = shippedAt(item);
-  if (at === null) {
-    if (approved) return { stage: approved, why: "approved, not shipped" };
-    return { stage: now ?? "dev", why: "not shipped; the flag's stage now" };
-  }
-  if (approved && item.flag.approvedAt > at)
-    return { stage: approved, why: "approved after it shipped" };
-  return shippedStage(item, name, batches, {
-    stage: now ?? "everyone",
-    why: now ? "shipped; the flag's stage now" : "shipped before staged cuts",
-  });
+  const events = shipEvents(item, name, batches);
+  if (item.flag?.approvedAt && item.flag.approved in STAGE_RANK)
+    events.push({
+      at: item.flag.approvedAt,
+      stage: item.flag.approved,
+      why: "approved on its card",
+    });
+  const latest = events.reduce((last, e) => (!last || e.at >= last.at ? e : last), null);
+  if (latest) return { stage: latest.stage, why: latest.why };
+  if (item.deployedAt || item.live)
+    return { stage: now ?? "everyone", why: now ? "shipped; the flag's stage now" : "shipped" };
+  return { stage: now ?? "dev", why: "not shipped; the flag's stage now" };
 }
 
 /**
