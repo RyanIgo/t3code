@@ -30,6 +30,11 @@
       "stage": "dev",
       "what": "Chat page: the mic is always in the composer (opens Voice settings when voice isn't set up), a pull request tab closes itself once its PR merges, and the chat header no longer repeats the repo the breadcrumb shows",
       "item": "#126 Chat page: dictation, merged PRs close, header without repeats"
+    },
+    "9a848f93b19c": {
+      "stage": "dev",
+      "what": "Repo page: agents and tickets as one kind of card (status, one-line summary, Last active, Preview); the preview shows the live chat beside its Work Items with Open full screen; + New ticket in the header opens the New ticket panel",
+      "item": "#128 Repo page: tickets as agents, card status and summary, preview with Pin"
     }
   }
 }

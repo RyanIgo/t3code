@@ -157,6 +157,7 @@ import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
 import { ChatTicketPanel, useTicketChatShown } from "../fleet/chatPage/ChatTicketPanel";
 import { chatTicketPlacement } from "../fleet/chatPage/chatTicket";
 import { useTabAttention } from "../fleet/review/useTabAttention";
+import { isChatOnly } from "../fleet/chatPopup/chatPopupMode";
 import {
   lendAppMessageSender,
   useIsReview,
@@ -4423,7 +4424,7 @@ export default function ChatView(props: ChatViewProps) {
         />
       ) : null}
 
-      {rightPanelPresent && activeThreadRef && !embedded ? (
+      {rightPanelPresent && activeThreadRef && !embedded && !isChatOnly ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
           sheet={shouldUsePlanSidebarSheet}
