@@ -11,9 +11,16 @@ export function PhoneItemsButton(props: {
   readonly environmentId: string;
   readonly threadId: string;
 }) {
+  // Off the hub nothing mounts, so the header never needs the sidebar the button reads.
+  return useOnHub() ? <PhoneOnlyItemsButton {...props} /> : null;
+}
+
+function PhoneOnlyItemsButton(props: {
+  readonly environmentId: string;
+  readonly threadId: string;
+}) {
   const { isMobile } = useSidebar();
-  const onHub = useOnHub();
-  return isMobile && onHub ? <ItemsButton {...props} /> : null;
+  return isMobile ? <ItemsButton {...props} /> : null;
 }
 
 function ItemsButton(props: { readonly environmentId: string; readonly threadId: string }) {

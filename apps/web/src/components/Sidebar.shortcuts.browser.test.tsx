@@ -17,6 +17,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { showT3Layout } from "../../test/t3Layout";
 import { act, render } from "../../test/render";
 
 // The socket is the only fake layer.
@@ -58,6 +59,7 @@ it("leaves thread shortcuts and their hints to the preview when their rules excl
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
   );
   await router.load();
+  using _t3Layout = showT3Layout();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,
@@ -115,6 +117,7 @@ it("waits on thread navigation shortcuts while a confirmation dialog is open", a
   const secondPath = `/${ENVIRONMENT_ID}/${second.id}`;
   const router = getRouter(createMemoryHistory({ initialEntries: [firstPath] }));
   await router.load();
+  using _t3Layout = showT3Layout();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,

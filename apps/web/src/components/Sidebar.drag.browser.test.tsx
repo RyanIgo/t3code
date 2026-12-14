@@ -15,6 +15,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { showT3Layout } from "../../test/t3Layout";
 import { act, render } from "../../test/render";
 import { makeThreadFixture } from "../test-fixtures";
 import { SidebarSearchResultRow } from "./sidebar/SidebarThreadRow";
@@ -47,6 +48,7 @@ it("shows the titled preview inside and outside search results from a collapsed 
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
   );
   await router.load();
+  using _t3Layout = showT3Layout();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,

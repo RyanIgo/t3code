@@ -51,10 +51,18 @@ export function ViewerMarkupButton(props: {
   readonly name: string;
   readonly onOpened: () => void;
 }) {
-  const onHub = useOnHub();
+  // Off the hub nothing mounts, so the viewer never needs the router the button reads.
+  return useOnHub() ? <HubViewerMarkupButton {...props} /> : null;
+}
+
+function HubViewerMarkupButton(props: {
+  readonly src: string | null;
+  readonly name: string;
+  readonly onOpened: () => void;
+}) {
   const isReview = useIsReview();
   const threadRef = markupReviewThread();
-  if (!onHub || !threadRef || !props.src || !isReview) return null;
+  if (!threadRef || !props.src || !isReview) return null;
   const src = props.src;
   return (
     <Button
