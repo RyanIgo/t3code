@@ -82,6 +82,7 @@ import { useSidebar } from "~/components/ui/sidebar";
 import { linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
+import { useSteerOff } from "./steerOff";
 
 const CHIP_TONE = {
   red: "bg-destructive/12 text-destructive",
@@ -166,6 +167,7 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   // For you lives in the left panel; with the panel closed the home draws it itself.
   const { open: sidebarOpen } = useSidebar();
   const columnInPage = !sidebarOpen;
+  const steerOff = useSteerOff();
 
   // J / K step through For you; "/" goes to Steer. J / K replace the address so Back leaves the
   // home's walk-through in one step.
@@ -173,7 +175,7 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
     if (typingIn(event)) return;
     if (event.key === "j" || event.key === "J") openByKey(stepKey(keys, openKey, 1), true);
     else if (event.key === "k" || event.key === "K") openByKey(stepKey(keys, openKey, -1), true);
-    else if (event.key === "/") {
+    else if (event.key === "/" && !steerOff) {
       event.preventDefault();
       if (open === null) document.getElementById(STEER_BOX_ID)?.focus();
       else show({ kind: "steer", app: null });
@@ -215,10 +217,14 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       workingThreads={working.map((chat) => chat.threadId)}
       chatTitle={(threadId) => chatOf(threadId)?.title ?? null}
       steerText={steerText}
-      onSteer={(text) => {
-        setSteerText(text);
-        show({ kind: "steer", app: null });
-      }}
+      onSteer={
+        steerOff
+          ? null
+          : (text) => {
+              setSteerText(text);
+              show({ kind: "steer", app: null });
+            }
+      }
       onShow={show}
       onFirst={(key) => openByKey(key)}
       firstTest={
@@ -266,12 +272,13 @@ export function FleetHomeColumn() {
   const machines = useMachines();
   const now = new Date(useNowMinute());
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
+  const steerOff = useSteerOff();
   return (
     <AtComputerProvider>
       <LeftHeader
         machines={machines.length}
         working={working.length}
-        onSteer={() => setSteer({ app: null, text: "" })}
+        onSteer={steerOff ? null : () => setSteer({ app: null, text: "" })}
         onNewTicket={() => setFiling(true)}
       />
       <div
@@ -303,7 +310,8 @@ const STEER_BOX_ID = "desktop-home-steer";
 function LeftHeader(props: {
   readonly machines: number;
   readonly working: number;
-  readonly onSteer: () => void;
+  /** Null (behind its flag): no Steer button. */
+  readonly onSteer: (() => void) | null;
   readonly onNewTicket: () => void;
 }) {
   // The heading is a plain label (the brand is the one Home); the footer under the column has
@@ -320,9 +328,11 @@ function LeftHeader(props: {
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
       <div className="flex min-w-0 flex-1 flex-col">{heading}</div>
-      <TipButton size="icon-sm" variant="ghost" label="Steer (/)" onClick={props.onSteer}>
-        <MicIcon />
-      </TipButton>
+      {props.onSteer ? (
+        <TipButton size="icon-sm" variant="ghost" label="Steer (/)" onClick={props.onSteer}>
+          <MicIcon />
+        </TipButton>
+      ) : null}
       <TipButton size="icon-sm" variant="ghost" label="New ticket" onClick={props.onNewTicket}>
         <PlusIcon />
       </TipButton>
@@ -346,7 +356,7 @@ function RightPane(props: {
   readonly workingThreads: ReadonlyArray<string>;
   readonly chatTitle: (threadId: string) => string | null;
   readonly steerText: string;
-  readonly onSteer: (text: string) => void;
+  readonly onSteer: ((text: string) => void) | null;
   readonly onShow: (open: HomeOpen | null, replace?: boolean) => void;
   readonly onFirst: (key: string) => void;
   readonly onDone: (key: string) => void;
@@ -477,14 +487,14 @@ function HomeSummary(props: {
   readonly firstTest: string | null;
   readonly machines: number;
   readonly working: number;
-  readonly onSteer: (text: string) => void;
+  /** Null (behind its flag): no Steer box. */
+  readonly onSteer: ((text: string) => void) | null;
   readonly onNewTicket: () => void;
   readonly onFirst: (key: string) => void;
   readonly repos: ReadonlyArray<HomeRepo>;
   readonly nowMs: number;
   readonly onOpenRepo: (app: string) => void;
 }) {
-  const [text, setText] = useState("");
   const { urgent, answers } = props.groups;
   const tiles: ReadonlyArray<{
     label: string;
@@ -535,27 +545,7 @@ function HomeSummary(props: {
             the top.
           </p>
         </div>
-        <form
-          className="flex h-11 items-center gap-2 rounded-full border bg-background ps-4 pe-1.5 shadow-xs focus-within:border-ring"
-          onSubmit={(event) => {
-            event.preventDefault();
-            props.onSteer(text.trim());
-          }}
-        >
-          <MicIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <input
-            id={STEER_BOX_ID}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            aria-label="Steer anything"
-            placeholder={`Steer anything: "Precon: vendor history next, park drawing compare"`}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
-          <kbd className="rounded border px-1.5 text-2xs text-muted-foreground">/</kbd>
-          <Button type="submit" size="sm">
-            Steer
-          </Button>
-        </form>
+        {props.onSteer ? <SteerBox onSteer={props.onSteer} /> : null}
         <div className="grid grid-cols-3 gap-3">
           {shownTiles.map((tile) => (
             <button
@@ -593,12 +583,45 @@ function HomeSummary(props: {
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
           <span>
             <kbd className="rounded border px-1">J</kbd> /{" "}
-            <kbd className="rounded border px-1">K</kbd> next and previous ·{" "}
-            <kbd className="rounded border px-1">/</kbd> Steer
+            <kbd className="rounded border px-1">K</kbd> next and previous
+            {props.onSteer ? (
+              <>
+                {" "}
+                · <kbd className="rounded border px-1">/</kbd> Steer
+              </>
+            ) : null}
           </span>
         </div>
       </div>
     </div>
+  );
+}
+
+/** Home's one Steer box ("/" focuses it). */
+function SteerBox(props: { readonly onSteer: (text: string) => void }) {
+  const [text, setText] = useState("");
+  return (
+    <form
+      className="flex h-11 items-center gap-2 rounded-full border bg-background ps-4 pe-1.5 shadow-xs focus-within:border-ring"
+      onSubmit={(event) => {
+        event.preventDefault();
+        props.onSteer(text.trim());
+      }}
+    >
+      <MicIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <input
+        id={STEER_BOX_ID}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        aria-label="Steer anything"
+        placeholder={`Steer anything: "Precon: vendor history next, park drawing compare"`}
+        className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+      />
+      <kbd className="rounded border px-1.5 text-2xs text-muted-foreground">/</kbd>
+      <Button type="submit" size="sm">
+        Steer
+      </Button>
+    </form>
   );
 }
 

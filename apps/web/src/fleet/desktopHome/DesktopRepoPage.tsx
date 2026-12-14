@@ -88,6 +88,7 @@ import {
 } from "./desktopRepoData";
 import { RepoBadge, useItemHref, useOpenItem } from "./desktopParts";
 import { SteerPanel } from "./SteerPanel";
+import { useSteerOff } from "./steerOff";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
 import { chatHref, linkClick } from "../fleetLinks";
 import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
@@ -142,6 +143,8 @@ export function DesktopRepoPage(props: {
   const openRepo = props.onOpenRepo ?? ((app: string) => links.open(app));
   // Work Items open on a page of their own (behind its flag), not in the pop-up.
   const itemsPage = useRepoItemsLinks();
+  // Behind its flag: no Steer, For your review line or Next step bar.
+  const steerOff = useSteerOff();
   // The agents-first page; Backlog and Work Items open from the header, unchanged.
   const [view, setView] = useState<"backlog" | "items" | null>(null);
   // The page shows where it belongs, read like the chat page: Home › repo › ticket.
@@ -208,18 +211,24 @@ export function DesktopRepoPage(props: {
             )}
           </>
         ) : null}
-        <Button size="sm" variant="outline" onClick={() => setSteer({ app: props.app, text: "" })}>
-          <MicIcon /> Steer {props.app}
-        </Button>
+        {steerOff ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setSteer({ app: props.app, text: "" })}
+          >
+            <MicIcon /> Steer {props.app}
+          </Button>
+        )}
         <RepoMenu />
       </WorkspacePageHeader>
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
-            <RepoReviewLine app={page.app} />
+            {steerOff ? null : <RepoReviewLine app={page.app} />}
             <RepoGlance
               page={page}
-              nextStep={<NextStep page={page} />}
+              nextStep={steerOff ? null : <NextStep page={page} />}
               tickets={<TicketsColumn page={page} />}
               more={<More page={page} />}
             />
