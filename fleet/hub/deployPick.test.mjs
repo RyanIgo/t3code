@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { supersedeStale, supersededBy } from "./deployPick.mjs";
 import { approveForDeploy, deployGate } from "./releaseBatches.mjs";
-import { changeItems, deployMessage, itemsView } from "./workItems.mjs";
+import { changeItems, deployMessage, emptyItems, itemsView } from "./workItems.mjs";
 
 // on 2026-12-14 Rigo approved batch #11 and pressed Deploy now; the press reached the hub
 // before the approval, and the deploy message named batch #5 (approved 2026-12-10, never used,
@@ -338,5 +338,77 @@ describe("Deploy now takes only passed, unreleased items (flag affad1b6f500)", (
     });
     expect(start.error).toBeUndefined();
     expect(start.state.deploys.at(-1)).toMatchObject({ status: "running", batch: "b20" });
+  });
+});
+
+// The auditor's replay of d79d7b5024: a card passed on one build, a new card failed on a later
+// build (back to Agent), Rigo marked it Done by hand, then Deploy now with nothing proposed.
+describe("Deploy now: an older pass doesn't count after a later failed card (flag affad1b6f500)", () => {
+  let n = 0;
+  const step = (state, body, by = "Rigo") => {
+    const result = changeItems(state, body, {
+      at: `2026-12-14T23:00:${String(++n).padStart(2, "0")}.000Z`,
+      by,
+      id: `a${n}`,
+      hubFlags: { deployPassedOnly: true },
+    });
+    if (result.error) throw new Error(result.error);
+    return result;
+  };
+  const card = (state, build) =>
+    step(
+      state,
+      { op: "comment", item: 1, kind: "test", build, preview: "http://localhost/", text: "check" },
+      "agent",
+    );
+  const replay = () => {
+    let state = step(emptyItems(), { op: "create", title: "Fix" }).state;
+    const first = card(state, "aaa1111");
+    state = step(first.state, {
+      op: "result",
+      item: 1,
+      test: first.comment.id,
+      outcome: "pass",
+    }).state;
+    const second = card(state, "bbb2222");
+    state = step(second.state, {
+      op: "result",
+      item: 1,
+      test: second.comment.id,
+      outcome: "fail",
+    }).state;
+    expect(state.items[0].status).toBe("agent");
+    return step(state, { op: "status", item: 1, status: "done" }).state;
+  };
+
+  it("the failed newer card keeps it out: Nothing to deploy", () => {
+    const state = replay();
+    expect(state.items[0].status).toBe("done");
+    const press = changeItems(
+      state,
+      { op: "deploy-request", urgency: "now" },
+      {
+        at: "2026-12-14T23:01:00.000Z",
+        by: "Rigo",
+        id: "p1",
+        hubFlags: { deployPassedOnly: true },
+      },
+    );
+    expect(press.error).toMatch(/^Nothing to deploy/);
+  });
+
+  it("a newer untested card keeps it out too; a pass on the newest card lets it in", () => {
+    let state = replay();
+    const third = card(state, "ccc3333");
+    expect(approveForDeploy(third.state, { at, id: "x", passedOnly: true }).error).toMatch(
+      /^Nothing to deploy/,
+    );
+    state = step(third.state, {
+      op: "result",
+      item: 1,
+      test: third.comment.id,
+      outcome: "pass",
+    }).state;
+    expect(approveForDeploy(state, { at, id: "x", passedOnly: true }).batch.items).toEqual([1]);
   });
 });

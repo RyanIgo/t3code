@@ -447,15 +447,22 @@ export const passedWaiting = (state, { passedOnly = false } = {}) =>
     )
     .map((item) => item.number);
 
-/** Whether a check passed the item: its newest result on some test card, or the auditor. */
+/**
+ * Whether the item's latest check passed: the auditor confirmed its check, or the newest result
+ * on any of its test cards is a pass and no card posted after that pass is still untested. An
+ * older pass doesn't count once a later card failed (even if the item was then marked Done).
+ */
 function checkPassed(item) {
   if (item?.check?.audit?.outcome === "confirmed" && !item.check.reopenedAt) return true;
   const comments = item?.comments ?? [];
-  const tests = comments.filter((c) => c.kind === "test" && !c.withdrawnAt);
-  return tests.some(
-    (test) =>
-      comments.findLast((c) => c.kind === "result" && c.testId === test.id)?.outcome === "pass",
+  const cards = new Map(
+    comments.filter((c) => c.kind === "test" && !c.withdrawnAt).map((c) => [c.id, c]),
   );
+  const results = comments.filter((c) => c.kind === "result" && cards.has(c.testId));
+  const latest = results.reduce((last, c) => (!last || c.at >= last.at ? c : last), null);
+  if (latest?.outcome !== "pass") return false;
+  const tested = new Set(results.map((c) => c.testId));
+  return ![...cards.values()].some((card) => !tested.has(card.id) && card.at > latest.at);
 }
 
 /** Ends each Deploy press that hasn't started and was for `batch`; logged on the batch. */
