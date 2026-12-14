@@ -56,7 +56,14 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
   // Typed entries, post-release ones held until live, in NEED_ORDER.
   // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
   const needs = extra.map((need) => withType({ ...need }, typeOf(need, "blocking"), need));
-  let snoozed = 0;
+  // what Rigo put off with Later, each with when it comes back (the phone's snoozed count).
+  const later = [];
+  /** Lists `need`, or holds it in `later` while its snooze runs. */
+  const put = (need, snoozedUntil) => {
+    if (snoozedUntil && Date.parse(snoozedUntil) > nowMs)
+      later.push({ ...need, until: new Date(Date.parse(snoozedUntil)).toISOString() });
+    else needs.push(need);
+  };
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const chat = chats.get(threadId) ?? null;
     const where = {
@@ -82,11 +89,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
       // A post-release ask waits, unseen, until its item's deploy is live.
       const raisedType = typeOf(raised, "blocking");
       if (raisedType === "post-release" && !itemLive(state, item)) continue;
-      if (raised.snoozedUntil && Date.parse(raised.snoozedUntil) > nowMs) {
-        snoozed += 1;
-        continue;
-      }
-      needs.push(
+      put(
         withType(
           {
             id: `${threadId}:${item.id}`,
@@ -102,17 +105,14 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
           raisedType,
           raised,
         ),
+        raised.snoozedUntil,
       );
     }
     // #68: a helper still quiet 20 minutes after its dev thread was woken about it.
     for (const item of state?.items ?? []) {
       if (stallOf(item, nowMs) !== "flag") continue;
-      if (item.stallSnoozedUntil && Date.parse(item.stallSnoozedUntil) > nowMs) {
-        snoozed += 1;
-        continue;
-      }
       const quiet = Math.round((nowMs - Date.parse(lastAgentAt(item))) / 60_000);
-      needs.push(
+      put(
         withType(
           {
             id: `${threadId}:${item.id}:stall-${item.stallWokeAt}`,
@@ -128,6 +128,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
           },
           "blocking",
         ),
+        item.stallSnoozedUntil,
       );
     }
     // Questions the agent asked on a Work Item (`items ask`), or on the chat's pinned Agent asks
@@ -143,11 +144,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
         if (HOLD_STATUSES.includes(item.status)) continue;
         const cardType = typeOf(card, "question");
         if (cardType === "post-release" && !itemLive(state, item)) continue;
-        if (card.snoozedUntil && Date.parse(card.snoozedUntil) > nowMs) {
-          snoozed += 1;
-          continue;
-        }
-        needs.push(
+        put(
           withType(
             {
               id: `${threadId}:${item.id}:q-${card.id}`,
@@ -166,16 +163,13 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
             cardType,
             card,
           ),
+          card.snoozedUntil,
         );
       }
     }
     // #54: questions the agent left only in its chat reply.
     for (const ask of openChatAsks(state)) {
-      if (ask.snoozedUntil && Date.parse(ask.snoozedUntil) > nowMs) {
-        snoozed += 1;
-        continue;
-      }
-      needs.push(
+      put(
         withType(
           {
             id: `${threadId}:chat-${ask.id}`,
@@ -192,6 +186,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
           },
           "question",
         ),
+        ask.snoozedUntil,
       );
     }
     // #68: a release batch the dev thread proposed waits on Rigo's Approve, on the phone too.
@@ -200,7 +195,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
       const unpassed = batch.notPassed?.length
         ? ` ${batch.notPassed.map((n) => `#${n}`).join(", ")} hasn't passed.`
         : "";
-      needs.push(
+      put(
         withType(
           {
             id: `${threadId}:batch-${batch.id}`,
@@ -216,13 +211,14 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
           },
           "pre-release",
         ),
+        batch.snoozedUntil,
       );
     }
     for (const deploy of state?.deploys ?? []) {
       // Rigo, 2026-12-14: a status-only update (a deploy that went live) stays in the chat,
       // off Needs you and the phone.
       if (deploy.status !== "failed" || deploy.ackedAt) continue;
-      needs.push(
+      put(
         withType(
           {
             id: `${threadId}:deploy-${deploy.id}`,
@@ -238,16 +234,30 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
           },
           "blocking",
         ),
+        deploy.snoozedUntil,
       );
     }
   }
   // In NEED_ORDER (needTypes.mjs).
   needs.sort(byNeedOrder);
+  // soonest back first.
+  later.sort((a, b) => a.until.localeCompare(b.until));
   // #95: the one Needs you number (with its groups), the same on every screen.
-  return { needs, snoozed, count: needsYouCount(needs, testCardsWaiting(workItems)) };
+  return {
+    needs,
+    snoozed: later.length,
+    later,
+    count: needsYouCount(needs, testCardsWaiting(workItems)),
+  };
 }
 
-const SNOOZE_OPS = new Set(["snooze", "question-snooze", "chat-ask-snooze"]);
+const SNOOZE_OPS = new Set([
+  "snooze",
+  "question-snooze",
+  "chat-ask-snooze",
+  "release-snooze",
+  "deploy-snooze",
+]);
 
 /** #99: whether a Work Items write is a snooze, which goes through POST /fleet/snooze instead. */
 export const isSnoozeWrite = (body) =>
@@ -255,11 +265,14 @@ export const isSnoozeWrite = (body) =>
 
 /**
  * #99: the Work Items change that snoozes a Needs you entry until a time (POST /fleet/snooze
- * { need }): a stall, a chat's question, an item's question card, else what was raised.
+ * { need }): a stall, a chat's question, an item's question card, a release batch or a
+ * failed deploy, else what was raised.
  */
 export function needSnoozeBody(need, until) {
   const item = need?.item?.id ?? need?.item ?? undefined;
   if (need?.stalled === true) return { op: "stall-ack", item, until };
+  if (typeof need?.batch === "string") return { op: "release-snooze", batch: need.batch, until };
+  if (typeof need?.deploy === "string") return { op: "deploy-snooze", deploy: need.deploy, until };
   if (typeof need?.chatAsk === "string")
     return { op: "chat-ask-snooze", chatAsk: need.chatAsk, until };
   if (typeof need?.question === "string")

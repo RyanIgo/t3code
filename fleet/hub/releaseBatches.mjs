@@ -185,6 +185,15 @@ export function changeBatches(
     (entry) => entry.id === body.batch || String(entry.number) === String(body.batch),
   );
   if (!batch) return { error: `No release batch ${body.batch ?? ""} in this chat.` };
+  if (op === "release-snooze") {
+    // Rigo's Later on a batch waiting for him: off Needs you until the time, then back.
+    if (!rigo) return { error: "Only Rigo snoozes a release batch." };
+    if (batch.status !== "proposed") return { error: `Batch #${batch.number} is ${batch.status}.` };
+    const until = Date.parse(String(body.until ?? ""));
+    if (!Number.isFinite(until)) return { error: "until is a date and time" };
+    batch.snoozedUntil = new Date(until).toISOString();
+    return { state, batch };
+  }
   if (op === "release-approve" || op === "release-decline") {
     if (!rigo) return { error: "Only Rigo approves or declines a release batch." };
     if (batch.status !== "proposed") return { error: `Batch #${batch.number} is ${batch.status}.` };
@@ -256,7 +265,7 @@ export function changeBatches(
   }
   return {
     error:
-      "release op is release-propose, release-approve, release-decline, release-cut, release-hand, release-withdraw or release-override",
+      "release op is release-propose, release-approve, release-decline, release-snooze, release-cut, release-hand, release-withdraw or release-override",
   };
 }
 

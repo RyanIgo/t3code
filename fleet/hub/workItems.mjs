@@ -2173,6 +2173,18 @@ function changeDeploys(
     failed.ackedAt = at;
     return { state, deploy: failed };
   }
+  if (op === "deploy-snooze") {
+    // Rigo's Later on a failed deploy: off Needs you until the time, then back.
+    if (isAgent(by)) return { error: "Only Rigo snoozes a failed deploy." };
+    const failed = state.deploys.find(
+      (deploy) => deploy.id === body.deploy && deploy.status === "failed" && !deploy.ackedAt,
+    );
+    if (!failed) return { error: "No such failed deploy." };
+    const until = Date.parse(String(body.until ?? ""));
+    if (!Number.isFinite(until)) return { error: "until is a date and time" };
+    failed.snoozedUntil = new Date(until).toISOString();
+    return { state, deploy: failed };
+  }
   if (op === "deploy-cancel") {
     if (isAgent(by)) return { error: "Only Rigo cancels a deploy." };
     if (!current || current.status !== "requested")

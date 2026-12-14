@@ -192,6 +192,8 @@ export function needsView(
     // #95: the same Needs you number as the sidebar and the desktop home.
     count: listed.count,
     snoozedNeeds,
+    // every entry put off with Later, with when it comes back.
+    later: listed.later,
     asks,
     hotfixes,
     snoozedTickets,
