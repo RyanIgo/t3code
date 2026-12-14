@@ -52,7 +52,7 @@
       "item": "#129 One Work Items page with a chat toggle and fixed widths"
     },
     "dc5009f76861": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Home side panel and Work Items each get their own soft tint, and a thin pink line marks where the right panel starts (light mode)",
       "item": "#134 Visual Separation"
     }
