@@ -6,11 +6,6 @@
       "what": "Phone chat: the send row clears the bottom bar, and the collapsed composer keeps its mic (#28; also closes #18's typing-in-a-box gap)",
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     },
-    "92d414b2bd6b": {
-      "stage": "everyone",
-      "what": "A repo's Work Items on a page of its own (/repos/<repo>/items): one click from Home's repo rows, the repo page and an agent's card; test cards run in place with the preview beside the item",
-      "item": "#123 Repo page: a full-screen Work Items view, and a faster flow from the repo cards"
-    },
     "41101edc7821": {
       "stage": "everyone",
       "what": "Home and repo pages lose Steer (the sidebar mic, Home's Steer box, the repo's Steer button) and the repo page's For your review line and Next step bar",

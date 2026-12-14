@@ -1,4 +1,4 @@
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -49,12 +49,6 @@ import {
 import { Folded } from "../formParts";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
-
-/** The chat's Work Items on the phone (#8), under the Repos tab's hub route. */
-const itemsSearch = (threadId: string, environmentId: string | null) => ({
-  thread: threadId,
-  ...(environmentId ? { env: environmentId } : {}),
-});
 
 const LOOK_DOT = {
   waiting: "bg-warning",
@@ -113,9 +107,8 @@ function AgentCard(props: {
   const { agent, page } = props;
   const chat = agentChat(agent);
   const openChat = useOpenChat();
-  const navigate = useNavigate();
   const router = useRouter();
-  // the repo's Work Items page, on this agent's chat (behind its flag).
+  // The repo's Work Items page, on this agent's chat.
   const itemsPage = useRepoItemsLinks();
   const look = agentLook(agent);
   const where = agentWhere(agent);
@@ -170,15 +163,7 @@ function AgentCard(props: {
               size="lg"
               variant="outline"
               className="h-11"
-              onClick={() =>
-                itemsPage.on
-                  ? itemsPage.open(props.page.app, `chat:${chat.threadId}`)
-                  : void navigate({
-                      to: "/hub/$page",
-                      params: { page: "items" },
-                      search: itemsSearch(chat.threadId, chat.environmentId ?? null),
-                    })
-              }
+              onClick={() => itemsPage.open(props.page.app, `chat:${chat.threadId}`)}
             >
               <ListChecksIcon /> Items
             </Button>

@@ -39,7 +39,6 @@ import { AskCard } from "../workItems/AgentAsksView";
 import { Linked } from "../workItems/LinkedText";
 import { AGENT_ASKS_ID, type Deploy, timeAgo } from "../workItems/workItems";
 import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
-import { HomeItems } from "./ChatItemsPane";
 import { linkClick } from "../fleetLinks";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { LOOK_DOT, useOpenItem } from "./desktopParts";
@@ -407,8 +406,7 @@ function AgentDialog(props: {
   const { agent, chat, glance } = props;
   const [row, setRow] = useState<GlanceRow | null>(null);
   const [peek, setPeek] = useState<PopupChat | null>(null);
-  const [items, setItems] = useState(false);
-  // the agent's Work Items on the repo's page of its own, filtered to its chat (flag on).
+  // The agent's Work Items on the repo's page of its own, filtered to its chat.
   const itemsPage = useRepoItemsLinks();
   const nowMs = props.now.getTime();
   const list = (title: string, rows: ReadonlyArray<GlanceRow>, tone: GlanceTone, empty: string) => (
@@ -454,20 +452,14 @@ function AgentDialog(props: {
             <Button size="sm" onClick={() => setPeek(popupOf(chat))}>
               <MessageSquareIcon /> Chat
             </Button>
-            {itemsPage.on ? (
-              <Button
-                size="sm"
-                variant="outline"
-                render={<a href={itemsPage.href(props.app, `chat:${chat.threadId}`)} />}
-                onClick={linkClick(() => itemsPage.open(props.app, `chat:${chat.threadId}`))}
-              >
-                <ListChecksIcon /> Work Items
-              </Button>
-            ) : (
-              <Button size="sm" variant="outline" onClick={() => setItems(true)}>
-                <ListChecksIcon /> Work Items
-              </Button>
-            )}
+            <Button
+              size="sm"
+              variant="outline"
+              render={<a href={itemsPage.href(props.app, `chat:${chat.threadId}`)} />}
+              onClick={linkClick(() => itemsPage.open(props.app, `chat:${chat.threadId}`))}
+            >
+              <ListChecksIcon /> Work Items
+            </Button>
           </div>
         </DialogHeader>
         <DialogPanel>
@@ -497,7 +489,6 @@ function AgentDialog(props: {
           onPeek={setPeek}
         />
         <ChatPopup chat={peek} onClose={() => setPeek(null)} />
-        <ItemsDialog open={items} onClose={() => setItems(false)} chat={chat} />
       </DialogPopup>
     </Dialog>
   );
@@ -712,36 +703,6 @@ function RowDialog(props: {
               </div>
             </DialogPanel>
           </>
-        ) : null}
-      </DialogPopup>
-    </Dialog>
-  );
-}
-
-/** The agent chat's Work Items in a pop-up over the page. */
-function ItemsDialog(props: {
-  readonly open: boolean;
-  readonly onClose: () => void;
-  readonly chat: AgentChat;
-}) {
-  const { chat } = props;
-  return (
-    <Dialog open={props.open} onOpenChange={(open) => !open && props.onClose()}>
-      <DialogPopup
-        bottomStickOnMobile={false}
-        className="flex h-[85dvh] w-full flex-col overflow-hidden sm:max-w-6xl"
-      >
-        {props.open ? (
-          <HomeItems
-            open={{
-              kind: "items",
-              threadId: chat.threadId,
-              environmentId: chat.environmentId ?? null,
-              item: null,
-            }}
-            title={chat.title || chat.threadId.slice(0, 8)}
-            working={chat.state === "working"}
-          />
         ) : null}
       </DialogPopup>
     </Dialog>

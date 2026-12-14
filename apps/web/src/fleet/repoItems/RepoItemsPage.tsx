@@ -30,7 +30,6 @@ import { itemHref, linkClick } from "../fleetLinks";
 import { type HomeChat, useItemsHome } from "../home/itemsHomeData";
 import { failToast } from "../phoneNow/phoneParts";
 import { refreshHubHome, useHubHome, useHubHomeStatus } from "../phoneRepos/phoneReposData";
-import { RepoAddressPage } from "../RepoAddressPage";
 import { useReleaseFlag } from "../releaseFlags";
 import { appForName } from "../repoAddress";
 import { useRepoHref } from "../useRepoLinks";
@@ -55,7 +54,6 @@ import {
   numberShared,
   openTests,
   previewFor,
-  REPO_ITEMS_FLAG,
   type RepoItemsGroup,
   type RepoItemsGroupId,
   type RepoItemsSearch,
@@ -69,20 +67,17 @@ import {
 } from "./repoItemsData";
 
 /**
- * Fleet fork: a repo's Work Items on a page of its own, `/repos/<name>/items[/<n>]`,
- * behind its release flag. Every open item of the repo's chats in one list, the open item with
- * its test cards run in place, and its preview beside it (one click away in a smaller window and
- * on the phone). With the flag off the address opens the repo page as before.
+ * Fleet fork: a repo's Work Items on a page of its own, `/repos/<name>/items[/<n>]`. Every open
+ * item of the repo's chats in one list, the open item with its test cards run in place, and its
+ * preview beside it (one click away in a smaller window and on the phone).
  */
 export function RepoItemsAddressPage(props: {
   readonly name: string;
   readonly item: number | null;
   readonly search: RepoItemsSearch;
 }) {
-  const on = useReleaseFlag(REPO_ITEMS_FLAG);
   const repos = useHubHome().repos;
   const { loaded, error } = useHubHomeStatus();
-  if (!on) return <RepoAddressPage name={props.name} ticket={null} />;
   const app = appForName(repos, props.name);
   return (
     <SidebarInset

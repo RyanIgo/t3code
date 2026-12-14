@@ -8,8 +8,6 @@ import { type ItemComment, testOutcomes, type WorkItem } from "../workItems/work
  * which item it opens on, which item comes next, and which preview sits beside the item.
  */
 
-/** The release flag the page and its entry points sit behind. */
-export const REPO_ITEMS_FLAG = "92d414b2bd6b";
 /** The page tidied (preview-only right side, Desktop/Phone switch, folding groups). */
 export const ITEMS_TIDY_FLAG = "bae2c01b669e";
 

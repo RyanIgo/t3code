@@ -766,23 +766,21 @@ function DeveloperAgents(props: {
                   {repo.app}
                 </button>
               </Tip>
-              {itemsPage.on ? (
-                <Tip tip={`Open ${repo.app}'s Work Items, on the first item to test`}>
-                  <a
-                    href={itemsPage.href(repo.app)}
-                    onClick={linkClick(() => itemsPage.open(repo.app))}
-                    data-repo-items-link=""
-                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-primary/40 bg-primary/8 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/15"
-                  >
-                    Work Items
-                    {toTest(repo.app) > 0 ? (
-                      <span className="rounded-full bg-guest/15 px-1.5 text-2xs text-guest-foreground">
-                        {toTest(repo.app)} to test
-                      </span>
-                    ) : null}
-                  </a>
-                </Tip>
-              ) : null}
+              <Tip tip={`Open ${repo.app}'s Work Items, on the first item to test`}>
+                <a
+                  href={itemsPage.href(repo.app)}
+                  onClick={linkClick(() => itemsPage.open(repo.app))}
+                  data-repo-items-link=""
+                  className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-primary/40 bg-primary/8 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/15"
+                >
+                  Work Items
+                  {toTest(repo.app) > 0 ? (
+                    <span className="rounded-full bg-guest/15 px-1.5 text-2xs text-guest-foreground">
+                      {toTest(repo.app)} to test
+                    </span>
+                  ) : null}
+                </a>
+              </Tip>
               {DEV_ROLES.map((role) => {
                 const agent = repo.roster.find((entry) => entry.role === role);
                 if (!agent) return null;

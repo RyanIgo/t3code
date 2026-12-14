@@ -43,7 +43,6 @@ import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
-import { useItemsHome } from "../home/itemsHomeData";
 import { TicketClose } from "../phoneNow/NeedSheet";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { closeTicket } from "../phoneNow/phoneNowData";
@@ -72,21 +71,17 @@ import {
 } from "../phoneRepos/phoneReposData";
 import { ALL_TICKETS, RepoTicketPanel, useRepoTicket } from "../phoneRepos/RepoTicketPanel";
 import { TICKET_STATE } from "../quickTicket/quickTicket";
-import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
-import { useWorkItems } from "../workItems/workItemsStore";
 import {
   CHIP_ROLES,
   droppedOrder,
   nowChip,
   queuedAgentName,
   type NowChip,
-  type RepoItemRow,
   MOVABLE_LANES,
   nudged,
-  repoWorkItems,
 } from "./desktopRepoData";
-import { RepoBadge, useItemHref, useOpenItem } from "./desktopParts";
+import { RepoBadge } from "./desktopParts";
 import { useRepoCards } from "./RepoCards";
 import { SteerPanel } from "./SteerPanel";
 import { useSteerOff } from "./steerOff";
@@ -147,7 +142,7 @@ export function DesktopRepoPage(props: {
   // Behind its flag: no Steer, For your review line or Next step bar.
   const steerOff = useSteerOff();
   // The agents-first page; Backlog and Work Items open from the header, unchanged.
-  const [view, setView] = useState<"backlog" | "items" | null>(null);
+  const [view, setView] = useState<"backlog" | null>(null);
   // Tickets are cards that open a preview; New ticket sits in the header.
   const cards = useRepoCards();
   const [filing, setFiling] = useState(false);
@@ -199,20 +194,14 @@ export function DesktopRepoPage(props: {
               <MenuIcon /> Backlog ·{" "}
               {page.backlog.now.length + page.backlog.next.length + page.backlog.later.length}
             </Button>
-            {itemsPage.on ? (
-              <Button
-                size="sm"
-                variant="outline"
-                render={<a href={itemsPage.href(props.app)} />}
-                onClick={linkClick(() => itemsPage.open(props.app))}
-              >
-                <ListChecksIcon /> Work Items
-              </Button>
-            ) : (
-              <Button size="sm" variant="outline" onClick={() => setView("items")}>
-                <ListChecksIcon /> Work Items
-              </Button>
-            )}
+            <Button
+              size="sm"
+              variant="outline"
+              render={<a href={itemsPage.href(props.app)} />}
+              onClick={linkClick(() => itemsPage.open(props.app))}
+            >
+              <ListChecksIcon /> Work Items
+            </Button>
           </>
         ) : null}
         {page && cards ? (
@@ -245,16 +234,10 @@ export function DesktopRepoPage(props: {
           <Dialog open={view !== null} onOpenChange={(open) => !open && setView(null)}>
             <DialogPopup bottomStickOnMobile={false} className="sm:max-w-5xl">
               <DialogHeader>
-                <DialogTitle>
-                  {view === "backlog" ? "Backlog" : "Work Items"} · {page.app}
-                </DialogTitle>
+                <DialogTitle>Backlog · {page.app}</DialogTitle>
               </DialogHeader>
               <DialogPanel>
-                {view === "backlog" ? (
-                  <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
-                ) : view === "items" ? (
-                  <WorkItemsColumn app={page.app} />
-                ) : null}
+                <BacklogColumn page={page} dragging={dragging} onDragging={setDragging} />
               </DialogPanel>
             </DialogPopup>
           </Dialog>
@@ -958,109 +941,6 @@ function AddBacklog(props: { readonly app: string }) {
         Add
       </Button>
     </form>
-  );
-}
-
-/** A chat's open Work Items, read live (one store per chat); handed up as they load. */
-function ChatItems(props: {
-  readonly threadId: string;
-  readonly render: (items: ReturnType<typeof useWorkItems>["items"]) => ReactNode;
-}) {
-  const { items } = useWorkItems(props.threadId);
-  return props.render(items);
-}
-
-/**
- * The repo's open Work Items across its chats (the hub's items-home names them): Rigo's move
- * first with its #7 status pill, the agent's greyed under its dot (#10). A row opens the item.
- */
-function WorkItemsColumn(props: { readonly app: string }) {
-  const home = useItemsHome();
-  const chats = home?.repos.find((repo) => repo.app === props.app)?.chats ?? [];
-  // Each chat's items come from its own store; nest one reader per chat, then draw them together.
-  const collect = (
-    at: number,
-    acc: ReadonlyArray<Parameters<typeof repoWorkItems>[0][number]>,
-  ): ReactNode => {
-    const chat = chats[at];
-    if (!chat) return <WorkItemsList rows={repoWorkItems(acc)} loading={home === null} />;
-    return (
-      <ChatItems
-        threadId={chat.threadId}
-        render={(items) =>
-          collect(at + 1, [
-            ...acc,
-            {
-              threadId: chat.threadId,
-              environmentId: chat.environmentId,
-              chat: chat.chat,
-              items,
-            },
-          ])
-        }
-      />
-    );
-  };
-  return <section>{collect(0, [])}</section>;
-}
-
-function WorkItemsList(props: {
-  readonly rows: ReadonlyArray<RepoItemRow>;
-  readonly loading: boolean;
-}) {
-  const openItem = useOpenItem();
-  const itemLink = useItemHref();
-  const mine = props.rows.filter((row) => !row.muted);
-  const agents = props.rows.filter((row) => row.muted);
-  const row = (entry: RepoItemRow) => (
-    <li key={`${entry.threadId}:${entry.item.id}`}>
-      <a
-        href={itemLink(entry.threadId, entry.environmentId, entry.item.number)}
-        onClick={linkClick(() => openItem(entry, entry.item.number))}
-        className={cn(
-          "flex w-full cursor-pointer items-center gap-2 border-b py-2 text-left text-sm last:border-b-0 hover:bg-muted/50",
-          entry.muted && "opacity-55 grayscale",
-        )}
-      >
-        <span className="w-9 shrink-0 font-semibold text-muted-foreground">
-          #{entry.item.number}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{entry.item.title}</span>
-          {entry.chat ? (
-            <span className="block truncate text-2xs text-muted-foreground">{entry.chat}</span>
-          ) : null}
-        </span>
-        <StatusPill
-          move={entry.item.summary.move}
-          wontDo={entry.item.summary.wontDo}
-          toTest={entry.item.summary.toTest}
-          changeable={false}
-        />
-      </a>
-    </li>
-  );
-  return (
-    <>
-      <ColumnTitle title="Work Items" count={props.rows.length} end="open" />
-      {props.rows.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
-          {props.loading ? "Loading…" : "No open Work Items."}
-        </p>
-      ) : (
-        <div className="rounded-xl border bg-card px-3">
-          {mine.length > 0 ? <ul>{mine.map(row)}</ul> : null}
-          {agents.length > 0 ? (
-            <>
-              <p className="flex items-center gap-1.5 border-t pt-2 text-2xs font-semibold text-muted-foreground uppercase first:border-t-0">
-                <AgentDot /> Agent on it · {agents.length}
-              </p>
-              <ul>{agents.map(row)}</ul>
-            </>
-          ) : null}
-        </div>
-      )}
-    </>
   );
 }
 
