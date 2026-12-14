@@ -986,12 +986,18 @@ async function items(sub, allArgs) {
         );
       if (!options.at) fail(`Name the fix commit: items release fix ${batch.number} --at <sha>.`);
       const { branch, commit: recorded } = batch.release;
+      // Fail closed: without origin's copy of the release branch, nothing proves the fix is pushed.
       try {
-        NodeChildProcess.execFileSync("git", ["fetch", "--quiet", "origin", branch], {
-          cwd: process.cwd(),
-          stdio: "ignore",
-        });
-      } catch {}
+        NodeChildProcess.execFileSync(
+          "git",
+          ["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`],
+          { cwd: process.cwd(), stdio: "ignore" },
+        );
+      } catch {
+        fail(
+          `Not recorded: couldn't fetch ${branch} from origin. Push the release branch first (git push origin ${branch}), then run this again.`,
+        );
+      }
       let commit;
       try {
         commit = checkReleaseFix({ cwd: process.cwd(), branch, recorded, at: String(options.at) });

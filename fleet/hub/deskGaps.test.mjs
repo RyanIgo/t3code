@@ -157,6 +157,37 @@ describe("#114: the wake says where a helper's question went, and the dev thread
       step(state, { op: "answer", item: 1, question: ref, answer: "Yes" }, 6).error,
     ).toBeUndefined();
   });
+
+  it("rules on, held item: a helper's question takes it off hold, so it is listed and the wake is true (auditor's case)", () => {
+    for (const status of ["waiting", "parked"]) {
+      let state = withItem();
+      state = step(state, { op: "status", item: 1, status, reason: "on IT" }, 1, asDev).state;
+      const asked = step(state, ask, 2, { actor: HELPER, role: "helper" });
+      state = asked.state;
+      expect(state.items[0].status).toBe("test");
+      expect(needs(state)).toHaveLength(1);
+      expect(wakeFor(state, asked)).toContain("went straight to Rigo's Needs you");
+    }
+  });
+
+  it("the wake never says 'on Rigo's Needs you' for a question that isn't listed", () => {
+    const asked = step(withItem(), ask, 1, { actor: HELPER, role: "helper" });
+    const { state } = asked;
+    // However the item ends up held or put away, the wake reads what Needs you shows.
+    for (const [over, why] of [
+      [{ status: "waiting" }, "the item is waiting"],
+      [{ stashed: true }, "the item is stashed"],
+      [{ status: "done" }, "the item is done"],
+    ]) {
+      const copy = structuredClone(state);
+      Object.assign(copy.items[0], over);
+      expect(needs(copy)).toEqual([]);
+      const wake = wakeFor(copy, asked);
+      expect(wake).not.toContain("went straight to Rigo's Needs you");
+      expect(wake).toContain(`NOT on Rigo's Needs you (${why})`);
+      expect(wake).toContain(`items unask 1 ${asked.comment.id.slice(0, 8)}`);
+    }
+  });
 });
 
 describe("#115: Waiting or Parked can't hide a question from Rigo", () => {
@@ -289,5 +320,139 @@ describe("#117: a fix on the release branch moves the batch's release commit", (
       asDev,
     );
     expect(again.error).toContain("items release fix 1 --at <sha>");
+  });
+});
+
+describe("the helper-question wake and escalations agree with needsList", () => {
+  const asHelper = { actor: HELPER, role: "helper" };
+  const card = (over = {}) => ({
+    op: "comment",
+    item: 1,
+    kind: "question",
+    type: "question",
+    text: "Which layout?",
+    options: ["A", "B"],
+    by: "agent",
+    ...over,
+  });
+  const block = {
+    op: "block",
+    item: 1,
+    kind: "question",
+    type: "question",
+    text: "Which machine?",
+  };
+  const withItem = () =>
+    step(emptyItems(), { op: "create", title: "Fleet audit" }, 0, asRigo).state;
+  /** The wake for `body` (just applied, giving `result`) and whether needsList lists it. */
+  function wakeAndList(result, body, minute) {
+    const { state } = result;
+    const item = state.items[0];
+    planHelperWake(state, { ...body, by: "agent" }, item, {
+      at: at(minute),
+      id: `wake-${minute}`,
+      actor: HELPER,
+      owner: DEV,
+      comment: result.comment ?? null,
+    });
+    const id =
+      body.op === "block" ? `${DEV}:${item.id}` : `${DEV}:${item.id}:q-${result.comment.id}`;
+    const listed = needsList({ [DEV]: state }, new Map(), Date.parse(at(minute))).needs.some(
+      (need) => need.id === id,
+    );
+    return { wake: state.phoneWakes.at(-1).text, listed };
+  }
+  const claimsListed = (wake) => wake.includes("went straight to Rigo's Needs you");
+
+  it("(a) a post-release helper card before the deploy isn't listed, and the wake says so", () => {
+    const body = card({ type: "post-release" });
+    const result = step(withItem(), body, 1, asHelper);
+    const { wake, listed } = wakeAndList(result, body, 2);
+    expect(listed).toBe(false);
+    expect(claimsListed(wake)).toBe(false);
+    expect(wake).toContain("NOT on Rigo's Needs you (it is post-release");
+  });
+
+  it("(b) a helper question block on a Done item is listed, and the wake says so", () => {
+    const done = step(withItem(), { op: "status", item: 1, status: "done" }, 1, asRigo).state;
+    const result = step(done, block, 2, asHelper);
+    const { wake, listed } = wakeAndList(result, block, 3);
+    expect(listed).toBe(true);
+    expect(claimsListed(wake)).toBe(true);
+  });
+
+  it("escalating a routed block on a held item takes the item off hold, so Rigo sees it", () => {
+    // Rules off: the helper's block goes to the dev thread first, so the item may be parked.
+    let state = step(withItem(), block, 1, { actor: HELPER }).state;
+    expect(state.items[0].blocked.routed).toBe(HELPER);
+    state = step(state, { op: "status", item: 1, status: "parked", reason: "next week" }, 2).state;
+    expect(needs(state)).toEqual([]);
+    state = step(state, { op: "escalate", item: 1, question: "block" }, 3).state;
+    expect(state.items[0].status).toBe("test");
+    expect(needs(state)).toHaveLength(1);
+  });
+
+  it("escalating a routed card on a held item does the same", () => {
+    const asked = step(withItem(), card(), 1, { actor: HELPER });
+    let { state } = asked;
+    state = step(state, { op: "status", item: 1, status: "waiting", reason: "on IT" }, 2).state;
+    state = step(state, { op: "escalate", item: 1, question: asked.comment.id }, 3).state;
+    expect(state.items[0].status).toBe("test");
+    expect(needs(state)).toHaveLength(1);
+  });
+
+  it("every wake's claim matches needsList across the cases", () => {
+    const cases = [
+      ["rules on, card", withItem, card(), asHelper],
+      ["rules on, block", withItem, block, asHelper],
+      ["rules off, card (routed)", withItem, card(), { actor: HELPER }],
+      ["rules off, block (routed)", withItem, block, { actor: HELPER }],
+      ["post-release card", withItem, card({ type: "post-release" }), asHelper],
+      [
+        "card on a waiting item",
+        () =>
+          step(withItem(), { op: "status", item: 1, status: "waiting", reason: "x" }, 0, asRigo)
+            .state,
+        card(),
+        asHelper,
+      ],
+      [
+        "card on a parked item",
+        () =>
+          step(withItem(), { op: "status", item: 1, status: "parked", reason: "x" }, 0, asRigo)
+            .state,
+        card(),
+        asHelper,
+      ],
+      [
+        "card on a done item",
+        () => step(withItem(), { op: "status", item: 1, status: "done" }, 0, asRigo).state,
+        card(),
+        asHelper,
+      ],
+      [
+        "block on a done item",
+        () => step(withItem(), { op: "status", item: 1, status: "done" }, 0, asRigo).state,
+        block,
+        asHelper,
+      ],
+      [
+        "card on a stashed item",
+        () => {
+          const state = withItem();
+          state.items[0].stashed = true;
+          return state;
+        },
+        card(),
+        asHelper,
+      ],
+    ];
+    for (const [name, make, body, who] of cases) {
+      const result = step(make(), body, 1, who);
+      const { wake, listed } = wakeAndList(result, body, 2);
+      expect({ name, claims: claimsListed(wake) }).toEqual({ name, claims: listed });
+      // A wake that doesn't claim the list says it isn't there.
+      if (!listed) expect(wake).toContain("NOT on Rigo's Needs you");
+    }
   });
 });

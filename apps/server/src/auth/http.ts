@@ -436,7 +436,11 @@ export const layer = HttpApiBuilder.group(
                   ...(args.payload.client_os ? { os: args.payload.client_os } : {}),
                 },
               }),
-              proof ? { proofKeyThumbprint: proof.thumbprint } : undefined,
+              proof
+                ? { proofKeyThumbprint: proof.thumbprint }
+                : args.payload.shared_login !== undefined
+                  ? { sharedLogin: true }
+                  : undefined,
             );
           },
           traceRelayRequest,

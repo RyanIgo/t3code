@@ -52,6 +52,11 @@ export interface PairingConnectionInput {
   readonly host?: string;
   readonly pairingCode?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
+  /**
+   * A login every device that shares this catalog can use (a fleet hub): plain bearer, never
+   * bound to this device's key, so it is asked for even where the host could renew one.
+   */
+  readonly sharedLogin?: boolean;
 }
 
 export interface SshConnectionInput {
@@ -167,7 +172,9 @@ export const preparePairingRegistration = Effect.fn(
   // before the one-time code is sent, so a device that cannot sign keeps the code for bearer.
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
   const dpopProof =
-    descriptor.capabilities.accessTokenRenewal === true && Option.isSome(signer)
+    input.sharedLogin !== true &&
+    descriptor.capabilities.accessTokenRenewal === true &&
+    Option.isSome(signer)
       ? yield* signer.value
           .createProof({
             method: "POST",
@@ -201,6 +208,7 @@ export const preparePairingRegistration = Effect.fn(
     httpBaseUrl: target.httpBaseUrl,
     credential: target.credential,
     clientMetadata: presentation.metadata,
+    ...(input.sharedLogin === true ? { sharedLogin: true } : {}),
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
 
   return new BearerConnectionRegistration({

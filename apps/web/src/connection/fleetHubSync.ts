@@ -4,7 +4,13 @@ import * as Schema from "effect/Schema";
 import { toastManager } from "../components/ui/toast";
 import { useLocalStorage, writeLocalStorageValue } from "../hooks/useLocalStorage";
 import { isHostedStaticApp } from "../hostedPairing";
-import { countTargets, hasRemoteAdditions, mergeCatalogDocuments } from "./fleetHubSync.logic";
+import {
+  countTargets,
+  hasRemoteAdditions,
+  mergeCatalogDocuments,
+  hubTextForDevice,
+  sharedCatalog,
+} from "./fleetHubSync.logic";
 
 /**
  * Fleet fork: on the fleet hub (a hosted build served by fleet/hub/server.mjs), the saved
@@ -90,6 +96,17 @@ function promptReload(message: string) {
   });
 }
 
+// Set once this page's saved connections are found to live on a fleet hub.
+let fleetHubActive = false;
+
+/**
+ * Whether this page shares its connections through a fleet hub, so a pairing here must make a
+ * login every device can use rather than one bound to this browser's key.
+ */
+export function isFleetHubShared(): boolean {
+  return fleetHubActive;
+}
+
 export function withFleetHubSync<E>(local: Backend<E>): Backend<E> {
   if (typeof window === "undefined" || !isHostedStaticApp()) return local;
 
@@ -112,7 +129,8 @@ export function withFleetHubSync<E>(local: Backend<E>): Backend<E> {
         setStatus("error", hubVersion, "Not saving an empty list over the hub's machines.");
         return;
       }
-      const nextDocument = merged === mine ? raw : JSON.stringify(merged);
+      // Device-bound logins stay on this device; only logins any device can use are shared.
+      const nextDocument = JSON.stringify(sharedCatalog(merged));
       let response: Response;
       try {
         response = await fetch(CATALOG_PATH, {
@@ -175,6 +193,7 @@ export function withFleetHubSync<E>(local: Backend<E>): Backend<E> {
       const hub = yield* Effect.promise(fetchHub);
       if (hub === null) return cached;
       enabled = true;
+      fleetHubActive = true;
       document.addEventListener("visibilitychange", () => void checkForChanges());
       window.addEventListener("online", () => void checkForChanges());
       if (hub === "unreachable") {
@@ -191,8 +210,9 @@ export function withFleetHubSync<E>(local: Backend<E>): Backend<E> {
       }
       lineage = hub.document;
       setStatus("synced", hub.version);
-      if (hub.document !== cached) yield* Effect.ignore(local.write(hub.document));
-      return hub.document;
+      const next = hubTextForDevice(hub.document, cached);
+      if (next !== cached) yield* Effect.ignore(local.write(next));
+      return next;
     }),
     write: (raw) =>
       local.write(raw).pipe(

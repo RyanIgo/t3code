@@ -681,6 +681,41 @@ describe("connection onboarding", () => {
     ),
   );
 
+  it.effect("pairs a shared login as bearer even where the device could bind one", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+      const registration = yield* preparePairingRegistration({
+        host: "remote.example.test",
+        pairingCode: "pairing-token",
+        sharedLogin: true,
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            layerPairingOnboarding({ accessTokenRenewal: true }, calls),
+            Layer.succeed(
+              ManagedRelay.ManagedRelayDpopSigner,
+              ManagedRelay.ManagedRelayDpopSigner.of({
+                thumbprint: Effect.succeed("device-key"),
+                createProof: (proof) => Effect.succeed(`proof:${proof.url}`),
+              }),
+            ),
+          ),
+        ),
+      );
+      expect(registration.credential).toMatchObject({
+        _tag: "BearerConnectionCredential",
+        token: "bearer-token",
+      });
+      const tokenRequest = calls.find((call) => call.url.endsWith("/oauth/token"));
+      expect(new Headers(tokenRequest?.init.headers).has("dpop")).toBe(false);
+      const body = tokenRequest?.init.body;
+      const form = new URLSearchParams(
+        body instanceof Uint8Array ? new TextDecoder().decode(body) : String(body),
+      );
+      expect(form.get("shared_login")).toBe("1");
+    }),
+  );
+
   const layerDpopPairing = (failExchangeDpopReason?: DpopFailureReason) =>
     Layer.merge(
       layerPairingOnboarding({

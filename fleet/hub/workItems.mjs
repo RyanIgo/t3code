@@ -411,6 +411,26 @@ function heldAway(item) {
   return null;
 }
 
+/**
+ * Every write that puts a question in front of Rigo (a card to him, an escalation, what was raised)
+ * ends here: Waiting and Parked hide his questions, so an item with one open comes off hold.
+ */
+function surfaceToRigo(item) {
+  if (isHeld(item) && (openQuestions(item) > 0 || raisedToRigo(item))) unhold(item, "test");
+}
+
+/**
+ * In words, why a question to Rigo on this item isn't on his Needs you, for the dev thread's wake.
+ * Whether it is listed is needsList's answer (stalls.mjs asks it); this only explains a no.
+ */
+export function hiddenFromRigo(item, { live = true } = {}) {
+  if (isHeld(item)) return `the item is ${item.status}`;
+  if (item.stashed) return "the item is stashed";
+  if (item.status === "done") return "the item is done";
+  if (!live) return "it is post-release: it shows once the item is live";
+  return null;
+}
+
 /** #74: helper questions (cards and a raised question) waiting on the dev thread. */
 const devQuestions = (item) =>
   item.comments.filter(
@@ -987,10 +1007,11 @@ export function changeItems(current, body, context) {
     }
     // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
     if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
-    // A new check or question is Rigo's move again: it takes the item off hold.
-    if (isHeld(item) && isAgent(by) && (kind === "test" || kind === "question") && !helper)
-      unhold(item, "test");
+    // A new check from the dev thread is Rigo's move again: it takes the item off hold.
+    if (isHeld(item) && isAgent(by) && kind === "test" && !helper) unhold(item, "test");
     item.comments.push(comment);
+    // A question to Rigo (any agent's, a helper's too unless routed) does as well.
+    if (isAgent(by) && kind === "question") surfaceToRigo(item);
     // #98 gap 5: a merge note from any agent records the merge on the item too (the cut guard
     // and the batch checks read it), as `progress merged` does.
     const merged = handoffs && isAgent(by) && kind === "note" ? mergeNoteSha(text) : null;
@@ -1088,6 +1109,7 @@ export function changeItems(current, body, context) {
       if (!item.blocked || item.blocked.answeredAt || !withDevThread(item.blocked))
         return { error: "Nothing a helper raised is waiting on you on that item." };
       item.blocked = { ...item.blocked, escalatedAt: at };
+      surfaceToRigo(item);
       touch(state, item, at, by);
       return { state, item };
     }
@@ -1097,7 +1119,7 @@ export function changeItems(current, body, context) {
     if (!withDevThread(question) || question.answer || question.withdrawnAt)
       return { error: "That question isn't a helper's open question waiting on you." };
     question.escalatedAt = at;
-    if (isHeld(item)) unhold(item, "test");
+    surfaceToRigo(item);
     settleStatus(item);
     touch(state, item, at, by);
     return { state, item, comment: question };
