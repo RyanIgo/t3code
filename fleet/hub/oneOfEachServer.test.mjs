@@ -132,6 +132,16 @@ describe("#99: one of each, on the running hub", () => {
     expect((await snooze({ until: null, row })).body.snoozes).toEqual([]);
   });
 
+  it("#127: keeps each person's pinned chats, written by the person and never by a chat", async () => {
+    const pins = (body, headers = PAGE) =>
+      hubCall("/fleet/pins", { method: "POST", headers, body });
+    const ref = { environmentId: "env-1", threadId: DEV };
+    expect((await pins({ action: "pin", ref }, { ...PAGE, ...fromChat(DEV) })).status).toBe(403);
+    expect((await pins({ action: "pin", ref })).body.pins).toMatchObject([ref]);
+    expect((await hubCall("/fleet/pins")).body.pins).toMatchObject([ref]);
+    expect((await pins({ action: "unpin", ref })).body.pins).toEqual([]);
+  });
+
   it("keeps the old phone-now read and the old snooze writes working for older builds", async () => {
     await items(DEV, { op: "create", title: "Footer", by: "agent" }, fromChat(DEV));
     await items(
