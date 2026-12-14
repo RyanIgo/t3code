@@ -2804,11 +2804,13 @@ html[data-fleet-tabbar="svh"] [data-slot="sidebar-wrapper"] .h-svh {
    a thin pink line (the guest/pink token) marks where the right panel starts. The root
    attribute is set by AppSidebarLayout while the flag is on. Unlayered so it beats the
    components' own background utilities. */
-html[data-visual-separation]:not(.dark) [data-slot="sidebar-inner"] {
-  background-color: oklch(0.972 0.014 240);
+html[data-visual-separation]:not(.dark) [data-slot="sidebar-inner"],
+html[data-visual-separation]:not(.dark) [data-fleet-panel] {
+  /* The Home panel paints its own page background, so it is tinted too. */
+  background-color: oklch(0.94 0.03 245);
 }
 html[data-visual-separation]:not(.dark) [data-work-items] {
-  background-color: oklch(0.978 0.016 80);
+  background-color: oklch(0.965 0.032 85);
 }
 html[data-visual-separation]:not(.dark)
   [data-preview-panel-mode="inline"][data-preview-panel-maximized="false"] {
