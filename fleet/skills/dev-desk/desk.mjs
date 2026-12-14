@@ -36,7 +36,7 @@ import {
   unbatchedUnflagged,
 } from "./releaseCut.mjs";
 import { flagBody } from "./flagArgs.mjs";
-import { serverBuildCheck } from "./releaseChanges.mjs";
+import { hubServerCommit, releaseServerGap } from "./releaseChanges.mjs";
 
 function fail(message) {
   console.error(message);
@@ -1293,6 +1293,11 @@ async function items(sub, allArgs) {
     if (action === "done" && options["server-skip"]) {
       serverNote = ` (server build skipped: ${options["server-skip"]})`;
     } else if (action === "done") {
+      // The bound batch's recorded release commit, not this checkout's HEAD: an older checkout
+      // must not pass a release whose server code the hub's build lacks.
+      const state = await call(`${path}?reader=agent`);
+      const running = (state.body?.deploys ?? []).find((deploy) => deploy.status === "running");
+      const batch = (state.body?.batches ?? []).find((entry) => entry.id === running?.batch);
       let root = "";
       try {
         root = NodeChildProcess.execFileSync("git", ["rev-parse", "--show-toplevel"], {
@@ -1300,16 +1305,22 @@ async function items(sub, allArgs) {
           stdio: ["ignore", "pipe", "ignore"],
         }).trim();
       } catch {}
+      const fleet = root && NodeFS.existsSync(NodePath.join(root, "fleet", "build-server.sh"));
       let gap = null;
-      try {
-        gap = root ? await serverBuildCheck(root, hubUrl()) : null;
-      } catch (error) {
-        gap = `Couldn't read the hub's server build (${error.message}).`;
+      if (batch?.release?.commit) {
+        try {
+          gap = releaseServerGap(root, {
+            built: await hubServerCommit(hubUrl()),
+            release: batch.release.commit,
+          });
+        } catch (error) {
+          gap = `Couldn't read the hub's server build (${error.message}).`;
+        }
+      } else if (batch && fleet) {
+        gap = `Batch #${batch.number} has no recorded release commit to check the server build against (items release cut ${batch.number}).`;
       }
       if (gap)
-        fail(
-          `${gap}\nThen run deploy done again from the release checkout, or record why not: --server-skip "<why>".`,
-        );
+        fail(`${gap}\nThen run deploy done again, or record why not: --server-skip "<why>".`);
     }
     const prs = (allArgs ?? []).flatMap((arg, index) =>
       allArgs[index - 1] === "--pr" ? [arg] : [],

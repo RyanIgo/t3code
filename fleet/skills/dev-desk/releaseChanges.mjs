@@ -47,17 +47,26 @@ const git = (root, args) =>
     stdio: ["ignore", "pipe", "ignore"],
   });
 
-/** The files `paths` cover that changed from `since` to HEAD, or null when `since` is unknown. */
-export function changedSince(root, since, paths) {
+/** The files `paths` cover that changed from `since` to `to`, or null when `since` is unknown. */
+export function changedSince(root, since, paths, to = "HEAD") {
   try {
     git(root, ["cat-file", "-e", `${since}^{commit}`]);
   } catch {
     return null;
   }
-  return git(root, ["diff", "--name-only", since, "HEAD", "--", ...paths])
+  return git(root, ["diff", "--name-only", since, to, "--", ...paths])
     .split("\n")
     .filter(Boolean);
 }
+
+const hasCommit = (root, commit) => {
+  try {
+    git(root, ["cat-file", "-e", `${commit}^{commit}`]);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** The commit of the hub's current fleet server build, or null when it has none. */
 export async function hubServerCommit(hub, channel = "main") {
@@ -71,17 +80,31 @@ export async function hubServerCommit(hub, channel = "main") {
 }
 
 /**
- * For `items deploy done` in a fleet checkout: why the machines' server build is behind HEAD, or
- * null. Outside the fleet repo (no fleet/build-server.sh) there is no server build: null.
+ * For `items deploy done`: why the machines' server build (`built`, the hub's meta.json commit)
+ * lacks server changes of `release`, the bound batch's recorded release commit. Checked against
+ * that commit wherever it runs (not this checkout's HEAD); fetched from origin when missing here.
+ * null when the release has no fleet/build-server.sh (another repo) or the build is current.
  */
-export async function serverBuildCheck(root, hub) {
-  if (!NodeFS.existsSync(NodePath.join(root, "fleet", "build-server.sh"))) return null;
-  const built = await hubServerCommit(hub);
-  const release = git(root, ["rev-parse", "--short", "HEAD"]).trim();
+export function releaseServerGap(root, { built, release }) {
+  if (!root)
+    return "Run deploy done from a checkout of the repo: it checks the release's server build.";
+  if (!hasCommit(root, release)) {
+    try {
+      git(root, ["fetch", "--quiet", "origin", release]);
+    } catch {}
+    if (!hasCommit(root, release))
+      return `The release commit ${release} isn't in this checkout and couldn't be fetched; fetch it (git fetch origin <release branch>) and run deploy done again.`;
+  }
+  try {
+    git(root, ["cat-file", "-e", `${release}:fleet/build-server.sh`]);
+  } catch {
+    return null;
+  }
+  const short = release.slice(0, 10);
   return serverBuildGap({
     built,
-    release,
-    changed: built ? changedSince(root, built, SERVER_PATHS) : null,
+    release: short,
+    changed: built ? changedSince(root, built, SERVER_PATHS, release) : null,
   });
 }
 
