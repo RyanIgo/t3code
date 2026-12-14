@@ -33,6 +33,7 @@ import {
   unbatchedUnflagged,
 } from "./releaseCut.mjs";
 import { flagBody } from "./flagArgs.mjs";
+import { serverBuildCheck } from "./releaseChanges.mjs";
 
 function fail(message) {
   console.error(message);
@@ -821,7 +822,7 @@ async function items(sub, allArgs) {
   items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
   items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check; the auditor confirms or disputes it
   items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted <revert commit sha> | merged-again   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
-  items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] | failed "<why>"
+  items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] [--server-skip "<why>"] | failed "<why>"   # fleet: done refuses while the hub's server build lacks the release's apps/server or packages changes
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
   items remove <#n>`;
@@ -1199,6 +1200,29 @@ async function items(sub, allArgs) {
       failed: "deploy-failed",
     };
     if (!ops[action]) fail(usage);
+    // A fleet release isn't live until the machines' server program has the release's server code.
+    let serverNote = "";
+    if (action === "done" && options["server-skip"]) {
+      serverNote = ` (server build skipped: ${options["server-skip"]})`;
+    } else if (action === "done") {
+      let root = "";
+      try {
+        root = NodeChildProcess.execFileSync("git", ["rev-parse", "--show-toplevel"], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+        }).trim();
+      } catch {}
+      let gap = null;
+      try {
+        gap = root ? await serverBuildCheck(root, hubUrl()) : null;
+      } catch (error) {
+        gap = `Couldn't read the hub's server build (${error.message}).`;
+      }
+      if (gap)
+        fail(
+          `${gap}\nThen run deploy done again from the release checkout, or record why not: --server-skip "<why>".`,
+        );
+    }
     const prs = (allArgs ?? []).flatMap((arg, index) =>
       allArgs[index - 1] === "--pr" ? [arg] : [],
     );
@@ -1207,7 +1231,7 @@ async function items(sub, allArgs) {
       method: "POST",
       body: JSON.stringify({
         op: ops[action],
-        text,
+        text: text && serverNote ? text + serverNote : text,
         prs,
         item,
         batch: options.batch?.replace(/^#/, ""),

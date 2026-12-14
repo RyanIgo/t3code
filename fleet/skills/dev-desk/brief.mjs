@@ -206,6 +206,7 @@ export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}
     `1. ${desk} deploy start "<first step>" --batch ${batch.id} ${at}`,
     `2. After each step: ${desk} deploy step "<what just happened>" ${at}`,
     `3. Live and verified from the system (the hub answers, the machines report the new commit): ${desk} deploy done "<one line: what went out>" ${at}. The hub tells Rigo and the dev thread.`,
+    "   In the fleet repo, deploy done (run from the release checkout) refuses while the hub's server build is older than the release's apps/server or packages changes: run fleet/build-server.sh with the batch before the machines' Install.",
     `   It failed: ${desk} deploy failed "<why>" ${at}. The app didn't come up: put the last good release back, then ${desk} deploy rollback "<what happened>" ${at}.`,
     "4. Then end with: what went out (each item and its commit), what you verified and how, and anything left (a machine still to install).",
     "",
