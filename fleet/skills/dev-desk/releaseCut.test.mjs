@@ -311,7 +311,7 @@ describe("staged cut: unshipped items left out of the batch (flag 8777bf564368)"
         name: "shared",
         stage: "dev",
         items: [{ number: 2, stage: "everyone (default)" }],
-        leftOut: [{ number: 1, stage: "dev" }],
+        leftOut: [{ number: 1, stage: "dev", why: "approved, not shipped" }],
       },
     ]);
   });
@@ -322,14 +322,94 @@ describe("staged cut: unshipped items left out of the batch (flag 8777bf564368)"
     expect(batchStages(unapproved, [2], {}, {})).toEqual({ shared: "dev" });
   });
 
-  it("a left-out item that already shipped (or was reverted) holds nothing back", () => {
+  it("a left-out item shipped at everyone (or reverted) holds nothing back", () => {
     for (const done of [
       { deployedAt: "t" },
-      { live: { build: "abc" } },
+      { live: { build: "abc", at: "t" } },
       { reverted: { at: "t" } },
     ]) {
       const plan = batchStagePlan(items(done), [2], {}, { shared: "everyone" });
       expect(plan).toEqual({ stages: { shared: "everyone" }, conflicts: [] });
     }
+  });
+});
+
+// The auditor's replay of 507a9aadcb: item 1 shipped dark at dev in batch #17 (flag still dev),
+// then a batch of item 2 alone (no stage) put the shared flag at everyone with no warning.
+describe("staged cut: items sharing a flag that already shipped (flag 8777bf564368)", () => {
+  const shippedDark = (one = {}) => [
+    {
+      id: "wi_1",
+      number: 1,
+      flagged: true,
+      flag: { name: "shared", approved: "dev", approvedAt: "2026-12-14T10:00:00Z" },
+      deployedAt: "2026-12-14T12:00:00Z",
+      ...one,
+    },
+    { id: "wi_2", number: 2, flagged: true, flag: { name: "shared" } },
+  ];
+  const batch17 = (stage) => [
+    {
+      id: "b17",
+      number: 17,
+      status: "used",
+      items: [1],
+      release: { flags: [], stages: { shared: stage } },
+    },
+  ];
+
+  it("shipped dark at dev: a later batch of item 2 keeps the flag at dev, naming item 1", () => {
+    const plan = batchStagePlan(shippedDark(), [2], {}, { shared: "dev" }, batch17("dev"));
+    expect(plan.stages).toEqual({ shared: "dev" });
+    expect(plan.conflicts[0].leftOut).toEqual([
+      { number: 1, stage: "dev", why: "shipped at it in batch #17" },
+    ]);
+  });
+
+  it("the recorded ship stage counts over the file and an approval from before it shipped", () => {
+    const items = shippedDark({
+      flag: { name: "shared", approved: "everyone", approvedAt: "2026-12-14T09:00:00Z" },
+    });
+    expect(batchStages(items, [2], {}, { shared: "everyone" }, batch17("me"))).toEqual({
+      shared: "me",
+    });
+  });
+
+  it("Rigo approving a wider stage after it shipped lets the flag widen", () => {
+    const items = shippedDark({
+      flag: { name: "shared", approved: "everyone", approvedAt: "2026-12-15T09:00:00Z" },
+    });
+    expect(batchStagePlan(items, [2], {}, { shared: "dev" }, batch17("dev"))).toEqual({
+      stages: { shared: "everyone" },
+      conflicts: [],
+    });
+  });
+
+  it("shipped at everyone: nothing held back", () => {
+    expect(
+      batchStagePlan(shippedDark(), [2], {}, { shared: "everyone" }, batch17("everyone")),
+    ).toEqual({ stages: { shared: "everyone" }, conflicts: [] });
+  });
+
+  it("shipped with no recorded stage: the flag's stage in the file now, else everyone", () => {
+    expect(batchStages(shippedDark(), [2], {}, { shared: "dev" }, [])).toEqual({ shared: "dev" });
+    expect(batchStages(shippedDark(), [2], {}, {}, [])).toEqual({ shared: "everyone" });
+  });
+
+  it("reverted after shipping dark: nothing held back", () => {
+    const items = shippedDark({ reverted: { at: "2026-12-14T13:00:00Z" } });
+    expect(batchStages(items, [2], {}, { shared: "dev" }, batch17("dev"))).toEqual({
+      shared: "everyone",
+    });
+  });
+
+  it("the batch's own explicit stages still apply under the cap", () => {
+    const items = shippedDark();
+    expect(batchStages(items, [2], { 2: "dev" }, { shared: "me" }, batch17("me"))).toEqual({
+      shared: "dev",
+    });
+    expect(batchStages(items, [2], { 2: "everyone" }, { shared: "me" }, batch17("me"))).toEqual({
+      shared: "me",
+    });
   });
 });

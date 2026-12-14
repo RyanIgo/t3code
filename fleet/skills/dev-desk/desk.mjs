@@ -1132,7 +1132,13 @@ async function items(sub, allArgs) {
           );
       }
       const plan = staged
-        ? batchStagePlan(answer.body.items, batch.items, overrides, flagStagesAt(cwd, base))
+        ? batchStagePlan(
+            answer.body.items,
+            batch.items,
+            overrides,
+            flagStagesAt(cwd, base),
+            answer.body.batches,
+          )
         : { stages: {}, conflicts: [] };
       const { stages } = plan;
       // Batch numbers are per chat; the id keeps two chats on one repo apart.
@@ -1209,7 +1215,7 @@ async function items(sub, allArgs) {
           `Items sharing flag ${conflict.name} disagree (${[
             ...conflict.items.map((entry) => `#${entry.number} ${entry.stage}`),
             ...(conflict.leftOut ?? []).map(
-              (entry) => `#${entry.number} ${entry.stage}, left out of the batch and not shipped`,
+              (entry) => `#${entry.number} ${entry.stage} (not in this batch: ${entry.why})`,
             ),
           ].join(
             "; ",
