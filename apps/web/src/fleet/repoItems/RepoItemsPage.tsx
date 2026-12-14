@@ -8,7 +8,8 @@ import {
   MonitorIcon,
   SmartphoneIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -22,9 +23,10 @@ import { cn } from "~/lib/utils";
 
 import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
 import { HomeItems } from "../desktopHome/ChatItemsPane";
-import { type RepoItemRow, repoWorkItems } from "../desktopHome/desktopRepoData";
+import { type RepoItemRow } from "../desktopHome/desktopRepoData";
+import { CONNECT_GRACE_MS, itemsChatPlace } from "../desktopHome/itemsChat";
 import { RepoBadge } from "../desktopHome/desktopParts";
-import { linkClick } from "../fleetLinks";
+import { itemHref, linkClick } from "../fleetLinks";
 import { type HomeChat, useItemsHome } from "../home/itemsHomeData";
 import { failToast } from "../phoneNow/phoneParts";
 import { refreshHubHome, useHubHome, useHubHomeStatus } from "../phoneRepos/phoneReposData";
@@ -35,9 +37,13 @@ import { useRepoHref } from "../useRepoLinks";
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { ItemsBrowserPane, type PreviewSize } from "../workItems/ItemsBrowserPane";
 import { type WorkItem } from "../workItems/workItems";
-import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
+import { changeWorkItems } from "../workItems/workItemsStore";
+import { ONE_PAGE_FLAG } from "../onePage/onePage";
+import { useVisibleThreadShells } from "~/state/entities";
+import { useConnectedEnvironmentIds } from "~/state/environments";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { WithRepoItems } from "./WithRepoItems";
 import {
-  chatSettled,
   filterRepoItems,
   findRow,
   firstToOpen,
@@ -106,63 +112,6 @@ export function RepoItemsAddressPage(props: {
       )}
     </SidebarInset>
   );
-}
-
-/** One chat's items, read live, handed up with whether they have loaded. */
-function ChatItems(props: {
-  readonly threadId: string;
-  readonly render: (
-    items: ReadonlyArray<WorkItem>,
-    loaded: boolean,
-    error: string | null,
-  ) => ReactNode;
-}) {
-  const { items, loaded, error } = useWorkItems(props.threadId);
-  return <>{props.render(items, loaded, error)}</>;
-}
-
-interface Collected {
-  readonly threadId: string;
-  readonly environmentId: string | null;
-  readonly chat: string | null;
-  readonly items: ReadonlyArray<WorkItem>;
-}
-
-/** Every chat of the repo, read live: one store per chat, nested, then drawn together. */
-function WithRepoItems(props: {
-  readonly chats: ReadonlyArray<HomeChat>;
-  /** A chat whose read failed counts as read, so the list doesn't wait on it. */
-  readonly settleOnError: boolean;
-  readonly render: (rows: ReadonlyArray<RepoItemRow>, loaded: boolean) => ReactNode;
-}) {
-  const collect = (at: number, acc: ReadonlyArray<Collected>, loaded: boolean): ReactNode => {
-    const chat = props.chats[at];
-    if (!chat) return props.render(repoWorkItems(acc), loaded);
-    return (
-      <ChatItems
-        threadId={chat.threadId}
-        render={(items, chatLoaded, chatError) =>
-          collect(
-            at + 1,
-            [
-              ...acc,
-              {
-                threadId: chat.threadId,
-                environmentId: chat.environmentId,
-                chat: chat.chat,
-                items,
-              },
-            ],
-            loaded &&
-              (props.settleOnError
-                ? chatSettled({ loaded: chatLoaded, error: chatError })
-                : chatLoaded),
-          )
-        }
-      />
-    );
-  };
-  return <>{collect(0, [], true)}</>;
 }
 
 function RepoItemsPage(props: {
@@ -284,6 +233,9 @@ function ItemsBody(props: {
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
+  // An item opens on its chat's page, the one Work Items page, once its machine is here.
+  const onePage = useReleaseFlag(ONE_PAGE_FLAG) && !isMobile;
+
   const nextTest = nextToTest(listRows, openKey);
   const showList = !isMobile || open === null;
   const showItem = open !== null;
@@ -291,6 +243,7 @@ function ItemsBody(props: {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-muted/30" data-repo-items="">
+      {onePage && open ? <ForwardToChat key={openKey} row={open} /> : null}
       <WorkspacePageHeader electron={isElectron} className="border-b bg-background">
         {isMobile && open ? (
           <Button
@@ -668,4 +621,33 @@ function ResultBar(props: { readonly row: RepoItemRow; readonly onFail: () => vo
       </Button>
     </div>
   );
+}
+
+/**
+ * Sends the open item to its chat's page (the one Work Items page) once the chat's
+ * machine is connected; with no machine it stays here, hub-only.
+ */
+function ForwardToChat(props: { readonly row: RepoItemRow }) {
+  const router = useRouter();
+  const { row } = props;
+  const [waited, setWaited] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-shot grace for the chat's machine to connect
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaited(true), CONNECT_GRACE_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const place = itemsChatPlace(
+    row,
+    useVisibleThreadShells(row.environmentId === null),
+    useAtomValue(primaryEnvironmentIdAtom),
+    useConnectedEnvironmentIds(),
+    waited,
+  );
+  const target =
+    place?.live === true ? itemHref(row.threadId, place.environmentId, row.item.number) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the item's address moves to its chat's page once the chat can open
+  useEffect(() => {
+    if (target) router.history.replace(target);
+  }, [target, router]);
+  return null;
 }
