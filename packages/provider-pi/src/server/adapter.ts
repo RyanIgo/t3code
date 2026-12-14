@@ -5,6 +5,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
+import { withHubToken } from "@t3tools/shared/fleetChatToken";
 import * as Predicate from "effect/Predicate";
 import {
   ProviderDriverKind,
@@ -546,7 +547,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           const launch = buildPiRpcLaunch({
             launchArgs: resolvedLaunchArgs.args,
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-            environment: { ...options.environment, T3CODE_THREAD_ID: input.threadId },
+            // #88: with the chat's own fleet hub token, never one inherited from another chat.
+            environment: withHubToken(
+              { ...options.environment, T3CODE_THREAD_ID: input.threadId },
+              input.threadId,
+            ),
             mcpSession,
             extensionPath,
             sessionPath,
