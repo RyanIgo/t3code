@@ -37,6 +37,8 @@ const Need = Schema.Struct({
   question: Schema.optional(Schema.String),
   /** #80: an auditor finding (contract break or false claim); older hubs leave it out. */
   finding: Schema.optional(Schema.String),
+  /** Shared machine logins expire on this day; clears once they are re-paired. */
+  loginExpiry: Schema.optional(Schema.String),
   /** Which of the repo's agents asked ("Front-end developer"); older hubs leave it out. */
   agent: Schema.optional(Schema.NullOr(Schema.String)),
   kind: Schema.Literals(["stuck", "approval", "question", "issue"]),

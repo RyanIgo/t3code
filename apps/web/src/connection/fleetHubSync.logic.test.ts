@@ -39,6 +39,23 @@ describe("mergeCatalogDocuments", () => {
     ]);
   });
 
+  // regression: an old tab whose login was unchanged since its last sync put the expired
+  // login back over the one the hub got from a fresh pairing.
+  it("takes the hub's newer entry when this device's copy is unchanged since the last sync", () => {
+    const stale = {
+      ...doc(["a", "b"]),
+      credentials: [credential("a", "expired"), credential("b")],
+    };
+    const remote = {
+      ...doc(["a", "b"]),
+      credentials: [credential("a", "re-paired"), credential("b")],
+    };
+    expect(mergeCatalogDocuments(stale, stale, remote).credentials).toEqual([
+      credential("a", "re-paired"),
+      credential("b"),
+    ]);
+  });
+
   it("merges disabled machines as a set and adopts everything on a first sync", () => {
     const merged = mergeCatalogDocuments(
       null,

@@ -116,6 +116,7 @@ import {
   updateRecord,
 } from "./records.mjs";
 import { createConnector } from "./connector.mjs";
+import { keepWorkingLogins, LOGIN_EXPIRY_THREAD, loginExpiryNeeds } from "./catalogGuard.mjs";
 import { createDesk } from "./desk.mjs";
 import { knownHelpers, senderError, senderOf, withSender } from "./sender.mjs";
 import { openNotesDb } from "./notesDb.mjs";
@@ -323,6 +324,20 @@ function readBody(req, max = MAX_CATALOG_BYTES) {
 // Writes are serialized so two devices saving at once cannot both pass the version check.
 let writeQueue = Promise.resolve();
 
+// The saved catalog, kept for the shared logins' expiry warning on Needs you.
+let catalogText = null;
+readDocument("catalog").then(
+  (record) => {
+    catalogText ??= record.document ?? null;
+  },
+  (error) => log("catalog read failed", { error: String(error) }),
+);
+/** Needs you entries raised outside a chat's Work Items: the auditor's and the logins' expiry. */
+const hubNeeds = (doc, chats) => [
+  ...accountabilityNeeds(doc, chats),
+  ...loginExpiryNeeds(catalogText, Date.now()),
+];
+
 async function handleDocument(name, req, res, login) {
   if (req.method === "GET") {
     const record = name === "desknotes" ? notes.read() : await readDocument(name);
@@ -374,13 +389,21 @@ async function handleDocument(name, req, res, login) {
   const result = (writeQueue = writeQueue.then(async () => {
     const current = await readDocument(name);
     if (current.version !== body.baseVersion) return { conflict: current };
+    let document = body.document;
+    if (name === "catalog") {
+      // An old copy on another device must not put back expired machine logins.
+      const guarded = keepWorkingLogins(document, current.document);
+      if (guarded.kept.length) log("catalog kept newer logins", { kept: guarded.kept, by: login });
+      document = guarded.text;
+    }
     const next = {
       version: current.version + 1,
       updatedAt: new Date().toISOString(),
       updatedBy: login,
-      document: body.document,
+      document,
     };
     await writeDocument(name, next);
+    if (name === "catalog") catalogText = document;
     return { saved: next };
   }));
   const outcome = await result;
@@ -1178,7 +1201,7 @@ setInterval(() => {
       chats,
       Date.now(),
       projectAppsNow(),
-      accountabilityNeeds(doc, chats),
+      hubNeeds(doc, chats),
     );
     const plan = planAlert(
       alertState,
@@ -1854,7 +1877,7 @@ function needsBody() {
     Date.now(),
     rowSnoozesOf(doc),
     projectAppsNow(),
-    accountabilityNeeds(doc, chats),
+    hubNeeds(doc, chats),
   );
   // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
   const threads = reportedThreads();
@@ -1888,12 +1911,17 @@ async function snoozeFrom(req, res, login) {
   if (!need?.threadId) return send(res, 400, { error: "Say what to snooze: row, need or ticket." });
   if (need.finding !== undefined)
     return send(res, 400, { error: "Mark the finding Resolved or Wrong." });
+  if (need.threadId === LOGIN_EXPIRY_THREAD)
+    return send(res, 400, { error: "This clears once the machine logins are re-paired." });
   const threadId = currentChat(notesDocument(), String(need.threadId));
   return writeWorkItems(threadId, needSnoozeBody(need, until), req, res, login);
 }
 
 /** A change to one chat's Work Items, from Rigo's page, a chat's desk command or a snooze. */
 async function writeWorkItems(threadId, rawBody, req, res, login) {
+  // The logins' expiry entry belongs to no chat; it clears once they are re-paired.
+  if (threadId === LOGIN_EXPIRY_THREAD)
+    return (send(res, 400, { error: "This clears once the machine logins are re-paired." }), true);
   // #86: the chat T3 ran the desk command in; a write that names no chat is that chat's.
   const sender = senderOf(req.headers);
   const body = withSender(rawBody, sender);

@@ -30,8 +30,11 @@ function mergeList<T>(
   for (const entry of local) {
     const key = keyOf(entry);
     // Deleted on the hub and untouched here: the deletion stands.
-    if (!remoteByKey.has(key) && baseByKey.has(key) && same(baseByKey.get(key), entry)) continue;
-    merged.push(entry);
+    const unchangedHere = baseByKey.has(key) && same(baseByKey.get(key), entry);
+    if (!remoteByKey.has(key) && unchangedHere) continue;
+    // Unchanged here since the last sync: the hub's copy is newer or the same (an old tab
+    // put back expired machine logins over freshly paired ones).
+    merged.push(unchangedHere && remoteByKey.has(key) ? (remoteByKey.get(key) as T) : entry);
   }
   for (const entry of remote) {
     const key = keyOf(entry);

@@ -419,7 +419,7 @@ function EntryCard(props: {
             </button>
           ))}
         </div>
-      ) : need && !freeText ? (
+      ) : need && !freeText && need.loginExpiry === undefined ? (
         <Button
           size="sm"
           variant="outline"
@@ -499,11 +499,16 @@ function askOf(card: NeedCard): {
   }
 }
 
-/** What Later snoozes for a card; null where nothing can be put off (an auditor finding, a check). */
+/**
+ * What Later snoozes for a card; null where nothing can be put off (an auditor finding, a check,
+ * the shared logins' expiry).
+ */
 function laterFor(card: NeedCard): Parameters<typeof snooze>[0] | null {
   const { source } = card;
   if (source.kind === "need")
-    return source.need.finding === undefined ? { need: source.need } : null;
+    return source.need.finding === undefined && source.need.loginExpiry === undefined
+      ? { need: source.need }
+      : null;
   if (source.kind === "hotfix") return { ticket: { app: source.ticket.app, id: source.ticket.id } };
   // The row key the phone's Now uses for a waiting chat (rowSnoozeKey).
   if (source.kind === "chat")
