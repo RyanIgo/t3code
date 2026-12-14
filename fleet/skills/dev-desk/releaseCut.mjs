@@ -27,17 +27,42 @@ const STAGE_RANK = { dev: 0, me: 1, everyone: 2 };
 const lower = (a, b) => (STAGE_RANK[b] < STAGE_RANK[a] ? b : a);
 
 /**
- * Each time `item` went out on flag `name`: every used batch carrying it, at its deploy-done
- * time, with the stage its cut recorded (no record: a pre-staging cut, which went to everyone).
+ * The stage flag `name` shipped at in used batch `b`: release-flags.json at its release commit
+ * (`readStage`), else the stage its cut recorded, else unknown (null).
  */
-function shipEvents(item, name, batches) {
+function shippedStage(b, name, readStage) {
+  const read = b.release?.commit && readStage ? readStage(b.release, name) : null;
+  if (read in STAGE_RANK)
+    return {
+      stage: read,
+      why: `shipped at it in batch #${b.number} (${String(b.release.commit).slice(0, 10)})`,
+    };
+  const recorded = b.release?.stages?.[name];
+  if (recorded in STAGE_RANK)
+    return { stage: recorded, why: `shipped at it in batch #${b.number}` };
+  return null;
+}
+
+/**
+ * Each time `item` went out on flag `name`: every used batch carrying it, at its deploy-done
+ * time. A stage nothing can establish is the narrower of the flag's stage now and the item's
+ * approval, marked unknown: never everyone by default.
+ */
+function shipEvents(item, name, batches, { now, readStage }) {
+  const approval =
+    item.flag?.approvedAt && item.flag.approved in STAGE_RANK ? item.flag.approved : null;
   return (batches ?? [])
     .filter((b) => b.status === "used" && (b.items ?? []).includes(item.number))
-    .map((b) => ({
-      at: b.usedAt ?? b.decidedAt ?? "",
-      stage: b.release?.stages?.[name] in STAGE_RANK ? b.release.stages[name] : "everyone",
-      why: `shipped at it in batch #${b.number}`,
-    }));
+    .map((b) => {
+      const known = shippedStage(b, name, readStage);
+      if (known) return { at: b.usedAt ?? b.decidedAt ?? "", ...known };
+      const guess = approval ? lower(now ?? "dev", approval) : (now ?? "dev");
+      return {
+        at: b.usedAt ?? b.decidedAt ?? "",
+        stage: guess,
+        why: `shipped in batch #${b.number}, stage unknown (release commit unreadable): assumed ${guess}`,
+      };
+    });
 }
 
 /**
@@ -46,10 +71,10 @@ function shipEvents(item, name, batches) {
  * With no event: shipped outside batches, the flag's stage now else everyone; unshipped, the
  * flag's stage now else dev. `current` is each flag's stage at the cut's base.
  */
-function outsideCap(item, name, current, batches) {
+function outsideCap(item, name, current, batches, readStage) {
   if (item.reverted) return null;
   const now = current[name] in STAGE_RANK ? current[name] : null;
-  const events = shipEvents(item, name, batches);
+  const events = shipEvents(item, name, batches, { now, readStage });
   if (item.flag?.approvedAt && item.flag.approved in STAGE_RANK)
     events.push({
       at: item.flag.approvedAt,
@@ -64,12 +89,66 @@ function outsideCap(item, name, current, batches) {
 }
 
 /**
+ * Reads flag `name`'s stage from release-flags.json at a release's commit, fetching the commit
+ * (or its release branch) from origin when it isn't here. null when it can't be read.
+ */
+export function gitStageReader(cwd) {
+  const files = new Map();
+  const show = (commit) => {
+    try {
+      return JSON.parse(git(cwd, ["show", `${commit}:${FLAGS_FILE}`])).flags ?? {};
+    } catch {
+      return null;
+    }
+  };
+  return (release, name) => {
+    const commit = String(release?.commit ?? "");
+    if (!/^[0-9a-f]{7,40}$/.test(commit)) return null;
+    if (!files.has(commit)) {
+      let flags = show(commit);
+      if (flags === null) {
+        for (const args of [
+          ["fetch", "--quiet", "origin", commit],
+          ...(release.branch
+            ? [
+                [
+                  "fetch",
+                  "--quiet",
+                  "origin",
+                  `+refs/heads/${release.branch}:refs/remotes/origin/${release.branch}`,
+                ],
+              ]
+            : []),
+        ]) {
+          try {
+            git(cwd, args);
+          } catch {
+            continue;
+          }
+          flags = show(commit);
+          if (flags !== null) break;
+        }
+      }
+      files.set(commit, flags);
+    }
+    return files.get(commit)?.[name]?.stage ?? null;
+  };
+}
+
+/**
  * Each batch flag's stage, and where items disagree. In the batch, an explicit stage (--stage by
  * item number, or Rigo's approval) beats the implied everyone and the most restrictive one wins.
  * Every other item on the flag caps it (outsideCap), so neither batch order nor leaving an item
  * out can switch on work Rigo kept narrower.
  */
-export function batchStagePlan(items, numbers, overrides = {}, current = {}, batches = []) {
+export function batchStagePlan(
+  items,
+  numbers,
+  overrides = {},
+  current = {},
+  batches = [],
+  { readStage = null } = {},
+) {
   const byNumber = new Map((items ?? []).map((item) => [item.number, item]));
   const inBatch = new Set(numbers ?? []);
   const wants = new Map();
@@ -90,7 +169,7 @@ export function batchStagePlan(items, numbers, overrides = {}, current = {}, bat
     for (const item of items ?? []) {
       if (inBatch.has(item.number) || !itemBehindFlag(item) || itemFlagName(item) !== name)
         continue;
-      const cap = outsideCap(item, name, current, batches);
+      const cap = outsideCap(item, name, current, batches, readStage);
       if (!cap || cap.stage === "everyone") continue;
       heldBack.push({ number: item.number, ...cap });
       stage = lower(stage, cap.stage);
@@ -112,8 +191,14 @@ export function batchStagePlan(items, numbers, overrides = {}, current = {}, bat
 }
 
 /** The stage each of a batch's flags ships at (batchStagePlan without the conflicts). */
-export const batchStages = (items, numbers, overrides = {}, current = {}, batches = []) =>
-  batchStagePlan(items, numbers, overrides, current, batches).stages;
+export const batchStages = (
+  items,
+  numbers,
+  overrides = {},
+  current = {},
+  batches = [],
+  options = {},
+) => batchStagePlan(items, numbers, overrides, current, batches, options).stages;
 
 /** The cut's --stage value ("88=dev,90=me") by item number; throws on a bad entry. */
 export function parseStages(value) {
