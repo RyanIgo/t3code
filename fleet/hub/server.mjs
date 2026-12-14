@@ -143,7 +143,6 @@ import {
   waitingMachines,
 } from "./chatTokens.mjs";
 import { openNotesDb } from "./notesDb.mjs";
-import { loadReleaseFlags } from "./releaseFlags.mjs";
 import {
   addBacklogItem,
   addTicket,
@@ -184,17 +183,10 @@ const HUB_BUILD = hubBuild(
 );
 // #93: who may do what (whoMay.mjs), shipped in batch #4. HUB_WHO_MAY=off turns it off (tests).
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
-const RELEASE_FLAGS = loadReleaseFlags(
-  ["./release-flags.json", "../../release-flags.json"].map(
-    (where) => new URL(where, import.meta.url),
-  ),
-  { log },
-);
-// #88: per-machine keys and per-chat tokens, behind release flag 647b3619f620.
+// Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({
   environment: HUB_ENVIRONMENT,
   override: process.env.HUB_CHAT_TOKENS,
-  flags: RELEASE_FLAGS,
 });
 // How a machine's new or changed key is accepted (chatTokens.mjs enrollMachine).
 const KEY_POLICY = POLICIES.includes(process.env.HUB_KEY_POLICY)
@@ -1976,19 +1968,19 @@ const fromHubPage = (req) =>
   req.headers["sec-fetch-site"] === "same-origin" && req.headers["sec-fetch-mode"] === "cors";
 /** #93: Rigo is only his hub page (signed in once he has a password), never a chat's request. */
 /**
- * #88: with flag 647b3619f620 on, the owner path is only a signed-in session: page headers alone
+ * With chat tokens on, the owner path is only a signed-in session: page headers alone
  * can be sent by any chat, so with no hub password nothing counts as Rigo.
  */
 const ownerSession = (req) => (rigoAuth.hash ? rigoSignedIn(req) : !CHAT_TOKENS_ON);
 const rigoFrom = (req) => fromHubPage(req) && !senderOf(req.headers) && ownerSession(req);
 const NO_PASSWORD =
   "Refused: the hub has no password, so the hub page can't prove it's Rigo. Set the hub password on the hub page, sign in, and try again (#88).";
-/** #88: the hub page asking as Rigo while the flag is on and no password is set. */
+/** The hub page asking as Rigo while chat tokens are on and no password is set. */
 const ownerWithoutPassword = (req) =>
   CHAT_TOKENS_ON && !rigoAuth.hash && fromHubPage(req) && !senderOf(req.headers);
 /**
  * #88: why a chat's change isn't trusted (its token doesn't prove the chat it came from), or
- * null. Rigo's signed-in page needs no token. While the flag is off it only logs.
+ * null. Rigo's signed-in page needs no token. While chat tokens are off it only logs.
  */
 function chatTrustError(req, where) {
   if (rigoFrom(req)) return null;

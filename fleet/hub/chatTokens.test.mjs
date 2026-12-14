@@ -15,14 +15,12 @@ import {
   declineMachine,
   emptyKeys,
   enrollMachine,
-  FLAG,
   KEYS_FILE,
   loadKeys,
   machineKeyNeeds,
   machineKeyOf,
   pinChats,
 } from "./chatTokens.mjs";
-import { loadReleaseFlags } from "./releaseFlags.mjs";
 
 const KEY_A = "fake-key-machine-a-000000000000000000000000000";
 const KEY_B = "fake-key-machine-b-000000000000000000000000000";
@@ -31,16 +29,15 @@ const AT = "2026-12-14T12:00:00.000Z";
 const enrolled = (store, environmentId, key, policy = "first") =>
   enrollMachine(store, { environmentId, key, machine: environmentId, at: AT, policy });
 
-describe("chatTokensOn (release flag 647b3619f620)", () => {
-  const stage = (value) => ({ flags: { [FLAG]: { stage: value } } });
-  it("is off at dev, on at me and everyone, off on a preview hub unless overridden", () => {
-    expect(chatTokensOn({ flags: stage("dev") })).toBe(false);
-    expect(chatTokensOn({ flags: stage("me") })).toBe(true);
-    expect(chatTokensOn({ flags: stage("everyone") })).toBe(true);
-    expect(chatTokensOn({ flags: null })).toBe(false);
-    expect(chatTokensOn({ environment: "preview", flags: stage("everyone") })).toBe(false);
+describe("chatTokensOn", () => {
+  it("is on unless HUB_CHAT_TOKENS=off, and off on a preview hub unless overridden", () => {
+    expect(chatTokensOn()).toBe(true);
+    expect(chatTokensOn({ environment: "live" })).toBe(true);
+    expect(chatTokensOn({ override: "off" })).toBe(false);
+    expect(chatTokensOn({ override: "on" })).toBe(true);
+    expect(chatTokensOn({ environment: "preview" })).toBe(false);
     expect(chatTokensOn({ environment: "preview", override: "on" })).toBe(true);
-    expect(chatTokensOn({ flags: stage("everyone"), override: "off" })).toBe(false);
+    expect(chatTokensOn({ environment: "live", override: "off" })).toBe(false);
   });
 });
 
@@ -195,26 +192,5 @@ describe("review hardening (#88)", () => {
     } finally {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  it("warns when release-flags.json can't be found", () => {
-    const lines = [];
-    const missing = () => {
-      throw Object.assign(new Error("no file"), { code: "ENOENT" });
-    };
-    expect(
-      loadReleaseFlags(["./a.json", "./b.json"], {
-        read: missing,
-        log: (message, extra) => lines.push({ message, ...extra }),
-      }),
-    ).toBeNull();
-    expect(lines).toHaveLength(1);
-    expect(lines[0].message).toMatch(/WARNING: release-flags.json not found/);
-    expect(lines[0].tried).toHaveLength(2);
-    const quiet = [];
-    expect(
-      loadReleaseFlags(["./a.json"], { read: () => '{"flags":{}}', log: (m) => quiet.push(m) }),
-    ).toEqual({ flags: {} });
-    expect(quiet).toEqual([]);
   });
 });

@@ -1,13 +1,12 @@
 // #88: a chat's write counts only when its token matches the key of the machine that reported
-// it first. Flag 647b3619f620 (HUB_CHAT_TOKENS=on|off overrides); while off, keys are still
-// enrolled and chats pinned, refusals only logged. Accepted limit: an agent on the same computer
+// it first. On unless HUB_CHAT_TOKENS=off; while off, keys are still enrolled and chats pinned,
+// refusals only logged. Accepted limit: an agent on the same computer
 // that reads the key file or another chat's environment can fake that chat.
 
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-export const FLAG = "647b3619f620";
 export const KEYS_FILE = "machine-keys.json";
 /** How a new or changed machine key is accepted; see `enrollMachine`. */
 export const POLICIES = ["first", "allow", "any"];
@@ -16,16 +15,14 @@ const KEY = /^[A-Za-z0-9_-]{43,128}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
- * Whether the hub refuses writes on a bad token: on live once a batch turned the flag on. A
- * preview hub only mirrors the live hub's chat reports and never gets a machine's key, so it
- * would refuse every chat; it logs instead unless HUB_CHAT_TOKENS=on.
+ * Whether the hub refuses writes on a bad token: always, unless HUB_CHAT_TOKENS=off. A preview
+ * hub only mirrors the live hub's chat reports and never gets a machine's key, so it would
+ * refuse every chat; it logs instead unless HUB_CHAT_TOKENS=on.
  */
-export function chatTokensOn({ environment, flags, override } = {}) {
+export function chatTokensOn({ environment, override } = {}) {
   if (override === "on") return true;
   if (override === "off") return false;
-  if (environment === "preview") return false;
-  const stage = flags?.flags?.[FLAG]?.stage;
-  return stage === "everyone" || stage === "me";
+  return environment !== "preview";
 }
 
 /** The token a chat gets: HMAC of its id under its machine's key. T3 computes the same. */

@@ -1,5 +1,5 @@
-// #88 on the running hub: per-machine keys and per-chat tokens with the flag on
-// (HUB_CHAT_TOKENS=on) and off (the old behaviour). Fake keys only.
+// On the running hub: per-machine keys and per-chat tokens on (HUB_CHAT_TOKENS=on) and
+// off (HUB_CHAT_TOKENS=off, the kill switch). Fake keys only.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";

@@ -6,11 +6,6 @@
       "what": "Phone chat: the send row clears the bottom bar, and the collapsed composer keeps its mic (#28; also closes #18's typing-in-a-box gap)",
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     },
-    "647b3619f620": {
-      "stage": "everyone",
-      "what": "Per-machine hub keys and per-chat tokens: the hub refuses a chat's Work Items change unless its token proves the chat it came from; a machine's changed key waits for Rigo's Allow on Needs you",
-      "item": "#88 Per-machine hub keys and per-chat tokens"
-    },
     "92d414b2bd6b": {
       "stage": "everyone",
       "what": "A repo's Work Items on a page of its own (/repos/<repo>/items): one click from Home's repo rows, the repo page and an agent's card; test cards run in place with the preview beside the item",
