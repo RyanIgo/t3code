@@ -259,11 +259,13 @@ function WorkItemsOnHub(props: {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const requestDeploy = async (urgency: "wait" | "now", anyway?: DeployAnyway) => {
+  const requestDeploy = async (urgency: "wait" | "now", anyway?: DeployAnyway, batch?: string) => {
     try {
       const { message } = await changeWorkItems(threadId, {
         op: "deploy-request",
         urgency,
+        // the batch the press is for, so it can't land on an older approved one.
+        ...(batch ? { batch } : {}),
         ...(anyway
           ? {
               anyway: {
@@ -281,6 +283,8 @@ function WorkItemsOnHub(props: {
         await changeWorkItems(threadId, { op: "told", version: fresh.meta.humanVersion });
       }
     } catch (error) {
+      // Refused: re-read first, so the view shows the batch that's waiting now (or none).
+      await freshWorkItems(threadId).catch(() => undefined);
       fail(error);
     }
   };

@@ -328,6 +328,8 @@ import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
+import { useReleaseFlag } from "~/fleet/releaseFlags";
+import { PHONE_SEND_FLAG } from "~/fleet/phoneTabs/phoneTabs";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;
@@ -2631,6 +2633,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
+  // Fleet fork (#28): the collapsed phone composer keeps the mic beside send.
+  const collapsedMicOn = useReleaseFlag(PHONE_SEND_FLAG);
 
   // Escape dismisses the suggestion so Tab moves focus again.
   const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
@@ -3993,6 +3997,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
+                {collapsedMicOn && speechInput.available ? (
+                  <ComposerSpeechButton
+                    state={speechInput.state}
+                    shortcutLabel={dictationShortcutLabel}
+                    disabled={dictationDisabled}
+                    onStart={() => {
+                      expandMobileComposerStable();
+                      void speechInput.start();
+                    }}
+                  />
+                ) : null}
                 <CollapsedComposerStopAction
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
                   canOperateThread={canOperateThread}

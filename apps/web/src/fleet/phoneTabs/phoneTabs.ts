@@ -1,3 +1,6 @@
+/** #28: the phone chat's send row clears the bottom bar, and the collapsed composer keeps its mic. */
+export const PHONE_SEND_FLAG = "60d7664d662a";
+
 /** Fleet fork: which phone tab a screen belongs to; null when none does (a draft, say). */
 export type PhoneTab = "now" | "answer" | "repos" | "chat";
 

@@ -85,6 +85,7 @@ import {
 import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
 import { needTypesOn } from "./needTypes.mjs";
+import { deployPickOn } from "./deployPick.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
 import { moveRetiredAsks, retiredAskError } from "./oneAsk.mjs";
 import { handoffsOn } from "./handoffs.mjs";
@@ -154,18 +155,26 @@ const HUB_BUILD = hubBuild(
 const RULES_ON = rulesOn({ override: process.env.HUB_WHO_MAY });
 // Every Needs you entry has a type (needTypes.mjs), behind release flag 87d92b07bf36: on a
 // preview hub, and on live once a release batch turned the flag on. HUB_NEED_TYPES=on|off overrides.
+const RELEASE_FLAGS = (() => {
+  for (const where of ["./release-flags.json", "../../release-flags.json"])
+    try {
+      return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
+    } catch {
+      // Next place.
+    }
+  return null;
+})();
 const NEED_TYPES_ON = needTypesOn({
   environment: HUB_ENVIRONMENT,
   override: process.env.HUB_NEED_TYPES,
-  flags: (() => {
-    for (const where of ["./release-flags.json", "../../release-flags.json"])
-      try {
-        return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
-      } catch {
-        // Next place.
-      }
-    return null;
-  })(),
+  flags: RELEASE_FLAGS,
+});
+// Deploy names the batch it was pressed for; stale approved batches close (deployPick.mjs),
+// behind release flag 9568ff44b804. HUB_DEPLOY_PICK=on|off overrides.
+const DEPLOY_PICK_ON = deployPickOn({
+  environment: HUB_ENVIRONMENT,
+  override: process.env.HUB_DEPLOY_PICK,
+  flags: RELEASE_FLAGS,
 });
 // #98: agents own their hand-offs (handoffs.mjs); HUB_HANDOFFS=off turns them off (tests only).
 const HANDOFFS_ON = handoffsOn({ override: process.env.HUB_HANDOFFS });
@@ -1762,7 +1771,7 @@ async function handleWorkItems(pathname, req, res, login) {
       // as its repo page names it (#61: not the raw T3 project name).
       app: chatAppFor(doc, threadId) ?? itemsApp(doc.workItems?.[threadId], projectAppsNow()),
       agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
-      ...itemsView(doc.workItems?.[threadId]),
+      ...itemsView(doc.workItems?.[threadId], { deployPick: DEPLOY_PICK_ON }),
       ...activityWithChats(doc.workItems?.[threadId], threadId),
       hubWakes: hubWakes(threadId),
       // #84: batches other chats' dev threads handed this chat as their release helper (the guard).
@@ -1920,8 +1929,16 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       proof,
       handoffs: HANDOFFS_ON,
       needTypes: NEED_TYPES_ON,
+      deployPick: DEPLOY_PICK_ON,
     });
-    if (result.error) return result;
+    if (result.error) {
+      // A refused Deploy press still saves the stale batches it closed (deployPick.mjs).
+      if (result.keep) {
+        doc.workItems ??= {};
+        doc.workItems[threadId] = result.keep;
+      }
+      return { error: result.error, kept: Boolean(result.keep) };
+    }
     // #93: Rigo set (or allowed) the auditor chat: a hub setting, not a chat's own claim.
     if (result.auditor) {
       doc.hubSettings ??= {};
@@ -1981,7 +1998,8 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
     };
   };
   const preview = apply(notesDocument(), new Date().toISOString());
-  if (preview.error) return (send(res, 400, preview), true);
+  if (preview.error && preview.kept) notes.change((doc, at) => void apply(doc, at), login);
+  if (preview.error) return (send(res, 400, { error: preview.error }), true);
   let outcome = preview;
   notes.change((doc, at) => {
     outcome = apply(doc, at);
