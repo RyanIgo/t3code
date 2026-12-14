@@ -1,0 +1,23 @@
+// The body `items flag <#n> ...` sends to the hub.
+
+/**
+ * `none "<why>"`: it can't sit behind a flag. `flagged`: it ships behind its release flag
+ * (switches the flag on as well as taking back a `none`, so a legacy item stops blocking batches). `on`: switch the flag on. `live <build>`, `reverted <sha>`,
+ * `merged-again`, or a flag name.
+ */
+export function flagBody(ref, positional) {
+  const [, word] = positional;
+  if (word === "none") return { op: "flag", item: ref, none: positional.slice(2).join(" ") };
+  if (word === "flagged") return { op: "flag", item: ref, none: null, flagged: true };
+  if (word === "on") return { op: "flag", item: ref, flagged: true };
+  if (word === "live") return { op: "flag", item: ref, live: positional[2] ?? "" };
+  if (word === "reverted" || word === "merged-again")
+    return {
+      op: "flag",
+      item: ref,
+      reverted: word === "reverted",
+      // #93: the revert commit on the dev branch, which the hub checks.
+      ...(word === "reverted" && positional[2] ? { revert: positional[2] } : {}),
+    };
+  return { op: "flag", item: ref, name: word ?? null };
+}

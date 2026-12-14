@@ -26,11 +26,13 @@ import {
 } from "./brief.mjs";
 import {
   batchFlags,
+  checkReleaseFix,
   cutReleaseBranch,
   FLAGS_FILE,
   shippedFlags,
   unbatchedUnflagged,
 } from "./releaseCut.mjs";
+import { flagBody } from "./flagArgs.mjs";
 
 function fail(message) {
   console.error(message);
@@ -814,6 +816,7 @@ async function items(sub, allArgs) {
   items release show | withdraw <batch #> ["<why>"]
   items release hand <batch #> --helper <thread id>   # #84: hand the approved, cut batch to its release helper (a background child); only it may deploy it
   items release cut <batch #> [--at <dev commit, default HEAD>] [--push no]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
+  items release fix <batch #> --at <sha> ["<what the fix is>"]   # #117: after a fix committed and pushed on the batch's release branch: the batch releases that commit (on the branch, on top of the recorded one); logged on the batch
   items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
   items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
   items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check; the auditor confirms or disputes it
@@ -965,6 +968,54 @@ async function items(sub, allArgs) {
       const batches = answer.body.batches ?? [];
       if (batches.length === 0) return console.log("No release batches in this chat yet.");
       for (const batch of batches.slice(-8)) console.log(batchLine(batch));
+      return;
+    }
+    if (action === "fix") {
+      // A fix on the release branch (e.g. a Mac-only build break) moves the batch's release
+      // commit, so the release scripts deploy it; the batch's log keeps the move.
+      const answer = await call(`${path}?reader=agent`);
+      if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+      const wanted = String(positional[1] ?? "").replace(/^#/, "");
+      const batch = (answer.body.batches ?? []).find(
+        (b) => String(b.number) === wanted || b.id === wanted,
+      );
+      if (!batch) fail(`No release batch ${wanted} in this chat.\n${usage}`);
+      if (!batch.release)
+        fail(
+          `Batch #${batch.number} has no release branch yet: items release cut ${batch.number}.`,
+        );
+      if (!options.at) fail(`Name the fix commit: items release fix ${batch.number} --at <sha>.`);
+      const { branch, commit: recorded } = batch.release;
+      try {
+        NodeChildProcess.execFileSync("git", ["fetch", "--quiet", "origin", branch], {
+          cwd: process.cwd(),
+          stdio: "ignore",
+        });
+      } catch {}
+      let commit;
+      try {
+        commit = checkReleaseFix({ cwd: process.cwd(), branch, recorded, at: String(options.at) });
+      } catch (error) {
+        fail(`Not recorded: ${error.message}`);
+      }
+      const recordedFix = await call(path, {
+        method: "POST",
+        body: JSON.stringify({
+          op: "release-fix",
+          batch: batch.id,
+          branch,
+          commit,
+          previous: recorded,
+          ...(positional.length > 2 ? { reason: positional.slice(2).join(" ") } : {}),
+          by: "agent",
+          actor,
+        }),
+      });
+      if (recordedFix.status !== 200)
+        fail(`The hub didn't record the fix: ${recordedFix.body?.error ?? recordedFix.status}`);
+      console.log(
+        `Batch #${batch.number}: ${branch} now releases ${commit.slice(0, 10)} (was ${recorded.slice(0, 10)}); logged on the batch. Merge the fix back into the dev branch too.`,
+      );
       return;
     }
     if (action === "cut" || action === "cleanup") {
@@ -1324,26 +1375,7 @@ async function items(sub, allArgs) {
       question: positional[1],
       reason: positional.slice(2).join(" ") || undefined,
     }),
-    flag: () =>
-      positional[1] === "none"
-        ? { op: "flag", item: ref, none: positional.slice(2).join(" ") }
-        : positional[1] === "flagged"
-          ? { op: "flag", item: ref, none: null }
-          : positional[1] === "on"
-            ? { op: "flag", item: ref, flagged: true }
-            : positional[1] === "live"
-              ? { op: "flag", item: ref, live: positional[2] ?? "" }
-              : positional[1] === "reverted" || positional[1] === "merged-again"
-                ? {
-                    op: "flag",
-                    item: ref,
-                    reverted: positional[1] === "reverted",
-                    // #93: the revert commit on the dev branch, which the hub checks.
-                    ...(positional[1] === "reverted" && positional[2]
-                      ? { revert: positional[2] }
-                      : {}),
-                  }
-                : { op: "flag", item: ref, name: positional[1] ?? null },
+    flag: () => flagBody(ref, positional),
     progress: () => ({
       op: "progress",
       item: ref,

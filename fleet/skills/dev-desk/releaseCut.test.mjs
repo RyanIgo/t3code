@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   batchFlags,
+  checkReleaseFix,
   cutReleaseBranch,
   releaseFlagsText,
   shippedFlags,
@@ -106,6 +107,46 @@ describe("#69 release cut", () => {
         tmpIndex: NodePath.join(dir, ".git", "cut2.index"),
       }),
     ).toThrow(/already exists/);
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("#117: a release fix is a commit on the release branch on top of the recorded one", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-fix-"));
+    const git = (...args) =>
+      NodeChildProcess.execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+    const commit = (name) => {
+      NodeFS.writeFileSync(NodePath.join(dir, name), `${name}\n`);
+      git("add", ".");
+      git("commit", "-q", "-m", name);
+      return git("rev-parse", "HEAD");
+    };
+    git("init", "-q", "-b", "fleet/dev");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    const base = commit("base");
+    git("checkout", "-q", "-b", "release/b14-x");
+    const recorded = commit("flags");
+    const fix = commit("mac-fix");
+    const branch = "release/b14-x";
+    expect(checkReleaseFix({ cwd: dir, branch, recorded, at: fix.slice(0, 10) })).toBe(fix);
+    // The recorded commit itself, an older one, a commit off the branch, and junk are refused.
+    expect(() => checkReleaseFix({ cwd: dir, branch, recorded, at: recorded })).toThrow(
+      /already records/,
+    );
+    expect(() => checkReleaseFix({ cwd: dir, branch, recorded: fix, at: recorded })).toThrow(
+      /doesn't descend/,
+    );
+    git("checkout", "-q", "fleet/dev");
+    const elsewhere = commit("dev-work");
+    expect(() => checkReleaseFix({ cwd: dir, branch, recorded, at: elsewhere })).toThrow(
+      /isn't on release\/b14-x/,
+    );
+    expect(() => checkReleaseFix({ cwd: dir, branch, recorded: base, at: "nope" })).toThrow(
+      /isn't a commit/,
+    );
+    expect(() => checkReleaseFix({ cwd: dir, branch: "release/none", recorded, at: fix })).toThrow(
+      /No branch release\/none/,
+    );
     NodeFS.rmSync(dir, { recursive: true, force: true });
   });
 });

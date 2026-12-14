@@ -389,6 +389,28 @@ const openQuestions = (item) =>
       afterHandBack(item, c),
   ).length;
 
+/**
+ * Why the agent may not put the item in Waiting or Parked: an open question to Rigo (a card,
+ * or what was raised) would drop off his Needs you. null when nothing of his is open.
+ */
+function heldAway(item) {
+  const card = item.comments.find(
+    (c) =>
+      c.kind === "question" &&
+      !c.answer &&
+      !c.withdrawnAt &&
+      !withDevThread(c) &&
+      afterHandBack(item, c),
+  );
+  const n = item.number;
+  const why = "Waiting and Parked hide it from his Needs you, so he'd never see it.";
+  if (card)
+    return `#${n} has a question open for Rigo ("${quoteShort(card.text)}", ${card.id.slice(0, 8)}). ${why} Take it back first (items unask ${n} ${card.id.slice(0, 8)} "<why>"), or leave the item where he sees it until he answers.`;
+  if (raisedToRigo(item))
+    return `#${n} has a ${item.blocked.kind} open for Rigo ("${quoteShort(item.blocked.text)}"). ${why} Clear it first (items unblock ${n}), or leave the item where he sees it until he answers.`;
+  return null;
+}
+
 /** #74: helper questions (cards and a raised question) waiting on the dev thread. */
 const devQuestions = (item) =>
   item.comments.filter(
@@ -863,6 +885,12 @@ export function changeItems(current, body, context) {
       return { error: "outcome is done or wontdo" };
     if (wontDo && body.status !== "done") return { error: "Won't do closes the item: status done" };
     if (wontDo && !reason) return { error: "Say why it won't be done." };
+    // Waiting and Parked fold an item's questions away from Rigo's Needs you, so an agent
+    // can't hold an item while a question to him is open (he'd never see it). Rigo may.
+    if (held && isAgent(by)) {
+      const hidden = heldAway(item);
+      if (hidden) return { error: hidden };
+    }
     const reopened = item.status === "done" && body.status !== "done";
     item.status = body.status;
     if (held) item.hold = { reason, by, at };
@@ -1151,6 +1179,12 @@ export function changeItems(current, body, context) {
     if ("none" in body) {
       // #69: the dev thread names an item that can't sit behind a flag (schema, shared refactor);
       // it blocks every release batch until it passes or is reverted. null takes it back.
+      // Taking back a mark that isn't there changed nothing yet answered done, so an item
+      // with no flag at all stayed unflagged. Say so, and how to put it behind its flag.
+      if (body.none === null && !item.unflaggable && item.flagged !== true && !("flagged" in body))
+        return {
+          error: `#${item.number} isn't marked as unable to sit behind a flag, so there is nothing to take back, and it still ships with no release flag. To say it ships behind its flag: items flag ${item.number} on.`,
+        };
       const why = body.none === null ? null : clip(body.none, MAX.field);
       if (body.none !== null && !why)
         return {
