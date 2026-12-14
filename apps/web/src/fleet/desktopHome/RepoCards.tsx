@@ -37,7 +37,6 @@ import {
   startAgentLink,
 } from "../phoneRepos/phoneReposData";
 import { ALL_TICKETS, useRepoTicket } from "../phoneRepos/RepoTicketPanel";
-import { useReleaseFlag } from "../releaseFlags";
 import { settle } from "../settle";
 import { type ItemsMeta, timeAgo, type WorkItem } from "../workItems/workItems";
 import { ItemGroups } from "../workItems/WorkItemsPanel";
@@ -53,10 +52,6 @@ import {
   lastActive,
 } from "./repoCards.logic";
 import { agentGlance } from "./repoGlance.logic";
-
-/** The release flag for the repo page's agent and ticket cards, their preview and New ticket. */
-const REPO_CARDS_FLAG = "9a848f93b19c";
-export const useRepoCards = () => useReleaseFlag(REPO_CARDS_FLAG);
 
 export interface ChatData {
   readonly items: ReadonlyArray<WorkItem>;

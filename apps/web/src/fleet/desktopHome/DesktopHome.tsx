@@ -9,32 +9,18 @@ import { cn } from "~/lib/utils";
 
 import type { FleetHubSearch } from "../FleetHubPage";
 import { useMachines } from "../machines/MachineHealth";
-import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import {
-  answerNeed,
   NEED_TYPE_LABEL,
   type NeedType,
   needSourceText,
   refreshNeeds,
   snooze,
 } from "../needs/needsData";
-import { NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
-import { type TypeGroup } from "../needs/needTypes";
-import { ReviewQueue } from "../reviewQueue/ReviewQueue";
-import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
-import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { InlinePanelProvider } from "../phoneNow/panelTitle";
-import {
-  onMachine,
-  shortLinks,
-  ticketNext,
-  type UrgentRow,
-  urgentRowLink,
-  askChatSource,
-} from "../phoneNow/phoneNowData";
+import { onMachine, type UrgentRow } from "../phoneNow/phoneNowData";
 import {
   AtComputerProvider,
   failToast,
@@ -42,9 +28,7 @@ import {
   useMachineOf,
   useOpenChat,
 } from "../phoneNow/phoneParts";
-import { isRed, useUrgentRows } from "../phoneNow/urgentRows";
-import { urgentRowType } from "../rowTypes/rowTypes";
-import { TypeBadge, TypeChip } from "../rowTypes/TypeChip";
+import { useUrgentRows } from "../phoneNow/urgentRows";
 import {
   agentChat,
   agentLine,
@@ -64,14 +48,13 @@ import {
   orderRepos,
   parseHomeOpen,
   roleShort,
-  isAnswerRow,
   rowKey,
   stepKey,
   testKey,
 } from "./desktopHomeData";
 import { DesktopRepoPage } from "./DesktopRepoPage";
 import { HomeItems } from "./ChatItemsPane";
-import { LOOK_DOT, PaneHeader, RepoBadge } from "./desktopParts";
+import { LOOK_DOT, PaneHeader } from "./desktopParts";
 import { FOR_YOU_LIST_ID } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
@@ -81,7 +64,6 @@ import { useSidebar } from "~/components/ui/sidebar";
 import { linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
-import { useReleaseFlag } from "../releaseFlags";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import {
   AgentsWorkingMeter,
@@ -89,7 +71,6 @@ import {
   type PinnedChatInfo,
   PinnedList,
   ReviewLines,
-  SIDEBAR_VIEWS_FLAG,
   SidebarViewSwitch,
   useSidebarView,
 } from "../sidebar/SidebarViews";
@@ -261,29 +242,9 @@ export function FleetHomeColumn() {
   const { chats, groups, openKey, show, openByKey } = useHomeWalk(search);
   // New ticket opens beside the page you are on, not on the home.
   const [filing, setFiling] = useState(false);
-  const home = useHubHome();
   const machines = useMachines();
   const now = new Date(useNowMinute());
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
-  const viewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
-  if (viewsOn)
-    return (
-      <AtComputerProvider>
-        <LeftHeader
-          machines={machines.length}
-          working={working.length}
-          onNewTicket={() => setFiling(true)}
-        />
-        <ColumnViews
-          groups={groups}
-          now={now}
-          openKey={openKey}
-          onOpen={(key) => openByKey(key)}
-          onShowRepo={(app) => show({ kind: "repo", app })}
-        />
-        {filing ? <PhoneNewTicket panel onClose={() => setFiling(false)} /> : null}
-      </AtComputerProvider>
-    );
   return (
     <AtComputerProvider>
       <LeftHeader
@@ -291,19 +252,13 @@ export function FleetHomeColumn() {
         working={working.length}
         onNewTicket={() => setFiling(true)}
       />
-      <div
-        id={FOR_YOU_LIST_ID}
-        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-3 scrollbar-gutter-both"
-      >
-        <ForYou groups={groups} now={now} openKey={openKey} onOpen={(key) => openByKey(key)} />
-        <ReviewQueue />
-        <ReposList
-          repos={home.repos}
-          nowMs={now.getTime()}
-          onOpen={(app) => show({ kind: "repo", app })}
-        />
-        <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} />
-      </div>
+      <ColumnViews
+        groups={groups}
+        now={now}
+        openKey={openKey}
+        onOpen={(key) => openByKey(key)}
+        onShowRepo={(app) => show({ kind: "repo", app })}
+      />
       {filing ? <PhoneNewTicket panel onClose={() => setFiling(false)} /> : null}
     </AtComputerProvider>
   );
@@ -311,7 +266,7 @@ export function FleetHomeColumn() {
 
 const NO_QUIET: ReadonlySet<string> = new Set();
 
-/** The column behind its flag: one switch, Me | Pinned | Repos, remembered. */
+/** The column: one switch, Me | Pinned | Repos, remembered. */
 function ColumnViews(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
   readonly now: Date;
@@ -747,113 +702,6 @@ function DeveloperAgents(props: {
 
 const DEV_ROLES: ReadonlyArray<HomeRepo["roster"][number]["role"]> = ["frontend", "developer"];
 
-function GroupTitle(props: {
-  readonly title: string;
-  readonly count: number;
-  readonly tone: "red" | "purple" | "muted";
-  readonly end?: ReactNode;
-}) {
-  return (
-    <h3 className="mb-1.5 flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-      {props.title}
-      <span
-        className={cn(
-          "rounded-full px-1.5 text-2xs leading-4 normal-case",
-          props.tone === "red" && "bg-destructive text-white",
-          props.tone === "purple" && "bg-guest text-white",
-          props.tone === "muted" && "bg-muted text-muted-foreground",
-        )}
-      >
-        {props.count}
-      </span>
-      {props.end ? <span className="ms-auto normal-case">{props.end}</span> : null}
-    </h3>
-  );
-}
-
-function ForYou(props: {
-  readonly groups: ReturnType<typeof homeWalk>["groups"];
-  readonly now: Date;
-  readonly openKey: string | null;
-  readonly onOpen: (key: string) => void;
-}) {
-  const { groups, now } = props;
-  // #95: the one Needs you number (the same as the sidebar and the phone), with its groups.
-  const needsYou = useNeedsYouCount();
-  const typed = groups.typed;
-  // Types on: the number and its groups count exactly what is listed below (a chat's questions
-  // one each, as its row says).
-  const total = typed
-    ? typed.reduce((sum, group) => sum + group.count, 0)
-    : needsYou
-      ? needsYou.total
-      : groups.urgent.length + groups.answers.length;
-  return (
-    <section className="flex flex-col gap-4">
-      <h2 className="flex flex-wrap items-baseline gap-2 text-sm font-semibold">
-        {needsYou ? "Needs you" : "For you"}
-        <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{total}</span>
-        {typed ? (
-          <span className="text-xs font-normal text-muted-foreground">
-            {typed.map((group) => `${NEED_TYPE_LABEL[group.type]} ${group.count}`).join(" · ")}
-          </span>
-        ) : needsYou ? (
-          <NeedsGroupsLine count={needsYou} />
-        ) : null}
-        <span className="ms-auto text-xs font-normal text-muted-foreground max-md:hidden">
-          <kbd className="rounded border px-1">J</kbd> <kbd className="rounded border px-1">K</kbd>{" "}
-          to step
-        </span>
-      </h2>
-      {typed ? (
-        <TypedGroups groups={typed} now={now} openKey={props.openKey} onOpen={props.onOpen} />
-      ) : null}
-      <div className={cn(typed && "hidden")}>
-        <GroupTitle title="Urgent" count={groups.urgent.length} tone="red" />
-        {groups.urgent.length === 0 ? (
-          <Empty>Nothing urgent.</Empty>
-        ) : (
-          <ul className="flex flex-col gap-1.5">
-            {groups.urgent.map((row) => (
-              <li key={rowKey(row)}>
-                <UrgentCard
-                  row={row}
-                  now={now}
-                  selected={props.openKey === rowKey(row)}
-                  onOpen={() => props.onOpen(rowKey(row))}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className={cn(typed && "hidden")}>
-        <GroupTitle title="Answers" count={groups.answers.length} tone="purple" />
-        {groups.answers.length === 0 ? (
-          <Empty>No questions waiting.</Empty>
-        ) : (
-          <ul className="flex flex-col gap-1.5">
-            {groups.answers.map((row) => (
-              <li key={rowKey(row)}>
-                <AnswerCard
-                  row={row}
-                  now={now}
-                  selected={props.openKey === rowKey(row)}
-                  onOpen={() => props.onOpen(rowKey(row))}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <EverythingElse now={now} />
-    </section>
-  );
-}
-
-/** The row open on the right. */
-const SELECTED = "border-ring bg-accent ring-1 ring-ring/40 hover:bg-accent";
-
 /**
  * #11 pass 2: Everything else at the foot of For you. Snoozed and Finished, not opened, each a
  * real list when opened: a snoozed row comes back with Un-snooze, a finished chat opens.
@@ -1003,240 +851,12 @@ function Empty(props: { readonly children: ReactNode }) {
   );
 }
 
-const GROUP_TONE: Record<NeedType, "red" | "purple" | "muted"> = {
-  blocking: "red",
-  question: "purple",
-  "pre-release": "muted",
-  "post-release": "muted",
-};
 const GROUP_TONE_TEXT: Record<NeedType, string> = {
   blocking: "text-destructive",
   question: "text-guest-foreground",
   "pre-release": "text-foreground",
   "post-release": "text-foreground",
 };
-
-/**
- * Needs you by type, in the hub's order: Blocking, Question, Pre-release,
- * Post-release. Each group's number counts its asks; every row carries its type's badge.
- */
-function TypedGroups(props: {
-  readonly groups: ReadonlyArray<TypeGroup>;
-  readonly now: Date;
-  readonly openKey: string | null;
-  readonly onOpen: (key: string) => void;
-}) {
-  return (
-    <>
-      {props.groups.map((group) => (
-        <div key={group.type} data-need-group={group.type}>
-          <GroupTitle
-            title={NEED_TYPE_LABEL[group.type]}
-            count={group.count}
-            tone={GROUP_TONE[group.type]}
-          />
-          <ul className="flex flex-col gap-1.5">
-            {group.rows.map((row) => {
-              const key = rowKey(row);
-              const card = {
-                row,
-                now: props.now,
-                selected: props.openKey === key,
-                onOpen: () => props.onOpen(key),
-                needType: group.type,
-              };
-              return (
-                <li key={key}>
-                  {isAnswerRow(row) ? <AnswerCard {...card} /> : <UrgentCard {...card} />}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-    </>
-  );
-}
-
-/** An Urgent row: what it is, where you can act, and its choices right on the card. */
-function UrgentCard(props: {
-  readonly row: UrgentRow;
-  readonly now: Date;
-  readonly selected: boolean;
-  readonly onOpen: () => void;
-  /** Needs you types on: the row's type, shown as a badge. */
-  readonly needType?: NeedType | undefined;
-}) {
-  const { row, now } = props;
-  const [busy, setBusy] = useState(false);
-  const machineOf = useMachineOf();
-  const links = useRepoLinks();
-  const red = isRed(row);
-  const view =
-    row.kind === "need"
-      ? {
-          context: [
-            needSourceText(row.need, { item: "number", fallback: "" }),
-            onMachine(machineOf(row.need.environmentId, row.need.machine, row.need.threadId)),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          title: row.need.item?.title ?? shortLinks(row.need.text),
-          text: row.need.item ? shortLinks(row.need.text) : null,
-          settled: row.need.maybeSettled === true,
-        }
-      : row.kind === "hotfix"
-        ? {
-            context: [
-              row.ticket.app,
-              row.ticket.who,
-              row.ticket.agent
-                ? onMachine(
-                    machineOf(
-                      row.ticket.agent.environmentId,
-                      row.ticket.agent.machine,
-                      row.ticket.agent.threadId,
-                    ),
-                  )
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            title: row.ticket.title,
-            text: shortLinks(ticketNext(row.ticket).next),
-            settled: false,
-          }
-        : null;
-  if (!view) return null;
-  // Choices answer the item's block right from the card; anything else opens on the right.
-  const need = row.kind === "need" ? row.need : null;
-  const answerable = need !== null && (need.item !== null || need.batch !== undefined);
-  const choices = answerable && need.deploy === undefined ? need.options : [];
-  const choose = (option: string) => {
-    if (!need || !answerable) return;
-    setBusy(true);
-    void answerNeed(need, option)
-      .then(() => refreshNeeds())
-      .catch(failToast)
-      .finally(() => setBusy(false));
-  };
-  return (
-    <div
-      aria-current={props.selected ? "true" : undefined}
-      className={cn(
-        "flex flex-col gap-1 rounded-lg border border-l-4 bg-card px-3 py-2",
-        props.selected && SELECTED,
-        red ? "border-l-destructive" : "border-l-warning",
-      )}
-    >
-      <button
-        type="button"
-        onClick={props.onOpen}
-        className="flex cursor-pointer flex-col gap-1 text-left"
-      >
-        <span className="flex w-full items-center gap-1.5 text-xs">
-          <TypeChip type={urgentRowType(row)} />
-          {props.needType ? <NeedTypeBadge type={props.needType} /> : null}
-          {view.settled ? <MaybeSettledTag /> : null}
-        </span>
-        {/* Who is asking, in full: repo › agent › Work Item. */}
-        <span className="text-xs leading-snug text-muted-foreground">{view.context}</span>
-        <span className="line-clamp-1 text-sm font-semibold">{view.title}</span>
-        {view.text ? (
-          <span className="line-clamp-2 text-xs text-muted-foreground">{view.text}</span>
-        ) : null}
-        {props.needType && row.kind === "need" ? (
-          <NeedWhyRec why={row.need.why} rec={row.need.rec} />
-        ) : null}
-      </button>
-      <span className="flex flex-wrap items-center gap-1.5">
-        {choices.slice(0, 3).map((option) => (
-          <Button
-            key={option}
-            size="xs"
-            variant="outline"
-            disabled={busy}
-            onClick={() => choose(option)}
-          >
-            {option}
-          </Button>
-        ))}
-        <OpenNeedLink link={urgentRowLink(row, links.href)} />
-        <span className="ms-auto flex items-center gap-2 text-xs text-muted-foreground">
-          {timeAgo(row.at, now)}
-        </span>
-      </span>
-    </div>
-  );
-}
-
-/** An Answers row: a chat's questions, a chat waiting on an approval, or a raised question. */
-function AnswerCard(props: {
-  readonly row: UrgentRow;
-  readonly now: Date;
-  readonly selected: boolean;
-  readonly onOpen: () => void;
-  /** Needs you types on: the row's type (a chat's questions: the highest), shown as a badge. */
-  readonly needType?: NeedType | undefined;
-}) {
-  const { row, now } = props;
-  const machineOf = useMachineOf();
-  const links = useRepoLinks();
-  // #98 gap 7: name the chat or repo, and "Agent asks" for the pinned entry (not "#0").
-  const view =
-    row.kind === "asks"
-      ? {
-          title: `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"} · ${askChatSource(row.chat)}`,
-          detail: `${onMachine(
-            machineOf(
-              row.chat.asks[0]?.environmentId,
-              row.chat.asks[0]?.machine,
-              row.chat.threadId,
-            ),
-          )} · waiting on you · ${timeAgo(row.at, now)}`,
-          settled: row.chat.asks.some((ask) => ask.maybeSettled),
-        }
-      : row.kind === "chat"
-        ? {
-            title: `${row.reason === "approval" ? "1 approval" : "1 question"} · ${row.app ?? row.title}`,
-            detail: `${row.title} · ${onMachine(machineOf(row.environmentId))}`,
-            settled: false,
-          }
-        : row.kind === "need"
-          ? {
-              title: `Question · ${row.need.chat ?? row.need.app ?? "A chat"}`,
-              detail: `${onMachine(machineOf(row.need.environmentId, row.need.machine, row.need.threadId))} · ${shortLinks(row.need.text)}`,
-              settled: row.need.maybeSettled === true,
-            }
-          : null;
-  if (!view) return null;
-  return (
-    <div
-      aria-current={props.selected ? "true" : undefined}
-      className={cn(
-        "flex w-full items-center gap-1 rounded-lg border border-l-4 border-l-guest bg-card pe-1.5 hover:bg-muted/60",
-        props.selected && SELECTED,
-      )}
-    >
-      <button
-        type="button"
-        onClick={props.onOpen}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-2 ps-2.5 text-left"
-      >
-        <TypeBadge type={urgentRowType(row)} />
-        <span className="min-w-0 flex-1">
-          {props.needType ? (
-            <NeedTypeBadge type={props.needType} className="mb-0.5 inline-block" />
-          ) : null}
-          <span className="block text-sm leading-snug font-semibold">{view.title}</span>
-          <span className="block truncate text-xs text-muted-foreground">{view.detail}</span>
-          {view.settled ? <MaybeSettledTag /> : null}
-        </span>
-      </button>
-      <OpenNeedLink link={urgentRowLink(row, links.href)} />
-    </div>
-  );
-}
 
 /** Repos busiest first, one line each; a repo opens its page on the right. */
 function ReposList(props: {
@@ -1303,14 +923,12 @@ function RepoRow(props: {
 }) {
   const { repo } = props;
   // The sidebar's Repos view has no logos (Rigo's note on the sidebar card).
-  const viewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
   return (
     <button
       type="button"
       onClick={props.onOpen}
       className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-muted/60"
     >
-      {viewsOn ? null : <RepoBadge app={repo.app} />}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{repo.app}</span>

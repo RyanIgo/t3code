@@ -1,14 +1,6 @@
-import { useRouter } from "@tanstack/react-router";
-import {
-  ChevronRightIcon,
-  ListChecksIcon,
-  MessageSquareIcon,
-  PlusIcon,
-  RocketIcon,
-} from "lucide-react";
+import { ChevronRightIcon, RocketIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { Button } from "~/components/ui/button";
 import {
   Dialog,
   DialogDescription,
@@ -17,38 +9,21 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { toastManager } from "~/components/ui/toast";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { OtherChatsList, SupportChatsList } from "../chatRole/ChatRoleSelect";
-import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { useHubUpdates } from "../machines/machineUpdates";
-import { failToast } from "../phoneNow/phoneParts";
-import { chatWhere } from "../phoneRepos/chatPresence";
-import {
-  type Agent,
-  type AgentChat,
-  agentChat,
-  agentLine,
-  agentLook,
-  type RepoPage,
-  startAgentLink,
-} from "../phoneRepos/phoneReposData";
-import { AskCard } from "../workItems/AgentAsksView";
+import { type Agent, type AgentChat, agentChat, type RepoPage } from "../phoneRepos/phoneReposData";
 import { Linked } from "../workItems/LinkedText";
-import { AGENT_ASKS_ID, type Deploy, timeAgo } from "../workItems/workItems";
-import { changeWorkItems, useWorkItems } from "../workItems/workItemsStore";
-import { linkClick } from "../fleetLinks";
-import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
-import { LOOK_DOT, useOpenItem } from "./desktopParts";
-import { cardThreadIds, type ChatData, RepoCards, useRepoCards } from "./RepoCards";
+import { type Deploy, timeAgo } from "../workItems/workItems";
+import { useWorkItems } from "../workItems/workItemsStore";
+import { cardThreadIds, type ChatData, RepoCards } from "./RepoCards";
 import {
   type AgentGlance,
   agentGlance,
   type DeployGlance,
   deployGlance,
-  type GlanceRow,
   type MachineState,
   machineStates,
 } from "./repoGlance.logic";
@@ -59,27 +34,13 @@ import {
  * pop-up with its detail; a row in that pop-up (a question, an alert, a helper) opens its own.
  * Backlog and Work Items sit behind buttons in the page header (DesktopRepoPage), unchanged.
  */
-export function RepoGlance(props: {
-  readonly page: RepoPage;
-  readonly tickets: ReactNode;
-  readonly more: ReactNode;
-}) {
+export function RepoGlance(props: { readonly page: RepoPage; readonly more: ReactNode }) {
   const nowMs = Date.parse(useNowMinute());
   // The cards also read each open ticket's chat.
-  const cards = useRepoCards();
-  const threadIds = cards
-    ? cardThreadIds(props.page, nowMs)
-    : [
-        ...new Set(
-          props.page.roster.flatMap((agent) => {
-            const chat = agentChat(agent, nowMs);
-            return chat ? [chat.threadId] : [];
-          }),
-        ),
-      ];
+  const threadIds = cardThreadIds(props.page, nowMs);
   return (
     <WithChats threadIds={threadIds}>
-      {(data) => <GlanceBody {...props} data={data} nowMs={nowMs} cards={cards} />}
+      {(data) => <GlanceBody {...props} data={data} nowMs={nowMs} />}
     </WithChats>
   );
 }
@@ -120,11 +81,9 @@ interface AgentView {
 
 function GlanceBody(props: {
   readonly page: RepoPage;
-  readonly tickets: ReactNode;
   readonly more: ReactNode;
   readonly data: ReadonlyMap<string, ChatData>;
   readonly nowMs: number;
-  readonly cards: boolean;
 }) {
   const { page, data, nowMs } = props;
   const now = new Date(nowMs);
@@ -170,35 +129,16 @@ function GlanceBody(props: {
     </section>
   );
   // Agents, then tickets, as one kind of card; the summary and deploys below them.
-  if (props.cards)
-    return (
-      <>
-        <RepoCards page={page} data={data} nowMs={nowMs} />
-        <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-          {summary}
-          <div className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold">Other chats</h2>
-            <OtherChatsCard page={page} />
-          </div>
-        </div>
-        {props.more}
-      </>
-    );
   return (
     <>
-      <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
-        <div className="min-w-0">{props.tickets}</div>
+      <RepoCards page={page} data={data} nowMs={nowMs} />
+      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         {summary}
-      </div>
-      <section aria-label="Agents">
-        <h2 className="mb-1.5 text-sm font-semibold">Agents</h2>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {views.map((view) => (
-            <AgentGlanceCard key={view.agent.role} page={page} view={view} now={now} />
-          ))}
+        <div className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">Other chats</h2>
           <OtherChatsCard page={page} />
         </div>
-      </section>
+      </div>
       {props.more}
     </>
   );
@@ -219,12 +159,6 @@ function Stat(props: { readonly value: number; readonly label: string; readonly 
     </div>
   );
 }
-
-const ROLE_INITIALS: Record<Agent["role"], string> = {
-  frontend: "FE",
-  developer: "DV",
-  maintenance: "MA",
-};
 
 function Avatar(props: { readonly text: string; readonly muted?: boolean }) {
   return (
@@ -257,451 +191,6 @@ function CountPill(props: {
     >
       {props.count} {props.label}
     </span>
-  );
-}
-
-/** One agent at a glance; the whole card opens its pop-up. */
-function AgentGlanceCard(props: {
-  readonly page: RepoPage;
-  readonly view: AgentView;
-  readonly now: Date;
-}) {
-  const { agent, chat, glance } = props.view;
-  const nowMs = props.now.getTime();
-  const look = agentLook(agent, nowMs);
-  const [open, setOpen] = useState(false);
-  const router = useRouter();
-  const start = startAgentLink(props.page, agent);
-  if (!chat)
-    return (
-      <div className="flex flex-col gap-2 rounded-xl border bg-muted/40 p-3">
-        <div className="flex items-center gap-2.5">
-          <Avatar text={ROLE_INITIALS[agent.role]} muted />
-          <div className="min-w-0">
-            <div className="truncate font-semibold">{agent.name}</div>
-            <div className="truncate text-xs text-muted-foreground">{agentLine(agent, nowMs)}</div>
-          </div>
-        </div>
-        {agent.on ? (
-          <p className="rounded-md bg-muted px-2 py-1.5 text-xs">
-            <span className="block text-2xs font-bold tracking-wide text-muted-foreground uppercase">
-              Last on
-            </span>
-            {agent.on}
-          </p>
-        ) : null}
-        <div className="mt-auto">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={start === null}
-            onClick={() => start && router.history.push(start)}
-          >
-            <PlusIcon /> Start chat
-          </Button>
-        </div>
-      </div>
-    );
-  const top = glance?.needsYou[0] ?? null;
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={`Open ${agent.name}`}
-        className={cn(
-          "flex min-h-56 cursor-pointer flex-col gap-2 rounded-xl border bg-card p-3 text-left transition-shadow hover:shadow-md",
-          look === "waiting" && "border-warning/60",
-        )}
-      >
-        <span className="flex items-center gap-2.5">
-          <Avatar text={ROLE_INITIALS[agent.role]} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-semibold">{agent.name}</span>
-            <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-              <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", LOOK_DOT[look])} />
-              {agentLine(agent, nowMs)}
-            </span>
-          </span>
-        </span>
-        {glance ? (
-          <span className="flex flex-wrap gap-1">
-            <CountPill count={glance.needsYou.length} label="need you" tone="you" />
-            <CountPill
-              count={glance.alerts.length}
-              label={glance.alerts.length === 1 ? "alert" : "alerts"}
-              tone="alert"
-            />
-            <CountPill
-              count={glance.helpers.length}
-              label={glance.helpers.length === 1 ? "helper" : "helpers"}
-              tone="info"
-            />
-          </span>
-        ) : (
-          <span className="text-xs text-muted-foreground">
-            {props.view.loaded ? "No Work Items" : "Reading its Work Items…"}
-          </span>
-        )}
-        {glance?.onNow || chat.on ? (
-          <span className="rounded-md bg-muted/60 px-2 py-1.5 text-xs">
-            <span className="block text-2xs font-bold tracking-wide text-muted-foreground uppercase">
-              On now
-            </span>
-            <span className="line-clamp-2">{glance?.onNow ?? chat.on}</span>
-          </span>
-        ) : null}
-        {top ? (
-          <span className="border-s-3 border-guest ps-2 text-xs">
-            <span className="font-semibold">Top for you: </span>
-            <span className="line-clamp-2">
-              {top.number ? `#${top.number} ` : ""}
-              {top.title}
-            </span>
-          </span>
-        ) : null}
-        <span className="mt-auto flex items-center gap-2 text-2xs text-muted-foreground">
-          {glance?.lastCheckIn
-            ? `Last check-in ${timeAgo(glance.lastCheckIn, props.now)}`
-            : chatWhere(chat)}
-          <span className="ms-auto flex items-center font-semibold text-primary">
-            Open <ChevronRightIcon className="size-3.5" />
-          </span>
-        </span>
-      </button>
-      <AgentDialog
-        open={open}
-        onClose={() => setOpen(false)}
-        agent={agent}
-        chat={chat}
-        glance={glance}
-        now={props.now}
-        app={props.page.app}
-      />
-    </>
-  );
-}
-
-const popupOf = (chat: AgentChat): PopupChat => ({
-  threadId: chat.threadId,
-  environmentId: chat.environmentId ?? null,
-  title: chat.title || chat.on || chat.threadId.slice(0, 8),
-});
-
-/** The detail behind an agent's card: what needs Rigo, alerts, helpers, finished, counts. */
-function AgentDialog(props: {
-  readonly open: boolean;
-  readonly onClose: () => void;
-  readonly agent: Agent;
-  readonly chat: AgentChat;
-  readonly glance: AgentGlance | null;
-  readonly now: Date;
-  /** the repo, for its Work Items page. */
-  readonly app: string;
-}) {
-  const { agent, chat, glance } = props;
-  const [row, setRow] = useState<GlanceRow | null>(null);
-  const [peek, setPeek] = useState<PopupChat | null>(null);
-  // The agent's Work Items on the repo's page of its own, filtered to its chat.
-  const itemsPage = useRepoItemsLinks();
-  const nowMs = props.now.getTime();
-  const list = (title: string, rows: ReadonlyArray<GlanceRow>, tone: GlanceTone, empty: string) => (
-    <section>
-      <h3 className="mb-1 flex items-center gap-1.5 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
-        {title} <CountPill count={rows.length} label="" tone={TONE_PILL[tone]} />
-      </h3>
-      {rows.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{empty}</p>
-      ) : (
-        <ul className="flex flex-col gap-1">
-          {rows.map((entry) => (
-            <li key={entry.key}>
-              <RowButton row={entry} tone={tone} now={props.now} onOpen={() => setRow(entry)} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-  return (
-    <Dialog open={props.open} onOpenChange={(open) => !open && props.onClose()}>
-      <DialogPopup bottomStickOnMobile={false} className="sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>
-            <span className="flex items-center gap-2.5">
-              <Avatar text={ROLE_INITIALS[agent.role]} />
-              {agent.name}
-            </span>
-          </DialogTitle>
-          <DialogDescription>
-            {[
-              chatWhere(chat),
-              agentLine(agent, nowMs),
-              glance?.lastCheckIn
-                ? `last check-in ${timeAgo(glance.lastCheckIn, props.now)}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </DialogDescription>
-          <div className="flex gap-1.5 pt-1">
-            <Button size="sm" onClick={() => setPeek(popupOf(chat))}>
-              <MessageSquareIcon /> Chat
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              render={<a href={itemsPage.href(props.app, `chat:${chat.threadId}`)} />}
-              onClick={linkClick(() => itemsPage.open(props.app, `chat:${chat.threadId}`))}
-            >
-              <ListChecksIcon /> Work Items
-            </Button>
-          </div>
-        </DialogHeader>
-        <DialogPanel>
-          {glance ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="flex flex-col gap-4">
-                {list("Needs you", glance.needsYou, "you", "Nothing waits on you.")}
-                {list("Alerts", glance.alerts, "alert", "No alerts.")}
-              </div>
-              <div className="flex flex-col gap-4">
-                {list("Helpers", glance.helpers, "helper", "No helper is on an item.")}
-                {glance.finished.length > 0
-                  ? list("Finished today", glance.finished, "plain", "")
-                  : null}
-                <ItemsBar glance={glance} />
-              </div>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Reading this chat's Work Items…</p>
-          )}
-        </DialogPanel>
-        <RowDialog
-          row={row}
-          chat={chat}
-          now={props.now}
-          onClose={() => setRow(null)}
-          onPeek={setPeek}
-        />
-        <ChatPopup chat={peek} onClose={() => setPeek(null)} />
-      </DialogPopup>
-    </Dialog>
-  );
-}
-
-type GlanceTone = "you" | "alert" | "helper" | "plain";
-const TONE_PILL = { you: "you", alert: "alert", helper: "info", plain: "plain" } as const;
-const TONE_EDGE: Record<GlanceTone, string> = {
-  you: "border-s-3 border-s-guest",
-  alert: "border-s-3 border-s-destructive",
-  helper: "",
-  plain: "",
-};
-
-function RowButton(props: {
-  readonly row: GlanceRow;
-  readonly tone: GlanceTone;
-  readonly now: Date;
-  readonly onOpen: () => void;
-}) {
-  const { row } = props;
-  return (
-    <button
-      type="button"
-      onClick={props.onOpen}
-      className={cn(
-        "flex w-full cursor-pointer items-center gap-2 rounded-lg border bg-background px-2 py-1.5 text-left text-sm hover:border-ring/60",
-        TONE_EDGE[props.tone],
-      )}
-    >
-      <span className="w-10 shrink-0 text-xs font-semibold text-muted-foreground">
-        {row.number ? `#${row.number}` : row.kind === "question" ? "ask" : "·"}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{row.title}</span>
-        {row.detail ? (
-          <span className="block truncate text-2xs text-muted-foreground">
-            {row.waiting ? "Waiting · " : ""}
-            {row.detail}
-          </span>
-        ) : null}
-      </span>
-      {row.at && props.tone === "helper" ? (
-        <span className="shrink-0 text-2xs text-muted-foreground">
-          {timeAgo(row.at, props.now)}
-        </span>
-      ) : null}
-      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-    </button>
-  );
-}
-
-function ItemsBar(props: { readonly glance: AgentGlance }) {
-  const { counts } = props.glance;
-  const parts = [
-    { n: counts.agent, label: "agent on it", className: "bg-info" },
-    { n: counts.test, label: "to test", className: "bg-success" },
-    { n: counts.waiting, label: "waiting", className: "bg-guest" },
-    { n: counts.new, label: "new", className: "bg-muted-foreground/40" },
-    { n: counts.parked, label: "parked", className: "bg-border" },
-  ];
-  return (
-    <section>
-      <h3 className="mb-1 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
-        Work Items
-      </h3>
-      <div className="flex h-2 overflow-hidden rounded-full bg-muted">
-        {parts.map((part) =>
-          part.n > 0 ? (
-            <span key={part.label} className={part.className} style={{ flex: part.n }} />
-          ) : null,
-        )}
-      </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {[...parts.map((part) => `${part.n} ${part.label}`), `${counts.done} done`].join(" · ")}
-      </p>
-    </section>
-  );
-}
-
-/** One question, alert or helper on top of the agent's pop-up: answer it, peek, or open it. */
-function RowDialog(props: {
-  readonly row: GlanceRow | null;
-  readonly chat: AgentChat;
-  readonly now: Date;
-  readonly onClose: () => void;
-  readonly onPeek: (chat: PopupChat) => void;
-}) {
-  const { row, chat } = props;
-  const openItem = useOpenItem();
-  const item = row?.item ?? null;
-  const environmentId = chat.environmentId ?? null;
-  const notes = item
-    ? item.comments
-        .filter((comment) => comment.by !== "rigo" && comment.kind === "note")
-        .toReversed()
-        .slice(0, 5)
-    : [];
-  const answer = async (text: string) => {
-    if (!row?.question || !item) return;
-    try {
-      await changeWorkItems(chat.threadId, {
-        op: "answer",
-        item: item.general ? AGENT_ASKS_ID : item.id,
-        question: row.question.id,
-        answer: text,
-      });
-      toastManager.add({ type: "success", title: "Answer sent" });
-      props.onClose();
-    } catch (error) {
-      failToast(error);
-    }
-  };
-  const heading =
-    row?.kind === "question"
-      ? "Question"
-      : row?.kind === "alert"
-        ? "Alert"
-        : row?.kind === "helper"
-          ? "Helper"
-          : row?.kind === "finished"
-            ? "Finished"
-            : "Needs you";
-  return (
-    <Dialog open={row !== null} onOpenChange={(open) => !open && props.onClose()}>
-      <DialogPopup bottomStickOnMobile={false} className="sm:max-w-2xl">
-        {row ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>
-                <span className="me-2 text-xs font-semibold text-muted-foreground uppercase">
-                  {heading}
-                </span>
-                {row.number ? `#${row.number} ` : ""}
-                {row.kind === "question" ? "Agent asks" : row.title}
-              </DialogTitle>
-              {row.detail && row.kind !== "question" ? (
-                <DialogDescription>{row.detail}</DialogDescription>
-              ) : null}
-            </DialogHeader>
-            <DialogPanel>
-              <div className="flex flex-col gap-3">
-                {row.question ? (
-                  <ul>
-                    <AskCard question={row.question} onAnswer={answer} />
-                  </ul>
-                ) : null}
-                {item && !item.general && item.forYou.next ? (
-                  <p className="text-sm">
-                    <span className="font-semibold">For you: </span>
-                    <Linked text={item.forYou.next} />
-                  </p>
-                ) : null}
-                {item?.progress ? (
-                  <p className="text-sm">
-                    <span className="font-semibold">Where it is: </span>
-                    <Linked text={item.progress.text} />
-                    <span className="text-muted-foreground">
-                      {" "}
-                      · {timeAgo(item.progress.at, props.now)}
-                    </span>
-                  </p>
-                ) : null}
-                {notes.length > 0 ? (
-                  <section>
-                    <h3 className="mb-1 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
-                      Recent notes
-                    </h3>
-                    <ul className="flex flex-col gap-1.5 border-s-2 ps-3">
-                      {notes.map((note) => (
-                        <li key={note.id} className="text-xs">
-                          <span className="text-muted-foreground">
-                            {timeAgo(note.at, props.now)} ·{" "}
-                          </span>
-                          <Linked text={note.text} />
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ) : null}
-                <div className="flex flex-wrap gap-1.5 border-t pt-3">
-                  {item?.helper ? (
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        props.onPeek({
-                          threadId: item.helper!.thread,
-                          environmentId,
-                          title: `Helper · #${item.number} ${item.title}`,
-                        })
-                      }
-                    >
-                      <MessageSquareIcon /> Peek at the helper's chat
-                    </Button>
-                  ) : (
-                    <Button size="sm" onClick={() => props.onPeek(popupOf(chat))}>
-                      <MessageSquareIcon /> Peek at the chat
-                    </Button>
-                  )}
-                  {item && !item.general ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        openItem({ threadId: chat.threadId, environmentId }, item.number)
-                      }
-                    >
-                      <ListChecksIcon /> Open item #{item.number}
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-            </DialogPanel>
-          </>
-        ) : null}
-      </DialogPopup>
-    </Dialog>
   );
 }
 

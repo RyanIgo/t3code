@@ -117,7 +117,7 @@ export function nextAfter(keys: ReadonlyArray<string>, done: string): string | n
 }
 
 /** A For-you row that a chat is waiting to hear back on: questions and approvals. */
-export const isAnswerRow = (row: UrgentRow): boolean =>
+const isAnswerRow = (row: UrgentRow): boolean =>
   row.kind === "asks" ||
   row.kind === "chat" ||
   (row.kind === "need" && row.need.deploy === undefined && row.need.kind === "question");

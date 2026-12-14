@@ -5,21 +5,6 @@
       "stage": "dev",
       "what": "Phone chat: the send row clears the bottom bar, and the collapsed composer keeps its mic (#28; also closes #18's typing-in-a-box gap)",
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
-    },
-    "9a848f93b19c": {
-      "stage": "everyone",
-      "what": "Repo page: agents and tickets as one kind of card (status, one-line summary, Last active, Preview); the preview shows the live chat beside its Work Items with Open full screen; + New ticket in the header opens the New ticket panel",
-      "item": "#128 Repo page: tickets as agents, card status and summary, preview with Pin"
-    },
-    "f8d7d44b12d7": {
-      "stage": "everyone",
-      "what": "Sidebar views Needs me | Pinned | Repos (no Active): Needs you as icons, For your review one line per chat, an Agents working count; chats pinned per person on the hub, drag to sort; the Repos list busiest first",
-      "item": "#127 Sidebar: Needs me, Pinned and Repos views"
-    },
-    "25aed9e1b8e2": {
-      "stage": "everyone",
-      "what": "One Work Items page: a chat's address shows its Work Items list beside a middle column that toggles Work Item ⇄ Chat, with one shared right-panel width; a chat with no Work Items opens as just the chat; a repo Work Item link lands on its chat's page",
-      "item": "#129 One Work Items page with a chat toggle and fixed widths"
     }
   }
 }

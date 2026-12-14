@@ -27,9 +27,6 @@ import type { UrgentRow } from "../phoneNow/phoneNowData";
 import { type PinnedThreadRef, usePinnedChats } from "./pinnedChats";
 import { compactNeed, type NeedIcon } from "./sidebarViews.logic";
 
-/** The flag for the Me | Pinned | Repos switch and everything it brings. */
-export const SIDEBAR_VIEWS_FLAG = "f8d7d44b12d7";
-
 const SidebarView = Schema.Literals(["needs", "pinned", "repos"]);
 export type SidebarView = typeof SidebarView.Type;
 

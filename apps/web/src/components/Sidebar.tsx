@@ -272,8 +272,6 @@ import {
   useFleetSidebarView,
 } from "~/fleet/sidebar/FleetSidebar";
 import { usePinnedChats } from "~/fleet/sidebar/pinnedChats";
-import { SIDEBAR_VIEWS_FLAG } from "~/fleet/sidebar/SidebarViews";
-import { useReleaseFlag } from "~/fleet/releaseFlags";
 import { useOnHub } from "~/fleet/onHub";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
@@ -2727,12 +2725,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
-  // Fleet fork: behind its flag on the hub, a chat's Pin puts it on the sidebar's Pinned view
-  // (pinned per person on the hub) instead of T3's own pin.
+  // Fleet fork: on the hub, a chat's Pin puts it on the sidebar's Pinned view (pinned per
+  // person on the hub) instead of T3's own pin.
   const sidebarPins = usePinnedChats();
-  const sidebarViewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
-  const onFleetHub = useOnHub();
-  const hubPinsOn = sidebarViewsOn && onFleetHub;
+  const hubPinsOn = useOnHub();
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -3214,7 +3210,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 view={fleetSidebar.view}
                 onChange={fleetSidebar.setView}
                 quietKeys={fleetQuietKeys}
-                viewsOn={fleetSidebar.viewsOn}
               />
             ) : null}
             <SidebarThreadHeader

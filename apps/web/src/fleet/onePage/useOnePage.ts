@@ -6,12 +6,11 @@ import {
   useReviewView,
 } from "../../components/review/reviewWindow";
 import { useOnHub } from "../onHub";
-import { useReleaseFlag } from "../releaseFlags";
 import { useChatItemsEmpty } from "../workItems/workItemsStore";
-import { ONE_PAGE_FLAG, onePageListShown, onePageView } from "./onePage";
+import { onePageListShown, onePageView } from "./onePage";
 
 export interface OnePage {
-  /** The one page applies: flag on, on the hub, a started chat on a computer. */
+  /** The one page applies: on the hub, a started chat on a computer. */
   readonly on: boolean;
   /** What the middle column shows. */
   readonly view: ReviewView;
@@ -28,10 +27,9 @@ export function useOnePage(input: {
   /** The address names an item or panel (`?item=`, `?items`, `?panel=`). */
   readonly linked: boolean;
 }): OnePage {
-  const flag = useReleaseFlag(ONE_PAGE_FLAG);
   const onHub = useOnHub();
   const stored = useReviewView();
-  const on = flag && onHub && input.threadId !== null;
+  const on = onHub && input.threadId !== null;
   const { loaded, empty } = useChatItemsEmpty(on ? input.threadId : null);
   const [askedFor, setAskedFor] = useState<string | null>(null);
   const view = onePageView({

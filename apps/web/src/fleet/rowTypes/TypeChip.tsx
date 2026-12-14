@@ -31,22 +31,3 @@ export function TypeChip(props: {
     </span>
   );
 }
-
-/** Just the type's icon in a round badge, for rows that lead with an icon. */
-export function TypeBadge(props: { readonly type: RowType; readonly className?: string }) {
-  const look = ROW_TYPES[props.type];
-  const Icon = look.icon;
-  return (
-    <span
-      role="img"
-      aria-label={look.label}
-      className={cn(
-        "flex size-6 shrink-0 items-center justify-center rounded-full",
-        TONE[look.tone],
-        props.className,
-      )}
-    >
-      <Icon className="size-3.5" />
-    </span>
-  );
-}

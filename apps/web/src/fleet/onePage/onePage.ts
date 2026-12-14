@@ -9,9 +9,6 @@ import { FOLDED_GROUPS, groupItems, type WorkItem } from "../workItems/workItems
  * so they can be tested.
  */
 
-/** The release flag the page sits behind. */
-export const ONE_PAGE_FLAG = "25aed9e1b8e2";
-
 /** The right panel's width on the one page: one for every chat and both toggle states. */
 export const ONE_PAGE_PANEL_WIDTH_KEY = "t3code:one-page-panel-width";
 

@@ -11,7 +11,7 @@ import {
 
 const NO_QUIET: ReadonlySet<string> = new Set();
 
-export const isRed = (row: UrgentRow) => (row.kind === "need" ? row.red : true);
+const isRed = (row: UrgentRow) => (row.kind === "need" ? row.red : true);
 
 /**
  * Fleet fork (#2, #11): every row only Rigo can unblock (raised needs, chats' questions, chats

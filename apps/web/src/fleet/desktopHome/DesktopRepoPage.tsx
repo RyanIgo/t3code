@@ -3,8 +3,6 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
-  CircleCheckBigIcon,
   ClockIcon,
   EllipsisIcon,
   GripVerticalIcon,
@@ -18,7 +16,6 @@ import { type DragEvent, type ReactNode, useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -34,19 +31,14 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { toastManager } from "~/components/ui/toast";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
-import { TicketClose } from "../phoneNow/NeedSheet";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
-import { closeTicket } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
-import { ticketType } from "../rowTypes/rowTypes";
-import { TypeChip } from "../rowTypes/TypeChip";
 import { chatWhere } from "../phoneRepos/chatPresence";
 import {
   addBacklog,
@@ -60,15 +52,12 @@ import {
   orderLane,
   queueBacklogItem,
   type RepoPage,
-  type RepoTicket,
   refreshRepoPage,
   startAgentLink,
   ticketInSource,
   useRepoPage,
 } from "../phoneRepos/phoneReposData";
 import { ALL_TICKETS, RepoTicketPanel, useRepoTicket } from "../phoneRepos/RepoTicketPanel";
-import { TICKET_STATE } from "../quickTicket/quickTicket";
-import { timeAgo } from "../workItems/workItems";
 import {
   CHIP_ROLES,
   droppedOrder,
@@ -79,12 +68,10 @@ import {
   nudged,
 } from "./desktopRepoData";
 import { RepoBadge } from "./desktopParts";
-import { useRepoCards } from "./RepoCards";
 import { RepoSwitcher } from "../repoSwitch/RepoSwitcher";
 import { chatHref, linkClick } from "../fleetLinks";
 import { HOME_CRUMB, PlaceCrumbs } from "../chatPage/PlaceCrumbs";
 import { useRepoLinks } from "../useRepoLinks";
-import { settle } from "../settle";
 import { RepoGlance } from "./RepoGlance";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { Folded } from "../formParts";
@@ -135,7 +122,6 @@ export function DesktopRepoPage(props: {
   // The agents-first page; Backlog and Work Items open from the header, unchanged.
   const [view, setView] = useState<"backlog" | null>(null);
   // Tickets are cards that open a preview; New ticket sits in the header.
-  const cards = useRepoCards();
   const [filing, setFiling] = useState(false);
   // The page shows where it belongs, read like the chat page: Home › repo › ticket.
   const openTicket =
@@ -195,7 +181,7 @@ export function DesktopRepoPage(props: {
             </Button>
           </>
         ) : null}
-        {page && cards ? (
+        {page ? (
           <Button size="sm" onClick={() => setFiling(true)}>
             <TicketPlusIcon /> New ticket
           </Button>
@@ -205,11 +191,7 @@ export function DesktopRepoPage(props: {
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
-            <RepoGlance
-              page={page}
-              tickets={<TicketsColumn page={page} />}
-              more={<More page={page} />}
-            />
+            <RepoGlance page={page} more={<More page={page} />} />
           </div>
           <Dialog open={view !== null} onOpenChange={(open) => !open && setView(null)}>
             <DialogPopup bottomStickOnMobile={false} className="sm:max-w-5xl">
@@ -229,7 +211,7 @@ export function DesktopRepoPage(props: {
         page={page}
         app={props.app}
         // A ticket on the page opens in its card's preview; History and older ones stay here.
-        ticket={cards && openTicket ? null : ticket}
+        ticket={openTicket ? null : ticket}
         onTicket={setTicket}
         side="right"
       />
@@ -863,97 +845,6 @@ function AddBacklog(props: { readonly app: string }) {
   );
 }
 
-/** Tickets shown in the row above the agents before See all (#35). */
-const TICKETS_SHOWN = 3;
-
-/**
- * Open tickets above the agents (#35): one row of cards, each with Close one tap away; a click
- * opens it in the panel. More than fit: See all opens a pop-up with every open ticket.
- */
-function TicketsColumn(props: { readonly page: RepoPage }) {
-  const [, setTicket] = useRepoTicket();
-  const [all, setAll] = useState(false);
-  const [filing, setFiling] = useState(false);
-  const now = new Date(useNowMinute());
-  const open = props.page.tickets.filter((ticket) => ticket.state !== "closed");
-  const closed = props.page.tickets.length - open.length;
-  const cards = (list: typeof open, onOpen?: () => void) =>
-    list.map((ticket) => (
-      <li key={ticket.id}>
-        <TicketCard
-          ticket={ticket}
-          now={now}
-          onOpen={() => {
-            onOpen?.();
-            setTicket(ticket.id);
-          }}
-        />
-      </li>
-    ));
-  return (
-    <section>
-      <ColumnTitle
-        title="Open tickets"
-        count={open.length}
-        end={
-          <span className="flex items-center gap-3">
-            {open.length > TICKETS_SHOWN ? (
-              <button
-                type="button"
-                className="cursor-pointer font-medium text-foreground hover:underline"
-                onClick={() => setAll(true)}
-              >
-                See all {open.length} ›
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="cursor-pointer hover:underline"
-              onClick={() => setTicket(ALL_TICKETS)}
-            >
-              {closed > 0 ? `${closed} closed recently · ` : ""}History ›
-            </button>
-            {/* #56: the same New ticket form as Home, with this repo already chosen. */}
-            <Button size="xs" onClick={() => setFiling(true)}>
-              <TicketPlusIcon /> New ticket
-            </Button>
-          </span>
-        }
-      />
-      {open.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
-          No open tickets.
-        </p>
-      ) : (
-        <ul className="grid gap-2 md:grid-cols-3">{cards(open.slice(0, TICKETS_SHOWN))}</ul>
-      )}
-      <Dialog open={all} onOpenChange={setAll}>
-        <DialogPopup className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Open tickets · {props.page.app}</DialogTitle>
-            <DialogDescription>
-              {open.length} open. Click one to open it beside the page.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <ul className="flex flex-col gap-2">{cards(open, () => setAll(false))}</ul>
-          </DialogPanel>
-        </DialogPopup>
-      </Dialog>
-      {filing ? (
-        <PhoneNewTicket
-          panel
-          app={props.page.app}
-          onClose={() => {
-            setFiling(false);
-            void refreshRepoPage(props.page.app);
-          }}
-        />
-      ) : null}
-    </section>
-  );
-}
-
 /** #17: a backlog row's source; "Ticket <id>" opens that ticket in the panel. */
 function SourceText(props: { readonly source: string | null }) {
   const [, setTicket] = useRepoTicket();
@@ -972,82 +863,6 @@ function SourceText(props: { readonly source: string | null }) {
     >
       {props.source}
     </button>
-  );
-}
-
-function TicketCard(props: {
-  readonly ticket: RepoTicket;
-  readonly now: Date;
-  readonly onOpen: () => void;
-}) {
-  const { ticket } = props;
-  const links = useRepoLinks();
-  const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
-  const close = async (outcome: string) => {
-    setBusy(true);
-    await settle(
-      async () => {
-        try {
-          await closeTicket(ticket, outcome);
-          await refreshRepoPage(ticket.app);
-          toastManager.add({ type: "success", title: `Ticket closed: ${outcome}` });
-          setOpen(false);
-        } catch (error) {
-          failToast(error);
-        }
-      },
-      () => {
-        setBusy(false);
-      },
-    );
-  };
-  return (
-    <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-2 transition-colors hover:border-ring/60">
-      <a
-        href={links.href(ticket.app, ticket.id)}
-        aria-label={`Open ticket: ${ticket.title}`}
-        onClick={linkClick(props.onOpen)}
-        className="flex w-full cursor-pointer flex-col gap-1 text-left"
-      >
-        <span className="flex items-center gap-1.5">
-          <TypeChip type={ticketType(ticket.type)} />
-          <span
-            className={cn(
-              "rounded-full px-1.5 text-2xs leading-4 font-semibold",
-              ticket.state === "you"
-                ? "bg-destructive/12 text-destructive"
-                : ticket.state === "working"
-                  ? "bg-info/12 text-info-foreground"
-                  : "bg-muted text-muted-foreground",
-            )}
-          >
-            {TICKET_STATE[ticket.state] ?? ticket.state}
-          </span>
-        </span>
-        <span className="flex items-start gap-1 text-sm font-semibold hover:text-primary">
-          {ticket.title}
-          <ChevronRightIcon className="mt-0.5 ms-auto size-4 shrink-0 text-muted-foreground" />
-        </span>
-      </a>
-      <span className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">
-          {[ticket.who, timeAgo(ticket.createdAt, props.now), ticket.waitingFor]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
-            render={<Button size="xs" variant="outline" aria-label={`Close ${ticket.title}`} />}
-          >
-            <CircleCheckBigIcon /> Close
-          </PopoverTrigger>
-          <PopoverPopup align="end" className="w-80">
-            <TicketClose busy={busy} onClose={(outcome) => void close(outcome)} />
-          </PopoverPopup>
-        </Popover>
-      </span>
-    </div>
   );
 }
 

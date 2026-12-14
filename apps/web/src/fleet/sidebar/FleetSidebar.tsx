@@ -37,14 +37,7 @@ import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
 import { useSidebarMobile } from "~/components/ui/sidebar";
-import { useReleaseFlag } from "../releaseFlags";
-import {
-  PinnedList,
-  type PinnedChatInfo,
-  SIDEBAR_VIEWS_FLAG,
-  SidebarViewSwitch,
-  useSidebarView,
-} from "./SidebarViews";
+import { PinnedList, type PinnedChatInfo, SidebarViewSwitch, useSidebarView } from "./SidebarViews";
 
 /**
  * Fleet fork: the sidebar's Now and By repo views. T3's own list stays as All; this only decides
@@ -74,23 +67,16 @@ export function useFleetSidebarView() {
     FleetSidebarView,
   );
   const [picked, setPicked] = useSidebarView();
-  const viewsOn = useReleaseFlag(SIDEBAR_VIEWS_FLAG);
   const onHub = useOnHub();
-  // Behind the flag the tabs are Me | Pinned | Repos (the one choice the computer's column
-  // remembers too); T3's full list stays reachable from the footer's All chats.
-  const view: FleetDrawerView = !viewsOn
-    ? stored
-    : stored === "all"
-      ? "all"
-      : picked === "needs"
-        ? "now"
-        : picked;
+  // The tabs are Me | Pinned | Repos (the one choice the computer's column remembers too);
+  // T3's full list stays reachable from the footer's All chats.
+  const view: FleetDrawerView = stored === "all" ? "all" : picked === "needs" ? "now" : picked;
   const setView = (next: FleetDrawerView) => {
-    if (!viewsOn || next === "all") return setStored(next === "pinned" ? "now" : next);
+    if (next === "all") return setStored(next);
     setStored("now");
     setPicked(next === "now" ? "needs" : next);
   };
-  return { view: onHub ? view : "all", setView, onHub, viewsOn } as const;
+  return { view: onHub ? view : "all", setView, onHub } as const;
 }
 type FleetDrawerView = FleetSidebarView | "pinned";
 
@@ -127,12 +113,10 @@ export function FleetSidebarTabs({
   view,
   onChange,
   quietKeys,
-  viewsOn = false,
 }: {
   view: FleetDrawerView;
   onChange: (view: FleetDrawerView) => void;
   quietKeys: ReadonlySet<string>;
-  viewsOn?: boolean;
 }) {
   const { chats } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
@@ -142,52 +126,13 @@ export function FleetSidebarTabs({
   const nowCount = needsYou
     ? needsYou.total
     : buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
-  if (viewsOn)
-    return (
-      <SidebarViewSwitch
-        view={view === "now" || view === "all" ? "needs" : view}
-        onChange={(next) => onChange(next === "needs" ? "now" : next)}
-        needsCount={nowCount}
-        className="mx-2 mb-1"
-      />
-    );
-  // One word list: Home and Repos, as on the tab bar and the column.
-  const tab = (value: FleetSidebarView, label: ReactNode) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={view === value}
-      onClick={() => onChange(value)}
-      className={cn(
-        "flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors",
-        view === value
-          ? "bg-background text-sidebar-foreground shadow-xs"
-          : "text-sidebar-muted-foreground hover:text-sidebar-foreground",
-      )}
-    >
-      {label}
-    </button>
-  );
   return (
-    <div
-      role="tablist"
-      aria-label="Chat list view"
-      className="mx-2 mb-1 flex gap-0.5 rounded-lg bg-sidebar-row-hover/60 p-0.5"
-    >
-      {tab(
-        "now",
-        <>
-          Home
-          {nowCount > 0 ? (
-            <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
-              {nowCount}
-            </span>
-          ) : null}
-        </>,
-      )}
-      {tab("repos", "Repos")}
-      {tab("all", "All")}
-    </div>
+    <SidebarViewSwitch
+      view={view === "now" || view === "all" ? "needs" : view}
+      onChange={(next) => onChange(next === "needs" ? "now" : next)}
+      needsCount={nowCount}
+      className="mx-2 mb-1"
+    />
   );
 }
 

@@ -28,13 +28,11 @@ import { RepoBadge } from "../desktopHome/desktopParts";
 import { itemHref, linkClick } from "../fleetLinks";
 import { type HomeChat, useItemsHome } from "../home/itemsHomeData";
 import { refreshHubHome, useHubHome, useHubHomeStatus } from "../phoneRepos/phoneReposData";
-import { useReleaseFlag } from "../releaseFlags";
 import { appForName } from "../repoAddress";
 import { useRepoHref } from "../useRepoLinks";
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { ItemsBrowserPane, type PreviewSize } from "../workItems/ItemsBrowserPane";
 import { type WorkItem } from "../workItems/workItems";
-import { ONE_PAGE_FLAG } from "../onePage/onePage";
 import { useVisibleThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
@@ -222,7 +220,7 @@ function ItemsBody(props: {
   }, []);
 
   // An item opens on its chat's page, the one Work Items page, once its machine is here.
-  const onePage = useReleaseFlag(ONE_PAGE_FLAG) && !isMobile;
+  const onePage = !isMobile;
 
   const nextTest = nextToTest(listRows, openKey);
   const showList = !isMobile || open === null;
