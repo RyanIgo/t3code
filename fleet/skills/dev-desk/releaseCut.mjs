@@ -238,6 +238,18 @@ export function unbatchedUnflagged(items, batch) {
 }
 
 /**
+ * The cut's base as a full sha, resolved once: `--at` (else HEAD) may be a ref that a later fetch
+ * moves, so everything after (the scope check, stages, the branch, what the hub records) uses this.
+ */
+export function resolveCutBase(cwd, at = "HEAD") {
+  try {
+    return git(cwd, ["rev-parse", "--verify", `${at}^{commit}`]);
+  } catch {
+    throw new Error(`git can't find ${at} here.`);
+  }
+}
+
+/**
  * Of `riders` (unbatchedUnflagged), those the cut `commit` holds, each with why it still blocks.
  * One merged after the commit (no recorded merge is its ancestor) isn't in the release, so it
  * doesn't count; no merge recorded, or git can't tell (`isAncestor` null), still blocks.

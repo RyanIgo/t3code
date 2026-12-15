@@ -38,6 +38,7 @@ import {
   shippedFlags,
   unbatchedUnflagged,
   ridersAtCommit,
+  resolveCutBase,
 } from "./releaseCut.mjs";
 import { flagBody } from "./flagArgs.mjs";
 import { deployDoneServerGap, hubServerCommit } from "./releaseChanges.mjs";
@@ -1104,21 +1105,17 @@ async function items(sub, allArgs) {
         fail(
           `Batch #${batch.number} already has release branch ${batch.release.branch} at ${batch.release.commit}. Deploy from a checkout of it.`,
         );
+      // The cut commit, resolved once: the checks below may fetch and move a ref like origin/<dev>.
+      let base;
+      try {
+        base = resolveCutBase(cwd, options.at || "HEAD");
+      } catch (error) {
+        fail(`Not cut: ${error.message}`);
+      }
       let riders = unbatchedUnflagged(answer.body.items, batch);
-      // Once the hub's flag is on: only those the cut commit (--at, else HEAD) holds count.
+      // Once the hub's flag is on: only those the cut commit holds count.
       if (answer.body.hubFlags?.cutScope === true && riders.length) {
-        const at = options.at || "HEAD";
-        let commit = null;
-        try {
-          commit = NodeChildProcess.execFileSync("git", ["rev-parse", `${at}^{commit}`], {
-            cwd,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-          }).trim();
-        } catch {
-          fail(`Not cut: git can't find ${at} here.`);
-        }
-        riders = ridersAtCommit(riders, commit, gitIsAncestor(cwd)).map(({ item, why }) => ({
+        riders = ridersAtCommit(riders, base, gitIsAncestor(cwd)).map(({ item, why }) => ({
           ...item,
           title: `${item.title} (${why})`,
         }));
@@ -1131,7 +1128,6 @@ async function items(sub, allArgs) {
         (item) => batch.items.includes(item.number) && (item.flagged === false || item.unflaggable),
       );
       const names = batchFlags(answer.body.items, batch.items);
-      const base = options.at || "HEAD";
       // Staged rollout: each item ships at the stage Rigo approved on its card (or
       // --stage <item #>=dev|me|everyone), else everyone.
       let overrides = {};

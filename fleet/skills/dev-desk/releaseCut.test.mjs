@@ -15,6 +15,7 @@ import {
   gitStageReader,
   parseStages,
   releaseFlagsText,
+  resolveCutBase,
   ridersAtCommit,
   shippedFlags,
   unbatchedUnflagged,
@@ -623,5 +624,95 @@ describe("release cut at an earlier commit: only unswitched work it holds counts
     const [held] = ridersAtCommit([unswitched(9, merges)], "f".repeat(40), isAncestor);
     expect(held.item.number).toBe(9);
     expect(held.why).toMatch(why);
+  });
+});
+
+// The auditor's replay: --at origin/<dev> is stale (A); the scope check's fetch moves it to B, which
+// carries the unswitched work the check left out. The cut must still be at A.
+describe("release cut: the cut commit is resolved once", () => {
+  it("a fetch during the scope check doesn't move the cut off the commit it checked", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cut-once-"));
+    const run = (cwd, ...args) =>
+      NodeChildProcess.execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    const commit = (cwd, message, files = {}) => {
+      for (const [name, text] of Object.entries(files)) {
+        NodeFS.writeFileSync(NodePath.join(cwd, name), text);
+        run(cwd, "add", name);
+      }
+      run(
+        cwd,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        message,
+      );
+      return run(cwd, "rev-parse", "HEAD");
+    };
+    const origin = NodePath.join(root, "origin");
+    const clone = NodePath.join(root, "clone");
+    try {
+      NodeFS.mkdirSync(origin);
+      run(origin, "init", "-q", "-b", "dev");
+      const flags = file({ wi_7: { stage: "dev", what: "x", item: "#7 x" } });
+      const a = commit(origin, "A: the batch's work", { "release-flags.json": flags });
+      run(root, "clone", "-q", origin, clone);
+      const b = commit(origin, "B: unswitched work merged later", { "later.txt": "unflagged" });
+
+      const base = resolveCutBase(clone, "origin/dev");
+      expect(base).toBe(a);
+      const rider = {
+        number: 9,
+        title: "Later",
+        status: "agent",
+        flagged: false,
+        merges: [{ sha: b }],
+      };
+      // The check can't see B yet, so it fetches: origin/dev now names B. B isn't in A: no rider.
+      expect(ridersAtCommit([rider], base, gitIsAncestor(clone))).toEqual([]);
+      expect(resolveCutBase(clone, "origin/dev")).toBe(b);
+
+      const cut = cutReleaseBranch({
+        cwd: clone,
+        base,
+        branch: "release/b1-x",
+        names: ["wi_7"],
+        message: "Release batch #1",
+        tmpIndex: NodePath.join(root, "index"),
+      });
+      expect(cut.from).toBe(a);
+      // merge-base exits 1 when B isn't an ancestor of the cut.
+      const holdsB = () => {
+        try {
+          run(clone, "merge-base", "--is-ancestor", b, cut.commit);
+          return true;
+        } catch (error) {
+          if (error.status === 1) return false;
+          throw error;
+        }
+      };
+      expect(holdsB()).toBe(false);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("the desk's cut resolves --at once and hands only that sha on", () => {
+    const desk = NodeFS.readFileSync(NodePath.join(import.meta.dirname, "desk.mjs"), "utf8");
+    const cutPath = desk.slice(
+      desk.indexOf("resolveCutBase(cwd"),
+      desk.indexOf("cutReleaseBranch({"),
+    );
+    expect(desk.match(/options\.at \|\| "HEAD"/g)).toHaveLength(1);
+    expect(cutPath).toContain("ridersAtCommit(riders, base,");
+    expect(cutPath).toContain("flagStagesAt(cwd, base)");
+  });
+
+  it("a ref git can't find refuses, naming it", () => {
+    expect(() => resolveCutBase(NodeOS.tmpdir(), "no-such-ref")).toThrow(/can't find no-such-ref/);
   });
 });
