@@ -143,6 +143,7 @@ import {
 } from "./catalogGuard.mjs";
 import { createDesk } from "./desk.mjs";
 import { hubFlags } from "./hubFlags.mjs";
+import { applyWorkAction, parseWorkAction, workActionError } from "./workActions.mjs";
 import { backupsToDrop } from "./dbCopy.mjs";
 import { knownHelpers, senderError, senderOf, withSender } from "./sender.mjs";
 import {
@@ -444,6 +445,11 @@ async function handleDocument(name, req, res, login) {
     return;
   }
   if (name === "desknotes") {
+    // whole-notes PUTs retire once no desk.mjs copy sends them; log who still does.
+    log("desknotes put", {
+      sender: senderOf(req.headers),
+      agent: String(req.headers["user-agent"] ?? "").slice(0, 120),
+    });
     // #93: an agent's raw notes write never changes Work Items, records, hub settings or another
     // chat's role, and never makes a chat the auditor.
     const sender = senderOf(req.headers);
@@ -2249,6 +2255,45 @@ async function snoozeFrom(req, res, login) {
   return writeWorkItems(threadId, needSnoozeBody(need, until), req, res, login);
 }
 
+/**
+ * POST /fleet/work/:thread, one small action on a chat's own work entry ({op:'role', role,
+ * app?, parent?} or {op:'set', field, value}) instead of a whole-notes PUT. Off: 404, as before.
+ */
+async function handleWorkAction(pathname, req, res, login) {
+  if (!HUB_FLAGS.workActions) return (send(res, 404, { error: "not-on" }), true);
+  const match = /^\/fleet\/work\/([\w:.%-]{1,300})$/.exec(pathname);
+  if (!match) return (send(res, 404, { error: "not-found" }), true);
+  if (req.method !== "POST")
+    return (send(res, 405, { error: "method-not-allowed" }, { allow: "POST" }), true);
+  let thread;
+  try {
+    thread = decodeURIComponent(match[1]);
+  } catch {
+    return (send(res, 400, { error: "bad thread id" }), true);
+  }
+  const parsed = parseWorkAction(JSON.parse((await readBody(req, 16 * 1024)) || "null"));
+  if (parsed.error) return (send(res, 400, { error: parsed.error }), true);
+  // #88: the chat's token must prove the chat it came from.
+  const untrusted = chatTrustError(req, "work");
+  if (untrusted) return (send(res, 403, { error: untrusted }), true);
+  const sender = senderOf(req.headers);
+  const refused = workActionError(parsed.action, {
+    thread,
+    sender,
+    rigo: rigoFrom(req),
+    rules: RULES_ON,
+  });
+  if (refused) {
+    log("refused work action", { thread, sender, op: parsed.action.op, error: refused });
+    return (send(res, 403, { error: refused }), true);
+  }
+  let entry = null;
+  const saved = notes.change((doc, at) => {
+    entry = applyWorkAction(doc, thread, parsed.action, at);
+  }, login);
+  return (send(res, 200, { version: saved?.version ?? null, work: entry }), true);
+}
+
 /** A change to one chat's Work Items, from Rigo's page, a chat's desk command or a snooze. */
 async function writeWorkItems(threadId, rawBody, req, res, login) {
   // The logins' expiry entry belongs to no chat; it clears once they are re-paired.
@@ -2746,6 +2791,7 @@ function reportedChats() {
 async function handleProjects(pathname, req, res, login) {
   if (pathname.startsWith("/fleet/workpages/images")) return handlePageImages(pathname, req, res);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
+  if (pathname.startsWith("/fleet/work/")) return handleWorkAction(pathname, req, res, login);
   if (pathname.startsWith("/fleet/accountability/"))
     return handleAccountability(pathname, req, res, login);
   if (pathname === "/fleet/machine-keys" || pathname.startsWith("/fleet/machine-keys/"))
@@ -3145,6 +3191,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages/images") ||
         pathname.startsWith("/fleet/workitems/") ||
+        pathname.startsWith("/fleet/work/") ||
         pathname.startsWith("/fleet/accountability") ||
         pathname.startsWith("/fleet/machine-keys") ||
         pathname.startsWith("/fleet/release/") ||

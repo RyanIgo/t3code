@@ -40,6 +40,11 @@
       "stage": "dev",
       "what": "Work Items tags and groups items by what is really happening: Agent working only while a helper or the chat runs, Agent idle with its last update otherwise, Waiting on you for pages to mark, passed and live items out of the active groups; the Deploys card counts only passed items not yet released",
       "item": "#164 Work Items says 'Agent working' when no agent is working"
+    },
+    "e66deffec568": {
+      "stage": "dev",
+      "what": "Hub: a chat's role and card lines (on, waiting, ask) are saved as one small action each (POST /fleet/work/<chat>), not a whole-notes save; whole-notes saves are logged by sender",
+      "item": "#170 Hub data: small agent actions instead of whole-notes saves"
     }
   }
 }
