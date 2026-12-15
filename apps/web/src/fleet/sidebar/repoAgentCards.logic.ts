@@ -223,7 +223,8 @@ export function repoAgentCards(
     cards.push({
       key: `ticket:${ticket.id}`,
       kind: "ticket",
-      title: `${ticket.id} · ${ticket.title}`,
+      // The ticket number means nothing at a glance (Rigo, 15 Dec): the title alone.
+      title: ticket.title,
       threadId: ticket.agent,
       environmentId: ticket.agentChat?.environmentId ?? null,
       state: question || onYou ? "you" : ticket.state === "working" ? "working" : "idle",

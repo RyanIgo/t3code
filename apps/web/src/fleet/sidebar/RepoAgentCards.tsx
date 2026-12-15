@@ -51,9 +51,10 @@ const STATE_WORD: Record<PanelCardState, string> = {
 };
 
 const GROUPS: ReadonlyArray<{ readonly kind: PanelCard["kind"]; readonly title: string }> = [
+  // Rigo (15 Dec): tickets first, where someone is waiting on an answer.
+  { kind: "ticket", title: "Tickets" },
   { kind: "agent", title: "Agents" },
   { kind: "chat", title: "Chats with Work Items" },
-  { kind: "ticket", title: "Tickets" },
 ];
 
 /**

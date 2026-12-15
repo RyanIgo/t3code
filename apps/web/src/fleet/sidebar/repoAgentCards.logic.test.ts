@@ -219,7 +219,7 @@ describe("side panel agent cards", () => {
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({
       kind: "ticket",
-      title: "T-1 · Export drops alternates",
+      title: "Export drops alternates",
       state: "you",
       threadId: "tk",
       question: { text: "Which job?", number: null },
