@@ -3,7 +3,6 @@
  * answer keeps the usual one-second gap; a slow or failed one doubles the wait (5 s first, at most
  * a minute), so a struggling hub isn't fed more calls by every machine's retries.
  */
-export const HUB_LOAD_FLAG = "949c952fb409";
 const QUICK_MS = 2000;
 const FIRST_MS = 5000;
 const MAX_MS = 60_000;

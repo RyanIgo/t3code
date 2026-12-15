@@ -15,13 +15,11 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { hubOrigin } from "./FleetHubReporter.ts";
-import { HUB_LOAD_FLAG, nextHubGap } from "./fleetHubBackoff.ts";
-import { releaseFlagOn } from "./fleetReleaseFlags.ts";
+import { nextHubGap } from "./fleetHubBackoff.ts";
 
 const POLL = Duration.seconds(15);
 // A burst of hub events is one check, at most one a second.
@@ -169,9 +167,7 @@ export const layer = Layer.effectDiscard(
         Effect.ignore,
       ),
     );
-    // With the hub-load flag: a slow or failed check waits longer before the next nudge.
-    const config = yield* ServerConfig.ServerConfig;
-    const backoff = releaseFlagOn(HUB_LOAD_FLAG, config.devUrl !== undefined);
+    // A slow or failed check waits longer before the next nudge.
     const gap = yield* Ref.make(Duration.toMillis(MIN_GAP));
     const timedCheck = Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis;
@@ -188,12 +184,6 @@ export const layer = Layer.effectDiscard(
       );
       yield* Effect.sleep(Duration.millis(next));
     });
-    yield* forkParked(
-      Effect.forever(
-        Queue.take(nudge).pipe(
-          Effect.andThen(backoff ? timedCheck : check.pipe(Effect.andThen(Effect.sleep(MIN_GAP)))),
-        ),
-      ),
-    );
+    yield* forkParked(Effect.forever(Queue.take(nudge).pipe(Effect.andThen(timedCheck))));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));

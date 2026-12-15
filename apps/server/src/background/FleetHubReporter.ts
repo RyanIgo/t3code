@@ -24,14 +24,12 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
-import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
-import { HUB_LOAD_FLAG, nextHubGap } from "./fleetHubBackoff.ts";
-import { releaseFlagOn } from "./fleetReleaseFlags.ts";
+import { nextHubGap } from "./fleetHubBackoff.ts";
 
 const POLL = Duration.seconds(15);
 const HEARTBEAT_MS = 2 * 60_000;
@@ -173,10 +171,8 @@ export const layer = Layer.effectDiscard(
         Effect.catchCause(() => Effect.void),
       );
 
-    // With the hub-load flag: a report the hub didn't answer in time isn't followed by a second
-    // (failure) report, and change-driven reports wait longer while the hub is slow.
-    const config = yield* ServerConfig.ServerConfig;
-    const backoff = releaseFlagOn(HUB_LOAD_FLAG, config.devUrl !== undefined);
+    // A report the hub didn't answer in time isn't followed by a second (failure) report, and
+    // change-driven reports wait longer while the hub is slow.
     const report = (onChange = false) =>
       Ref.set(sendFailed, false).pipe(
         Effect.andThen(reportOnce(onChange)),
@@ -184,7 +180,7 @@ export const layer = Layer.effectDiscard(
         Effect.catchCause((cause) =>
           Ref.get(sendFailed).pipe(
             Effect.flatMap((unanswered) =>
-              backoff && unanswered
+              unanswered
                 ? Effect.logDebug("fleet hub didn't answer the report", { cause })
                 : reportFailure(cause),
             ),
@@ -197,11 +193,9 @@ export const layer = Layer.effectDiscard(
       const started = yield* Clock.currentTimeMillis;
       const ok = yield* report(true);
       const took = (yield* Clock.currentTimeMillis) - started;
-      const next = backoff
-        ? yield* Ref.updateAndGet(gap, (previous) =>
-            nextHubGap(previous, took, ok, Duration.toMillis(MIN_GAP)),
-          )
-        : Duration.toMillis(MIN_GAP);
+      const next = yield* Ref.updateAndGet(gap, (previous) =>
+        nextHubGap(previous, took, ok, Duration.toMillis(MIN_GAP)),
+      );
       yield* Effect.sleep(Duration.millis(next));
     });
     // The regular check: any change, and the 2-minute heartbeat.

@@ -25,11 +25,6 @@
       "stage": "dev",
       "what": "Work Items list: one refresh at a time (no stacked 1 MB reads timing out), and 'Couldn't refresh' only after two misses in a row or data over a minute old",
       "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
-    },
-    "949c952fb409": {
-      "stage": "everyone",
-      "what": "Hub load: the notes parsed once per saved version (not on every call), call times at /fleet/hub-load, a Needs you alert when CPU or call times stay high, a 2-day change log and a once-a-minute notes copy; machines back off when the hub is slow",
-      "item": "#147 App feels slow: the hub is overloaded since 05:40 Rigo (15 Dec, ~06:00): app slow, clicks unresponsive, chats load slower. Measured: BB-Igo's own T3 server is healthy (local requests ~0 ms, 1.5% CPU, "
     }
   }
 }
