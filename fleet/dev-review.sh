@@ -72,9 +72,25 @@ launch_hub() {
   echo $! > "$state/hub.pid"
 }
 
+# Vite reads release-flags.json (outside apps/web) once and keeps it: a merge that adds or changes
+# a flag only shows after Vite restarts, so the watcher restarts it when the file changes (#149).
+# Needs url, login and port (start sets them; the watcher gets them in its env).
+launch_vite() {
+  (
+    cd "$repo_root/apps/web"
+    # Never set VITE_HTTP_URL / VITE_WS_URL: the hosted app connects to each machine itself.
+    unset VITE_HTTP_URL VITE_WS_URL
+    export PORT="$port" VITE_HOSTED_APP_URL="$url" \
+      T3_FLEET_DEV_HUB="http://127.0.0.1:$hub_port" T3_FLEET_DEV_LOGIN="$login"
+    setsid vp dev >> "$state/vite.log" 2>&1 < /dev/null &
+    echo $! > "$state/vite.pid"
+  )
+}
+flags_sum() { cksum < "$repo_root/release-flags.json" 2>/dev/null; }
+
 # What the preview hub runs from: its code and the release flags. A merge that changes either
-# (a new hub-side flag, or a flag's entry) restarts the preview hub alone; Vite reloads the web
-# side by itself. Dev-only: the live hub changes only with a deploy.
+# (a new hub-side flag, or a flag's entry) restarts the preview hub; a flags change restarts Vite
+# too, which otherwise keeps its first read of release-flags.json. Dev-only: the live hub changes only with a deploy.
 hub_sources() {
   # Names as well as contents, so a rename alone counts as a change.
   local files
@@ -101,12 +117,20 @@ case "$command" in
   watch-hub)
     # Started by start (setsid, so stop ends it): polls the hub's sources every 2 s.
     seen="$(hub_sources)"
+    seen_flags="$(flags_sum)"
     while sleep 2; do
       now="$(hub_sources)"
       [[ "$now" == "$seen" ]] && continue
       sleep 1 # let a checkout or merge finish writing
       now="$(hub_sources)"
       seen="$now"
+      now_flags="$(flags_sum)"
+      if [[ "$now_flags" != "$seen_flags" ]]; then
+        seen_flags="$now_flags"
+        echo "{\"at\":\"$(date -u +%FT%TZ)\",\"message\":\"preview: release flags changed; restarting the web (reload the page)\"}" >> "$state/hub.log"
+        stop_one vite > /dev/null
+        launch_vite
+      fi
       echo "{\"at\":\"$(date -u +%FT%TZ)\",\"message\":\"preview: hub code or release flags changed; restarting the hub\"}" >> "$state/hub.log"
       stop_one hub > /dev/null
       copy_hub && launch_hub
@@ -161,19 +185,12 @@ echo "$url" > "$state/url"
 
 : > "$state/hub.log"
 launch_hub
-hub_url="$hub_url" login="$login" token="$token" \
-  setsid "$0" watch-hub --hub-port "$hub_port" > "$state/watcher.log" 2>&1 < /dev/null &
+hub_url="$hub_url" login="$login" token="$token" url="$url" \
+  setsid "$0" watch-hub --hub-port "$hub_port" --port "$port" > "$state/watcher.log" 2>&1 < /dev/null &
 echo $! > "$state/watcher.pid"
 
-(
-  cd "$repo_root/apps/web"
-  # Never set VITE_HTTP_URL / VITE_WS_URL: the hosted app connects to each machine itself.
-  unset VITE_HTTP_URL VITE_WS_URL
-  export PORT="$port" VITE_HOSTED_APP_URL="$url" \
-    T3_FLEET_DEV_HUB="http://127.0.0.1:$hub_port" T3_FLEET_DEV_LOGIN="$login"
-  setsid vp dev > "$state/vite.log" 2>&1 < /dev/null &
-  echo $! > "$state/vite.pid"
-)
+: > "$state/vite.log"
+launch_vite
 
 echo "Waiting for the dev server…"
 for _ in $(seq 1 90); do
