@@ -166,4 +166,60 @@ describe("the desk's git check", () => {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("a shallow checkout can't say 'not in the release': deepened from origin, else unknown", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-shallow-"));
+    const git = (cwd, ...args) =>
+      NodeChildProcess.execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+    const commit = (cwd, message) => {
+      git(
+        cwd,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        message,
+      );
+      return git(cwd, "rev-parse", "HEAD");
+    };
+    try {
+      const full = NodePath.join(root, "full");
+      NodeFS.mkdirSync(full);
+      git(full, "init", "--quiet");
+      const merged = commit(full, "the item's merge");
+      commit(full, "between");
+      const release = commit(full, "the release commit");
+      git(full, "tag", "item-merge", merged);
+      // Depth one: both commits present, the ancestry between them missing.
+      const clone = (name) => {
+        const dir = NodePath.join(root, name);
+        git(root, "clone", "--quiet", "--depth", "1", `file://${full}`, dir);
+        git(dir, "fetch", "--quiet", "--depth", "1", "origin", "tag", "item-merge");
+        expect(git(dir, "rev-parse", "--is-shallow-repository")).toBe("true");
+        expect(() => git(dir, "merge-base", "--is-ancestor", merged, release)).toThrow();
+        return dir;
+      };
+      // Origin reachable: deepened, then the true answer (in the release).
+      expect(gitIsAncestor(clone("deepens"))(merged, release)).toBe(true);
+      // Origin gone: can't tell, so the item blocks.
+      const cut = clone("offline");
+      git(cut, "remote", "remove", "origin");
+      expect(gitIsAncestor(cut)(merged, release)).toBeNull();
+      expect(
+        releaseMergeChecks(
+          {
+            items: [{ number: 121, unflaggable: { reason: "script" }, merges: [{ sha: merged }] }],
+            batches: [{ status: "approved", release: { commit: release } }],
+          },
+          gitIsAncestor(cut),
+        )[0].items[0],
+      ).toMatchObject({ item: 121, verdict: "unknown" });
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

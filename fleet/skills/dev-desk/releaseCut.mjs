@@ -402,9 +402,21 @@ export function releaseMergeChecks(state, isAncestor) {
   }));
 }
 
-/** `git merge-base --is-ancestor` in `cwd`: true, false, or null when git can't tell. */
+/**
+ * `git merge-base --is-ancestor` in `cwd`: true, false, or null when git can't tell. "Not an
+ * ancestor" counts only on a full history: a shallow checkout can't see the ancestry, so it is
+ * deepened from origin once, and stays "can't tell" (null, which blocks) if that fails.
+ */
 export function gitIsAncestor(cwd) {
   let fetched = false;
+  let deepened = false;
+  const shallow = () => {
+    try {
+      return git(cwd, ["rev-parse", "--is-shallow-repository"]) !== "false";
+    } catch {
+      return true;
+    }
+  };
   const ask = (sha, commit) => {
     try {
       git(cwd, ["merge-base", "--is-ancestor", sha, commit]);
@@ -413,8 +425,23 @@ export function gitIsAncestor(cwd) {
       return error.status === 1 ? false : null;
     }
   };
-  return (sha, commit) => {
+  // A "no" stands only on a full history; a shallow one is deepened once, else can't tell.
+  const settled = (sha, commit) => {
     const answer = ask(sha, commit);
+    if (answer !== false || !shallow()) return answer;
+    if (!deepened) {
+      deepened = true;
+      try {
+        git(cwd, ["fetch", "--quiet", "--unshallow", "origin"]);
+      } catch {
+        return null;
+      }
+    }
+    if (shallow()) return null;
+    return ask(sha, commit);
+  };
+  return (sha, commit) => {
+    const answer = settled(sha, commit);
     if (answer !== null || fetched) return answer;
     // A commit this checkout hasn't fetched yet (merged on the dev branch elsewhere): fetch once.
     fetched = true;
@@ -423,6 +450,6 @@ export function gitIsAncestor(cwd) {
     } catch {
       return null;
     }
-    return ask(sha, commit);
+    return settled(sha, commit);
   };
 }
