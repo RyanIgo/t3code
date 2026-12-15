@@ -37,7 +37,7 @@ import {
 /** The card of the open chat stands out. */
 const ACTIVE_CARD_FLAG = "f00db3d8f1fb";
 /** Repo agent cards lead with their letter and a short title of what they're on. */
-const AGENT_TITLE_FLAG = "fac48c66ad8d";
+const AGENT_TITLE_FLAG = "ded7069f5915";
 const TITLE_MAX = 60;
 
 const PICK_KEY = "t3-fleet:panel-repo";
