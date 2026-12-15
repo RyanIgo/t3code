@@ -312,3 +312,15 @@ describe("one home (#95)", () => {
     expect(homeWalk([], []).total).toBe(0);
   });
 });
+
+describe("agents at work times (#176)", () => {
+  it("carry when the chat last did something, beside when its machine reported", () => {
+    const busy = agent("developer", "working", "phone Now");
+    const withActivity: Agent = {
+      ...busy,
+      chats: busy.chats.map((chat) => ({ ...chat, activeAt: "2026-12-08T11:40:00.000Z" })),
+    };
+    const [group] = agentsAtWork([{ app: "Dev platform", roster: [withActivity] }], NOW);
+    expect(group?.agents[0]).toMatchObject({ activeAt: "2026-12-08T11:40:00.000Z" });
+  });
+});

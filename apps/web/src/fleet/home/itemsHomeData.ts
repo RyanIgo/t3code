@@ -51,6 +51,8 @@ const HomeChat = Schema.Struct({
     }),
   ),
   lastAt: Schema.NullOr(Schema.String),
+  /** the chat's real last activity (messages, runs, any item change); older hubs omit it. */
+  activeAt: Schema.optional(Schema.NullOr(Schema.String)),
   // Who works for the chat (its helpers, release helper, auditor, background tasks), capped;
   // optional so an older hub's summary still reads.
   crew: Schema.optional(Schema.Array(CrewMember)),
