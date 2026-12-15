@@ -6,6 +6,8 @@
 export const HUB_FLAG_IDS = {
   // The one waiting-on-you list: stale and duplicate entries off, a repo and group on each entry.
   needsClean: "4d28f037c2a8",
+  // Entry rules: a question or approval carries its choices, recommendation and what it changes.
+  entryRules: "cf51b40d6e20",
 };
 
 /** Whether flag `id` is on for this hub. */

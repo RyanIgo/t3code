@@ -46,6 +46,12 @@ export function ticketDetail(ticket, chats) {
   };
 }
 
+/** One question's place, the same for a Needs you twin and a phone ask. */
+const twinKey = (entry) =>
+  typeof entry.chatAsk === "string"
+    ? `${entry.threadId}|chat|${entry.chatAsk}`
+    : `${entry.threadId}|${entry.item?.id ?? ""}|${entry.question ?? ""}`;
+
 /**
  * `chats`: thread id → { environmentId, title, machine }; `tickets`: open and recently closed;
  * `rowSnoozes`: rowSnoozesOf(doc); `apps`: chatSummary's projectApps. `held` is what
@@ -74,6 +80,8 @@ export function needsView(
       role: roleKey(state),
       ...(raised.why ? { why: raised.why } : {}),
       ...(raised.rec ? { rec: raised.rec } : {}),
+      ...(Array.isArray(raised.choices) ? { choices: raised.choices } : {}),
+      ...(raised.changes ? { changes: raised.changes } : {}),
     };
   };
   // Every need, item questions included: the phone walks those in its Answer tab (asks below).
@@ -185,6 +193,12 @@ export function needsView(
           status: item.status,
         });
     }
+  }
+  // Entry rules: a question merged into its twin is answered there, so it isn't walked twice.
+  if (options.rules === true) {
+    const twins = new Set(needs.flatMap((need) => need.alsoFrom ?? []).map(twinKey));
+    for (let index = asks.length - 1; index >= 0; index -= 1)
+      if (twins.has(twinKey(asks[index]))) asks.splice(index, 1);
   }
   // A chat's questions stay together, oldest first, so the Answer tab walks them in order.
   asks.sort((a, b) => a.threadId.localeCompare(b.threadId) || a.at.localeCompare(b.at));

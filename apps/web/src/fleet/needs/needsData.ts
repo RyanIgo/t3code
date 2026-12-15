@@ -14,6 +14,24 @@ export type NeedType = typeof NeedType.Type;
  * raised to Rigo across every chat — approvals, questions, being stuck, issues, failed deploys —
  * and what the phone shows around it.
  */
+/** Entry rules (flag cf51b40d6e20): one choice and what it does; older hubs leave them out. */
+const Choice = Schema.Struct({
+  label: Schema.String,
+  does: Schema.optional(Schema.String),
+});
+/** Entry rules: the same question from another chat, answered with this one. */
+const Twin = Schema.Struct({
+  id: Schema.String,
+  threadId: Schema.String,
+  chat: Schema.optional(Schema.NullOr(Schema.String)),
+  agent: Schema.optional(Schema.NullOr(Schema.String)),
+});
+const EntryRuleFields = {
+  choices: Schema.optional(Schema.Array(Choice)),
+  /** What Rigo's answer changes. */
+  changes: Schema.optional(Schema.String),
+  alsoFrom: Schema.optional(Schema.Array(Twin)),
+};
 const Need = Schema.Struct({
   id: Schema.String,
   threadId: Schema.String,
@@ -59,6 +77,7 @@ const Need = Schema.Struct({
   rec: Schema.optional(Schema.String),
   /** The asking chat's role ("developer"), for the order within a type. */
   role: Schema.optional(Schema.NullOr(Schema.String)),
+  ...EntryRuleFields,
 });
 /** "Remind me at my computer" (#8): a check or need saved on the hub until Rigo is at one. */
 const Reminder = Schema.Struct({
@@ -127,6 +146,7 @@ const Ask = Schema.Struct({
   role: Schema.optional(Schema.NullOr(Schema.String)),
   /** a question asked in the chat itself (Allow / Decline included); older hubs leave it out. */
   chatAsk: Schema.optional(Schema.String),
+  ...EntryRuleFields,
 });
 const SnoozedNeed = Schema.Struct({
   id: Schema.String,

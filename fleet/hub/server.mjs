@@ -67,7 +67,14 @@ import {
   sendAlerts,
   writeSubscriptions,
 } from "./push.mjs";
-import { agentName, isSnoozeWrite, itemsApp, needSnoozeBody, needsList } from "./needs.mjs";
+import {
+  agentName,
+  isSnoozeWrite,
+  itemsApp,
+  needSnoozeBody,
+  needsList,
+  twinAnswers,
+} from "./needs.mjs";
 import { needsView, rowSnoozesOf, snoozeRow } from "./phoneNow.mjs";
 import { closeReviewsForPage } from "./reviewQueue.mjs";
 import { activeReminders, changeReminder } from "./reminders.mjs";
@@ -2130,9 +2137,12 @@ function snoozeRefused(req, body, res) {
  * under the ticket) and each helper's dev thread.
  */
 function needsOptions(doc) {
-  if (!HUB_FLAGS.needsClean) return {};
+  // Entry rules: batch entries built from the batch, and twin questions merged.
+  const rules = HUB_FLAGS.entryRules ? { rules: true } : {};
+  if (!HUB_FLAGS.needsClean) return rules;
   const threads = threadIndex(chatReports.values(), Date.now());
   return {
+    ...rules,
     clean: true,
     tickets: Object.values(doc.tickets ?? {}),
     parentOf: (threadId) =>
@@ -2362,12 +2372,46 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
   const preview = apply(notesCopy(), new Date().toISOString());
   if (preview.error && preview.kept) notes.change((doc, at) => void apply(doc, at), login);
   if (preview.error) return (send(res, 400, { error: preview.error }), true);
+  // Entry rules: the twins of the question Rigo answers (the same question from other chats).
+  const twins =
+    HUB_FLAGS.entryRules && rigo && TWIN_OPS.has(body?.op)
+      ? twinAnswers(needsBody().needs, threadId, body)
+      : [];
   let outcome = preview;
   notes.change((doc, at) => {
     outcome = apply(doc, at);
+    if (!outcome.error) answerTwins(doc, twins, { at, by, id });
   }, login);
   send(res, outcome.error ? 400 : 200, outcome);
   return true;
+}
+
+const TWIN_OPS = new Set(["answer", "block-answer", "chat-ask-answer"]);
+
+/** Entry rules: Rigo's answer goes to each twin's chat too; a twin that refuses is logged. */
+function answerTwins(doc, twins, { at, by, id }) {
+  for (const [index, twin] of twins.entries()) {
+    const result = changeItems(doc.workItems?.[twin.threadId], twin.body, {
+      at,
+      by,
+      id: `${id}-twin${index}`,
+      actor: twin.threadId,
+      owner: twin.threadId,
+      productionHosts: productionHosts(),
+      role: RULES_ON ? "rigo" : null,
+      handoffs: HANDOFFS_ON,
+      hubFlags: HUB_FLAGS,
+    });
+    if (result.error) {
+      log("twin answer refused", {
+        threadId: twin.threadId,
+        op: twin.body.op,
+        error: result.error,
+      });
+      continue;
+    }
+    doc.workItems[twin.threadId] = result.state;
+  }
 }
 
 /** #80: Rigo marks a finding resolved or wrong, only from his hub page (signed in once set up). */

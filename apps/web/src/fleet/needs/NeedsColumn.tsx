@@ -18,6 +18,7 @@ import { ItemClosePopover } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { MaybeSettledTag } from "./MaybeSettledTag";
+import { NeedChoices } from "./NeedTypeBadge";
 import { OpenNeedLink } from "./OpenNeedLink";
 import {
   needsOfChat,
@@ -112,6 +113,7 @@ function NeedRow(props: {
           Recommended: {need.rec}
         </p>
       ) : null}
+      <NeedChoices choices={need.choices} changes={need.changes} alsoFrom={need.alsoFrom} />
       <div className="mt-1.5 flex flex-wrap gap-1">
         {need.options.map((option) => (
           <Button key={option} size="xs" disabled={busy} onClick={() => answer(option)}>

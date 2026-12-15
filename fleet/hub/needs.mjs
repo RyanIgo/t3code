@@ -6,7 +6,7 @@
 import { projectApp } from "./chatSummary.mjs";
 import { needsYouCount, testCardsWaiting } from "./oneAsk.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
-import { byNeedOrder, itemLive, typeOf } from "./needTypes.mjs";
+import { byNeedOrder, itemLive, sameQuestion, typeOf } from "./needTypes.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
 
@@ -21,6 +21,9 @@ function withType(need, type, raised) {
   need.type = type;
   if (raised?.why) need.why = raised.why;
   if (raised?.rec) need.rec = raised.rec;
+  // Entry rules: what each choice does, and what the answer changes.
+  if (Array.isArray(raised?.choices)) need.choices = raised.choices;
+  if (raised?.changes) need.changes = raised.changes;
   return need;
 }
 
@@ -119,6 +122,8 @@ export function whereFor(raised) {
 export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [], options = {}) {
   // With the flag: stale and duplicate entries stay off, and each entry says its repo and group.
   const clean = options.clean === true;
+  // With the entry rules: built batch entries, and the same question from two chats is one entry.
+  const rules = options.rules === true;
   // Typed entries, post-release ones held until live, in NEED_ORDER.
   // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
   const needs = extra.map((need) => withType({ ...need }, typeOf(need, "blocking"), need));
@@ -155,6 +160,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
         continue;
       // a Done item needs nothing more, and an approval echoing a batch is the batch's.
       if (clean && (item.status === "done" || echoesBatch(raised, state))) continue;
+      if (rules && item.status === "done") continue;
       // #74: a helper's question waits on its dev thread until escalated.
       if (withDevThread(raised)) continue;
       // A post-release ask waits, unseen, until its item's deploy is live.
@@ -281,6 +287,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             at: batch.proposedAt,
           },
           "pre-release",
+          rules ? batchFields(batch, state) : null,
         ),
         batch.snoozedUntil,
       );
@@ -310,6 +317,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       );
     }
   }
+  if (rules) mergeTwins(needs);
   // In NEED_ORDER (needTypes.mjs).
   needs.sort(byNeedOrder);
   // soonest back first.
@@ -319,6 +327,108 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
   // the same count per repo, every chat of it included (tickets, helpers, extra dev chats).
   if (clean) count.byRepo = countByRepo(needs, workItems, apps, options);
   return { needs, snoozed: later.length, later, count };
+}
+
+/** Entry rules: a release batch's entry, built from the batch: what each answer does and ships. */
+function batchFields(batch, state) {
+  const titled = (batch.items ?? []).map((n) => {
+    const title = (state?.items ?? []).find((item) => item.number === n)?.title;
+    return title ? `#${n} ${title}` : `#${n}`;
+  });
+  const unpassed = batch.notPassed?.length
+    ? `${batch.notPassed.map((n) => `#${n}`).join(", ")} hasn't passed its test card yet.`
+    : null;
+  return {
+    choices: [
+      { label: "Approve", does: "the dev thread cuts the batch and its release helper deploys it" },
+      { label: "Decline", does: "nothing ships; the items stay on the dev branch" },
+    ],
+    changes: `Goes live: ${titled.join(", ")}`.slice(0, 300),
+    ...(unpassed ? { why: unpassed } : {}),
+  };
+}
+
+// What Rigo answers with: a question card, a chat ask, or what an item raised.
+const ANSWERABLE = new Set(["question", "approval"]);
+
+const twinnable = (need) =>
+  ANSWERABLE.has(need.kind) &&
+  need.batch === undefined &&
+  need.deploy === undefined &&
+  !need.stalled &&
+  !(typeof need.chatAsk === "string" && /^Allow\? /.test(need.text ?? ""));
+
+/**
+ * Entry rules: the same question asked by two chats of one repo is one entry, the first asked;
+ * the others ride on it as `alsoFrom` (answering it answers them too: twinAnswers).
+ */
+function mergeTwins(needs) {
+  const kept = [];
+  for (const need of [...needs].sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+    if (!twinnable(need)) continue;
+    const first = kept.find(
+      (other) =>
+        other.threadId !== need.threadId &&
+        (other.repo ?? other.app) === (need.repo ?? need.app) &&
+        (need.repo ?? need.app) &&
+        sameQuestion(other.text, need.text),
+    );
+    if (!first) {
+      kept.push(need);
+      continue;
+    }
+    first.alsoFrom = [
+      ...(first.alsoFrom ?? []),
+      {
+        id: need.id,
+        threadId: need.threadId,
+        chat: need.chat,
+        agent: need.agent,
+        item: need.item,
+        ...(need.question !== undefined ? { question: need.question } : {}),
+        ...(need.chatAsk !== undefined ? { chatAsk: need.chatAsk } : {}),
+        text: need.text,
+      },
+    ];
+    needs.splice(needs.indexOf(need), 1);
+  }
+}
+
+/** The Work Items write that answers `need` with `answer` (as Rigo's Needs you sends it). */
+export function needAnswerBody(need, answer) {
+  if (typeof need?.chatAsk === "string")
+    return { op: "chat-ask-answer", chatAsk: need.chatAsk, answer };
+  const item = need?.item?.id ?? need?.item ?? undefined;
+  if (typeof need?.question === "string")
+    return { op: "answer", item, question: need.question, answer };
+  return { op: "block-answer", item, answer };
+}
+
+const ANSWER_OPS = new Set(["answer", "block-answer", "chat-ask-answer"]);
+
+/**
+ * Entry rules: the twins Rigo's answer in chat `threadId` also answers: [{ threadId, body }].
+ * A skip or snooze isn't an answer, so it answers nothing else.
+ */
+export function twinAnswers(needs, threadId, body) {
+  if (!ANSWER_OPS.has(body?.op)) return [];
+  const answer = String(body.answer ?? "").trim();
+  if (!answer || /^skip\b/i.test(answer)) return [];
+  const asked = (need) => {
+    const target = needAnswerBody(need, answer);
+    return (
+      need.threadId === threadId &&
+      target.op === body.op &&
+      String(target.item ?? "") === String(body.item ?? "") &&
+      String(target.question ?? "") === String(body.question ?? "") &&
+      String(target.chatAsk ?? "") === String(body.chatAsk ?? "")
+    );
+  };
+  const need = (needs ?? []).find(asked);
+  return (need?.alsoFrom ?? []).map((twin) => ({
+    threadId: twin.threadId,
+    body: needAnswerBody(twin, answer),
+  }));
 }
 
 /** { repo: count } in needsYouCount's shape, test cards by their chat's repo. */

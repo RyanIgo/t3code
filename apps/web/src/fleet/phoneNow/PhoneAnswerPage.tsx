@@ -7,7 +7,7 @@ import { cn } from "~/lib/utils";
 
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { needContext, needLink, needSourceText, refreshNeeds } from "../needs/needsData";
-import { NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
+import { NeedChoices, NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useDictation } from "../workItems/dictation";
@@ -220,6 +220,7 @@ export function AnswerRun(props: {
             </p>
             <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>
             <NeedWhyRec why={ask.why} rec={ask.rec} />
+            <NeedChoices choices={ask.choices} changes={ask.changes} alsoFrom={ask.alsoFrom} />
             {ask.options.length > 0 ? (
               <div className="flex flex-col gap-2">
                 {ask.options.map((option, index) => (
