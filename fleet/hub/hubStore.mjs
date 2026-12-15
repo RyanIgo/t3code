@@ -56,31 +56,25 @@ export function changesBody(sqlite, params) {
   const rev = sqlite.read().version;
   const since = Number(params.get("since") ?? 0);
   const limit = Math.min(Math.max(Math.trunc(Number(params.get("limit") ?? 500)) || 500, 1), 500);
-  if (!Number.isInteger(since) || since < 0) return { status: 400, body: { error: "since must be a rev" } };
+  if (!Number.isInteger(since) || since < 0)
+    return { status: 400, body: { error: "since must be a rev" } };
   if (since > rev) return { status: 410, body: { error: "resync", rev } };
-  const events = sqlite.changesSince(since, limit).map((change) => {
-    const { section: _section, key: _key, ...event } = feedEvent(change);
-    return event;
-  });
-  return { status: 200, body: { rev: events.length === limit ? events.at(-1).rev : rev, events } };
+  const events = sqlite.changesSince(since, limit).map(feedEvent);
+  const last = events.at(-1);
+  return { status: 200, body: { rev: events.length === limit && last ? last.rev : rev, events } };
 }
 
 /** The document a store record holds, parsed (an empty store: {}). */
 const parsed = (/** @type {{ document?: string | null }} */ record) =>
   record?.document ? JSON.parse(record.document) : {};
 
+/** @typedef {{ entries: number, drift: number, ids: string[] }} Drift */
+/** @typedef {{ store: any, check: (record: any) => Promise<Drift>, ping?: () => Promise<unknown>, close?: () => Promise<unknown> }} OpenedPg */
+/** @typedef {{ mode: StoreMode, sqlite: any, openPg?: () => Promise<OpenedPg>, log?: (message: string, details?: object) => void, isUnreachable?: (error: unknown) => boolean, retryMs?: number, schedule?: (run: () => unknown, ms: number) => () => void }} OpenOptions */
 /**
- * Opens the store for `mode`. `sqlite` is notesDb's store; `openPg` opens the Postgres one (only
- * called when mode isn't sqlite) and resolves to { store, check } where `check(sqliteRecord)`
- * compares Postgres with SQLite ({ entries, drift, ids }).
- * @param {{
- *   mode: StoreMode,
- *   sqlite: any,
- *   openPg?: () => Promise<{ store: any, check: (record: any) => Promise<{ entries: number, drift: number, ids: string[] }> }>,
- *   log?: (message: string, details?: object) => void,
- *   isUnreachable?: (error: unknown) => boolean,
- *   retryMs?: number,
- * }} options
+ * Opens the store for `mode` over notesDb's `sqlite`. `openPg` (shadow and pg only) opens Postgres;
+ * its `check` compares Postgres with a SQLite record.
+ * @param {OpenOptions} options
  */
 export async function openHubStore({
   mode,
@@ -89,19 +83,31 @@ export async function openHubStore({
   log = () => {},
   isUnreachable = () => true,
   retryMs = RETRY_MS,
+  schedule = (run, ms) => {
+    const timer = setTimeout(run, ms);
+    timer.unref?.();
+    return () => clearTimeout(timer);
+  },
 }) {
   /** @type {any} */
   let pg = null;
   /** @type {null | ((record: any) => Promise<any>)} */
   let checkPg = null;
+  /** @type {{ ping?: () => Promise<unknown>, close?: () => Promise<unknown> }} */
+  let pool = {};
   const state = {
     mode,
     readOnly: false,
     reason: /** @type {string | null} */ (null),
-    shadow: { synced: 0, failed: 0, lastError: /** @type {string | null} */ (null), lastAt: /** @type {string | null} */ (null) },
+    shadow: {
+      synced: 0,
+      failed: 0,
+      lastError: /** @type {string | null} */ (null),
+      lastAt: /** @type {string | null} */ (null),
+    },
     lastCheck: /** @type {any} */ (null),
   };
-  /** @type {ReturnType<typeof setTimeout> | null} */
+  /** @type {(() => void) | null} */
   let retry = null;
   /** What a mode does once Postgres opens after a failed start. */
   let afterConnect = () => {};
@@ -145,20 +151,24 @@ export async function openHubStore({
       if (!opened) return false;
       pg = opened.store;
       checkPg = opened.check;
+      pool = { ping: opened.ping, close: opened.close };
       return true;
     } catch (error) {
       log("hub database open failed", { mode, error: String(error) });
       if (!closed) {
-        retry = setTimeout(() => void connect().then((ok) => {
-          if (ok) afterConnect();
-        }), retryMs);
-        retry.unref?.();
+        retry = schedule(
+          () =>
+            connect().then((ok) => {
+              if (ok) afterConnect();
+            }),
+          retryMs,
+        );
       }
       return false;
     }
   }
 
-  // ---- shadow: SQLite first; Postgres follows, best effort, never failing a request ----
+  // Shadow: Postgres follows SQLite, best effort; a failed write is counted, never a failed request.
   let syncing = /** @type {Promise<void> | null} */ (null);
   let again = false;
   /** Brings Postgres up to SQLite's document (only changed rows are written). One at a time. */
@@ -169,7 +179,7 @@ export async function openHubStore({
       return syncing;
     }
     syncing = (async () => {
-      do {
+      for (;;) {
         again = false;
         try {
           const outcome = await pg.save({
@@ -184,9 +194,13 @@ export async function openHubStore({
         } catch (error) {
           state.shadow.failed += 1;
           state.shadow.lastError = String(error instanceof Error ? error.message : error);
-          log("shadow write failed", { error: state.shadow.lastError, failed: state.shadow.failed });
+          log("shadow write failed", {
+            error: state.shadow.lastError,
+            failed: state.shadow.failed,
+          });
         }
-      } while (again && !closed);
+        if (!again || closed) break;
+      }
     })().finally(() => {
       syncing = null;
     });
@@ -195,7 +209,8 @@ export async function openHubStore({
 
   async function backfillShadow() {
     try {
-      if (await pg.importOnce(sqlite.read())) log("hub database backfilled", { version: pg.read().version });
+      if (await pg.importOnce(sqlite.read()))
+        log("hub database backfilled", { version: pg.read().version });
     } catch (error) {
       log("hub database backfill failed", { error: String(error) });
     }
@@ -212,7 +227,9 @@ export async function openHubStore({
       save: sqlite.save,
       change: sqlite.change,
       prune: (/** @type {number | undefined} */ now, /** @type {number | undefined} */ keepMs) => {
-        pg?.prune?.(now).catch((/** @type {unknown} */ error) => log("hub database prune failed", { error: String(error) }));
+        pg?.prune?.(now).catch((/** @type {unknown} */ error) =>
+          log("hub database prune failed", { error: String(error) }),
+        );
         return sqlite.prune(now, keepMs);
       },
       status,
@@ -220,14 +237,15 @@ export async function openHubStore({
       flush: () => syncing ?? Promise.resolve(),
       close: async () => {
         closed = true;
-        if (retry) clearTimeout(retry);
+        retry?.();
         await (syncing ?? Promise.resolve());
         await pg?.close?.();
+        await pool.close?.();
       },
     };
   }
 
-  // ---- pg: Postgres first; SQLite mirrored after each commit; read-only while it's out of reach ----
+  // Postgres first: SQLite is mirrored after each commit; read-only while Postgres is out of reach.
   /** @param {string} reason */
   function goReadOnly(reason) {
     if (!state.readOnly) log("hub read-only", { reason });
@@ -243,7 +261,11 @@ export async function openHubStore({
   function mirror() {
     try {
       const record = sqlite.read();
-      const outcome = sqlite.save({ baseVersion: record.version, document: parsed(pg.read()), by: "pg-mirror" });
+      const outcome = sqlite.save({
+        baseVersion: record.version,
+        document: parsed(pg.read()),
+        by: "pg-mirror",
+      });
       if (outcome?.conflict) log("sqlite mirror conflict", {});
     } catch (error) {
       log("sqlite mirror failed", { error: String(error) });
@@ -269,24 +291,24 @@ export async function openHubStore({
     }
   }
   let probing = false;
-  /** While read-only, tries an empty save now and then; the first that commits ends read-only. */
+  /** While read-only, asks the database now and then; the first answer ends read-only. */
   function probe() {
     if (probing || closed) return;
     probing = true;
+    /** @returns {Promise<void>} */
     const attempt = () => {
-      if (closed) return;
-      pg.save({ baseVersion: pg.read().version, document: parsed(pg.read()), by: "probe", action: "probe" })
-        .then(() => {
+      if (closed) return Promise.resolve();
+      return Promise.resolve(pool.ping ? pool.ping() : Promise.reject(new Error("no ping"))).then(
+        () => {
           probing = false;
           backOnline();
-        })
-        .catch(() => {
-          const timer = setTimeout(attempt, retryMs);
-          timer.unref?.();
-        });
+        },
+        () => {
+          retry = schedule(attempt, retryMs);
+        },
+      );
     };
-    const timer = setTimeout(attempt, retryMs);
-    timer.unref?.();
+    retry = schedule(attempt, retryMs);
   }
   afterConnect = () => {
     backOnline();
@@ -302,15 +324,18 @@ export async function openHubStore({
     save: (/** @type {any} */ input) => write(() => pg.save(input)),
     change: (/** @type {any} */ edit, /** @type {any} */ by) => write(() => pg.change(edit, by)),
     prune: (/** @type {number | undefined} */ now, /** @type {number | undefined} */ keepMs) => {
-      pg?.prune?.(now).catch((/** @type {unknown} */ error) => log("hub database prune failed", { error: String(error) }));
+      pg?.prune?.(now).catch((/** @type {unknown} */ error) =>
+        log("hub database prune failed", { error: String(error) }),
+      );
       return sqlite.prune(now, keepMs);
     },
     status,
     check: () => runCheck(),
     close: async () => {
       closed = true;
-      if (retry) clearTimeout(retry);
+      retry?.();
       await pg?.close?.();
+      await pool.close?.();
     },
   };
 
@@ -319,8 +344,17 @@ export async function openHubStore({
     if (!pg || !checkPg) return { mode: state.mode, checked: false, reason: "Postgres not open" };
     await (syncing ?? Promise.resolve());
     const result = await checkPg(sqlite.read());
-    state.lastCheck = { at: new Date().toISOString(), entries: result.entries, drift: result.drift };
-    log("store check", { mode: state.mode, entries: result.entries, drift: result.drift, ids: result.ids.slice(0, 20) });
+    state.lastCheck = {
+      at: new Date().toISOString(),
+      entries: result.entries,
+      drift: result.drift,
+    };
+    log("store check", {
+      mode: state.mode,
+      entries: result.entries,
+      drift: result.drift,
+      ids: result.ids.slice(0, 20),
+    });
     return { mode: state.mode, checked: true, ...result };
   }
 }
@@ -334,7 +368,11 @@ export const STORE_THREAD = "hub:store";
  */
 export function storeNeeds(status, at) {
   if (!status) return [];
-  const entry = (/** @type {string} */ key, /** @type {string} */ text, /** @type {string} */ since) => ({
+  const entry = (
+    /** @type {string} */ key,
+    /** @type {string} */ text,
+    /** @type {string} */ since,
+  ) => ({
     id: `${STORE_THREAD}:${key}`,
     threadId: STORE_THREAD,
     environmentId: null,
@@ -352,7 +390,13 @@ export function storeNeeds(status, at) {
   });
   const needs = [];
   if (status.readOnly)
-    needs.push(entry("read-only", "The hub's database is out of reach: the hub is read-only and saves are refused. This clears once it is back.", at));
+    needs.push(
+      entry(
+        "read-only",
+        "The hub's database is out of reach: the hub is read-only and saves are refused. This clears once it is back.",
+        at,
+      ),
+    );
   if (status.lastCheck && status.lastCheck.drift > 0)
     needs.push(
       entry(
@@ -364,14 +408,12 @@ export function storeNeeds(status, at) {
   return needs;
 }
 
-/**
- * A per-screen read's ETag: the store's rev and the body's hash, so a 304 is never stale even for a
- * view that also depends on chat reports or the time.
- * @param {number} rev
- * @param {string} payload
- * @param {(text: string) => string} hash
- */
-export const viewEtag = (rev, payload, hash) => `"${rev}.${hash(payload)}"`;
+/** A per-screen read's ETag: rev and body hash, never stale for views that read the time too. */
+export const viewEtag = (
+  /** @type {number} */ rev,
+  /** @type {string} */ payload,
+  /** @type {(text: string) => string} */ hash,
+) => `"${rev}.${hash(payload)}"`;
 
 /** The per-screen read endpoints that answer 304 to a matching If-None-Match. */
 export function etagRead(/** @type {string} */ method, /** @type {string} */ pathname) {

@@ -82,3 +82,41 @@ it("after pruning to the last hour, a save from a pruned base conflicts instead 
   // One on the current version saves as before.
   expect(store.save({ baseVersion: 3, document: edit("third"), by: "d" }).saved.version).toBe(4);
 });
+
+it("tells listeners what changed and lists the changes since a version (the change feed)", () => {
+  const store = openNotesDb(":memory:");
+  store.importOnce({ version: 5, document: JSON.stringify(doc()) });
+  const heard = [];
+  store.onChange((saved) => heard.push(saved));
+  const next = doc({ work: { t1: { next: "x" } } });
+  next.workItems = { "thread:a": { app: "Precon", items: [] } };
+  const saved = store.save({ baseVersion: 5, document: next, by: "agent" }).saved;
+  expect(saved).toEqual({ version: 6, updatedAt: expect.any(String) });
+  expect(heard[0].changed).toEqual(
+    expect.arrayContaining([
+      { section: "work", key: "t1", value: JSON.stringify({ next: "x" }) },
+      {
+        section: "workItems",
+        key: "thread:a",
+        value: JSON.stringify({ app: "Precon", items: [] }),
+      },
+    ]),
+  );
+  const removed = structuredClone(next);
+  delete removed.work.t1;
+  store.save({ baseVersion: 6, document: removed, by: "agent" });
+  const since5 = store.changesSince(5, 100);
+  expect(
+    since5.map((change) => [change.version, change.section, change.key, change.removed]),
+  ).toEqual(
+    expect.arrayContaining([
+      [6, "work", "t1", false],
+      [6, "workItems", "thread:a", false],
+      [7, "work", "t1", true],
+    ]),
+  );
+  expect(since5.find((change) => change.key === "thread:a").app).toBe("Precon");
+  expect(store.changesSince(6, 100).map((change) => change.version)).toEqual([7]);
+  expect(store.changesSince(5, 1)).toHaveLength(1);
+  expect(store.changesSince(7, 100)).toEqual([]);
+});

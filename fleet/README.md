@@ -113,7 +113,17 @@ fleet/deploy-hub.sh <ssh-host>                                    # updates
 fleet/deploy-hub.sh <ssh-host> --hub-only                         # only fleet/hub/* changed
 ```
 
-Updates upload only the files that changed since the running release.
+Updates upload only the files that changed since the running release. Each one runs
+`npm ci --omit=dev` for the hub's packages (pg, zod) on the host, then `migrate.mjs up-if-needed`,
+which applies the Postgres migrations only when the release's hub uses Postgres.
+
+Where the notes live (fleet/hub/hubStore.mjs, fleet/hub/POSTGRES-PLAN.md): SQLite while the
+pgStore release flag is off. With it on, `HUB_STORE` picks `shadow` (the default: SQLite first,
+Postgres follows and is checked hourly) or `pg` (Postgres first, SQLite kept as a mirror; while the
+database is out of reach the hub is read-only and refuses saves with 503). `sqlite` turns it off
+again. A preview hub always runs SQLite. The database settings (`HUB_DATABASE_URL`,
+`HUB_DATABASE_CA_CERT`, `HUB_PG_POOL_MAX`) come from the hub's Doppler config and are checked at
+start, naming any that is missing.
 
 A desktop T3 app runs the client installed on its own computer, not the hub's, so a UI
 change reaches it only after `fleet/install-client.sh` on that computer. After every deploy

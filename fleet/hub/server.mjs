@@ -11,6 +11,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import * as NodeUtil from "node:util";
+import * as NodeZlib from "node:zlib";
 
 import { tidyChanges } from "./audit.mjs";
 import {
@@ -293,12 +295,12 @@ function log(message, extra = {}) {
 function send(res, status, body, headers = {}) {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
   // Per-screen reads (pgStore flag): an ETag of the rev and the body, and 304 when it matches.
-  if (res.etagFor && status === 200 && typeof body !== "string") {
+  if (res.etagOn && status === 200 && typeof body !== "string") {
     const etag = viewEtag(notes.read().version, payload, (text) =>
       NodeCrypto.createHash("sha1").update(text).digest("base64url").slice(0, 22),
     );
     const extra = { etag, "cache-control": "no-cache", "x-hub-rev": String(notes.read().version) };
-    if (res.etagFor === etag) {
+    if (res.etagMatch === etag) {
       res.writeHead(304, extra);
       res.end();
       return;
@@ -2257,7 +2259,9 @@ async function snoozeFrom(req, res, login) {
   if (snoozeRefused(req, body, res)) return;
   const until = body.until ?? null;
   if (body.row) {
-    const result = await changeProjects(login, (doc, at) => snoozeRow(doc, { ...body.row, until }, at));
+    const result = await changeProjects(login, (doc, at) =>
+      snoozeRow(doc, { ...body.row, until }, at),
+    );
     return send(res, result?.error ? 400 : 200, result);
   }
   if (body.ticket) {
@@ -2321,6 +2325,26 @@ async function handleWorkAction(pathname, req, res, login) {
     entry = applyWorkAction(doc, thread, parsed.action, at);
   }, login);
   return (send(res, 200, { version: saved?.version ?? null, work: entry }), true);
+}
+
+/**
+ * pgStore: the change feed (GET /fleet/changes?since=&limit=), the drift check and the composed
+ * document (owner-only, like every route but the guests'). Off: 404, as before.
+ */
+async function handleStore(pathname, req, res) {
+  if (!HUB_FLAGS.pgStore) return send(res, 404, { error: "not-on" });
+  if (pathname === "/fleet/changes") {
+    const answer = changesBody(sqliteNotes, new URL(req.url, "http://hub").searchParams);
+    return send(res, answer.status, answer.body);
+  }
+  if (pathname === "/fleet/store-check") return send(res, 200, await notes.check());
+  const record = notes.read();
+  return send(res, 200, {
+    version: record.version,
+    updatedAt: record.updatedAt,
+    mode: STORE_MODE,
+    document: record.document ? JSON.parse(record.document) : null,
+  });
 }
 
 /** A change to one chat's Work Items, from Rigo's page, a chat's desk command or a snooze. */
@@ -3110,7 +3134,9 @@ async function handleProjects(pathname, req, res, login) {
     }
     const threadId = decodeURIComponent(chatsMatch[2]);
     const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
-    const result = await changeProjects(login, (doc, at) => reconcileChat(doc, threadId, body?.note, at));
+    const result = await changeProjects(login, (doc, at) =>
+      reconcileChat(doc, threadId, body?.note, at),
+    );
     if (result?.error) return (send(res, 400, result), true);
     statusChanged();
     send(res, 200, result);
@@ -3179,6 +3205,10 @@ const server = NodeHttp.createServer(async (req, res) => {
     }
     const owner = login !== null && OWNERS.has(login);
     const guest = login !== null && GUESTS.has(login);
+    if (HUB_FLAGS.pgStore && etagRead(req.method, pathname)) {
+      res.etagOn = true;
+      res.etagMatch = req.headers["if-none-match"] ?? null;
+    }
     if (!owner && !(guest && isGuestPath(pathname))) {
       log("refused", { login, path: req.url });
       send(res, 403, "This hub only answers its owner's Tailscale login.");
@@ -3195,6 +3225,15 @@ const server = NodeHttp.createServer(async (req, res) => {
     }
     if (pathname.startsWith("/fleet/push/") && owner && (await handlePush(pathname, req, res)))
       return;
+    if (
+      (pathname === "/fleet/changes" ||
+        pathname === "/fleet/store-check" ||
+        pathname === "/fleet/store-export") &&
+      req.method === "GET"
+    ) {
+      await handleStore(pathname, req, res);
+      return;
+    }
     if (
       (pathname === "/fleet/measures" ||
         pathname === "/fleet/status" ||
@@ -3298,31 +3337,28 @@ const STORE_MODE = storeMode({
   environment: HUB_ENVIRONMENT,
   store: process.env.HUB_STORE,
 });
-let pgUnreachable = null;
-const pgSettings =
-  STORE_MODE === "sqlite" ? null : (await import("./hubDatabase.mjs")).databaseEnv(process.env);
+// Loaded only when Postgres is used, so a SQLite hub runs without its npm packages.
+const pgStore = STORE_MODE === "sqlite" ? null : await import("./pgStore.mjs");
+if (pgStore) pgStore.storeEnv(process.env);
 notes = await openHubStore({
   mode: STORE_MODE,
   sqlite: sqliteNotes,
   log,
-  isUnreachable: (error) => (pgUnreachable ? pgUnreachable(error) : true),
-  openPg: pgSettings
+  isUnreachable: (error) =>
+    error?.code === "HUB_DB_UNREACHABLE" || Boolean(pgStore?.isUnreachable(error)),
+  openPg: pgStore
     ? async () => {
-        const [{ default: pg }, { poolConfig }, pgStore, { storeCheck }] = await Promise.all([
-          import("pg"),
-          import("./hubDatabase.mjs"),
-          import("./pgStore.mjs"),
-          import("./storeCheck.mjs"),
-        ]);
-        pgUnreachable = pgStore.isUnreachable ?? null;
-        const pool = new pg.Pool(poolConfig(pgSettings));
+        const pool = await pgStore.createPool(process.env);
         // An idle connection dropped by the server must not take the hub down.
         pool.on("error", (error) => log("hub database pool error", { error: String(error) }));
         try {
           const store = await pgStore.openPgStore({ pool, log });
+          const { storeCheck } = await import("./storeCheck.mjs");
           return {
             store,
             check: (record) => storeCheck({ pool, sqliteDocument: record.document }),
+            ping: () => pool.query("SELECT 1"),
+            close: () => pool.end(),
           };
         } catch (error) {
           await pool.end().catch(() => {});
@@ -3332,24 +3368,47 @@ notes = await openHubStore({
     : undefined,
 });
 log("notes store", { mode: STORE_MODE });
+if (STORE_MODE === "pg")
+  // A background save refused while the database is out of reach (503) is logged, not fatal;
+  // anything else still stops the hub as before.
+  process.on("unhandledRejection", (error) => {
+    if (error?.status !== 503) throw error;
+    log("background save refused: read-only", { error: String(error.message) });
+  });
+/** A start-up tidy: skipped (and logged) while the hub is read-only, so the hub still starts. */
+const tidyAtStart = (what, edit) =>
+  Promise.resolve()
+    .then(() => notes.change(edit, "hub"))
+    .then(
+      () => true,
+      (error) => {
+        if (error?.status !== 503) throw error;
+        log("start-up tidy skipped: read-only", { what });
+        return false;
+      },
+    );
 // Items whose checks were settled under an older status rule get the current one at start, so an
 // item whose newest checks all passed reads Done instead of sitting at Agent working.
 if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
   let resettled = 0;
-  await notes.change((doc) => {
-    resettled = resettleAll(doc.workItems);
-  }, "hub");
-  log("work items resettled", { resettled });
+  if (
+    await tidyAtStart("resettle", (doc) => {
+      resettled = resettleAll(doc.workItems);
+    })
+  )
+    log("work items resettled", { resettled });
 }
 // #95: decide cards still open and chats' "waiting on you" lines move to Agent asks, once.
 {
   const moved = moveRetiredAsks(structuredClone(notesDocument()), new Date().toISOString());
   if (moved.decisions + moved.waiting > 0) {
     let done = null;
-    await notes.change((doc, at) => {
-      done = moveRetiredAsks(doc, at);
-    }, "hub");
-    log("retired asks moved to Agent asks", done);
+    if (
+      await tidyAtStart("retired asks", (doc, at) => {
+        done = moveRetiredAsks(doc, at);
+      })
+    )
+      log("retired asks moved to Agent asks", done);
   }
 }
 // Agent records (contract step 1): existing role assignments become records once, then Rigo's
@@ -3360,11 +3419,13 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
   const seeded = applySeeds(preview, RECORD_SEEDS, new Date().toISOString());
   if (seeded.error) log("record seed refused", { error: seeded.error });
   else if (made > 0 || seeded.applied.length > 0) {
-    await notes.change((doc, at) => {
-      migrateRecords(doc, at);
-      applySeeds(doc, RECORD_SEEDS, at);
-    }, "hub");
-    log("agent records ready", { made, seeded: seeded.applied });
+    if (
+      await tidyAtStart("agent records", (doc, at) => {
+        migrateRecords(doc, at);
+        applySeeds(doc, RECORD_SEEDS, at);
+      })
+    )
+      log("agent records ready", { made, seeded: seeded.applied });
   }
 }
 // desknotes.json stays a copy of the latest notes (a few seconds behind), so an older hub release
@@ -3470,8 +3531,38 @@ async function nightly() {
   } catch (error) {
     log("nightly backup failed", { error: String(error) });
   }
+  if (HUB_FLAGS.pgStore)
+    await nightlyExport().catch((error) =>
+      log("nightly notes export failed", { error: String(error) }),
+    );
+}
+/**
+ * pgStore: the composed notes, gzipped, as data/backups/notes-<date>.json.gz, 14 kept. Restorable
+ * into SQLite (importOnce) or into Postgres by a fresh backfill, with no database client installed.
+ */
+async function nightlyExport() {
+  await NodeFSP.mkdir(BACKUP_DIR, { recursive: true, mode: 0o700 });
+  const target = NodePath.join(
+    BACKUP_DIR,
+    `notes-${new Date().toISOString().slice(0, 10)}.json.gz`,
+  );
+  const zipped = await NodeUtil.promisify(NodeZlib.gzip)(JSON.stringify(notes.read()));
+  await NodeFSP.writeFile(`${target}.tmp`, zipped, { mode: 0o600 });
+  await NodeFSP.rename(`${target}.tmp`, target);
+  const exports = (await NodeFSP.readdir(BACKUP_DIR))
+    .filter((name) => name.startsWith("notes-") && name.endsWith(".json.gz"))
+    .sort();
+  for (const name of exports.slice(0, Math.max(0, exports.length - 14)))
+    await NodeFSP.rm(NodePath.join(BACKUP_DIR, name), { force: true });
+  log("nightly notes export", { bytes: zipped.length });
 }
 setTimeout(() => void nightly(), 60_000);
+// pgStore shadow/pg: Postgres against SQLite every hour (also GET /fleet/store-check).
+if (STORE_MODE !== "sqlite")
+  setInterval(
+    () => void notes.check().catch((error) => log("store check failed", { error: String(error) })),
+    60 * 60 * 1000,
+  ).unref();
 setInterval(
   () => {
     try {

@@ -115,6 +115,10 @@ for module in "$repo_root"/fleet/hub/*.mjs; do
   case "$module" in *.test.mjs) continue ;; esac
   cp "$module" "$out_dir/$(basename "$module")"
 done
+# The hub's npm packages (pg, zod) are installed on the host from these, and its Postgres migrations.
+cp "$repo_root/fleet/hub/package.json" "$repo_root/fleet/hub/package-lock.json" "$out_dir/"
+mkdir -p "$out_dir/migrations"
+cp "$repo_root"/fleet/hub/migrations/*.sql "$out_dir/migrations/"
 # #93: the release flags, so the hub knows which of its own rules a release turned on.
 cp "$repo_root/release-flags.json" "$out_dir/release-flags.json"
 # Every hub page too (#66: a new page, like accountability.html, was left behind otherwise).
@@ -169,6 +173,17 @@ UNIT
   ssh "$host" "tailscale serve --bg --https=443 http://127.0.0.1:$port 2>/dev/null || sudo tailscale serve --bg --https=443 http://127.0.0.1:$port" \
     || echo "Run on $host: sudo tailscale serve --bg --https=443 http://127.0.0.1:$port" >&2
 fi
+
+echo "Installing the hub's packages…"
+ssh "$host" "command -v npm >/dev/null" \
+  || { echo "npm is missing on $host; install Node with npm, then deploy again." >&2; exit 1; }
+ssh "$host" "cd $remote_root/releases/$release && npm ci --omit=dev --no-audit --no-fund --loglevel=error" \
+  || { echo "npm ci failed on $host; the running release is unchanged." >&2; exit 1; }
+# Postgres migrations, only when this release's hub uses Postgres (pgStore flag on and HUB_STORE
+# not sqlite: migrate.mjs up-if-needed decides), with the hub's own Doppler settings.
+echo "Checking the hub database's migrations…"
+ssh "$host" 'cd '"$remote_root/releases/$release"' && if [ -f ~/.config/t3-fleet-hub/doppler.env ]; then set -a && . ~/.config/t3-fleet-hub/doppler.env && set +a; fi; if [ -n "$DOPPLER_TOKEN" ]; then doppler run -- node migrate.mjs up-if-needed; else node migrate.mjs up-if-needed; fi' \
+  || { echo "Migrations failed on $host; the running release is unchanged." >&2; exit 1; }
 
 echo "Switching to the new release…"
 ssh "$host" "cd $remote_root && ln -sfn releases/$release current && systemctl --user restart t3-fleet-hub \

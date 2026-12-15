@@ -18,8 +18,12 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import pg from "pg";
-import { databaseEnv } from "./hubDatabase.mjs";
+import { z } from "zod";
+
+import { HUB_FLAG_IDS, hubFlagOn } from "./hubFlags.mjs";
 import { MIGRATIONS_TABLE } from "./hubSchema.mjs";
+import { storeMode } from "./hubStore.mjs";
+import { withoutUrlTls } from "./pgStore.mjs";
 
 export const APPLICATION_NAME = "t3-fleet-hub-migrate";
 export const MIGRATIONS_DIR = NodePath.join(
@@ -30,6 +34,7 @@ export const MIGRATIONS_DIR = NodePath.join(
 export const LOCK_KEY = "7165734201133041";
 /** A migration file: three digits, underscore, lowercase name. */
 const FILE_NAME = /^(\d{3})_[a-z0-9_]+\.sql$/;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1", ""]);
 
 /**
  * @typedef {{ name: string, sql: string, checksum: string }} Migration
@@ -38,15 +43,64 @@ const FILE_NAME = /^(\d{3})_[a-z0-9_]+\.sql$/;
  * @typedef {(line: string) => void} Log
  */
 
+const databaseUrl = z
+  .string({ error: "is not set" })
+  .trim()
+  .superRefine((value, ctx) => {
+    /** @param {string} message */
+    const fail = (message) => ctx.addIssue({ code: "custom", message });
+    if (value === "") return fail("is empty");
+    if (!URL.canParse(value)) return fail("is not a URL");
+    const url = new URL(value);
+    if (!/^postgres(ql)?:$/.test(url.protocol))
+      return fail("must start with postgres:// or postgresql://");
+    const sslmode = url.searchParams.get("sslmode") ?? "";
+    if (!LOCAL_HOSTS.has(url.hostname) && !/^(require|verify-ca|verify-full)$/.test(sslmode)) {
+      fail("must set sslmode=require (or verify-ca/verify-full) for a non-local host");
+    }
+  });
+
+// The cluster's CA (PEM): pg treats sslmode=require as verify-full, so a remote host is verified
+// against it (the hub's pool does the same, pgStore.mjs).
+const envSchema = z
+  .object({ HUB_DATABASE_URL: databaseUrl, HUB_DATABASE_CA_CERT: z.string().trim().optional() })
+  .superRefine((env, ctx) => {
+    if (!URL.canParse(env.HUB_DATABASE_URL)) return;
+    if (LOCAL_HOSTS.has(new URL(env.HUB_DATABASE_URL).hostname)) return;
+    if (!env.HUB_DATABASE_CA_CERT)
+      ctx.addIssue({
+        code: "custom",
+        path: ["HUB_DATABASE_CA_CERT"],
+        message: "is not set (the database's CA certificate, PEM, for a non-local host)",
+      });
+    else if (!env.HUB_DATABASE_CA_CERT.includes("BEGIN CERTIFICATE"))
+      ctx.addIssue({
+        code: "custom",
+        path: ["HUB_DATABASE_CA_CERT"],
+        message: "is not a PEM certificate",
+      });
+  });
+
 /**
- * Reads HUB_DATABASE_URL and HUB_DATABASE_CA_CERT once (hubDatabase.mjs, shared with the hub's pool).
- * Throws an Error naming the variable and what is wrong, never its value.
+ * Reads HUB_DATABASE_URL and HUB_DATABASE_CA_CERT once. Throws an Error naming the variable and what
+ * is wrong, never its value. The URL comes back without its TLS settings (they would replace `ssl`).
  * @param {Record<string, string | undefined>} env
- * @returns {{ databaseUrl: string, ssl: false | { ca?: string, rejectUnauthorized: true } }}
+ * @returns {{ databaseUrl: string, ssl: false | { ca: string, rejectUnauthorized: true } }}
  */
 export function parseEnv(env) {
-  const settings = databaseEnv(env, "migrate");
-  return { databaseUrl: settings.connectionString, ssl: settings.ssl };
+  const parsed = envSchema.safeParse({
+    HUB_DATABASE_URL: env.HUB_DATABASE_URL,
+    HUB_DATABASE_CA_CERT: env.HUB_DATABASE_CA_CERT || undefined,
+  });
+  if (!parsed.success) {
+    const reasons = parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`);
+    throw new Error(`migrate: ${reasons.join("; ")}`);
+  }
+  const ca = parsed.data.HUB_DATABASE_CA_CERT;
+  return {
+    databaseUrl: withoutUrlTls(parsed.data.HUB_DATABASE_URL),
+    ssl: ca ? { ca, rejectUnauthorized: true } : false,
+  };
 }
 
 /** @param {string} sql */
@@ -221,17 +275,54 @@ export function connect(connectionString, ssl = false) {
   });
 }
 
+/** release-flags.json shipped beside the hub (a release) or at the repo root (a checkout). */
+function releaseFlags() {
+  for (const where of ["./release-flags.json", "../../release-flags.json"])
+    try {
+      return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
+    } catch {
+      // Next place.
+    }
+  return null;
+}
+
 /**
  * @param {string[]} argv the arguments after the script
  * @param {Record<string, string | undefined>} env
  * @param {Log} log
  * @returns {Promise<number>} the exit code
  */
-export async function main(argv, env, log) {
-  const command = argv[0];
-  if (command !== "status" && command !== "up") {
-    log("usage: node fleet/hub/migrate.mjs status|up   (database from HUB_DATABASE_URL)");
+export async function main(argv, env, log, { flags = releaseFlags() } = {}) {
+  let command = argv[0];
+  if (command !== "status" && command !== "up" && command !== "up-if-needed") {
+    log(
+      "usage: node fleet/hub/migrate.mjs status|up|up-if-needed   (database from HUB_DATABASE_URL)",
+    );
     return 2;
+  }
+  // The deploy's step: migrate only when this release's hub will use Postgres (hubStore.mjs).
+  if (command === "up-if-needed") {
+    let mode;
+    try {
+      mode = storeMode({
+        flagOn: hubFlagOn(HUB_FLAG_IDS.pgStore, {
+          environment: env.HUB_ENVIRONMENT,
+          flags,
+          override: env[`HUB_FLAG_${HUB_FLAG_IDS.pgStore}`],
+        }),
+        environment: env.HUB_ENVIRONMENT,
+        store: env.HUB_STORE,
+      });
+    } catch (error) {
+      log(`migrate: ${/** @type {Error} */ (error).message}`);
+      return 2;
+    }
+    if (mode === "sqlite") {
+      log("migrate: the hub's store is sqlite; nothing to migrate");
+      return 0;
+    }
+    log(`migrate: the hub's store is ${mode}`);
+    command = "up";
   }
   let config;
   try {

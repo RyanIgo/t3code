@@ -65,6 +65,11 @@
       "stage": "dev",
       "what": "Postgres store with the notes store's interface, plus the drift check (nothing selects it until P4)",
       "item": "#168 Hub data: Postgres store with the same interface"
+    },
+    "30faba38eb71": {
+      "stage": "dev",
+      "what": "Hub notes store switch: SQLite with a Postgres shadow (HUB_STORE picks shadow or Postgres first), change feed, 304 on unchanged screens, store check and export, nightly export, read-only banner when the database is out of reach",
+      "item": "#169 Hub data: wire the store, shadow writes and the switch"
     }
   }
 }
