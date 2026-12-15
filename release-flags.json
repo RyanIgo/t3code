@@ -30,6 +30,11 @@
       "stage": "dev",
       "what": "Preview hub copies the hub database through SQLite (no torn copy); nothing in the hub is gated, the preview script changes directly",
       "item": "#146 Preview hub's data copy reports 'database disk image is malformed'"
+    },
+    "62a611c263e0": {
+      "stage": "dev",
+      "what": "Nightly hub backups are compacted copies taken in a child process; fewer kept while the disk is under 25% free",
+      "item": "#148 Hub: compact its 2.5 GB data file once in a release window"
     }
   }
 }

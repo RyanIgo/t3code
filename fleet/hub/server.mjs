@@ -4,11 +4,13 @@
 // `tailscale serve`, which adds the caller's `Tailscale-User-Login`. HUB_OWNERS may use all of it;
 // HUB_GUESTS may only open and fill in artifacts. Node 20+, no dependencies. See fleet/README.md.
 
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 import { tidyChanges } from "./audit.mjs";
 import {
@@ -140,6 +142,7 @@ import {
 } from "./catalogGuard.mjs";
 import { createDesk } from "./desk.mjs";
 import { hubFlags } from "./hubFlags.mjs";
+import { backupsToDrop } from "./dbCopy.mjs";
 import { knownHelpers, senderError, senderOf, withSender } from "./sender.mjs";
 import {
   allowMachine,
@@ -3258,20 +3261,57 @@ notes.onChange((saved) => {
   }, 60_000);
 });
 // Nightly: drop old superseded changes and keep 14 days of database copies in data/backups.
+// With compactBackups on, each copy is a compacted one (VACUUM INTO, dbCopy.mjs) taken in a child
+// process so the hub keeps answering, and older copies go early while the disk is under 25% free.
 const BACKUP_DIR = NodePath.join(DATA_ROOT, "backups");
+const compactBackup = (target) =>
+  new Promise((resolve, reject) => {
+    NodeChildProcess.execFile(
+      process.execPath,
+      [
+        NodeURL.fileURLToPath(new URL("./dbCopy.mjs", import.meta.url)),
+        "copy",
+        NodePath.join(DATA_ROOT, "hub.sqlite"),
+        target,
+      ],
+      { timeout: 30 * 60 * 1000 },
+      (error, stdout, stderr) =>
+        error ? reject(new Error(String(stderr).trim() || String(error))) : resolve(stdout),
+    );
+  });
 async function nightly() {
   try {
     notes.prune();
     await NodeFSP.mkdir(BACKUP_DIR, { recursive: true, mode: 0o700 });
-    await notes.backup(
-      NodePath.join(BACKUP_DIR, `hub-${new Date().toISOString().slice(0, 10)}.sqlite`),
-    );
+    const target = NodePath.join(BACKUP_DIR, `hub-${new Date().toISOString().slice(0, 10)}.sqlite`);
+    if (HUB_FLAGS.compactBackups) {
+      const result = JSON.parse(await compactBackup(target));
+      log("nightly backup", { bytes: result.after, ms: result.ms });
+    } else {
+      await notes.backup(target);
+    }
     const kept = (await NodeFSP.readdir(BACKUP_DIR))
-      .filter((name) => name.startsWith("hub-"))
+      .filter((name) => name.startsWith("hub-") && name.endsWith(".sqlite"))
       .sort();
-    for (const name of kept.slice(0, Math.max(0, kept.length - 14))) {
+    const drop = HUB_FLAGS.compactBackups
+      ? backupsToDrop(
+          await Promise.all(
+            kept.map(async (name) => ({
+              name,
+              bytes: (await NodeFSP.stat(NodePath.join(BACKUP_DIR, name))).size,
+            })),
+          ),
+          await NodeFSP.statfs(BACKUP_DIR).then((disk) => ({
+            free: disk.bavail * disk.bsize,
+            total: disk.blocks * disk.bsize,
+          })),
+        )
+      : kept.slice(0, Math.max(0, kept.length - 14));
+    for (const name of drop) {
       await NodeFSP.rm(NodePath.join(BACKUP_DIR, name), { force: true });
     }
+    if (drop.length > 0)
+      log("old backups removed", { removed: drop.length, kept: kept.length - drop.length });
   } catch (error) {
     log("nightly backup failed", { error: String(error) });
   }

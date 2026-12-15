@@ -6,6 +6,8 @@
 export const HUB_FLAG_IDS = {
   // Each Needs you entry's history, and Rigo's Feedback on it (respond, could be better, fix).
   entryHistory: "84ca802419d4",
+  // Nightly backups are compacted copies taken in a child process; fewer kept when disk is low.
+  compactBackups: "62a611c263e0",
 };
 
 /** Whether flag `id` is on for this hub. */
