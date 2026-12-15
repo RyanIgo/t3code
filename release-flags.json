@@ -25,6 +25,11 @@
       "stage": "dev",
       "what": "Work Items list: one refresh at a time (no stacked 1 MB reads timing out), and 'Couldn't refresh' only after two misses in a row or data over a minute old",
       "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
+    },
+    "a95a7bc8224d": {
+      "stage": "dev",
+      "what": "One waiting-on-you list: Me, the side panel's repo rows and agent cards, and the repo page all count the hub's Needs you list, grouped by repo then agent, with one number and Fix / Approve / Answer / Test chips",
+      "item": "#153 One list everywhere: grouped by repo, then agent"
     }
   }
 }

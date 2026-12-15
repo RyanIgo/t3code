@@ -10,6 +10,8 @@ import { cn } from "~/lib/utils";
 
 import { LOOK_DOT, useOpenItem } from "../desktopHome/desktopParts";
 import { type CrewMember, useItemsHome } from "../home/itemsHomeData";
+import { useOneList, useOneListOn, WordChips } from "../needs/OneList";
+import { repoPart } from "../needs/oneList.logic";
 import { useOpenChat } from "../phoneNow/phoneParts";
 import type { HomeRepo } from "../phoneRepos/phoneReposData";
 import { timeAgo } from "../workItems/workItems";
@@ -145,7 +147,15 @@ function RepoCards(props: {
   readonly onOpenRepo: () => void;
   readonly onPicked: (() => void) | undefined;
 }) {
-  const cards = repoAgentCards(props.repo, useItemsHome(), props.now.getTime());
+  // With the one list on, only the hub's Needs you list puts a card on Rigo.
+  const oneListOn = useOneListOn();
+  const list = useOneList();
+  const cards = repoAgentCards(
+    props.repo,
+    useItemsHome(),
+    props.now.getTime(),
+    oneListOn ? repoPart(list, props.repo.app) : null,
+  );
   if (cards.length === 0)
     return <p className="px-2 py-4 text-xs text-muted-foreground">No agent chats in this repo.</p>;
   return (
@@ -240,6 +250,9 @@ function AgentCard(props: {
           ) : null}
           {when ? <span className="shrink-0 text-2xs text-muted-foreground">{when}</span> : null}
         </span>
+        {card.waiting ? (
+          <WordChips words={card.waiting.words} total={card.waiting.total} className="ps-3.5" />
+        ) : null}
         {card.on ? (
           <span className="truncate ps-3.5 text-xs text-muted-foreground">On: {card.on}</span>
         ) : null}
