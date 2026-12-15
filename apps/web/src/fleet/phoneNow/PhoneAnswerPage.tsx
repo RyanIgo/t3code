@@ -1,21 +1,56 @@
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, MicIcon, MonitorIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MessageSquareIcon,
+  MicIcon,
+  MonitorIcon,
+} from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
+import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
+import { chatHref, itemHref } from "../fleetLinks";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { needContext, needLink, needSourceText, refreshNeeds } from "../needs/needsData";
 import { NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
+import { useReleaseFlag } from "../releaseFlags";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
+import { useRepoHref } from "../useRepoLinks";
 import { useDictation } from "../workItems/dictation";
 import { changeWorkItems } from "../workItems/workItemsStore";
+import { splitChoice } from "./answerCard.logic";
 import { type Ask, asksByChat, usePhoneNow } from "./phoneNowData";
 import { failToast, PhoneTopBar } from "./phoneParts";
 
 const refresh = () => refreshNeeds();
+
+/** The answer card: one centered card about phone width, with its links and Feedback. */
+const ANSWER_CARD_FLAG = "aef64cc6d0fb";
+
+/** Where an ask's card links go: its chat, its item, and its repo's agent cards. */
+function cardLinks(
+  ask: Ask,
+  repoHref: (app: string) => string,
+): ReadonlyArray<{ readonly href: string; readonly label: string }> {
+  const chat = chatHref(ask.threadId, ask.environmentId);
+  return [
+    ...(chat ? [{ href: chat, label: "Open the chat" }] : []),
+    ...(ask.item.number > 0
+      ? [
+          {
+            href: itemHref(ask.threadId, ask.environmentId, ask.item.number),
+            label: `Open item #${ask.item.number}`,
+          },
+        ]
+      : []),
+    ...(ask.app ? [{ href: repoHref(ask.app), label: "Open the agent card" }] : []),
+  ];
+}
 
 /**
  * Fleet fork (#2): the phone's Answer tab. Questions agents are waiting on, one chat at a time and
@@ -103,6 +138,8 @@ export function AnswerRun(props: {
   const [choice, setChoice] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const card = useReleaseFlag(ANSWER_CARD_FLAG);
+  const repoHref = useRepoHref().href;
   const dictation = useDictation((spoken) =>
     setText((current) => (current ? `${current} ${spoken}` : spoken)),
   );
@@ -160,6 +197,26 @@ export function AnswerRun(props: {
     }
   };
 
+  const sendRow = ask ? (
+    <div className="grid grid-cols-[auto_1fr] gap-2">
+      <Button
+        size="lg"
+        variant="outline"
+        className="h-12"
+        disabled={busy}
+        onClick={() => {
+          setSkipped(new Set([...skipped, ask.id]));
+          next();
+        }}
+      >
+        Skip
+      </Button>
+      <Button size="lg" className="h-12" disabled={busy || !answer} onClick={sendAnswer}>
+        Send and next <ChevronRightIcon />
+      </Button>
+    </div>
+  ) : null;
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col bg-background"
@@ -206,116 +263,177 @@ export function AnswerRun(props: {
         </div>
       ) : (
         <>
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-            {/* Answers count as Rigo's only once this device is signed in. */}
-            <PhoneSignInCard />
-            <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              {ask.type ? <NeedTypeBadge type={ask.type} /> : null}
-              {/* Who is asking, in full: repo › agent › Work Item. */}
-              <span className="min-w-0">{needContext(ask)}</span>
-              {ask.maybeSettled ? <MaybeSettledTag /> : null}
-              <span className="ms-auto">
-                <OpenNeedLink link={needLink(ask)} />
-              </span>
-            </p>
-            <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>
-            <NeedWhyRec why={ask.why} rec={ask.rec} />
-            {ask.options.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                {ask.options.map((option, index) => (
-                  <button
-                    key={option}
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scrollbar-gutter-both p-4">
+            <div
+              className={cn(
+                "flex flex-col gap-3",
+                card &&
+                  props.desktop &&
+                  "mx-auto w-full max-w-[400px] rounded-2xl border bg-card p-4",
+              )}
+            >
+              {/* Answers count as Rigo's only once this device is signed in. */}
+              <PhoneSignInCard />
+              <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                {ask.type ? <NeedTypeBadge type={ask.type} /> : null}
+                {/* Who is asking, in full: repo › agent › Work Item. */}
+                <span className="min-w-0">{needContext(ask)}</span>
+                {ask.maybeSettled ? <MaybeSettledTag /> : null}
+                {card ? null : (
+                  <span className="ms-auto">
+                    <OpenNeedLink link={needLink(ask)} />
+                  </span>
+                )}
+              </p>
+              <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>
+              {card ? (
+                <AnswerWhyRec why={ask.why} rec={ask.rec} />
+              ) : (
+                <NeedWhyRec why={ask.why} rec={ask.rec} />
+              )}
+              {ask.options.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  {ask.options.map((option, index) => {
+                    const split = card ? splitChoice(option) : { label: option, does: null };
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={choice === option}
+                        onClick={() => {
+                          setChoice(choice === option ? null : option);
+                          setText("");
+                        }}
+                        className={cn(
+                          "flex min-h-12 cursor-pointer items-start rounded-xl border-2 px-3 py-2.5 text-left text-base",
+                          choice === option
+                            ? "border-primary bg-primary/10"
+                            : "border-border bg-card",
+                        )}
+                      >
+                        {props.desktop && index < 9 ? (
+                          <span className="me-2 mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded border text-xs text-muted-foreground">
+                            {index + 1}
+                          </span>
+                        ) : null}
+                        <span className="min-w-0">
+                          <span className="block">{split.label}</span>
+                          {split.does ? (
+                            <span className="block text-sm leading-snug text-muted-foreground">
+                              {split.does}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <div className="flex items-end gap-1.5">
+                <Textarea
+                  value={text}
+                  onChange={(event) => {
+                    setText(event.target.value);
+                    if (event.target.value) setChoice(null);
+                  }}
+                  placeholder="Or answer in your own words"
+                  className="min-h-11 flex-1"
+                />
+                {dictation.supported ? (
+                  <Button
                     type="button"
-                    aria-pressed={choice === option}
-                    onClick={() => {
-                      setChoice(choice === option ? null : option);
-                      setText("");
-                    }}
-                    className={cn(
-                      "min-h-12 cursor-pointer rounded-xl border-2 px-3 py-2.5 text-left text-base",
-                      choice === option ? "border-primary bg-primary/10" : "border-border bg-card",
-                    )}
+                    size="icon-xl"
+                    variant={dictation.listening ? "destructive" : "outline"}
+                    aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+                    onClick={dictation.toggle}
                   >
-                    {props.desktop && index < 9 ? (
-                      <span className="me-2 inline-flex size-5 items-center justify-center rounded border text-xs text-muted-foreground">
-                        {index + 1}
-                      </span>
-                    ) : null}
-                    {option}
-                  </button>
-                ))}
+                    <MicIcon />
+                  </Button>
+                ) : null}
               </div>
-            ) : null}
-            <div className="flex items-end gap-1.5">
-              <Textarea
-                value={text}
-                onChange={(event) => {
-                  setText(event.target.value);
-                  if (event.target.value) setChoice(null);
-                }}
-                placeholder="Or answer in your own words"
-                className="min-h-11 flex-1"
-              />
-              {dictation.supported ? (
+              {card ? sendRow : null}
+              {props.desktop ? (
+                <p className="text-xs text-muted-foreground">
+                  1–{Math.min(ask.options.length, 9) || 1} pick · Enter answer · Esc close
+                </p>
+              ) : ask.chatAsk !== undefined ? null : (
                 <Button
-                  type="button"
-                  size="icon-xl"
-                  variant={dictation.listening ? "destructive" : "outline"}
-                  aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
-                  onClick={dictation.toggle}
+                  variant="ghost"
+                  className="h-11"
+                  disabled={busy}
+                  onClick={() =>
+                    send(
+                      {
+                        op: "not-phone",
+                        item: ask.item.id,
+                        ...(ask.question ? { question: ask.question } : {}),
+                      },
+                      () => {},
+                    )
+                  }
                 >
-                  <MicIcon />
+                  <MonitorIcon /> Not doable from my phone
                 </Button>
+              )}
+              {card ? (
+                <>
+                  <nav
+                    aria-label="Open"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-sm"
+                  >
+                    {cardLinks(ask, repoHref).map((link) => (
+                      <OpenNeedLink key={link.label} link={link} look="text" />
+                    ))}
+                  </nav>
+                  <Button
+                    variant="outline"
+                    className="self-start"
+                    onClick={() =>
+                      toastManager.add({
+                        type: "info",
+                        title: "Feedback is coming",
+                        description: "Its own screen comes in the next update.",
+                      })
+                    }
+                  >
+                    <MessageSquareIcon /> Feedback
+                  </Button>
+                </>
+              ) : null}
+              {answered.length > 0 ? (
+                <p className="truncate text-xs text-muted-foreground">
+                  Answered {answered.length}: "{answered.at(-1)}" ✓
+                </p>
               ) : null}
             </div>
-            {props.desktop ? (
-              <p className="text-xs text-muted-foreground">
-                1–{Math.min(ask.options.length, 9) || 1} pick · Enter answer · Esc close
-              </p>
-            ) : ask.chatAsk !== undefined ? null : (
-              <Button
-                variant="ghost"
-                className="h-11"
-                disabled={busy}
-                onClick={() =>
-                  send(
-                    {
-                      op: "not-phone",
-                      item: ask.item.id,
-                      ...(ask.question ? { question: ask.question } : {}),
-                    },
-                    () => {},
-                  )
-                }
-              >
-                <MonitorIcon /> Not doable from my phone
-              </Button>
-            )}
-            {answered.length > 0 ? (
-              <p className="truncate text-xs text-muted-foreground">
-                Answered {answered.length}: "{answered.at(-1)}" ✓
-              </p>
-            ) : null}
           </div>
-          <footer className="grid grid-cols-[auto_1fr] gap-2 border-t p-3">
-            <Button
-              size="lg"
-              variant="outline"
-              className="h-12"
-              disabled={busy}
-              onClick={() => {
-                setSkipped(new Set([...skipped, ask.id]));
-                next();
-              }}
-            >
-              Skip
-            </Button>
-            <Button size="lg" className="h-12" disabled={busy || !answer} onClick={sendAnswer}>
-              Send and next <ChevronRightIcon />
-            </Button>
-          </footer>
+          {card ? null : <footer className="border-t p-3">{sendRow}</footer>}
         </>
       )}
+    </div>
+  );
+}
+
+/** The card's why and recommendation, in the words of the answer card. */
+function AnswerWhyRec(props: {
+  readonly why?: string | undefined;
+  readonly rec?: string | undefined;
+}) {
+  if (!props.why && !props.rec) return null;
+  return (
+    <div className="flex flex-col gap-1 text-sm leading-snug">
+      {props.why ? (
+        <p>
+          <span className="font-medium text-muted-foreground">What it changes: </span>
+          {props.why}
+        </p>
+      ) : null}
+      {props.rec ? (
+        <p>
+          <span className="font-medium text-muted-foreground">Agent recommends: </span>
+          {props.rec}
+        </p>
+      ) : null}
     </div>
   );
 }

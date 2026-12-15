@@ -13,7 +13,7 @@ import type { NeedLink } from "./needsData";
  * place; only another site gets a new tab.
  */
 export function OpenNeedLink(props: {
-  readonly link: NeedLink | null;
+  readonly link: NeedLink | { readonly href: string; readonly label: string } | null;
   /** "text": a small inline link, for tight rows like the chat list. */
   readonly look?: "button" | "text";
   readonly size?: "xs" | "sm" | "lg";

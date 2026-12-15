@@ -35,6 +35,11 @@
       "stage": "dev",
       "what": "One waiting-on-you list: Me, the side panel's repo rows and agent cards, and the repo page all count the hub's Needs you list, grouped by repo then agent, with one number and Fix / Approve / Answer / Test chips",
       "item": "#153 One list everywhere: grouped by repo, then agent"
+    },
+    "aef64cc6d0fb": {
+      "stage": "dev",
+      "what": "Answer card: one centered card about 400 px wide on the computer (full width on the phone) with the ask, what it changes, the recommendation, each choice with what it does, Send under the choices, links to the chat, the item and the agent card, and a Feedback button",
+      "item": "#156 Answer card: phone width on the computer, with links"
     }
   }
 }
