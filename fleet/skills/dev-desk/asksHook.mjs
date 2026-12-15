@@ -135,15 +135,80 @@ export function stalePending(pending, nowMs = Date.now()) {
   return Number.isNaN(at) || nowMs - at > PENDING_MAX_MS;
 }
 
+// #177 (auditor): an allowlist, not a keyword list. A line is quiet only when every clause in it
+// just points Rigo at test cards already waiting: "Test cards waiting, all on the preview: #176
+// card times, #175 live updates", "please try the test cards". Any other clause, in any wording,
+// keeps the line an ask: a little noise beats a lost question.
 const CARD_MENTION = /\btest\s+cards?\b/i;
-// #177 (auditor): a card line that also asks Rigo to decide something is a real question.
-const DECISION =
-  /\b(?:deploy\w*|ship\w*|releas\w*|approv\w*|merg\w*|decid\w*|decision|choose|choice|pick|prefer\w*|whether|which|should|shall|ok(?:ay)?\s+to|go[\s-]?ahead|yes\b|no\b|let\s+me\s+know|tell\s+me|your\s+call)/i;
+const POINTER_WORDS = new Set(
+  `please can could would you try test tests testing check run through go look at open the a an all
+  these those them it new card cards waiting wait ready posted up is are on in for to of your
+  preview previews phone computer hub list needs work item items now there here when whenever
+  one two three four five six seven eight nine ten both each every`.split(/\s+/),
+);
+// Words a short card label ("card times", "database-down banner") never needs: an ask hides here.
+const LABEL_DENY =
+  /\b(?:i|me|my|we|us|you|your|can|could|should|shall|would|will|may|might|must|do|does|did|ok|okay|yes|no|please|tell|let|know|confirm|approve|deploy|ship|merge|release|launch|turn|switch|enable|disable|decide|choose|pick|prefer|whether|which|what|when|why|how|go|ahead|flag)\b/i;
 
-/** #177: whether a reply line only points Rigo at test cards already on his list. */
+/** #177: a reply line split into clauses: sentences, ";", ", then", "and then", "and". */
+export function clausesOf(text) {
+  return String(text ?? "")
+    .split(/(?<=[.?!])\s+|;\s*|,?\s+and\s+then\s+|,\s*then\s+|\s+then\s+|,?\s+and\s+/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+const isLabel = (text) => {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  return words.length <= 4 && !LABEL_DENY.test(text) && !/[?]/.test(text);
+};
+
+/** "#176 card times", "#164", "date filter": one entry of a card list. */
+const isListEntry = (entry) => {
+  const text = entry.trim();
+  if (!text) return true;
+  const ref = /^#\d+\b(.*)$/.exec(text);
+  return ref ? isLabel(ref[1]) : isLabel(text);
+};
+
+/** A clause that is only a list of cards ("#164, #159, #155"), as the tail of a pointer. */
+const isListOnly = (clause) =>
+  /#\d+/.test(clause) && clause.split(",").every((entry) => /^\s*#\d+/.test(entry) && isListEntry(entry));
+
+/** #177: whether one clause only points at test cards (`afterCard`: a card pointer came before). */
+export function isCardPointer(clause, afterCard = false) {
+  let text = String(clause ?? "")
+    .trim()
+    .replace(/[.!?]+$/, "");
+  // A parenthetical is allowed only as a list of short labels: "(date filter, export, times)".
+  const parens = [...text.matchAll(/\(([^)]*)\)/g)].map((match) => match[1]);
+  if (!parens.every((inner) => inner.split(",").every(isListEntry))) return false;
+  text = text.replace(/\([^)]*\)/g, " ").trim();
+  if (/[?()]/.test(text)) return false;
+  if (afterCard && isListOnly(text)) return true;
+  const colon = text.indexOf(":");
+  const head = colon === -1 ? text : text.slice(0, colon);
+  const tail = colon === -1 ? "" : text.slice(colon + 1);
+  if (!CARD_MENTION.test(head)) return false;
+  const words = head
+    .toLowerCase()
+    .replace(/[,—–-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!words.every((word) => POINTER_WORDS.has(word) || /^\d+$/.test(word))) return false;
+  return tail.split(",").every(isListEntry);
+}
+
+/** #177: whether a reply line only points Rigo at test cards: every clause a pointer. */
 export function onlyPointsAtCards(text) {
-  const plain = withoutMarkdown(text);
-  return CARD_MENTION.test(plain) && !DECISION.test(plain);
+  const clauses = clausesOf(withoutMarkdown(text));
+  if (clauses.length === 0) return false;
+  let afterCard = false;
+  for (const clause of clauses) {
+    if (!isCardPointer(clause, afterCard)) return false;
+    afterCard = true;
+  }
+  return true;
 }
 
 /**
@@ -174,11 +239,9 @@ export function unfiledQuestions({
     if (proposed && BATCH_MENTION.test(plain))
       return !lineParts(plain).every((part) => approvalOnly(part, proposed));
     const refs = itemRefs(text);
-    // #177: "try the test cards on the preview" names no item, but when this chat has untested
-    // cards waiting on Rigo, they are on his list already. `null`: an older hub; flag as before.
-    // Only a line that merely points at the cards; one that also asks him to decide is flagged.
-    if (refs.length === 0 && Array.isArray(cards) && cards.length > 0 && onlyPointsAtCards(text))
-      return false;
+    // #177: a line that only points at test cards, when this chat has untested cards waiting on
+    // Rigo, is on his list already. `null`: an older hub; flag as before.
+    if (Array.isArray(cards) && cards.length > 0 && onlyPointsAtCards(text)) return false;
     return open(text, refs);
   });
 }

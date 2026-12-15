@@ -353,32 +353,41 @@ describe("no noise from the end-of-turn check (#177)", () => {
     ).toHaveLength(1);
   });
 
-  it("still flags a card line that also asks Rigo to decide (auditor, #177)", () => {
-    for (const line of [
-      "Please try the test card and tell me whether to deploy?",
-      "Try the test cards and approve the batch if they pass.",
-      "Check the test card, then should I merge it?",
-      "Test cards are up; ok to ship once they pass?",
-      "Try the test card and let me know which layout you prefer.",
-    ]) {
-      const reply = `Needs you:\n1. ${line}`;
-      expect(
-        unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [], cards: [176] }),
-        line,
-      ).toEqual([line]);
-    }
-    // Lines that only point at the cards stay quiet.
-    for (const line of [
-      "Try the three test cards on the preview (date filter, export, times).",
-      "Test cards are waiting for you on the preview.",
-      "Can you try the test cards on your phone?",
-    ]) {
-      const reply = `Needs you:\n1. ${line}`;
-      expect(
-        unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [], cards: [176] }),
-        line,
-      ).toEqual([]);
-    }
+  const asked = (line) =>
+    unfiledQuestions({
+      asks: [],
+      startedAt: null,
+      reply: `Needs you:\n1. ${line}`,
+      waiting: [],
+      cards: [177],
+    });
+
+  // Auditor's disputes (#177): every one must reach Rigo, whatever the wording.
+  it.each([
+    "Please try the test card. Can I turn on the production flag?",
+    "Please try the test card, then confirm the launch date?",
+    "Please try the test card and tell me whether to deploy?",
+    "Try the test cards and approve the batch if they pass.",
+    "Check the test card, then should I merge it?",
+    "Test cards are up; ok to ship once they pass?",
+    "Try the test card and let me know which layout you prefer.",
+    "Try the test cards (and say if the flag can go on).",
+    "Test cards waiting on you: #176 card times, can I ship #175?",
+    "Try the test cards, launch Monday?",
+  ])("flags a card line that also asks something: %s", (line) => {
+    expect(asked(line)).toEqual([line]);
+  });
+
+  // Lines that only point at waiting cards stay quiet.
+  it.each([
+    "Test cards waiting, all on the preview: #176 card times, #175 live updates, #174 database-down banner, and #164, #159, #155 and #140.",
+    "Try the three test cards on the preview (date filter, export, times).",
+    "Test cards are waiting for you on the preview.",
+    "Can you try the test cards on your phone?",
+    "Please try the test cards.",
+    "Test cards waiting on you: #176 card times, #175 live updates.",
+  ])("stays quiet on a pure pointer: %s", (line) => {
+    expect(asked(line)).toEqual([]);
   });
 
   it("reads items written out by name", () => {
