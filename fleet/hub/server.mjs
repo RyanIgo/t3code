@@ -3260,8 +3260,12 @@ notes.onChange((saved) => {
       .catch((error) => log("desknotes mirror failed", { error: String(error) }));
   }, 60_000);
 });
+// Superseded changes are only needed to merge in-flight saves (an older base conflicts and is
+// retried): pruned hourly so the log (full copies of each chat's Work Items, GBs a day) stops
+// growing. Two days kept; one hour with smallerDataFile on.
+const CHANGE_KEEP_MS = HUB_FLAGS.smallerDataFile ? 60 * 60 * 1000 : 2 * 24 * 60 * 60 * 1000;
 // Nightly: drop old superseded changes and keep 14 days of database copies in data/backups.
-// With compactBackups on, each copy is a compacted one (VACUUM INTO, dbCopy.mjs) taken in a child
+// With smallerDataFile on, each copy is a compacted one (VACUUM INTO, dbCopy.mjs) taken in a child
 // process so the hub keeps answering, and older copies go early while the disk is under 25% free.
 const BACKUP_DIR = NodePath.join(DATA_ROOT, "backups");
 const compactBackup = (target) =>
@@ -3281,10 +3285,12 @@ const compactBackup = (target) =>
   });
 async function nightly() {
   try {
-    notes.prune();
+    // Also a minute after start, so a deploy turning smallerDataFile on prunes right away.
+    if (HUB_FLAGS.smallerDataFile) notes.prune(Date.now(), CHANGE_KEEP_MS);
+    else notes.prune();
     await NodeFSP.mkdir(BACKUP_DIR, { recursive: true, mode: 0o700 });
     const target = NodePath.join(BACKUP_DIR, `hub-${new Date().toISOString().slice(0, 10)}.sqlite`);
-    if (HUB_FLAGS.compactBackups) {
+    if (HUB_FLAGS.smallerDataFile) {
       const result = JSON.parse(await compactBackup(target));
       log("nightly backup", { bytes: result.after, ms: result.ms });
     } else {
@@ -3293,7 +3299,7 @@ async function nightly() {
     const kept = (await NodeFSP.readdir(BACKUP_DIR))
       .filter((name) => name.startsWith("hub-") && name.endsWith(".sqlite"))
       .sort();
-    const drop = HUB_FLAGS.compactBackups
+    const drop = HUB_FLAGS.smallerDataFile
       ? backupsToDrop(
           await Promise.all(
             kept.map(async (name) => ({
@@ -3317,12 +3323,10 @@ async function nightly() {
   }
 }
 setTimeout(() => void nightly(), 60_000);
-// Superseded changes are only needed for in-flight saves and recent history: keep two days,
-// pruned hourly, so the log (full copies of each chat's Work Items) stops growing.
 setInterval(
   () => {
     try {
-      const dropped = notes.prune(Date.now(), 2 * 24 * 60 * 60 * 1000);
+      const dropped = notes.prune(Date.now(), CHANGE_KEEP_MS);
       if (dropped > 0) log("old note changes pruned", { dropped });
     } catch (error) {
       log("note change prune failed", { error: String(error) });

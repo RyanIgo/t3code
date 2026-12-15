@@ -33,7 +33,7 @@
     },
     "62a611c263e0": {
       "stage": "dev",
-      "what": "Nightly hub backups are compacted copies taken in a child process; fewer kept while the disk is under 25% free",
+      "what": "Smaller hub data file: old Work Items snapshots kept 1 hour, not 2 days; nightly backups are compacted copies, fewer kept while the disk is under 25% free",
       "item": "#148 Hub: compact its 2.5 GB data file once in a release window"
     }
   }

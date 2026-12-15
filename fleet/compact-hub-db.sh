@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One-time compaction of the hub's database (hub.sqlite), a release step run after the batch's
-# deploy-hub.sh (it uses the deployed release's dbCopy.mjs).
+# deploy-hub.sh (it uses the deployed release's dbCopy.mjs), at least 2 minutes after the hub
+# started with flag smallerDataFile on: its first prune (a minute in) frees most of the file.
 #
 #   fleet/compact-hub-db.sh <ssh-host> --plan          measure only: a compacted snapshot taken
 #                                                      while the hub serves; nothing stopped
@@ -10,10 +11,11 @@
 # which also folds in the -wal) and checks it (integrity_check), swaps it in keeping the old file
 # as hub.pre-compact.sqlite, starts the hub and waits for it to answer. Then the old file goes. If
 # the hub doesn't answer, the old file is put back and the hub restarted on it. The hub is stopped
-# from the copy to the restart (about 1-2 minutes for a 2.5 GB file on the hub host).
+# from the copy to the restart: seconds for the ~100 MB left after the prune (--plan times it);
+# 86 s measured for an unpruned 2.6 GB file.
 set -euo pipefail
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 host="" plan=0 port=3790 batch="${T3_RELEASE_BATCH:-}"
 while [[ $# -gt 0 ]]; do
