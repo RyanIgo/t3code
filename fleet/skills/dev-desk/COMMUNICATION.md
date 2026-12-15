@@ -23,7 +23,7 @@ collected by its machine; merge wakes wait while it is busy).
 
 | Event | Who is told, where | Mechanism | Once because |
 |---|---|---|---|
-| Test card posted (UI item) | Rigo: Ready to test list and the Needs you count; **no push** (open question for Rigo, below) | `items test` | One card per check; `--replace` swaps it |
+| Test card posted (UI item) | Rigo: Ready to test list and the Needs you count; **no push** (Rigo's decision, below) | `items test` | One card per check; `--replace` swaps it |
 | Rigo passes a card | Dev thread: Wake (changes) | `touch` → `planWake` "changes" | Each change told once (`toldThrough`) |
 | Rigo fails a card on a helper's item | Dev thread: Wake ("failed-card", whole note, helper chat, `brief --fix`) | `planFailedCardWake` | The changes wake carries only a pointer to it |
 | Agent check recorded (plumbing item) | Auditor (its own run reads `audit context`) | `items verify` | `awaitingAudit` until it rules |
@@ -64,5 +64,5 @@ collected by its machine; merge wakes wait while it is busy).
 Not ours: the harness's mid-turn "the user hasn't heard from you" nudge comes from Claude Code
 itself, not from any hook here; nothing in this setup can turn it off.
 
-Open (Rigo's call, not changed here): a new test card counts on his list but sends no phone alert;
-only Needs you entries push. Pushing each card would alert him for every preview refresh.
+Decided (Rigo, 2026-12-15): a new test card counts on his list but sends no phone alert; only
+Needs you entries push. Pushing each card would alert him on every preview refresh.
