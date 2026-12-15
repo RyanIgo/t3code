@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { HubStreamEvent } from "../hubEvents";
+import { openComments, parseWorkItems, splitHistory } from "./workItems";
 import { isDelta, mergeItemsDelta, pageReadQuery } from "./workItemsDelta";
 
 // With the flag on, the Work Items list reads lean, a save's re-read asks only for what
@@ -42,6 +43,7 @@ const fetchMock = vi.fn((_path: string, init?: RequestInit) => {
   if (init?.method === "POST") return Promise.resolve(json({}, "x"));
   const next = answers.shift();
   if (!next) throw new Error("no answer queued");
+  if (next.status >= 400) return Promise.resolve(new Response("down", { status: next.status }));
   if (next.status === 304)
     return Promise.resolve(new Response(null, { status: 304, headers: { etag: next.etag } }));
   return Promise.resolve(json(next.body, next.etag));
@@ -126,7 +128,9 @@ describe("#179 lean list and changes-only re-reads", () => {
     });
     const stop = watchWorkItems(thread, () => undefined);
     await vi.advanceTimersByTimeAsync(0);
-    expect(openWholeItem(thread, "open1")).toBeNull();
+    // An item that came whole needs no read.
+    expect(await openWholeItem(thread, "open1")).toBe(true);
+    expect(gets()).toHaveLength(1);
     answers.push({
       status: 200,
       etag: '"1.c"',
@@ -150,6 +154,67 @@ describe("#179 lean list and changes-only re-reads", () => {
     })();
     expect(items[0]?.comments.map((c) => c.text)).toEqual(["old"]);
     expect(items[0]?.hiddenComments).toBeUndefined();
+    stop();
+  });
+
+  it("overlapping reads go one at a time, each against the read before it", async () => {
+    forceHubSmallSaves(true);
+    const thread = "thread:small-overlap";
+    const since = (etag: string) => `since=${encodeURIComponent(etag)}`;
+    answers.push({ status: 200, etag: '"0.a"', body: { items: [item("a", { title: "A0" })] } });
+    const stop = watchWorkItems(thread, () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    // A poll and an opened item's read leave together; the hub's A moves to A1, then back to A0.
+    answers.push({
+      status: 200,
+      etag: '"1.b"',
+      body: { delta: true, since: '"0.a"', items: [item("a", { title: "A1" })] },
+    });
+    answers.push({
+      status: 200,
+      etag: '"2.c"',
+      body: { delta: true, since: '"1.b"', items: [item("a", { title: "A0" })] },
+    });
+    const first = freshWorkItems(thread);
+    const second = freshWorkItems(thread);
+    await Promise.all([first, second]);
+    await vi.advanceTimersByTimeAsync(0);
+    const reads = gets();
+    expect(reads[1]).toContain(since('"0.a"'));
+    expect(reads[2]).toContain(since('"1.b"'));
+    answers.push({ status: 304, etag: '"2.c"' });
+    expect((await freshWorkItems(thread)).items.map((i) => i.title)).toEqual(["A0"]);
+    stop();
+  });
+
+  it("a finished item whose history couldn't load can be asked for again", async () => {
+    forceHubSmallSaves(true);
+    const thread = "thread:small-failed";
+    answers.push({
+      status: 200,
+      etag: '"1.a"',
+      body: { items: [item("done1", { status: "done", hiddenComments: 3 })] },
+    });
+    const stop = watchWorkItems(thread, () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    answers.push({ status: 500, etag: "" });
+    expect(await openWholeItem(thread, "done1")).toBe(false);
+    answers.push({
+      status: 200,
+      etag: '"1.b"',
+      body: {
+        delta: true,
+        since: '"1.a"',
+        items: [
+          item("done1", {
+            status: "done",
+            comments: [{ id: "c", at: "t", by: "agent", kind: "note", text: "old" }],
+          }),
+        ],
+      },
+    });
+    expect(await openWholeItem(thread, "done1")).toBe(true);
+    expect(gets().at(-1)).toContain("full=done1");
     stop();
   });
 
@@ -181,6 +246,25 @@ describe("#179 lean list and changes-only re-reads", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(gets()).toEqual([`/fleet/workitems/${encodeURIComponent(thread)}`]);
     stop();
+  });
+});
+
+describe("one rule for what's still open", () => {
+  it("shows as open exactly what the hub's lean list keeps", () => {
+    const parsed = parseWorkItems({
+      items: [
+        item("x", {
+          comments: [
+            { id: "q", kind: "question", by: "agent", at: "1", text: "q" },
+            { id: "qd", kind: "question", by: "agent", at: "1", text: "q", routed: true },
+            { id: "m", kind: "review", by: "agent", at: "1", text: "marks" },
+            { id: "t", kind: "test", by: "agent", at: "1", text: "t" },
+          ],
+        }),
+      ],
+    });
+    expect(openComments(parsed[0]!).map((c) => c.id)).toEqual(["q", "t"]);
+    expect(splitHistory(parsed[0]!).history.map((c) => c.id)).toEqual(["qd", "m"]);
   });
 });
 

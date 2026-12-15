@@ -3,6 +3,7 @@ import {
   type ItemComment,
   type ItemsMeta,
   openAgentAsks,
+  openComments,
   openDeploy,
   type ReleaseBatch,
   stalledMinutes,
@@ -62,18 +63,15 @@ const FINISHED_MS = 24 * 60 * 60_000;
 const FINISHED_SHOWN = 5;
 
 /** A question still waiting on Rigo (not answered, withdrawn or with the dev thread). */
-const openQuestion = (comment: ItemComment) =>
-  comment.kind === "question" &&
-  comment.answer === null &&
-  comment.withdrawnAt === null &&
-  !comment.withDev;
+const openQuestionOf = (item: WorkItem): ItemComment | undefined =>
+  openComments(item).find((comment) => comment.kind === "question");
 
 const newestFirst = (a: GlanceRow, b: GlanceRow) => (b.at ?? "").localeCompare(a.at ?? "");
 
 /** Why an item needs Rigo, in its own words: the block, its question, a check, or its next step. */
 export function needReason(item: WorkItem): string {
   if (item.block) return item.block.text;
-  const question = item.comments.find(openQuestion);
+  const question = openQuestionOf(item);
   if (question) return question.text;
   if (item.summary.toTest > 0)
     return `${item.summary.toTest} ${item.summary.toTest === 1 ? "check" : "checks"} to test`;
@@ -95,7 +93,7 @@ export function agentGlance(
     detail,
     at,
     item,
-    question: item.comments.find(openQuestion) ?? null,
+    question: openQuestionOf(item) ?? null,
   });
 
   const asks: GlanceRow[] = openAgentAsks(meta.asks).map((question) => ({

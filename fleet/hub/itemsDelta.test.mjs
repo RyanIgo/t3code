@@ -8,8 +8,10 @@ import * as NodePath from "node:path";
 
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
+import { WHOLE_ITEMS_MAX } from "./leanRules.mjs";
 import {
   createReadMemory,
+  fullIds,
   deltaOf,
   leanItem,
   leanView,
@@ -48,14 +50,25 @@ describe("leanItem", () => {
         },
         { id: "t2", kind: "test", by: "agent", at: "2026-12-15T10:03:00Z" },
         { id: "m", kind: "review", by: "agent", at: "2026-12-15T10:03:00Z" },
+        // With the dev thread (routed, not escalated): not Rigo's, so not kept; escalated: kept.
+        { id: "q3", kind: "question", by: "agent", at: "2026-12-15T10:02:00Z", routed: true },
+        {
+          id: "q4",
+          kind: "question",
+          by: "agent",
+          at: "2026-12-15T10:02:00Z",
+          routed: true,
+          escalatedAt: "x",
+        },
         comment("new", { at: "2026-12-15T10:09:00Z" }),
       ],
     };
     const lean = leanItem(item);
-    expect(lean.comments.map((c) => c.id)).toEqual(["q", "t2", "m"]);
-    expect(lean.hiddenComments).toBe(5);
+    // Exactly what the web shows as open (leanRules.mjs): a waiting review is history there.
+    expect(lean.comments.map((c) => c.id)).toEqual(["q", "t2", "q4"]);
+    expect(lean.hiddenComments).toBe(7);
     expect(lean.hiddenReplies).toBe(1);
-    expect(item.comments).toHaveLength(8);
+    expect(item.comments).toHaveLength(10);
   });
 
   it("leaves open items, and finished ones the page has open, whole", () => {
@@ -71,6 +84,13 @@ describe("leanItem", () => {
     expect(view.items.map((i) => i.comments.length)).toEqual([0, 1, 1]);
     expect(view.items[0].hiddenComments).toBe(1);
     expect(view.items[1]).toBe(body.items[1]);
+  });
+});
+
+describe("fullIds", () => {
+  it("keeps as many items whole as the page may ask for", () => {
+    const ids = Array.from({ length: WHOLE_ITEMS_MAX + 5 }, (_, i) => `id${i}`).join(",");
+    expect(fullIds(ids).size).toBe(WHOLE_ITEMS_MAX);
   });
 });
 

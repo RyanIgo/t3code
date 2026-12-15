@@ -1,5 +1,6 @@
 import { type ActivityLog, parseActivity } from "./activity";
 import type { FlagStage } from "../releaseFlags";
+import { isOpenComment, testedIds } from "../../../../../fleet/hub/leanRules.mjs";
 
 /**
  * Fleet fork: Work Items, a chat's structured bugs, fixes and features, each with its own
@@ -872,15 +873,17 @@ export function splitHistory(item: Pick<WorkItem, "comments">): {
   readonly open: ReadonlyArray<ItemComment>;
   readonly history: ReadonlyArray<ItemComment>;
 } {
-  const outcomes = testOutcomes(item);
-  const isOpen = (comment: ItemComment) =>
-    !comment.withdrawnAt &&
-    ((comment.kind === "test" && (outcomes.get(comment.id) ?? null) === null) ||
-      (comment.kind === "question" && comment.answer === null && !comment.withDev));
-  return {
-    open: item.comments.filter(isOpen),
-    history: item.comments.filter((comment) => !isOpen(comment)),
-  };
+  const open = openComments(item);
+  return { open, history: item.comments.filter((comment) => !open.includes(comment)) };
+}
+
+/**
+ * What's still open for Rigo on an item: untested checks and unanswered questions not with the
+ * dev thread. The hub's lean list keeps exactly these on finished items (one rule, leanRules.mjs).
+ */
+export function openComments(item: Pick<WorkItem, "comments">): ReadonlyArray<ItemComment> {
+  const tested = testedIds(item.comments);
+  return item.comments.filter((comment) => isOpenComment(comment, tested));
 }
 
 /** The agent's comments Rigo hasn't seen yet (posted after he last opened the item). */

@@ -1,6 +1,6 @@
 import { repoName, type RepoNaming } from "../repoAddress";
 import type { RepoItemRow } from "../desktopHome/desktopRepoData";
-import { type ItemComment, testOutcomes, type WorkItem } from "../workItems/workItems";
+import { type ItemComment, openComments, type WorkItem } from "../workItems/workItems";
 
 /**
  * Fleet fork: a repo's Work Items on a page of its own, `/repos/<name>/items[/<n>]`. The
@@ -69,9 +69,8 @@ export const rowKeyOf = (row: Pick<RepoItemRow, "threadId" | "item">): string =>
 
 /** The test cards on an item still waiting for a result, oldest first. */
 export function openTests(item: Pick<WorkItem, "comments">): ReadonlyArray<ItemComment> {
-  const outcomes = testOutcomes(item);
-  return item.comments
-    .filter((comment) => comment.kind === "test" && outcomes.get(comment.id) === null)
+  return openComments(item)
+    .filter((comment) => comment.kind === "test")
     .toSorted((a, b) => a.at.localeCompare(b.at));
 }
 

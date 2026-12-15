@@ -1334,9 +1334,12 @@ function Pictures(props: {
  * What opening an item does on either card: the agent's new replies count as read after a moment,
  * and Mark up's "Add to #n" files the picture on this item.
  */
-function useItemCardWiring(threadId: ScopedThreadRef["threadId"], item: WorkItem): void {
+function useItemCardWiring(
+  threadId: ScopedThreadRef["threadId"],
+  item: WorkItem,
+): ReturnType<typeof useWholeItem> {
   // A finished item from the lean list loads its history once opened.
-  useWholeItem(threadId, item);
+  const whole = useWholeItem(threadId, item);
   const unseen = newAgentReplies(item);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening the item reads the agent's new replies (after a moment, so a passing click doesn't)
   useEffect(() => {
@@ -1365,6 +1368,7 @@ function useItemCardWiring(threadId: ScopedThreadRef["threadId"], item: WorkItem
       }),
     [threadId, item.id, item.number],
   );
+  return whole;
 }
 
 interface ItemCardProps {
@@ -1604,7 +1608,7 @@ function SlimItemCard(props: ItemCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const focusReply = () =>
     cardRef.current?.querySelector<HTMLTextAreaElement>("[data-reply-box] textarea")?.focus();
-  useItemCardWiring(threadId, item);
+  const whole = useItemCardWiring(threadId, item);
   const next = item.forYou.next ?? (item.summary.needsYou ? nextFallback(item) : null);
   const kicker = "text-2xs font-semibold tracking-wide uppercase";
   return (
@@ -1751,7 +1755,18 @@ function SlimItemCard(props: ItemCardProps) {
             </button>
           </div>
         ) : null}
-        {(item.hiddenComments ?? 0) > 0 ? (
+        {whole.failed ? (
+          <p className="text-muted-foreground">
+            Couldn't load the history.{" "}
+            <button
+              type="button"
+              onClick={whole.retry}
+              className="cursor-pointer font-medium underline hover:text-foreground"
+            >
+              Retry
+            </button>
+          </p>
+        ) : (item.hiddenComments ?? 0) > 0 ? (
           <Muted>Loading the history…</Muted>
         ) : history.length === 0 ? (
           <Muted>Nothing yet. The agent's replies and yours show here.</Muted>

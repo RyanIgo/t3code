@@ -10,7 +10,10 @@ import * as NodePath from "node:path";
 
 export const RELEASE_FLAGS = "release-flags.json";
 
-const UI = /^(apps\/|packages\/|package\.json$|pnpm-|bun\.lock|vite|tsconfig|release-flags\.json$)/;
+// fleet/hub/leanRules.mjs is shared: the hub runs it and the UI bundles it.
+export const SHARED_HUB_UI = "fleet/hub/leanRules.mjs";
+const UI =
+  /^(apps\/|packages\/|package\.json$|pnpm-|bun\.lock|vite|tsconfig|release-flags\.json$|fleet\/hub\/leanRules\.mjs$)/;
 // Read by the hub at deploy time (artifact pages), not bundled into the UI.
 const NOT_UI = /^packages\/shared\/src\/artifacts\.ts$/;
 
@@ -18,7 +21,7 @@ const NOT_UI = /^packages\/shared\/src\/artifacts\.ts$/;
 export const uiChanges = (files) => files.filter((file) => UI.test(file) && !NOT_UI.test(file));
 
 /** What a machine's installed T3 app is built from: a change here shows the machine behind. */
-export const CLIENT_PATHS = ["apps/web", "packages", RELEASE_FLAGS];
+export const CLIENT_PATHS = ["apps/web", "packages", RELEASE_FLAGS, SHARED_HUB_UI];
 
 /** What the machines' T3 server program (fleet/build-server.sh) is built from. */
 export const SERVER_PATHS = ["apps/server", "packages"];
