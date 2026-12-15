@@ -11,9 +11,11 @@ import {
   batchStages,
   checkReleaseFix,
   cutReleaseBranch,
+  gitIsAncestor,
   gitStageReader,
   parseStages,
   releaseFlagsText,
+  ridersAtCommit,
   shippedFlags,
   unbatchedUnflagged,
 } from "./releaseCut.mjs";
@@ -561,5 +563,65 @@ describe("staged cut: a shipped batch's stage comes from its release commit", ()
     expect(batchStages([item88, sibling], [99], {}, {}, [bare], unreadable)).toEqual({
       keys: "dev",
     });
+  });
+});
+
+// Batch #28 couldn't be cut at an earlier commit: an unswitched item merged after it still counted.
+describe("release cut at an earlier commit: only unswitched work it holds counts", () => {
+  const unswitched = (number, merges) => ({
+    number,
+    title: `Item ${number}`,
+    status: "agent",
+    flagged: false,
+    merges: merges.map((sha) => ({ sha })),
+  });
+
+  it("the batch #28 case, in a real repo: work merged after --at doesn't count; work before does", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cut-scope-"));
+    const git = (...args) =>
+      NodeChildProcess.execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+    const commit = (message) => {
+      git(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        message,
+      );
+      return git("rev-parse", "HEAD");
+    };
+    try {
+      git("init", "-q");
+      const before = commit("an unswitched item merged before the cut commit");
+      const cutAt = commit("the cut commit (--at)");
+      const after = commit("#141 merged later");
+      const batch = { items: [] };
+      const riders = unbatchedUnflagged(
+        [unswitched(140, [before]), unswitched(141, [after])],
+        batch,
+      );
+      expect(riders.map((item) => item.number)).toEqual([140, 141]);
+      const held = ridersAtCommit(riders, cutAt, gitIsAncestor(dir));
+      expect(held.map(({ item }) => item.number)).toEqual([140]);
+      expect(held[0].why).toMatch(/holds its merge/);
+      expect(ridersAtCommit(riders.slice(1), cutAt, gitIsAncestor(dir))).toEqual([]);
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    { name: "no merge recorded", merges: [], answer: false, why: /no merge commit is recorded/ },
+    { name: "git can't tell", merges: ["abc"], answer: null, why: /couldn't tell/ },
+    { name: "one of two merges is in", merges: ["a", "b"], answer: "a", why: /holds its merge/ },
+  ])("$name: still blocks, naming why", ({ merges, answer, why }) => {
+    const isAncestor = (sha) => (typeof answer === "string" ? sha === answer : answer);
+    const [held] = ridersAtCommit([unswitched(9, merges)], "f".repeat(40), isAncestor);
+    expect(held.item.number).toBe(9);
+    expect(held.why).toMatch(why);
   });
 });

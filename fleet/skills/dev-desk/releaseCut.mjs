@@ -238,6 +238,24 @@ export function unbatchedUnflagged(items, batch) {
 }
 
 /**
+ * Of `riders` (unbatchedUnflagged), those the cut `commit` holds, each with why it still blocks.
+ * One merged after the commit (no recorded merge is its ancestor) isn't in the release, so it
+ * doesn't count; no merge recorded, or git can't tell (`isAncestor` null), still blocks.
+ */
+export function ridersAtCommit(riders, commit, isAncestor) {
+  const at = `the cut commit ${String(commit).slice(0, 10)}`;
+  return riders.flatMap((item) => {
+    const shas = (item.merges ?? []).map((entry) => entry?.sha).filter(Boolean);
+    if (shas.length === 0)
+      return [{ item, why: "no merge commit is recorded on it, so the cut can't tell" }];
+    const answers = shas.map((sha) => isAncestor(sha, commit));
+    if (answers.some((answer) => answer === true)) return [{ item, why: `${at} holds its merge` }];
+    if (answers.every((answer) => answer === false)) return [];
+    return [{ item, why: `git couldn't tell whether ${at} holds its merge` }];
+  });
+}
+
+/**
  * The release-flags.json text for the release branch: each of `names` at its stage in `stages`
  * (default "everyone": on for everyone on live); every other flag keeps its stage, so unpassed
  * work stays at "dev" (dark). `on` lists the names whose stage changed; `missing` the names the

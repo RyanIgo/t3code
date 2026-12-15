@@ -37,6 +37,7 @@ import {
   FLAGS_FILE,
   shippedFlags,
   unbatchedUnflagged,
+  ridersAtCommit,
 } from "./releaseCut.mjs";
 import { flagBody } from "./flagArgs.mjs";
 import { deployDoneServerGap, hubServerCommit } from "./releaseChanges.mjs";
@@ -1103,7 +1104,25 @@ async function items(sub, allArgs) {
         fail(
           `Batch #${batch.number} already has release branch ${batch.release.branch} at ${batch.release.commit}. Deploy from a checkout of it.`,
         );
-      const riders = unbatchedUnflagged(answer.body.items, batch);
+      let riders = unbatchedUnflagged(answer.body.items, batch);
+      // Once the hub's flag is on: only those the cut commit (--at, else HEAD) holds count.
+      if (answer.body.hubFlags?.cutScope === true && riders.length) {
+        const at = options.at || "HEAD";
+        let commit = null;
+        try {
+          commit = NodeChildProcess.execFileSync("git", ["rev-parse", `${at}^{commit}`], {
+            cwd,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+          }).trim();
+        } catch {
+          fail(`Not cut: git can't find ${at} here.`);
+        }
+        riders = ridersAtCommit(riders, commit, gitIsAncestor(cwd)).map(({ item, why }) => ({
+          ...item,
+          title: `${item.title} (${why})`,
+        }));
+      }
       if (riders.length)
         await bounce(
           `Not cut: the dev branch carries work with no release flag that isn't in batch #${batch.number}, so it would ship live without Rigo's approval: ${riders.map((item) => `#${item.number} ${item.title}`).join("; ")}. Propose a batch that includes it (items release propose), or revert its merge from the dev branch (then: items flag <n> reverted <revert commit sha>).`,

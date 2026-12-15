@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { hubFlagOn, hubFlags } from "./hubFlags.mjs";
+import { HUB_FLAG_IDS, hubFlagOn, hubFlags } from "./hubFlags.mjs";
 
 describe("hub release flags", () => {
   const id = "0123456789ab";
@@ -19,7 +19,16 @@ describe("hub release flags", () => {
     expect(hubFlagOn(id, { environment: "preview", override: "off" })).toBe(false);
   });
 
-  it("with no hub flags in flight, the hub reports none", () => {
-    expect(hubFlags({ environment: "preview", env: {} })).toEqual({});
+  it("reports every hub flag by key: on in a preview hub, dark live while at dev", () => {
+    const keys = Object.keys(HUB_FLAG_IDS);
+    const atDev = {
+      flags: Object.fromEntries(Object.values(HUB_FLAG_IDS).map((f) => [f, { stage: "dev" }])),
+    };
+    expect(hubFlags({ environment: "preview", env: {} })).toEqual(
+      Object.fromEntries(keys.map((key) => [key, true])),
+    );
+    expect(hubFlags({ environment: "live", flags: atDev, env: {} })).toEqual(
+      Object.fromEntries(keys.map((key) => [key, false])),
+    );
   });
 });

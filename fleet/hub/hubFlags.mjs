@@ -3,7 +3,10 @@
 // once a release batch moved it to "me" or "everyone". HUB_FLAG_<id>=on|off overrides (tests).
 
 /** The hub's flags by what they gate, each with its release-flags.json id. */
-export const HUB_FLAG_IDS = {};
+export const HUB_FLAG_IDS = {
+  // A release cut counts unswitched work only when its merge is in the cut commit.
+  cutScope: "8939ae3fd7ce",
+};
 
 /** Whether flag `id` is on for this hub. */
 export function hubFlagOn(id, { environment, flags, override } = {}) {
