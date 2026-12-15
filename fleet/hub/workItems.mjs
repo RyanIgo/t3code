@@ -77,7 +77,14 @@ export const BLOCK_WHERE = ["phone", "computer"];
 const LATER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** #8: how a message from the phone lands: after what the agent is on, or right away. */
 export const TELL_MODES = ["next", "now"];
-const MAX_PHONE_WAKES = 10;
+// #177: one cap for every wake queued on a chat (phone messages, audits, batch decisions,
+// deploys, helper wakes), so no writer trims another's wakes with a smaller one.
+export const MAX_PHONE_WAKES = 20;
+
+/** Queues one wake on the chat's list for its machine to collect, kept to MAX_PHONE_WAKES. */
+export function queueWake(state, wake) {
+  state.phoneWakes = [...(state.phoneWakes ?? []), wake].slice(-MAX_PHONE_WAKES);
+}
 export const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
@@ -1887,10 +1894,8 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
     images: [],
     via: "audit",
   });
-  if (outcome === "disputed") {
-    state.phoneWakes = [
-      ...(state.phoneWakes ?? []),
-      {
+  if (outcome === "disputed")
+    queueWake(state, {
         id: `fleet-wake:audit-${item.id}-${id}`,
         at,
         mode: "queue",
@@ -1907,21 +1912,17 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
               ]
             : []),
         ].join("\n"),
-      },
-    ].slice(-20);
-  } else
+    });
+  else
     // #177: a confirmed check passes the item, and nothing told the dev thread, which proposes
     // batches from passed items. One quiet wake, like a passed card's.
-    state.phoneWakes = [
-      ...(state.phoneWakes ?? []),
-      {
+    queueWake(state, {
         id: `fleet-wake:audit-${item.id}-${id}`,
         at,
         mode: "queue",
         kind: "audit-confirmed",
         text: `[Hub] The auditor confirmed the agent check on #${item.number} ${item.title}: it passed. Propose it in a release batch with the other passed items when it suits.`,
-      },
-    ].slice(-20);
+    });
   state.version = (state.version ?? 0) + 1;
   item.updatedAt = at;
   item.updatedBy = "auditor";
@@ -2143,10 +2144,6 @@ export function phoneMessage(tell, text, item) {
   ].join("\n");
 }
 
-/**
- * Queues a message for the chat's machine to collect (GET /fleet/wake). Phone messages keep
- * their own list, apart from the hub's single change wake, so neither replaces the other.
- */
 /** #177: the dev thread's wake when Rigo approves or declines one of its release batches. */
 export function batchDecisionMessage(batch) {
   const items = (batch.items ?? []).map((number) => `#${number}`).join(", ");
@@ -2157,11 +2154,17 @@ export function batchDecisionMessage(batch) {
     : `[Hub] Rigo declined release ${what}.${why}\nDon't deploy it. Fix what he named, then propose again.`;
 }
 
+/**
+ * Queues a message for the chat's machine to collect (GET /fleet/wake). Phone messages keep
+ * their own list, apart from the hub's single change wake, so neither replaces the other.
+ */
 export function tellAgent(state, text, tell, { at, id }) {
-  state.phoneWakes = [
-    ...(state.phoneWakes ?? []),
-    { id: `fleet-wake:phone-${id}`, text, at, mode: tell === "now" ? "steer" : "queue" },
-  ].slice(-MAX_PHONE_WAKES);
+  queueWake(state, {
+    id: `fleet-wake:phone-${id}`,
+    text,
+    at,
+    mode: tell === "now" ? "steer" : "queue",
+  });
 }
 
 /**
@@ -2478,9 +2481,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
     ? `${batch.release.branch} at ${batch.release.commit.slice(0, 10)}`
     : "no release branch on record";
   const desk = "node ~/.claude/skills/dev-desk/desk.mjs items";
-  state.phoneWakes = [
-    ...(state.phoneWakes ?? []),
-    {
+  queueWake(state, {
       id: `fleet-wake:deployed-${deploy.id}-${id}`,
       at,
       mode: "queue",
@@ -2491,8 +2492,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
         ...lines,
         `Next: check it from the system (the live build), merge the release branch back into the dev branch, then remove the shipped flags in one cleanup commit (${desk} release cleanup ${batch?.number ?? "<batch #>"}).`,
       ].join("\n"),
-    },
-  ].slice(-MAX_PHONE_WAKES);
+  });
 }
 
 function changeDeploys(
