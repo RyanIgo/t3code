@@ -75,6 +75,7 @@ import { useRepoLinks } from "../useRepoLinks";
 import { RepoGlance } from "./RepoGlance";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { Folded } from "../formParts";
+import { useLeftHalf } from "../leftHalf";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -96,6 +97,7 @@ export function DesktopRepoPage(props: {
   /** #60: another repo picked in the title; without it the repo's own address opens. */
   readonly onOpenRepo?: (app: string) => void;
 }) {
+  const leftHalf = useLeftHalf();
   const page = useRepoPage(props.app);
   const links = useRepoLinks();
   // #17: the ticket open in the right-hand panel, kept in the address.
@@ -190,7 +192,7 @@ export function DesktopRepoPage(props: {
       </WorkspacePageHeader>
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
-          <div className="mx-auto flex max-w-[90rem] flex-col gap-4">
+          <div className={cn("flex max-w-[90rem] flex-col gap-4", !leftHalf && "mx-auto")}>
             <RepoGlance page={page} more={<More page={page} />} />
           </div>
           <Dialog open={view !== null} onOpenChange={(open) => !open && setView(null)}>
