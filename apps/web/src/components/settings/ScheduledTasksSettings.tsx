@@ -161,7 +161,6 @@ import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
 } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useLeftHalfMore } from "../../fleet/leftHalf";
 
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 const WEEKDAY_SHORT = [
@@ -411,7 +410,6 @@ export function ScheduledTasksSettings(target: {
 }) {
   const setting = useSearchableSetting();
   const gt = useGT();
-  const leftHalf = useLeftHalfMore();
   const { scope, environments, connectedEnvironments, environment } = useSettingsScope();
   const [editor, setEditor] = useState<{
     environmentId: EnvironmentId;
@@ -475,7 +473,7 @@ export function ScheduledTasksSettings(target: {
   return (
     <SettingsPageContainer
       width={target.wide ? "expanded" : "readable"}
-      {...(target.wide ? { className: leftHalf ? "mx-0 max-w-[96rem]" : "max-w-[96rem]" } : {})}
+      {...(target.wide ? { className: "mx-0 max-w-[96rem]" } : {})}
     >
       <SettingsSection
         {...setting("scheduled-tasks")}

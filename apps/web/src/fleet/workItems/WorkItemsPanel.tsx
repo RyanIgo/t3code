@@ -60,7 +60,7 @@ import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS, useReleaseFlag } from "../releaseFlags";
+import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
 import {
   FLEET_GROUP_NAMES,
   retryHubSidebar,
@@ -262,9 +262,6 @@ function WorkItemsOnHub(props: {
 }) {
   const threadId = props.threadRef.threadId;
   const onePage = props.onePage === true;
-  // Half a window: the bars sit over the item (column 2), so a folded list's empty column 1
-  // can't take their width and push the item off screen.
-  const barsBeside = useReleaseFlag(ONE_PAGE_HALF_FLAG) && onePage;
   const listOnly = onePage && props.listOnly === true;
   const picked = () => props.onPicked?.();
   const pickedByKey = useEffectEvent(picked);
@@ -362,7 +359,7 @@ function WorkItemsOnHub(props: {
         )}
       >
         {placeLine && !bare && !listOnly ? (
-          <BarSlot beside={barsBeside}>
+          <BarSlot beside={onePage}>
             <ChatPlaceLine
               environmentId={props.threadRef.environmentId}
               threadId={props.threadRef.threadId}
@@ -373,7 +370,7 @@ function WorkItemsOnHub(props: {
           </BarSlot>
         ) : null}
         {bare || listOnly ? null : (
-          <BarSlot beside={barsBeside}>
+          <BarSlot beside={onePage}>
             <ChatHeader
               threadRef={props.threadRef}
               title={props.title}
@@ -391,14 +388,14 @@ function WorkItemsOnHub(props: {
           <p
             className={cn(
               "shrink-0 border-b bg-warning/10 px-3 py-1.5 text-xs text-muted-foreground",
-              barsBeside && "col-start-2",
+              onePage && "col-start-2",
             )}
           >
             {OFFLINE_REASON}: the chat, sending to its agent and the app are off. Items, notes,
             status and Pass/Fail still work.
           </p>
         ) : bare ? null : (
-          <BarSlot beside={barsBeside}>
+          <BarSlot beside={onePage}>
             <ItemsAppBar
               threadRef={props.threadRef}
               itemLink={active?.link ?? null}
@@ -628,10 +625,10 @@ function WorkItemsOnHub(props: {
 
 const OFFLINE_REASON = "This chat's machine isn't connected";
 
-/** Release flag: the one Work Items page fits half a window. */
-const ONE_PAGE_HALF_FLAG = "25aed9e1b8e2";
-
-/** On the one page, holds a bar in the item's column (2); elsewhere the bar stands as it is. */
+/**
+ * On the one page, holds a bar in the item's column (2), so a folded list's empty column 1 can't
+ * take its width and push the item off screen in half a window; elsewhere the bar stands as it is.
+ */
 function BarSlot(props: { readonly beside: boolean; readonly children: React.ReactNode }) {
   if (!props.beside) return props.children;
   return <div className="col-start-2 flex min-w-0 flex-col">{props.children}</div>;
