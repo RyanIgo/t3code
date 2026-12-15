@@ -570,6 +570,27 @@ export async function openPgStore({ pool, log = () => {}, historyKeepMs = HISTOR
       }),
     /** Whether the backfill completed (its mark is in the meta table). */
     backfilled: () => backfilled,
+    /**
+     * The notes Postgres last matched SQLite on ({ hash, version }), or null; and recording a new
+     * one. Both run in the write queue, after the writes before them.
+     */
+    lastMatch: () =>
+      enqueue(async () => {
+        const client = await pool.connect();
+        try {
+          const result = await client.query(
+            `SELECT value FROM ${STORE.meta} WHERE name = 'matched'`,
+          );
+          client.release();
+          const value = result.rows[0]?.value ?? null;
+          return typeof value === "string" ? JSON.parse(value) : value;
+        } catch (error) {
+          client.release(error);
+          throw writeError(error);
+        }
+      }),
+    recordMatch: (/** @type {{ hash: string, version: number }} */ match) =>
+      enqueue(() => transaction(pool, (client) => setMeta(client, { matched: match }))),
     onChange: (/** @type {(saved: Saved) => void} */ listener) =>
       (listeners.add(listener), () => listeners.delete(listener)),
     /**

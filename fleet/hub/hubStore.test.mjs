@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   UNREACHABLE,
   changesBody,
+  contentHash,
   etagRead,
   feedEvent,
   openHubStore,
@@ -27,6 +28,13 @@ function fakePg({ down = false } = {}) {
     version: 0,
     saves: 0,
     imported: false,
+    matched: null,
+    async lastMatch() {
+      return fake.matched;
+    },
+    async recordMatch(match) {
+      fake.matched = { ...match };
+    },
     backfilled: () => fake.imported || fake.version > 0,
     read: () => ({
       version: fake.version,
@@ -329,7 +337,7 @@ describe("openHubStore", () => {
       expect(item(sqlite).items[0].title).toBe("Keep me");
       expect(store.status()).toMatchObject({
         mode: "shadow",
-        refused: { reason: "Postgres is behind SQLite" },
+        refused: { reason: "Postgres differs from SQLite and they have no recorded match" },
       });
       await store.flush();
       expect(pg.doc.workItems["thread:dev"].items[0].title).toBe("Keep me");
@@ -376,6 +384,73 @@ describe("openHubStore", () => {
       expect(item(sqlite).items[0].title).toBe("Keep me");
       await store.close();
     });
+
+    it("two databases from one baseline with equal counters: the other copy is refused, SQLite keeps its item", async () => {
+      // The auditor's replay: branch A (shadow) saves a Work Item; branch B, restored from the same
+      // baseline, makes an unrelated edit and reaches the same version without the item.
+      const sqlite = seeded();
+      const pgA = fakePg();
+      let store = await openHubStore({
+        mode: "shadow",
+        sqlite,
+        openPg: opener(pgA),
+        isUnreachable,
+      });
+      await store.flush();
+      const pgB = fakePg();
+      Object.assign(
+        pgB,
+        structuredClone({ doc: pgA.doc, version: pgA.version, matched: pgA.matched }),
+      );
+      pgB.imported = true;
+      await store.change((doc) => {
+        doc.workItems = { "thread:dev": { items: [{ id: "1", title: "Keep me" }] } };
+      }, "x");
+      await store.flush();
+      await store.close();
+      pgB.doc.work.other = { on: "b" };
+      pgB.version = pgA.version;
+      const divergent = structuredClone(pgB.doc);
+      store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pgB), isUnreachable });
+      expect(item(sqlite).items[0].title).toBe("Keep me");
+      expect(store.status()).toMatchObject({
+        mode: "shadow",
+        refused: { requested: "pg", reason: expect.stringContaining("doesn't share") },
+      });
+      expect(storeNeeds(store.status(), "t").map((need) => need.id)).toContain(
+        "hub:store:pg-refused",
+      );
+      // Refused, the hub runs as shadow: SQLite's notes, the item included, go to Postgres.
+      await store.flush();
+      expect(pgB.doc.workItems["thread:dev"].items[0].title).toBe("Keep me");
+      await store.close();
+      // Without any recorded match, differing notes are refused too.
+      const pgC = fakePg();
+      Object.assign(pgC, { imported: true, version: pgA.version, doc: divergent });
+      sqlite.setMark("matchHash", "");
+      store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pgC), isUnreachable });
+      expect(store.status()).toMatchObject({ mode: "shadow" });
+      expect(item(sqlite).items[0].title).toBe("Keep me");
+      await store.close();
+    });
+
+    it("the mirror never overwrites SQLite notes Postgres doesn't have", async () => {
+      const sqlite = withItem();
+      const pg = fakePg();
+      Object.assign(pg, { imported: true, version: 7, doc: JSON.parse(sqlite.read().document) });
+      const store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+      expect(store.status()).toMatchObject({ mode: "pg" });
+      sqlite.change((doc) => void (doc.work.local = { on: "sqlite only" }), "x");
+      await store.change((doc) => void (doc.work.t1 = { on: "a" }), "x");
+      const ours = JSON.parse(sqlite.read().document);
+      expect(ours.work.local).toEqual({ on: "sqlite only" });
+      expect(ours.work.t1).toBeUndefined();
+      expect(store.status().mirrorRefused?.reason).toContain("differ from the last match");
+      expect(storeNeeds(store.status(), "t").map((need) => need.id)).toContain(
+        "hub:store:mirror-refused",
+      );
+      await store.close();
+    });
   });
 });
 
@@ -418,6 +493,12 @@ describe.skipIf(!pgliteModule)("pg start on the real store (PGlite)", () => {
     expect(JSON.parse(again.read().document).workItems["thread:dev"].items[0].title).toBe(
       "Keep me",
     );
+    // The match is recorded on both sides: hub_meta holds SQLite's hash at Postgres's version.
+    expect(await again.lastMatch()).toEqual({
+      hash: contentHash(JSON.parse(sqlite.read().document)),
+      version: again.read().version,
+    });
+    expect(sqlite.mark("matchHash")).toBe(contentHash(JSON.parse(sqlite.read().document)));
     const next = await openHubStore({
       mode: "pg",
       sqlite,

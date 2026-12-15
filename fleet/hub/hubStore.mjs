@@ -4,6 +4,8 @@
 // interface, so the hub's routes don't know which one runs. SQLite is written in every mode, so the
 // change feed, the desknotes event and desknotes.json keep coming from it.
 
+import * as NodeCrypto from "node:crypto";
+
 import { entriesOf } from "./hubRows.mjs";
 
 export const STORE_MODES = /** @type {const} */ (["sqlite", "shadow", "pg"]);
@@ -75,6 +77,12 @@ function sameEntries(/** @type {any} */ a, /** @type {any} */ b) {
   return true;
 }
 
+/** A canonical hash of a document's entries: equal hashes mean equal notes, whatever the counters. */
+export function contentHash(/** @type {any} */ doc) {
+  const entries = [...entriesOf(doc)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return NodeCrypto.createHash("sha256").update(JSON.stringify(entries)).digest("hex");
+}
+
 /** The document a store record holds, parsed (an empty store: {}). */
 const parsed = (/** @type {{ document?: string | null }} */ record) =>
   record?.document ? JSON.parse(record.document) : {};
@@ -121,6 +129,8 @@ export async function openHubStore({
     lastCheck: /** @type {any} */ (null),
     /** Why HUB_STORE=pg runs as shadow: Postgres not backfilled, empty or behind SQLite. */
     refused: /** @type {{ requested: string, reason: string, at: string } | null} */ (null),
+    /** Why the SQLite mirror stopped: SQLite holds notes Postgres doesn't. */
+    mirrorRefused: /** @type {{ reason: string, at: string } | null} */ (null),
   };
   /** @type {(() => void) | null} */
   let retry = null;
@@ -143,6 +153,7 @@ export async function openHubStore({
     since: state.since,
     ...(state.mode === "shadow" ? { shadow: { ...state.shadow, connected: Boolean(pg) } } : {}),
     ...(state.refused ? { refused: state.refused } : {}),
+    ...(state.mirrorRefused ? { mirrorRefused: state.mirrorRefused } : {}),
     ...(state.lastCheck ? { lastCheck: state.lastCheck } : {}),
   });
 
@@ -185,10 +196,27 @@ export async function openHubStore({
     }
   }
 
-  /** Records that Postgres (at its version now) holds what SQLite held at `sqliteVersion`. */
-  function markInStep(/** @type {number} */ sqliteVersion) {
-    sqlite.setMark?.("pgVersion", pg.read().version);
-    sqlite.setMark?.("sqliteVersion", sqliteVersion);
+  // SQLite's content hash, cached by its version (in pg mode only the mirror writes SQLite).
+  let sqliteHashed = { version: -1, hash: "" };
+  const sqliteHash = () => {
+    const record = sqlite.read();
+    if (record.version !== sqliteHashed.version)
+      sqliteHashed = { version: record.version, hash: contentHash(parsed(record)) };
+    return sqliteHashed.hash;
+  };
+  /**
+   * Records, on both sides, that Postgres (at its version now) and SQLite hold `doc`: the last
+   * match a later pg start must share. A side that fails to record makes that start refuse.
+   */
+  async function recordMatch(/** @type {any} */ doc) {
+    const match = { hash: contentHash(doc), version: pg.read().version };
+    sqlite.setMark?.("matchHash", match.hash);
+    sqlite.setMark?.("matchPgVersion", match.version);
+    try {
+      await pg.recordMatch?.(match);
+    } catch (error) {
+      log("hub database match not recorded", { error: String(error) });
+    }
   }
 
   // Shadow: Postgres follows SQLite, best effort; a failed write is counted, never a failed request.
@@ -205,15 +233,15 @@ export async function openHubStore({
       for (;;) {
         again = false;
         try {
-          const synced = sqlite.read();
+          const synced = parsed(sqlite.read());
           const outcome = await pg.save({
             baseVersion: pg.read().version,
-            document: parsed(synced),
+            document: synced,
             by: "shadow",
             action: "shadow",
           });
           if (outcome?.conflict) throw new Error("conflict");
-          markInStep(synced.version);
+          await recordMatch(synced);
           state.shadow.synced += 1;
           state.shadow.lastAt = new Date().toISOString();
         } catch (error) {
@@ -304,16 +332,26 @@ export async function openHubStore({
     state.since = null;
   }
   /**
-   * SQLite takes Postgres's document after a commit, so a rollback loses nothing. Never a missing
-   * or empty document, nor one older than the Postgres version SQLite already holds.
+   * SQLite takes Postgres's document after a commit, so a rollback loses nothing. Only while SQLite
+   * still holds the last match (never over notes Postgres doesn't have), and never a missing or
+   * empty document nor one older than that match.
    */
   function mirror() {
     try {
       const record = pg.read();
       const doc = parsed(record);
-      const held = Number(sqlite.mark?.("pgVersion") ?? 0);
-      if (!record.document || Object.keys(doc).length === 0 || record.version < held) {
-        log("sqlite mirror refused", { version: record.version, held, empty: !record.document });
+      const why =
+        !record.document || Object.keys(doc).length === 0
+          ? "Postgres holds no notes"
+          : sqliteHash() !== sqlite.mark?.("matchHash")
+            ? "SQLite holds notes that differ from the last match with Postgres"
+            : record.version < Number(sqlite.mark?.("matchPgVersion") ?? 0)
+              ? "Postgres is older than the last match"
+              : null;
+      if (why) {
+        if (!state.mirrorRefused)
+          log("sqlite mirror refused", { reason: why, version: record.version });
+        state.mirrorRefused ??= { reason: why, at: new Date().toISOString() };
         return;
       }
       const outcome = sqlite.save({
@@ -322,38 +360,46 @@ export async function openHubStore({
         by: "pg-mirror",
       });
       if (outcome?.conflict) log("sqlite mirror conflict", {});
-      else markInStep(sqlite.read().version);
+      else void recordMatch(doc);
     } catch (error) {
       log("sqlite mirror failed", { error: String(error) });
     }
   }
   /**
-   * Why Postgres may not be primary, or null. It must hold a completed backfill and a document, and
-   * hold everything SQLite does: the same document, or a newer one SQLite only missed mirroring
-   * (SQLite unchanged since it last matched Postgres, and Postgres at or past that version).
+   * Why Postgres may not be primary, or null. Decided on content, never on the two counters: the
+   * same notes now, or SQLite unchanged since its last match and Postgres recording that same match.
    */
-  function primaryRefusal() {
+  async function primaryRefusal() {
     const record = pg.read();
     if (pg.backfilled && !pg.backfilled()) return "Postgres has no completed backfill";
     if (!record.document || Object.keys(parsed(record)).length === 0)
       return "Postgres holds no notes";
-    const ours = sqlite.read();
-    if (sameEntries(parsed(record), parsed(ours))) return null;
-    const pgMark = sqlite.mark?.("pgVersion");
-    const sqliteMark = sqlite.mark?.("sqliteVersion");
-    if (
-      pgMark !== null &&
-      pgMark !== undefined &&
-      Number(sqliteMark) === ours.version &&
-      record.version >= Number(pgMark)
-    )
+    const ours = parsed(sqlite.read());
+    if (sameEntries(parsed(record), ours)) {
+      await recordMatch(ours);
       return null;
-    return "Postgres is behind SQLite";
+    }
+    const matchHash = sqlite.mark?.("matchHash");
+    if (!matchHash) return "Postgres differs from SQLite and they have no recorded match";
+    if (sqliteHash() !== matchHash)
+      return "Postgres differs from SQLite, and SQLite has changed since they last matched";
+    /** @type {{ hash?: string, version?: number } | null} */
+    let theirs = null;
+    try {
+      theirs = (await pg.lastMatch?.()) ?? null;
+    } catch (error) {
+      return `Postgres's last match could not be read (${String(error)})`;
+    }
+    const matchVersion = Number(sqlite.mark?.("matchPgVersion"));
+    if (!theirs || theirs.hash !== matchHash || Number(theirs.version) !== matchVersion)
+      return "Postgres differs from SQLite and doesn't share their last match (another copy of the database?)";
+    if (record.version < matchVersion) return "Postgres is older than the last match";
+    return null;
   }
   let primary = false;
   /** Postgres becomes primary, or, refused, the hub runs as shadow until Postgres catches up. */
   async function promote() {
-    const why = primaryRefusal();
+    const why = await primaryRefusal();
     backOnline();
     if (!why) {
       primary = true;
@@ -455,7 +501,7 @@ export const STORE_THREAD = "hub:store";
 /**
  * The store's Needs you entries: read-only (the database is out of reach) and drift found by the
  * last check. Both clear by themselves.
- * @param {{ readOnly?: boolean, reason?: string | null, lastCheck?: { at: string, drift: number } | null, refused?: { reason: string, at: string } | null } | null | undefined} status
+ * @param {{ readOnly?: boolean, reason?: string | null, lastCheck?: { at: string, drift: number } | null, refused?: { reason: string, at: string } | null, mirrorRefused?: { reason: string, at: string } | null } | null | undefined} status
  * @param {string} at
  */
 export function storeNeeds(status, at) {
@@ -487,6 +533,14 @@ export function storeNeeds(status, at) {
         "pg-refused",
         `HUB_STORE=pg was not used: ${status.refused.reason}. The hub runs as shadow (SQLite first) until Postgres is in step; restart after a clean store check.`,
         status.refused.at,
+      ),
+    );
+  if (status.mirrorRefused)
+    needs.push(
+      entry(
+        "mirror-refused",
+        `The hub's SQLite copy stopped following Postgres: ${status.mirrorRefused.reason}. Run a store check; switch back with HUB_STORE=shadow and a restart.`,
+        status.mirrorRefused.at,
       ),
     );
   if (status.readOnly)
