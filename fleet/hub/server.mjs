@@ -144,6 +144,7 @@ import {
   waitingMachines,
 } from "./chatTokens.mjs";
 import { openNotesDb } from "./notesDb.mjs";
+import { HUB_LOAD_THREAD, loadMonitor, notesCache, routeName } from "./hubLoad.mjs";
 import {
   addBacklogItem,
   addTicket,
@@ -163,6 +164,7 @@ import {
   updateProject,
   updateTicket,
   ROLE_NAMES,
+  ensure as ensureSections,
 } from "./projects.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
@@ -382,6 +384,7 @@ readDocument("catalog").then(
 );
 /** Needs you entries raised outside a chat's Work Items: the auditor's and the logins' expiry. */
 const hubNeeds = (doc, chats) => [
+  ...(HUB_FLAGS.hubLoad ? hubLoad.needs() : []),
   ...accountabilityNeeds(doc, chats),
   ...loginExpiryNeeds(catalogText, Date.now()),
   ...(CHAT_TOKENS_ON ? machineKeyNeeds(machineKeys) : []),
@@ -1715,7 +1718,21 @@ const NAV = HUB_PAGES.filter((page) => page.nav).map((page) => ({
   ...page.nav,
 }));
 
+// The hub's call times and CPU (hubLoad.mjs), and the notes parsed once per saved version.
+const hubLoad = loadMonitor();
+let notesParsed = null;
+/** The notes document; with the flag, one shared parse per version: read it, never edit it. */
 function notesDocument() {
+  if (HUB_FLAGS.hubLoad) {
+    // Frozen on a preview hub (and HUB_NOTES_FREEZE=1 in tests): a stray edit fails loudly there.
+    const freeze = HUB_ENVIRONMENT === "preview" || process.env.HUB_NOTES_FREEZE === "1";
+    notesParsed ??= notesCache(() => notes.read(), { freeze, prepare: ensureSections });
+    return notesParsed.get();
+  }
+  return notesCopy();
+}
+/** A copy of the notes of its own, for a change that edits a preview. */
+function notesCopy() {
   const record = notes.read();
   try {
     return record.document ? JSON.parse(record.document) : {};
@@ -1726,7 +1743,7 @@ function notesDocument() {
 
 /** Runs a pure change from projects.mjs on the notes; saves only when it succeeded. */
 function changeProjects(login, change) {
-  const preview = change(notesDocument(), new Date().toISOString());
+  const preview = change(notesCopy(), new Date().toISOString());
   if (preview?.error) return preview;
   let result = preview;
   notes.change((current, at) => {
@@ -2156,6 +2173,8 @@ async function snoozeFrom(req, res, login) {
     return send(res, 400, { error: "Mark the finding Resolved or Wrong." });
   if (need.threadId === LOGIN_EXPIRY_THREAD)
     return send(res, 400, { error: "This clears once the machine logins are re-paired." });
+  if (need.threadId === HUB_LOAD_THREAD)
+    return send(res, 400, { error: "This clears once the hub's load eases." });
   if (need.threadId === MACHINE_KEY_THREAD)
     return send(res, 400, { error: "Allow or Decline the machine's key." });
   const threadId = currentChat(notesDocument(), String(need.threadId));
@@ -2167,6 +2186,8 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
   // The logins' expiry entry belongs to no chat; it clears once they are re-paired.
   if (threadId === LOGIN_EXPIRY_THREAD)
     return (send(res, 400, { error: "This clears once the machine logins are re-paired." }), true);
+  if (threadId === HUB_LOAD_THREAD)
+    return (send(res, 400, { error: "This clears once the hub's load eases." }), true);
   if (threadId === MACHINE_KEY_THREAD)
     return (send(res, 400, { error: "Allow or Decline the machine's key." }), true);
   // #88: the chat's token must prove the chat it came from.
@@ -2322,7 +2343,7 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       message: result.message ?? null,
     };
   };
-  const preview = apply(notesDocument(), new Date().toISOString());
+  const preview = apply(notesCopy(), new Date().toISOString());
   if (preview.error && preview.kept) notes.change((doc, at) => void apply(doc, at), login);
   if (preview.error) return (send(res, 400, { error: preview.error }), true);
   let outcome = preview;
@@ -2698,6 +2719,8 @@ async function handleProjects(pathname, req, res, login) {
     send(res, 200, { ok: true });
     return true;
   }
+  if (pathname === "/fleet/hub-load" && req.method === "GET" && HUB_FLAGS.hubLoad)
+    return (send(res, 200, hubLoad.view()), true);
   if (pathname === "/fleet/how-it-works" && req.method === "GET") {
     // #66: what the system says about a chat, so Rigo can check it without asking the agent.
     const doc = notesDocument();
@@ -2912,6 +2935,12 @@ const server = NodeHttp.createServer(async (req, res) => {
   try {
     const login = callerLogin(req);
     const { pathname } = new URL(req.url, "http://hub");
+    if (HUB_FLAGS.hubLoad && pathname !== "/fleet/events") {
+      const started = performance.now();
+      res.once("finish", () =>
+        hubLoad.call(routeName(req.method, pathname), performance.now() - started),
+      );
+    }
     const owner = login !== null && OWNERS.has(login);
     const guest = login !== null && GUESTS.has(login);
     if (!owner && !(guest && isGuestPath(pathname))) {
@@ -2949,6 +2978,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/reminders" ||
         pathname === "/fleet/items-home" ||
         pathname === "/fleet/how-it-works" ||
+        pathname === "/fleet/hub-load" ||
         pathname.startsWith("/fleet/asks/") ||
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages/images") ||
@@ -3064,14 +3094,20 @@ notes.onChange((saved) => {
   log("desknotes saved", saved);
   broadcast("desknotes", { version: saved.version });
   statusChanged();
+  // With the flag: one copy a minute at most (the 2.9 MB file was rewritten every few seconds).
+  if (HUB_FLAGS.hubLoad && mirror) return;
   clearTimeout(mirror);
-  mirror = setTimeout(() => {
-    const file = documentFile("desknotes");
-    const tmp = `${file}.${process.pid}.tmp`;
-    NodeFSP.writeFile(tmp, JSON.stringify(notes.read()), { mode: 0o600 })
-      .then(() => NodeFSP.rename(tmp, file))
-      .catch((error) => log("desknotes mirror failed", { error: String(error) }));
-  }, 5_000);
+  mirror = setTimeout(
+    () => {
+      mirror = null;
+      const file = documentFile("desknotes");
+      const tmp = `${file}.${process.pid}.tmp`;
+      NodeFSP.writeFile(tmp, JSON.stringify(notes.read()), { mode: 0o600 })
+        .then(() => NodeFSP.rename(tmp, file))
+        .catch((error) => log("desknotes mirror failed", { error: String(error) }));
+    },
+    HUB_FLAGS.hubLoad ? 60_000 : 5_000,
+  );
 });
 // Nightly: drop old superseded changes and keep 14 days of database copies in data/backups.
 const BACKUP_DIR = NodePath.join(DATA_ROOT, "backups");
@@ -3093,6 +3129,31 @@ async function nightly() {
   }
 }
 setTimeout(() => void nightly(), 60_000);
+if (HUB_FLAGS.hubLoad) {
+  // Superseded changes are only needed for in-flight saves and recent history: keep two days,
+  // pruned hourly, so the log (full copies of each chat's Work Items) stops growing.
+  setInterval(
+    () => {
+      try {
+        const dropped = notes.prune(Date.now(), 2 * 24 * 60 * 60 * 1000);
+        if (dropped > 0) log("old note changes pruned", { dropped });
+      } catch (error) {
+        log("note change prune failed", { error: String(error) });
+      }
+    },
+    60 * 60 * 1000,
+  ).unref();
+  // The hub's CPU share every 30 s, for the overload alert and /fleet/hub-load.
+  let usage = process.cpuUsage();
+  let sampled = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    const spent = process.cpuUsage(usage);
+    hubLoad.cpu((spent.user + spent.system) / 1000 / Math.max(1, now - sampled));
+    usage = process.cpuUsage();
+    sampled = now;
+  }, 30_000).unref();
+}
 setInterval(() => void nightly(), 24 * 60 * 60 * 1000);
 await desk.start();
 const connector = createConnector({

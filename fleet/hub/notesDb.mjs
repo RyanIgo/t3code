@@ -221,7 +221,8 @@ export function openNotesDb(file) {
     change,
     importOnce,
     onChange: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
-    prune: (now = Date.now()) => prune.run(new Date(now - CHANGE_KEEP_MS).toISOString()).changes,
+    prune: (now = Date.now(), keepMs = CHANGE_KEEP_MS) =>
+      prune.run(new Date(now - keepMs).toISOString()).changes,
     /** A consistent copy of the whole database, while it keeps serving. */
     backup: (path) => NodeSqlite.backup(db, path),
     close: () => db.close(),

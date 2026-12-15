@@ -67,7 +67,8 @@ function sameTitle(a, b) {
   return plain(a) === plain(b);
 }
 
-function ensure(doc) {
+/** The sections every repo page reads, added when missing (done once on the hub's shared notes). */
+export function ensure(doc) {
   doc.projects ??= {};
   doc.backlog ??= {};
   doc.tickets ??= {};

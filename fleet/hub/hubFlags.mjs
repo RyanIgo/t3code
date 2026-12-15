@@ -3,7 +3,10 @@
 // once a release batch moved it to "me" or "everyone". HUB_FLAG_<id>=on|off overrides (tests).
 
 /** The hub's flags by what they gate, each with its release-flags.json id. */
-export const HUB_FLAG_IDS = {};
+export const HUB_FLAG_IDS = {
+  // The hub's load: parsed notes kept per version, call times, an overload alert, a shorter log.
+  hubLoad: "949c952fb409",
+};
 
 /** Whether flag `id` is on for this hub. */
 export function hubFlagOn(id, { environment, flags, override } = {}) {

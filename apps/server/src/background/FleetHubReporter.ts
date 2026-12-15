@@ -24,11 +24,14 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
+import { HUB_LOAD_FLAG, nextHubGap } from "./fleetHubBackoff.ts";
+import { releaseFlagOn } from "./fleetReleaseFlags.ts";
 
 const POLL = Duration.seconds(15);
 const HEARTBEAT_MS = 2 * 60_000;
@@ -117,6 +120,7 @@ export const layer = Layer.effectDiscard(
     if (machineKey === null)
       yield* Effect.logWarning("fleet machine key unavailable; reporting without it");
     const last = yield* Ref.make({ body: "", at: 0, state: "" });
+    const sendFailed = yield* Ref.make(false);
     yield* Effect.logInfo("fleet hub reporter on", { hub, machine });
 
     // `onChange`: only send when a chat's state changed; the regular check sends any change.
@@ -148,7 +152,10 @@ export const layer = Layer.effectDiscard(
             machineKey === null ? (request) => request : HttpClientRequest.bearerToken(machineKey),
           ),
         )
-        .pipe(Effect.timeout(Duration.seconds(10)));
+        .pipe(
+          Effect.timeout(Duration.seconds(10)),
+          Effect.tapCause(() => Ref.set(sendFailed, true)),
+        );
     // A report that can't be built still tells the hub why, so a broken machine isn't silent.
     const reportFailure = (cause: Cause.Cause<unknown>) =>
       Effect.logWarning("fleet hub report failed", { cause }).pipe(
@@ -166,8 +173,37 @@ export const layer = Layer.effectDiscard(
         Effect.catchCause(() => Effect.void),
       );
 
+    // With the hub-load flag: a report the hub didn't answer in time isn't followed by a second
+    // (failure) report, and change-driven reports wait longer while the hub is slow.
+    const config = yield* ServerConfig.ServerConfig;
+    const backoff = releaseFlagOn(HUB_LOAD_FLAG, config.devUrl !== undefined);
     const report = (onChange = false) =>
-      reportOnce(onChange).pipe(Effect.catchCause(reportFailure));
+      Ref.set(sendFailed, false).pipe(
+        Effect.andThen(reportOnce(onChange)),
+        Effect.as(true),
+        Effect.catchCause((cause) =>
+          Ref.get(sendFailed).pipe(
+            Effect.flatMap((unanswered) =>
+              backoff && unanswered
+                ? Effect.logDebug("fleet hub didn't answer the report", { cause })
+                : reportFailure(cause),
+            ),
+            Effect.as(false),
+          ),
+        ),
+      );
+    const gap = yield* Ref.make(Duration.toMillis(MIN_GAP));
+    const reportThenWait = Effect.gen(function* () {
+      const started = yield* Clock.currentTimeMillis;
+      const ok = yield* report(true);
+      const took = (yield* Clock.currentTimeMillis) - started;
+      const next = backoff
+        ? yield* Ref.updateAndGet(gap, (previous) =>
+            nextHubGap(previous, took, ok, Duration.toMillis(MIN_GAP)),
+          )
+        : Duration.toMillis(MIN_GAP);
+      yield* Effect.sleep(Duration.millis(next));
+    });
     // The regular check: any change, and the 2-minute heartbeat.
     yield* forkParked(report().pipe(Effect.repeat(Schedule.spaced(POLL))));
     // Also report as soon as a chat's state changes, at most once a second.
@@ -180,13 +216,6 @@ export const layer = Layer.effectDiscard(
         Effect.repeat(Schedule.spaced(POLL)),
       ),
     );
-    yield* forkParked(
-      Effect.forever(
-        Queue.take(changed).pipe(
-          Effect.andThen(report(true)),
-          Effect.andThen(Effect.sleep(MIN_GAP)),
-        ),
-      ),
-    );
+    yield* forkParked(Effect.forever(Queue.take(changed).pipe(Effect.andThen(reportThenWait))));
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));

@@ -4,19 +4,24 @@
  * pickup with no browser open. Same fixed ids on a retry, so a wake never posts twice.
  */
 import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { hubOrigin } from "./FleetHubReporter.ts";
+import { HUB_LOAD_FLAG, nextHubGap } from "./fleetHubBackoff.ts";
+import { releaseFlagOn } from "./fleetReleaseFlags.ts";
 
 const POLL = Duration.seconds(15);
 // A burst of hub events is one check, at most one a second.
@@ -164,9 +169,30 @@ export const layer = Layer.effectDiscard(
         Effect.ignore,
       ),
     );
+    // With the hub-load flag: a slow or failed check waits longer before the next nudge.
+    const config = yield* ServerConfig.ServerConfig;
+    const backoff = releaseFlagOn(HUB_LOAD_FLAG, config.devUrl !== undefined);
+    const gap = yield* Ref.make(Duration.toMillis(MIN_GAP));
+    const timedCheck = Effect.gen(function* () {
+      const started = yield* Clock.currentTimeMillis;
+      const ok = yield* collectOnce().pipe(
+        Effect.timeout(Duration.seconds(30)),
+        Effect.as(true),
+        Effect.catchCause((cause) =>
+          Effect.logDebug("fleet hub wake check failed", { cause }).pipe(Effect.as(false)),
+        ),
+      );
+      const took = (yield* Clock.currentTimeMillis) - started;
+      const next = yield* Ref.updateAndGet(gap, (previous) =>
+        nextHubGap(previous, took, ok, Duration.toMillis(MIN_GAP)),
+      );
+      yield* Effect.sleep(Duration.millis(next));
+    });
     yield* forkParked(
       Effect.forever(
-        Queue.take(nudge).pipe(Effect.andThen(check), Effect.andThen(Effect.sleep(MIN_GAP))),
+        Queue.take(nudge).pipe(
+          Effect.andThen(backoff ? timedCheck : check.pipe(Effect.andThen(Effect.sleep(MIN_GAP)))),
+        ),
       ),
     );
   }),
