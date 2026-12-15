@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
 
-import { setHubOwnerRead } from "./hubQueryClient";
+import { setHubOwner } from "./hubQueryClient";
 import { createHubResource } from "./hubResource";
 
 /**
@@ -21,11 +21,16 @@ const whoami = createHubResource(
     }),
   OFF,
   WHOAMI_REFRESH_MS,
-  { legacy: true },
+  { legacy: true, onRead: (me) => setHubOwner(me.owner) },
 );
-setHubOwnerRead(() => whoami.current().owner);
 
 /** Whether T3 is open from the fleet hub; false off it (and until the hub first answers). */
 export const useOnHub = (): boolean => whoami.useSelect((me) => me.onHub);
 /** Whether this viewer is one of the hub's owners (the release flags' Me stage). */
 export const useHubOwner = (): boolean => whoami.useSelect((me) => me.owner);
+
+/**
+ * The whoami read itself, outside React.
+ * @public Tests drive the owner check (and the Me-stage path choice) through it.
+ */
+export const whoamiRead = whoami;

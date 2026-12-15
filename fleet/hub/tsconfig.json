@@ -11,5 +11,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "files": ["migrate.mjs", "hubSchema.mjs"]
+  "files": ["migrate.mjs", "hubSchema.mjs", "hubRows.mjs", "pgStore.mjs", "storeCheck.mjs"]
 }
