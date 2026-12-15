@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { HomeChat, ItemsHomeView } from "../home/itemsHomeData";
 import type { Agent, AgentChat, HomeRepo, RepoTicket } from "../phoneRepos/phoneReposData";
 import {
+  ALL_REPOS,
   crewLine,
   crewText,
   pickRepo,
@@ -239,6 +240,33 @@ describe("side panel repo picker", () => {
   const repos = [repoOf({ app: "Precon" }), repoOf({ app: "BizDev Leads" })];
   it("keeps the remembered repo while it exists", () => {
     expect(pickRepo(repos, "BizDev Leads")).toBe("BizDev Leads");
+  });
+  it("starts on the repo whose page is open, not the remembered one", () => {
+    const named = [
+      repoOf({ app: "BizDev Leads", repo: "cfevans/cfe-bizdev" }),
+      repoOf({ app: "Dev platform (T3 + agents)", repo: "RyanIgo/t3code" }),
+    ];
+    expect(pickRepo(named, "BizDev Leads", { pathname: "/repos/t3code" })).toBe(
+      "Dev platform (T3 + agents)",
+    );
+    expect(pickRepo(named, "BizDev Leads", { pathname: "/repos/t3code/items/12" })).toBe(
+      "Dev platform (T3 + agents)",
+    );
+    expect(pickRepo(named, ALL_REPOS, { pathname: "/repos/t3code" })).toBe(
+      "Dev platform (T3 + agents)",
+    );
+  });
+  it("keeps a pick made on the repo page, and the remembered one elsewhere", () => {
+    const named = [
+      repoOf({ app: "BizDev Leads", repo: "cfevans/cfe-bizdev" }),
+      repoOf({ app: "Dev platform (T3 + agents)", repo: "RyanIgo/t3code" }),
+    ];
+    expect(
+      pickRepo(named, "BizDev Leads", { pathname: "/repos/t3code", pickedHere: "BizDev Leads" }),
+    ).toBe("BizDev Leads");
+    expect(pickRepo(named, "BizDev Leads", { pathname: "/hub/overview" })).toBe("BizDev Leads");
+    expect(pickRepo(named, "BizDev Leads", { pathname: "/repos/unknown" })).toBe("BizDev Leads");
+    expect(pickRepo(named, ALL_REPOS, { pathname: "/hub/overview" })).toBe(ALL_REPOS);
   });
   it("falls back to the first repo", () => {
     expect(pickRepo(repos, "Gone")).toBe("Precon");
