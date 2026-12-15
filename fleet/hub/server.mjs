@@ -149,6 +149,7 @@ import { createDesk } from "./desk.mjs";
 import { hubFlags } from "./hubFlags.mjs";
 import { applyWorkAction, parseWorkAction, workActionError } from "./workActions.mjs";
 import { workReadError, workReadView } from "./workReads.mjs";
+import { createReadMemory, pageRead } from "./itemsDelta.mjs";
 import { backupsToDrop } from "./dbCopy.mjs";
 import { knownHelpers, senderError, senderOf, withSender } from "./sender.mjs";
 import {
@@ -2150,7 +2151,7 @@ async function handleWorkItems(pathname, req, res, login) {
   const url = new URL(req.url, "http://hub");
   if (req.method === "GET") {
     const doc = notesDocument();
-    send(res, 200, {
+    const body = {
       threadId,
       ...(threadId !== asked ? { movedFrom: asked } : {}),
       record: recordOfChat(doc, threadId)?.record.id ?? null,
@@ -2170,7 +2171,11 @@ async function handleWorkItems(pathname, req, res, login) {
       hubWakes: hubWakes(threadId),
       // #84: batches other chats' dev threads handed this chat as their release helper (the guard).
       releaseHandoffs: releaseHandoffs(doc.workItems, threadId),
-    });
+    };
+    // The hub page asks for a lean list, and only what changed since its last read.
+    if (url.searchParams.has("lean") || url.searchParams.has("since"))
+      sendPageRead(threadId, body, req, res, url);
+    else send(res, 200, body);
     if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId]) {
       await notes.change((current) => {
         markAgentRead(current.workItems?.[threadId]);
@@ -2184,6 +2189,32 @@ async function handleWorkItems(pathname, req, res, login) {
   // Remove one release batch after #99 ships.
   if (isSnoozeWrite(body) && snoozeRefused(req, body, res)) return true;
   return writeWorkItems(threadId, body, req, res, login);
+}
+
+const pageReads = createReadMemory();
+
+/** The page's Work Items read (itemsDelta.mjs): 304, only the changes, or whole. */
+function sendPageRead(threadId, body, req, res, url) {
+  const rev = notes.read().version;
+  const answer = pageRead({
+    body,
+    chat: threadId,
+    params: url.searchParams,
+    ifNoneMatch: req.headers["if-none-match"] ?? null,
+    memory: pageReads,
+    etagOf: (payload) =>
+      viewEtag(rev, payload, (text) =>
+        NodeCrypto.createHash("sha1").update(text).digest("base64url").slice(0, 22),
+      ),
+  });
+  const headers = { etag: answer.etag, "cache-control": "no-cache", "x-hub-rev": String(rev) };
+  if (answer.status === 304) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+  res.writeHead(200, { "content-type": "application/json", ...headers });
+  res.end(answer.payload);
 }
 
 /** #99: only Rigo snoozes, never a chat; answers 403 and returns true when refused. */

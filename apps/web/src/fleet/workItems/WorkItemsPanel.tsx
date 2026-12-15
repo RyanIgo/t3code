@@ -129,7 +129,13 @@ import {
   type WorkMode,
   AGENT_ASKS_ID,
 } from "./workItems";
-import { changeWorkItems, freshWorkItems, retryWorkItems, useWorkItems } from "./workItemsStore";
+import {
+  changeWorkItems,
+  freshWorkItems,
+  retryWorkItems,
+  useWholeItem,
+  useWorkItems,
+} from "./workItemsStore";
 import { useItemsNotifier } from "./useItemsNotifier";
 import { useRepoHref } from "../useRepoLinks";
 import { settle } from "../settle";
@@ -1329,6 +1335,8 @@ function Pictures(props: {
  * and Mark up's "Add to #n" files the picture on this item.
  */
 function useItemCardWiring(threadId: ScopedThreadRef["threadId"], item: WorkItem): void {
+  // A finished item from the lean list loads its history once opened.
+  useWholeItem(threadId, item);
   const unseen = newAgentReplies(item);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening the item reads the agent's new replies (after a moment, so a passing click doesn't)
   useEffect(() => {
@@ -1743,7 +1751,9 @@ function SlimItemCard(props: ItemCardProps) {
             </button>
           </div>
         ) : null}
-        {history.length === 0 ? (
+        {(item.hiddenComments ?? 0) > 0 ? (
+          <Muted>Loading the history…</Muted>
+        ) : history.length === 0 ? (
           <Muted>Nothing yet. The agent's replies and yours show here.</Muted>
         ) : (
           history.map((comment) => (

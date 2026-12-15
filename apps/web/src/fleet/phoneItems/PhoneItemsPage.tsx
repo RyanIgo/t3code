@@ -54,7 +54,12 @@ import {
   type WorkItem,
   type WorkMode,
 } from "../workItems/workItems";
-import { changeWorkItems, retryWorkItems, useWorkItems } from "../workItems/workItemsStore";
+import {
+  changeWorkItems,
+  retryWorkItems,
+  useWholeItem,
+  useWorkItems,
+} from "../workItems/workItemsStore";
 import { HubLoadState, itemsLoadStatus } from "../workItems/HubLoadState";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { AgentAsksRow, AgentAsksView } from "../workItems/AgentAsksView";
@@ -377,6 +382,8 @@ function ItemView(props: {
   readonly onBack: () => void;
 }) {
   const { item, threadId } = props;
+  // A finished item from the lean list loads its history once opened.
+  useWholeItem(threadId, item);
   const checks = itemChecks(item);
   // Opening the item reads the agent's replies, as on the computer.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the agent's replies read when the item opens
