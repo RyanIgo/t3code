@@ -30,6 +30,11 @@
       "stage": "dev",
       "what": "Each Needs you entry keeps its history, and one Feedback button opens Respond, Enough to decide but could be better, or Fix this option (back to its agent, listed as being rewritten); feedback counted per agent",
       "item": "#155 Entry history and Feedback on every entry"
+    },
+    "ff23cffe3e5b": {
+      "stage": "dev",
+      "what": "Answer card on the computer sits at the left edge of the main area, not centered",
+      "item": "#159 Answer card sits on the left, not centered"
     }
   }
 }

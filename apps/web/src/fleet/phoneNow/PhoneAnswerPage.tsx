@@ -29,6 +29,9 @@ import { choiceOf } from "./answerCard.logic";
 import { type Ask, asksByChat, usePhoneNow } from "./phoneNowData";
 import { failToast, PhoneTopBar } from "./phoneParts";
 
+/** The app takes the left half of the screen; the card sits at the left edge. */
+const LEFT_CARD_FLAG = "ff23cffe3e5b";
+
 const refresh = () => refreshNeeds();
 
 /** The hub op that answers an ask: a chat's ask, a question card, or what an item raised. */
@@ -140,6 +143,7 @@ export function AnswerRun(props: {
   readonly end?: ReactNode;
   readonly onDone?: () => void;
 }) {
+  const leftCard = useReleaseFlag(LEFT_CARD_FLAG);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [answered, setAnswered] = useState<ReadonlyArray<string>>([]);
   const [choice, setChoice] = useState<string | null>(null);
@@ -272,7 +276,8 @@ export function AnswerRun(props: {
             <div
               className={cn(
                 "flex flex-col gap-3",
-                props.desktop && "mx-auto w-full max-w-[400px] rounded-2xl border bg-card p-4",
+                props.desktop && "w-full max-w-[400px] rounded-2xl border bg-card p-4",
+                props.desktop && !leftCard && "mx-auto",
               )}
             >
               {/* Answers count as Rigo's only once this device is signed in. */}
