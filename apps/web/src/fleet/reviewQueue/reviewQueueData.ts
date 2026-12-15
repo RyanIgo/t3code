@@ -1,4 +1,4 @@
-import type { NeedsCount, ReviewRow } from "../needs/needsData";
+import type { ReviewRow } from "../needs/needsData";
 import { useNeeds } from "../needs/needsData";
 
 /**
@@ -13,11 +13,6 @@ export type ReviewWhere = "phone" | "computer";
 /** The queue's rows from the one Needs you read; empty off the hub or on an older hub. */
 export function useReviewRows(): ReadonlyArray<ReviewRow> {
   return useNeeds().review ?? [];
-}
-
-/** The Needs you number once test cards have moved to the review queue. */
-export function withoutTests(count: NeedsCount): NeedsCount {
-  return { ...count, total: Math.max(0, count.total - count.test), test: 0 };
 }
 
 export const KIND_LABEL: Record<ReviewKind, string> = {

@@ -223,7 +223,9 @@ describe("#93: changes the table refuses", () => {
         kind: "question",
         type: "question",
         text: "Which?",
-        options: ["A", "B"],
+        options: ["A: go with A", "B: go with B"],
+        rec: "A",
+        changes: "What happens next",
       },
       "10:00:00",
       "helper",
@@ -232,7 +234,16 @@ describe("#93: changes the table refuses", () => {
     expect(asked.comment.routed).toBeUndefined();
     const raised = run(
       state,
-      { op: "block", type: "blocking", item: 1, kind: "question", text: "Which?" },
+      {
+        op: "block",
+        type: "blocking",
+        item: 1,
+        kind: "question",
+        text: "Which?",
+        options: ["A: go with A", "B: go with B"],
+        rec: "A",
+        changes: "What happens next",
+      },
       "10:00:00",
       "helper",
       HELPER,

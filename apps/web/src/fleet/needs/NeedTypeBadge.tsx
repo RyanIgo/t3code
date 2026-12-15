@@ -1,7 +1,5 @@
 import { cn } from "~/lib/utils";
 
-import { useReleaseFlag } from "../releaseFlags";
-
 import { NEED_TYPE_LABEL, type NeedType } from "./needsData";
 
 /** Fleet fork: the grey tag naming a Needs you row's type. */
@@ -33,9 +31,6 @@ export function NeedWhyRec(props: {
   );
 }
 
-/** Entry rules' release flag. */
-const ENTRY_RULES_FLAG = "cf51b40d6e20";
-
 /**
  * Entry rules: what each choice does, what the answer changes, and the other chats that asked the
  * same question (one answer goes to all). Nothing when the hub sent none of them.
@@ -53,10 +48,9 @@ export function NeedChoices(props: {
       }>
     | undefined;
 }) {
-  const on = useReleaseFlag(ENTRY_RULES_FLAG);
   const choices = (props.choices ?? []).filter((choice) => choice.does);
   const twins = props.alsoFrom ?? [];
-  if (!on || (choices.length === 0 && !props.changes && twins.length === 0)) return null;
+  if (choices.length === 0 && !props.changes && twins.length === 0) return null;
   return (
     <span
       data-entry-rules

@@ -14,7 +14,7 @@ export type NeedType = typeof NeedType.Type;
  * raised to Rigo across every chat — approvals, questions, being stuck, issues, failed deploys —
  * and what the phone shows around it.
  */
-/** Entry rules (flag cf51b40d6e20): one choice and what it does; older hubs leave them out. */
+/** Entry rules: one choice and what it does; older hubs leave them out. */
 const Choice = Schema.Struct({
   label: Schema.String,
   does: Schema.optional(Schema.String),

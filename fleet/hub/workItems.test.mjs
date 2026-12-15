@@ -117,7 +117,7 @@ describe("work items", () => {
         },
         ctx("agent"),
       ).error,
-    ).toMatch(/two options/);
+    ).toMatch(/at least two choices/);
   });
 
   it("#130: keeps the type Rigo gives a reply; untyped stays untyped; agents can't type", () => {
@@ -231,7 +231,9 @@ describe("work items", () => {
         kind: "question",
         type: "question",
         text: "Hide in landscape?",
-        options: ["Yes", "No"],
+        options: ["Yes: go with Yes", "No: go with No"],
+        rec: "Yes",
+        changes: "What happens next",
       },
       "agent",
     );
@@ -444,7 +446,16 @@ describe("work items", () => {
     let { state } = apply(emptyItems(), { op: "create", title: "A" });
     state = apply(
       state,
-      { op: "block", type: "blocking", item: 1, kind: "approval", text: "Drop the old column?" },
+      {
+        op: "block",
+        type: "blocking",
+        item: 1,
+        kind: "approval",
+        text: "Drop the old column?",
+        options: ["One: go with one", "Two: go with two"],
+        rec: "One",
+        changes: "What happens next",
+      },
       "agent",
     ).state;
     expect(itemsView(state).items[0].summary).toMatchObject({
@@ -1648,7 +1659,9 @@ describe("wakes carry Rigo's full answer (#73)", () => {
         kind: "question",
         type: "question",
         text: longQuestion,
-        options: ["Password", "Passkey"],
+        options: ["Password: go with Password", "Passkey: go with Passkey"],
+        rec: "Password",
+        changes: "What happens next",
       },
       "15:00:02",
       "agent",

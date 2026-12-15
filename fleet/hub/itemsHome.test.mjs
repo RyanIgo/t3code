@@ -22,7 +22,9 @@ describe("the web home screen", () => {
         item: 1,
         kind: "approval",
         text: "Ship it?",
-        options: ["Yes"],
+        options: ["Yes: ship it today", "No: hold it"],
+        rec: "Yes",
+        changes: "Whether it ships",
       },
       "2026-12-04T10:01:00Z",
       "agent",
@@ -47,7 +49,16 @@ describe("the web home screen", () => {
     let a = step(emptyItems(), { op: "create", title: "Bid split" }, "2026-12-04T10:00:00Z");
     a = step(
       a,
-      { op: "block", type: "blocking", item: 1, kind: "question", text: "Trade?" },
+      {
+        op: "block",
+        type: "blocking",
+        item: 1,
+        kind: "question",
+        text: "Trade?",
+        options: ["Trade: one line per trade", "%: one line per percent"],
+        rec: "Trade",
+        changes: "How the bid is split",
+      },
       "2026-12-04T10:01:00Z",
       "agent",
     );

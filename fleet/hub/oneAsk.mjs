@@ -67,9 +67,11 @@ export function moveRetiredAsks(doc, at) {
     if (!decision || decision.answer || decision.movedTo || !decision.threadId) continue;
     const { text, options } = decisionQuestion(decision);
     if (!text) continue;
+    // An old card moves as it was asked (fromChat): the entry rules apply to new questions, and an
+    // old card's bare options would be refused.
     const body =
       options.length >= 2
-        ? { op: "ask-general", text, options, type: "question" }
+        ? { op: "ask-general", text, options, fromChat: true }
         : { op: "ask-general", questions: [text], fromChat: true };
     if (!ask(decision.threadId, body, `d-${id}`.slice(0, 40))) continue;
     doc.decisions[id] = { ...decision, movedTo: "asks", movedAt: at };

@@ -247,16 +247,16 @@ function newAsksEntry(at, by) {
  * the end-of-turn check (`fromChat`). A helper's goes to its dev thread first (#74); an open
  * question with the same words isn't filed twice.
  */
-function askGeneral(state, body, { at, by, id, actor, helper, entryRules = false }) {
+function askGeneral(state, body, { at, by, id, actor, helper }) {
   if (!isAgent(by)) return { error: "Only an agent files a question on Agent asks." };
   const fromChat = body.fromChat === true;
-  if (entryRules && !fromChat && body.type === INFO_TYPE)
+  if (!fromChat && body.type === INFO_TYPE)
     return {
       error:
         'A status with nothing to decide goes on its item\'s History (items note <#n> "…"), not on Agent asks.',
     };
   // Entry rules: an agent's question says what each choice does, its pick and what it changes.
-  const ruled = entryRules && !fromChat ? entryFields(body) : null;
+  const ruled = !fromChat ? entryFields(body) : null;
   if (ruled?.error) return { error: ruled.error };
   // An agent's question says its type; one lifted from its chat reply is a question.
   const typed = needFields(fromChat ? { ...body, type: "question" } : body, { item: false });
@@ -644,7 +644,7 @@ function entryFeedback(state, body, { at, by, id }) {
 }
 
 /** The agent rewrites an entry Rigo sent back (or any of its open asks): same entry, new words. */
-function reask(state, body, { at, by, entryRules }) {
+function reask(state, body, { at, by }) {
   if (!isAgent(by)) return { error: "Only the agent rewrites its question." };
   const found = findEntry(state, body.entry);
   if (!found || found.kind === "c") return { error: "No such question or raised entry here." };
@@ -653,7 +653,7 @@ function reask(state, body, { at, by, entryRules }) {
   if (!open) return { error: "That entry is no longer open." };
   const text = clip(body.text, entryKind === "q" ? MAX.text : MAX.field);
   if (!text) return { error: "Say the question." };
-  const ruled = entryRules ? entryFields(body) : null;
+  const ruled = entryFields(body);
   if (ruled?.error) return { error: ruled.error };
   const options = (ruled?.options ?? (Array.isArray(body.options) ? body.options : []))
     .map((o) => clip(o, MAX.option))
@@ -861,7 +861,6 @@ function changeItemsOnce(current, body, context) {
     // The hub's own release flags (hubFlags.mjs), by key.
     hubFlags = {},
   } = context;
-  const entryRules = hubFlags.entryRules === true;
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
   const op = body?.op;
@@ -999,8 +998,6 @@ function changeItemsOnce(current, body, context) {
       helper,
       repoBusy,
       rules: Boolean(role),
-      clean: hubFlags.needsClean === true,
-      entryRules,
     });
   if (op.startsWith("release-")) {
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
@@ -1030,11 +1027,10 @@ function changeItemsOnce(current, body, context) {
   if (op === "entry-feedback" || op === "reask") {
     if (hubFlags.entryHistory !== true) return { error: `op ${op} isn't on yet.` };
     return op === "reask"
-      ? reask(state, body, { at, by, entryRules })
+      ? reask(state, body, { at, by })
       : entryFeedback(state, body, { at, by, id });
   }
-  if (op === "ask-general")
-    return askGeneral(state, body, { at, by, id, actor, helper, entryRules });
+  if (op === "ask-general") return askGeneral(state, body, { at, by, id, actor, helper });
 
   const item = findItem(state, body?.item);
   if (!item)
@@ -1103,7 +1099,7 @@ function changeItemsOnce(current, body, context) {
     // Waiting and Parked fold an item's questions away from Rigo's Needs you, so an agent
     // can't hold an item while a question to him is open (he'd never see it). Rigo may.
     // Entry rules: parking takes what the item raised off his list instead (settleEntries).
-    const settles = entryRules && (body.status === "done" || body.status === "parked");
+    const settles = body.status === "done" || body.status === "parked";
     if (held && isAgent(by) && !settles) {
       const hidden = heldAway(item);
       if (hidden) return { error: hidden };
@@ -1168,7 +1164,7 @@ function changeItemsOnce(current, body, context) {
       comment.reply = body.reply;
     }
     // Entry rules: a status with nothing to decide is History, not a question for Rigo.
-    if (kind === "question" && entryRules && isAgent(by) && body.type === INFO_TYPE) {
+    if (kind === "question" && isAgent(by) && body.type === INFO_TYPE) {
       if (item.general)
         return {
           error:
@@ -1176,7 +1172,7 @@ function changeItemsOnce(current, body, context) {
         };
       return infoNote(state, item, { id, by, at, text });
     }
-    const ruled = kind === "question" && entryRules && isAgent(by) ? entryFields(body) : null;
+    const ruled = kind === "question" && isAgent(by) ? entryFields(body) : null;
     if (ruled?.error) return { error: ruled.error };
     if (kind === "question") {
       const options = Array.isArray(ruled?.options ?? body.options)
@@ -1573,11 +1569,8 @@ function changeItemsOnce(current, body, context) {
     const text = clip(body.text, MAX.field);
     if (!text) return { error: "Say what you need." };
     // Entry rules: a status is History; a question or approval carries its choices and pick.
-    if (entryRules && body.type === INFO_TYPE) return infoNote(state, item, { id, by, at, text });
-    const ruled =
-      entryRules && (body.kind === "question" || body.kind === "approval")
-        ? entryFields(body)
-        : null;
+    if (body.type === INFO_TYPE) return infoNote(state, item, { id, by, at, text });
+    const ruled = body.kind === "question" || body.kind === "approval" ? entryFields(body) : null;
     if (ruled?.error) return { error: ruled.error };
     const options = Array.isArray(ruled?.options ?? body.options)
       ? (ruled?.options ?? body.options)
@@ -2387,17 +2380,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
 function changeDeploys(
   state,
   body,
-  {
-    at,
-    by,
-    id,
-    actor,
-    helper = false,
-    repoBusy = null,
-    rules = false,
-    clean = false,
-    entryRules = false,
-  },
+  { at, by, id, actor, helper = false, repoBusy = null, rules = false },
 ) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
@@ -2648,12 +2631,13 @@ function changeDeploys(
       text: ask,
       at,
       answeredAt: null,
-      // With the flag: a go-ahead offers Approve and Decline, typed pre-release.
-      options: clean ? ["Approve", "Decline"] : [],
+      // A go-ahead offers Approve and Decline, typed pre-release.
+      options: ["Approve", "Decline"],
       where: "phone",
-      ...(clean ? { type: "pre-release", deployHold: current.id } : {}),
+      type: "pre-release",
+      deployHold: current.id,
       // Entry rules: built from the batch: what goes live, and what each answer does.
-      ...(entryRules ? holdFields(state, current, text) : {}),
+      ...holdFields(state, current, text),
     };
     item.comments.push({ id, kind: "note", by, at, text: `approval: ${ask}`, images: [] });
     touch(state, item, at, by);
@@ -2676,8 +2660,8 @@ function changeDeploys(
     return { state, deploy: current };
   }
   if (op === "deploy-done" || op === "deploy-failed") {
-    // With the flag: a deploy that changed nothing ended fine; it isn't a failure on his list.
-    if (clean && op === "deploy-failed" && /^\s*no change\b/i.test(text))
+    // A deploy that changed nothing ended fine; it isn't a failure on his list.
+    if (op === "deploy-failed" && /^\s*no change\b/i.test(text))
       return {
         error:
           'Nothing changed, so the deploy didn\'t fail: record it with items deploy done "No change: <why>".',

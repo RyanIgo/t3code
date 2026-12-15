@@ -808,12 +808,6 @@ async function olderChats(sub, rest) {
   console.log(`${threadId} reconciled. Rigo archives it in T3.`);
 }
 
-/** The hub's own flags, from this chat's Work Items read; {} when the hub doesn't say. */
-async function hubFlagsOf(threadId) {
-  const answer = await call(`/fleet/workitems/${encodeURIComponent(threadId)}`);
-  return answer.status === 200 ? (answer.body?.hubFlags ?? {}) : {};
-}
-
 /** `on "<what this chat is working on>"`, `ask "<a prompt Rigo can send it>"`, `waiting "<what>"|off`: the roster's cell. */
 async function rosterField(field, text) {
   const threadId = thisThread();
@@ -821,9 +815,9 @@ async function rosterField(field, text) {
   // Clearing the line ("waiting off") still works, so an old one can be taken down.
   if (field === "waiting" && value) refuseRetired('The chat\'s "waiting on you" line');
   // Entry rules: a line on the chat's card isn't on Rigo's list; a question goes there instead.
-  if (field === "ask" && value && (await hubFlagsOf(threadId)).entryRules)
+  if (field === "ask" && value)
     fail(
-      'With the entry rules on, a question for Rigo goes on his list: items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>" (or items ask <#n> … on its item). A status goes in items note <#n> "…".',
+      'A question for Rigo goes on his list: items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>" (or items ask <#n> … on its item). A status goes in items note <#n> "…".',
     );
   await changeNotes((doc, at) => {
     const mine = doc.work[threadId] ?? { items: [] };

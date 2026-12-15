@@ -19,7 +19,9 @@ const question = {
   item: "#1",
   kind: "question",
   text: "Ship the new search to everyone?",
-  options: ["Switch everyone", "Keep it for you"],
+  options: ["Switch everyone: all users get it today", "Keep it for you: only you see it"],
+  rec: "Switch everyone",
+  changes: "Who sees the new search",
   type: "question",
 };
 
@@ -168,7 +170,12 @@ describe("Feedback on an entry", () => {
         op: "reask",
         entry: "q-q1",
         text: "Ship the new search to everyone today?",
-        options: ["Switch everyone", "Keep it for you until Wednesday"],
+        options: [
+          "Switch everyone: all users get it today",
+          "Keep it for you until Wednesday: only you see it",
+        ],
+        rec: "Switch everyone",
+        changes: "Who sees the new search",
       },
       agent("r1", 3),
     ).state;

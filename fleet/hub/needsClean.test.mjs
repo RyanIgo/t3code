@@ -82,7 +82,7 @@ describe("#152 the one list's rules", () => {
     const held = changeItems(
       state,
       { op: "deploy-wait", text: "PO close goes accounting-only", item: 1 },
-      { at, by: "agent", id: "w1", hubFlags: { needsClean: true } },
+      { at, by: "agent", id: "w1" },
     );
     expect(held.error).toBeUndefined();
     expect(held.state.items[0].blocked).toMatchObject({
@@ -130,7 +130,7 @@ describe("#152 the one list's rules", () => {
     const refused = changeItems(
       state,
       { op: "deploy-failed", text: "No change made: the setting was inherited" },
-      { at, by: "agent", id: "f1", hubFlags: { needsClean: true } },
+      { at, by: "agent", id: "f1" },
     );
     expect(refused.error).toMatch(/deploy done "No change/);
   });

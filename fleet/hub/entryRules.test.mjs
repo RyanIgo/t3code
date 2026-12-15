@@ -7,12 +7,11 @@ import { ticketOnYou } from "./ticketAsk.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
-// The entry rules (hub flag entryRules): every question or approval carries its choices, what
+// The entry rules: every question or approval carries its choices, what
 // each does, a recommendation and what it changes; statuses go to History; twins merge; entries
 // leave once their item is Done or parked.
 const now = Date.parse("2026-12-15T16:00:00.000Z");
 const at = "2026-12-15T15:00:00.000Z";
-const on = { hubFlags: { entryRules: true } };
 const agent = (id, extra = {}) => ({ at, by: "agent", id, ...extra });
 const rigo = (id) => ({ at, by: "Rigo", id });
 const chats = new Map([
@@ -42,33 +41,24 @@ const goodAsk = {
 
 describe("entry rules: what a question or approval must carry", () => {
   it("refuses a question whose choices don't say what they do, and says how", () => {
-    const result = changeItems(
-      withItem(),
-      { ...goodAsk, options: ["Yes", "No"] },
-      { ...agent("q1"), ...on },
-    );
+    const result = changeItems(withItem(), { ...goodAsk, options: ["Yes", "No"] }, agent("q1"));
     expect(result.error).toMatch(/Say what each choice does/);
-    // with the flag off the old rule stands: two bare options pass
-    expect(
-      changeItems(withItem(), { ...goodAsk, options: ["Yes", "No"] }, agent("q1")).error,
-    ).toBeUndefined();
   });
 
   it("refuses one without a recommendation among its choices, or without what it changes", () => {
+    expect(changeItems(withItem(), { ...goodAsk, rec: undefined }, agent("q1")).error).toMatch(
+      /Recommend one of the choices/,
+    );
     expect(
-      changeItems(withItem(), { ...goodAsk, rec: undefined }, { ...agent("q1"), ...on }).error,
+      changeItems(withItem(), { ...goodAsk, rec: "Something else" }, agent("q1")).error,
     ).toMatch(/Recommend one of the choices/);
-    expect(
-      changeItems(withItem(), { ...goodAsk, rec: "Something else" }, { ...agent("q1"), ...on })
-        .error,
-    ).toMatch(/Recommend one of the choices/);
-    expect(
-      changeItems(withItem(), { ...goodAsk, changes: "" }, { ...agent("q1"), ...on }).error,
-    ).toMatch(/Say what it changes/);
+    expect(changeItems(withItem(), { ...goodAsk, changes: "" }, agent("q1")).error).toMatch(
+      /Say what it changes/,
+    );
   });
 
   it("files a full question with its choices, pick and what it changes, Skip kept as a button", () => {
-    const { state } = changeItems(withItem(), goodAsk, { ...agent("q1"), ...on });
+    const { state } = changeItems(withItem(), goodAsk, agent("q1"));
     const card = state.items[0].comments.find((c) => c.kind === "question");
     expect(card).toMatchObject({
       options: ["Switch everyone", "Keep it for you", "Skip / decide later"],
@@ -91,11 +81,9 @@ describe("entry rules: what a question or approval must carry", () => {
       text: "Turn on the new PO permissions?",
       options: ["Approve"],
     };
-    expect(changeItems(withItem(), approval, { ...agent("b1"), ...on }).error).toMatch(
-      /at least two choices/,
-    );
+    expect(changeItems(withItem(), approval, agent("b1")).error).toMatch(/at least two choices/);
     const stuck = { op: "block", item: "#1", kind: "stuck", text: "CI is down", type: "blocking" };
-    expect(changeItems(withItem(), stuck, { ...agent("b2"), ...on }).error).toBeUndefined();
+    expect(changeItems(withItem(), stuck, agent("b2")).error).toBeUndefined();
   });
 
   it("holds Agent asks to the rule too", () => {
@@ -105,9 +93,7 @@ describe("entry rules: what a question or approval must carry", () => {
       options: ["Yes", "No"],
       type: "question",
     };
-    expect(changeItems(emptyItems(), body, { ...agent("g1"), ...on }).error).toMatch(
-      /Say what each choice does/,
-    );
+    expect(changeItems(emptyItems(), body, agent("g1")).error).toMatch(/Say what each choice does/);
   });
 });
 
@@ -123,7 +109,7 @@ describe("entry rules: a status is History, not an ask", () => {
       },
       { op: "block", item: "#1", kind: "approval", text: "Tap Done: PR merged", type: "info" },
     ]) {
-      const { state, comment } = changeItems(withItem(), body, { ...agent("i1"), ...on });
+      const { state, comment } = changeItems(withItem(), body, agent("i1"));
       expect(comment).toMatchObject({ kind: "info", text: body.text });
       expect(state.items[0].blocked).toBeUndefined();
       expect(needsList({ dev: state }, chats, now, new Map(), [], { rules: true }).needs).toEqual(
@@ -180,7 +166,7 @@ describe("entry rules: batches and deploy holds are built from the batch", () =>
     const { state: held } = changeItems(
       state,
       { op: "deploy-wait", text: "it changes who can close a PO", item: 1 },
-      { ...agent("w1"), ...on },
+      agent("w1"),
     );
     expect(held.items[0].blocked).toMatchObject({
       options: ["Approve", "Decline"],
@@ -203,7 +189,7 @@ describe("entry rules: the same question from two chats is one entry", () => {
         rec: "Yes",
         changes: "Which workflows the HP Envy runner takes",
       },
-      { ...agent(id), ...on },
+      { ...agent(id) },
     ).state;
   const workItems = () => ({
     dev: {
@@ -225,7 +211,7 @@ describe("entry rules: the same question from two chats is one entry", () => {
     expect(list.needs).toHaveLength(1);
     expect(list.count.total).toBe(1);
     expect(list.needs[0].alsoFrom).toHaveLength(1);
-    // the flag off keeps both
+    // without the rules option both stay
     expect(needsList(workItems(), chats, now).needs).toHaveLength(2);
     // and the phone's Answer tab walks it once
     const view = needsView(workItems(), chats, [], now, {}, new Map(), [], { rules: true });
@@ -260,7 +246,7 @@ describe("entry rules: the same question from two chats is one entry", () => {
 
 describe("entry rules: entries leave when the item is Done or parked", () => {
   it("parking clears what was raised, open questions and Allow asks about it, on its History", () => {
-    let { state } = changeItems(withItem(), goodAsk, { ...agent("q1"), ...on });
+    let { state } = changeItems(withItem(), goodAsk, agent("q1"));
     state = changeItems(
       state,
       {
@@ -273,7 +259,7 @@ describe("entry rules: entries leave when the item is Done or parked", () => {
         rec: "Orders",
         changes: "Where the close flag lives",
       },
-      { ...agent("b1"), ...on },
+      agent("b1"),
     ).state;
     state.chatAsks = [
       {
@@ -286,18 +272,10 @@ describe("entry rules: entries leave when the item is Done or parked", () => {
       },
     ];
     expect(needsList({ dev: state }, chats, now).needs).toHaveLength(3);
-    // the old rule refuses parking an item with a question open; the entry rules settle it
-    expect(
-      changeItems(
-        state,
-        { op: "status", item: "#1", status: "parked", reason: "after Friday" },
-        agent("s0"),
-      ).error,
-    ).toBeTruthy();
     const parked = changeItems(
       state,
       { op: "status", item: "#1", status: "parked", reason: "after Friday" },
-      { ...agent("s1"), ...on },
+      agent("s1"),
     ).state;
     expect(parked.items[0].blocked).toBeUndefined();
     expect(parked.chatAsks[0].answeredAt).toBe(at);
@@ -400,7 +378,7 @@ describe("entry rules: tickets on Rigo count through a real question", () => {
         rec: "main",
         changes: "What production runs",
       },
-      { ...agent("g1"), ...on },
+      agent("g1"),
     ).state;
     const result = ticketOnYou(doc, "t1", { state: "you", waitingFor: "branch" }, at, "s1");
     expect(result.ticket.state).toBe("you");
@@ -436,12 +414,12 @@ describe("entry rules: a chat blocked on a prompt in T3 is on the list", () => {
       }),
     ]);
     expect(list.count.byRepo["Custom portal"].total).toBe(1);
-    // the flag off lists nothing
+    // without the rules option nothing is listed
     expect(needsList({}, new Map(), now, new Map(), [], { waiting }).needs).toEqual([]);
   });
 
   it("isn't listed again when the chat already has an entry", () => {
-    const state = changeItems(withItem(), goodAsk, { ...agent("q1"), ...on }).state;
+    const state = changeItems(withItem(), goodAsk, agent("q1")).state;
     const list = needsList({ fe: state }, new Map(), now, new Map(), [], {
       rules: true,
       waiting,

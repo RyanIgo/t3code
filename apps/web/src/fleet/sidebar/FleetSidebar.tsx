@@ -14,32 +14,17 @@ import { cn } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { useUiStateStore } from "~/uiStateStore";
 
-import {
-  buildByRepo,
-  buildNow,
-  type FleetChat,
-  type NowEntry,
-  type NowReason,
-} from "./fleetSidebar.logic";
+import { buildByRepo, type FleetChat } from "./fleetSidebar.logic";
 import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
 import { useOnHub } from "../onHub";
 import { showHomeChats, usePhonePanel } from "../desktopHome/homeSidebar";
 import { useHubHome } from "../phoneRepos/phoneReposData";
-import {
-  clearReminder,
-  needContext,
-  needLink,
-  needTag,
-  reminderLink,
-  reminderTag,
-  useNeeds,
-} from "../needs/needsData";
-import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
+import { clearReminder, needLink, reminderLink, reminderTag, useNeeds } from "../needs/needsData";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
 import { useSidebarMobile } from "~/components/ui/sidebar";
 import { RepoAgentPanel } from "./RepoAgentCards";
-import { useOneList, useOneListOn, WordChips } from "../needs/OneList";
+import { useOneList, WordChips } from "../needs/OneList";
 import { NEED_WORD, type OneList, repoPart } from "../needs/oneList.logic";
 import { PinnedList, type PinnedChatInfo, SidebarViewSwitch, useSidebarView } from "./SidebarViews";
 
@@ -53,15 +38,6 @@ type FleetSidebarView = typeof FleetSidebarView.Type;
 const VIEW_KEY = "t3-fleet:sidebar-view";
 const COLLAPSED_KEY = "t3-fleet:sidebar-collapsed-repos";
 const Collapsed = Schema.Array(Schema.String);
-
-const REASONS: Record<NowReason, string> = {
-  approval: "Needs your approval",
-  question: "Asks you",
-  ticket: "Ticket on you",
-  waiting: "Waiting on you",
-  failed: "Failed",
-  finished: "Finished, not opened",
-};
 
 /** Which view the sidebar shows, and whether the fleet views apply (T3 opened from the hub). */
 export function useFleetSidebarView() {
@@ -119,25 +95,13 @@ export function useFleetChats(quietKeys: ReadonlySet<string>): {
 export function FleetSidebarTabs({
   view,
   onChange,
-  quietKeys,
 }: {
   view: FleetDrawerView;
   onChange: (view: FleetDrawerView) => void;
   quietKeys: ReadonlySet<string>;
 }) {
-  const { chats } = useFleetChats(quietKeys);
-  const hub = useHubSidebar();
-  const needsList = useNeeds();
-  // #95: the one Needs you number, the same as the home and the phone.
-  const needsYou = useNeedsYouCount();
-  // With the one list on, Me's number is that list's (test cards too).
-  const oneListOn = useOneListOn();
-  const list = useOneList();
-  const nowCount = oneListOn
-    ? list.total
-    : needsYou
-      ? needsYou.total
-      : buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
+  // Me's number is the one list's (test cards too).
+  const nowCount = useOneList().total;
   return (
     <SidebarViewSwitch
       view={view === "now" || view === "all" ? "needs" : view}
@@ -173,9 +137,7 @@ export function FleetSidebarList({
   const hub = useHubSidebar();
   const homeRepos = useHubHome().repos;
   const repoApps = homeRepos.map((repo) => repo.app);
-  const { needs, reminders = [] } = useNeeds();
-  const needsYou = useNeedsYouCount();
-  const oneListOn = useOneListOn();
+  const { reminders = [] } = useNeeds();
   const list = useOneList();
   const [collapsed, setCollapsed] = useLocalStorage<readonly string[], readonly string[]>(
     COLLAPSED_KEY,
@@ -224,48 +186,6 @@ export function FleetSidebarList({
   }
 
   if (view === "now") {
-    const entries = buildNow(chats, hub);
-    // #27: what agents raised to Rigo, from every chat, above the rest.
-    const raised = needs.flatMap((need) => {
-      const thread = [...byKey.values()].find(
-        (shell) => shell.environmentId === need.environmentId && shell.id === need.threadId,
-      );
-      return thread ? [{ need, thread }] : [];
-    });
-    // #95: the heading carries the one Needs you number (test cards too), with its groups.
-    const needsSection =
-      raised.length === 0 && !needsYou?.total ? null : (
-        <section>
-          <Caption>
-            Needs you ({needsYou ? needsYou.total : raised.length})
-            {needsYou ? <NeedsGroupsLine count={needsYou} className="ms-1.5 text-2xs" /> : null}
-          </Caption>
-          <ul className="flex flex-col gap-px">
-            {raised.map(({ need, thread }) => (
-              <li key={need.id}>
-                {renderThread(thread)}
-                <div
-                  className={cn(
-                    "-mt-0.5 px-2 pb-1 text-2xs leading-snug",
-                    need.urgent ? "text-destructive" : "text-warning",
-                  )}
-                >
-                  <div className="truncate font-medium">
-                    {needTag(need)}
-                    {" · "}
-                    {needContext(need)}
-                  </div>
-                  <div className="line-clamp-2">{need.text}</div>
-                  {/* Any pick closes the drawer, whether the link opens here or in a new tab. */}
-                  <span className="contents" onClickCapture={closeDrawer}>
-                    <OpenNeedLink look="text" link={needLink(need)} />
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      );
     // #8: what Rigo asked his phone to remind him of once he's at a computer.
     const remindersSection =
       reminders.length === 0 ? null : (
@@ -311,70 +231,9 @@ export function FleetSidebarList({
         </section>
       );
     // Me is the one list, by repo then agent, and nothing else counts.
-    if (oneListOn)
-      return (
-        <div className="flex flex-col px-2" aria-label="Waiting on you">
-          <SidebarOneList list={list} onPicked={closeDrawer} />
-          {remindersSection}
-        </div>
-      );
-    if (entries.length === 0 && (needsSection !== null || remindersSection !== null))
-      return (
-        <div className="flex flex-col px-2" aria-label="Waiting on you">
-          {needsSection}
-          {remindersSection}
-        </div>
-      );
-    if (entries.length === 0)
-      return (
-        <p className="px-2 py-8 text-center text-xs text-sidebar-muted-foreground">
-          Nothing needs you right now.
-        </p>
-      );
-    const sections: { title: string; entries: NowEntry[] }[] = [];
-    for (const entry of entries) {
-      const title = entry.kind === "ticket" ? REASONS.ticket : REASONS[entry.reason];
-      const last = sections.at(-1);
-      if (last?.title === title) last.entries.push(entry);
-      else sections.push({ title, entries: [entry] });
-    }
     return (
       <div className="flex flex-col px-2" aria-label="Waiting on you">
-        {needsSection}
-        {sections.map((section) => (
-          <section key={section.title}>
-            <Caption>
-              {section.title} ({section.entries.length})
-            </Caption>
-            <ul className="flex flex-col gap-px">
-              {section.entries.map((entry) =>
-                entry.kind === "ticket" ? (
-                  <li key={`ticket:${entry.ticket.id}`}>
-                    <button
-                      type="button"
-                      onClick={() => openRepoPage(entry.ticket.app, entry.ticket.id)}
-                      className="flex w-full cursor-pointer flex-col rounded-md px-2 py-1.5 text-left hover:bg-sidebar-row-hover"
-                    >
-                      <span className="w-full truncate text-sm">{entry.ticket.title}</span>
-                      <span className="w-full truncate text-2xs text-sidebar-muted-foreground">
-                        {entry.ticket.app} · {entry.ticket.waitingFor}
-                      </span>
-                    </button>
-                  </li>
-                ) : (
-                  <li key={entry.chat.key}>
-                    {byKey.get(entry.chat.key) ? renderThread(byKey.get(entry.chat.key)!) : null}
-                    {entry.app || entry.label || entry.detail ? (
-                      <div className="-mt-0.5 truncate px-2 pb-1 text-2xs text-sidebar-muted-foreground">
-                        {[entry.app, entry.label, entry.detail].filter(Boolean).join(" · ")}
-                      </div>
-                    ) : null}
-                  </li>
-                ),
-              )}
-            </ul>
-          </section>
-        ))}
+        <SidebarOneList list={list} onPicked={closeDrawer} />
         {remindersSection}
       </div>
     );
@@ -414,16 +273,10 @@ export function FleetSidebarList({
                 <span className={cn("truncate", empty && "text-sidebar-muted-foreground")}>
                   {section.app}
                 </span>
-                {oneListOn ? (
-                  <WordChips
-                    words={repoPart(list, section.app).words}
-                    total={repoPart(list, section.app).total}
-                  />
-                ) : section.needsYou > 0 ? (
-                  <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
-                    {section.needsYou}
-                  </span>
-                ) : null}
+                <WordChips
+                  words={repoPart(list, section.app).words}
+                  total={repoPart(list, section.app).total}
+                />
               </button>
             </div>
             {isCollapsed || empty ? null : (

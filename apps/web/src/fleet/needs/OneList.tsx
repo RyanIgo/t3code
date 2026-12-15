@@ -2,7 +2,6 @@ import { cn } from "~/lib/utils";
 
 import { useItemsHome } from "../home/itemsHomeData";
 import { useHubHome } from "../phoneRepos/phoneReposData";
-import { useReleaseFlag } from "../releaseFlags";
 import { useNeeds } from "./needsData";
 import {
   NEED_WORD,
@@ -14,12 +13,7 @@ import {
   wordsText,
 } from "./oneList.logic";
 
-/** Every screen reads the one hub list, grouped by repo then agent (Dev stage while Rigo tries it). */
-const ONE_LIST_FLAG = "a95a7bc8224d";
-
-export const useOneListOn = () => useReleaseFlag(ONE_LIST_FLAG);
-
-/** The one list from what the screens already read (Needs you, the repos, the Work Items summary). */
+/** Every screen reads the one hub list, grouped by repo then agent: the one list from what the screens already read (Needs you, the repos, the Work Items summary). */
 export function useOneList(): OneList {
   const needs = useNeeds();
   const repos = useHubHome().repos;

@@ -68,7 +68,16 @@ describe("waiting and parked", () => {
     let state = withCheck();
     state = step(
       state,
-      { op: "block", type: "blocking", item: 1, kind: "question", text: "Which export?" },
+      {
+        op: "block",
+        type: "blocking",
+        item: 1,
+        kind: "question",
+        text: "Which export?",
+        options: ["One: go with one", "Two: go with two"],
+        rec: "One",
+        changes: "What happens next",
+      },
       "agent",
     );
     expect(needsList({ a: state }, chats, now).needs).toHaveLength(1);
@@ -149,7 +158,16 @@ describe("waiting and parked", () => {
     expect(working.items[0]).toMatchObject({ status: "agent" });
     const raised = step(
       parked,
-      { op: "block", type: "blocking", item: 1, kind: "approval", text: "Spend $20?" },
+      {
+        op: "block",
+        type: "blocking",
+        item: 1,
+        kind: "approval",
+        text: "Spend $20?",
+        options: ["One: go with one", "Two: go with two"],
+        rec: "One",
+        changes: "What happens next",
+      },
       "agent",
     );
     expect(raised.items[0].status).toBe("agent");

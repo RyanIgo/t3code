@@ -9,7 +9,6 @@ import {
   opensInside,
   reviewGroups,
   whereCounts,
-  withoutTests,
 } from "./reviewQueueData";
 
 const row = (extra: Partial<ReviewRow>): ReviewRow => ({
@@ -31,16 +30,6 @@ const row = (extra: Partial<ReviewRow>): ReviewRow => ({
 });
 
 describe("review queue (#109)", () => {
-  it("takes test cards out of the Needs you number", () => {
-    expect(withoutTests({ total: 21, answer: 16, approve: 2, problems: 0, test: 3 })).toEqual({
-      total: 18,
-      answer: 16,
-      approve: 2,
-      problems: 0,
-      test: 0,
-    });
-  });
-
   it("groups by chat, the longest-waiting chat first, rows oldest first", () => {
     const groups = reviewGroups([
       row({ id: "1", threadId: "b", at: "2026-12-14T12:00:00Z" }),

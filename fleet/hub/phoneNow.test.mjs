@@ -12,11 +12,19 @@ const step = (state, body, at, by = "Rigo") => {
 const chats = new Map([["a", { environmentId: "e1", title: "Precon" }]]);
 const now = Date.parse("2026-12-07T10:10:00Z");
 
+/** What a question or approval carries under the entry rules: what each choice does, a pick, what it changes. */
+const ruled = {
+  options: ["Reboot: restart it tonight", "Wait: leave it until Monday"],
+  rec: "Reboot",
+  changes: "When the sync runs again",
+};
+
 function raised(kind, extra = {}) {
   const s = step(emptyItems(), { op: "create", title: "Datto sync" }, "2026-12-07T10:00:00Z");
+  const rules = kind === "question" || kind === "approval" ? ruled : {};
   return step(
     s,
-    { op: "block", type: "blocking", item: 1, kind, text: "Needs a reboot", ...extra },
+    { op: "block", type: "blocking", item: 1, kind, text: "Needs a reboot", ...rules, ...extra },
     "2026-12-07T10:01:00Z",
     "agent",
   );
@@ -44,7 +52,7 @@ describe("phone or computer", () => {
   });
 
   it("'Not doable from my phone' moves a question to the computer and out of Answer, and back", () => {
-    const asked = raised("question", { options: ["A", "B"] });
+    const asked = raised("question");
     expect(needsView({ a: asked }, chats, [], now).asks).toHaveLength(1);
     const parked = step(asked, { op: "not-phone", item: 1 }, "2026-12-07T10:02:00Z");
     expect(parked.items[0].blocked.answeredAt).toBeNull();
@@ -71,7 +79,9 @@ describe("the phone's Now", () => {
         kind: "question",
         type: "question",
         text: "Which round?",
-        options: ["March", "May"],
+        options: ["March: bid in the March round", "May: bid in the May round"],
+        rec: "March",
+        changes: "Which round the alternates go in",
       },
       "2026-12-07T10:01:00Z",
       "agent",
@@ -84,7 +94,9 @@ describe("the phone's Now", () => {
         kind: "question",
         type: "question",
         text: "Own column?",
-        options: ["Yes", "No"],
+        options: ["Yes: alternates get their own column", "No: alternates stay in the base column"],
+        rec: "Yes",
+        changes: "Where alternates show on the sheet",
       },
       "2026-12-07T10:02:00Z",
       "agent",
@@ -266,7 +278,9 @@ describe("one Needs you (#99)", () => {
         kind: "question",
         type: "question",
         text: "Blue or green?",
-        options: ["Blue", "Green"],
+        options: ["Blue: the brand blue header", "Green: the old green header"],
+        rec: "Blue",
+        changes: "The header colour",
       },
       "2026-12-07T10:02:00Z",
       "agent",

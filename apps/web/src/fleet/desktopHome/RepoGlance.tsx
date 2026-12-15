@@ -14,14 +14,12 @@ import { cn } from "~/lib/utils";
 
 import { OtherChatsList, SupportChatsList } from "../chatRole/ChatRoleSelect";
 import { useHubUpdates } from "../machines/machineUpdates";
-import { useNeeds } from "../needs/needsData";
-import { useReleaseFlag } from "../releaseFlags";
 import { type Agent, type AgentChat, agentChat, type RepoPage } from "../phoneRepos/phoneReposData";
 import { Linked } from "../workItems/LinkedText";
 import { type Deploy, timeAgo } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
 import { cardThreadIds, type ChatData, RepoCards } from "./RepoCards";
-import { useOneList, useOneListOn, WordChips } from "../needs/OneList";
+import { useOneList, WordChips } from "../needs/OneList";
 import { batchesIn, repoPart } from "../needs/oneList.logic";
 import {
   type AgentGlance,
@@ -104,23 +102,10 @@ function GlanceBody(props: {
   const deploys = deployGlance([...data.values()].map((entry) => entry.meta));
   const machines = machineStates(useHubUpdates(), nowMs);
   const glances = views.flatMap((view) => (view.glance ? [view.glance] : []));
-  const ticketsOnYou = page.tickets.filter((ticket) => ticket.state === "you").length;
-  // With the hub's one-list flag: the hub's count for this repo, every chat of it (tickets, extra
-  // dev chats). With the one list on: this repo's part of it, the only count of what needs Rigo.
-  const hubCount = useReleaseFlag("4d28f037c2a8");
-  const byRepo = useNeeds().count?.byRepo;
-  const repoCount = byRepo?.[page.app];
-  const oneListOn = useOneListOn();
-  const whole = useOneList();
-  const list = oneListOn ? repoPart(whole, page.app) : null;
+  // This repo's part of the one list, the only count of what needs Rigo.
+  const list = repoPart(useOneList(), page.app);
   const stats = {
-    needsYou: list
-      ? list.total
-      : hubCount && byRepo
-        ? repoCount
-          ? repoCount.total - repoCount.test
-          : 0
-        : glances.reduce((sum, g) => sum + g.needsYou.length, 0) + ticketsOnYou,
+    needsYou: list.total,
     helpers: glances.reduce((sum, g) => sum + g.helpers.length, 0),
     building: glances.reduce((sum, g) => sum + g.helpers.filter((h) => !h.waiting).length, 0),
     open: glances.reduce((sum, g) => sum + g.open, 0),
@@ -134,9 +119,9 @@ function GlanceBody(props: {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat
           value={stats.needsYou}
-          label={list ? "waiting on you" : "need you"}
+          label="waiting on you"
           tone="you"
-          chips={list ? <WordChips words={list.words} total={list.total} noNumber /> : null}
+          chips={<WordChips words={list.words} total={list.total} noNumber />}
         />
         <Stat
           value={stats.helpers}

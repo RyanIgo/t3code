@@ -35,7 +35,9 @@ function busyChat() {
     kind: "question",
     type: "question",
     text: "Trade or %?",
-    options: ["Trade", "%"],
+    options: ["Trade: go with Trade", "%: go with %"],
+    rec: "Trade",
+    changes: "What happens next",
   });
   state = step(state, {
     op: "block",
@@ -43,6 +45,9 @@ function busyChat() {
     item: 2,
     kind: "approval",
     text: "Ship it?",
+    options: ["Approve: ship it today", "Decline: hold it"],
+    rec: "Approve",
+    changes: "Whether it ships",
   });
   state = step(state, {
     op: "block",
@@ -64,7 +69,9 @@ function busyChat() {
     op: "ask-general",
     type: "question",
     text: "Push to production?",
-    options: ["Yes", "No"],
+    options: ["Yes: go with Yes", "No: go with No"],
+    rec: "Yes",
+    changes: "What happens next",
   });
   return state;
 }

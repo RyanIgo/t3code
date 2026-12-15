@@ -48,7 +48,9 @@ describe("#74: a helper's question goes to its dev thread first", () => {
       kind: "question",
       type: "question",
       text: "Stamp every repo page, or only the ones with a record?\nThe record has the app.",
-      options: ["Every page", "Only with a record"],
+      options: ["Every page: go with Every page", "Only with a record: go with Only with a record"],
+      rec: "Every page",
+      changes: "What happens next",
       by: "agent",
     };
     const asked = step(state, body, 1, asHelper);
@@ -92,7 +94,9 @@ describe("#74: a helper's question goes to its dev thread first", () => {
         kind: "question",
         type: "question",
         text: "Which?",
-        options: ["A", "B"],
+        options: ["A: go with A", "B: go with B"],
+        rec: "A",
+        changes: "What happens next",
       },
       1,
     ).state;
@@ -110,7 +114,9 @@ describe("#74: a helper's question goes to its dev thread first", () => {
         kind: "question",
         type: "question",
         text: "Which table?",
-        options: ["A", "B"],
+        options: ["A: go with A", "B: go with B"],
+        rec: "A",
+        changes: "What happens next",
       },
       1,
       asHelper,
@@ -134,7 +140,9 @@ describe("#74: a helper's question goes to its dev thread first", () => {
         kind: "question",
         type: "question",
         text: "Ship today?",
-        options: ["Yes", "No"],
+        options: ["Yes: go with Yes", "No: go with No"],
+        rec: "Yes",
+        changes: "What happens next",
       },
       3,
     );
@@ -153,7 +161,9 @@ describe("#74: a helper's question goes to its dev thread first", () => {
         kind: "question",
         type: "question",
         text: "Change the login screen?",
-        options: ["Yes", "No"],
+        options: ["Yes: go with Yes", "No: go with No"],
+        rec: "Yes",
+        changes: "What happens next",
       },
       1,
       asHelper,
@@ -189,6 +199,9 @@ describe("#74: a helper's question goes to its dev thread first", () => {
       kind: "question",
       text: "Run the deploy script?",
       by: "agent",
+      options: ["One: go with one", "Two: go with two"],
+      rec: "One",
+      changes: "What happens next",
     };
     state = step(state, { ...body, text: "Which column holds the app?" }, 1, asHelper).state;
     expect(state.items[0].blocked.routed).toBe(HELPER);
@@ -213,7 +226,16 @@ describe("#74: a helper's question goes to its dev thread first", () => {
 
   it("a helper's approval to deploy is refused; other approvals and the dev thread's still go", () => {
     const state = withItem();
-    const approval = (text) => ({ op: "block", type: "blocking", item: 1, kind: "approval", text });
+    const approval = (text) => ({
+      op: "block",
+      type: "blocking",
+      item: 1,
+      kind: "approval",
+      text,
+      options: ["Approve: go ahead", "Decline: don't"],
+      rec: "Approve",
+      changes: "Whether it runs",
+    });
     expect(apply(state, approval("OK to run the deploy script?"), 1, asHelper).error).toMatch(
       /never deploys/,
     );
@@ -240,7 +262,9 @@ describe("#74: a helper's question goes to its dev thread first", () => {
         kind: "question",
         type: "question",
         text: "Which?",
-        options: ["A", "B"],
+        options: ["A: go with A", "B: go with B"],
+        rec: "A",
+        changes: "What happens next",
       },
       2,
       asHelper,
@@ -300,7 +324,9 @@ describe("#75: decisions land on the Work Item, wherever they're made", () => {
         kind: "question",
         type: "question",
         text: "Schedule how?",
-        options: ["A", "Skip / decide later"],
+        options: ["A: go with A", "Skip / decide later", "Other: something else"],
+        rec: "A",
+        changes: "What happens next",
       },
       1,
     );
@@ -326,7 +352,9 @@ describe("#75: decisions land on the Work Item, wherever they're made", () => {
         kind: "question",
         type: "question",
         text: "Trade or %?",
-        options: ["Trade", "%"],
+        options: ["Trade: go with Trade", "%: go with %"],
+        rec: "Trade",
+        changes: "What happens next",
       },
       1,
     );
@@ -357,7 +385,9 @@ describe("#75: decisions land on the Work Item, wherever they're made", () => {
         item: 1,
         kind: "approval",
         text: "Drop column?",
-        options: ["Yes", "No"],
+        options: ["Yes: go with Yes", "No: go with No"],
+        rec: "Yes",
+        changes: "What happens next",
       },
       1,
     ).state;

@@ -83,7 +83,9 @@ describe("#114: the wake says where a helper's question went, and the dev thread
     kind: "question",
     type: "question",
     text: "Archive the 302 chats now?",
-    options: ["Yes", "Later"],
+    options: ["Yes: go with Yes", "Later: go with Later"],
+    rec: "Yes",
+    changes: "What happens next",
     by: "agent",
   };
   const wakeFor = (state, asked, body = ask) => {
@@ -131,6 +133,9 @@ describe("#114: the wake says where a helper's question went, and the dev thread
       kind: "question",
       type: "question",
       text: "Which machine runs the batch?",
+      options: ["One: go with one", "Two: go with two"],
+      rec: "One",
+      changes: "What happens next",
       by: "agent",
     };
     const blocked = step(withItem(), body, 1, { actor: HELPER, role: "helper" });
@@ -201,21 +206,35 @@ describe("#115: Waiting or Parked can't hide a question from Rigo", () => {
         kind: "question",
         type: "question",
         text: "Mark up the mockup, then I build it.",
-        options: ["Done", "Skip"],
+        options: ["Done: go with Done", "Skip", "Other: something else"],
+        rec: "Done",
+        changes: "What happens next",
       },
       1,
       asDev,
     );
   };
 
-  it("the agent's move to Waiting or Parked is refused while it's open, with how to resolve it", () => {
+  it("the agent's move to Waiting is refused while it's open, with how to resolve it", () => {
     const { state, comment } = withQuestion();
     expect(needs(state)).toHaveLength(1);
-    for (const status of ["waiting", "parked"]) {
-      const result = run(state, { op: "status", item: 1, status, reason: "on Rigo" }, 2, asDev);
-      expect(result.error).toMatch(/hide it from his Needs you/);
-      expect(result.error).toContain(`items unask 1 ${comment.id.slice(0, 8)}`);
-    }
+    const result = run(
+      state,
+      { op: "status", item: 1, status: "waiting", reason: "on Rigo" },
+      2,
+      asDev,
+    );
+    expect(result.error).toMatch(/hide it from his Needs you/);
+    expect(result.error).toContain(`items unask 1 ${comment.id.slice(0, 8)}`);
+    // Parking settles it instead: the question leaves his list, noted on the History.
+    const parked = run(
+      state,
+      { op: "status", item: 1, status: "parked", reason: "on Rigo" },
+      2,
+      asDev,
+    );
+    expect(parked.error).toBeUndefined();
+    expect(needs(parked.state)).toEqual([]);
     // Other moves are fine.
     expect(run(state, { op: "status", item: 1, status: "agent" }, 2, asDev).error).toBeUndefined();
   });
@@ -246,7 +265,16 @@ describe("#115: Waiting or Parked can't hide a question from Rigo", () => {
     const { state } = step(emptyItems(), { op: "create", title: "Mockup" }, 0, asRigo);
     const blocked = step(
       state,
-      { op: "block", item: 1, kind: "question", type: "question", text: "Which layout?" },
+      {
+        op: "block",
+        item: 1,
+        kind: "question",
+        type: "question",
+        text: "Which layout?",
+        options: ["One: go with one", "Two: go with two"],
+        rec: "One",
+        changes: "What happens next",
+      },
       1,
       asDev,
     ).state;
@@ -331,7 +359,9 @@ describe("the helper-question wake and escalations agree with needsList", () => 
     kind: "question",
     type: "question",
     text: "Which layout?",
-    options: ["A", "B"],
+    options: ["A: go with A", "B: go with B"],
+    rec: "A",
+    changes: "What happens next",
     by: "agent",
     ...over,
   });
@@ -341,6 +371,9 @@ describe("the helper-question wake and escalations agree with needsList", () => 
     kind: "question",
     type: "question",
     text: "Which machine?",
+    options: ["One: go with one", "Two: go with two"],
+    rec: "One",
+    changes: "What happens next",
   };
   const withItem = () =>
     step(emptyItems(), { op: "create", title: "Fleet audit" }, 0, asRigo).state;
@@ -385,7 +418,7 @@ describe("the helper-question wake and escalations agree with needsList", () => 
     // Rules off: the helper's block goes to the dev thread first, so the item may be parked.
     let state = step(withItem(), block, 1, { actor: HELPER }).state;
     expect(state.items[0].blocked.routed).toBe(HELPER);
-    state = step(state, { op: "status", item: 1, status: "parked", reason: "next week" }, 2).state;
+    state = step(state, { op: "status", item: 1, status: "waiting", reason: "next week" }, 2).state;
     expect(needs(state)).toEqual([]);
     state = step(state, { op: "escalate", item: 1, question: "block" }, 3).state;
     expect(state.items[0].status).toBe("test");

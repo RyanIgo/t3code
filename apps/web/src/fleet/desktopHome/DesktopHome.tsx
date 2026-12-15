@@ -63,7 +63,7 @@ import { useSidebar } from "~/components/ui/sidebar";
 import { linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
 import { RepoAgentPanel } from "../sidebar/RepoAgentCards";
-import { useOneList, useOneListOn, WordChips } from "../needs/OneList";
+import { useOneList, WordChips } from "../needs/OneList";
 import {
   NEED_WORD,
   type NeedWord,
@@ -120,13 +120,12 @@ export function useHomeWalk(search: FleetHubSearch) {
     data.toTest,
     data.typeOrder ? { order: data.typeOrder, firstRoles: data.firstRoles ?? [] } : null,
   );
-  // With the one list on, Me reads the hub's list by repo, then agent, and J / K walk it so.
-  const oneListOn = useOneListOn();
+  // Me reads the hub's list by repo, then agent, and J / K walk it so.
   const list = useOneList();
-  const byRepo = oneListOn ? meLayout(list, walked.listed) : null;
+  const byRepo = meLayout(list, walked.listed);
   const { groups, testsInOrder } = walked;
-  const listed = byRepo ? byRepo.rows : walked.listed;
-  const keys = byRepo ? byRepo.keys : walked.keys;
+  const listed = byRepo.rows;
+  const keys = byRepo.keys;
   const total = keys.length;
   const show = (next: HomeOpen | null, replace = false) => {
     // #95: a repo opens at its own address, /repos/<name>.
@@ -994,14 +993,11 @@ function ReposList(props: {
   readonly nowMs: number;
   readonly onOpen: (app: string) => void;
 }) {
-  const phone = useUrgentRows().data;
   const [showQuiet, setShowQuiet] = useState(false);
   // One number and the four words from the one list, the same as Me and the repo page.
-  const oneListOn = useOneListOn();
   const list = useOneList();
   const waiting = new Map(
     props.repos.map((repo) => {
-      if (!oneListOn) return [repo.app, waitingFor(repo.app, phone, repo)];
       const part = repoPart(list, repo.app);
       return [repo.app, { chips: [], total: part.total, red: part.words.fix }];
     }),
@@ -1036,7 +1032,7 @@ function ReposList(props: {
               <RepoRow
                 repo={repo}
                 chips={(waiting.get(repo.app) ?? empty).chips}
-                part={oneListOn ? repoPart(list, repo.app) : null}
+                part={repoPart(list, repo.app)}
                 nowMs={props.nowMs}
                 onOpen={() => props.onOpen(repo.app)}
               />

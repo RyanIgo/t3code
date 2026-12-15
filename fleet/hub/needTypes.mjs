@@ -75,7 +75,7 @@ export function byNeedOrder(a, b) {
   );
 }
 
-// Entry rules (hub flag entryRules): a question or approval is a decision Rigo can make from the
+// Entry rules: a question or approval is a decision Rigo can make from the
 // entry alone. "info" is a status with nothing to decide: it goes to the item's History instead.
 export const INFO_TYPE = "info";
 

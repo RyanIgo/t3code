@@ -11,11 +11,10 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
 import { showHomeChats } from "../desktopHome/homeSidebar";
-import { useNeedsYouCount } from "../needs/needsCount";
-import { useOneList, useOneListOn } from "../needs/OneList";
+import { useOneList } from "../needs/OneList";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
-import { urgentCount, usePhoneNow } from "../phoneNow/phoneNowData";
+import { usePhoneNow } from "../phoneNow/phoneNowData";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { useReleaseFlag } from "../releaseFlags";
 import { PHONE_SEND_FLAG, phoneTab } from "./phoneTabs";
@@ -57,12 +56,8 @@ export function PhoneTabBar() {
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const phone = usePhoneNow();
   const openRepos = useOpenReposPanel();
-  // #95: the Now badge is the one Needs you number, the same on every screen.
-  const needsYou = useNeedsYouCount();
-  // With the one list on, the badge is that list's number, the same as Me.
-  const oneListOn = useOneListOn();
-  const list = useOneList();
-  const badge = oneListOn ? list.total : needsYou ? needsYou.total : urgentCount(phone);
+  // The badge is the one list's number, the same as Me.
+  const badge = useOneList().total;
   const typing = useTyping();
   // Focus inside a hub page's frame never reaches this document; the keyboard itself does (#5).
   const keyboardOpen = useSoftwareKeyboardOpen();

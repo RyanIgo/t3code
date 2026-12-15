@@ -191,12 +191,6 @@ export function withoutSnoozedRows(
 export const needWhere = (need: Need): "phone" | "computer" =>
   need.where ?? (need.kind === "approval" || need.kind === "question" ? "phone" : "computer");
 
-/** The red count on the Now tab: urgent rows, less the questions that wait on the Answer tab. */
-export const urgentCount = (data: PhoneNow): number =>
-  data.needs.filter(
-    (need) => need.urgent && !(need.kind === "question" && needWhere(need) === "phone"),
-  ).length + data.hotfixes.length;
-
 const URL_PATTERN = /https?:\/\/[^\s)\]>]+/g;
 
 /** A short label for a link: "PR #n" or "Issue #n" for GitHub, otherwise the site's name. */

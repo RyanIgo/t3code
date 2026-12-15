@@ -29,7 +29,13 @@ const PUSH = {
   op: "ask-general",
   type: "question",
   text: "Push to production?",
-  options: ["Push now", "Wait for tonight", "Skip / decide later"],
+  options: [
+    "Push now: go with Push now",
+    "Wait for tonight: go with Wait for tonight",
+    "Skip / decide later",
+  ],
+  rec: "Push now",
+  changes: "What happens next",
 };
 const needs = (state) => needsList({ [DEV]: state }, new Map(), Date.parse(at(59))).needs;
 const phone = (state) => needsView({ [DEV]: state }, new Map(), [], Date.parse(at(59)));
@@ -45,6 +51,8 @@ describe("#90: the pinned Agent asks entry", () => {
       kind: "question",
       text: "Push to production?",
       options: ["Push now", "Wait for tonight", "Skip / decide later"],
+      rec: "Push now",
+      changes: "What happens next",
       answer: null,
     });
     const view = itemsView(state);
@@ -62,7 +70,7 @@ describe("#90: the pinned Agent asks entry", () => {
         { op: "ask-general", type: "question", text: "Ship?", options: ["Yes"] },
         1,
       ).error,
-    ).toMatch(/two options/);
+    ).toMatch(/at least two choices/);
     expect(apply(emptyItems(), { ...PUSH, text: "" }, 1).error).toMatch(/needs text/);
     const first = step(emptyItems(), PUSH, 1).state;
     const again = step(first, PUSH, 2);
@@ -93,6 +101,8 @@ describe("#90: the pinned Agent asks entry", () => {
         kind: "question",
         text: "Push to production?",
         options: ["Push now", "Wait for tonight", "Skip / decide later"],
+        rec: "Push now",
+        changes: "What happens next",
       },
     ]);
     expect(phone(state).asks).toMatchObject([

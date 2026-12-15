@@ -1,4 +1,4 @@
-// Entry rules on the running hub (hub flag cf51b40d6e20 on): the same question from two chats is
+// Entry rules on the running hub: the same question from two chats is
 // one Needs you entry, and Rigo's one answer reaches both chats.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -75,7 +75,6 @@ beforeAll(async () => {
         HUB_OWNERS: "rigo@example.com",
         HUB_GITHUB_TOKEN: "",
         HUB_WHO_MAY: "on",
-        HUB_FLAG_cf51b40d6e20: "on",
         // Not a chat-token test: tokens are off here (chatTokensServer covers them).
         HUB_CHAT_TOKENS: "off",
       },

@@ -31,10 +31,18 @@ describe("#107 Needs you types", () => {
       item: 1,
       kind: "question",
       text: "Trade or %?",
-      options: ["A", "B"],
+      options: ["A: go with A", "B: go with B"],
+      rec: "A",
+      changes: "What happens next",
     };
     expect(run(state, ask, T(2)).error).toMatch(/--type/);
-    const general = { op: "ask-general", text: "Push?", options: ["Yes", "No"] };
+    const general = {
+      op: "ask-general",
+      text: "Push?",
+      options: ["Yes: push now", "No: wait"],
+      rec: "Yes",
+      changes: "When it ships",
+    };
     expect(run(state, general, T(2)).error).toMatch(/--type/);
     expect(run(state, { ...block, type: "urgent" }, T(2)).error).toMatch(/type is one of/);
     // Agent asks isn't about one item, so it can't wait for an item's deploy.
@@ -54,10 +62,11 @@ describe("#107 Needs you types", () => {
         item: 1,
         kind: "question",
         text: "Split bids by trade or by percent?",
-        options: ["Trade", "Percent"],
+        options: ["Trade: one line per trade", "Percent: one line per percent"],
         type: "question",
         why: "The export layout depends on it.",
         rec: "Trade",
+        changes: "The export layout",
       },
       T(2),
     );
@@ -88,7 +97,9 @@ describe("#107 Needs you types", () => {
         item: 2,
         kind: "question",
         text: "A or B?",
-        options: ["A", "B"],
+        options: ["A: go with A", "B: go with B"],
+        rec: "A",
+        changes: "What happens next",
         type: "question",
       },
       T(3),
@@ -112,14 +123,25 @@ describe("#107 Needs you types", () => {
         item: 1,
         kind: "question",
         text: "Does the live export open in Excel?",
-        options: ["Yes", "No"],
+        options: ["Yes: go with Yes", "No: go with No"],
+        rec: "Yes",
+        changes: "What happens next",
         type: "post-release",
       },
       T(2),
     );
     state = step(
       state,
-      { op: "block", item: 2, kind: "approval", text: "Try it live", type: "post-release" },
+      {
+        op: "block",
+        item: 2,
+        kind: "approval",
+        text: "Try it live",
+        type: "post-release",
+        options: ["Approve: try it live", "Decline: keep it off"],
+        rec: "Approve",
+        changes: "Whether it goes live",
+      },
       T(3),
     );
     const lists = (s) => {
@@ -187,7 +209,16 @@ describe("#107 Needs you types", () => {
     const ask = (s, item, type, minute) =>
       step(
         s,
-        { op: "comment", item, kind: "question", text: `${type}?`, options: ["A", "B"], type },
+        {
+          op: "comment",
+          item,
+          kind: "question",
+          text: `${type}?`,
+          options: ["A: go with A", "B: go with B"],
+          rec: "A",
+          changes: "What happens next",
+          type,
+        },
         T(minute),
       );
     let front = twoItems();
@@ -225,7 +256,9 @@ describe("#107 Needs you types", () => {
           item,
           kind: "question",
           text: `Q${item}?`,
-          options: ["A", "B"],
+          options: ["A: go with A", "B: go with B"],
+          rec: "A",
+          changes: "What happens next",
           type: "question",
         },
         T(2 + item),
@@ -250,7 +283,9 @@ describe("#107 Needs you types", () => {
         item: 1,
         kind: "question",
         text: "Q?",
-        options: ["A", "B"],
+        options: ["A: go with A", "B: go with B"],
+        rec: "A",
+        changes: "What happens next",
         type: "pre-release",
       },
       T(2),

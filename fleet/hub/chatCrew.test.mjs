@@ -155,7 +155,16 @@ describe("the summary with crews", () => {
     let helper = step(emptyItems(), { op: "create", title: "Job pick" }, at(15));
     helper = step(
       helper,
-      { op: "block", type: "blocking", item: 1, kind: "question", text: "Which job?", options: [] },
+      {
+        op: "block",
+        type: "blocking",
+        item: 1,
+        kind: "question",
+        text: "Which job?",
+        options: ["One: go with one", "Two: go with two"],
+        rec: "One",
+        changes: "What happens next",
+      },
       at(14),
       "agent",
     );

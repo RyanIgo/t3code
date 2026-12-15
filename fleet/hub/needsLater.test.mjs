@@ -29,7 +29,9 @@ function everyKind() {
       item: 1,
       kind: "question",
       text: "Trade or %?",
-      options: ["Trade", "%"],
+      options: ["Trade: go with Trade", "%: go with %"],
+      rec: "Trade",
+      changes: "What happens next",
     },
     2,
   );
@@ -39,7 +41,9 @@ function everyKind() {
       op: "ask-general",
       type: "question",
       text: "Push to production?",
-      options: ["Push now", "Wait"],
+      options: ["Push now: go with Push now", "Wait: go with Wait"],
+      rec: "Push now",
+      changes: "What happens next",
     },
     3,
   );

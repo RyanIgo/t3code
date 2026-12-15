@@ -1,4 +1,4 @@
-// Entry rules for tickets (hub flag entryRules): a ticket waiting on Rigo counts on the one
+// Entry rules for tickets: a ticket waiting on Rigo counts on the one
 // Needs you list only through a real question. Its question is filed on the ticket chat's Agent
 // asks (so it is grouped under the ticket and counted for its repo); with no question, the line
 // goes on the ticket's History as a step and the ticket doesn't move to "you".
@@ -49,7 +49,7 @@ export function ticketOnYou(doc, id, change, at, newId) {
         changes: ask.changes,
         ...(ask.why ? { why: ask.why } : {}),
       },
-      { at, by: "agent", id: newId, actor: chat, owner: chat, hubFlags: { entryRules: true } },
+      { at, by: "agent", id: newId, actor: chat, owner: chat },
     );
     if (filed.error) return { error: filed.error };
     doc.workItems ??= {};

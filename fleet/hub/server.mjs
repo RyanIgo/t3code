@@ -2142,21 +2142,18 @@ function snoozeRefused(req, body, res) {
 }
 
 /**
- * With the flag: the one list's rules, and what places each entry: open tickets (their chats group
- * under the ticket) and each helper's dev thread.
+ * The one list's rules, and what places each entry: open tickets (their chats group under the
+ * ticket) and each helper's dev thread.
  */
 function needsOptions(doc) {
-  // Entry rules: batch entries built from the batch, twin questions merged, and chats blocked on
-  // a prompt in T3.
-  const rules = {
-    ...(HUB_FLAGS.entryRules ? { rules: true, waiting: waitingChats(doc) } : {}),
-    // Entry history: each entry's id, history, and whether it is being rewritten.
-    ...(HUB_FLAGS.entryHistory ? { history: true } : {}),
-  };
-  if (!HUB_FLAGS.needsClean) return rules;
   const threads = threadIndex(chatReports.values(), Date.now());
   return {
-    ...rules,
+    // Entry rules: batch entries built from the batch, twin questions merged, and chats blocked on
+    // a prompt in T3.
+    rules: true,
+    waiting: waitingChats(doc),
+    // Entry history: each entry's id, history, and whether it is being rewritten.
+    ...(HUB_FLAGS.entryHistory ? { history: true } : {}),
     clean: true,
     tickets: Object.values(doc.tickets ?? {}),
     parentOf: (threadId) =>
@@ -2410,9 +2407,7 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
   if (preview.error) return (send(res, 400, { error: preview.error }), true);
   // Entry rules: the twins of the question Rigo answers (the same question from other chats).
   const twins =
-    HUB_FLAGS.entryRules && rigo && TWIN_OPS.has(body?.op)
-      ? twinAnswers(needsBody().needs, threadId, body)
-      : [];
+    rigo && TWIN_OPS.has(body?.op) ? twinAnswers(needsBody().needs, threadId, body) : [];
   let outcome = preview;
   notes.change((doc, at) => {
     outcome = apply(doc, at);
@@ -2891,7 +2886,7 @@ async function handleProjects(pathname, req, res, login) {
       res,
       200,
       itemsHome(doc.workItems, reportedChats(), now, crew, {
-        clean: HUB_FLAGS.needsClean,
+        clean: true,
         apps: projectAppsNow(),
       }),
     );
@@ -2910,11 +2905,7 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/sidebar" && req.method === "GET") {
-    send(
-      res,
-      200,
-      sidebarView(notesDocument(), workStatus().chats, { clean: HUB_FLAGS.needsClean }),
-    );
+    send(res, 200, sidebarView(notesDocument(), workStatus().chats, { clean: true }));
     return true;
   }
   if (pathname === "/fleet/ping" && req.method === "GET") {
@@ -3076,7 +3067,7 @@ async function handleProjects(pathname, req, res, login) {
         ? (doc, at) => orderBacklog(doc, app, body.lane, body.order, at)
         : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
     tickets: itemId
-      ? HUB_FLAGS.entryRules && body?.state === "you"
+      ? body?.state === "you"
         ? (doc, at) => ticketOnYou(doc, itemId, body, at, newId)
         : (doc, at) => updateTicket(doc, itemId, body, at, newId)
       : (doc, at) => addTicket(doc, { ...body, app }, at, newId),

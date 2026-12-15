@@ -35,6 +35,9 @@ function chatWithAsks() {
       item: 1,
       kind: "approval",
       text: "OK to drop the old column?",
+      options: ["One: go with one", "Two: go with two"],
+      rec: "One",
+      changes: "What happens next",
     },
     "2026-12-04T10:01:00Z",
   ).state;
@@ -46,7 +49,9 @@ function chatWithAsks() {
       kind: "question",
       type: "question",
       text: "Trade or %?",
-      options: ["Trade", "%"],
+      options: ["Trade: go with Trade", "%: go with %"],
+      rec: "Trade",
+      changes: "What happens next",
     },
     "2026-12-04T10:02:00Z",
   );

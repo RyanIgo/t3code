@@ -13,7 +13,7 @@ import { cn } from "~/lib/utils";
 
 import { LOOK_DOT, useOpenItem } from "../desktopHome/desktopParts";
 import { type CrewMember, useItemsHome } from "../home/itemsHomeData";
-import { useOneList, useOneListOn, WordChips } from "../needs/OneList";
+import { useOneList, WordChips } from "../needs/OneList";
 import { repoPart } from "../needs/oneList.logic";
 import { postHub } from "../hubPost";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
@@ -159,14 +159,13 @@ function RepoCards(props: {
   readonly onOpenRepo: () => void;
   readonly onPicked: (() => void) | undefined;
 }) {
-  // With the one list on, only the hub's Needs you list puts a card on Rigo.
-  const oneListOn = useOneListOn();
+  // Only the hub's Needs you list puts a card on Rigo.
   const list = useOneList();
   const cards = repoAgentCards(
     props.repo,
     useItemsHome(),
     props.now.getTime(),
-    oneListOn ? repoPart(list, props.repo.app) : null,
+    repoPart(list, props.repo.app),
   );
   if (cards.length === 0)
     return <p className="px-2 py-4 text-xs text-muted-foreground">No agent chats in this repo.</p>;
