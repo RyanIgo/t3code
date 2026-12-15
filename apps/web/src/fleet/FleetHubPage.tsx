@@ -23,6 +23,7 @@ import { useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { homeForward } from "./homeForwards";
 import { installFrameLinksInPlace } from "./fleetLinks";
 import { installLinkMenu } from "./linkMenu";
+import { holdFrameLeft, useLeftHalfMore } from "./leftHalf";
 import { PhoneHome } from "./phoneHome/PhoneHome";
 import { legacyRepoLink } from "./repoAddress";
 import { useRepoLinks } from "./useRepoLinks";
@@ -116,6 +117,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
   // A link to item 0 (Agent asks) lands on it.
   const item = useFleetNavItem(page);
   const { isMobile } = useSidebar();
+  const leftHalf = useLeftHalfMore();
   const path = search.path;
   // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,
   // once the repo list says the page's name.
@@ -182,6 +184,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
           className="min-h-0 w-full flex-1 border-0 bg-background"
           onLoad={(event) => {
             installLinkMenu(event.currentTarget.contentDocument, event.currentTarget);
+            if (leftHalf) holdFrameLeft(event.currentTarget.contentDocument);
             // Its links to chats and repo pages open in place, not a new tab.
             installFrameLinksInPlace(
               event.currentTarget.contentDocument,

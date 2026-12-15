@@ -40,6 +40,11 @@
       "stage": "dev",
       "what": "Fleet screens hold their content to the left edge of the main area instead of centering it in wide empty space",
       "item": "#160 Every screen built for the left half of the window"
+    },
+    "NEW_FLAG_ID": {
+      "stage": "dev",
+      "what": "How it works, Accountability and Scheduled tasks hold their content to the left edge; Scheduled's task column gives way in half a window",
+      "item": "Left half: How, Accountability, Scheduled, Board, Deploys"
     }
   }
 }

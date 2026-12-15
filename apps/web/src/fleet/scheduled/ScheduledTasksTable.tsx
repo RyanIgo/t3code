@@ -13,6 +13,7 @@ import {
   taskRows,
 } from "./scheduledTable";
 import { setScheduledView, useScheduledView } from "./scheduledView";
+import { useLeftHalfMore } from "../leftHalf";
 
 const STATUS_CLASS: Record<string, string> = { failed: "font-medium text-destructive" };
 
@@ -63,6 +64,9 @@ export function ScheduledTasksTable(props: {
 }) {
   const { RelativeLabel } = props;
   const view = useScheduledView();
+  // In half a window the task column gives way (its text truncates) so the run columns stay in view.
+  const fit = useLeftHalfMore();
+  const cell = fit ? "px-3 py-1.5" : "whitespace-nowrap px-3 py-1.5";
   const projects = useProjects();
   const messages = useMessages();
   const locale = useLocale();
@@ -108,20 +112,16 @@ export function ScheduledTasksTable(props: {
                 onClick={() => props.onEdit(row.environmentId, row.task)}
                 className={`cursor-pointer border-t hover:bg-accent/50 ${row.task.enabled ? "" : "text-muted-foreground"}`}
               >
-                <td className="max-w-md px-3 py-1.5">
+                <td
+                  className={fit ? "w-full max-w-0 min-w-32 px-3 py-1.5" : "max-w-md px-3 py-1.5"}
+                >
                   <div className="truncate font-medium">{row.task.title}</div>
                   <div className="truncate text-muted-foreground">{row.task.prompt}</div>
                 </td>
-                {hide("machine") ? null : (
-                  <td className="whitespace-nowrap px-3 py-1.5">{row.machine}</td>
-                )}
-                {hide("repo") ? null : (
-                  <td className="whitespace-nowrap px-3 py-1.5">{row.repo}</td>
-                )}
-                {hide("kind") ? null : (
-                  <td className="whitespace-nowrap px-3 py-1.5">{row.kind}</td>
-                )}
-                <td className="min-w-44 px-3 py-1.5">
+                {hide("machine") ? null : <td className={cell}>{row.machine}</td>}
+                {hide("repo") ? null : <td className={cell}>{row.repo}</td>}
+                {hide("kind") ? null : <td className={cell}>{row.kind}</td>}
+                <td className={fit ? "min-w-28 px-3 py-1.5" : "min-w-44 px-3 py-1.5"}>
                   {scheduleLabel(
                     row.task.schedule,
                     timestampFormat,
@@ -134,7 +134,7 @@ export function ScheduledTasksTable(props: {
                 <td className="whitespace-nowrap px-3 py-1.5">
                   {row.task.enabled ? <RelativeLabel value={row.task.nextRunAt} /> : "Paused"}
                 </td>
-                <td className="whitespace-nowrap px-3 py-1.5">
+                <td className={cell}>
                   <span className={STATUS_CLASS[row.task.lastRunStatus] ?? ""}>
                     {row.task.lastRunAt ? row.task.lastRunStatus : "never"}
                   </span>{" "}
