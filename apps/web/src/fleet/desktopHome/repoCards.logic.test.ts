@@ -99,3 +99,20 @@ describe("repo cards", () => {
     expect(lastActive([], [null])).toBeNull();
   });
 });
+
+describe("repo cards on the one list", () => {
+  it("are on Rigo only through the list's entries, in the entry's words", () => {
+    const listed = { asks: 0, tests: 0, first: null };
+    // The chat says it waits and the ticket says "you", but nothing is on the list.
+    expect(card({ chatState: "waiting", ticketState: "you", listed })).toEqual([
+      "idle",
+      "Nothing for you.",
+    ]);
+    expect(card({ listed: { asks: 2, tests: 0, first: "Approve batch #6?" } })).toEqual([
+      "you",
+      "Approve batch #6?",
+    ]);
+    expect(card({ chatState: "working", listed: { ...listed, tests: 1 } })[0]).toBe("test");
+    expect(card({ chatState: "working", listed })[0]).toBe("working");
+  });
+});

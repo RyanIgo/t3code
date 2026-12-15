@@ -31,6 +31,11 @@
       "what": "One waiting-on-you list: no stale or duplicate entries (Done items, batch echoes, no-op deploys), deploy holds with Approve/Decline, chat asks in Answer, each entry with its repo and group, the same per-repo count on the repo Summary",
       "item": "#152 Needs you: clean today's list and fix the audit's 9 bugs"
     },
+    "a95a7bc8224d": {
+      "stage": "dev",
+      "what": "One waiting-on-you list: Me, the side panel's repo rows and agent cards, and the repo page all count the hub's Needs you list, grouped by repo then agent, with one number and Fix / Approve / Answer / Test chips",
+      "item": "#153 One list everywhere: grouped by repo, then agent"
+    },
     "cf51b40d6e20": {
       "stage": "dev",
       "what": "Entry rules: every question or approval on Needs you says its choices, what each does, a recommendation and what it changes; twins merge; entries leave when the item is Done or parked",

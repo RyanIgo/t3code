@@ -11,6 +11,8 @@ import {
   stagesLine,
   titlesLine,
 } from "./repoAgentCards.logic";
+import type { Need } from "../needs/needsData";
+import { oneList, repoPart } from "../needs/oneList.logic";
 
 const NOW = Date.parse("2026-12-15T12:00:00.000Z");
 
@@ -362,5 +364,59 @@ describe("side panel cards: helpers and titles", () => {
   it("says nothing with no helpers and no titles", () => {
     expect(crewLine({ crew: [], moreCrew: 0, helperAsks: 0 })).toBeNull();
     expect(titlesLine([])).toBeNull();
+  });
+});
+
+describe("side panel agent cards on the one list", () => {
+  const need = (id: string, threadId: string, over: Partial<Need> = {}): Need => ({
+    id,
+    threadId,
+    environmentId: "env",
+    chat: null,
+    app: "Precon",
+    item: { id: `i-${id}`, number: 7, title: "Bid grid" },
+    kind: "question",
+    urgent: false,
+    text: `Ask ${id}`,
+    options: [],
+    at: "2026-12-15T10:00:00.000Z",
+    ...over,
+  });
+
+  it("puts a card on Rigo only through the list, helpers' and ticket chats' entries included", () => {
+    const repo = repoOf({
+      roster: [
+        // The chat says it waits and carries an ask, but nothing of it is on the list.
+        agentOf("frontend", "Front-end developer", [
+          chatOf({ threadId: "fe", state: "waiting", ask: "Check the live tile" }),
+        ]),
+        agentOf("developer", "Developer", [chatOf({ threadId: "dev", state: "working" })]),
+      ],
+      tickets: [ticketOf({ id: "t1", agent: "tk", state: "you", waitingFor: "Who signs off?" })],
+    });
+    const items = itemsOf([homeChat({ threadId: "helper", app: null, parent: "dev" })]);
+    const list = repoPart(
+      oneList(
+        [
+          need("a", "helper", { app: null }),
+          need("b", "dev", { kind: "approval" }),
+          need("c", "tk"),
+        ],
+        [],
+        { repos: [repo], chats: items.repos.flatMap((r) => r.chats) },
+      ),
+      "Precon",
+    );
+    const cards = repoAgentCards(repo, items, NOW, list);
+    const byKey = new Map(cards.map((card) => [card.key, card]));
+    expect(byKey.get("agent:frontend")).toMatchObject({ state: "idle", question: null });
+    expect(byKey.get("agent:developer")).toMatchObject({
+      state: "you",
+      question: { text: "Ask b", number: 7 },
+      moreQuestions: 1,
+      helperAsks: 0,
+    });
+    expect(byKey.get("agent:developer")?.waiting?.words).toMatchObject({ approve: 1, answer: 1 });
+    expect(byKey.get("ticket:t1")).toMatchObject({ state: "you", question: { text: "Ask c" } });
   });
 });

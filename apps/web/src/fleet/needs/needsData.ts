@@ -77,6 +77,16 @@ const Need = Schema.Struct({
   rec: Schema.optional(Schema.String),
   /** The asking chat's role ("developer"), for the order within a type. */
   role: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Where it sits on the one list: its repo, and its group in it; older hubs leave them out. */
+  repo: Schema.optional(Schema.NullOr(Schema.String)),
+  group: Schema.optional(
+    Schema.Struct({
+      kind: Schema.Literals(["ticket", "helper", "agent", "chat"]),
+      key: Schema.String,
+      name: Schema.optional(Schema.NullOr(Schema.String)),
+      threadId: Schema.optional(Schema.String),
+    }),
+  ),
   ...EntryRuleFields,
 });
 /** "Remind me at my computer" (#8): a check or need saved on the hub until Rigo is at one. */
