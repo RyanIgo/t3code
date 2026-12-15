@@ -10,6 +10,7 @@ const stream = vi.hoisted(() => ({
 
 vi.mock("./hubEvents", () => ({
   hubStreamOpen: () => stream.open,
+  noteHubRead: () => false,
   onHubChange: () => () => undefined,
   onHubEvent: (listener: (event: HubStreamEvent) => void) => {
     stream.listeners.add(listener);
@@ -23,7 +24,7 @@ vi.mock("./hubEvents", () => ({
 
 const { hubQueryClient } = await import("./hubQueryClient");
 const { createHubResource } = await import("./hubResource");
-const { forceHubRealtime } = await import("./hubRealtime");
+const { forceHubFewerCalls, forceHubRealtime } = await import("./hubRealtime");
 
 const json = (body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -48,6 +49,7 @@ const SAVE_OF_T: readonly HubStreamEvent[] = [
 beforeEach(() => {
   stream.open = false;
   forceHubRealtime(false);
+  forceHubFewerCalls(false);
   vi.useFakeTimers();
   vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => undefined });
 });
@@ -156,5 +158,43 @@ describe("the shared cache store", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     for (const stop of stops) stop();
+  });
+
+  it("#178 a live view isn't re-read on revisit while the stream is up", async () => {
+    stream.open = true;
+    const fetchMock = vi.fn(() => Promise.resolve(json({ n: 1 })));
+    vi.stubGlobal("fetch", fetchMock);
+    const revisits = async () => {
+      fetchMock.mockClear();
+      hubQueryClient.clear();
+      const resource = createHubResource("/fleet/sidebar", (body) => body, null, 10_000, {
+        live: true,
+      });
+      resource.subscribe(() => undefined)();
+      await vi.advanceTimersByTimeAsync(0);
+      const stop = resource.subscribe(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      stop();
+      return fetchMock.mock.calls.length;
+    };
+    // Before: leaving the screen and coming back read it again.
+    expect(await revisits()).toBe(2);
+    forceHubFewerCalls(true);
+    expect(await revisits()).toBe(1);
+  });
+
+  it("#178 a live view is still re-read on revisit while the stream is down", async () => {
+    forceHubFewerCalls(true);
+    const fetchMock = vi.fn(() => Promise.resolve(json({ n: 1 })));
+    vi.stubGlobal("fetch", fetchMock);
+    const resource = createHubResource("/fleet/home", (body) => body, null, 10_000, {
+      live: true,
+    });
+    resource.subscribe(() => undefined)();
+    await vi.advanceTimersByTimeAsync(0);
+    const stop = resource.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    stop();
   });
 });

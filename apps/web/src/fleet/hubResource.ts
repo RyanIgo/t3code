@@ -1,9 +1,10 @@
 import { QueryObserver } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import { hubStreamOpen, onHubChange } from "./hubEvents";
+import { hubStreamOpen, noteHubRead, onHubChange } from "./hubEvents";
 import { keyForPath } from "./hubKeys";
 import { attachHubBridge, hubQueryClient } from "./hubQueryClient";
+import { hubFewerCallsOn } from "./hubRealtime";
 
 const QUICK_RETRIES = 3;
 const QUICK_RETRY_MS = 3000;
@@ -26,6 +27,13 @@ export interface HubReadStatus {
   readonly lastOkAt: number | null;
   /** Failed reads in a row, where a reader counts them (quiet refresh on the Work Items list). */
   readonly misses?: number;
+}
+
+/** The hub's notes version a read was served at (x-hub-rev), or null. */
+export function revOf(response: Response): number | null {
+  const raw = response.headers.get("x-hub-rev");
+  const rev = raw === null ? Number.NaN : Number(raw);
+  return Number.isFinite(rev) ? rev : null;
 }
 
 /** What a failed fetch reads as: a timeout or network error is "unreachable". */
@@ -179,8 +187,14 @@ function createLegacyStore<T>(
 }
 
 type ReadOutcome<T> =
-  | { readonly kind: "value"; readonly value: T; readonly etag: string | null }
-  | { readonly kind: "unchanged" | "keep" | "missing" }
+  | {
+      readonly kind: "value";
+      readonly value: T;
+      readonly etag: string | null;
+      readonly rev: number | null;
+    }
+  | { readonly kind: "unchanged"; readonly rev: number | null }
+  | { readonly kind: "keep" | "missing" }
   | { readonly kind: "error"; readonly error: string };
 
 /**
@@ -215,7 +229,7 @@ function createQueryStore<T>(
         headers: etag === null ? {} : { "If-None-Match": etag },
         signal: AbortSignal.timeout(8000),
       });
-      if (response.status === 304) return { kind: "unchanged" };
+      if (response.status === 304) return { kind: "unchanged", rev: revOf(response) };
       if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
         // Off the hub this answers HTML (or 404): not an error. Any other bad status is one.
         if (response.ok) return { kind: "keep" };
@@ -224,7 +238,12 @@ function createQueryStore<T>(
       }
       const next = parse(await response.json());
       if (options.invalid?.(next) === true) return { kind: "error", error: "bad answer" };
-      return { kind: "value", value: next, etag: response.headers.get("etag") };
+      return {
+        kind: "value",
+        value: next,
+        etag: response.headers.get("etag"),
+        rev: revOf(response),
+      };
     } catch {
       return { kind: "error", error: response?.ok === true ? "bad answer" : readErrorOf(null) };
     }
@@ -237,15 +256,22 @@ function createQueryStore<T>(
     setTimeout(() => void refresh(), QUICK_RETRY_MS * quickRetries);
   }
 
+  // A read served before the stream's first hello, older than it, reads once more.
+  function checkRev(rev: number | null) {
+    if (hubFewerCallsOn() && noteHubRead(rev)) setTimeout(() => void refresh(), 0);
+  }
+
   async function queryFn(): Promise<T> {
     const outcome = await read();
     switch (outcome.kind) {
       case "value":
+        checkRev(outcome.rev);
         etag = outcome.etag;
         status = { loaded: true, error: null, lastOkAt: Date.now() };
         emit();
         return outcome.value;
       case "unchanged":
+        checkRev(outcome.rev);
         status = { loaded: true, error: null, lastOkAt: Date.now() };
         emit();
         return current();
@@ -267,7 +293,9 @@ function createQueryStore<T>(
   const observer = new QueryObserver<T, Error, T, T, typeof queryKey>(hubQueryClient, {
     queryKey,
     queryFn,
-    staleTime: 0,
+    // While the stream is up it marks a live view stale, so revisiting or focusing the
+    // screen doesn't re-read it; otherwise every mount and focus re-reads (a 304 when unchanged).
+    staleTime: () => (live && hubFewerCallsOn() && hubStreamOpen() ? Number.POSITIVE_INFINITY : 0),
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
     notifyOnChangeProps: ["data"],

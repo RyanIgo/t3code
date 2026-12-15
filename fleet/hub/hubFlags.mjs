@@ -9,6 +9,9 @@ export const HUB_FLAG_IDS = {
   // A smaller data file: old Work Items snapshots kept 1 hour, not 2 days; nightly backups are
   // compacted copies taken in a child process, fewer kept when the disk is low.
   smallerDataFile: "62a611c263e0",
+  // The event stream's hello names the notes version, so a screen that just read skips
+  // re-reading everything when the stream first connects.
+  fewerCalls: "07bb6bd00737",
 };
 
 /**

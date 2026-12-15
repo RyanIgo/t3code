@@ -12,6 +12,7 @@ const stream = vi.hoisted(() => ({
 
 vi.mock("../hubEvents", () => ({
   hubStreamOpen: () => stream.open,
+  noteHubRead: () => false,
   onHubChange: () => () => undefined,
   signalHubChange: () => undefined,
   onHubBurst: (listener: (events: readonly HubStreamEvent[]) => void) => {
@@ -20,8 +21,9 @@ vi.mock("../hubEvents", () => ({
   },
 }));
 
-const { forceHubRealtime } = await import("../hubRealtime");
-const { changeWorkItems, watchWorkItems } = await import("./workItemsStore");
+const { forceHubFewerCalls, forceHubRealtime } = await import("../hubRealtime");
+const { changeWorkItems, freshWorkItems, watchWorkItems, workItemsStatus } =
+  await import("./workItemsStore");
 
 const saveOf = (thread: string, rev: number): readonly HubStreamEvent[] => [
   { topic: "desknotes", data: { version: rev } },
@@ -33,14 +35,14 @@ const burst = (events: readonly HubStreamEvent[]) => {
 };
 
 let rev = 1;
-const fetchMock = vi.fn((path: string, init?: RequestInit) =>
+const okRead = (_path: string, init?: RequestInit) =>
   Promise.resolve(
     new Response(JSON.stringify(init?.method === "POST" ? {} : { items: [] }), {
       status: 200,
       headers: { "content-type": "application/json", "x-hub-rev": String(rev) },
     }),
-  ),
-);
+  );
+const fetchMock = vi.fn(okRead);
 const reads = (thread: string) =>
   fetchMock.mock.calls.filter(
     ([path, init]) =>
@@ -52,6 +54,7 @@ beforeEach(() => {
   stream.open = true;
   rev = 1;
   fetchMock.mockClear();
+  fetchMock.mockImplementation(okRead);
   vi.useFakeTimers();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("document", { visibilityState: "visible" });
@@ -59,6 +62,7 @@ beforeEach(() => {
 
 afterEach(() => {
   forceHubRealtime(null);
+  forceHubFewerCalls(null);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -110,6 +114,43 @@ describe("#175 Work Items in real time", () => {
     burst([{ topic: "hello" }]);
     await vi.advanceTimersByTimeAsync(0);
     expect(reads("thread:rt-hello")).toBe(2);
+    stop();
+  });
+
+  it("#178 a re-read sends the list's ETag and keeps the items on a 304", async () => {
+    forceHubFewerCalls(true);
+    const item = { id: "i1", number: 1, type: "bug", title: "Kept", status: "added", comments: [] };
+    fetchMock.mockImplementation((_path: string, init?: RequestInit) =>
+      Promise.resolve(
+        new Headers(init?.headers).get("If-None-Match") === '"1.abc"'
+          ? new Response(null, { status: 304, headers: { "x-hub-rev": "1" } })
+          : new Response(JSON.stringify({ items: [item] }), {
+              status: 200,
+              headers: { "content-type": "application/json", "x-hub-rev": "1", etag: '"1.abc"' },
+            }),
+      ),
+    );
+    const stop = watchWorkItems("thread:etag-a", () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    const { items } = await freshWorkItems("thread:etag-a");
+    const sent = fetchMock.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get("If-None-Match"),
+    );
+    expect(sent).toEqual([null, '"1.abc"']);
+    expect(items.map((entry) => entry.title)).toEqual(["Kept"]);
+    expect(workItemsStatus("thread:etag-a")).toMatchObject({ loaded: true, error: null });
+    stop();
+  });
+
+  it("#178 with the flag off a re-read sends no ETag", async () => {
+    forceHubFewerCalls(false);
+    const stop = watchWorkItems("thread:etag-b", () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    await freshWorkItems("thread:etag-b");
+    const sent = fetchMock.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get("If-None-Match"),
+    );
+    expect(sent).toEqual([null, null]);
     stop();
   });
 });

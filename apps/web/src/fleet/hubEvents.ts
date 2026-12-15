@@ -4,6 +4,8 @@
  * Polling in each view stays the fallback; off the hub the stream is retried slowly.
  */
 
+import { hubFewerCallsOn } from "./hubRealtime";
+
 /** The topics that re-read the views. */
 const CHANGE_TOPICS = ["desknotes", "status", "changes"] as const;
 
@@ -28,6 +30,47 @@ let source: EventSource | null = null;
 let retryMs = RETRY_MIN_MS;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
+/** Whether this page has had a hello yet, the version it named, and the reads before it. */
+let helloSeen = false;
+let firstHelloVersion: number | null = null;
+let lowestReadBeforeHello: number | null = null;
+
+/**
+ * whether the page's first hello (at notes version `version`) can skip re-reading: every
+ * read that landed before it was at that version or later. Reads still on their way check
+ * themselves when they land (noteHubRead).
+ */
+function firstHelloCurrent(version: number | null, lowestRead: number | null): boolean {
+  return version !== null && (lowestRead === null || lowestRead >= version);
+}
+
+/**
+ * a hub read landed at notes version `rev` (its x-hub-rev). True when it was served before
+ * the stream's first hello named a newer version: a save in between never reached this tab, so
+ * the caller reads once more.
+ */
+export function noteHubRead(rev: number | null): boolean {
+  if (rev === null) return false;
+  if (!helloSeen) {
+    lowestReadBeforeHello =
+      lowestReadBeforeHello === null ? rev : Math.min(lowestReadBeforeHello, rev);
+    return false;
+  }
+  return firstHelloVersion !== null && rev < firstHelloVersion;
+}
+
+/** Test hook: back to a page that has had no hello. */
+export function resetHubHello(): void {
+  helloSeen = false;
+  firstHelloVersion = null;
+  lowestReadBeforeHello = null;
+}
+
+/** The notes version a hello names, or null (an older hub, or the flag off on the hub). */
+const helloVersionOf = (data: unknown): number | null => {
+  const version = (data as { version?: unknown } | null)?.version;
+  return typeof version === "number" ? version : null;
+};
 
 function fire() {
   settleTimer = null;
@@ -99,9 +142,16 @@ function open() {
   if (source !== null || retryTimer !== null || typeof EventSource === "undefined") return;
   const stream = new EventSource("/fleet/events", { withCredentials: true });
   source = stream;
-  stream.addEventListener("hello", () => {
+  stream.addEventListener("hello", (event) => {
     // (Re)connected: whatever changed while it was down is read now.
     retryMs = RETRY_MIN_MS;
+    const first = !helloSeen;
+    helloSeen = true;
+    if (first && hubFewerCallsOn()) {
+      // The first connect follows the page's own first reads; re-read only if one is older.
+      firstHelloVersion = helloVersionOf(readData(event));
+      if (firstHelloCurrent(firstHelloVersion, lowestReadBeforeHello)) return;
+    }
     signalHubChange();
     deliver({ topic: "hello" });
   });

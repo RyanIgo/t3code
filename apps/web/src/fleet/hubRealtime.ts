@@ -27,3 +27,24 @@ export function hubRealtimeOn(): boolean {
     owner,
   });
 }
+
+/**
+ * Fewer calls to the hub: the stream's first hello re-reads nothing that was already read
+ * at its notes version, Work Items reads send their ETag, and live screens don't re-read on
+ * revisit or focus while the stream is up.
+ */
+const FEWER_CALLS_FLAG = "07bb6bd00737";
+let fewerForced: boolean | null = null;
+
+/** Test hook: on or off regardless of the flag's stage; null goes back to the flag. */
+export function forceHubFewerCalls(on: boolean | null): void {
+  fewerForced = on;
+}
+
+export function hubFewerCallsOn(): boolean {
+  if (fewerForced !== null) return fewerForced;
+  return flagOn(RELEASE_FLAGS.get(FEWER_CALLS_FLAG)?.stage, {
+    devBuild: import.meta.env.DEV,
+    owner,
+  });
+}

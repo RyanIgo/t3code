@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 
 import { postHub } from "../hubPost";
-import { readErrorOf, type HubReadStatus } from "../hubResource";
-import { hubStreamOpen, onHubBurst, onHubChange, signalHubChange } from "../hubEvents";
+import { readErrorOf, revOf, type HubReadStatus } from "../hubResource";
+import { hubStreamOpen, noteHubRead, onHubBurst, onHubChange, signalHubChange } from "../hubEvents";
 import { burstOf, burstTouchesChat, type HubBurst } from "../hubKeys";
-import { hubRealtimeOn } from "../hubRealtime";
+import { hubFewerCallsOn, hubRealtimeOn } from "../hubRealtime";
 import { useReleaseFlag } from "../releaseFlags";
 import {
   optimisticItems,
@@ -57,6 +57,8 @@ interface Store {
   changing: Promise<unknown> | null;
   /** When a read last started, for the slow poll while the event stream is down. */
   lastReadAt: number;
+  /** The last good read's ETag, sent so an unchanged list answers 304, not 1 MB. */
+  etag: string | null;
 }
 
 /** Release flag: quiet refresh for the Work Items list. */
@@ -106,6 +108,7 @@ function storeOf(threadId: string): Store {
       reading: null,
       changing: null,
       lastReadAt: 0,
+      etag: null,
     };
     stores.set(threadId, store);
   }
@@ -167,11 +170,21 @@ async function readFromHub(threadId: string): Promise<void> {
   const generation = store.generation;
   let response: Response | null = null;
   try {
+    const fewer = hubFewerCallsOn();
     response = await fetch(pathOf(threadId), {
       cache: "no-store",
       credentials: "same-origin",
+      headers: fewer && store.etag !== null && store.loaded ? { "If-None-Match": store.etag } : {},
       signal: AbortSignal.timeout(store.quiet ? QUIET_READ_TIMEOUT_MS : 8000),
     });
+    if (response.status === 304) {
+      // What is shown is still what the hub has. A change sent meanwhile reads again.
+      if (store.pending > 0 || generation !== store.generation) return;
+      store.rev = revOf(response) ?? store.rev;
+      readWorked(store);
+      if (noteHubRead(store.rev)) setTimeout(() => void load(threadId), 0);
+      return;
+    }
     if (!response.ok) return failed(store, readErrorOf(response));
     if (!response.headers.get("content-type")?.includes("application/json"))
       return failed(store, "bad answer");
@@ -182,13 +195,10 @@ async function readFromHub(threadId: string): Promise<void> {
     store.meta = parseItemsMeta(body);
     store.app = typeof body.app === "string" && body.app ? body.app : null;
     store.agent = typeof body.agent === "string" && body.agent ? body.agent : null;
-    const rev = Number(response.headers.get("x-hub-rev"));
-    store.rev = response.headers.has("x-hub-rev") && Number.isFinite(rev) ? rev : null;
-    store.loaded = true;
-    store.error = null;
-    store.misses = 0;
-    store.lastOkAt = Date.now();
-    emit(store);
+    store.rev = revOf(response);
+    store.etag = fewer ? response.headers.get("etag") : null;
+    readWorked(store);
+    if (fewer && noteHubRead(store.rev)) setTimeout(() => void load(threadId), 0);
   } catch (error) {
     // Not on a hub, or it can't be reached: keep what we had, and say so (#94).
     const timedOut = error instanceof DOMException && error.name === "TimeoutError";
@@ -201,6 +211,15 @@ async function readFromHub(threadId: string): Promise<void> {
           : readErrorOf(null),
     );
   }
+}
+
+/** A good read (new items or a 304): no error, and when. */
+function readWorked(store: Store) {
+  store.loaded = true;
+  store.error = null;
+  store.misses = 0;
+  store.lastOkAt = Date.now();
+  emit(store);
 }
 
 /** #94: how the last read of this chat's items went. */

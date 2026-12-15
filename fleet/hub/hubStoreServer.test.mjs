@@ -155,6 +155,33 @@ describe("HUB_STORE=sqlite (the one-step rollback)", () => {
   });
 });
 
+describe("#178 the event stream's hello", () => {
+  const helloOf = async (hub) => {
+    const events = await fetch(`${hub.url}/fleet/events`, { headers: LOGIN });
+    const reader = events.body.getReader();
+    let heard = "";
+    while (!/event: hello\ndata: .*\n/.test(heard)) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      heard += new TextDecoder().decode(value);
+    }
+    await reader.cancel();
+    return JSON.parse(/event: hello\ndata: (.*)\n/.exec(heard)[1]);
+  };
+
+  it("names the notes version with the flag on, so a page that just read needn't re-read", async () => {
+    const hub = await startHub({ HUB_STORE: "sqlite", HUB_FLAG_07bb6bd00737: "on" });
+    expect((await hub.saveWork("thread:chat-0178", { on: "P4" })).status).toBe(200);
+    const rev = (await hub.call("/fleet/changes?since=0")).body.rev;
+    expect(await helloOf(hub)).toEqual({ version: rev });
+  });
+
+  it("is empty with the flag off (the page re-reads everything, as before)", async () => {
+    const hub = await startHub({ HUB_STORE: "sqlite", HUB_FLAG_07bb6bd00737: "off" });
+    expect(await helloOf(hub)).toEqual({});
+  });
+});
+
 describe("Postgres out of reach", () => {
   const unreachable = async () => ({
     HUB_DATABASE_URL: `postgres://fleet_hub@127.0.0.1:${await freePort()}/fleet_hub`,

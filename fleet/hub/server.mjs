@@ -354,7 +354,9 @@ function handleEvents(req, res) {
     // Proxies must pass each event on as it's written.
     "x-accel-buffering": "no",
   });
-  res.write(`retry: 5000\nevent: hello\ndata: {}\n\n`);
+  // The notes version now, so a screen whose reads are at least this new needn't re-read.
+  const hello = HUB_FLAGS.fewerCalls ? { version: notes.read().version } : {};
+  res.write(`retry: 5000\nevent: hello\ndata: ${JSON.stringify(hello)}\n\n`);
   listeners.add(res);
   const beat = setInterval(() => res.write(": beat\n\n"), 25_000);
   req.on("close", () => {

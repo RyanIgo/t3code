@@ -55,6 +55,11 @@
       "stage": "dev",
       "what": "Hub screens and the Work Items panel update from each save's change event: only the chat and screens it touches re-read, no 4 s polling while connected",
       "item": "#175 Screens update in real time as work happens in T3"
+    },
+    "07bb6bd00737": {
+      "stage": "dev",
+      "what": "Hub screens make fewer calls: no re-read of everything when the live feed first connects, Work Items re-reads answer 'unchanged' (304) instead of 1 MB, and screens don't re-read on revisit while the feed is live",
+      "item": "#178 Hub screens make the fewest calls to the server"
     }
   }
 }
