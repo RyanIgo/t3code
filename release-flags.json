@@ -27,12 +27,12 @@
       "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
     },
     "1e5b48a25a98": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Side panel Repos view: pick a repo (remembered) and see a compact card per agent chat, with what waits on you, what it's on and its Work Items by stage",
       "item": "#149 Side panel Repos: pick a repo, see its agent cards"
     },
     "6dc8cd49124c": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Side panel agent cards: each card lists its helpers, release helper, auditor and background tasks with what each is on and its state, plus the titles being built and in test; a helper chat with no repo shows on its dev thread's card",
       "item": "#150 Agent cards: show each chat's helpers and what they're on"
     }
