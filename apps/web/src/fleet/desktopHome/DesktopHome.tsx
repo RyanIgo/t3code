@@ -78,6 +78,7 @@ import {
 import { useReleaseFlag } from "../releaseFlags";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { useFleetChats } from "../sidebar/FleetSidebar";
+import { useLeftHalf } from "../leftHalf";
 import {
   AgentsWorkingMeter,
   NeedIconRows,
@@ -482,6 +483,7 @@ function RightPane(props: {
   readonly onFirst: (key: string) => void;
   readonly onDone: (key: string) => void;
 }) {
+  const leftHalf = useLeftHalf();
   const { open } = props;
   // The summary's New ticket opens the same side panel as the column's +.
   const [filing, setFiling] = useState(false);
@@ -537,7 +539,7 @@ function RightPane(props: {
   if (open.kind === "steer")
     return (
       <Pane title="Steer" end={closeButton}>
-        <div className="mx-auto w-full max-w-3xl">
+        <div className={cn("w-full max-w-3xl", !leftHalf && "mx-auto")}>
           <SteerInline
             target={{ app: open.app, text: "" }}
             apps={open.app ? [open.app] : props.apps}
@@ -571,7 +573,7 @@ function RightPane(props: {
   return (
     <Pane title={row.kind === "hotfix" ? "Hot fix" : "For you"} end={closeButton}>
       <InlinePanelProvider>
-        <div className="mx-auto w-full max-w-3xl">
+        <div className={cn("w-full max-w-3xl", !leftHalf && "mx-auto")}>
           <NeedSheetContent key={open.key} row={row} now={props.now} onClose={done} />
         </div>
       </InlinePanelProvider>
@@ -635,6 +637,7 @@ function HomeSummary(props: {
   readonly nowMs: number;
   readonly onOpenRepo: (app: string) => void;
 }) {
+  const leftHalf = useLeftHalf();
   const { urgent, answers } = props.groups;
   const tiles: ReadonlyArray<{
     label: string;
@@ -672,7 +675,9 @@ function HomeSummary(props: {
       : urgent.length + answers.length;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
+      <div
+        className={cn("flex w-full max-w-3xl flex-col gap-6 px-6 py-10", !leftHalf && "mx-auto")}
+      >
         <div className="flex flex-col gap-1">
           <h2 className="text-2xl font-semibold">
             {waiting === 0 ? "Nothing is waiting on you" : `${waiting} waiting on you`}
