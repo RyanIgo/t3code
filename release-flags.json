@@ -26,11 +26,6 @@
       "what": "Work Items list: one refresh at a time (no stacked 1 MB reads timing out), and 'Couldn't refresh' only after two misses in a row or data over a minute old",
       "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
     },
-    "070e4ba4b311": {
-      "stage": "dev",
-      "what": "Phone: the left drawer shows the side panel's Me, Pinned and Repos views (as on the computer), with touch-sized rows and a dark-mode tint",
-      "item": "#143 Phone: the side panel's Me, Pinned and Repos views"
-    },
     "949c952fb409": {
       "stage": "dev",
       "what": "Hub load: the notes parsed once per saved version (not on every call), call times at /fleet/hub-load, a Needs you alert when CPU or call times stay high, a 2-day change log and a once-a-minute notes copy; machines back off when the hub is slow",
