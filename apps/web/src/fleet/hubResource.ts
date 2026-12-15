@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 
 import { hubStreamOpen, onHubChange } from "./hubEvents";
 import { keyForPath } from "./hubKeys";
-import { attachHubBridge, hubQueryClient, hubQueryPathOn } from "./hubQueryClient";
+import { attachHubBridge, hubQueryClient, hubQueryPathOn, onHubPathChange } from "./hubQueryClient";
 
 const QUICK_RETRIES = 3;
 const QUICK_RETRY_MS = 3000;
@@ -40,7 +40,12 @@ export interface HubResourceOptions<T> {
   readonly refreshWhen?: () => boolean;
   /** Always the hand-written store: whoami decides the cache's release flag, so it can't use it. */
   readonly legacy?: boolean;
+  /** Called with each good read (whoami tells the flag check whether this viewer is an owner). */
+  readonly onRead?: (value: T) => void;
 }
+
+/** What a store starts from when a resource moves to the other store. */
+type Seed<T> = { readonly value: T; readonly status: HubReadStatus } | null;
 
 /** What both stores give the hooks: a value, a read status, and a way to listen and re-read. */
 interface HubStore<T> {
@@ -48,6 +53,8 @@ interface HubStore<T> {
   readonly readStatus: () => HubReadStatus;
   readonly subscribe: (listener: () => void) => () => void;
   readonly refresh: () => Promise<void>;
+  /** Stops its timers and listeners; used when the resource moves to the other store. */
+  readonly dispose: () => void;
 }
 
 export function createHubResource<T>(
@@ -57,14 +64,42 @@ export function createHubResource<T>(
   refreshMs?: number,
   options: HubResourceOptions<T> = {},
 ) {
-  // The store is chosen at first use, so the release flag is read once the module graph is up.
+  // The store is chosen at first use, and chosen again when the flag's answer changes (the owner
+  // check answering at the Me stage): its listeners and last value move to the new store.
   let store: HubStore<T> | null = null;
-  const use = (): HubStore<T> =>
-    (store ??=
-      options.legacy !== true && hubQueryPathOn()
-        ? createQueryStore(path, parse, empty, refreshMs, options)
-        : createLegacyStore(path, parse, empty, refreshMs, options));
-  const subscribe = (listener: () => void) => use().subscribe(listener);
+  let onQuery = false;
+  const subscriptions = new Set<{ readonly listener: () => void; stop: () => void }>();
+  const build = (query: boolean, seed: Seed<T>): HubStore<T> =>
+    query
+      ? createQueryStore(path, parse, empty, refreshMs, options, seed)
+      : createLegacyStore(path, parse, empty, refreshMs, options, seed);
+  const choose = () => options.legacy !== true && hubQueryPathOn();
+  function rechoose() {
+    if (store === null || choose() === onQuery) return;
+    const old = store;
+    for (const entry of subscriptions) entry.stop();
+    old.dispose();
+    onQuery = !onQuery;
+    store = build(onQuery, { value: old.current(), status: old.readStatus() });
+    for (const entry of subscriptions) entry.stop = store.subscribe(entry.listener);
+    for (const entry of subscriptions) entry.listener();
+  }
+  const use = (): HubStore<T> => {
+    if (store === null) {
+      onQuery = choose();
+      store = build(onQuery, null);
+      if (options.legacy !== true) onHubPathChange(rechoose);
+    }
+    return store;
+  };
+  const subscribe = (listener: () => void) => {
+    const entry = { listener, stop: use().subscribe(listener) };
+    subscriptions.add(entry);
+    return () => {
+      entry.stop();
+      subscriptions.delete(entry);
+    };
+  };
   const current = (): T => use().current();
   const readStatus = (): HubReadStatus => use().readStatus();
 
@@ -95,13 +130,19 @@ function createLegacyStore<T>(
   empty: T,
   refreshMs: number | undefined,
   options: HubResourceOptions<T>,
+  seed: Seed<T>,
 ): HubStore<T> {
-  let value = empty;
-  let status: HubReadStatus = { loaded: false, error: null, lastOkAt: null };
+  let value = seed?.value ?? empty;
+  let status: HubReadStatus = seed?.status ?? { loaded: false, error: null, lastOkAt: null };
   let started = false;
   const listeners = new Set<() => void>();
   let stopLive: (() => void) | null = null;
-  let loaded = false;
+  let loaded = status.loaded;
+  let disposed = false;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const onVisible = () => {
+    if (document.visibilityState === "visible") void load();
+  };
   let quickRetries = 0;
 
   // #62: a first read that fails tries again a few times within seconds, not on the next poll.
@@ -124,6 +165,7 @@ function createLegacyStore<T>(
   }
 
   async function load() {
+    if (disposed) return;
     let response: Response | null = null;
     try {
       response = await fetch(path, {
@@ -143,6 +185,7 @@ function createLegacyStore<T>(
       loaded = true;
       status = { loaded: true, error: null, lastOkAt: Date.now() };
       emit();
+      options.onRead?.(next);
     } catch {
       // Not reached (timeout, network) or not JSON after all: keep what we had, try again shortly.
       failed(response?.ok === true ? "bad answer" : readErrorOf(null));
@@ -156,13 +199,11 @@ function createLegacyStore<T>(
       started = true;
       void load();
       if (refreshMs !== undefined) {
-        setInterval(() => {
+        timer = setInterval(() => {
           if (options.refreshWhen?.() === false) return;
           if (document.visibilityState === "visible") void load();
         }, refreshMs);
-        document.addEventListener("visibilitychange", () => {
-          if (document.visibilityState === "visible") void load();
-        });
+        document.addEventListener("visibilitychange", onVisible);
       }
     }
     return () => {
@@ -174,7 +215,18 @@ function createLegacyStore<T>(
     };
   }
 
-  return { current: () => value, readStatus: () => status, subscribe, refresh: load };
+  function dispose() {
+    disposed = true;
+    listeners.clear();
+    stopLive?.();
+    stopLive = null;
+    if (timer !== null) {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    }
+  }
+
+  return { current: () => value, readStatus: () => status, subscribe, refresh: load, dispose };
 }
 
 type ReadOutcome<T> =
@@ -193,10 +245,12 @@ function createQueryStore<T>(
   empty: T,
   refreshMs: number | undefined,
   options: HubResourceOptions<T>,
+  seed: Seed<T>,
 ): HubStore<T> {
   const queryKey = keyForPath(path);
   const live = options.live === true;
-  let status: HubReadStatus = { loaded: false, error: null, lastOkAt: null };
+  let status: HubReadStatus = seed?.status ?? { loaded: false, error: null, lastOkAt: null };
+  if (seed?.status.loaded === true) hubQueryClient.setQueryData<T>(queryKey, seed.value);
   let etag: string | null = null;
   let quickRetries = 0;
   const listeners = new Set<() => void>();
@@ -243,6 +297,7 @@ function createQueryStore<T>(
         etag = outcome.etag;
         status = { loaded: true, error: null, lastOkAt: Date.now() };
         emit();
+        options.onRead?.(outcome.value);
         return outcome.value;
       case "unchanged":
         status = { loaded: true, error: null, lastOkAt: Date.now() };
@@ -307,5 +362,11 @@ function createQueryStore<T>(
     };
   }
 
-  return { current, readStatus: () => status, subscribe, refresh };
+  function dispose() {
+    listeners.clear();
+    stop?.();
+    stop = null;
+  }
+
+  return { current, readStatus: () => status, subscribe, refresh, dispose };
 }
