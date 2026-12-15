@@ -44,6 +44,63 @@ function cuttable(pool) {
   return link;
 }
 
+/**
+ * A pool whose transactions can be paused at BEGIN or COMMIT, as a slow database does: `arm(n)`
+ * pauses the n-th such statement from now; `release()` lets every paused one go on.
+ */
+function pausable(pool) {
+  const pauses = { armed: [], gates: [], seen: 0, flowing: false, onPause: () => {} };
+  const wrap = (client) => ({
+    ...client,
+    query: async (text, values) => {
+      if (/^\s*(BEGIN|COMMIT)\b/i.test(String(text))) {
+        pauses.seen += 1;
+        const at = pauses.armed.indexOf(pauses.seen);
+        if (at !== -1 && !pauses.flowing) {
+          pauses.armed.splice(at, 1);
+          const paused = new Promise((resolve) => pauses.gates.push(resolve));
+          pauses.onPause();
+          await paused;
+        }
+      }
+      return client.query(text, values);
+    },
+  });
+  return {
+    pool: { ...pool, connect: async () => wrap(await pool.connect()) },
+    arm: (n) => pauses.armed.push(pauses.seen + n),
+    release: () => {
+      for (const go of pauses.gates.splice(0)) go();
+    },
+    /** Resolves once a statement is paused (at once if one already is). */
+    pausedOne: () =>
+      pauses.gates.length > 0
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+            pauses.onPause = () => {
+              pauses.onPause = () => {};
+              resolve();
+            };
+          }),
+    /** While flowing, nothing pauses and every paused statement goes on. */
+    flowing: (on) => {
+      pauses.flowing = on;
+      pauses.armed.splice(0);
+      for (const go of pauses.gates.splice(0)) go();
+    },
+  };
+}
+
+/** Waits until `work` settles, with no statement paused meanwhile. */
+async function drain(work, pauses) {
+  pauses.flowing(true);
+  try {
+    await Promise.allSettled(work);
+  } finally {
+    pauses.flowing(false);
+  }
+}
+
 const keysOf = (document) => Object.keys((document && JSON.parse(document).work) || {});
 
 /** One seeded run; returns the steps taken and any acknowledged entry no side still holds. */
@@ -52,7 +109,8 @@ async function run(seed, steps) {
   const pick = (list) => list[Math.floor(next() * list.length)];
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-invariant-"));
   const database = await scratchPostgres({});
-  const link = cuttable(database.pool);
+  const pauses = pausable(database.pool);
+  const link = cuttable(pauses.pool);
   const raw = openNotesDb(NodePath.join(dir, "hub.sqlite"));
   raw.importOnce({ version: 3, document: JSON.stringify({ apps: {}, work: {} }) });
   const flaky = { mirror: false };
@@ -111,65 +169,87 @@ async function run(seed, steps) {
     try {
       await store.change((doc) => void (doc.work[key] = { n: key }), "p");
       acknowledged.add(key);
-      trail.push(`save ${key}`);
+      trail.push(`saved ${key}`);
     } catch (error) {
       if (error?.status !== 503) throw error;
       trail.push(`save ${key} refused`);
     }
   };
 
+  // Work in flight: saves, resolves and retries overlap each other and paused transactions.
+  let inflight = [];
+  const unexpected = [];
+  const launch = (work) =>
+    inflight.push(Promise.resolve(work).catch((error) => void unexpected.push(String(error))));
+  const settle = async () => {
+    await drain(inflight, pauses);
+    inflight = [];
+    await store.flush?.();
+  };
+
   try {
     await open("shadow");
     for (let step = 0; step < steps; step += 1) {
       const roll = next();
-      if (roll < 0.4) {
-        await save();
-      } else if (roll < 0.55) {
+      if (roll < 0.35) {
+        launch(save());
+      } else if (roll < 0.45) {
+        pauses.arm(1 + Math.floor(next() * 3));
+        trail.push("pause a BEGIN/COMMIT");
+      } else if (roll < 0.52) {
+        pauses.release();
+        trail.push("release pauses");
+      } else if (roll < 0.56) {
+        // SQLite changed behind the hub (another process, a hand restore): it must not be lost.
+        const key = `o${(count += 1)}`;
+        raw.change((doc) => void (doc.work[key] = { n: key }), "outside");
+        acknowledged.add(key);
+        trail.push(`outside ${key}`);
+      } else if (roll < 0.6) {
         flaky.mirror = !flaky.mirror;
         trail.push(`mirror ${flaky.mirror ? "fails" : "works"}`);
-      } else if (roll < 0.65) {
+      } else if (roll < 0.67) {
         link.down = !link.down;
         trail.push(`database ${link.down ? "down" : "up"}`);
       } else if (roll < 0.72) {
-        for (const task of timers.splice(0)) await task();
+        for (const task of timers.splice(0)) launch(task());
         trail.push("timers");
-      } else if (roll < 0.8 && store.resolve && store.status().held) {
+      } else if (roll < 0.82 && store.resolve) {
+        // Tried held or not: a resolve with nothing held answers so, under the same lock.
         const keep = pick(["sqlite", "pg"]);
-        // Saves race the resolve: started while its copy is being written, not after it.
-        let copied;
-        const copying = new Promise((resolve) => (copied = resolve));
-        const resolving = store
-          .resolve(keep, async (side, record) => {
-            copies.push(structuredClone(record));
-            copied();
-            for (let tick = 0; tick < 3; tick += 1) await Promise.resolve();
-          })
-          .then(
-            () => trail.push(`resolve keep ${keep}`),
-            (error) => {
+        trail.push(`resolve keep ${keep}`);
+        launch(
+          store
+            .resolve(keep, async (side, record) => {
+              copies.push(structuredClone(record));
+              for (let tick = 0; tick < 3; tick += 1) await Promise.resolve();
+            })
+            .catch((error) => {
               if (![503, 409].includes(error?.status) && !isUnreachable(error)) throw error;
               trail.push(`resolve keep ${keep} refused`);
-            },
-          );
-        const racing = [];
-        if (next() < 0.5) racing.push(save());
-        await Promise.race([copying, resolving]);
-        for (let more = Math.floor(next() * 3); more >= 0; more -= 1) racing.push(save());
-        await Promise.all([resolving, ...racing]);
+            }),
+        );
+        for (let more = Math.floor(next() * 3); more >= 0; more -= 1) launch(save());
+      } else if (roll < 0.86) {
+        // Let work in flight move on: until one piece finishes or a statement pauses.
+        if (inflight.length > 0) await Promise.race([...inflight, pauses.pausedOne()]);
+        trail.push("progress");
+      } else if (roll < 0.9) {
+        await settle();
+        trail.push("settle");
       } else {
-        await store.flush?.();
+        await settle();
         await store.close();
         const missing = await lost();
-        if (missing.length) return { trail, missing };
-        const mode = pick(["sqlite", "shadow", "pg"]);
+        if (missing.length || unexpected.length) return { trail, missing, unexpected };
+        const mode = pick(["sqlite", "shadow", "pg", "pg"]);
         await open(mode);
         trail.push(`restart ${mode}`);
       }
-      await store.flush?.();
     }
-    await store.flush?.();
+    await settle();
     await store.close();
-    return { trail, missing: await lost() };
+    return { trail, missing: await lost(), unexpected };
   } finally {
     raw.close();
     await database.end();
@@ -180,12 +260,74 @@ async function run(seed, steps) {
 describe.skipIf(!pgliteThere)("no acknowledged entry is ever lost (PGlite)", () => {
   it("across random saves, failed mirrors, outages, mode switches and restarts", async () => {
     for (let seed = 1; seed <= 24; seed += 1) {
-      const { trail, missing } = await run(seed, 80);
-      expect({ seed, missing, trail: missing.length ? trail : [] }).toEqual({
+      const { trail, missing, unexpected } = await run(seed, 80);
+      const failed = missing.length > 0 || unexpected.length > 0;
+      expect({ seed, missing, unexpected, trail: failed ? trail : [] }).toEqual({
         seed,
         missing: [],
+        unexpected: [],
         trail: [],
       });
+    }
+  });
+});
+
+describe.skipIf(!pgliteThere)("the write lock (PGlite)", () => {
+  it("a pg change paused at BEGIN, a hold, then resolve keep sqlite: no acknowledged entry is lost", async () => {
+    // The auditor's replay: Postgres first, SQLite changed behind its back, two ordinary changes
+    // submitted, the second paused at BEGIN. The first commits and its mirror finds the
+    // divergence; resolve keep sqlite starts; the paused change is let go.
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-lock-"));
+    const database = await scratchPostgres({});
+    const pauses = pausable(database.pool);
+    const sqlite = openNotesDb(NodePath.join(dir, "hub.sqlite"));
+    sqlite.importOnce({ version: 3, document: JSON.stringify({ apps: {}, work: {} }) });
+    const open = (mode) =>
+      openHubStore({
+        mode,
+        sqlite: { ...sqlite, close: () => {} },
+        openPg: async () => ({ store: await openPgStore({ pool: pauses.pool }) }),
+        isUnreachable,
+      });
+    try {
+      const first = await open("shadow");
+      await first.flush();
+      await first.close();
+      const store = await open("pg");
+      expect(store.status()).toMatchObject({ mode: "pg" });
+      sqlite.change((doc) => void (doc.work.behind = { on: "sqlite only" }), "x");
+      pauses.arm(3); // BEGIN and COMMIT of the first change, then the second's BEGIN
+      const results = {};
+      const change = (key) =>
+        Promise.resolve(store.change((doc) => void (doc.work[key] = { on: key }), "x")).then(
+          () => (results[key] = "acknowledged"),
+          (error) => (results[key] = String(error)),
+        );
+      const one = change("a1");
+      const two = change("a2");
+      await one;
+      const copies = [];
+      const resolving = store
+        .resolve("sqlite", async (side, record) => void copies.push(structuredClone(record)))
+        .catch((error) => ({ error: String(error) }));
+      await drain([two, resolving], pauses);
+      await store.flush();
+      await store.close();
+      const reopened = await openPgStore({ pool: database.pool });
+      const everywhere = [sqlite.read().document, reopened.read().document].concat(
+        copies.map((copy) => copy.document),
+      );
+      for (const [key, outcome] of Object.entries(results))
+        if (outcome === "acknowledged")
+          expect({ key, found: everywhere.some((doc) => keysOf(doc).includes(key)) }).toEqual({
+            key,
+            found: true,
+          });
+      expect(keysOf(sqlite.read().document)).toContain("behind");
+    } finally {
+      sqlite.close();
+      await database.end();
+      NodeFS.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

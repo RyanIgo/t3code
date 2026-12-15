@@ -488,7 +488,7 @@ describe("openHubStore", () => {
       await store.close();
     });
 
-    it("resolve is exclusive: a save while its copy is written is refused, never lost", async () => {
+    it("resolve is exclusive: a save while its copy is written waits for it, and is kept", async () => {
       // The auditor's race: keep pg, the copy of SQLite captured, a save lands, the copy finishes.
       for (const mode of ["pg", "shadow"]) {
         const sqlite = withItem();
@@ -514,19 +514,18 @@ describe("openHubStore", () => {
         const saving = Promise.resolve().then(() =>
           store.change((doc) => void (doc.work.raced = { on: "during resolve" }), "x"),
         );
-        const outcome = await saving.then(
-          (saved) => ({ saved }),
-          (error) => ({ error }),
-        );
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(pg.doc.work.raced).toBeUndefined(); // still waiting on the resolve
         release();
         expect(await resolving).toMatchObject({ resolved: true, kept: "pg" });
-        const everywhere = [
-          JSON.parse(sqlite.read().document),
-          pg.doc,
-          ...copies.map((copy) => JSON.parse(copy.document)),
-        ];
-        if (outcome.saved) expect(everywhere.some((doc) => doc.work?.raced)).toBe(true);
-        expect(outcome.error).toMatchObject({ status: 503 });
+        // The save waited for the resolve, then landed on the kept notes.
+        await saving;
+        await store.flush();
+        expect(JSON.parse(store.read().document).work.raced).toEqual({ on: "during resolve" });
+        expect(JSON.parse(sqlite.read().document).work.raced).toEqual({ on: "during resolve" });
+        expect(pg.doc.work.raced).toEqual({ on: "during resolve" });
+        expect(pg.doc.work.pgOnly).toEqual({ on: "p" });
         // After the resolve, saves work again.
         await store.change((doc) => void (doc.work.after = { on: "a" }), "x");
         expect(JSON.parse(store.read().document).work.after).toEqual({ on: "a" });
