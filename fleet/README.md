@@ -117,11 +117,11 @@ Updates upload only the files that changed since the running release. Each one r
 `npm ci --omit=dev` for the hub's packages (pg, zod) on the host, then `migrate.mjs up-if-needed`,
 which applies the Postgres migrations only when the release's hub uses Postgres.
 
-Where the notes live (fleet/hub/hubStore.mjs, fleet/hub/POSTGRES-PLAN.md): SQLite while the
-pgStore release flag is off. With it on, `HUB_STORE` picks `shadow` (the default: SQLite first,
-Postgres follows and is checked hourly) or `pg` (Postgres first, SQLite kept as a mirror; while the
-database is out of reach the hub is read-only and refuses saves with 503). `sqlite` turns it off
-again. A preview hub always runs SQLite. The database settings (`HUB_DATABASE_URL`,
+Where the notes live (fleet/hub/hubStore.mjs, fleet/hub/POSTGRES-PLAN.md): `HUB_STORE` picks
+`shadow` (SQLite first, Postgres follows and is checked hourly), `pg` (Postgres first, SQLite kept
+as a mirror; while the database is out of reach the hub is read-only and refuses saves with 503) or
+`sqlite` (SQLite alone, the rollback). Unset, it is `shadow` when `HUB_DATABASE_URL` is set (the
+live hub) and `sqlite` when it isn't (a checkout or a test). A preview hub always runs SQLite. The database settings (`HUB_DATABASE_URL`,
 `HUB_DATABASE_CA_CERT`, `HUB_PG_POOL_MAX`) come from the hub's Doppler config and are checked at
 start, naming any that is missing.
 
@@ -139,8 +139,8 @@ Runbook for the notes store:
   `POST /fleet/store-resolve {"keep": "sqlite"}` (or `"pg"`). The other side's notes are first
   written to `<HUB_DATA>/backups/held-<side>-<time>.json.gz`, then it takes the kept notes and
   the hub carries on in its configured mode.
-- **Switch back:** turn the pgStore flag off, or set `HUB_STORE=shadow` (or `sqlite`) in the
-  hub's Doppler config, then restart the hub (`systemctl --user restart t3-fleet-hub`). SQLite
+- **Switch back:** set `HUB_STORE=sqlite` (or `shadow`, from `pg`) in the hub's Doppler config,
+  then restart the hub (`systemctl --user restart t3-fleet-hub`). SQLite
   holds every save in every mode, so nothing is lost.
 - **Check:** `GET /fleet/store-check` (owner) compares Postgres with SQLite entry by entry; the
   hub also runs it hourly and raises a Needs you entry when they differ.

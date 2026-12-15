@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { forceHubQueryPath, hubQueryClient } from "./hubQueryClient";
+import { hubQueryClient } from "./hubQueryClient";
 import { createHubResource } from "./hubResource";
 
 const json = (body: unknown, status = 200) =>
@@ -9,19 +9,16 @@ const json = (body: unknown, status = 200) =>
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  forceHubQueryPath(null);
   hubQueryClient.clear();
 });
 
-// Both stores answer the same: the hand-written one (flag off) and the shared cache (flag on).
+// Both stores answer the same: the hand-written one (whoami's, `legacy`) and the shared cache.
 const PATHS = [
-  { name: "hand-written store", query: false },
-  { name: "shared cache", query: true },
+  { name: "hand-written store", legacy: true },
+  { name: "shared cache", legacy: false },
 ] as const;
 
-describe.each(PATHS)("createHubResource on the $name", ({ query }) => {
-  beforeEach(() => forceHubQueryPath(query));
-
+describe.each(PATHS)("createHubResource on the $name", ({ legacy }) => {
   // #94: a hub read that fails is an error the view can show, not a quiet "not loaded".
   describe("createHubResource status (#94)", () => {
     it("records an error status and keeps the last good read's time", async () => {
@@ -30,7 +27,13 @@ describe.each(PATHS)("createHubResource on the $name", ({ query }) => {
         "fetch",
         vi.fn(() => Promise.resolve(answer)),
       );
-      const resource = createHubResource("/fleet/x", (body) => body as { n: number } | null, null);
+      const resource = createHubResource(
+        "/fleet/x",
+        (body) => body as { n: number } | null,
+        null,
+        undefined,
+        { legacy },
+      );
       await resource.refresh();
       const ok = resource.readStatus();
       expect(ok).toMatchObject({ loaded: true, error: null });
@@ -51,7 +54,7 @@ describe.each(PATHS)("createHubResource on the $name", ({ query }) => {
         (body) => ((body as { ok?: boolean }).ok === true ? "good" : null),
         null,
         undefined,
-        { invalid: (value) => value === null },
+        { invalid: (value) => value === null, legacy },
       );
       await resource.refresh();
       expect(resource.current()).toBe("good");
@@ -80,6 +83,7 @@ describe.each(PATHS)("createHubResource on the $name", ({ query }) => {
         60_000,
         {
           refreshWhen: () => allowed,
+          legacy,
         },
       );
       const stop = resource.subscribe(() => undefined);

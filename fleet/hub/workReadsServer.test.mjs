@@ -20,10 +20,9 @@ const freePort = () =>
 const OWN = "thread:helper-chat-0173";
 const LEAD = "thread:dev-thread-0173";
 const LOGIN = { "tailscale-user-login": "rigo@example.com" };
-const FLAG = "HUB_FLAG_120382a451b8";
 const hubs = [];
 
-async function startHub(env, { seed = true } = {}) {
+async function startHub(env = {}, { seed = true } = {}) {
   const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-173-"));
   const port = await freePort();
   const child = NodeChildProcess.spawn(
@@ -40,7 +39,6 @@ async function startHub(env, { seed = true } = {}) {
         HUB_GITHUB_TOKEN: "",
         HUB_WHO_MAY: "on",
         HUB_CHAT_TOKENS: "off",
-        HUB_FLAG_e66deffec568: "on",
         ...env,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -88,9 +86,9 @@ afterAll(() => {
   }
 });
 
-describe("#173: GET /fleet/work/:thread, flag on", () => {
+describe("#173: GET /fleet/work/:thread", () => {
   it("gives a chat its own entry and its parent's role and app, nothing more", async () => {
-    const hub = await startHub({ [FLAG]: "on" });
+    const hub = await startHub();
     const own = await hub.read(OWN);
     expect(own.status).toBe(200);
     expect(own.body).toEqual({
@@ -102,7 +100,7 @@ describe("#173: GET /fleet/work/:thread, flag on", () => {
   });
 
   it("refuses another chat's entry and a request from no chat; Rigo's hub page reads any", async () => {
-    const hub = await startHub({ [FLAG]: "on" });
+    const hub = await startHub();
     const other = await hub.read(LEAD, OWN);
     expect(other.status).toBe(403);
     expect(other.body.error).toMatch(/only its own entry/);
@@ -115,16 +113,7 @@ describe("#173: GET /fleet/work/:thread, flag on", () => {
   });
 
   it("refuses a chat that sends no token while chat tokens are on", async () => {
-    const hub = await startHub({ [FLAG]: "on", HUB_CHAT_TOKENS: "on" }, { seed: false });
+    const hub = await startHub({ HUB_CHAT_TOKENS: "on" }, { seed: false });
     expect((await hub.read(OWN)).status).toBe(403);
-  });
-});
-
-describe("#173: flag off", () => {
-  it("answers 404, so desk.mjs falls back to the whole-notes GET", async () => {
-    const hub = await startHub({ [FLAG]: "off" });
-    const answer = await hub.read(OWN);
-    expect(answer.status).toBe(404);
-    expect(answer.body.error).toBe("not-on");
   });
 });

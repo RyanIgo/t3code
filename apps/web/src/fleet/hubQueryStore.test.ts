@@ -16,7 +16,7 @@ vi.mock("./hubEvents", () => ({
   },
 }));
 
-const { forceHubQueryPath, hubQueryClient } = await import("./hubQueryClient");
+const { hubQueryClient } = await import("./hubQueryClient");
 const { createHubResource } = await import("./hubResource");
 
 const json = (body: unknown, headers: Record<string, string> = {}) =>
@@ -29,7 +29,6 @@ const send = (event: HubStreamEvent) => {
 };
 
 beforeEach(() => {
-  forceHubQueryPath(true);
   stream.open = false;
   vi.useFakeTimers();
   vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => undefined });
@@ -38,7 +37,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  forceHubQueryPath(null);
   hubQueryClient.clear();
 });
 

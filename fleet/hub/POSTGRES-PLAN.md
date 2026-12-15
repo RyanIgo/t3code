@@ -199,8 +199,8 @@ re-read (flag #139) into a 304 when nothing changed.
 
 ## 4. Migration and cutover
 
-One hub release flag `pgStore` (hubFlags.mjs, release-flags.json) plus `HUB_STORE=sqlite|shadow|pg` for
-tests and emergencies. Stages, each shipped in an approved release batch:
+`HUB_STORE=sqlite|shadow|pg` picks the store (the `pgStore` release flag shipped in batch #42 and was
+removed). Stages, each shipped in an approved release batch:
 
 1. **Shadow.** SQLite stays primary. On boot, if `hub_meta.backfill` is missing, the hub backfills every
    entry from `notes.read()` in one transaction (`action:'backfill'`). After each SQLite save
@@ -211,12 +211,12 @@ tests and emergencies. Stages, each shipped in an approved release batch:
    `{ entries, drift, ids[] }`. Any drift raises a hub Needs-you entry, like hubLoad. Gate: zero drift for
    3 days and the round-trip test green on a fresh document copy.
 3. **Flip (PG primary).** The cache boots from Postgres, writes commit to Postgres first, and SQLite plus
-   desknotes.json are mirrored after commit. Rollback in one step: set `pgStore` off (or
-   `HUB_STORE=shadow`) and restart. SQLite is current, so nothing is lost. An older hub release also starts
+   desknotes.json are mirrored after commit. Rollback in one step: set `HUB_STORE=sqlite` (or
+   `shadow`) and restart. SQLite is current, so nothing is lost. An older hub release also starts
    from desknotes.json, as today.
 4. **Retire.** After one clean release window, stop the SQLite mirror (keep the file read-only for 30
    days). Then retire the compatibility PUT (see §2), then the full GET once desk.mjs reads resources
-   (#173: desk.mjs reads its own entry via GET /fleet/work/:thread, flag 120382a451b8; the whole GET is
+   (#173: desk.mjs reads its own entry via GET /fleet/work/:thread, shipped in batch #42; the whole GET is
    left only as its fallback for hubs without the route, next to the PUT fallback of #170).
 
 - **desk.mjs / older agents.** The new desk.mjs calls `/fleet/work/:thread` and falls back to the PUT on

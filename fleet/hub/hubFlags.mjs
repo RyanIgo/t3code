@@ -9,13 +9,6 @@ export const HUB_FLAG_IDS = {
   // A smaller data file: old Work Items snapshots kept 1 hour, not 2 days; nightly backups are
   // compacted copies taken in a child process, fewer kept when the disk is low.
   smallerDataFile: "62a611c263e0",
-  // POST /fleet/work/:thread, a chat's role and card fields as one small action each.
-  workActions: "e66deffec568",
-  // The notes store switch (HUB_STORE=sqlite|shadow|pg, shadow by default), the change feed,
-  // ETag/304 on per-screen reads, the "changes" event, store check/export and the nightly export.
-  pgStore: "30faba38eb71",
-  // GET /fleet/work/:thread, a chat's own work entry, so agents don't read the whole notes.
-  workReads: "120382a451b8",
 };
 
 /**

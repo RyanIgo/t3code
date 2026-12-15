@@ -86,13 +86,16 @@ const opener =
 const isUnreachable = (error) => error?.code === "HUB_DB_UNREACHABLE";
 
 describe("storeMode", () => {
-  it("is SQLite with the flag off, in a preview, and shadow by default with it on", () => {
-    expect(storeMode({ flagOn: false, store: "pg" })).toBe("sqlite");
-    expect(storeMode({ flagOn: true, environment: "preview", store: "pg" })).toBe("sqlite");
-    expect(storeMode({ flagOn: true })).toBe("shadow");
-    expect(storeMode({ flagOn: true, store: "pg" })).toBe("pg");
-    expect(storeMode({ flagOn: true, store: "sqlite" })).toBe("sqlite");
-    expect(() => storeMode({ flagOn: true, store: "mongo" })).toThrow(/HUB_STORE must be one of/);
+  it("is SQLite in a preview, HUB_STORE otherwise, and unset: shadow only with a database", () => {
+    const databaseUrl = "postgres://fleet_hub@db.example.com/fleet_hub";
+    expect(storeMode({ environment: "preview", store: "pg", databaseUrl })).toBe("sqlite");
+    expect(storeMode({ databaseUrl })).toBe("shadow");
+    expect(storeMode({ store: "", databaseUrl: " " })).toBe("sqlite");
+    expect(storeMode({})).toBe("sqlite");
+    expect(storeMode({ store: "sqlite", databaseUrl })).toBe("sqlite");
+    expect(storeMode({ store: "pg" })).toBe("pg");
+    expect(storeMode({ store: "sqlite" })).toBe("sqlite");
+    expect(() => storeMode({ store: "mongo" })).toThrow(/HUB_STORE must be one of/);
   });
 });
 

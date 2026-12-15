@@ -20,7 +20,6 @@ const freePort = () =>
   });
 
 const LOGIN = { "tailscale-user-login": "rigo@example.com" };
-const FLAG = "HUB_FLAG_30faba38eb71";
 const hubs = [];
 
 function spawnHub() {
@@ -100,9 +99,9 @@ afterAll(() => {
   }
 });
 
-describe("pgStore flag on, SQLite store", () => {
+describe("HUB_STORE=sqlite (the one-step rollback)", () => {
   it("serves the change feed, 304s, the changes event, store check and export", async () => {
-    const hub = await startHub({ [FLAG]: "on", HUB_STORE: "sqlite" });
+    const hub = await startHub({ HUB_STORE: "sqlite" });
     const events = await fetch(`${hub.url}/fleet/events`, { headers: LOGIN });
     const reader = events.body.getReader();
     let heard = "";
@@ -156,20 +155,6 @@ describe("pgStore flag on, SQLite store", () => {
   });
 });
 
-describe("pgStore flag off", () => {
-  it("behaves as today: no feed, no ETag, no store in the status", async () => {
-    const hub = await startHub({ [FLAG]: "off", HUB_STORE: "pg" });
-    expect((await hub.call("/fleet/changes?since=0")).status).toBe(404);
-    expect((await hub.call("/fleet/store-export")).status).toBe(404);
-    expect(
-      (await hub.call("/fleet/store-resolve", { method: "POST", body: { keep: "sqlite" } })).status,
-    ).toBe(404);
-    expect((await hub.call("/fleet/needs")).headers.get("etag")).toBeNull();
-    expect((await hub.call("/fleet/status")).body.store).toBeUndefined();
-    expect((await hub.saveWork("thread:chat-0169", { on: "x" })).status).toBe(200);
-  });
-});
-
 describe("Postgres out of reach", () => {
   const unreachable = async () => ({
     HUB_DATABASE_URL: `postgres://fleet_hub@127.0.0.1:${await freePort()}/fleet_hub`,
@@ -177,7 +162,7 @@ describe("Postgres out of reach", () => {
   });
 
   it("pg first: the hub starts read-only, refuses saves with 503, and keeps reading", async () => {
-    const hub = await startHub({ [FLAG]: "on", HUB_STORE: "pg", ...(await unreachable()) });
+    const hub = await startHub({ HUB_STORE: "pg", ...(await unreachable()) });
     const refused = await hub.saveWork("thread:chat-0169", { on: "x" });
     expect(refused.status).toBe(503);
     expect(refused.body.error).toBe("Hub database unreachable; nothing was saved");
@@ -195,7 +180,7 @@ describe("Postgres out of reach", () => {
   });
 
   it("shadow: SQLite keeps saving and the shadow shows it isn't connected", async () => {
-    const hub = await startHub({ [FLAG]: "on", HUB_STORE: "shadow", ...(await unreachable()) });
+    const hub = await startHub({ HUB_STORE: "shadow", ...(await unreachable()) });
     expect((await hub.saveWork("thread:chat-0169", { on: "x" })).status).toBe(200);
     expect((await hub.call("/fleet/status")).body.store).toMatchObject({
       mode: "shadow",
@@ -219,7 +204,6 @@ describe("Postgres out of reach", () => {
           HUB_OWNERS: "rigo@example.com",
           HUB_GITHUB_TOKEN: "",
           HUB_DATABASE_URL: "",
-          [FLAG]: "on",
           HUB_STORE: "pg",
         },
         stdio: ["ignore", "pipe", "pipe"],

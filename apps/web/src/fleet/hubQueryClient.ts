@@ -2,53 +2,16 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { onHubEvent, type HubStreamEvent } from "./hubEvents";
 import { ALL_HUB, keysFor, parseHubChange, type HubKey } from "./hubKeys";
-import { flagOn, RELEASE_FLAGS } from "./releaseFlagStage";
 
 /**
  * Fleet fork: the one cache for hub reads, and the bridge that marks its entries stale when the
- * hub's event stream says something changed. Gated by its release flag (hubResource).
+ * hub's event stream says something changed.
  */
-const HUB_QUERY_FLAG = "b72269624f83";
-
 export const hubQueryClient = new QueryClient({
   defaultOptions: {
     queries: { gcTime: Number.POSITIVE_INFINITY, structuralSharing: false, retry: false },
   },
 });
-
-let owner = false;
-let forced: boolean | null = null;
-const pathListeners = new Set<() => void>();
-
-/**
- * onHub says whether this viewer is a hub owner (the flag's Me stage). A change makes each hub
- * resource choose its store again, so a read made before the owner check answered moves over.
- */
-export function setHubOwner(next: boolean): void {
-  if (next === owner) return;
-  owner = next;
-  for (const listener of pathListeners) listener();
-}
-
-/** Calls `listener` when the flag's answer may have changed; returns the unsubscribe. */
-export function onHubPathChange(listener: () => void): () => void {
-  pathListeners.add(listener);
-  return () => pathListeners.delete(listener);
-}
-
-/** Tests run both paths; null goes back to the release flag. */
-export function forceHubQueryPath(on: boolean | null): void {
-  forced = on;
-}
-
-/** Whether new hub resources read through the shared cache (the flag's own stage rule). */
-export function hubQueryPathOn(): boolean {
-  if (forced !== null) return forced;
-  return flagOn(RELEASE_FLAGS.get(HUB_QUERY_FLAG)?.stage, {
-    devBuild: import.meta.env.DEV,
-    owner,
-  });
-}
 
 /** A burst of changes (one tap often writes twice) is one re-read per key. */
 const SETTLE_MS = 150;

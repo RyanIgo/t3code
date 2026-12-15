@@ -181,10 +181,10 @@ copy_hub_database() {
   mv "$into/hub.sqlite.incoming" "$into/hub.sqlite"
 }
 
-# The notes from the hub's composed export (GET /fleet/store-export, on while the hub's pgStore flag
-# is): whichever store the hub runs, Postgres included, the preview gets a fresh SQLite copy and
-# never a connection to the database. Answers 1 when the hub has no export (flag off); the caller
-# then copies hub.sqlite as before.
+# The notes from the hub's composed export (GET /fleet/store-export): whichever store the hub runs,
+# Postgres included, the preview gets a fresh SQLite copy and never a connection to the database.
+# Answers 1 when the hub has no export (a hub older than batch #42); the caller then copies
+# hub.sqlite as before.
 copy_hub_notes() {
   local into="$1" export="$1/notes-export.json.incoming" status
   rm -f "$export" "$into/hub.sqlite.incoming"

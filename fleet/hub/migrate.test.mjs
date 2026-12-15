@@ -223,22 +223,20 @@ describe("main", () => {
   it("up-if-needed migrates only when this release's hub uses Postgres", async () => {
     const lines = [];
     const log = (line) => lines.push(line);
-    const flags = { flags: { "30faba38eb71": { stage: "dev" } } };
-    // Flag at dev on the live hub: SQLite, nothing to do, no database setting needed.
-    expect(await main(["up-if-needed"], { HUB_STORE: "pg" }, log, { flags })).toBe(0);
+    // HUB_STORE=sqlite (the rollback): nothing to do, no database setting needed.
+    expect(await main(["up-if-needed"], { HUB_STORE: "sqlite" }, log)).toBe(0);
     expect(lines.at(-1)).toBe("migrate: the hub's store is sqlite; nothing to migrate");
     // A preview hub never migrates.
-    const on = { flags: { "30faba38eb71": { stage: "everyone" } } };
-    expect(await main(["up-if-needed"], { HUB_ENVIRONMENT: "preview" }, log, { flags: on })).toBe(
-      0,
-    );
-    // Flag on (shadow by default): it goes on to `up`, which first needs the database settings.
-    expect(await main(["up-if-needed"], {}, log, { flags: on })).toBe(2);
+    expect(await main(["up-if-needed"], { HUB_ENVIRONMENT: "preview" }, log)).toBe(0);
+    // No database address and no HUB_STORE: the hub runs SQLite, nothing to migrate.
+    expect(await main(["up-if-needed"], {}, log)).toBe(0);
+    // HUB_STORE=shadow: it goes on to `up`, which first needs the database settings.
+    expect(await main(["up-if-needed"], { HUB_STORE: "shadow" }, log)).toBe(2);
     expect(lines.slice(-2)).toEqual([
       "migrate: the hub's store is shadow",
       "migrate: HUB_DATABASE_URL is not set",
     ]);
-    expect(await main(["up-if-needed"], { HUB_STORE: "mongo" }, log, { flags: on })).toBe(2);
+    expect(await main(["up-if-needed"], { HUB_STORE: "mongo" }, log)).toBe(2);
   });
 
   it("opens one client named t3-fleet-hub-migrate with short timeouts", () => {

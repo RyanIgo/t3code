@@ -17,14 +17,15 @@ const CATCH_UP_MS = 30_000;
 const CATCH_UP_MAX_MS = 5 * 60_000;
 
 /**
- * The store this hub runs: SQLite unless the pgStore flag is on. With it on, HUB_STORE picks
- * (shadow by default). A preview hub always runs SQLite: it never touches the production database.
- * @param {{ flagOn: boolean, environment?: string, store?: string }} input
+ * The store: HUB_STORE (sqlite is the rollback); unset, shadow with a database address (live),
+ * else SQLite (a checkout, a test). A preview always runs SQLite: never the production database.
+ * @param {{ environment?: string, store?: string, databaseUrl?: string }} input
  * @returns {StoreMode}
  */
-export function storeMode({ flagOn, environment, store }) {
-  if (environment === "preview" || !flagOn) return "sqlite";
-  const given = String(store ?? "").trim() || "shadow";
+export function storeMode({ environment, store, databaseUrl }) {
+  if (environment === "preview") return "sqlite";
+  const given =
+    String(store ?? "").trim() || (String(databaseUrl ?? "").trim() ? "shadow" : "sqlite");
   if (!(/** @type {readonly string[]} */ (STORE_MODES).includes(given)))
     throw new Error(`HUB_STORE must be one of ${STORE_MODES.join(", ")} (got "${given}").`);
   return /** @type {StoreMode} */ (given);

@@ -1,5 +1,5 @@
 // A preview hub never opens the production database, and the release step migrates only before
-// the switch. The preview here has every flag on, HUB_STORE=pg and a database address: a local
+// the switch. The preview here has HUB_STORE=pg and a database address: a local
 // listener that counts connection attempts, which must stay at zero.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -25,7 +25,7 @@ afterAll(() => {
   for (const step of cleanup) step();
 });
 
-describe("a preview hub with pgStore on, HUB_STORE=pg and a database address", () => {
+describe("a preview hub with HUB_STORE=pg and a database address", () => {
   it("runs SQLite and never connects to the database", async () => {
     let attempts = 0;
     const database = NodeNet.createServer((socket) => {
@@ -51,7 +51,6 @@ describe("a preview hub with pgStore on, HUB_STORE=pg and a database address", (
           HUB_OWNERS: "rigo@example.com",
           HUB_GITHUB_TOKEN: "",
           HUB_CHAT_TOKENS: "off",
-          HUB_FLAG_30faba38eb71: "on",
           HUB_STORE: "pg",
           HUB_DATABASE_URL: `postgres://fleet_hub@127.0.0.1:${database.address().port}/fleet_hub`,
           HUB_PG_SSL: "off",

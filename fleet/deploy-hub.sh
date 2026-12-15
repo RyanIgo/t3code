@@ -179,8 +179,8 @@ ssh "$host" "command -v npm >/dev/null" \
   || { echo "npm is missing on $host; install Node with npm, then deploy again." >&2; exit 1; }
 ssh "$host" "cd $remote_root/releases/$release && npm ci --omit=dev --no-audit --no-fund --loglevel=error" \
   || { echo "npm ci failed on $host; the running release is unchanged." >&2; exit 1; }
-# Postgres migrations, only when this release's hub uses Postgres (pgStore flag on and HUB_STORE
-# not sqlite: migrate.mjs up-if-needed decides), with the hub's own Doppler settings.
+# Postgres migrations, only when this release's hub uses Postgres (HUB_STORE not sqlite, and a
+# database address when it is unset: migrate.mjs up-if-needed decides), with the hub's Doppler settings.
 echo "Checking the hub database's migrations…"
 ssh "$host" 'cd '"$remote_root/releases/$release"' && if [ -f ~/.config/t3-fleet-hub/doppler.env ]; then set -a && . ~/.config/t3-fleet-hub/doppler.env && set +a; fi; if [ -n "$DOPPLER_TOKEN" ]; then doppler run -- node migrate.mjs up-if-needed; else node migrate.mjs up-if-needed; fi' \
   || { echo "Migrations failed on $host; the running release is unchanged." >&2; exit 1; }

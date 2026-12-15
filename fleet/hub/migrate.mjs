@@ -20,7 +20,6 @@ import * as NodeURL from "node:url";
 import pg from "pg";
 import { z } from "zod";
 
-import { HUB_FLAG_IDS, hubFlagOn } from "./hubFlags.mjs";
 import { MIGRATIONS_TABLE } from "./hubSchema.mjs";
 import { storeMode } from "./hubStore.mjs";
 import { withoutUrlTls } from "./pgStore.mjs";
@@ -275,24 +274,13 @@ export function connect(connectionString, ssl = false) {
   });
 }
 
-/** release-flags.json shipped beside the hub (a release) or at the repo root (a checkout). */
-function releaseFlags() {
-  for (const where of ["./release-flags.json", "../../release-flags.json"])
-    try {
-      return JSON.parse(NodeFS.readFileSync(new URL(where, import.meta.url), "utf8"));
-    } catch {
-      // Next place.
-    }
-  return null;
-}
-
 /**
  * @param {string[]} argv the arguments after the script
  * @param {Record<string, string | undefined>} env
  * @param {Log} log
  * @returns {Promise<number>} the exit code
  */
-export async function main(argv, env, log, { flags = releaseFlags() } = {}) {
+export async function main(argv, env, log) {
   let command = argv[0];
   if (command !== "status" && command !== "up" && command !== "up-if-needed") {
     log(
@@ -305,13 +293,9 @@ export async function main(argv, env, log, { flags = releaseFlags() } = {}) {
     let mode;
     try {
       mode = storeMode({
-        flagOn: hubFlagOn(HUB_FLAG_IDS.pgStore, {
-          environment: env.HUB_ENVIRONMENT,
-          flags,
-          override: env[`HUB_FLAG_${HUB_FLAG_IDS.pgStore}`],
-        }),
         environment: env.HUB_ENVIRONMENT,
         store: env.HUB_STORE,
+        databaseUrl: env.HUB_DATABASE_URL,
       });
     } catch (error) {
       log(`migrate: ${/** @type {Error} */ (error).message}`);

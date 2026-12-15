@@ -47,7 +47,7 @@ async function startProxy(port) {
   return { proxy, url: `http://127.0.0.1:${proxyPort}` };
 }
 
-async function startHub(env) {
+async function startHub(env = {}) {
   const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-170-"));
   const port = await freePort();
   const child = NodeChildProcess.spawn(
@@ -128,9 +128,9 @@ afterAll(() => {
   }
 });
 
-describe("#170: POST /fleet/work/:thread, flag on", () => {
+describe("#170: POST /fleet/work/:thread", () => {
   it("sets the chat's own role and card line", async () => {
-    const hub = await startHub({ HUB_FLAG_e66deffec568: "on" });
+    const hub = await startHub();
     const role = await hub.act(OWN, { op: "role", role: "helper", parent: OTHER });
     expect(role.status).toBe(200);
     expect(role.body.work).toMatchObject({ role: "helper", parent: OTHER });
@@ -168,27 +168,26 @@ describe("#170: POST /fleet/work/:thread, flag on", () => {
   });
 });
 
-describe("#170: flag off", () => {
-  it("answers 404, and desk.mjs falls back to the whole-notes save, logged with its sender", async () => {
-    const hub = await startHub({ HUB_FLAG_e66deffec568: "off" });
-    expect((await hub.act(OWN, { op: "set", field: "on", value: "x" })).status).toBe(404);
-    // A real hub's notes always hold apps; a fresh one's whole-notes save needs them.
+describe("#170: whole-notes saves", () => {
+  it("are logged with their sender and user agent, so the PUT can retire", async () => {
+    const hub = await startHub();
     const { version, document } = await (
       await fetch(`${hub.url}/fleet/desknotes`, { headers: LOGIN })
     ).json();
-    const seeded = await fetch(`${hub.url}/fleet/desknotes`, {
+    const saved = await fetch(`${hub.url}/fleet/desknotes`, {
       method: "PUT",
-      headers: { "content-type": "application/json", ...LOGIN },
+      headers: {
+        "content-type": "application/json",
+        "user-agent": "dev-desk/work-actions",
+        "x-t3-thread": OWN,
+        ...LOGIN,
+      },
       body: JSON.stringify({
         baseVersion: version,
         document: JSON.stringify({ ...JSON.parse(document ?? "{}"), apps: {} }),
       }),
     });
-    expect(seeded.status).toBe(200);
-    const desk = await hub.desk(["on", "fallback"]);
-    expect(desk.stderr).toBe("");
-    expect((await hub.work())[OWN]).toMatchObject({ on: "fallback" });
-    // The seed above is the first logged save; the desk's is the last.
+    expect(saved.status).toBe(200);
     const line = hub.output
       .split("\n")
       .filter((entry) => entry.includes("desknotes put"))
@@ -200,7 +199,7 @@ describe("#170: flag off", () => {
 
 describe("#170: chat tokens on", () => {
   it("refuses a chat that sends no token, as chatTrustError does", async () => {
-    const hub = await startHub({ HUB_FLAG_e66deffec568: "on", HUB_CHAT_TOKENS: "on" });
+    const hub = await startHub({ HUB_CHAT_TOKENS: "on" });
     const answer = await hub.act(OWN, { op: "set", field: "on", value: "x" });
     expect(answer.status).toBe(403);
     expect((await hub.work())[OWN]).toBeUndefined();
@@ -208,49 +207,55 @@ describe("#170: chat tokens on", () => {
 });
 
 describe("#170: a hub older than the route", () => {
-  it("answers POST with 405 text; desk.mjs falls back to the whole-notes save", async () => {
-    const saved = [];
-    let version = 3;
-    const old = NodeHttp.createServer((req, res) => {
-      let raw = "";
-      req.on("data", (chunk) => (raw += chunk));
-      req.on("end", () => {
-        if (req.url === "/fleet/desknotes" && req.method === "GET") {
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify({ version, document: JSON.stringify({ apps: {}, work: {} }) }));
-        } else if (req.url === "/fleet/desknotes" && req.method === "PUT") {
-          saved.push(JSON.parse(JSON.parse(raw).document));
-          version += 1;
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify({ version }));
-        } else {
-          res.writeHead(405, { "content-type": "text/plain; charset=utf-8" });
-          res.end("Method not allowed");
-        }
+  it.each([
+    [404, "application/json", JSON.stringify({ error: "not-on" })],
+    [405, "text/plain; charset=utf-8", "Method not allowed"],
+  ])(
+    "answers POST with %i; desk.mjs falls back to the whole-notes save",
+    async (status, type, text) => {
+      const saved = [];
+      let version = 3;
+      const old = NodeHttp.createServer((req, res) => {
+        let raw = "";
+        req.on("data", (chunk) => (raw += chunk));
+        req.on("end", () => {
+          if (req.url === "/fleet/desknotes" && req.method === "GET") {
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ version, document: JSON.stringify({ apps: {}, work: {} }) }));
+          } else if (req.url === "/fleet/desknotes" && req.method === "PUT") {
+            saved.push(JSON.parse(JSON.parse(raw).document));
+            version += 1;
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ version }));
+          } else {
+            res.writeHead(status, { "content-type": type });
+            res.end(text);
+          }
+        });
       });
-    });
-    await new Promise((resolve) => old.listen(0, "127.0.0.1", resolve));
-    try {
-      const result = await new Promise((resolve) => {
-        NodeChildProcess.execFile(
-          process.execPath,
-          [DESK, "on", "older hub"],
-          {
-            encoding: "utf8",
-            env: {
-              ...process.env,
-              T3CODE_THREAD_ID: OWN,
-              T3CODE_HUB_TOKEN: "",
-              T3_FLEET_HUB_URL: `http://127.0.0.1:${old.address().port}`,
+      await new Promise((resolve) => old.listen(0, "127.0.0.1", resolve));
+      try {
+        const result = await new Promise((resolve) => {
+          NodeChildProcess.execFile(
+            process.execPath,
+            [DESK, "on", "older hub"],
+            {
+              encoding: "utf8",
+              env: {
+                ...process.env,
+                T3CODE_THREAD_ID: OWN,
+                T3CODE_HUB_TOKEN: "",
+                T3_FLEET_HUB_URL: `http://127.0.0.1:${old.address().port}`,
+              },
             },
-          },
-          (error, stdout, stderr) => resolve({ error, stdout, stderr }),
-        );
-      });
-      expect(result.stderr).toBe("");
-      expect(saved.at(-1).work[OWN]).toMatchObject({ on: "older hub" });
-    } finally {
-      old.close();
-    }
-  });
+            (error, stdout, stderr) => resolve({ error, stdout, stderr }),
+          );
+        });
+        expect(result.stderr).toBe("");
+        expect(saved.at(-1).work[OWN]).toMatchObject({ on: "older hub" });
+      } finally {
+        old.close();
+      }
+    },
+  );
 });

@@ -295,7 +295,7 @@ function log(message, extra = {}) {
 
 function send(res, status, body, headers = {}) {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
-  // Per-screen reads (pgStore flag): an ETag of the rev and the body, and 304 when it matches.
+  // Per-screen reads: an ETag of the rev and the body, and 304 when it matches.
   if (res.etagOn && status === 200 && typeof body !== "string") {
     const etag = viewEtag(notes.read().version, payload, (text) =>
       NodeCrypto.createHash("sha1").update(text).digest("base64url").slice(0, 22),
@@ -435,7 +435,7 @@ readDocument("catalog").then(
 /** Needs you entries raised outside a chat's Work Items: the auditor's and the logins' expiry. */
 const hubNeeds = (doc, chats) => [
   ...hubLoad.needs(),
-  ...(HUB_FLAGS.pgStore ? storeNeeds(notes.status(), new Date().toISOString()) : []),
+  ...storeNeeds(notes.status(), new Date().toISOString()),
   ...accountabilityNeeds(doc, chats),
   ...loginExpiryNeeds(catalogText, Date.now()),
   ...(CHAT_TOKENS_ON ? machineKeyNeeds(machineKeys) : []),
@@ -1616,8 +1616,8 @@ async function handleDesk(pathname, req, res) {
     return true;
   }
   if (pathname === "/fleet/status" && req.method === "GET") {
-    // pgStore: which store runs and whether saves are refused (the web's read-only banner).
-    send(res, 200, HUB_FLAGS.pgStore ? { ...workStatus(), store: notes.status() } : workStatus());
+    // Which store runs and whether saves are refused (the web's read-only banner).
+    send(res, 200, { ...workStatus(), store: notes.status() });
     return true;
   }
   if (pathname === "/fleet/measures" && req.method === "POST") {
@@ -2295,7 +2295,6 @@ async function snoozeFrom(req, res, login) {
  */
 async function handleWorkAction(pathname, req, res, login) {
   if (req.method === "GET") return handleWorkRead(pathname, req, res);
-  if (!HUB_FLAGS.workActions) return (send(res, 404, { error: "not-on" }), true);
   const match = /^\/fleet\/work\/([\w:.%-]{1,300})$/.exec(pathname);
   if (!match) return (send(res, 404, { error: "not-found" }), true);
   if (req.method !== "POST")
@@ -2330,11 +2329,10 @@ async function handleWorkAction(pathname, req, res, login) {
 }
 
 /**
- * pgStore: the change feed (GET /fleet/changes?since=&limit=), the drift check and the composed
- * document (owner-only, like every route but the guests'). Off: 404, as before.
+ * The change feed (GET /fleet/changes?since=&limit=), the drift check and the composed
+ * document (owner-only, like every route but the guests').
  */
 async function handleStore(pathname, req, res) {
-  if (!HUB_FLAGS.pgStore) return send(res, 404, { error: "not-on" });
   if (pathname === "/fleet/changes") {
     const answer = changesBody(sqliteNotes, new URL(req.url, "http://hub").searchParams);
     return send(res, answer.status, answer.body);
@@ -2387,10 +2385,9 @@ async function resolveHold(req, res) {
   }
 }
 
-// GET /fleet/work/:thread (flag 120382a451b8), a chat's own work entry and its parent's
-// role and app, instead of the whole notes. Off: 404, and desk.mjs falls back to the whole GET.
+// GET /fleet/work/:thread, a chat's own work entry and its parent's role and app, instead of the
+// whole notes. desk.mjs falls back to the whole GET on an older hub without this route.
 function handleWorkRead(pathname, req, res) {
-  if (!HUB_FLAGS.workReads) return (send(res, 404, { error: "not-on" }), true);
   const match = /^\/fleet\/work\/([\w:.%-]{1,300})$/.exec(pathname);
   if (!match) return (send(res, 404, { error: "not-found" }), true);
   let thread;
@@ -3269,7 +3266,7 @@ const server = NodeHttp.createServer(async (req, res) => {
     }
     const owner = login !== null && OWNERS.has(login);
     const guest = login !== null && GUESTS.has(login);
-    if (HUB_FLAGS.pgStore && etagRead(req.method, pathname)) {
+    if (etagRead(req.method, pathname)) {
       res.etagOn = true;
       res.etagMatch = req.headers["if-none-match"] ?? null;
     }
@@ -3398,12 +3395,12 @@ await NodeFSP.mkdir(DATA_ROOT, { recursive: true, mode: 0o700 });
 const sqliteNotes = openNotesDb(NodePath.join(DATA_ROOT, "hub.sqlite"));
 if (sqliteNotes.importOnce(await readDocument("desknotes")))
   log("desknotes imported into hub.sqlite");
-// Which store holds the notes (hubStore.mjs): SQLite unless the pgStore flag is on, then HUB_STORE
-// (shadow by default). Postgres's settings are parsed here, once, and a bad one stops the start.
+// Which store holds the notes (hubStore.mjs): HUB_STORE=sqlite|shadow|pg; unset, shadow when
+// HUB_DATABASE_URL is set and SQLite when it isn't; always SQLite on a preview. Postgres's settings are parsed here, once, and a bad one stops the start.
 const STORE_MODE = storeMode({
-  flagOn: HUB_FLAGS.pgStore,
   environment: HUB_ENVIRONMENT,
   store: process.env.HUB_STORE,
+  databaseUrl: process.env.HUB_DATABASE_URL,
 });
 // Loaded only when Postgres is used, so a SQLite hub runs without its npm packages.
 const pgStore = STORE_MODE === "sqlite" ? null : await import("./pgStore.mjs");
@@ -3502,8 +3499,8 @@ let mirror = null;
 notes.onChange((saved) => {
   log("desknotes saved", { version: saved.version, updatedAt: saved.updatedAt });
   broadcast("desknotes", { version: saved.version });
-  // pgStore: one "changes" event per changed entry (the feed's shape); a big save sends a resync.
-  if (HUB_FLAGS.pgStore && saved.changed) {
+  // One "changes" event per changed entry (the feed's shape); a big save sends a resync.
+  if (saved.changed) {
     if (saved.changed.length > 50)
       broadcast("changes", { resource: "all", op: "resync", rev: saved.version });
     else
@@ -3599,13 +3596,12 @@ async function nightly() {
   } catch (error) {
     log("nightly backup failed", { error: String(error) });
   }
-  if (HUB_FLAGS.pgStore)
-    await nightlyExport().catch((error) =>
-      log("nightly notes export failed", { error: String(error) }),
-    );
+  await nightlyExport().catch((error) =>
+    log("nightly notes export failed", { error: String(error) }),
+  );
 }
 /**
- * pgStore: the composed notes, gzipped, as data/backups/notes-<date>.json.gz, 14 kept. Restorable
+ * The composed notes, gzipped, as data/backups/notes-<date>.json.gz, 14 kept. Restorable
  * into SQLite (importOnce) or into Postgres by a fresh backfill, with no database client installed.
  */
 async function nightlyExport() {
@@ -3625,7 +3621,7 @@ async function nightlyExport() {
   log("nightly notes export", { bytes: zipped.length });
 }
 setTimeout(() => void nightly(), 60_000);
-// pgStore shadow/pg: Postgres against SQLite every hour (also GET /fleet/store-check).
+// Shadow/pg: Postgres against SQLite every hour (also GET /fleet/store-check).
 if (STORE_MODE !== "sqlite")
   setInterval(
     () => void notes.check().catch((error) => log("store check failed", { error: String(error) })),
