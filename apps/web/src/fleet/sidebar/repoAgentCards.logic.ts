@@ -133,8 +133,6 @@ export function repoAgentCards(
   repo: HomeRepo,
   itemsHome: ItemsHomeView | null,
   nowMs: number,
-  /** With helpers shown, a helper chat folds into its dev thread's card instead of its own. */
-  options: { readonly crew?: boolean } = {},
 ): ReadonlyArray<PanelCard> {
   const chats = homeChatsById(itemsHome);
   // A helper chat with no repo set shows on the card of the dev thread it works for.
@@ -178,8 +176,7 @@ export function repoAgentCards(
   // the repo's chats (a chat with no repo set yet still belongs to the repo it works in).
   const listed = new Set((repo.otherChats ?? []).map((other) => other.threadId));
   const repoChats = [...chats.values()].filter(
-    (chat) =>
-      (chat.app === repo.app || listed.has(chat.threadId)) && !(options.crew && chat.parent),
+    (chat) => (chat.app === repo.app || listed.has(chat.threadId)) && !chat.parent,
   );
   const others = repoChats
     .filter((chat) => !shown.has(chat.threadId) && !ticketChats.has(chat.threadId))

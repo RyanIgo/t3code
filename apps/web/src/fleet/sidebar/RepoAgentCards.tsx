@@ -10,7 +10,6 @@ import { cn } from "~/lib/utils";
 
 import { LOOK_DOT, useOpenItem } from "../desktopHome/desktopParts";
 import { type CrewMember, useItemsHome } from "../home/itemsHomeData";
-import { useReleaseFlag } from "../releaseFlags";
 import { useOpenChat } from "../phoneNow/phoneParts";
 import type { HomeRepo } from "../phoneRepos/phoneReposData";
 import { timeAgo } from "../workItems/workItems";
@@ -26,12 +25,6 @@ import {
   stagesLine,
   titlesLine,
 } from "./repoAgentCards.logic";
-
-/** The side panel's repo agent cards (Dev stage while Rigo tries them). */
-export const PANEL_CARDS_FLAG = "1e5b48a25a98";
-
-/** Each card's helpers and the titles in work and test (Dev stage while Rigo tries them). */
-const CREW_FLAG = "6dc8cd49124c";
 
 const PICK_KEY = "t3-fleet:panel-repo";
 const Picked = Schema.NullOr(Schema.String);
@@ -152,8 +145,7 @@ function RepoCards(props: {
   readonly onOpenRepo: () => void;
   readonly onPicked: (() => void) | undefined;
 }) {
-  const crew = useReleaseFlag(CREW_FLAG);
-  const cards = repoAgentCards(props.repo, useItemsHome(), props.now.getTime(), { crew });
+  const cards = repoAgentCards(props.repo, useItemsHome(), props.now.getTime());
   if (cards.length === 0)
     return <p className="px-2 py-4 text-xs text-muted-foreground">No agent chats in this repo.</p>;
   return (
@@ -171,7 +163,6 @@ function RepoCards(props: {
                 <li key={card.key}>
                   <AgentCard
                     card={card}
-                    crew={crew}
                     now={props.now}
                     onOpenRepo={props.onOpenRepo}
                     onPicked={props.onPicked}
@@ -188,8 +179,6 @@ function RepoCards(props: {
 
 function AgentCard(props: {
   readonly card: PanelCard;
-  /** Show its helpers and the titles in work and test. */
-  readonly crew: boolean;
   readonly now: Date;
   readonly onOpenRepo: () => void;
   readonly onPicked: (() => void) | undefined;
@@ -198,8 +187,8 @@ function AgentCard(props: {
   const openChat = useOpenChat();
   const openItem = useOpenItem();
   const stages = stagesLine(card.stages);
-  const building = props.crew ? titlesLine(card.inWork) : null;
-  const testing = props.crew ? titlesLine(card.inTest) : null;
+  const building = titlesLine(card.inWork);
+  const testing = titlesLine(card.inTest);
   const when = card.lastAt ? timeAgo(card.lastAt, props.now) : null;
   const open = () => {
     props.onPicked?.();
@@ -271,7 +260,7 @@ function AgentCard(props: {
           </span>
         ) : null}
       </SharedTooltipTrigger>
-      {props.crew ? <CrewList card={card} onPicked={props.onPicked} /> : null}
+      <CrewList card={card} onPicked={props.onPicked} />
       {question ? (
         <SharedTooltipTrigger
           side="right"
