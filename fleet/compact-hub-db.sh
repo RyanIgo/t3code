@@ -82,17 +82,17 @@ if ! remote "node $tool copy $data/hub.sqlite $data/hub.compact.sqlite \
   remote "rm -f $data/hub.compact.sqlite $data/hub.compact.sqlite.building; systemctl --user start t3-fleet-hub"
   exit 1
 fi
-remote "systemctl --user start t3-fleet-hub"
-if wait_up; then
+# A failed start counts as not answering: the old file goes back either way.
+if remote "systemctl --user start t3-fleet-hub" && wait_up; then
   echo "Hub is up on the compacted file; it was stopped $(( $(date +%s) - stopped )) s."
   remote "rm -f $data/hub.pre-compact.sqlite $data/hub.pre-compact.sqlite-wal $data/hub.pre-compact.sqlite-shm"
   remote "node $tool check $data/hub.sqlite"
 else
   echo "The hub didn't answer on the compacted file; putting the old file back." >&2
-  remote "systemctl --user stop t3-fleet-hub \
-    && mv $data/hub.sqlite $data/hub.compact-failed.sqlite && rm -f $data/hub.sqlite-wal $data/hub.sqlite-shm \
+  remote "systemctl --user stop t3-fleet-hub || true; \
+    mv $data/hub.sqlite $data/hub.compact-failed.sqlite && rm -f $data/hub.sqlite-wal $data/hub.sqlite-shm \
     && for s in '' -wal -shm; do [ -e $data/hub.pre-compact.sqlite\$s ] && mv $data/hub.pre-compact.sqlite\$s $data/hub.sqlite\$s; done; \
-    systemctl --user start t3-fleet-hub"
+    systemctl --user start t3-fleet-hub" || true
   wait_up && echo "Hub is back up on its old file." >&2 \
     || echo "Hub still not answering. Check: ssh $host journalctl --user -u t3-fleet-hub -n 50" >&2
   exit 1

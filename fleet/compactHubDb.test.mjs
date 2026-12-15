@@ -44,7 +44,11 @@ function fakeHost({ rows = 3000, keep = 50 } = {}) {
     `echo "systemctl $*" >> "$FAKE_LOG"
 case "$*" in
   *stop*) rm -f "$FAKE_HOME/running" ;;
-  *start*) touch "$FAKE_HOME/running" ;;
+  *start*)
+    if [[ "$FAKE_START_FAIL" == once && ! -f "$FAKE_HOME/start-failed" ]]; then
+      touch "$FAKE_HOME/start-failed"; exit 1
+    fi
+    touch "$FAKE_HOME/running" ;;
   *show*) echo "Environment=HUB_OWNERS=rigo@example.com" ;;
 esac`,
   );
@@ -131,5 +135,17 @@ describe("the hub's one-time compaction", () => {
     expect(NodeFS.statSync(file).size).toBe(before);
     expect(rowsIn(file)).toBe(50);
     expect(NodeFS.existsSync(NodePath.join(host.data, "hub.compact-failed.sqlite"))).toBe(true);
+  });
+
+  it("puts the old file back when the hub won't start on the new one", () => {
+    const host = fakeHost();
+    const file = NodePath.join(host.data, "hub.sqlite");
+    const before = NodeFS.statSync(file).size;
+    const result = run(host, ["--batch", "b1"], { FAKE_START_FAIL: "once" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/putting the old file back/);
+    expect(result.stderr).toMatch(/back up on its old file/);
+    expect(NodeFS.statSync(file).size).toBe(before);
+    expect(rowsIn(file)).toBe(50);
   });
 });

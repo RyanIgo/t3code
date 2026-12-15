@@ -163,7 +163,14 @@ copy_hub_database() {
     echo "Couldn't take a snapshot of the hub database on $from." >&2
     exit 1
   }
-  rsync -t "$from:$snapshot" "$into/hub.sqlite.incoming" && ssh "$from" "rm -f $snapshot"
+  # A stale .incoming from an interrupted run must never be checked and installed.
+  rm -f "$into/hub.sqlite.incoming"
+  rsync -t "$from:$snapshot" "$into/hub.sqlite.incoming" || {
+    echo "Couldn't copy the hub database snapshot from $from; the preview keeps its old copy." >&2
+    rm -f "$into/hub.sqlite.incoming"
+    exit 1
+  }
+  ssh "$from" "rm -f $snapshot" || true
   node "$repo_root/fleet/hub/dbCopy.mjs" check "$into/hub.sqlite.incoming" > /dev/null || {
     echo "The copied hub database failed its integrity check; the preview keeps its old copy." >&2
     rm -f "$into/hub.sqlite.incoming"
