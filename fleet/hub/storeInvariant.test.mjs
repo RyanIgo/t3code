@@ -49,12 +49,29 @@ function cuttable(pool) {
  * pauses the n-th such statement from now; `release()` lets every paused one go on.
  */
 function pausable(pool) {
-  const pauses = { armed: [], gates: [], seen: 0, flowing: false, onPause: () => {} };
+  const pauses = {
+    armed: [],
+    failing: [],
+    failed: 0,
+    gates: [],
+    seen: 0,
+    flowing: false,
+    onPause: () => {},
+  };
   const wrap = (client) => ({
     ...client,
     query: async (text, values) => {
       if (/^\s*(BEGIN|COMMIT)\b/i.test(String(text))) {
         pauses.seen += 1;
+        const failAt = pauses.failing.indexOf(pauses.seen);
+        if (failAt !== -1) {
+          // One dropped connection at this statement, as when the network resets: the server
+          // rolls back what that connection had open (PGlite's one session has to be told).
+          pauses.failing.splice(failAt, 1);
+          pauses.failed += 1;
+          if (/^\s*COMMIT\b/i.test(String(text))) await client.query("ROLLBACK");
+          throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+        }
         const at = pauses.armed.indexOf(pauses.seen);
         if (at !== -1 && !pauses.flowing) {
           pauses.armed.splice(at, 1);
@@ -69,6 +86,9 @@ function pausable(pool) {
   return {
     pool: { ...pool, connect: async () => wrap(await pool.connect()) },
     arm: (n) => pauses.armed.push(pauses.seen + n),
+    /** The n-th BEGIN or COMMIT from now fails once with ECONNRESET. */
+    failOnce: (n) => pauses.failing.push(pauses.seen + n),
+    failures: () => pauses.failed,
     release: () => {
       for (const go of pauses.gates.splice(0)) go();
     },
@@ -334,12 +354,15 @@ describe.skipIf(!pgliteThere)("the write lock (PGlite)", () => {
 
 describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlite)", () => {
   /** A shadow or pg store over real SQLite and PGlite whose statements can pause or hang. */
-  async function setup(mode) {
+  async function setup(mode, { failAt = 0, seed = false } = {}) {
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-shadow-"));
     const database = await scratchPostgres({});
     const pauses = pausable(database.pool);
     const sqlite = openNotesDb(NodePath.join(dir, "hub.sqlite"));
-    sqlite.importOnce({ version: 3, document: JSON.stringify({ apps: {}, work: {} }) });
+    sqlite.importOnce({
+      version: 3,
+      document: JSON.stringify({ apps: {}, work: seed ? { seed: { on: "before" } } : {} }),
+    });
     // The stall timers (per statement) and the store's retries, run by hand.
     const stalls = new Set();
     const retries = [];
@@ -366,6 +389,7 @@ describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlit
       await first.flush();
       await first.close();
     }
+    if (failAt) pauses.failOnce(failAt);
     const store = await open(mode);
     await store.flush();
     const stall = () => {
@@ -379,12 +403,20 @@ describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlit
       const reopened = await openPgStore({ pool: database.pool });
       return keysOf(reopened.read().document);
     };
+    /** Postgres's notes and its record of the match, as a restart would read them. */
+    const pgState = async () => {
+      const reopened = await openPgStore({ pool: database.pool });
+      return {
+        work: keysOf(reopened.read().document).sort(),
+        matched: (await reopened.lastMatch())?.hash ?? null,
+      };
+    };
     const end = async () => {
       sqlite.close();
       await database.end();
       NodeFS.rmSync(dir, { recursive: true, force: true });
     };
-    return { store, pauses, stall, retries, work, pgWork, end };
+    return { store, pauses, stall, retries, work, pgWork, pgState, sqlite, end };
   }
 
   it("a sync paused at BEGIN: the next SQLite save is acknowledged at once", async () => {
@@ -474,6 +506,70 @@ describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlit
       await store.close();
     } finally {
       await end();
+    }
+  });
+
+  it("a failed first backfill is retried by the timer until Postgres has the notes", async () => {
+    // The auditor's replay: populated SQLite, empty reachable Postgres, one ECONNRESET at the
+    // backfill's BEGIN (after the two statements that load the store), then normal use.
+    const { store, pauses, retries, pgWork, end } = await setup("shadow", {
+      seed: true,
+      failAt: 3,
+    });
+    try {
+      expect(pauses.failures()).toBe(1);
+      expect(store.status().shadow).toMatchObject({
+        connected: true,
+        failed: 1,
+        behind: true,
+        state: "needs-backfill",
+        pending: "backfill pending",
+      });
+      expect(await pgWork()).toEqual([]);
+      expect(retries).toHaveLength(1); // retried by the timer, no save needed
+      await retries.shift()();
+      await store.flush();
+      expect(await pgWork()).toEqual(["seed"]);
+      await store.change((doc) => void (doc.work.after = { on: "a" }), "x");
+      await store.flush();
+      expect((await pgWork()).sort()).toEqual(["after", "seed"]);
+      expect(store.status().shadow).toMatchObject({ behind: false, state: "in-step" });
+      await store.close();
+    } finally {
+      await end();
+    }
+  });
+
+  it("one failure at any step (backfill, sync, match record): Postgres converges with no further save", async () => {
+    // Every BEGIN and COMMIT in turn, from loading the store through the backfill, its match
+    // record, one save's sync and that match record.
+    for (let failAt = 1; failAt <= 10; failAt += 1) {
+      const { store, pauses, retries, work, pgState, sqlite, end } = await setup("shadow", {
+        seed: true,
+        failAt,
+      });
+      try {
+        await store.change((doc) => void (doc.work.after = { on: "a" }), "x");
+        await store.flush();
+        // Only scheduled retries from here: no save, no restart.
+        for (let round = 0; round < 10 && retries.length > 0; round += 1) {
+          await retries.shift()();
+          await store.flush();
+        }
+        expect({ failAt, fired: pauses.failures() }).toEqual({ failAt, fired: 1 });
+        expect({ failAt, ...(await pgState()) }).toEqual({
+          failAt,
+          work: work().sort(),
+          matched: sqlite.mark("matchHash"),
+        });
+        expect({ failAt, shadow: store.status().shadow.state }).toEqual({
+          failAt,
+          shadow: "in-step",
+        });
+        await store.close();
+      } finally {
+        await end();
+      }
     }
   });
 

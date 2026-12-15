@@ -155,7 +155,15 @@ export async function openHubStore({
     reason: state.reason,
     since: state.since,
     ...(state.mode === "shadow"
-      ? { shadow: { ...state.shadow, connected: Boolean(pg), behind: isBehind() } }
+      ? {
+          shadow: {
+            ...state.shadow,
+            connected: Boolean(pg),
+            state: shadowState(),
+            behind: isBehind(),
+            ...(needsBackfill ? { pending: "backfill pending" } : {}),
+          },
+        }
       : {}),
     ...(state.refused ? { refused: state.refused } : {}),
     ...(state.held ? { held: state.held } : {}),
@@ -227,8 +235,16 @@ export async function openHubStore({
     sqlite.setMark?.("matchPgVersion", match.version);
     const recording = Promise.resolve()
       .then(() => pg.recordMatch?.(match))
-      .catch((/** @type {unknown} */ error) =>
-        log("hub database match not recorded", { error: String(error) }),
+      .then(
+        () => {
+          if (sqlite.mark?.("matchHash") === match.hash) matchUnrecorded = false;
+        },
+        (/** @type {unknown} */ error) => {
+          // The worker records it again (the latest match) on its next pass.
+          matchUnrecorded = true;
+          shadowFailed(error, "hub database match not recorded");
+          scheduleCatchUp();
+        },
       );
     background.add(recording);
     void recording.finally(() => background.delete(recording));
@@ -342,9 +358,49 @@ export async function openHubStore({
   let catchUpMs = CATCH_UP_MS;
   /** Postgres is behind: SQLite's notes differ from their last match and nothing holds them. */
   function isBehind() {
-    return (
-      Boolean(pg) && inStep && !state.held && !closed && sqliteHash() !== sqlite.mark?.("matchHash")
-    );
+    const now = shadowState();
+    return now === "needs-backfill" || now === "behind";
+  }
+  // The backfill failed (or hasn't run): the worker retries it until it succeeds.
+  let needsBackfill = false;
+  // Postgres holds the notes but its record of the match failed: the worker records it again.
+  let matchUnrecorded = false;
+  /**
+   * Where the shadow worker stands. Every state but in-step, held and offline (the connection
+   * retries on its own) has a retry scheduled until it gets back in step.
+   * @returns {"offline" | "held" | "needs-backfill" | "behind" | "in-step"}
+   */
+  function shadowState() {
+    if (!pg || closed) return "offline";
+    if (state.held) return "held";
+    if (needsBackfill) return "needs-backfill";
+    if (!inStep) return "offline";
+    if (matchUnrecorded || sqliteHash() !== sqlite.mark?.("matchHash")) return "behind";
+    return "in-step";
+  }
+  /** A failed shadow step: counted, shown, logged; the catch-up timer retries it. */
+  function shadowFailed(/** @type {unknown} */ error, /** @type {string} */ message) {
+    state.shadow.failed += 1;
+    state.shadow.lastError = String(error instanceof Error ? error.message : error);
+    log(message, { error: state.shadow.lastError, failed: state.shadow.failed });
+  }
+  /** The backfill into an empty Postgres; on failure the worker tries again later. */
+  async function backfill() {
+    needsBackfill = true;
+    try {
+      const record = sqlite.read();
+      if (await pg.importOnce(record)) {
+        log("hub database backfilled", { version: pg.read().version });
+        needsBackfill = false;
+        await recordCommitted(pg, parsed(record));
+      } else needsBackfill = !pg.backfilled || !pg.backfilled();
+    } catch (error) {
+      shadowFailed(error, "hub database backfill failed");
+      return;
+    }
+    if (needsBackfill || state.held || pgHash() !== sqlite.mark?.("matchHash")) return;
+    inStep = true;
+    follow();
   }
   /** While behind, a catch-up pass on a timer, so no new save is needed (30 s, up to 5 min). */
   function scheduleCatchUp() {
@@ -361,6 +417,22 @@ export async function openHubStore({
    * it, so SQLite never waits on Postgres. Postgres takes the latest snapshot (coalescing).
    */
   async function syncOnce() {
+    if (needsBackfill) {
+      if (!stopSync) await backfill();
+      return;
+    }
+    if (matchUnrecorded && !stopSync && !state.held) {
+      try {
+        await pg.recordMatch?.({
+          hash: sqlite.mark?.("matchHash"),
+          version: Number(sqlite.mark?.("matchPgVersion")),
+        });
+        matchUnrecorded = false;
+      } catch (error) {
+        shadowFailed(error, "hub database match not recorded");
+        return;
+      }
+    }
     const synced = await exclusive(() => {
       if (!pg || !inStep || state.held || closed || stopSync) return null;
       if (sqliteHash() === sqlite.mark?.("matchHash")) return null; // nothing new
@@ -385,14 +457,12 @@ export async function openHubStore({
       catchUpMs = CATCH_UP_MS;
     } catch (error) {
       // Abandoned (a stalled or refused statement): the catch-up timer tries again later.
-      state.shadow.failed += 1;
-      state.shadow.lastError = String(error instanceof Error ? error.message : error);
-      log("shadow write failed", { error: state.shadow.lastError, failed: state.shadow.failed });
+      shadowFailed(error, "shadow write failed");
     }
   }
   /** Brings Postgres up to SQLite's document, one write at a time, after the writes before it. */
   function syncShadow() {
-    if (!pg || !inStep || state.held || closed) return Promise.resolve();
+    if (!pg || (!inStep && !needsBackfill) || state.held || closed) return Promise.resolve();
     if (syncing) {
       again = true;
       return syncing;
@@ -454,6 +524,7 @@ export async function openHubStore({
     unfollow?.();
     retry?.();
     syncRetry?.();
+    await starting;
     await (syncing ?? Promise.resolve());
     await lockTail;
     await Promise.all(background);
@@ -525,18 +596,7 @@ export async function openHubStore({
       state.refused = { requested: "pg", reason: found.reason, at: new Date().toISOString() };
       log("Postgres not made primary; running as shadow", { reason: found.reason });
     }
-    if (found.kind === "empty") {
-      try {
-        const record = sqlite.read();
-        if (await pg.importOnce(record)) {
-          log("hub database backfilled", { version: pg.read().version });
-          await recordCommitted(pg, parsed(record));
-        }
-      } catch (error) {
-        log("hub database backfill failed", { error: String(error) });
-      }
-      if (state.held || pgHash() !== sqlite.mark?.("matchHash")) return;
-    }
+    if (found.kind === "empty") return backfill();
     inStep = true;
     follow();
   }
@@ -545,7 +605,9 @@ export async function openHubStore({
     // Postgres-first decides under the lock; shadow takes it only for its SQLite writes.
     if (mode === "pg") await exclusive(() => establish(true));
     else await establish(false);
-    await syncShadow();
+    // A failed backfill waits for the timer (or the next save), not a second try straight away.
+    if (needsBackfill) scheduleCatchUp();
+    else await syncShadow();
   }
 
   /**
@@ -652,7 +714,14 @@ export async function openHubStore({
     retry = schedule(attempt, retryMs);
   }
 
-  afterConnect = () => void start();
+  // A start after a late connection (flush and close wait for it).
+  /** @type {Promise<void> | null} */
+  let starting = null;
+  afterConnect = () => {
+    starting = start().finally(() => {
+      starting = null;
+    });
+  };
   if (mode === "shadow") follow();
   if (await connect()) await start();
   else if (mode === "pg") goReadOnly("Postgres could not be opened at start");
@@ -663,7 +732,10 @@ export async function openHubStore({
     status,
     check: () => runCheck(),
     resolve,
-    flush: () => Promise.all([syncing, lockTail, ...background]).then(() => {}),
+    flush: async () => {
+      await starting;
+      await Promise.all([syncing, lockTail, ...background]);
+    },
     close,
   };
   if (mode === "shadow")

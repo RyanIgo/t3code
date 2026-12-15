@@ -149,6 +149,9 @@ Runbook for the notes store:
   and its connection dropped. In shadow, SQLite never waits on Postgres: a stalled or failed
   shadow write is counted in the status and retried later from the latest notes: while
   `store.shadow.behind` is true the hub tries again on its own (every 30 s, backing off to 5 min).
+  `store.shadow.state` says where it stands: `needs-backfill` (the first copy into an empty
+  Postgres hasn't landed yet), `behind`, `in-step`, `held` or `offline`. Every step (backfill,
+  sync, its match record) retries this way, so no save or restart is needed to catch up.
 - **Restore:** the hub writes a nightly export to `<HUB_DATA>/backups/notes-<date>.json.gz` (14
   kept); `GET /fleet/store-export` (owner) gives the current notes. Run
   `node fleet/hub/storeRestore.mjs drill <export>` to restore one into a scratch SQLite and a
