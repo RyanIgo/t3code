@@ -55,6 +55,11 @@
       "stage": "dev",
       "what": "Each Needs you entry keeps its history, and one Feedback button opens Respond, Enough to decide but could be better, or Fix this option (back to its agent, listed as being rewritten); feedback counted per agent",
       "item": "#155 Entry history and Feedback on every entry"
+    },
+    "fac48c66ad8d": {
+      "stage": "dev",
+      "what": "Agent cards: each repo agent shows its letter (F front-end, D developer, M maintenance) and a short title of what it is working on, which the agent updates and Rigo or a worker can edit on the card",
+      "item": "#158 Agent cards: F / D / M badge and a short title of what it's working on"
     }
   }
 }

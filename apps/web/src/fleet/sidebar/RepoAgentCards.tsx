@@ -1,10 +1,11 @@
 import * as Schema from "effect/Schema";
 import { useReleaseFlag } from "../releaseFlags";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
-import { ArrowUpRightIcon, ChevronDownIcon, CircleHelpIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronDownIcon, CircleHelpIcon, PencilIcon } from "lucide-react";
 import { useLocation } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 
+import { Input } from "~/components/ui/input";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -14,10 +15,12 @@ import { LOOK_DOT, useOpenItem } from "../desktopHome/desktopParts";
 import { type CrewMember, useItemsHome } from "../home/itemsHomeData";
 import { useOneList, useOneListOn, WordChips } from "../needs/OneList";
 import { repoPart } from "../needs/oneList.logic";
-import { useOpenChat } from "../phoneNow/phoneParts";
-import type { HomeRepo } from "../phoneRepos/phoneReposData";
+import { postHub } from "../hubPost";
+import { failToast, useOpenChat } from "../phoneNow/phoneParts";
+import { type HomeRepo, refreshHubHome } from "../phoneRepos/phoneReposData";
 import { timeAgo } from "../workItems/workItems";
 import {
+  agentHeading,
   ALL_REPOS,
   crewKind,
   crewLine,
@@ -28,10 +31,14 @@ import {
   repoAgentCards,
   stagesLine,
   titlesLine,
+  titleSetter,
 } from "./repoAgentCards.logic";
 
 /** The card of the open chat stands out. */
 const ACTIVE_CARD_FLAG = "f00db3d8f1fb";
+/** Repo agent cards lead with their letter and a short title of what they're on. */
+const AGENT_TITLE_FLAG = "fac48c66ad8d";
+const TITLE_MAX = 60;
 
 const PICK_KEY = "t3-fleet:panel-repo";
 const Picked = Schema.NullOr(Schema.String);
@@ -177,6 +184,7 @@ function RepoCards(props: {
               {shown.map((card) => (
                 <li key={card.key}>
                   <AgentCard
+                    app={props.repo.app}
                     card={card}
                     now={props.now}
                     onOpenRepo={props.onOpenRepo}
@@ -193,6 +201,7 @@ function RepoCards(props: {
 }
 
 function AgentCard(props: {
+  readonly app: string;
   readonly card: PanelCard;
   readonly now: Date;
   readonly onOpenRepo: () => void;
@@ -209,6 +218,10 @@ function AgentCard(props: {
     route?.kind === "server" &&
     route.threadRef.threadId === card.threadId;
   const openItem = useOpenItem();
+  const titled = useReleaseFlag(AGENT_TITLE_FLAG) ? card.agent : null;
+  const [editing, setEditing] = useState(false);
+  const heading = titled ? agentHeading(titled) : card.title;
+  const setter = titled ? titleSetter(titled, card.threadId) : null;
   const stages = stagesLine(card.stages);
   const building = titlesLine(card.inWork);
   const testing = titlesLine(card.inTest);
@@ -221,7 +234,12 @@ function AgentCard(props: {
   const question = card.question;
   const more = card.moreQuestions > 0 ? ` · +${card.moreQuestions} more` : "";
   const hover = [
-    card.title,
+    titled
+      ? `${titled.letter} · ${titled.name}${titled.title ? `: ${titled.title.text}` : ""}`
+      : card.title,
+    titled?.title && setter
+      ? `Title set by ${setter} ${timeAgo(titled.title.at, props.now)}`
+      : null,
     STATE_WORD[card.state] + (when ? ` · ${when}` : ""),
     card.on ? `On: ${card.on}` : null,
     stages,
@@ -241,53 +259,110 @@ function AgentCard(props: {
       )}
       aria-current={active ? "page" : undefined}
     >
-      <SharedTooltipTrigger
-        side="right"
-        label={<span className="whitespace-pre-line">{hover}</span>}
-        render={
-          <button
-            type="button"
-            onClick={open}
-            className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-muted/60 in-data-[fleet-touch]:min-h-12 in-data-[fleet-touch]:justify-center in-data-[fleet-touch]:py-2"
-          />
-        }
-      >
-        <span className="flex items-center gap-1.5">
-          <span
-            aria-label={STATE_WORD[card.state]}
-            className={cn("size-2 shrink-0 rounded-full", DOT[card.state])}
-          />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{card.title}</span>
-          {card.running ? (
-            <span className="shrink-0 rounded-full bg-info/15 px-1.5 text-3xs leading-4 font-semibold text-info-foreground">
-              Running
+      {titled && editing ? (
+        <TitleEditor
+          app={props.app}
+          role={titled.role}
+          letter={titled.letter}
+          initial={titled.title?.text ?? ""}
+          name={titled.name}
+          onDone={() => setEditing(false)}
+        />
+      ) : (
+        <div className="group/agent relative">
+          <SharedTooltipTrigger
+            side="right"
+            label={<span className="whitespace-pre-line">{hover}</span>}
+            render={
+              <button
+                type="button"
+                onClick={open}
+                className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-muted/60 in-data-[fleet-touch]:min-h-12 in-data-[fleet-touch]:justify-center in-data-[fleet-touch]:py-2"
+              />
+            }
+          >
+            <span className={cn("flex gap-1.5", titled?.title ? "items-start" : "items-center")}>
+              <span
+                aria-label={STATE_WORD[card.state]}
+                className={cn(
+                  "size-2 shrink-0 rounded-full",
+                  DOT[card.state],
+                  titled?.title && "mt-1.5",
+                )}
+              />
+              {titled ? <AgentLetterBadge letter={titled.letter} name={titled.name} /> : null}
+              <span
+                className={cn(
+                  "min-w-0 flex-1 text-sm font-medium",
+                  titled?.title ? "line-clamp-2 leading-snug" : "truncate",
+                )}
+              >
+                {heading}
+              </span>
+              {titled?.title ? null : (
+                <CardMeta running={card.running} when={when} titled={titled !== null} />
+              )}
+              {titled ? (
+                <span
+                  aria-hidden
+                  className={cn(
+                    "w-5 shrink-0",
+                    titled.title ? "block" : "hidden in-data-[fleet-touch]:block",
+                  )}
+                />
+              ) : null}
             </span>
+            {titled?.title ? (
+              <span className="flex items-center gap-1.5 ps-3.5">
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                  {titled.name}
+                </span>
+                <CardMeta running={card.running} when={when} titled={false} />
+              </span>
+            ) : null}
+            {card.waiting ? (
+              <WordChips words={card.waiting.words} total={card.waiting.total} className="ps-3.5" />
+            ) : null}
+            {card.on ? (
+              <span className="truncate ps-3.5 text-xs text-muted-foreground">On: {card.on}</span>
+            ) : null}
+            {stages ? (
+              <span className="truncate ps-3.5 text-xs text-muted-foreground">{stages}</span>
+            ) : null}
+            {building ? (
+              <span className="truncate ps-3.5 text-xs text-muted-foreground">
+                Building: {building}
+              </span>
+            ) : null}
+            {testing ? (
+              <span className="truncate ps-3.5 text-xs text-muted-foreground">
+                To test: {testing}
+              </span>
+            ) : null}
+            {!card.on && !stages && !question ? (
+              <span className="truncate ps-3.5 text-xs text-muted-foreground">
+                {STATE_WORD[card.state]}
+              </span>
+            ) : null}
+          </SharedTooltipTrigger>
+          {titled ? (
+            <SharedTooltipTrigger
+              side="right"
+              label="Edit what it's working on"
+              render={
+                <button
+                  type="button"
+                  aria-label={`Edit ${titled.name}'s title`}
+                  onClick={() => setEditing(true)}
+                  className="absolute top-1 right-1 flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 group-hover/agent:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 in-data-[fleet-touch]:opacity-100"
+                />
+              }
+            >
+              <PencilIcon className="size-3.5" />
+            </SharedTooltipTrigger>
           ) : null}
-          {when ? <span className="shrink-0 text-2xs text-muted-foreground">{when}</span> : null}
-        </span>
-        {card.waiting ? (
-          <WordChips words={card.waiting.words} total={card.waiting.total} className="ps-3.5" />
-        ) : null}
-        {card.on ? (
-          <span className="truncate ps-3.5 text-xs text-muted-foreground">On: {card.on}</span>
-        ) : null}
-        {stages ? (
-          <span className="truncate ps-3.5 text-xs text-muted-foreground">{stages}</span>
-        ) : null}
-        {building ? (
-          <span className="truncate ps-3.5 text-xs text-muted-foreground">
-            Building: {building}
-          </span>
-        ) : null}
-        {testing ? (
-          <span className="truncate ps-3.5 text-xs text-muted-foreground">To test: {testing}</span>
-        ) : null}
-        {!card.on && !stages && !question ? (
-          <span className="truncate ps-3.5 text-xs text-muted-foreground">
-            {STATE_WORD[card.state]}
-          </span>
-        ) : null}
-      </SharedTooltipTrigger>
+        </div>
+      )}
       <CrewList card={card} onPicked={props.onPicked} />
       {question ? (
         <SharedTooltipTrigger
@@ -435,5 +510,99 @@ function CrewRow(props: { readonly member: CrewMember; readonly onOpen: () => vo
         {word}
       </span>
     </SharedTooltipTrigger>
+  );
+}
+
+/** A repo agent's letter: F front-end developer, D developer, M maintenance. */
+function AgentLetterBadge(props: { readonly letter: string; readonly name: string }) {
+  return (
+    <span
+      aria-label={props.name}
+      className="flex size-4.5 shrink-0 items-center justify-center rounded bg-primary/12 text-2xs leading-none font-bold text-primary"
+    >
+      {props.letter}
+    </span>
+  );
+}
+
+/** The card's title in place: Enter saves it on the hub, Esc cancels, empty goes back to the name. */
+function TitleEditor(props: {
+  readonly app: string;
+  readonly role: string;
+  readonly letter: string;
+  readonly name: string;
+  readonly initial: string;
+  readonly onDone: () => void;
+}) {
+  const [text, setText] = useState(props.initial);
+  const [busy, setBusy] = useState(false);
+  const save = () => {
+    if (busy) return;
+    if (text.trim() === props.initial.trim()) return props.onDone();
+    setBusy(true);
+    void postHub(`/fleet/records/${encodeURIComponent(props.app)}/${props.role}/title`, {
+      title: text.trim(),
+    })
+      .then(() => {
+        props.onDone();
+        return refreshHubHome();
+      })
+      .catch(failToast)
+      .finally(() => setBusy(false));
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      save();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      props.onDone();
+    }
+  };
+  return (
+    <div className="flex items-center gap-1.5 px-2 py-1.5">
+      <AgentLetterBadge letter={props.letter} name={props.name} />
+      <Input
+        autoFocus
+        size="sm"
+        value={text}
+        maxLength={TITLE_MAX}
+        disabled={busy}
+        aria-label={`What ${props.name} is working on`}
+        placeholder={`${props.name}: what it's working on`}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={onKeyDown}
+        onBlur={props.onDone}
+        className="min-w-0 flex-1"
+      />
+    </div>
+  );
+}
+
+/** A card's Running tag and how long ago; on a titled card the pencil takes the time's place on hover. */
+function CardMeta(props: {
+  readonly running: boolean;
+  readonly when: string | null;
+  readonly titled: boolean;
+}) {
+  return (
+    <>
+      {props.running ? (
+        <span className="shrink-0 rounded-full bg-info/15 px-1.5 text-3xs leading-4 font-semibold text-info-foreground">
+          Running
+        </span>
+      ) : null}
+      {props.when ? (
+        <span
+          className={cn(
+            "shrink-0 text-2xs text-muted-foreground",
+            props.titled && "group-hover/agent:invisible",
+          )}
+        >
+          {props.when}
+        </span>
+      ) : null}
+    </>
   );
 }

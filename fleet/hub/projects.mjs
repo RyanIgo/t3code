@@ -536,6 +536,8 @@ export function projectView(doc, appName, nowMs = Date.now()) {
     return {
       role,
       name: ROLE_NAMES[role],
+      // What it is working on, in a few words, with who set it and when; null when unset.
+      title: getRecord(doc, app, role)?.title ?? null,
       threadId: newest?.threadId ?? null,
       state: newest?.state ?? "none",
       waitingFor: newest?.waitingFor ?? null,

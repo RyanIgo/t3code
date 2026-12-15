@@ -171,6 +171,30 @@ export function updateRecord(doc, appName, mode, change, at) {
   return moved ? { record, moved } : { record };
 }
 
+/** The longest an agent's title may be: a short line of what it is working on. */
+export const AGENT_TITLE_MAX = 60;
+
+/**
+ * Sets (or with an empty text clears) the short title of what an app's agent is working on, with
+ * who set it (`by`: "rigo", or the chat that sent it) and when. Returns { record } or { error }.
+ */
+export function setRecordTitle(doc, appName, mode, text, by, at) {
+  const app = line(appName, 80);
+  if (!app) return { error: "app required" };
+  if (!AGENT_MODES.includes(mode)) return { error: `mode is one of ${AGENT_MODES.join(", ")}` };
+  if (text !== null && typeof text !== "string") return { error: "title is text" };
+  const title = line(text ?? "", 400);
+  if (title && title.length > AGENT_TITLE_MAX)
+    return { error: `Keep the title to ${AGENT_TITLE_MAX} characters (3–6 plain words).` };
+  doc.records ??= {};
+  const key = recordKey(app, mode);
+  const record = structuredClone(doc.records[key] ?? emptyRecord(app, mode, at));
+  record.title = title ? { text: title, by: line(by, 300) ?? "rigo", at } : null;
+  record.updatedAt = at;
+  doc.records[key] = record;
+  return { record };
+}
+
 function chatOf(value) {
   const threadId = line(typeof value === "string" ? value : value?.threadId, 300);
   if (!threadId || !THREAD.test(threadId)) return { error: "chat needs its thread id" };

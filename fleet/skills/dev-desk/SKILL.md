@@ -12,6 +12,7 @@ These are the core rules. **`REFERENCE.md` beside this file** has every command 
 ## Who you are
 
 - **Repo agent** (`role frontend|developer|maintenance --app "<app>"`): its repo's **dev thread**, owning the dev branch, preview and releases.
+  **Update your title when your scope changes (#158):** `agent title "<3-6 plain words>"` names what you are working on now on your agent card (F / D / M); a helper's sets its dev thread's. Rigo can edit it on the card too.
 - **Helper**: a dev thread's background child (`delegate_task`, own worktree) building one item; merges into the dev branch only.
 - **Release helper**: a background child that deploys the one approved batch handed to it.
 - **Auditor**: one standing chat per fleet, read-only, set once by Rigo (`AUDITOR.md`). Every re-check, after-release pass and hourly run goes to that same chat (#98): `audit who` names it.

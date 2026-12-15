@@ -33,6 +33,10 @@ const AgentChat = Schema.Struct({
 const Agent = Schema.Struct({
   role: Schema.Literals(["frontend", "developer", "maintenance"]),
   name: Schema.String,
+  /** What it is working on, in a few words, and who set it (Rigo or a chat); older hubs leave it out. */
+  title: Schema.optional(
+    Schema.NullOr(Schema.Struct({ text: Schema.String, by: Schema.String, at: Schema.String })),
+  ),
   threadId: Schema.NullOr(Schema.String),
   state: Schema.String,
   waitingFor: Schema.NullOr(Schema.String),

@@ -513,6 +513,37 @@ const recordLine = (r) =>
   ].join(" · ");
 
 /**
+ * `agent title "<3-6 words>" [--mode frontend|developer|maintenance] [--app X]` sets the
+ * short title of what this repo agent is working on (its card's title line); `agent title ""`
+ * clears it. A helper sets its dev thread's. Run it again whenever the scope changes.
+ */
+async function agentTitle(sub, more) {
+  const given = flags(more);
+  const words = more.filter((word, i) => !word.startsWith("--") && !more[i - 1]?.startsWith("--"));
+  if (sub !== "title" || words.length !== 1)
+    fail(
+      'Usage: node desk.mjs agent title "<3-6 plain words of what you are working on>" [--mode frontend|developer|maintenance] [--app X]   (empty "" clears it)',
+    );
+  const notes = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
+  const mine = notes.work?.[thisThread()];
+  const lead = REPO_ROLES.includes(mine?.role) ? mine : notes.work?.[mine?.parent ?? ""];
+  const mode = given.mode ?? lead?.role;
+  if (!["frontend", "developer", "maintenance"].includes(mode))
+    fail("This chat isn't a repo agent or its helper: add --mode frontend|developer|maintenance.");
+  const app = given.app ? await resolveApp(given.app) : (lead?.app ?? (await pageApp(given)));
+  const answer = await call(`${recordPath(app, mode)}/title`, {
+    method: "POST",
+    body: JSON.stringify({ title: words[0] }),
+  });
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  console.log(
+    answer.body.title
+      ? `${app} ${mode}: title is now "${answer.body.title.text}".`
+      : `${app} ${mode}: title cleared; the card shows the agent's name.`,
+  );
+}
+
+/**
  * `records [show] [--app X]` | `records set <frontend|developer|maintenance> [--repo o/n]
  * [--also o/n,o/n] [--dev <branch>] [--prod <branch>] [--machine <name>] [--chat <thread>|this]
  * [--env <environment id>] [--port <n>] [--tailscale <url>]`. A new --chat moves the agent's open
@@ -1787,6 +1818,7 @@ const [command, first, ...rest] = process.argv.slice(2);
 if (command === "page") await page(first, rest);
 else if (command === "backlog") await backlog(first, rest);
 else if (command === "records") await records(first, rest);
+else if (command === "agent") await agentTitle(first, rest);
 else if (command === "image") await saveImage([first, ...rest]);
 else if (command === "items") await items(first, rest);
 else if (command === "ticket") await ticket(first, rest);

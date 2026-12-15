@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { HomeChat, ItemsHomeView } from "../home/itemsHomeData";
 import type { Agent, AgentChat, HomeRepo, RepoTicket } from "../phoneRepos/phoneReposData";
 import {
+  agentHeading,
   ALL_REPOS,
   crewLine,
   crewText,
@@ -10,6 +11,7 @@ import {
   repoAgentCards,
   stagesLine,
   titlesLine,
+  titleSetter,
 } from "./repoAgentCards.logic";
 import type { Need } from "../needs/needsData";
 import { oneList, repoPart } from "../needs/oneList.logic";
@@ -418,5 +420,42 @@ describe("side panel agent cards on the one list", () => {
     });
     expect(byKey.get("agent:developer")?.waiting?.words).toMatchObject({ approve: 1, answer: 1 });
     expect(byKey.get("ticket:t1")).toMatchObject({ state: "you", question: { text: "Ask c" } });
+  });
+});
+
+describe("#158: agent cards' letter and title", () => {
+  it("gives each repo agent its letter and leads with its title, else its name", () => {
+    const titled: Agent = {
+      ...agentOf("developer", "Developer", [chatOf({ threadId: "dev" })]),
+      title: { text: "One list everywhere", by: "dev", at: "2026-12-15T11:00:00.000Z" },
+    };
+    const repo = repoOf({
+      roster: [
+        agentOf("frontend", "Front-end developer", [chatOf({ threadId: "fe" })]),
+        titled,
+        agentOf("maintenance", "Maintenance", []),
+      ],
+    });
+    const cards = repoAgentCards(repo, null, NOW).filter((card) => card.kind === "agent");
+    expect(cards.map((card) => card.agent?.letter)).toEqual(["F", "D", "M"]);
+    const [frontend, developer] = cards.map((card) => card.agent!);
+    expect(agentHeading(frontend!)).toBe("Front-end developer");
+    expect(agentHeading(developer!)).toBe("One list everywhere");
+    expect(titleSetter(developer!, "dev")).toBe("the agent");
+    expect(titleSetter(developer!, "other")).toBe("a worker");
+    expect(titleSetter({ ...developer!, title: { ...developer!.title!, by: "rigo" } }, "dev")).toBe(
+      "Rigo",
+    );
+    expect(titleSetter(frontend!, "fe")).toBeNull();
+  });
+
+  it("leaves chat and ticket cards without a letter", () => {
+    const repo = repoOf({
+      tickets: [ticketOf({ id: "t1", title: "Login broken" })],
+    });
+    const cards = repoAgentCards(repo, null, NOW);
+    expect(cards.filter((card) => card.kind !== "agent").every((card) => card.agent === null)).toBe(
+      true,
+    );
   });
 });
