@@ -110,6 +110,8 @@ export async function openHubStore({
     mode,
     readOnly: false,
     reason: /** @type {string | null} */ (null),
+    // When saves started being refused: what the web shows is current as of then.
+    since: /** @type {string | null} */ (null),
     shadow: {
       synced: 0,
       failed: 0,
@@ -138,6 +140,7 @@ export async function openHubStore({
     mode: state.mode,
     readOnly: state.readOnly,
     reason: state.reason,
+    since: state.since,
     ...(state.mode === "shadow" ? { shadow: { ...state.shadow, connected: Boolean(pg) } } : {}),
     ...(state.refused ? { refused: state.refused } : {}),
     ...(state.lastCheck ? { lastCheck: state.lastCheck } : {}),
@@ -287,7 +290,10 @@ export async function openHubStore({
   // Postgres first: SQLite is mirrored after each commit; read-only while Postgres is out of reach.
   /** @param {string} reason */
   function goReadOnly(reason) {
-    if (!state.readOnly) log("hub read-only", { reason });
+    if (!state.readOnly) {
+      log("hub read-only", { reason });
+      state.since = new Date().toISOString();
+    }
     state.readOnly = true;
     state.reason = reason;
   }
@@ -295,6 +301,7 @@ export async function openHubStore({
     if (state.readOnly) log("hub writable again", {});
     state.readOnly = false;
     state.reason = null;
+    state.since = null;
   }
   /**
    * SQLite takes Postgres's document after a commit, so a rollback loses nothing. Never a missing

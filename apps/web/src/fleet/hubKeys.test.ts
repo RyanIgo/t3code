@@ -15,6 +15,7 @@ describe("keyForPath", () => {
     expect(keyForPath("/fleet/projects/precon/tickets")).toEqual(["hub", "tickets", "precon"]);
     expect(keyForPath("/fleet/workitems/t-1")).toEqual(["hub", "workitems", "t-1"]);
     expect(keyForPath("/fleet/whoami")).toEqual(["hub", "whoami"]);
+    expect(keyForPath("/fleet/status")).toEqual(["hub", "status"]);
   });
 
   it("keeps a path with no screen key apart from the others", () => {
@@ -69,6 +70,7 @@ describe("keysFor", () => {
       ["hub", "workitems"],
       hubKeys.itemsHome,
       hubKeys.home,
+      hubKeys.status,
     ]);
   });
 

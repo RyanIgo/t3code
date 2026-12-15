@@ -24,6 +24,7 @@ import { homeForward } from "./homeForwards";
 import { installFrameLinksInPlace } from "./fleetLinks";
 import { installLinkMenu } from "./linkMenu";
 import { holdFrameLeft } from "./leftHalf";
+import { HubReadOnlyBanner } from "./HubReadOnlyBanner";
 import { PhoneHome } from "./phoneHome/PhoneHome";
 import { legacyRepoLink } from "./repoAddress";
 import { useRepoLinks } from "./useRepoLinks";
@@ -152,6 +153,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
         {...workspaceAreaProps("fleet-hub", 1)}
         className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
       >
+        <HubReadOnlyBanner />
         {phone}
       </SidebarInset>
     );
@@ -171,6 +173,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
       </WorkspacePageHeader>
+      <HubReadOnlyBanner />
       {native ? (
         <NativeHubPage page={page} />
       ) : item ? (

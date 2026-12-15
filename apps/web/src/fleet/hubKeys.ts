@@ -25,6 +25,7 @@ export const hubKeys = {
   nav: ["hub", "nav"] as HubKey,
   updates: ["hub", "updates"] as HubKey,
   whoami: ["hub", "whoami"] as HubKey,
+  status: ["hub", "status"] as HubKey,
 } as const;
 
 const FIXED: Record<string, HubKey> = {
@@ -39,6 +40,7 @@ const FIXED: Record<string, HubKey> = {
   "/fleet/nav": hubKeys.nav,
   "/fleet/updates": hubKeys.updates,
   "/fleet/whoami": hubKeys.whoami,
+  "/fleet/status": hubKeys.status,
 };
 
 /** The key of a hub GET path; a path with no screen key of its own gets ["hub", "path", path]. */
@@ -102,8 +104,16 @@ export function keysFor(change: HubChange): HubKey[] {
         hubKeys.home,
       ];
     case "status":
-      // The Work Items home and repo home show which helpers are running, so they re-read too.
-      return [hubKeys.sidebar, hubKeys.needs, hubKeys.workitems(), hubKeys.itemsHome, hubKeys.home];
+      // The Work Items home and repo home show which helpers are running, so they re-read too;
+      // the hub status carries whether saves are refused (the read-only banner).
+      return [
+        hubKeys.sidebar,
+        hubKeys.needs,
+        hubKeys.workitems(),
+        hubKeys.itemsHome,
+        hubKeys.home,
+        hubKeys.status,
+      ];
     case "entry":
       return keysForEntry(change);
     default:

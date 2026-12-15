@@ -1,4 +1,5 @@
 import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
+import { HubReadOnlyBanner } from "./HubReadOnlyBanner";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -80,6 +81,7 @@ export function HubDocumentPage(props: { readonly pageId: string; readonly searc
           </Button>
         ) : null}
       </WorkspacePageHeader>
+      <HubReadOnlyBanner />
       {src ? (
         // oxlint-disable-next-line react/iframe-missing-sandbox -- the hub's own same-origin page; a sandbox allowing its scripts would protect nothing
         <iframe
