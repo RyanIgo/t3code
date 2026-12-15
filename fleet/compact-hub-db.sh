@@ -89,8 +89,12 @@ if remote "systemctl --user start t3-fleet-hub" && wait_up; then
   remote "node $tool check $data/hub.sqlite"
 else
   echo "The hub didn't answer on the compacted file; putting the old file back." >&2
-  remote "systemctl --user stop t3-fleet-hub || true; \
-    mv $data/hub.sqlite $data/hub.compact-failed.sqlite && rm -f $data/hub.sqlite-wal $data/hub.sqlite-shm \
+  # No file is touched until the hub is confirmed stopped: never swap a file under a running hub.
+  if ! remote "systemctl --user stop t3-fleet-hub; ! systemctl --user is-active --quiet t3-fleet-hub"; then
+    echo "Couldn't stop the hub to put the old file back; nothing moved. The old file is $data/hub.pre-compact.sqlite. Check: ssh $host journalctl --user -u t3-fleet-hub -n 50" >&2
+    exit 1
+  fi
+  remote "mv $data/hub.sqlite $data/hub.compact-failed.sqlite && rm -f $data/hub.sqlite-wal $data/hub.sqlite-shm \
     && for s in '' -wal -shm; do [ -e $data/hub.pre-compact.sqlite\$s ] && mv $data/hub.pre-compact.sqlite\$s $data/hub.sqlite\$s; done; \
     systemctl --user start t3-fleet-hub" || true
   wait_up && echo "Hub is back up on its old file." >&2 \

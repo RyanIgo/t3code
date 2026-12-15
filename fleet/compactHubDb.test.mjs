@@ -43,7 +43,11 @@ function fakeHost({ rows = 3000, keep = 50 } = {}) {
     "systemctl",
     `echo "systemctl $*" >> "$FAKE_LOG"
 case "$*" in
-  *stop*) rm -f "$FAKE_HOME/running" ;;
+  *is-active*) [[ -f "$FAKE_HOME/running" ]] ;;
+  *stop*)
+    n=$(( $(cat "$FAKE_HOME/stops" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE_HOME/stops"
+    if [[ "$FAKE_STOP_FAIL" == second && $n == 2 ]]; then exit 5; fi
+    rm -f "$FAKE_HOME/running" ;;
   *start*)
     if [[ "$FAKE_START_FAIL" == once && ! -f "$FAKE_HOME/start-failed" ]]; then
       touch "$FAKE_HOME/start-failed"; exit 1
@@ -147,5 +151,15 @@ describe("the hub's one-time compaction", () => {
     expect(result.stderr).toMatch(/back up on its old file/);
     expect(NodeFS.statSync(file).size).toBe(before);
     expect(rowsIn(file)).toBe(50);
+  });
+
+  it("moves no file when the hub can't be stopped for the rollback", () => {
+    const host = fakeHost();
+    const result = run(host, ["--batch", "b1"], { FAKE_DOWN: "yes", FAKE_STOP_FAIL: "second" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/Couldn't stop the hub to put the old file back; nothing moved/);
+    expect(NodeFS.existsSync(NodePath.join(host.data, "hub.pre-compact.sqlite"))).toBe(true);
+    expect(NodeFS.existsSync(NodePath.join(host.data, "hub.compact-failed.sqlite"))).toBe(false);
+    expect(rowsIn(NodePath.join(host.data, "hub.sqlite"))).toBe(50);
   });
 });
