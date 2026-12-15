@@ -1,5 +1,4 @@
 import * as Schema from "effect/Schema";
-import { useReleaseFlag } from "../releaseFlags";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { ArrowUpRightIcon, ChevronDownIcon, CircleHelpIcon, PencilIcon } from "lucide-react";
 import { useLocation } from "@tanstack/react-router";
@@ -34,10 +33,6 @@ import {
   titleSetter,
 } from "./repoAgentCards.logic";
 
-/** The card of the open chat stands out. */
-const ACTIVE_CARD_FLAG = "f00db3d8f1fb";
-/** Repo agent cards lead with their letter and a short title of what they're on. */
-const AGENT_TITLE_FLAG = "ded7069f5915";
 const TITLE_MAX = 60;
 
 const PICK_KEY = "t3-fleet:panel-repo";
@@ -210,14 +205,12 @@ function AgentCard(props: {
   const openChat = useOpenChat();
   // Rigo (15 Dec): the card of the chat that's open stands out.
   const route = useThreadRouteTarget();
-  const highlight = useReleaseFlag(ACTIVE_CARD_FLAG);
   const active =
-    highlight &&
     card.threadId !== null &&
     route?.kind === "server" &&
     route.threadRef.threadId === card.threadId;
   const openItem = useOpenItem();
-  const titled = useReleaseFlag(AGENT_TITLE_FLAG) ? card.agent : null;
+  const titled = card.agent;
   const [editing, setEditing] = useState(false);
   const heading = titled ? agentHeading(titled) : card.title;
   const setter = titled ? titleSetter(titled, card.threadId) : null;

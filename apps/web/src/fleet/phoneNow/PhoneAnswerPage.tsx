@@ -17,8 +17,8 @@ import { chatHref, itemHref } from "../fleetLinks";
 import { EntryFeedback, EntryHistoryList, RewritingTag } from "../needs/EntryFeedback";
 import { ENTRY_HISTORY_FLAG } from "../needs/entryFeedback.logic";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
-import { needContext, needLink, needSourceText, refreshNeeds } from "../needs/needsData";
-import { NeedChoices, NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
+import { needContext, needSourceText, refreshNeeds } from "../needs/needsData";
+import { NeedTypeBadge } from "../needs/NeedTypeBadge";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useReleaseFlag } from "../releaseFlags";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
@@ -30,9 +30,6 @@ import { type Ask, asksByChat, usePhoneNow } from "./phoneNowData";
 import { failToast, PhoneTopBar } from "./phoneParts";
 
 const refresh = () => refreshNeeds();
-
-/** The answer card: one centered card about phone width, with its links and Feedback. */
-const ANSWER_CARD_FLAG = "aef64cc6d0fb";
 
 /** The hub op that answers an ask: a chat's ask, a question card, or what an item raised. */
 function answerBody(ask: Ask, answer: string): Record<string, unknown> {
@@ -148,7 +145,6 @@ export function AnswerRun(props: {
   const [choice, setChoice] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const card = useReleaseFlag(ANSWER_CARD_FLAG);
   // Entry history: the Feedback sub-screen, the history list and the Being rewritten tag.
   const history = useReleaseFlag(ENTRY_HISTORY_FLAG);
   const [feedbackFor, setFeedbackFor] = useState<string | null>(null);
@@ -276,9 +272,7 @@ export function AnswerRun(props: {
             <div
               className={cn(
                 "flex flex-col gap-3",
-                card &&
-                  props.desktop &&
-                  "mx-auto w-full max-w-[400px] rounded-2xl border bg-card p-4",
+                props.desktop && "mx-auto w-full max-w-[400px] rounded-2xl border bg-card p-4",
               )}
             >
               {/* Answers count as Rigo's only once this device is signed in. */}
@@ -306,11 +300,6 @@ export function AnswerRun(props: {
                     <span className="min-w-0">{needContext(ask)}</span>
                     {ask.maybeSettled ? <MaybeSettledTag /> : null}
                     {history && ask.rewriting ? <RewritingTag /> : null}
-                    {card ? null : (
-                      <span className="ms-auto">
-                        <OpenNeedLink link={needLink(ask)} />
-                      </span>
-                    )}
                   </p>
                   <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">
                     {ask.text}
@@ -320,28 +309,15 @@ export function AnswerRun(props: {
                       Sent back to rewrite "{ask.rewriting.option}": {ask.rewriting.why}
                     </p>
                   ) : null}
-                  {card ? (
-                    <AnswerWhyRec
-                      changes={ask.changes ?? ask.why}
-                      rec={ask.rec}
-                      alsoFrom={ask.alsoFrom}
-                    />
-                  ) : (
-                    <>
-                      <NeedWhyRec why={ask.why} rec={ask.rec} />
-                      <NeedChoices
-                        choices={ask.choices}
-                        changes={ask.changes}
-                        alsoFrom={ask.alsoFrom}
-                      />
-                    </>
-                  )}
+                  <AnswerWhyRec
+                    changes={ask.changes ?? ask.why}
+                    rec={ask.rec}
+                    alsoFrom={ask.alsoFrom}
+                  />
                   {ask.options.length > 0 ? (
                     <div className="flex flex-col gap-2">
                       {ask.options.map((option, index) => {
-                        const split = card
-                          ? choiceOf(option, ask.choices)
-                          : { label: option, does: null };
+                        const split = choiceOf(option, ask.choices);
                         return (
                           <button
                             key={option}
@@ -398,7 +374,7 @@ export function AnswerRun(props: {
                       </Button>
                     ) : null}
                   </div>
-                  {card ? sendRow : null}
+                  {sendRow}
                   {props.desktop ? (
                     <p className="text-xs text-muted-foreground">
                       1–{Math.min(ask.options.length, 9) || 1} pick · Enter answer · Esc close
@@ -422,36 +398,32 @@ export function AnswerRun(props: {
                       <MonitorIcon /> Not doable from my phone
                     </Button>
                   )}
-                  {card ? (
-                    <>
-                      <nav
-                        aria-label="Open"
-                        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-sm"
-                      >
-                        {cardLinks(ask, repoHref).map((link) => (
-                          <OpenNeedLink key={link.label} link={link} look="text" />
-                        ))}
-                      </nav>
-                      {history && ask.history ? (
-                        <EntryHistoryList history={ask.history} now={now} />
-                      ) : null}
-                      <Button
-                        variant="outline"
-                        className="self-start"
-                        onClick={() =>
-                          history && ask.entryId
-                            ? setFeedbackFor(ask.id)
-                            : toastManager.add({
-                                type: "info",
-                                title: "Feedback is coming",
-                                description: "Its own screen comes in the next update.",
-                              })
-                        }
-                      >
-                        <MessageSquareIcon /> Feedback
-                      </Button>
-                    </>
+                  <nav
+                    aria-label="Open"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-sm"
+                  >
+                    {cardLinks(ask, repoHref).map((link) => (
+                      <OpenNeedLink key={link.label} link={link} look="text" />
+                    ))}
+                  </nav>
+                  {history && ask.history ? (
+                    <EntryHistoryList history={ask.history} now={now} />
                   ) : null}
+                  <Button
+                    variant="outline"
+                    className="self-start"
+                    onClick={() =>
+                      history && ask.entryId
+                        ? setFeedbackFor(ask.id)
+                        : toastManager.add({
+                            type: "info",
+                            title: "Feedback is coming",
+                            description: "Its own screen comes in the next update.",
+                          })
+                    }
+                  >
+                    <MessageSquareIcon /> Feedback
+                  </Button>
                   {answered.length > 0 ? (
                     <p className="truncate text-xs text-muted-foreground">
                       Answered {answered.length}: "{answered.at(-1)}" ✓
@@ -461,7 +433,6 @@ export function AnswerRun(props: {
               )}
             </div>
           </div>
-          {card || feedbackOpen ? null : <footer className="border-t p-3">{sendRow}</footer>}
         </>
       )}
     </div>
