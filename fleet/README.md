@@ -254,4 +254,6 @@ node fleet/dev-look.mjs '/board#desk=prs' shot.png --click "Sprint"   # headless
 fleet/dev-review.sh stop
 ```
 
-Notes and artifacts saved there stay in the copy; Desk lane and field edits go to GitHub.
+Notes and artifacts saved there stay in the copy; Desk lane and field edits go to GitHub. A merge
+that changes release-flags.json or the hub's code needs no restart: Vite reloads the web side, and
+a watcher restarts the preview hub on the new files (`hub.log` says "restarting the hub").

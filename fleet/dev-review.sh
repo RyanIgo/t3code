@@ -7,7 +7,8 @@
 #   fleet/dev-review.sh status
 #
 # Open the DEV_REVIEW_URL address (localhost forwards to it). Everything saved there stays in the
-# copy: it reads GitHub but never writes to it, and never alerts the real phone (#92).
+# copy: it reads GitHub but never writes to it, and never alerts the real phone (#92). A change to
+# release-flags.json or the hub's code reaches it without a restart (the watcher, below).
 set -euo pipefail
 
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
@@ -42,20 +43,65 @@ stop_one() {
   rm -f "$state/$1.pid"
 }
 
+# The hub runs from the working tree's files, like a deploy would ship them.
+copy_hub() {
+  mkdir -p "$state/hub"
+  find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! -name '*.test.mjs' \
+    -exec cp {} "$state/hub/" \;
+  # Like deploy-hub.sh: without the flag file every hub-side release flag reads as off on the preview.
+  cp "$repo_root/release-flags.json" "$state/hub/release-flags.json"
+  git -C "$repo_root" describe --always --dirty --abbrev=12 > "$state/hub/hub-commit"
+  node --input-type=module -e '
+    const shared = await import(process.argv[1]);
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(process.argv[2], JSON.stringify({ themeHead: shared.artifactThemeHead() }));
+  ' "$repo_root/packages/shared/src/artifacts.ts" "$state/hub/artifact-assets.json"
+}
+
+# Needs hub_url, login and token (start sets them; the watcher gets them in its env).
+launch_hub() {
+  HUB_ENV=preview HUB_MIRROR_CHATS_FROM="$hub_url" HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
+    HUB_GITHUB_TOKEN="$token" setsid node "$state/hub/server.mjs" >> "$state/hub.log" 2>&1 < /dev/null &
+  echo $! > "$state/hub.pid"
+}
+
+# What the preview hub runs from: its code and the release flags. A merge that changes either
+# (a new hub-side flag, or a flag's entry) restarts the preview hub alone; Vite reloads the web
+# side by itself. Dev-only: the live hub changes only with a deploy.
+hub_sources() {
+  find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! -name '*.test.mjs' \
+    -print0 | sort -z | xargs -0 cat "$repo_root/release-flags.json" 2>/dev/null | cksum
+}
+
 case "$command" in
   stop)
+    stop_one watcher
     stop_one vite
     stop_one hub
     exit 0
     ;;
   status)
-    for name in hub vite; do
+    for name in hub vite watcher; do
       if alive "$name"; then echo "$name: running (log $state/$name.log)"; else echo "$name: stopped"; fi
     done
     [[ -f "$state/url" ]] && echo "Review at $(cat "$state/url")/hub/repos"
     exit 0
     ;;
   start) ;;
+  watch-hub)
+    # Started by start (setsid, so stop ends it): polls the hub's sources every 2 s.
+    seen="$(hub_sources)"
+    while sleep 2; do
+      now="$(hub_sources)"
+      [[ "$now" == "$seen" ]] && continue
+      sleep 1 # let a checkout or merge finish writing
+      now="$(hub_sources)"
+      seen="$now"
+      echo "{\"at\":\"$(date -u +%FT%TZ)\",\"message\":\"preview: hub code or release flags changed; restarting the hub\"}" >> "$state/hub.log"
+      stop_one hub > /dev/null
+      copy_hub && launch_hub
+    done
+    ;;
   *) usage 1 ;;
 esac
 
@@ -94,18 +140,7 @@ login="$(curl -fsS --max-time 10 "$hub_url/fleet/whoami" 2>/dev/null \
 token="$(gh auth token 2>/dev/null || true)"
 [[ -n "$token" ]] || echo "No gh login here: the Desk will be empty (run gh auth login)." >&2
 
-# The hub runs from the working tree's files, like a deploy would ship them.
-mkdir -p "$state/hub"
-find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! -name '*.test.mjs' \
-  -exec cp {} "$state/hub/" \;
-# Like deploy-hub.sh: without the flag file every hub-side release flag reads as off on the preview.
-cp "$repo_root/release-flags.json" "$state/hub/release-flags.json"
-git -C "$repo_root" describe --always --dirty --abbrev=12 > "$state/hub/hub-commit"
-node --input-type=module -e '
-  const shared = await import(process.argv[1]);
-  const { writeFileSync } = await import("node:fs");
-  writeFileSync(process.argv[2], JSON.stringify({ themeHead: shared.artifactThemeHead() }));
-' "$repo_root/packages/shared/src/artifacts.ts" "$state/hub/artifact-assets.json"
+copy_hub
 
 # DEV_REVIEW_URL: the address you open it at (e.g. a tailscale serve HTTPS name); the hosted
 # app only recognises itself there. Left unset, a restart keeps the address the last start used,
@@ -115,9 +150,11 @@ saved_url=""
 url="${DEV_REVIEW_URL:-${saved_url:-http://localhost:$port}}"
 echo "$url" > "$state/url"
 
-HUB_ENV=preview HUB_MIRROR_CHATS_FROM="$hub_url" HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
-  HUB_GITHUB_TOKEN="$token" setsid node "$state/hub/server.mjs" > "$state/hub.log" 2>&1 < /dev/null &
-echo $! > "$state/hub.pid"
+: > "$state/hub.log"
+launch_hub
+hub_url="$hub_url" login="$login" token="$token" \
+  setsid "$0" watch-hub --hub-port "$hub_port" > "$state/watcher.log" 2>&1 < /dev/null &
+echo $! > "$state/watcher.pid"
 
 (
   cd "$repo_root/apps/web"
