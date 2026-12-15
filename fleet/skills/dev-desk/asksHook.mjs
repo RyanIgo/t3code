@@ -139,7 +139,8 @@ export function stalePending(pending, nowMs = Date.now()) {
 // just points Rigo at test cards already waiting: "Test cards waiting, all on the preview: #176
 // card times, #175 live updates", "please try the test cards". Any other clause, in any wording,
 // keeps the line an ask: a little noise beats a lost question.
-const CARD_MENTION = /\btest\s+cards?\b/i;
+// A clause that says "card" is about test cards: its numbers must be cards waiting on Rigo.
+const CARD_MENTION = /\bcards?\b/i;
 const POINTER_WORDS = new Set(
   `please can could would you try test tests testing check run through go look at open the a an all
   these those them it new card cards waiting wait ready posted up is are on in for to of your
@@ -158,6 +159,16 @@ export function clausesOf(text) {
     .filter(Boolean);
 }
 
+/**
+ * #177: every number a pointer clause names: "#176", and bare numbers too ("test card 999",
+ * "Work Item 54"). A pointer has no other use for digits, so each one must be a known item.
+ */
+export function clauseNumbers(text) {
+  return [...String(text ?? "").matchAll(/#(\d+)\b|(?<![\w#])(\d+)(?!\w)/g)].map((match) =>
+    Number(match[1] ?? match[2]),
+  );
+}
+
 const isLabel = (text) => {
   const words = text.trim().split(/\s+/).filter(Boolean);
   return words.length <= 4 && !LABEL_DENY.test(text) && !/[?]/.test(text);
@@ -171,67 +182,77 @@ const isListEntry = (entry) => {
   return ref ? isLabel(ref[1]) : isLabel(text);
 };
 
-/** A clause that is only a list of cards ("#164, #159, #155"), as the tail of a pointer. */
+/** A clause that is only a list ("#164, #159, #155"), continuing the pointer before it. */
 const isListOnly = (clause) =>
-  /#\d+/.test(clause) && clause.split(",").every((entry) => /^\s*#\d+/.test(entry) && isListEntry(entry));
+  /#\d+/.test(clause) &&
+  clause.split(",").every((entry) => /^\s*#\d+/.test(entry) && isListEntry(entry));
 
 // Words an item pointer's head may use besides the card pointer's: "Still open from earlier: #34".
-const ITEM_WORDS = new Set([...POINTER_WORDS, "still", "open", "from", "earlier", "verify", "work"]);
+const ITEM_WORDS = new Set([...POINTER_WORDS, "still", "open", "from", "earlier", "verify"]);
 
 const headWords = (head) =>
   head
     .toLowerCase()
     .replace(/\[(?:pr|issue)\b[^\]]*\]/g, " ? ")
-    .replace(/(?<![\w/])#\d+\b|\bitem\s+#?\d+\b/g, " ")
+    .replace(/#?\d+\b/g, " ")
     .replace(/[,—–-]/g, " ")
     .split(/\s+/)
     .filter(Boolean);
 
 /**
- * #177: whether one clause only points Rigo at something already on his list: test cards
- * (`cards` not empty) or Work Items waiting on him. Every number it names must be one of `known`
- * (the chat's waiting items and items with cards). `afterPointer`: a pointer came before, so a
- * bare list ("#164, #159 and #140") continues it.
+ * #177: what one clause points Rigo at, or null when it does anything else.
+ * - "card": it says card(s); every number in it is a card waiting on him (`cards`, never just
+ *   a waiting item), and there is at least one such card.
+ * - "item": no card wording; it names a Work Item, and every number is one waiting on him.
+ * `previous`: the kind of the clause before, which a bare list ("#164, #159 and #140") continues.
  */
-export function isPointerClause(clause, { known, cards = false, afterPointer = false }) {
+export function pointerKind(clause, { cards, waiting, previous = null }) {
   let text = String(clause ?? "")
     .trim()
     .replace(/[.!?]+$/, "");
-  if (!itemRefs(text).every((number) => known.has(number))) return false;
+  const numbers = clauseNumbers(text);
   // A parenthetical is allowed only as a list of short labels: "(date filter, export, times)".
   const parens = [...text.matchAll(/\(([^)]*)\)/g)].map((match) => match[1]);
-  if (!parens.every((inner) => inner.split(",").every(isListEntry))) return false;
+  if (!parens.every((inner) => inner.split(",").every(isListEntry))) return null;
   text = text.replace(/\([^)]*\)/g, " ").trim();
-  if (/[?()]/.test(text)) return false;
-  if (afterPointer && isListOnly(text)) return true;
+  if (/[?()]/.test(text)) return null;
+  const within = (set) => numbers.every((number) => set.has(number));
+  if (previous && isListOnly(text))
+    return within(previous === "card" ? cards : waiting) ? previous : null;
   const colon = text.indexOf(":");
   const head = colon === -1 ? text : text.slice(0, colon);
   const tail = colon === -1 ? "" : text.slice(colon + 1);
   const words = headWords(head);
-  const plainWord = (allowed) => (word) => allowed.has(word) || /^\d+$/.test(word);
-  // Test cards: "please try the test cards", "Test cards waiting on you: #176 card times".
-  if (cards && CARD_MENTION.test(head) && words.every(plainWord(POINTER_WORDS)))
-    return tail.split(",").every(isListEntry);
+  if (CARD_MENTION.test(text)) {
+    // Card wording makes it a card pointer, never an item pointer.
+    if (cards.size === 0 || !within(cards) || !CARD_MENTION.test(head)) return null;
+    if (!words.every((word) => POINTER_WORDS.has(word))) return null;
+    return tail.split(",").every(isListEntry) ? "card" : null;
+  }
   // A waiting item: "Test #54 on your computer: ask an agent a question". Its tail says what to
   // do with that item; it may not ask him anything.
-  if (itemRefs(head).length > 0 && words.every(plainWord(ITEM_WORDS)))
-    return !LABEL_DENY.test(tail);
-  return false;
+  if (numbers.length === 0 || !within(waiting)) return null;
+  if (!words.every((word) => ITEM_WORDS.has(word))) return null;
+  // "Still open from earlier: #34": with no number before the colon, the tail is only a list.
+  if (clauseNumbers(head).length === 0) return isListOnly(tail) ? "item" : null;
+  return LABEL_DENY.test(tail) ? null : "item";
 }
 
 /**
  * #177: whether a reply line only points Rigo at what is already on his list: every clause a
- * pointer, every number it names waiting. No whole-line pass for naming a waiting item.
+ * card or item pointer, every number checked against its own kind. No whole-line pass.
  */
 export function onlyPointers(text, { waiting = [], cards = null } = {}) {
-  const known = new Set([...(waiting ?? []), ...(Array.isArray(cards) ? cards : [])]);
-  const hasCards = Array.isArray(cards) && cards.length > 0;
+  const sets = {
+    cards: new Set(Array.isArray(cards) ? cards : []),
+    waiting: new Set(waiting ?? []),
+  };
   const clauses = clausesOf(withoutMarkdown(text));
   if (clauses.length === 0) return false;
-  let afterPointer = false;
+  let previous = null;
   for (const clause of clauses) {
-    if (!isPointerClause(clause, { known, cards: hasCards, afterPointer })) return false;
-    afterPointer = true;
+    previous = pointerKind(clause, { ...sets, previous });
+    if (!previous) return false;
   }
   return true;
 }

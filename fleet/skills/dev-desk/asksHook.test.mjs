@@ -400,7 +400,7 @@ describe("no noise from the end-of-turn check (#177)", () => {
   it.each([
     "Please try the test card for #177.",
     "Could you try the test card: #177?",
-    "Test #177 on your computer: open the chat card.",
+    "Test #177 on your computer: open the chat list.",
   ])("stays quiet when it only points at waiting #177: %s", (line) => {
     expect(askedWith(line)).toEqual([]);
   });
@@ -449,5 +449,71 @@ describe("no noise from the end-of-turn check (#177)", () => {
     expect(stalePending({ at: "2026-12-14T14:58:58Z" }, now)).toBe(true);
     expect(stalePending({ at: "2026-12-15T11:59:00Z" }, now)).toBe(false);
     expect(stalePending({}, now)).toBe(true);
+  });
+});
+
+describe("pointer kinds: cards against cards, items against waiting (#177, auditor round 4)", () => {
+  const ask = (line, { cards, waiting }) =>
+    unfiledQuestions({ asks: [], startedAt: null, reply: `Needs you:\n1. ${line}`, waiting, cards });
+
+  it.each([
+    ["Could you try the test card for #177?", { cards: [178], waiting: [177] }],
+    ["Could you try the test card for #177?", { cards: [], waiting: [177] }],
+    ["Could you try test card 999?", { cards: [177], waiting: [177] }],
+    ["Please check Work Item 999 on the preview.", { cards: [177], waiting: [177] }],
+    ["Test cards waiting on you: #177 card times, #178 new tab.", { cards: [177], waiting: [178] }],
+  ])("flags %s with %o", (line, sets) => {
+    expect(ask(line, sets)).toEqual([line]);
+  });
+
+  // Every template × where its number is × what follows it. Quiet only when a card template names
+  // a card waiting on Rigo, or an item template names a waiting item, and nothing follows.
+  const CARD = 10; // has a test card waiting (and, as on the hub, waits on Rigo)
+  const WAITING = 20; // waits on Rigo (a block or question), no card
+  const NEITHER = 30;
+  const sets = { cards: [CARD], waiting: [CARD, WAITING] };
+  const templates = [
+    { kind: "card", text: (n) => `Please try the test card for #${n}` },
+    { kind: "card", text: (n) => `Could you try test card ${n}` },
+    { kind: "card", text: (n) => `Test cards waiting on you: #${n} card times` },
+    { kind: "card", text: (n) => `Try card #${n} on the preview` },
+    { kind: "item", text: (n) => `Test #${n} on your computer` },
+    { kind: "item", text: (n) => `Please check Work Item ${n} on the preview` },
+    { kind: "item", text: (n) => `Still open from earlier: #${n}` },
+  ];
+  const numbers = [
+    { n: CARD, card: true, waiting: true },
+    { n: WAITING, card: false, waiting: true },
+    { n: NEITHER, card: false, waiting: false },
+  ];
+  const seconds = [
+    { what: "none", text: (line) => `${line}.`, quiet: true },
+    { what: "none, as a question", text: (line) => `${line}?`, quiet: true },
+    { what: "a question", text: (line) => `${line}. Can I turn on the production flag?`, quiet: false },
+    { what: "a question after then", text: (line) => `${line}, then confirm the launch date?`, quiet: false },
+    { what: "an instruction", text: (line) => `${line}, then approve the release.`, quiet: false },
+    { what: "an instruction after and", text: (line) => `${line} and merge it into main.`, quiet: false },
+  ];
+  const cases = templates.flatMap((template) =>
+    numbers.flatMap((number) =>
+      seconds.map((second) => {
+        const pointsRight = template.kind === "card" ? number.card : number.waiting;
+        return {
+          line: second.text(template.text(number.n)),
+          quiet: pointsRight && second.quiet,
+        };
+      }),
+    ),
+  );
+
+  it("covers every combination", () => {
+    expect(cases).toHaveLength(templates.length * numbers.length * seconds.length);
+    expect(cases.filter((c) => c.quiet)).toHaveLength(
+      2 * (4 * 1 + 3 * 2), // card templates: only CARD; item templates: CARD and WAITING
+    );
+  });
+
+  it.each(cases)("$line → quiet: $quiet", ({ line, quiet }) => {
+    expect(ask(line, sets)).toEqual(quiet ? [] : [line]);
   });
 });
