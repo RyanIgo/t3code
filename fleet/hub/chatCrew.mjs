@@ -25,7 +25,7 @@ const clip = (text) => {
 };
 
 /** working / waiting / done from the machine's report; null when no machine reports the chat. */
-function runOf(place) {
+export function runOf(place) {
   const thread = place?.thread;
   if (!thread) return null;
   if (thread.archivedAt || thread.deletedAt) return "done";

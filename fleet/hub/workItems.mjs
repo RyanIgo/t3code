@@ -5,6 +5,8 @@ import {
   approveForDeploy,
   bindBatch,
   changeBatches,
+  checkPassed,
+  passedWaiting,
   proposalItems,
   deployGate,
   finishBatch,
@@ -2855,6 +2857,8 @@ export function itemsView(state) {
     }),
     // #89: what Deploy would be held back by, so the Deploys view lists it and offers Deploy anyway.
     deployGate: viewGate(current),
+    // Passed items no release carried yet: what the Deploys card counts as ready.
+    releaseReady: passedWaiting(current),
     lastPickupAt: current.lastPickupAt ?? null,
     items: (current.items ?? []).map((item) => viewItem(current, item, agentSeen)),
     // #90: the pinned Agent asks entry (null until an agent files a question there).
@@ -2872,6 +2876,11 @@ function viewItem(current, item, agentSeen) {
     flagOff: flagOffReason(current, item),
     kind: kindOf(item),
     check: item.check ?? null,
+    // Its newest check passed (a passed test card or the auditor's confirmation).
+    passed: checkPassed(item),
+    // Mockups and sheets still waiting for Rigo's marks (reviewQueue's openReview).
+    reviews: (item.comments ?? []).filter((c) => c.kind === "review" && !c.doneAt && !c.withdrawnAt)
+      .length,
     summary: itemSummary(item),
     forYou: forYouView(item),
     unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),

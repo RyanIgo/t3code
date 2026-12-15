@@ -31,6 +31,8 @@ export interface StatusTarget {
   readonly wontDo?: string | null;
   /** Untested checks: Rigo's move reads "Ready to test" while there are any (#61). */
   readonly toTest?: number;
+  /** The pill as what is really happening reads it (liveState.ts); the picker still uses `move`. */
+  readonly shown?: { readonly label: string; readonly move: ItemMove } | null;
 }
 
 /**
@@ -65,6 +67,8 @@ export function StatusPill(props: {
   readonly size?: "compact" | "touch";
   readonly changeable?: boolean;
   readonly className?: string;
+  /** Text in place of the whose-move label (the tone follows `move`). */
+  readonly label?: string | undefined;
 }) {
   const wont = props.move === "done" && Boolean(props.wontDo);
   return (
@@ -80,7 +84,7 @@ export function StatusPill(props: {
         aria-hidden
         className={cn("size-1.5 rounded-full", wont ? "bg-muted-foreground" : DOT_TONE[props.move])}
       />
-      {pillLabel(props.move, props.wontDo, props.toTest)}
+      {props.label ?? pillLabel(props.move, props.wontDo, props.toTest)}
       {props.changeable === false ? null : <ChevronDownIcon className="size-3 opacity-70" />}
     </span>
   );
@@ -293,7 +297,7 @@ export function ItemStatusPopover(props: {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={`Status: ${pillLabel(props.target.move, props.target.wontDo, props.target.toTest)}. Change it`}
+        aria-label={`Status: ${props.target.shown?.label ?? pillLabel(props.target.move, props.target.wontDo, props.target.toTest)}. Change it`}
         render={
           <button
             type="button"
@@ -302,9 +306,10 @@ export function ItemStatusPopover(props: {
         }
       >
         <StatusPill
-          move={props.target.move}
+          move={props.target.shown?.move ?? props.target.move}
           wontDo={props.target.wontDo ?? null}
           toTest={props.target.toTest}
+          label={props.target.shown?.label}
         />
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="compact">

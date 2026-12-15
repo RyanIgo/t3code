@@ -35,6 +35,11 @@
       "stage": "dev",
       "what": "Nightly hub backups are compacted copies taken in a child process; fewer kept while the disk is under 25% free",
       "item": "#148 Hub: compact its 2.5 GB data file once in a release window"
+    },
+    "15c6f099b24a": {
+      "stage": "dev",
+      "what": "Work Items tags and groups items by what is really happening: Agent working only while a helper or the chat runs, Agent idle with its last update otherwise, Waiting on you for pages to mark, passed and live items out of the active groups; the Deploys card counts only passed items not yet released",
+      "item": "#164 Work Items says 'Agent working' when no agent is working"
     }
   }
 }

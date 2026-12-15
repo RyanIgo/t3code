@@ -23,7 +23,9 @@ import {
   waitingToDeploy,
   type WorkItem,
 } from "./workItems";
+import { useReleaseFlag } from "../releaseFlags";
 import { Tip } from "../TipButton";
+import { LIVE_STATE_FLAG, readyToRelease } from "./liveState";
 
 /** The list's id for the Deploys entry, so it can be selected like an item. */
 export const DEPLOYS_ID = "deploys";
@@ -247,11 +249,18 @@ export function DeploysRow(props: {
   readonly deploys: ReadonlyArray<Deploy>;
   readonly batches: ReadonlyArray<ReleaseBatch>;
   readonly items: ReadonlyArray<WorkItem>;
+  /** Passed items no release carried, from the hub (null from an older hub). */
+  readonly releaseReady?: ReadonlyArray<number> | null;
   readonly active: boolean;
   readonly now: Date;
   readonly onSelect: () => void;
 }) {
-  const waiting = waitingToDeploy(props.items).length;
+  const liveState = useReleaseFlag(LIVE_STATE_FLAG);
+  const waiting = (
+    liveState
+      ? readyToRelease(props.items, { releaseReady: props.releaseReady ?? null })
+      : waitingToDeploy(props.items)
+  ).length;
   const running = openDeploy(props.deploys)?.status === "running";
   const toApprove = props.batches.filter((batch) => batch.status === "proposed").length;
   return (
@@ -304,11 +313,16 @@ export function DeploysView(props: {
   ) => Promise<void>;
   readonly onCancel: () => Promise<void>;
   readonly onOpenItem: (id: string) => void;
+  /** Passed items no release carried, from the hub (null from an older hub). */
+  readonly releaseReady?: ReadonlyArray<number> | null;
 }) {
   const [busy, setBusy] = useState(false);
   const [anywayFor, setAnywayFor] = useState<"wait" | "now" | null>(null);
   const open = openDeploy(props.deploys);
-  const waiting = waitingToDeploy(props.items);
+  const liveState = useReleaseFlag(LIVE_STATE_FLAG);
+  const waiting = liveState
+    ? readyToRelease(props.items, { releaseReady: props.releaseReady ?? null })
+    : waitingToDeploy(props.items);
   const past = props.deploys.filter((d) => d !== open).toReversed();
   const byNumber = new Map(props.items.map((item) => [item.number, item]));
   const run = (action: () => Promise<void>) => {
