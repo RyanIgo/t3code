@@ -27,7 +27,7 @@
       "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
     },
     "070e4ba4b311": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Phone: the left drawer shows the side panel's Me, Pinned and Repos views (as on the computer), with touch-sized rows and a dark-mode tint",
       "item": "#143 Phone: the side panel's Me, Pinned and Repos views"
     }
