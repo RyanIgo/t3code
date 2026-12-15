@@ -26,12 +26,18 @@ const KINDS = [
   ["a commit", /\bcommits?\b/i, COMMIT_LINK, "its GitHub commit link (…/commit/<sha>)"],
 ];
 // Things named by number: each needs the link to that very one.
+// A noun then one number or a list of them: every number in the list counts.
+const list = (hash) => String.raw`(${hash}\d+(?:\s*(?:,|&|\/|and|or)\s*${hash}\d+)*)\b`;
 const NUMBERED = [
-  ["PR", /\b(?:PRs?|pull requests?)\s*#?(\d+)\b/gi, "pull"],
-  ["issue", /\bissues?\s*#(\d+)\b/gi, "issues"],
+  ["PR", new RegExp(String.raw`\b(?:PRs?|pull requests?)\s*${list("#?")}`, "gi"), "pull"],
+  ["issue", new RegExp(String.raw`\bissues?\s*${list("#")}`, "gi"), "issues"],
 ];
 const PR_NUMBERED = /\b(?:PRs?|pull requests?)\s*#?\d+\b/i;
-const ITEM_REF = /\b(?:work\s+)?items?\s*#(\d+)\b/gi;
+const ITEM_REF = new RegExp(String.raw`\b(?:work\s+)?items?\s*${list("#")}`, "gi");
+/** Every number a list match names. */
+const numbersOf = (prose, pattern) => [
+  ...new Set([...prose.matchAll(pattern)].flatMap((match) => match[1].match(/\d+/g) ?? [])),
+];
 
 const shasIn = (text) =>
   [...new Set((text.match(SHA) ?? []).map((sha) => sha.toLowerCase()))].filter(
@@ -58,7 +64,7 @@ export function namedLinks(texts, { repo = null, items = null } = {}) {
     if (!linked((url) => link.test(url))) missing.push({ what, hint });
   }
   for (const [label, pattern, path] of NUMBERED) {
-    const numbers = [...new Set([...prose.matchAll(pattern)].map((match) => match[1]))];
+    const numbers = numbersOf(prose, pattern);
     for (const n of numbers) {
       const own = new RegExp(`^https?://github\\.com/[\\w.-]+/[\\w.-]+/${path}/${n}(?!\\d)`, "i");
       if (linked((url) => own.test(url))) continue;
@@ -73,7 +79,7 @@ export function namedLinks(texts, { repo = null, items = null } = {}) {
       built.push({ label: `Commit ${sha}`, url: `https://github.com/${repo}/commit/${sha}` });
     else missing.push({ what: `commit ${sha}`, hint: `its commit link (…/commit/${sha})` });
   }
-  const refs = [...new Set([...prose.matchAll(ITEM_REF)].map((match) => Number(match[1])))];
+  const refs = numbersOf(prose, ITEM_REF).map(Number);
   const known = items ? new Set(items) : null;
   for (const n of refs)
     if (known && !known.has(n))

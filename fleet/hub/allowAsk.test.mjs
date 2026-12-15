@@ -215,6 +215,17 @@ describe("each thing a question names has its own link", () => {
 });
 
 describe("a thing named by its number or sha needs the link to that one", () => {
+  it("a list after the noun names every number in it", () => {
+    const ask = "Should release batch #28 include items #156, #157 and #158?";
+    expect(namedLinks([ask], { items: [156, 157, 158] }).items).toEqual([156, 157, 158]);
+    expect(linkGap([ask], { items: [156, 157] })).toMatch(/names item #158/);
+    expect(
+      namedLinks(["Merge PRs #41 and #42?"], { repo: REPO }).built.map((link) => link.label),
+    ).toEqual(["PR #41", "PR #42"]);
+    // A bare number after an item list is not an item.
+    expect(namedLinks(["Park item #2, 3 hours left?"], { items: [2] }).items).toEqual([2]);
+  });
+
   it("PR #42 with only PR 41's link is refused; with its own it passes", () => {
     const pr41 = "https://github.com/cfevans/x/pull/41";
     expect(linkGap([`Merge PR #42 now? ${pr41}`])).toMatch(/names PR #42 .*\/pull\/42/);
