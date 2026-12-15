@@ -1636,7 +1636,7 @@ describe("Done needs a passed card newer than Rigo's feedback (#83)", () => {
 
 describe("wakes carry Rigo's full answer (#73)", () => {
   const longQuestion =
-    "How should Rigo sign in on the hub page: a simple password, a passkey, or Tailscale identity headers, and should it expire after a day or stay signed in on his own devices until he signs out?";
+    "How should Rigo sign in on the hub: a simple password, a passkey, or Tailscale identity headers, and should it expire after a day or stay signed in on his own devices until he signs out?";
   const changesOf = (state) => itemsView(state).items[0].unread;
 
   it("an answer to a long question reaches the wake whole", () => {

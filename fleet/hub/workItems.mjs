@@ -843,8 +843,7 @@ export function changeItems(current, body, context) {
   const result = changeItemsOnce(current, body, context);
   if (result.error || !result.state) return result;
   // Allow asks: a question let through because the hub links its commits carries those links.
-  if (context?.hubFlags?.allowAsks === true && isAgent(context.by))
-    addBuiltLinks(result.state, body, context);
+  if (isAgent(context?.by)) addBuiltLinks(result.state, body, context);
   if (context?.hubFlags?.entryHistory !== true) return result;
   recordHistory(current, result.state, body, context);
   return result;
@@ -872,7 +871,7 @@ function changeItemsOnce(current, body, context) {
   state.items ??= [];
   const op = body?.op;
   // Allow asks: a question or approval that names a page, artifact, PR or commit links it.
-  const gap = hubFlags.allowAsks === true && isAgent(by) ? namedLinkGap(state, body, repo) : null;
+  const gap = isAgent(by) ? namedLinkGap(state, body, repo) : null;
   if (gap) return { error: gap };
   // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
   // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.
@@ -889,9 +888,7 @@ function changeItemsOnce(current, body, context) {
         at,
         id,
         actor,
-        ask: verdict.ask,
         // Allow asks: what the agent wants and why, what each answer does, the item it's about.
-        allow: hubFlags.allowAsks === true,
         item: findItem(state, body?.item) ?? null,
         proof,
         repo,
@@ -2296,20 +2293,20 @@ function addBuiltLinks(state, body, { id, at, repo = null }) {
  * #93: an op an agent may run only with Rigo's OK. It waits as an Allow / Decline ask on his
  * Needs you list (a chat ask carrying the op); it runs, as his, when he taps Allow.
  */
-function askRigoFirst(state, body, { at, id, actor, ask, allow = false, item, proof, repo }) {
+function askRigoFirst(state, body, { at, id, actor, item, proof, repo }) {
   state.chatAsks ??= [];
   const pendingBody =
     body.op === "auditor-request" ? { ...body, thread: actor ?? body.thread } : { ...body };
   delete pendingBody.by;
   delete pendingBody.why;
   delete pendingBody.rec;
-  const fields = allow ? allowFields(body, { item, proof, repo, items: itemNumbers(state) }) : null;
-  if (fields?.error) return { error: fields.error };
+  const fields = allowFields(body, { item, proof, repo, items: itemNumbers(state) });
+  if (fields.error) return { error: fields.error };
   const same = openChatAsks(state).find(
     (entry) => entry.pending && JSON.stringify(entry.pending.body) === JSON.stringify(pendingBody),
   );
   // Asked again with its reason: the open ask is rewritten in place (same entry, his list keeps it).
-  if (same && fields) {
+  if (same) {
     Object.assign(same, {
       text: fields.text,
       why: fields.why,
@@ -2320,25 +2317,21 @@ function askRigoFirst(state, body, { at, id, actor, ask, allow = false, item, pr
       ...(fields.item ? { item: fields.item } : {}),
     });
     touch(state, null, at, "agent");
+    return { state, pending: same };
   }
-  if (same) return { state, pending: same };
   const entry = {
     id,
-    text: fields?.text ?? `Allow? ${ask}`,
+    text: fields.text,
     at,
     answeredAt: null,
     options: [ALLOW, DECLINE],
     pending: { body: pendingBody, actor: actor ?? null, at },
-    ...(fields
-      ? {
-          why: fields.why,
-          rec: fields.rec,
-          choices: fields.choices,
-          changes: fields.changes,
-          links: fields.links,
-          ...(fields.item ? { item: fields.item } : {}),
-        }
-      : {}),
+    why: fields.why,
+    rec: fields.rec,
+    choices: fields.choices,
+    changes: fields.changes,
+    links: fields.links,
+    ...(fields.item ? { item: fields.item } : {}),
   };
   state.chatAsks = [...state.chatAsks, entry].slice(-MAX_CHAT_ASKS);
   touch(state, null, at, "agent");

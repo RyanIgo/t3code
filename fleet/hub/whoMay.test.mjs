@@ -135,7 +135,12 @@ describe("#93: changes the table refuses", () => {
 
   it("asks Rigo before the dev thread deletes an item, and deletes it when he allows", () => {
     let state = twoItems();
-    const asked = run(state, { op: "remove", item: 1 }, "10:00:00", "dev");
+    const asked = run(
+      state,
+      { op: "remove", item: 1, why: "It was filed twice." },
+      "10:00:00",
+      "dev",
+    );
     expect(asked.pending.text).toBe("Allow? Delete #1 Header");
     state = asked.state;
     expect(state.items).toHaveLength(2);
@@ -145,9 +150,10 @@ describe("#93: changes the table refuses", () => {
     );
     expect(need.options).toEqual(["Allow", "Decline"]);
     // The same ask again isn't filed twice.
-    expect(run(state, { op: "remove", item: 1 }, "10:00:30", "dev").pending.id).toBe(
-      asked.pending.id,
-    );
+    expect(
+      run(state, { op: "remove", item: 1, why: "It was filed twice." }, "10:00:30", "dev").pending
+        .id,
+    ).toBe(asked.pending.id);
     state = step(
       state,
       { op: "chat-ask-answer", chatAsk: asked.pending.id, answer: "Allow" },
@@ -160,7 +166,12 @@ describe("#93: changes the table refuses", () => {
 
   it("drops the op when Rigo declines", () => {
     let state = twoItems();
-    const asked = run(state, { op: "mode", mode: "later" }, "10:00:00", "dev");
+    const asked = run(
+      state,
+      { op: "mode", mode: "later", why: "Nothing urgent is open." },
+      "10:00:00",
+      "dev",
+    );
     state = step(
       asked.state,
       { op: "chat-ask-answer", chatAsk: asked.pending.id, answer: "Decline" },
@@ -179,7 +190,12 @@ describe("#93: changes the table refuses", () => {
       "10:00:00",
       "dev",
     );
-    const asked = run(state, { op: "release-approve", batch: 1 }, "10:01:00", "dev");
+    const asked = run(
+      state,
+      { op: "release-approve", batch: 1, why: "Its cards passed." },
+      "10:01:00",
+      "dev",
+    );
     expect(asked.state.batches[0].status).toBe("proposed");
     state = step(
       asked.state,

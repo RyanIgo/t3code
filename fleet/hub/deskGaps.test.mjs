@@ -205,7 +205,7 @@ describe("#115: Waiting or Parked can't hide a question from Rigo", () => {
         item: 1,
         kind: "question",
         type: "question",
-        text: "Mark up the mockup, then I build it.",
+        text: "Say which header you want, then I build it.",
         options: ["Done: go with Done", "Skip", "Other: something else"],
         rec: "Done",
         changes: "What happens next",

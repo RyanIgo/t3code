@@ -5,12 +5,11 @@ import { needsList } from "./needs.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
-// Allow / Decline asks (hub flag allowAsks) carry the item, the agent's reason, why it needs
+// Allow / Decline asks carry the item, the agent's reason, why it needs
 // Rigo's OK, what each answer does and links; a question naming a page or a PR links it.
 const DEV = "dev-thread-0001";
 const REPO = "cfevans/sharepoint-connector";
 const at = (minute) => `2026-12-15T17:${String(minute).padStart(2, "0")}:00.000Z`;
-const flags = { allowAsks: true };
 
 function run(state, body, minute, role, extra = {}) {
   return changeItems(state, body, {
@@ -20,7 +19,6 @@ function run(state, body, minute, role, extra = {}) {
     actor: role === "rigo" ? null : DEV,
     owner: DEV,
     role,
-    hubFlags: flags,
     repo: REPO,
     ...extra,
   });
@@ -86,9 +84,10 @@ describe("Allow / Decline asks say what is being allowed and why", () => {
   });
 
   it("asking again with the reason rewrites an open ask in place", () => {
-    // An ask from before the rules: no reason, no choices.
-    const old = run(withItem(), markLive, 1, "dev", { proof: unchecked, hubFlags: {} });
-    expect(old.pending.why).toBeUndefined();
+    // An ask filed before the rules: no reason, no choices (as today's older entries are).
+    const old = run(withItem(), { ...markLive, why: "x" }, 1, "dev", { proof: unchecked });
+    const { id, text, at: askedAt, answeredAt, options, pending } = old.state.chatAsks[0];
+    old.state.chatAsks = [{ id, text, at: askedAt, answeredAt, options, pending }];
     const again = run(old.state, { ...markLive, why: "It shipped this morning." }, 2, "dev", {
       proof: unchecked,
     });
@@ -123,11 +122,6 @@ describe("Allow / Decline asks say what is being allowed and why", () => {
     state = linked.state;
     expect(state.chatAsks).toHaveLength(1);
   });
-
-  it("stays as before with the flag off", () => {
-    const asked = run(withItem(), markLive, 1, "dev", { proof: unchecked, hubFlags: {} });
-    expect(asked.pending.text).toMatch(/^Allow\? Mark #1 .* \(no health page/);
-  });
 });
 
 describe("a question that names something to look at carries its link", () => {
@@ -145,8 +139,6 @@ describe("a question that names something to look at carries its link", () => {
     expect(
       run(emptyItems(), { ...ask, text: `${ask.text} https://t3-hub.example/a/1` }, 1, "dev").error,
     ).toBeUndefined();
-    // the flag off takes it as before
-    expect(run(emptyItems(), ask, 1, "dev", { hubFlags: {} }).error).toBeUndefined();
   });
 
   it.each([
@@ -274,7 +266,7 @@ describe("a thing named by its number or sha needs the link to that one", () => 
   });
 
   it("a flag id or a chat's id isn't taken for a commit", () => {
-    expect(linkGap(["Turn on flag a573f2eb81e5 for everyone?"])).toBeNull();
+    expect(linkGap(["Turn on flag 0123456789ab for everyone?"])).toBeNull();
     expect(linkGap(["Answer chat fff682e6-cfd5-4bc1-956c-9b3b3d7c5048?"])).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-// Allow / Decline asks (hub flag allowAsks): an op an agent may run only with Rigo's OK reaches
+// Allow / Decline asks: an op an agent may run only with Rigo's OK reaches
 // him as a decision he can make from the entry alone: the repo's item it is about (linked), what
 // the agent wants to do and why, why it needs his OK, what Allow and Decline each do, the agent's
 // pick and what it changes. And any question that names a page, artifact, PR or commit links it.

@@ -120,7 +120,11 @@ describe("#93: who may do what, on the running hub", () => {
 
   it("turns the dev thread's delete into an Allow ask and runs it on Rigo's Allow", async () => {
     await items(DEV, { op: "create", title: "Footer", by: "agent" }, fromChat(DEV));
-    const asked = await items(DEV, { op: "remove", item: 2, by: "agent" }, fromChat(DEV));
+    const asked = await items(
+      DEV,
+      { op: "remove", item: 2, by: "agent", why: "It was filed twice." },
+      fromChat(DEV),
+    );
     expect(asked.status).toBe(200);
     expect(asked.body.pending.text).toBe("Allow? Delete #2 Footer");
     const answer = await items(
@@ -137,11 +141,22 @@ describe("#93: who may do what, on the running hub", () => {
     await items(DEV, { op: "create", title: "Schema", by: "agent" }, fromChat(DEV));
     const marked = await items(
       DEV,
-      { op: "flag", item: 3, reverted: true, revert: "abc1234", by: "agent" },
+      {
+        op: "flag",
+        item: 3,
+        reverted: true,
+        revert: "abc1234",
+        by: "agent",
+        why: "The change broke sign-in.",
+      },
       fromChat(DEV),
     );
     expect(marked.status).toBe(200);
-    expect(marked.body.pending.text).toMatch(/couldn't check: this chat's record names no repo/);
+    expect(marked.body.pending.text).toBe("Allow? Mark #3 Schema reverted");
+    const { needs } = (await hubCall("/fleet/needs")).body;
+    const ask = needs.find((entry) => entry.chatAsk === marked.body.pending.id);
+    expect(ask.why).toMatch(/couldn't check it against git itself/);
+    expect(ask.why).toMatch(/this chat's record names no repo/);
   });
 
   it("refuses the raw notes write for Work Items, others' roles and the auditor", async () => {
@@ -172,7 +187,11 @@ describe("#93: who may do what, on the running hub", () => {
         headers: fromChat(OTHER),
         body: { chat: DEV, item: 1, outcome: "confirm", text: "re-ran it" },
       });
-    const asked = await items(OTHER, { op: "auditor-request", by: "agent" }, fromChat(OTHER));
+    const asked = await items(
+      OTHER,
+      { op: "auditor-request", by: "agent", why: "The dev thread needs an auditor." },
+      fromChat(OTHER),
+    );
     expect(asked.body.pending.text).toBe("Allow? Make this chat the auditor");
     expect((await check()).status).toBe(403);
     await items(

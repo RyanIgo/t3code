@@ -34,8 +34,7 @@ const asHelper = { actor: HELPER };
 const asRigo = { by: "Rigo", actor: undefined };
 
 function withItem() {
-  return step(emptyItems(), { op: "create", type: "fix", title: "Stamp repo pages" }, 0, asRigo)
-    .state;
+  return step(emptyItems(), { op: "create", type: "fix", title: "Stamp repos" }, 0, asRigo).state;
 }
 const needs = (state) => needsList({ [DEV]: state }, new Map(), Date.parse(at(59))).needs;
 
@@ -47,9 +46,9 @@ describe("#74: a helper's question goes to its dev thread first", () => {
       item: 1,
       kind: "question",
       type: "question",
-      text: "Stamp every repo page, or only the ones with a record?\nThe record has the app.",
-      options: ["Every page: go with Every page", "Only with a record: go with Only with a record"],
-      rec: "Every page",
+      text: "Stamp every repo, or only the ones with a record?\nThe record has the app.",
+      options: ["Every repo: go with Every repo", "Only with a record: go with Only with a record"],
+      rec: "Every repo",
       changes: "What happens next",
       by: "agent",
     };
@@ -80,7 +79,7 @@ describe("#74: a helper's question goes to its dev thread first", () => {
     expect(wake).toContain("NOT on Rigo's Needs you");
     // The whole question, not only its first line, and the choices.
     expect(wake).toContain("The record has the app.");
-    expect(wake).toContain("Choices: Every page | Only with a record");
+    expect(wake).toContain("Choices: Every repo | Only with a record");
     expect(wake).toContain(`items answer 1 ${asked.comment.id.slice(0, 8)}`);
     expect(wake).toContain(`items escalate 1 ${asked.comment.id.slice(0, 8)}`);
   });

@@ -26,11 +26,6 @@
       "what": "Answer card on the computer sits at the left edge of the main area, not centered",
       "item": "#159 Answer card sits on the left, not centered"
     },
-    "a573f2eb81e5": {
-      "stage": "everyone",
-      "what": "Allow / Decline questions say what is allowed and why, and link what they name",
-      "item": "#161 Allow / Decline questions say what's being allowed, why, and link what to look at"
-    },
     "75e5d9b3ce58": {
       "stage": "dev",
       "what": "How it works, Accountability and Scheduled tasks hold their content to the left edge; Scheduled's task column gives way in half a window",
