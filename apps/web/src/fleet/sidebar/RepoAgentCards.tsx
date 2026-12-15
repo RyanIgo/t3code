@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
-import { ArrowUpRightIcon, CircleHelpIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowUpRightIcon, ChevronDownIcon, CircleHelpIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -8,20 +8,28 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { LOOK_DOT, useOpenItem } from "../desktopHome/desktopParts";
-import { useItemsHome } from "../home/itemsHomeData";
+import { type CrewMember, useItemsHome } from "../home/itemsHomeData";
+import { useReleaseFlag } from "../releaseFlags";
 import { useOpenChat } from "../phoneNow/phoneParts";
 import type { HomeRepo } from "../phoneRepos/phoneReposData";
 import { timeAgo } from "../workItems/workItems";
 import {
+  crewKind,
+  crewLine,
+  crewText,
   type PanelCard,
   type PanelCardState,
   pickRepo,
   repoAgentCards,
   stagesLine,
+  titlesLine,
 } from "./repoAgentCards.logic";
 
 /** The side panel's repo agent cards (Dev stage while Rigo tries them). */
 export const PANEL_CARDS_FLAG = "1e5b48a25a98";
+
+/** Each card's helpers and the titles in work and test (Dev stage while Rigo tries them). */
+const CREW_FLAG = "6dc8cd49124c";
 
 const PICK_KEY = "t3-fleet:panel-repo";
 /** The picker's "All repos": the list the panel showed before. */
@@ -129,7 +137,8 @@ function RepoCards(props: {
   readonly onOpenRepo: () => void;
   readonly onPicked: (() => void) | undefined;
 }) {
-  const cards = repoAgentCards(props.repo, useItemsHome(), props.now.getTime());
+  const crew = useReleaseFlag(CREW_FLAG);
+  const cards = repoAgentCards(props.repo, useItemsHome(), props.now.getTime(), { crew });
   if (cards.length === 0)
     return <p className="px-2 py-4 text-xs text-muted-foreground">No agent chats in this repo.</p>;
   return (
@@ -147,6 +156,7 @@ function RepoCards(props: {
                 <li key={card.key}>
                   <AgentCard
                     card={card}
+                    crew={crew}
                     now={props.now}
                     onOpenRepo={props.onOpenRepo}
                     onPicked={props.onPicked}
@@ -163,6 +173,8 @@ function RepoCards(props: {
 
 function AgentCard(props: {
   readonly card: PanelCard;
+  /** Show its helpers and the titles in work and test. */
+  readonly crew: boolean;
   readonly now: Date;
   readonly onOpenRepo: () => void;
   readonly onPicked: (() => void) | undefined;
@@ -171,6 +183,8 @@ function AgentCard(props: {
   const openChat = useOpenChat();
   const openItem = useOpenItem();
   const stages = stagesLine(card.stages);
+  const building = props.crew ? titlesLine(card.inWork) : null;
+  const testing = props.crew ? titlesLine(card.inTest) : null;
   const when = card.lastAt ? timeAgo(card.lastAt, props.now) : null;
   const open = () => {
     props.onPicked?.();
@@ -184,6 +198,8 @@ function AgentCard(props: {
     STATE_WORD[card.state] + (when ? ` · ${when}` : ""),
     card.on ? `On: ${card.on}` : null,
     stages,
+    building ? `Building: ${building}` : null,
+    testing ? `To test: ${testing}` : null,
     card.running ? "A run is going on its machine" : null,
     card.threadId ? null : "Opens the repo page",
   ]
@@ -226,12 +242,21 @@ function AgentCard(props: {
         {stages ? (
           <span className="truncate ps-3.5 text-xs text-muted-foreground">{stages}</span>
         ) : null}
+        {building ? (
+          <span className="truncate ps-3.5 text-xs text-muted-foreground">
+            Building: {building}
+          </span>
+        ) : null}
+        {testing ? (
+          <span className="truncate ps-3.5 text-xs text-muted-foreground">To test: {testing}</span>
+        ) : null}
         {!card.on && !stages && !question ? (
           <span className="truncate ps-3.5 text-xs text-muted-foreground">
             {STATE_WORD[card.state]}
           </span>
         ) : null}
       </SharedTooltipTrigger>
+      {props.crew ? <CrewList card={card} onPicked={props.onPicked} /> : null}
       {question ? (
         <SharedTooltipTrigger
           side="right"
@@ -267,5 +292,116 @@ function AgentCard(props: {
         </SharedTooltipTrigger>
       ) : null}
     </div>
+  );
+}
+
+const CREW_DOT: Record<string, string> = {
+  working: LOOK_DOT.working,
+  waiting: LOOK_DOT.idle,
+  done: "bg-success",
+};
+const CREW_WORD: Record<string, string> = { working: "working", waiting: "waiting", done: "done" };
+
+/** The card's Helpers line; it opens to one row per helper, each opening its chat. */
+function CrewList(props: {
+  readonly card: PanelCard;
+  readonly onPicked: (() => void) | undefined;
+}) {
+  const { card } = props;
+  const [open, setOpen] = useState(false);
+  const openChat = useOpenChat();
+  const line = crewLine(card);
+  if (!line) return null;
+  const working = card.crew.some((member) => member.state === "working");
+  return (
+    <div className="border-t border-border/70">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex w-full cursor-pointer items-center gap-1.5 px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted/60 in-data-[fleet-touch]:min-h-11"
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            working ? LOOK_DOT.working : LOOK_DOT.idle,
+          )}
+        />
+        <span className="shrink-0 font-medium text-foreground">Helpers</span>
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            card.helperAsks > 0 && "text-warning-foreground",
+          )}
+        >
+          {line}
+        </span>
+        <ChevronDownIcon
+          className={cn("size-3 shrink-0 transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {open ? (
+        <ul className="flex flex-col pb-1">
+          {card.crew.map((member) => (
+            <li key={member.thread}>
+              <CrewRow
+                member={member}
+                onOpen={() => {
+                  props.onPicked?.();
+                  openChat(member.thread, null);
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function CrewRow(props: { readonly member: CrewMember; readonly onOpen: () => void }) {
+  const { member } = props;
+  const text = crewText(member);
+  const asks = member.asks ?? 0;
+  const word = asks > 0 ? "asks you" : (CREW_WORD[member.state] ?? member.state);
+  return (
+    <SharedTooltipTrigger
+      side="right"
+      label={
+        <span className="whitespace-pre-line">
+          {[
+            `${crewKind(member.kind)} · ${word}`,
+            text,
+            member.title && member.title !== text ? `Chat: ${member.title}` : null,
+            "Opens its chat",
+          ]
+            .filter(Boolean)
+            .join("\n")}
+        </span>
+      }
+      render={
+        <button
+          type="button"
+          onClick={props.onOpen}
+          className="flex w-full cursor-pointer items-center gap-1.5 py-0.5 ps-5 pe-2 text-left text-xs hover:bg-muted/60 in-data-[fleet-touch]:min-h-11"
+        />
+      }
+    >
+      <span
+        aria-label={word}
+        className={cn("size-1.5 shrink-0 rounded-full", CREW_DOT[member.state] ?? LOOK_DOT.idle)}
+      />
+      <span className="shrink-0 text-muted-foreground">{crewKind(member.kind, true)}</span>
+      <span className="min-w-0 flex-1 truncate">{text}</span>
+      <span
+        className={cn(
+          "shrink-0 text-2xs",
+          asks > 0 ? "font-medium text-warning-foreground" : "text-muted-foreground",
+        )}
+      >
+        {word}
+      </span>
+    </SharedTooltipTrigger>
   );
 }

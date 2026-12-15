@@ -2,7 +2,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { HomeChat, ItemsHomeView } from "../home/itemsHomeData";
 import type { Agent, AgentChat, HomeRepo, RepoTicket } from "../phoneRepos/phoneReposData";
-import { pickRepo, repoAgentCards, stagesLine } from "./repoAgentCards.logic";
+import {
+  crewLine,
+  crewText,
+  pickRepo,
+  repoAgentCards,
+  stagesLine,
+  titlesLine,
+} from "./repoAgentCards.logic";
 
 const NOW = Date.parse("2026-12-15T12:00:00.000Z");
 
@@ -237,5 +244,74 @@ describe("side panel repo picker", () => {
     expect(pickRepo(repos, "Gone")).toBe("Precon");
     expect(pickRepo(repos, null)).toBe("Precon");
     expect(pickRepo([], null)).toBeNull();
+  });
+});
+
+describe("side panel cards: helpers and titles", () => {
+  const repo = repoOf({
+    roster: [agentOf("frontend", "Front-end developer", [chatOf({ threadId: "dev" })])],
+  });
+  const items: ItemsHomeView = {
+    repos: [
+      {
+        app: "Precon",
+        chats: [
+          homeChat({
+            threadId: "dev",
+            counts: counts({ agent: 2 }),
+            crew: [
+              { thread: "h1", kind: "helper", item: 3, on: "Bid grid", state: "working", asks: 1 },
+              { thread: "r1", kind: "release", on: "Release batch #14", state: "waiting" },
+              { thread: "t1", kind: "task", title: "Review PR", state: "done" },
+            ],
+            moreCrew: 2,
+            inWork: [
+              { number: 3, title: "Bid grid" },
+              { number: 4, title: "Export" },
+            ],
+          }),
+        ],
+      },
+      {
+        app: null,
+        chats: [
+          homeChat({
+            threadId: "h1",
+            app: null,
+            parent: "dev",
+            counts: counts({ needsYou: 1 }),
+            needsYou: [{ id: "q", number: 1, title: "Which job?", why: "Question", urgent: false }],
+          }),
+        ],
+      },
+    ],
+    totals: { needsYou: 0, test: 0, agent: 0, toDeploy: 0 },
+  };
+
+  it("carries the hub's crew and titles onto the dev thread's card, with its helpers' asks", () => {
+    const [card] = repoAgentCards(repo, items, NOW, { crew: true });
+    expect(card?.crew).toHaveLength(3);
+    expect(card?.helperAsks).toBe(1);
+    expect(crewLine(card!)).toBe("1 working · 1 waiting · 1 done · +2 more · 1 asking you");
+    expect(titlesLine(card!.inWork)).toBe("#3 Bid grid · #4 Export");
+    expect(card!.crew.map(crewText)).toEqual(["#3 Bid grid", "Release batch #14", "Review PR"]);
+  });
+
+  it("folds a helper chat with no repo into its dev thread's card instead of its own", () => {
+    const listed = repoOf({
+      ...repo,
+      otherChats: [
+        { threadId: "h1", title: "Helper", machine: null, environmentId: "env", ticket: null },
+      ],
+    });
+    const keys = (crew: boolean) =>
+      repoAgentCards(listed, items, NOW, { crew }).map((card) => card.key);
+    expect(keys(true)).toEqual(["agent:frontend"]);
+    expect(keys(false)).toEqual(["agent:frontend", "chat:h1"]);
+  });
+
+  it("says nothing with no helpers and no titles", () => {
+    expect(crewLine({ crew: [], moreCrew: 0, helperAsks: 0 })).toBeNull();
+    expect(titlesLine([])).toBeNull();
   });
 });

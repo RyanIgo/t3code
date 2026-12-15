@@ -57,7 +57,7 @@ import {
 } from "./pageDelivery.mjs";
 import { retiredPageForward } from "./retiredPages.mjs";
 import { itemsHome } from "./itemsHome.mjs";
-import { howItWorks, howItWorksIndex } from "./howItWorks.mjs";
+import { howItWorks, howItWorksIndex, threadIndex } from "./howItWorks.mjs";
 import {
   cleanSubscription,
   loadVapid,
@@ -2756,7 +2756,15 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/items-home" && req.method === "GET") {
-    send(res, 200, itemsHome(notesDocument().workItems, reportedChats(), Date.now()));
+    const doc = notesDocument();
+    const now = Date.now();
+    // Who works for each chat comes with it (the side panel's agent cards), capped per chat.
+    const crew = {
+      threads: threadIndex(chatReports.values(), now),
+      work: doc.work,
+      auditor: hubAuditor(doc),
+    };
+    send(res, 200, itemsHome(doc.workItems, reportedChats(), now, crew));
     return true;
   }
   // The caller's pinned chats (the sidebar's Pinned view), shared by phone and computer.
