@@ -307,3 +307,9 @@ before the flip.
 - The write rate (not measured). The serialized queue is fine at today's load, judging by the code.
 - The return shape of every write route (whether each returns the new view for `setQueryData`).
 - That no other client than desk.mjs PUTs desknotes. Only the repo was searched; old installed copies may.
+- From the P1 db-change review (settle before `migrate.mjs up` first runs against the cluster):
+  `HUB_DATABASE_URL` points at the cluster's direct port, not a transaction-mode pool (the runner's
+  advisory lock and transactions need one session); pg 8.23 treats `sslmode=require` as full
+  certificate verification, so the URL needs DO's CA (`sslrootcert=…&sslmode=verify-full`), never
+  `no-verify`, checked once with `migrate.mjs status`; on PG15+ the `fleet_hub` login must own the
+  database (or its `public` schema), since 001 creates its objects unqualified.

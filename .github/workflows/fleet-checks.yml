@@ -43,5 +43,12 @@ jobs:
       - name: Typecheck
         run: vp run typecheck
 
+      # The hub's own npm dependencies (pg, zod; not part of the pnpm workspace) and its
+      # // @ts-check modules (the Postgres work, POSTGRES-PLAN.md).
+      - name: Hub dependencies and typecheck
+        run: |
+          npm ci --prefix fleet/hub --no-audit --no-fund
+          npm --prefix fleet/hub run typecheck
+
       - name: Fleet tests (hub, desk skill, fleet UI, board)
         run: vp test run fleet apps/web/src/fleet apps/web/src/components/board

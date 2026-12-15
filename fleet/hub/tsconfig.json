@@ -1,0 +1,15 @@
+{
+  // Type-checks the hub's // @ts-check modules (the Postgres work). The older hub modules are plain .mjs.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "files": ["migrate.mjs", "hubSchema.mjs"]
+}
