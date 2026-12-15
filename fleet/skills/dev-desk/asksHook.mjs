@@ -175,38 +175,63 @@ const isListEntry = (entry) => {
 const isListOnly = (clause) =>
   /#\d+/.test(clause) && clause.split(",").every((entry) => /^\s*#\d+/.test(entry) && isListEntry(entry));
 
-/** #177: whether one clause only points at test cards (`afterCard`: a card pointer came before). */
-export function isCardPointer(clause, afterCard = false) {
+// Words an item pointer's head may use besides the card pointer's: "Still open from earlier: #34".
+const ITEM_WORDS = new Set([...POINTER_WORDS, "still", "open", "from", "earlier", "verify", "work"]);
+
+const headWords = (head) =>
+  head
+    .toLowerCase()
+    .replace(/\[(?:pr|issue)\b[^\]]*\]/g, " ? ")
+    .replace(/(?<![\w/])#\d+\b|\bitem\s+#?\d+\b/g, " ")
+    .replace(/[,—–-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+/**
+ * #177: whether one clause only points Rigo at something already on his list: test cards
+ * (`cards` not empty) or Work Items waiting on him. Every number it names must be one of `known`
+ * (the chat's waiting items and items with cards). `afterPointer`: a pointer came before, so a
+ * bare list ("#164, #159 and #140") continues it.
+ */
+export function isPointerClause(clause, { known, cards = false, afterPointer = false }) {
   let text = String(clause ?? "")
     .trim()
     .replace(/[.!?]+$/, "");
+  if (!itemRefs(text).every((number) => known.has(number))) return false;
   // A parenthetical is allowed only as a list of short labels: "(date filter, export, times)".
   const parens = [...text.matchAll(/\(([^)]*)\)/g)].map((match) => match[1]);
   if (!parens.every((inner) => inner.split(",").every(isListEntry))) return false;
   text = text.replace(/\([^)]*\)/g, " ").trim();
   if (/[?()]/.test(text)) return false;
-  if (afterCard && isListOnly(text)) return true;
+  if (afterPointer && isListOnly(text)) return true;
   const colon = text.indexOf(":");
   const head = colon === -1 ? text : text.slice(0, colon);
   const tail = colon === -1 ? "" : text.slice(colon + 1);
-  if (!CARD_MENTION.test(head)) return false;
-  const words = head
-    .toLowerCase()
-    .replace(/[,—–-]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
-  if (!words.every((word) => POINTER_WORDS.has(word) || /^\d+$/.test(word))) return false;
-  return tail.split(",").every(isListEntry);
+  const words = headWords(head);
+  const plainWord = (allowed) => (word) => allowed.has(word) || /^\d+$/.test(word);
+  // Test cards: "please try the test cards", "Test cards waiting on you: #176 card times".
+  if (cards && CARD_MENTION.test(head) && words.every(plainWord(POINTER_WORDS)))
+    return tail.split(",").every(isListEntry);
+  // A waiting item: "Test #54 on your computer: ask an agent a question". Its tail says what to
+  // do with that item; it may not ask him anything.
+  if (itemRefs(head).length > 0 && words.every(plainWord(ITEM_WORDS)))
+    return !LABEL_DENY.test(tail);
+  return false;
 }
 
-/** #177: whether a reply line only points Rigo at test cards: every clause a pointer. */
-export function onlyPointsAtCards(text) {
+/**
+ * #177: whether a reply line only points Rigo at what is already on his list: every clause a
+ * pointer, every number it names waiting. No whole-line pass for naming a waiting item.
+ */
+export function onlyPointers(text, { waiting = [], cards = null } = {}) {
+  const known = new Set([...(waiting ?? []), ...(Array.isArray(cards) ? cards : [])]);
+  const hasCards = Array.isArray(cards) && cards.length > 0;
   const clauses = clausesOf(withoutMarkdown(text));
   if (clauses.length === 0) return false;
-  let afterCard = false;
+  let afterPointer = false;
   for (const clause of clauses) {
-    if (!isCardPointer(clause, afterCard)) return false;
-    afterCard = true;
+    if (!isPointerClause(clause, { known, cards: hasCards, afterPointer })) return false;
+    afterPointer = true;
   }
   return true;
 }
@@ -227,10 +252,8 @@ export function unfiledQuestions({
     (ask) => ask.kind !== "chat" && startedAt && ask.at && ask.at >= startedAt,
   );
   if (raisedNow) return [];
-  const already = new Set(waiting);
   // #98 gap 8: release batches already on Rigo's list for his Approve (`null`: an older hub).
   const proposed = Array.isArray(batches) ? new Set(batches) : null;
-  const open = (text, refs) => refs.length === 0 || !refs.every((number) => already.has(number));
   return questionsInReply(reply).filter((text) => {
     const plain = withoutMarkdown(text);
     // #98: a line that names any release batch is filed only when every part of it is purely
@@ -238,11 +261,11 @@ export function unfiledQuestions({
     // Anything else on that line keeps the whole line an ask; when unsure, flag.
     if (proposed && BATCH_MENTION.test(plain))
       return !lineParts(plain).every((part) => approvalOnly(part, proposed));
-    const refs = itemRefs(text);
-    // #177: a line that only points at test cards, when this chat has untested cards waiting on
-    // Rigo, is on his list already. `null`: an older hub; flag as before.
-    if (Array.isArray(cards) && cards.length > 0 && onlyPointsAtCards(text)) return false;
-    return open(text, refs);
+    // #54, #177: filed already only when every clause just points at what waits on Rigo (test
+    // cards, or Work Items with a card, block or question open) and every number it names is one
+    // of those. Naming a waiting item doesn't cover a question beside it. `cards` null: an older
+    // hub; only item pointers count.
+    return !onlyPointers(text, { waiting, cards });
   });
 }
 

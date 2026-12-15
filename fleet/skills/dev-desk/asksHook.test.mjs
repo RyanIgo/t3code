@@ -378,7 +378,42 @@ describe("no noise from the end-of-turn check (#177)", () => {
     expect(asked(line)).toEqual([line]);
   });
 
-  // Lines that only point at waiting cards stay quiet.
+  // Auditor, third round (#177): a waiting item's number covers only its own pointer clause, and
+  // a card pointer may name only cards that are waiting.
+  const askedWith = (line) =>
+    unfiledQuestions({
+      asks: [],
+      startedAt: null,
+      reply: `Needs you:\n1. ${line}`,
+      waiting: [177],
+      cards: [177],
+    });
+  it.each([
+    "Please try the test card for #177. Can I turn on the production flag?",
+    "Could you try the test card: #999?",
+    "#177: can I turn on the production flag?",
+    "Test #177 on your computer, then can I ship it?",
+    "Test cards waiting on you: #177 card times, #999 new tab.",
+  ])("flags it though it names a waiting item: %s", (line) => {
+    expect(askedWith(line)).toEqual([line]);
+  });
+  it.each([
+    "Please try the test card for #177.",
+    "Could you try the test card: #177?",
+    "Test #177 on your computer: open the chat card.",
+  ])("stays quiet when it only points at waiting #177: %s", (line) => {
+    expect(askedWith(line)).toEqual([]);
+  });
+
+  // Lines that only point at waiting cards stay quiet (every number named has a card waiting).
+  const pointed = (line) =>
+    unfiledQuestions({
+      asks: [],
+      startedAt: null,
+      reply: `Needs you:\n1. ${line}`,
+      waiting: [],
+      cards: [140, 155, 159, 164, 174, 175, 176, 177],
+    });
   it.each([
     "Test cards waiting, all on the preview: #176 card times, #175 live updates, #174 database-down banner, and #164, #159, #155 and #140.",
     "Try the three test cards on the preview (date filter, export, times).",
@@ -387,7 +422,7 @@ describe("no noise from the end-of-turn check (#177)", () => {
     "Please try the test cards.",
     "Test cards waiting on you: #176 card times, #175 live updates.",
   ])("stays quiet on a pure pointer: %s", (line) => {
-    expect(asked(line)).toEqual([]);
+    expect(pointed(line)).toEqual([]);
   });
 
   it("reads items written out by name", () => {
