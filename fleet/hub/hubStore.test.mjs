@@ -327,7 +327,7 @@ describe("openHubStore", () => {
       await store.close();
     });
 
-    it("a Postgres behind SQLite is refused the same way", async () => {
+    it("a Postgres that differs with no record of a match is held, and left untouched", async () => {
       const sqlite = withItem();
       const pg = fakePg();
       pg.imported = true;
@@ -337,10 +337,12 @@ describe("openHubStore", () => {
       expect(item(sqlite).items[0].title).toBe("Keep me");
       expect(store.status()).toMatchObject({
         mode: "shadow",
-        refused: { reason: "Postgres differs from SQLite and they have no recorded match" },
+        held: { reason: expect.stringContaining("share no record") },
       });
+      await store.change((doc) => void (doc.work.t1 = { on: "a" }), "x");
       await store.flush();
-      expect(pg.doc.workItems["thread:dev"].items[0].title).toBe("Keep me");
+      expect(pg.saves).toBe(0);
+      expect(pg.doc).toEqual({ apps: {}, work: {} });
       await store.close();
     });
 
@@ -385,7 +387,7 @@ describe("openHubStore", () => {
       await store.close();
     });
 
-    it("two databases from one baseline with equal counters: the other copy is refused, SQLite keeps its item", async () => {
+    it("two databases from one baseline with equal counters: the other copy is held untouched, SQLite keeps its item", async () => {
       // The auditor's replay: branch A (shadow) saves a Work Item; branch B, restored from the same
       // baseline, makes an unrelated edit and reaches the same version without the item.
       const sqlite = seeded();
@@ -415,26 +417,55 @@ describe("openHubStore", () => {
       expect(item(sqlite).items[0].title).toBe("Keep me");
       expect(store.status()).toMatchObject({
         mode: "shadow",
-        refused: { requested: "pg", reason: expect.stringContaining("doesn't share") },
+        held: { reason: expect.any(String) },
       });
       expect(storeNeeds(store.status(), "t").map((need) => need.id)).toContain(
         "hub:store:pg-refused",
       );
-      // Refused, the hub runs as shadow: SQLite's notes, the item included, go to Postgres.
+      await store.change((doc) => void (doc.work.t3 = { on: "c" }), "x");
       await store.flush();
-      expect(pgB.doc.workItems["thread:dev"].items[0].title).toBe("Keep me");
-      await store.close();
-      // Without any recorded match, differing notes are refused too.
-      const pgC = fakePg();
-      Object.assign(pgC, { imported: true, version: pgA.version, doc: divergent });
-      sqlite.setMark("matchHash", "");
-      store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pgC), isUnreachable });
-      expect(store.status()).toMatchObject({ mode: "shadow" });
-      expect(item(sqlite).items[0].title).toBe("Keep me");
+      expect(pgB.doc).toEqual(divergent);
+      expect(pgB.saves).toBe(0);
       await store.close();
     });
 
-    it("the mirror never overwrites SQLite notes Postgres doesn't have", async () => {
+    it("a pg write SQLite never got, then a SQLite-only edit: held, neither side loses its entry", async () => {
+      // The auditor's reverse replay: in step, a pg-first Work Item write commits while its mirror
+      // fails, the hub is rolled back to SQLite and saves an unrelated edit, then restarts as pg.
+      const sqlite = withItem();
+      const pg = fakePg();
+      Object.assign(pg, { imported: true, version: 7, doc: JSON.parse(sqlite.read().document) });
+      let store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+      expect(store.status()).toMatchObject({ mode: "pg" });
+      const save = sqlite.save;
+      sqlite.save = () => {
+        throw new Error("disk full");
+      };
+      await store.change(
+        (doc) => void doc.workItems["thread:dev"].items.push({ id: "2", title: "Pg only" }),
+        "x",
+      );
+      sqlite.save = save;
+      await store.close();
+      // HUB_STORE=sqlite: SQLite alone saves an unrelated edit.
+      sqlite.change((doc) => void (doc.work.rollback = { on: "sqlite only" }), "x");
+      for (const mode of ["pg", "shadow"]) {
+        store = await openHubStore({ mode, sqlite, openPg: opener(pg), isUnreachable });
+        expect(store.status()).toMatchObject({
+          mode: "shadow",
+          held: { reason: expect.stringContaining("each changed") },
+        });
+        await store.flush();
+        await store.close();
+        expect(pg.doc.workItems["thread:dev"].items.map((entry) => entry.title)).toEqual([
+          "Keep me",
+          "Pg only",
+        ]);
+        expect(JSON.parse(sqlite.read().document).work.rollback).toEqual({ on: "sqlite only" });
+      }
+    });
+
+    it("the mirror never overwrites SQLite notes Postgres doesn't have: the hub holds", async () => {
       const sqlite = withItem();
       const pg = fakePg();
       Object.assign(pg, { imported: true, version: 7, doc: JSON.parse(sqlite.read().document) });
@@ -444,12 +475,54 @@ describe("openHubStore", () => {
       await store.change((doc) => void (doc.work.t1 = { on: "a" }), "x");
       const ours = JSON.parse(sqlite.read().document);
       expect(ours.work.local).toEqual({ on: "sqlite only" });
-      expect(ours.work.t1).toBeUndefined();
-      expect(store.status().mirrorRefused?.reason).toContain("differ from the last match");
-      expect(storeNeeds(store.status(), "t").map((need) => need.id)).toContain(
-        "hub:store:mirror-refused",
-      );
+      expect(pg.doc.work.t1).toEqual({ on: "a" });
+      expect(store.status()).toMatchObject({
+        mode: "shadow",
+        held: { reason: expect.any(String) },
+      });
+      // Held: saves go to SQLite, Postgres keeps what it acknowledged.
+      await store.change((doc) => void (doc.work.t2 = { on: "b" }), "x");
+      await store.flush();
+      expect(JSON.parse(sqlite.read().document).work.t2).toEqual({ on: "b" });
+      expect(pg.doc.work.t2).toBeUndefined();
       await store.close();
+    });
+
+    it("resolve is explicit: the other side is copied first, then they match and the hold ends", async () => {
+      for (const keep of ["sqlite", "pg"]) {
+        const sqlite = withItem();
+        const pg = fakePg();
+        Object.assign(pg, {
+          imported: true,
+          version: 5,
+          doc: { apps: {}, work: { pgOnly: { on: "p" } } },
+        });
+        const store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+        expect(store.status().held).toBeTruthy();
+        const copies = [];
+        const result = await store.resolve(
+          keep,
+          async (side, record) => void copies.push({ side, record: structuredClone(record) }),
+        );
+        expect(result).toMatchObject({ resolved: true, kept: keep });
+        expect(store.status().held).toBeUndefined();
+        expect(copies).toHaveLength(1);
+        if (keep === "sqlite") {
+          expect(copies[0].side).toBe("postgres");
+          expect(JSON.parse(copies[0].record.document).work.pgOnly).toEqual({ on: "p" });
+          expect(pg.doc.workItems["thread:dev"].items[0].title).toBe("Keep me");
+          expect(store.status().mode).toBe("pg");
+        } else {
+          expect(copies[0].side).toBe("sqlite");
+          expect(JSON.parse(copies[0].record.document).workItems["thread:dev"].items[0].title).toBe(
+            "Keep me",
+          );
+          expect(JSON.parse(sqlite.read().document).work.pgOnly).toEqual({ on: "p" });
+          expect(store.status().mode).toBe("pg");
+        }
+        expect(await store.resolve(keep, async () => {})).toMatchObject({ resolved: false });
+        await store.close();
+      }
     });
   });
 });

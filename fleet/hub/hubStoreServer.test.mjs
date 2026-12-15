@@ -143,6 +143,12 @@ describe("pgStore flag on, SQLite store", () => {
     expect(exported.status).toBe(200);
     expect(exported.body.document.work["thread:chat-0169"]).toEqual({ on: "P4 again" });
     expect((await hub.call("/fleet/store-check")).body).toEqual({ mode: "sqlite", checked: false });
+    const resolve = (body) => hub.call("/fleet/store-resolve", { method: "POST", body });
+    expect((await resolve({ keep: "both" })).status).toBe(400);
+    expect(await resolve({ keep: "sqlite" })).toMatchObject({
+      status: 409,
+      body: { error: expect.stringContaining("nothing is held") },
+    });
     expect((await hub.call("/fleet/status")).body.store).toMatchObject({
       mode: "sqlite",
       readOnly: false,
@@ -155,6 +161,9 @@ describe("pgStore flag off", () => {
     const hub = await startHub({ [FLAG]: "off", HUB_STORE: "pg" });
     expect((await hub.call("/fleet/changes?since=0")).status).toBe(404);
     expect((await hub.call("/fleet/store-export")).status).toBe(404);
+    expect(
+      (await hub.call("/fleet/store-resolve", { method: "POST", body: { keep: "sqlite" } })).status,
+    ).toBe(404);
     expect((await hub.call("/fleet/needs")).headers.get("etag")).toBeNull();
     expect((await hub.call("/fleet/status")).body.store).toBeUndefined();
     expect((await hub.saveWork("thread:chat-0169", { on: "x" })).status).toBe(200);
@@ -179,6 +188,10 @@ describe("Postgres out of reach", () => {
     });
     const needs = (await hub.call("/fleet/needs")).body.needs;
     expect(needs).toContainEqual(expect.objectContaining({ threadId: "hub:store", urgent: true }));
+    // Not held (only out of reach): there is nothing to resolve.
+    expect(
+      (await hub.call("/fleet/store-resolve", { method: "POST", body: { keep: "pg" } })).body,
+    ).toMatchObject({ resolved: false });
   });
 
   it("shadow: SQLite keeps saving and the shadow shows it isn't connected", async () => {

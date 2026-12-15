@@ -2340,6 +2340,7 @@ async function handleStore(pathname, req, res) {
     return send(res, answer.status, answer.body);
   }
   if (pathname === "/fleet/store-check") return send(res, 200, await notes.check());
+  if (pathname === "/fleet/store-resolve") return resolveHold(req, res);
   const record = notes.read();
   return send(res, 200, {
     version: record.version,
@@ -2347,6 +2348,43 @@ async function handleStore(pathname, req, res) {
     mode: STORE_MODE,
     document: record.document ? JSON.parse(record.document) : null,
   });
+}
+
+/**
+ * POST /fleet/store-resolve {keep: "sqlite" | "pg"}: leaves a hold on the owner's word. The other
+ * side's notes are written to data/backups first (held-<side>-<time>.json.gz), never deleted.
+ */
+async function resolveHold(req, res) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    return send(res, 400, { error: 'a JSON body is needed: {"keep": "sqlite" | "pg"}' });
+  }
+  const keep = body?.keep;
+  if (keep !== "sqlite" && keep !== "pg")
+    return send(res, 400, { error: 'keep must be "sqlite" or "pg"' });
+  if (!notes.resolve)
+    return send(res, 409, { error: "this hub runs SQLite alone; nothing is held" });
+  const keepCopy = async (side, record) => {
+    await NodeFSP.mkdir(BACKUP_DIR, { recursive: true, mode: 0o700 });
+    const target = NodePath.join(
+      BACKUP_DIR,
+      `held-${side}-${new Date().toISOString().replaceAll(":", "-")}.json.gz`,
+    );
+    const zipped = await NodeUtil.promisify(NodeZlib.gzip)(JSON.stringify(record));
+    await NodeFSP.writeFile(`${target}.tmp`, zipped, { mode: 0o600 });
+    await NodeFSP.rename(`${target}.tmp`, target);
+    log("store hold backup", { side, file: NodePath.basename(target), bytes: zipped.length });
+    return target;
+  };
+  try {
+    const result = await notes.resolve(keep, keepCopy);
+    return send(res, result.resolved ? 200 : 409, result);
+  } catch (error) {
+    log("store resolve failed", { keep, error: String(error) });
+    return send(res, error?.status ?? 500, { error: String(error?.message ?? error) });
+  }
 }
 
 // GET /fleet/work/:thread (flag 120382a451b8), a chat's own work entry and its parent's
@@ -3257,6 +3295,10 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/store-export") &&
       req.method === "GET"
     ) {
+      await handleStore(pathname, req, res);
+      return;
+    }
+    if (pathname === "/fleet/store-resolve" && req.method === "POST" && owner) {
       await handleStore(pathname, req, res);
       return;
     }

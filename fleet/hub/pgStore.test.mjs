@@ -414,4 +414,43 @@ describe.skipIf(!testUrl && !pgliteModule)("against Postgres", () => {
     const { rows: left } = await database.query("SELECT count(*)::int AS n FROM change_events");
     expect(left[0].n).toBe(0);
   });
+
+  it("keeps 14 days of change events (what changed, no contents); no table keeps copies", async () => {
+    const store = await openPgStore({ pool: database.pool });
+    await store.importOnce(record(fixture()));
+    const count = async (table) =>
+      (await database.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
+    const tables = ["hub_entries", "chats", "work_items", "item_comments", "hub_meta"];
+    const before = Object.fromEntries(
+      await Promise.all(tables.map(async (table) => [table, await count(table)])),
+    );
+    const events = await count("change_events");
+    for (let step = 0; step < 5; step += 1)
+      await store.change((doc) => void (doc.work = { ...doc.work, "t-copies": { on: step } }), "x");
+    // Five saves of one entry: one more row, the rest replaced in place.
+    expect(await count("hub_entries")).toBe(before.hub_entries + 1);
+    for (const table of tables.slice(1)) expect(await count(table)).toBe(before[table]);
+    expect(await count("change_events")).toBe(events + 5);
+    const { rows: columns } = await database.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'change_events' ORDER BY ordinal_position",
+    );
+    expect(columns.map((column) => column.column_name)).toEqual([
+      "rev",
+      "resource",
+      "id",
+      "op",
+      "action",
+      "thread_id",
+      "app",
+      "at",
+      "by",
+    ]);
+    const day = 24 * 60 * 60 * 1000;
+    const { rows: newest } = await database.query("SELECT max(at) AS at FROM change_events");
+    const lastAt = new Date(newest[0].at).getTime();
+    await store.prune(lastAt + 13 * day);
+    expect(await count("change_events")).toBe(events + 5);
+    await store.prune(lastAt + 15 * day);
+    expect(await count("change_events")).toBe(0);
+  });
 });

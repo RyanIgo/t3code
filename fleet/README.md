@@ -127,10 +127,16 @@ start, naming any that is missing.
 
 Runbook for the notes store:
 
-- **Which mode runs:** `GET /fleet/status` (owner) shows `store.mode`, `readOnly` and, for
-  `HUB_STORE=pg` that started as shadow, `refused` with the reason. Postgres becomes primary only
-  when its notes equal SQLite's, or SQLite is unchanged since they last matched and Postgres
-  records that same match; anything else runs shadow and raises a Needs you entry.
+- **Which mode runs:** `GET /fleet/status` (owner) shows `store.mode`, `readOnly`, `refused`
+  (`HUB_STORE=pg` running as shadow while Postgres catches up) and `held`. The two copies are
+  compared by content, never by version numbers. When one side still holds exactly their last
+  match, it catches up; Postgres becomes primary only once both hold the same notes.
+- **Held:** when both sides changed since they last matched, or there's no shared record of a
+  match, the hub holds. SQLite serves and saves; Postgres is left untouched; a Needs you entry
+  says why. Nothing automatic leaves a hold. The owner picks the side to keep with
+  `POST /fleet/store-resolve {"keep": "sqlite"}` (or `"pg"`). The other side's notes are first
+  written to `<HUB_DATA>/backups/held-<side>-<time>.json.gz`, then it takes the kept notes and
+  the hub carries on in its configured mode.
 - **Switch back:** turn the pgStore flag off, or set `HUB_STORE=shadow` (or `sqlite`) in the
   hub's Doppler config, then restart the hub (`systemctl --user restart t3-fleet-hub`). SQLite
   holds every save in every mode, so nothing is lost.
