@@ -23,6 +23,7 @@ import {
 } from "./fleetSidebar.logic";
 import { FLEET_GROUP_NAMES as GROUP_NAMES, useHubSidebar } from "./fleetSidebarData";
 import { useOnHub } from "../onHub";
+import { showHomeChats, usePhonePanel } from "../desktopHome/homeSidebar";
 import { useHubHome } from "../phoneRepos/phoneReposData";
 import {
   clearReminder,
@@ -68,11 +69,14 @@ export function useFleetSidebarView() {
   );
   const [picked, setPicked] = useSidebarView();
   const onHub = useOnHub();
+  const phonePanel = usePhonePanel();
   // The tabs are Me | Pinned | Repos (the one choice the computer's column remembers too);
   // T3's full list stays reachable from the footer's All chats.
   const view: FleetDrawerView = stored === "all" ? "all" : picked === "needs" ? "now" : picked;
   const setView = (next: FleetDrawerView) => {
     if (next === "all") return setStored(next);
+    // On the phone a view tab (or the Repos tab) brings the side panel back after All chats.
+    if (phonePanel) showHomeChats(false);
     setStored("now");
     setPicked(next === "now" ? "needs" : next);
   };

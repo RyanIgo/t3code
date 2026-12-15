@@ -14,4 +14,12 @@ describe("sidebarContent", () => {
   it("keeps T3's chat list behind ☰ on the phone", () => {
     expect(sidebarContent(true, false)).toBe("chats");
   });
+
+  it("draws the side panel in the phone's drawer once it is switched on", () => {
+    expect(sidebarContent(true, false, true)).toBe("fleet");
+  });
+
+  it("draws T3's chat list in the phone's drawer after All chats", () => {
+    expect(sidebarContent(true, true, true)).toBe("chats");
+  });
 });

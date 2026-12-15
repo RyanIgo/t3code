@@ -2811,6 +2811,11 @@ html[data-visual-separation]:not(.dark) [data-fleet-panel] {
   /* The Home panel paints its own page background, so it is tinted too. */
   background-color: color-mix(in oklab, var(--primary) 13%, var(--sidebar));
 }
+/* The phone's drawer (the same panel, `data-fleet-touch`) keeps the blue wash in dark mode too,
+   over the near-black sidebar; the computer's dark look is unchanged. */
+html[data-visual-separation].dark [data-fleet-panel][data-fleet-touch] {
+  background-color: color-mix(in oklab, var(--primary) 18%, var(--sidebar));
+}
 html[data-visual-separation]:not(.dark) [data-work-items] {
   background-color: var(--accent);
 }
