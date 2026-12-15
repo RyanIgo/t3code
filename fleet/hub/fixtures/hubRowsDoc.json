@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "sprintNotes": {},
+  "backlog": {
+    "b1": { "app": "Precon", "title": "Export drops alternates", "lane": "Next" },
+    "b2": { "app": "Fleet", "title": "Sidebar order", "lane": "Later", "tags": ["ui", "nav"] }
+  },
+  "work": { "t-alpha": { "role": "dev", "app": "Fleet", "next": null } },
+  "workItems": {
+    "t-alpha": {
+      "app": "Fleet",
+      "mode": "realtime",
+      "chatTitle": "Fleet: dev with Rigo",
+      "version": 7,
+      "nextNumber": 3,
+      "activity": [{ "at": "2026-12-15T10:00:00.000Z", "text": "created #1" }],
+      "batches": [{ "id": 1, "status": "proposed", "items": [1] }],
+      "items": [
+        {
+          "id": "i1",
+          "number": 1,
+          "status": "doing",
+          "type": "fix",
+          "title": "Header wraps",
+          "comments": [
+            {
+              "id": "c1",
+              "kind": "note",
+              "at": "2026-12-15T10:01:00.000Z",
+              "by": "agent",
+              "text": "Looking"
+            },
+            {
+              "id": "c2",
+              "kind": "question",
+              "at": "2026-12-15T10:02:00.000Z",
+              "by": "agent",
+              "text": "One line or two?",
+              "options": ["One", "Two"],
+              "answer": null
+            }
+          ]
+        },
+        { "id": "i2", "number": 2, "status": "next", "title": "No comments key yet" },
+        { "id": "i3", "number": 3, "status": "done", "title": "Empty comments", "comments": [] }
+      ],
+      "generalAsks": {
+        "id": "asks",
+        "title": "Agent asks",
+        "comments": [{ "id": "g1", "kind": "decided", "at": "not a date", "text": "Merge it" }]
+      }
+    },
+    "t-beta": { "app": { "name": "odd" }, "version": 1, "items": [] },
+    "t-gamma": { "version": 2 }
+  }
+}

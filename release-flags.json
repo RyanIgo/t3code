@@ -45,6 +45,11 @@
       "stage": "dev",
       "what": "Hub: a chat's role and card lines (on, waiting, ask) are saved as one small action each (POST /fleet/work/<chat>), not a whole-notes save; whole-notes saves are logged by sender",
       "item": "#170 Hub data: small agent actions instead of whole-notes saves"
+    },
+    "f4c393f279e3": {
+      "stage": "dev",
+      "what": "Notes document as Postgres rows and back (codec only; nothing in the hub calls it yet)",
+      "item": "#167 Hub data: convert notes to rows and back"
     }
   }
 }
