@@ -8,6 +8,7 @@ const MAX_ITEMS = 40;
 const MAX_TEXT = 500;
 
 import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
+import { sameBuild } from "./handoffs.mjs";
 
 const HELPER_THREAD = /^[\w:%.-]{8,200}$/;
 const text = (value) =>
@@ -569,12 +570,58 @@ function pickForDeploy(state, { at, id, batchId }) {
   return { batch };
 }
 
+/**
+ * Flag releaseScope: whether an unflagged item is outside the batch's release commit. The hub has
+ * no git: the desk sends `mergeChecks`. Outside only when the check is for this commit and covers
+ * every merge recorded on the item; anything else can't be told, so it still blocks.
+ */
+export function releaseVerdict(item, batch, mergeChecks) {
+  const commit = batch?.release?.commit;
+  if (!commit) return { outside: false, why: "the batch has no release commit recorded yet" };
+  const shas = (item.merges ?? []).map((entry) => entry.sha).filter(Boolean);
+  if (shas.length === 0)
+    return {
+      outside: false,
+      why: "no merge commit is recorded on it, so the hub can't tell whether the release holds it",
+    };
+  const check = (Array.isArray(mergeChecks) ? mergeChecks : []).find((entry) =>
+    sameBuild(entry?.commit, commit),
+  );
+  const seen = (Array.isArray(check?.items) ? check.items : []).find(
+    (entry) => Number(entry?.item) === item.number,
+  );
+  const at = `release commit ${commit.slice(0, 10)}`;
+  if (!seen) return { outside: false, why: `its merge wasn't checked against ${at}` };
+  const covered = (sha) =>
+    (Array.isArray(seen.shas) ? seen.shas : []).some((s) => sameBuild(s, sha));
+  if (!shas.every(covered))
+    return { outside: false, why: `a merge recorded on it wasn't checked against ${at}` };
+  if (seen.verdict === "outside") return { outside: true, why: null };
+  if (seen.verdict === "inside") return { outside: false, why: `its merge is in ${at}` };
+  return {
+    outside: false,
+    why: `the check couldn't tell whether ${at} holds its merge${text(seen.why) ? ` (${text(seen.why)})` : ""}`,
+  };
+}
+
 /** deploy-start: the batch it runs under, or why it can't start. */
-export function bindBatch(state, deploy, batchId, { at, who }) {
+export function bindBatch(state, deploy, batchId, { at, who, mergeChecks } = {}) {
   const batch = usableBatch(state, batchId);
   // An unflaggable item that merged after the approval still holds the deploy back, unless Rigo's
   // Deploy anyway named it for this batch (#89).
-  const blockers = unflaggedBlockers(state, batch);
+  let blockers = unflaggedBlockers(state, batch);
+  // Flag releaseScope (mergeChecks given): only those the batch's release commit holds, or can't
+  // be told apart; one merged after the cut isn't in this release.
+  if (mergeChecks !== undefined && batch && blockers.length) {
+    const held = blockers
+      .map((item) => ({ item, verdict: releaseVerdict(item, batch, mergeChecks) }))
+      .filter(({ verdict }) => !verdict.outside);
+    if (held.length)
+      return {
+        error: `${held.map(({ item, verdict }) => `#${item.number} ${item.title} (${verdict.why})`).join("; ")}: can't sit behind a flag and hasn't passed, so it would ship live with batch #${batch.number}. It blocks the deploy until it passes, or its merge is reverted from the dev branch (then: items flag <n> reverted <revert commit sha>).`,
+      };
+    blockers = [];
+  }
   if (blockers.length) return { error: blockerError(blockers) };
   if (!batch)
     return {

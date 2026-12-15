@@ -824,6 +824,7 @@ export function changeItems(current, body, context) {
       helper,
       repoBusy,
       rules: Boolean(role),
+      releaseScope: hubFlags.releaseScope === true,
     });
   if (op.startsWith("release-")) {
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
@@ -2175,7 +2176,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
 function changeDeploys(
   state,
   body,
-  { at, by, id, actor, helper = false, repoBusy = null, rules = false },
+  { at, by, id, actor, helper = false, repoBusy = null, rules = false, releaseScope = false },
 ) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
@@ -2374,13 +2375,16 @@ function changeDeploys(
             error: `Rigo's Deploy press asked for batch #${asked?.number ?? "?"} (id ${deploy.requestBatch}); start that one, or he cancels the request first.`,
           };
       }
+      // The desk's git check of which merges the batch's release commit holds (releaseBatches.mjs).
+      const scope = releaseScope ? { mergeChecks: body.mergeChecks ?? [] } : {};
       let bound = bindBatch(state, deploy, handed?.id ?? body.batch ?? deploy.requestBatch, {
         at,
         who,
+        ...scope,
       });
       // A deploy Rigo asked for runs his batch or nothing: never an older one if his is gone.
       if (bound.error && !body.batch && !handed && !deploy.requestBatch)
-        bound = bindBatch(state, deploy, undefined, { at, who });
+        bound = bindBatch(state, deploy, undefined, { at, who, ...scope });
       if (bound.error) return bound;
       deploy.items = [...bound.batch.items];
     }

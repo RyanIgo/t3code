@@ -6,6 +6,8 @@
 export const HUB_FLAG_IDS = {
   // A release cut ships each item at the stage Rigo approved (dev, me or everyone).
   stagedCut: "8777bf564368",
+  // Deploy start counts an unflagged item only when its merge is in the batch's release commit.
+  releaseScope: "7896becb215e",
 };
 
 /** Whether flag `id` is on for this hub. */

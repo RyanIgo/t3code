@@ -35,6 +35,11 @@
       "stage": "dev",
       "what": "Phone: the left drawer shows the side panel's Me, Pinned and Repos views (as on the computer), with touch-sized rows and a dark-mode tint",
       "item": "#143 Phone: the side panel's Me, Pinned and Repos views"
+    },
+    "7896becb215e": {
+      "stage": "dev",
+      "what": "Release start counts an unflagged, unpassed item only when its merge is in the batch's release commit (one merged after the cut no longer blocks); blocks when it can't tell",
+      "item": "#142 Release start: only count unflagged items that are in the release"
     }
   }
 }

@@ -1,0 +1,169 @@
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { describe, expect, it } from "vite-plus/test";
+
+import { gitIsAncestor, releaseMergeChecks } from "../skills/dev-desk/releaseCut.mjs";
+import { bindBatch, releaseVerdict } from "./releaseBatches.mjs";
+import { changeItems } from "./workItems.mjs";
+
+// Flag releaseScope: deploy start blocks only on unflagged unpassed items the release commit
+// holds, and on any it can't tell about (fails closed).
+const at = "2026-12-14T10:00:00Z";
+const CUT = "aaaaaaaaaaaa1111";
+const BEFORE = "bbbbbbbbbbbb2222"; // merged before the cut: in the release
+const AFTER = "cccccccccccc3333"; // merged after the cut: not in it
+const unflagged = (number, merges) => ({
+  id: `wi_${number}`,
+  number,
+  title: `Item ${number}`,
+  status: "test",
+  unflaggable: { reason: "script" },
+  progress: { stage: "merged" },
+  ...(merges ? { merges: merges.map((sha) => ({ sha, actor: "helper", at })) } : {}),
+});
+const stateWith = (...items) => ({
+  version: 1,
+  humanVersion: 1,
+  items: [{ ...unflagged(1), status: "done", unflaggable: undefined, flagged: true }, ...items],
+  batches: [
+    {
+      id: "b27",
+      number: 27,
+      status: "approved",
+      items: [1],
+      log: [],
+      release: { branch: "release/b27", commit: CUT },
+    },
+  ],
+  deploys: [],
+});
+// What git would answer in a checkout: BEFORE is in the cut, AFTER isn't, anything else unknown.
+const git = (sha, commit) =>
+  commit !== CUT ? null : sha === BEFORE ? true : sha === AFTER ? false : null;
+
+describe("release start counts only unflagged items in the release (flag 7896becb215e)", () => {
+  it("an unflagged unpassed item merged after the cut no longer blocks the start", () => {
+    const state = stateWith(unflagged(121, [AFTER]));
+    const mergeChecks = releaseMergeChecks(state, git);
+    expect(mergeChecks).toEqual([
+      { commit: CUT, items: [{ item: 121, shas: [AFTER], verdict: "outside" }] },
+    ]);
+    expect(bindBatch(state, { id: "d1", number: 1 }, "b27", { at, who: "s", mergeChecks })).toEqual(
+      { batch: expect.objectContaining({ id: "b27", deploy: "d1" }) },
+    );
+  });
+
+  it("one inside the release still blocks, naming it", () => {
+    const state = stateWith(unflagged(121, [AFTER]), unflagged(131, [BEFORE]));
+    const mergeChecks = releaseMergeChecks(state, git);
+    const result = bindBatch(state, { id: "d1" }, "b27", { at, who: "s", mergeChecks });
+    expect(result.error).toMatch(/#131 Item 131 \(its merge is in release commit aaaaaaaaaa\)/);
+    expect(result.error).not.toMatch(/#121/);
+  });
+
+  it("unknown blocks: no merge recorded, git can't tell, an unchecked merge, no checks sent", () => {
+    const noSha = stateWith(unflagged(135));
+    expect(
+      bindBatch(noSha, { id: "d1" }, "b27", {
+        at,
+        who: "s",
+        mergeChecks: releaseMergeChecks(noSha, git),
+      }).error,
+    ).toMatch(/#135 Item 135 \(no merge commit is recorded on it/);
+
+    const lost = stateWith(unflagged(135, ["dddddddddddd4444"]));
+    expect(
+      bindBatch(lost, { id: "d1" }, "b27", {
+        at,
+        who: "s",
+        mergeChecks: releaseMergeChecks(lost, git),
+      }).error,
+    ).toMatch(/#135 .*couldn't tell whether release commit aaaaaaaaaa holds its merge/);
+
+    // Checked when it had one merge; a second merge (inside) was recorded since.
+    const later = stateWith(unflagged(121, [AFTER]));
+    const stale = releaseMergeChecks(later, git);
+    later.items[1].merges.push({ sha: BEFORE, actor: "helper", at });
+    expect(
+      bindBatch(later, { id: "d1" }, "b27", { at, who: "s", mergeChecks: stale }).error,
+    ).toMatch(/#121 .*a merge recorded on it wasn't checked/);
+
+    // A check for another commit, or none at all.
+    const other = stateWith(unflagged(121, [AFTER]));
+    const elsewhere = [
+      { commit: "eeeeeeeeeeee", items: [{ item: 121, shas: [AFTER], verdict: "outside" }] },
+    ];
+    expect(
+      bindBatch(other, { id: "d1" }, "b27", { at, who: "s", mergeChecks: elsewhere }).error,
+    ).toMatch(/#121 .*wasn't checked against release commit/);
+    expect(bindBatch(other, { id: "d1" }, "b27", { at, who: "s", mergeChecks: [] }).error).toMatch(
+      /#121/,
+    );
+  });
+
+  it("no release commit yet: can't tell, blocks", () => {
+    const state = stateWith(unflagged(121, [AFTER]));
+    delete state.batches[0].release;
+    expect(releaseVerdict(state.items[1], state.batches[0], []).why).toMatch(/no release commit/);
+  });
+
+  it("through deploy-start: on with the flag, the old gate with it off", () => {
+    const run = (hubFlags) => {
+      const state = stateWith(unflagged(121, [AFTER]));
+      return changeItems(
+        state,
+        { op: "deploy-start", batch: "b27", mergeChecks: releaseMergeChecks(state, git) },
+        { at, by: "agent", id: "s1", hubFlags },
+      );
+    };
+    expect(run({ releaseScope: true }).state.deploys.at(-1)).toMatchObject({
+      status: "running",
+      batch: "b27",
+    });
+    expect(run({}).error).toMatch(/#121 Item 121 can't sit behind a flag/);
+  });
+});
+
+describe("the desk's git check", () => {
+  it("answers in, out, or can't tell (a commit git doesn't have)", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-scope-"));
+    const git = (...args) =>
+      NodeChildProcess.execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+    try {
+      git("init", "--quiet");
+      git(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        "a",
+      );
+      const first = git("rev-parse", "HEAD");
+      git(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        "b",
+      );
+      const second = git("rev-parse", "HEAD");
+      const isAncestor = gitIsAncestor(dir);
+      expect(isAncestor(first, second)).toBe(true);
+      expect(isAncestor(second, first)).toBe(false);
+      expect(isAncestor("0123456789abcdef0123456789abcdef01234567", second)).toBeNull();
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

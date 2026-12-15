@@ -30,8 +30,10 @@ import {
   batchStagePlan,
   checkReleaseFix,
   cutReleaseBranch,
+  gitIsAncestor,
   gitStageReader,
   parseStages,
+  releaseMergeChecks,
   FLAGS_FILE,
   shippedFlags,
   unbatchedUnflagged,
@@ -1331,9 +1333,29 @@ async function items(sub, allArgs) {
       allArgs[index - 1] === "--pr" ? [arg] : [],
     );
     const item = options.item ? Number(options.item.replace(/^#/, "")) : undefined;
+    // Which unflagged merges each cut batch's release commit holds, checked in git here: the hub
+    // can't see git, and blocks the start on any it can't tell (flag releaseScope).
+    let mergeChecks;
+    if (action === "start") {
+      const before = await call(path);
+      if (before.status === 200) {
+        const root = (() => {
+          try {
+            return NodeChildProcess.execFileSync("git", ["rev-parse", "--show-toplevel"], {
+              encoding: "utf8",
+              stdio: ["ignore", "pipe", "ignore"],
+            }).trim();
+          } catch {
+            return "";
+          }
+        })();
+        mergeChecks = releaseMergeChecks(before.body, root ? gitIsAncestor(root) : () => null);
+      }
+    }
     const answer = await call(path, {
       method: "POST",
       body: JSON.stringify({
+        mergeChecks,
         op: ops[action],
         text: text && serverNote ? text + serverNote : text,
         prs,

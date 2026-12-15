@@ -359,3 +359,70 @@ export function checkReleaseFix({ cwd, branch, recorded, at }) {
     );
   return commit;
 }
+
+const ITEM_PASSED = (item) => item?.status === "done" && !item.wontDo;
+
+/**
+ * Flag releaseScope: for deploy start, which unflagged unpassed merged items each cut batch's
+ * release commit holds. `isAncestor(sha, commit)` answers true, false, or null (git couldn't tell).
+ * One entry per release commit: `{ commit, items: [{ item, shas, verdict, why? }] }`, verdict
+ * "inside", "outside" or "unknown". The hub lets an item through only on "outside".
+ */
+export function releaseMergeChecks(state, isAncestor) {
+  const items = (state?.items ?? []).filter(
+    (item) =>
+      !itemBehindFlag(item) &&
+      !ITEM_PASSED(item) &&
+      !item.reverted &&
+      (item.merges ?? []).some((entry) => entry?.sha),
+  );
+  const commits = [
+    ...new Set(
+      (state?.batches ?? [])
+        .filter((b) => b.status === "approved" && b.release?.commit)
+        .map((b) => b.release.commit),
+    ),
+  ];
+  return commits.map((commit) => ({
+    commit,
+    items: items.map((item) => {
+      const shas = item.merges.map((entry) => entry?.sha).filter(Boolean);
+      const answers = shas.map((sha) => isAncestor(sha, commit));
+      if (answers.some((answer) => answer === true))
+        return { item: item.number, shas, verdict: "inside" };
+      if (answers.every((answer) => answer === false))
+        return { item: item.number, shas, verdict: "outside" };
+      return {
+        item: item.number,
+        shas,
+        verdict: "unknown",
+        why: "git couldn't find a merge commit here",
+      };
+    }),
+  }));
+}
+
+/** `git merge-base --is-ancestor` in `cwd`: true, false, or null when git can't tell. */
+export function gitIsAncestor(cwd) {
+  let fetched = false;
+  const ask = (sha, commit) => {
+    try {
+      git(cwd, ["merge-base", "--is-ancestor", sha, commit]);
+      return true;
+    } catch (error) {
+      return error.status === 1 ? false : null;
+    }
+  };
+  return (sha, commit) => {
+    const answer = ask(sha, commit);
+    if (answer !== null || fetched) return answer;
+    // A commit this checkout hasn't fetched yet (merged on the dev branch elsewhere): fetch once.
+    fetched = true;
+    try {
+      git(cwd, ["fetch", "--quiet", "origin"]);
+    } catch {
+      return null;
+    }
+    return ask(sha, commit);
+  };
+}
