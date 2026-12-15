@@ -43,19 +43,26 @@ stop_one() {
   rm -f "$state/$1.pid"
 }
 
-# The hub runs from the working tree's files, like a deploy would ship them.
+# The hub runs from the working tree's files, like a deploy would ship them. Built in a fresh
+# directory and swapped in, so a hub file deleted or renamed in the tree is gone from the copy too.
+# Only the hub's code lives there; its data is "$state/data", never touched here.
 copy_hub() {
-  mkdir -p "$state/hub"
+  local next="$state/hub.next"
+  rm -rf "$next" && mkdir -p "$next"
   find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! -name '*.test.mjs' \
-    -exec cp {} "$state/hub/" \;
+    -exec cp {} "$next/" \;
   # Like deploy-hub.sh: without the flag file every hub-side release flag reads as off on the preview.
-  cp "$repo_root/release-flags.json" "$state/hub/release-flags.json"
-  git -C "$repo_root" describe --always --dirty --abbrev=12 > "$state/hub/hub-commit"
+  cp "$repo_root/release-flags.json" "$next/release-flags.json"
+  git -C "$repo_root" describe --always --dirty --abbrev=12 > "$next/hub-commit"
   node --input-type=module -e '
     const shared = await import(process.argv[1]);
     const { writeFileSync } = await import("node:fs");
     writeFileSync(process.argv[2], JSON.stringify({ themeHead: shared.artifactThemeHead() }));
-  ' "$repo_root/packages/shared/src/artifacts.ts" "$state/hub/artifact-assets.json"
+  ' "$repo_root/packages/shared/src/artifacts.ts" "$next/artifact-assets.json"
+  rm -rf "$state/hub.old"
+  [[ -d "$state/hub" ]] && mv "$state/hub" "$state/hub.old"
+  mv "$next" "$state/hub"
+  rm -rf "$state/hub.old"
 }
 
 # Needs hub_url, login and token (start sets them; the watcher gets them in its env).
@@ -69,8 +76,11 @@ launch_hub() {
 # (a new hub-side flag, or a flag's entry) restarts the preview hub alone; Vite reloads the web
 # side by itself. Dev-only: the live hub changes only with a deploy.
 hub_sources() {
-  find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) ! -name '*.test.mjs' \
-    -print0 | sort -z | xargs -0 cat "$repo_root/release-flags.json" 2>/dev/null | cksum
+  # Names as well as contents, so a rename alone counts as a change.
+  local files
+  files="$(find "$repo_root/fleet/hub" -maxdepth 1 \( -name '*.mjs' -o -name '*.html' \) \
+    ! -name '*.test.mjs' | sort)"
+  { printf '%s\n' "$files"; xargs -d '\n' cat "$repo_root/release-flags.json" <<< "$files"; } 2>/dev/null | cksum
 }
 
 case "$command" in
