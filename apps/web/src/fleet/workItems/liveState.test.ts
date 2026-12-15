@@ -64,6 +64,21 @@ describe("liveTag: the pill from what is really happening", () => {
     );
   });
 
+  it("doesn't count a merged item's helper that runs on other work (helpers are shared)", () => {
+    const merged = item({
+      helper: { thread: "shared", since: ago(120) },
+      progress: { stage: "merged", text: "Merged into the dev branch", at: ago(70) },
+      handedBackAt: ago(45),
+      updatedAt: ago(45),
+    });
+    expect(liveTag(merged, runs({ shared: { run: "working", at: ago(0) } }), NOW)).toEqual({
+      label: "Agent idle",
+      move: "agent",
+      group: "agent",
+      detail: "last update 45 min ago",
+    });
+  });
+
   it("puts a page waiting for Rigo's marks in his group, even with a helper running", () => {
     const mockup = item({ reviews: 1, helper: { thread: "h3", since: ago(5) } });
     expect(liveTag(mockup, runs({ h3: { run: "working", at: ago(1) } }), NOW)).toEqual({

@@ -50,7 +50,9 @@ export function liveTag(item: WorkItem, runs: LiveRuns | null, now: Date): LiveT
       detail: reviews === 1 ? "a page to mark" : `${plural(reviews, "page")} to mark`,
     };
   if (runs === null) return null;
-  const helpers = (item.helperThreads ?? []).flatMap((id) => {
+  // A merged item's helper is done with it; one still running is on other work (helpers are shared).
+  const merged = item.progress?.stage === "merged";
+  const helpers = (merged ? [] : (item.helperThreads ?? [])).flatMap((id) => {
     const run = runs.threads[id];
     return run ? [run] : [];
   });
@@ -69,7 +71,7 @@ export function liveTag(item: WorkItem, runs: LiveRuns | null, now: Date): LiveT
       detail: "a helper is on it now",
     };
   const own = (item.helperThreads ?? []).length === 0;
-  if (own && runs.chat?.run === "working" && item.progress?.stage !== "merged")
+  if (own && runs.chat?.run === "working" && !merged)
     return {
       label: "Agent working",
       move: "agent",
@@ -79,15 +81,15 @@ export function liveTag(item: WorkItem, runs: LiveRuns | null, now: Date): LiveT
   const last = [item.progress?.at, ...helpers.map((run) => run.at), item.updatedAt]
     .filter((at): at is string => typeof at === "string" && at !== "")
     .reduce((max, at) => (at > max ? at : max), "");
-  const merged =
-    item.progress?.stage === "merged" && item.progress.at > (item.handedBackAt ?? "")
+  const noCard =
+    merged && (item.progress?.at ?? "") > (item.handedBackAt ?? "")
       ? "merged, no test card yet · "
       : "";
   return {
     label: "Agent idle",
     move: "agent",
     group: "agent",
-    detail: last ? `${merged}last update ${timeAgo(last, now)}` : `${merged}nothing running`,
+    detail: last ? `${noCard}last update ${timeAgo(last, now)}` : `${noCard}nothing running`,
   };
 }
 
