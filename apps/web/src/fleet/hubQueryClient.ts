@@ -16,12 +16,24 @@ export const hubQueryClient = new QueryClient({
   },
 });
 
-let ownerRead: () => boolean = () => false;
+let owner = false;
 let forced: boolean | null = null;
+const pathListeners = new Set<() => void>();
 
-/** onHub tells the flag check whether this viewer is a hub owner (the flag's Me stage). */
-export function setHubOwnerRead(read: () => boolean): void {
-  ownerRead = read;
+/**
+ * onHub says whether this viewer is a hub owner (the flag's Me stage). A change makes each hub
+ * resource choose its store again, so a read made before the owner check answered moves over.
+ */
+export function setHubOwner(next: boolean): void {
+  if (next === owner) return;
+  owner = next;
+  for (const listener of pathListeners) listener();
+}
+
+/** Calls `listener` when the flag's answer may have changed; returns the unsubscribe. */
+export function onHubPathChange(listener: () => void): () => void {
+  pathListeners.add(listener);
+  return () => pathListeners.delete(listener);
 }
 
 /** Tests run both paths; null goes back to the release flag. */
@@ -34,7 +46,7 @@ export function hubQueryPathOn(): boolean {
   if (forced !== null) return forced;
   return flagOn(RELEASE_FLAGS.get(HUB_QUERY_FLAG)?.stage, {
     devBuild: import.meta.env.DEV,
-    owner: ownerRead(),
+    owner,
   });
 }
 
