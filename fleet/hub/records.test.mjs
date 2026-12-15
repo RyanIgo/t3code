@@ -14,6 +14,7 @@ import {
   migrateRecords,
   RECORD_SEEDS,
   recordList,
+  setRecordTitle,
   updateRecord,
 } from "./records.mjs";
 import { chatAsks } from "./staleAsks.mjs";
@@ -244,5 +245,39 @@ describe("routing through the record (contract step 2)", () => {
     applySeeds(doc, RECORD_SEEDS, at(10));
     expect(doc.workItems[HP].items.at(-1)).toMatchObject({ number: 31, title: "Mine" });
     expect(doc.workItems[HP].nextNumber).toBe(32);
+  });
+});
+
+describe("#158: an agent's title", () => {
+  it("is set with who and when, trimmed, shown on the roster, and cleared by an empty one", () => {
+    const doc = hub();
+    migrateRecords(doc, at(10));
+    const set = setRecordTitle(doc, APP, "developer", "  Agent   cards: badge ", DEV, at(11));
+    expect(set.record.title).toEqual({ text: "Agent cards: badge", by: DEV, at: at(11) });
+    // Its other fields stay as they were.
+    expect(set.record.chat.threadId).toBe(DEV);
+    const roster = projectView(doc, APP).roster;
+    expect(roster.find((agent) => agent.role === "developer").title.text).toBe(
+      "Agent cards: badge",
+    );
+    expect(roster.find((agent) => agent.role === "maintenance").title).toBeNull();
+    expect(setRecordTitle(doc, APP, "developer", "", "rigo", at(12)).record.title).toBeNull();
+  });
+
+  it("makes the record when there is none, and refuses long titles and unknown agents", () => {
+    const doc = hub();
+    expect(
+      setRecordTitle(doc, APP, "maintenance", "Node 22 upgrade", "rigo", at(1)).record,
+    ).toMatchObject({
+      mode: "maintenance",
+      title: { text: "Node 22 upgrade", by: "rigo" },
+    });
+    expect(setRecordTitle(doc, APP, "maintenance", "x".repeat(61), "rigo", at(2)).error).toMatch(
+      /60/,
+    );
+    expect(setRecordTitle(doc, APP, "support", "Hot fix", "rigo", at(2)).error).toMatch(
+      /mode is one of/,
+    );
+    expect(setRecordTitle(doc, APP, "developer", 5, "rigo", at(2)).error).toMatch(/text/);
   });
 });

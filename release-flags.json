@@ -50,6 +50,11 @@
       "stage": "dev",
       "what": "Side panel agent cards: the card of the chat you have open gets a blue ring",
       "item": "#157 Agent cards: highlight the chat you have open"
+    },
+    "fac48c66ad8d": {
+      "stage": "dev",
+      "what": "Agent cards: each repo agent shows its letter (F front-end, D developer, M maintenance) and a short title of what it is working on, which the agent updates and Rigo or a worker can edit on the card",
+      "item": "#158 Agent cards: F / D / M badge and a short title of what it's working on"
     }
   }
 }

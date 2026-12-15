@@ -128,6 +128,7 @@ import {
   recordList,
   appSetup,
   recordOfChat,
+  setRecordTitle,
   updateRecord,
 } from "./records.mjs";
 import { createConnector } from "./connector.mjs";
@@ -2926,6 +2927,24 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname === "/fleet/records" && req.method === "GET") {
     const app = new URL(req.url ?? "", "http://hub").searchParams.get("app");
     send(res, 200, { records: recordList(notesDocument(), app).map(recordWithChat) });
+    return true;
+  }
+  // An agent's short title of what it is working on. POST { title } (empty clears); Rigo's
+  // page or any chat may set it, and the record keeps who did and when.
+  const titleMatch = pathname.match(/^\/fleet\/records\/([^/]+)\/([a-z]+)\/title$/);
+  if (titleMatch) {
+    if (req.method !== "POST")
+      return (send(res, 405, { error: "method-not-allowed" }, { allow: "POST" }), true);
+    const app = decodeURIComponent(titleMatch[1]);
+    const mode = titleMatch[2];
+    const body = JSON.parse((await readBody(req, 4 * 1024)) || "{}");
+    const by = senderOf(req.headers) ?? "rigo";
+    const result = changeProjects(login, (doc, at) =>
+      setRecordTitle(doc, app, mode, body?.title ?? null, by, at),
+    );
+    if (result?.error) return (send(res, 400, result), true);
+    statusChanged();
+    send(res, 200, { title: result.record.title });
     return true;
   }
   const recordMatch = pathname.match(/^\/fleet\/records\/([^/]+)\/([a-z]+)$/);

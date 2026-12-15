@@ -1,5 +1,5 @@
 import type { CrewMember, HomeChat, ItemTitle, ItemsHomeView } from "../home/itemsHomeData";
-import { agentChat, type HomeRepo } from "../phoneRepos/phoneReposData";
+import { type Agent, agentChat, type HomeRepo } from "../phoneRepos/phoneReposData";
 import { asksIn, groupPart, type ListGroup, type ListRepo } from "../needs/oneList.logic";
 import { appForName } from "../repoAddress";
 
@@ -28,10 +28,40 @@ export interface PanelStages {
   readonly added: number;
 }
 
+/** A repo agent's letter: F front-end developer, D developer, M maintenance. */
+export type AgentLetter = "F" | "D" | "M";
+
+const LETTER: Record<Agent["role"], AgentLetter> = {
+  frontend: "F",
+  developer: "D",
+  maintenance: "M",
+};
+
+/** A repo agent card's own parts: which agent, its letter, and the title of what it's on. */
+export interface PanelAgent {
+  readonly role: Agent["role"];
+  readonly letter: AgentLetter;
+  readonly name: string;
+  /** What it is working on, set by Rigo or a worker; null shows the agent's name. */
+  readonly title: { readonly text: string; readonly by: string; readonly at: string } | null;
+}
+
+/** The line a repo agent card leads with: its title when one is set, else the agent's name. */
+export const agentHeading = (agent: PanelAgent): string => agent.title?.text.trim() || agent.name;
+
+/** Who set an agent's title, in words: Rigo, the agent's own chat, or a worker of it. */
+export function titleSetter(agent: PanelAgent, threadId: string | null): string | null {
+  if (!agent.title) return null;
+  if (agent.title.by === "rigo") return "Rigo";
+  return agent.title.by === threadId ? "the agent" : "a worker";
+}
+
 export interface PanelCard {
   readonly key: string;
   readonly kind: "agent" | "chat" | "ticket";
   readonly title: string;
+  /** A repo agent's letter and title; null on chat and ticket cards. */
+  readonly agent: PanelAgent | null;
   /** The chat it opens; null when the agent has no live chat. */
   readonly threadId: string | null;
   readonly environmentId: string | null;
@@ -188,6 +218,12 @@ export function repoAgentCards(
       key,
       kind: "agent",
       title: agent.name,
+      agent: {
+        role: agent.role,
+        letter: LETTER[agent.role],
+        name: agent.name,
+        title: agent.title ?? null,
+      },
       threadId: chat?.threadId ?? null,
       environmentId: chat?.environmentId ?? null,
       state: list
@@ -235,6 +271,7 @@ export function repoAgentCards(
     cards.push({
       key,
       kind: "chat",
+      agent: null,
       title: chat.chat ?? "A chat",
       threadId: chat.threadId,
       environmentId: chat.environmentId,
@@ -259,6 +296,7 @@ export function repoAgentCards(
     cards.push({
       key: group.key,
       kind: "chat",
+      agent: null,
       title: group.label,
       threadId: group.threadId,
       environmentId: group.entries.find((entry) => entry.need)?.need?.environmentId ?? null,
@@ -289,6 +327,7 @@ export function repoAgentCards(
       key,
       waiting,
       kind: "ticket",
+      agent: null,
       // The ticket number means nothing at a glance (Rigo, 15 Dec): the title alone.
       title: ticket.title,
       threadId: ticket.agent,
