@@ -9,7 +9,7 @@ import { gitIsAncestor, releaseMergeChecks } from "../skills/dev-desk/releaseCut
 import { bindBatch, releaseVerdict } from "./releaseBatches.mjs";
 import { changeItems } from "./workItems.mjs";
 
-// Flag releaseScope: deploy start blocks only on unflagged unpassed items the release commit
+// Deploy start blocks only on unflagged unpassed items the release commit
 // holds, and on any it can't tell about (fails closed).
 const at = "2026-12-14T10:00:00Z";
 const CUT = "aaaaaaaaaaaa1111";
@@ -44,7 +44,7 @@ const stateWith = (...items) => ({
 const git = (sha, commit) =>
   commit !== CUT ? null : sha === BEFORE ? true : sha === AFTER ? false : null;
 
-describe("release start counts only unflagged items in the release (flag 7896becb215e)", () => {
+describe("release start counts only unflagged items in the release", () => {
   it("an unflagged unpassed item merged after the cut no longer blocks the start", () => {
     const state = stateWith(unflagged(121, [AFTER]));
     const mergeChecks = releaseMergeChecks(state, git);
@@ -110,20 +110,21 @@ describe("release start counts only unflagged items in the release (flag 7896bec
     expect(releaseVerdict(state.items[1], state.batches[0], []).why).toMatch(/no release commit/);
   });
 
-  it("through deploy-start: on with the flag, the old gate with it off", () => {
-    const run = (hubFlags) => {
-      const state = stateWith(unflagged(121, [AFTER]));
-      return changeItems(
-        state,
-        { op: "deploy-start", batch: "b27", mergeChecks: releaseMergeChecks(state, git) },
-        { at, by: "agent", id: "s1", hubFlags },
+  it("through deploy-start: one merged after the cut starts; without the check it blocks", () => {
+    const run = (mergeChecks) =>
+      changeItems(
+        stateWith(unflagged(121, [AFTER])),
+        { op: "deploy-start", batch: "b27", ...(mergeChecks ? { mergeChecks } : {}) },
+        { at, by: "agent", id: "s1" },
       );
-    };
-    expect(run({ releaseScope: true }).state.deploys.at(-1)).toMatchObject({
+    const state = stateWith(unflagged(121, [AFTER]));
+    expect(run(releaseMergeChecks(state, git)).state.deploys.at(-1)).toMatchObject({
       status: "running",
       batch: "b27",
     });
-    expect(run({}).error).toMatch(/#121 Item 121 can't sit behind a flag/);
+    expect(run().error).toMatch(
+      /#121 Item 121 \(its merge wasn't checked.*can't sit behind a flag/,
+    );
   });
 });
 

@@ -172,7 +172,7 @@ describe("#69 release cut", () => {
 });
 
 // Batch #17 carried #88 approved as switched off at first, but the cut put its flag at everyone.
-describe("staged release cut (flag 8777bf564368)", () => {
+describe("staged release cut", () => {
   const items = [
     { id: "wi_88", number: 88, flagged: true, flag: { approved: "dev", approvedAt: "t" } },
     { id: "wi_89", number: 89, flagged: true, flag: { approved: "dev" } },
@@ -240,7 +240,7 @@ describe("staged release cut (flag 8777bf564368)", () => {
 
 // The auditor's replay of 3c3637972a: items 1 and 2 share one flag; item 1 is approved dev and
 // item 2 names no stage. Cutting [1, 2] put the flag at everyone, [2, 1] kept it at dev.
-describe("staged cut: items sharing a flag (flag 8777bf564368)", () => {
+describe("staged cut: items sharing a flag", () => {
   const shared = (one, two) => [
     { id: "wi_1", number: 1, flagged: true, flag: { name: "shared", ...one } },
     { id: "wi_2", number: 2, flagged: true, flag: { name: "shared", ...two } },
@@ -293,7 +293,7 @@ describe("staged cut: items sharing a flag (flag 8777bf564368)", () => {
 // Another item on the shared flag, left out of the batch, caps the flag at its latest event: a
 // used batch that shipped it (at its deploy-done time, with the stage its cut recorded) or Rigo's
 // stage approval on its card. Reverted caps nothing. The batch here is item 2 alone, no stage.
-describe("staged cut: other items on a shared flag cap it at their latest event (flag 8777bf564368)", () => {
+describe("staged cut: other items on a shared flag cap it at their latest event", () => {
   const T = (n) => `2026-12-15T10:${String(n).padStart(2, "0")}:00.000Z`;
   /** Replays `events` on item 1: ["ship", stage] | ["approve", stage] | ["revert"]. */
   const replay = (events) => {
@@ -473,7 +473,7 @@ describe("staged cut: other items on a shared flag cap it at their latest event 
 // Batch #17 was cut before stage records: the cut set #88's flag to everyone, then its release
 // commit b95784d0ea put it back to dev. Its used batch has no release.stages, so the planner
 // assumed everyone and a later batch of a sibling on the flag widened it.
-describe("staged cut: a shipped batch's stage comes from its release commit (flag 8777bf564368)", () => {
+describe("staged cut: a shipped batch's stage comes from its release commit", () => {
   const item88 = {
     id: "wi_88",
     number: 88,

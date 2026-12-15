@@ -141,7 +141,7 @@ function newBatch(state, { at, id, by, items, summary }) {
 export function changeBatches(
   state,
   body,
-  { at, id, who, rigo, helper = false, by = "Rigo", handoffs = false, stagedCut = false },
+  { at, id, who, rigo, helper = false, by = "Rigo", handoffs = false },
 ) {
   state.batches ??= [];
   const op = body.op;
@@ -244,7 +244,7 @@ export function changeBatches(
       .filter(Boolean)
       .slice(0, MAX_ITEMS);
     // A staged cut records each flag's stage (dev, me or everyone); `flags` are those at everyone.
-    const stages = stagedCut ? shipStages(body.stages) : null;
+    const stages = shipStages(body.stages);
     batch.release = {
       branch,
       commit,
@@ -571,7 +571,7 @@ function pickForDeploy(state, { at, id, batchId }) {
 }
 
 /**
- * Flag releaseScope: whether an unflagged item is outside the batch's release commit. The hub has
+ * Whether an unflagged item is outside the batch's release commit. The hub has
  * no git: the desk sends `mergeChecks`. Outside only when the check is for this commit and covers
  * every merge recorded on the item; anything else can't be told, so it still blocks.
  */
@@ -605,14 +605,14 @@ export function releaseVerdict(item, batch, mergeChecks) {
 }
 
 /** deploy-start: the batch it runs under, or why it can't start. */
-export function bindBatch(state, deploy, batchId, { at, who, mergeChecks } = {}) {
+export function bindBatch(state, deploy, batchId, { at, who, mergeChecks = [] } = {}) {
   const batch = usableBatch(state, batchId);
   // An unflaggable item that merged after the approval still holds the deploy back, unless Rigo's
   // Deploy anyway named it for this batch (#89).
   let blockers = unflaggedBlockers(state, batch);
-  // Flag releaseScope (mergeChecks given): only those the batch's release commit holds, or can't
-  // be told apart; one merged after the cut isn't in this release.
-  if (mergeChecks !== undefined && batch && blockers.length) {
+  // Only those the batch's release commit holds, or can't be told apart; one merged after the cut
+  // isn't in this release.
+  if (batch && blockers.length) {
     const held = blockers
       .map((item) => ({ item, verdict: releaseVerdict(item, batch, mergeChecks) }))
       .filter(({ verdict }) => !verdict.outside);

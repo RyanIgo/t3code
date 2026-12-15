@@ -2249,7 +2249,6 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       role: roleIn(doc),
       proof,
       handoffs: HANDOFFS_ON,
-      hubFlags: HUB_FLAGS,
     });
     if (result.error) {
       // A refused Deploy press still saves the stale batches it closed (deployPick.mjs).

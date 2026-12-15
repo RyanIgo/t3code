@@ -1113,13 +1113,10 @@ async function items(sub, allArgs) {
       );
       const names = batchFlags(answer.body.items, batch.items);
       const base = options.at || "HEAD";
-      // Staged rollout, once the hub's flag is on: each item ships at the stage Rigo approved on
-      // its card (or --stage <item #>=dev|me|everyone), else everyone.
-      const staged = answer.body.hubFlags?.stagedCut === true;
+      // Staged rollout: each item ships at the stage Rigo approved on its card (or
+      // --stage <item #>=dev|me|everyone), else everyone.
       let overrides = {};
       if (options.stage !== undefined) {
-        if (!staged)
-          fail("--stage needs the hub's staged release cut, which isn't on for this hub yet.");
         try {
           overrides = parseStages(options.stage);
         } catch (error) {
@@ -1133,16 +1130,14 @@ async function items(sub, allArgs) {
             `--stage names ${outside.map((n) => `#${n}`).join(", ")}, not in batch #${batch.number}.`,
           );
       }
-      const plan = staged
-        ? batchStagePlan(
-            answer.body.items,
-            batch.items,
-            overrides,
-            flagStagesAt(cwd, base),
-            answer.body.batches,
-            { readStage: gitStageReader(cwd) },
-          )
-        : { stages: {}, conflicts: [] };
+      const plan = batchStagePlan(
+        answer.body.items,
+        batch.items,
+        overrides,
+        flagStagesAt(cwd, base),
+        answer.body.batches,
+        { readStage: gitStageReader(cwd) },
+      );
       const { stages } = plan;
       // Batch numbers are per chat; the id keeps two chats on one repo apart.
       const branch = `release/b${batch.number}-${String(batch.id)
@@ -1190,12 +1185,8 @@ async function items(sub, allArgs) {
           branch,
           commit: cut.commit,
           from: cut.from,
-          flags: staged
-            ? names.filter((n) => !cut.missing.includes(n) && stages[n] === "everyone")
-            : cut.on.length
-              ? [...cut.on]
-              : names.filter((n) => !cut.missing.includes(n)),
-          ...(staged ? { stages } : {}),
+          flags: names.filter((n) => !cut.missing.includes(n) && stages[n] === "everyone"),
+          stages,
           by: "agent",
           actor,
         }),
@@ -1334,7 +1325,7 @@ async function items(sub, allArgs) {
     );
     const item = options.item ? Number(options.item.replace(/^#/, "")) : undefined;
     // Which unflagged merges each cut batch's release commit holds, checked in git here: the hub
-    // can't see git, and blocks the start on any it can't tell (flag releaseScope).
+    // can't see git, and blocks the start on any it can't tell.
     let mergeChecks;
     if (action === "start") {
       const before = await call(path);

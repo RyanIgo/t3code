@@ -21,11 +21,6 @@
       "what": "Chat bar: one calm row that never overlaps; archive and delete move into a ⋯ menu, the state is a dot with its words on hover",
       "item": "#138 Clean up Nav UI on and overlapping items"
     },
-    "8777bf564368": {
-      "stage": "everyone",
-      "what": "Release cut ships each batch item at the stage Rigo approved (dev, me or everyone); the brief and cleanup name what ships staged",
-      "item": "#120 Release cut always switches a batch's items on for everyone"
-    },
     "c820938ef151": {
       "stage": "dev",
       "what": "Work Items list: one refresh at a time (no stacked 1 MB reads timing out), and 'Couldn't refresh' only after two misses in a row or data over a minute old",
@@ -35,11 +30,6 @@
       "stage": "dev",
       "what": "Phone: the left drawer shows the side panel's Me, Pinned and Repos views (as on the computer), with touch-sized rows and a dark-mode tint",
       "item": "#143 Phone: the side panel's Me, Pinned and Repos views"
-    },
-    "7896becb215e": {
-      "stage": "everyone",
-      "what": "Release start counts an unflagged, unpassed item only when its merge is in the batch's release commit (one merged after the cut no longer blocks); blocks when it can't tell",
-      "item": "#142 Release start: only count unflagged items that are in the release"
     }
   }
 }

@@ -363,7 +363,7 @@ export function checkReleaseFix({ cwd, branch, recorded, at }) {
 const ITEM_PASSED = (item) => item?.status === "done" && !item.wontDo;
 
 /**
- * Flag releaseScope: for deploy start, which unflagged unpassed merged items each cut batch's
+ * For deploy start, which unflagged unpassed merged items each cut batch's
  * release commit holds. `isAncestor(sha, commit)` answers true, false, or null (git couldn't tell).
  * One entry per release commit: `{ commit, items: [{ item, shas, verdict, why? }] }`, verdict
  * "inside", "outside" or "unknown". The hub lets an item through only on "outside".

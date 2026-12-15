@@ -3,12 +3,7 @@
 // once a release batch moved it to "me" or "everyone". HUB_FLAG_<id>=on|off overrides (tests).
 
 /** The hub's flags by what they gate, each with its release-flags.json id. */
-export const HUB_FLAG_IDS = {
-  // A release cut ships each item at the stage Rigo approved (dev, me or everyone).
-  stagedCut: "8777bf564368",
-  // Deploy start counts an unflagged item only when its merge is in the batch's release commit.
-  releaseScope: "7896becb215e",
-};
+export const HUB_FLAG_IDS = {};
 
 /** Whether flag `id` is on for this hub. */
 export function hubFlagOn(id, { environment, flags, override } = {}) {

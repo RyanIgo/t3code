@@ -684,8 +684,6 @@ export function changeItems(current, body, context) {
     proof = null,
     // #98: the hand-off rules (handoffs.mjs).
     handoffs = false,
-    // The hub's own release flags (hubFlags.mjs), by key.
-    hubFlags = {},
   } = context;
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
@@ -824,7 +822,6 @@ export function changeItems(current, body, context) {
       helper,
       repoBusy,
       rules: Boolean(role),
-      releaseScope: hubFlags.releaseScope === true,
     });
   if (op.startsWith("release-")) {
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
@@ -846,7 +843,6 @@ export function changeItems(current, body, context) {
       helper,
       by,
       handoffs,
-      stagedCut: hubFlags.stagedCut === true,
     });
     if (!result.error) touch(state, null, at, by);
     return result;
@@ -2176,7 +2172,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
 function changeDeploys(
   state,
   body,
-  { at, by, id, actor, helper = false, repoBusy = null, rules = false, releaseScope = false },
+  { at, by, id, actor, helper = false, repoBusy = null, rules = false },
 ) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
@@ -2376,7 +2372,7 @@ function changeDeploys(
           };
       }
       // The desk's git check of which merges the batch's release commit holds (releaseBatches.mjs).
-      const scope = releaseScope ? { mergeChecks: body.mergeChecks ?? [] } : {};
+      const scope = { mergeChecks: body.mergeChecks ?? [] };
       let bound = bindBatch(state, deploy, handed?.id ?? body.batch ?? deploy.requestBatch, {
         at,
         who,
