@@ -485,7 +485,7 @@ export const passedWaiting = (state) =>
  * result, recorded after any edit of that card. Results on older cards never stand in for the newest one,
  * whenever they were recorded.
  */
-function checkPassed(item) {
+export function checkPassed(item) {
   if (item?.check?.audit?.outcome === "confirmed" && !item.check.reopenedAt) return true;
   const comments = item?.comments ?? [];
   const posted = (c) => c.editedAt ?? c.at ?? "";

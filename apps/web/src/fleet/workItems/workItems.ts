@@ -378,6 +378,14 @@ export interface WorkItem {
   readonly updatedAt: string;
   readonly comments: ReadonlyArray<ItemComment>;
   readonly summary: ItemSummary;
+  /** Its newest check passed (a passed test card or the auditor's confirmation); older hubs omit it. */
+  readonly passed?: boolean;
+  /** Mockups and sheets still waiting for Rigo's marks. */
+  readonly reviews?: number;
+  /** When Rigo last sent it back to the agent ("Back to agent" or a failed card). */
+  readonly handedBackAt?: string | null;
+  /** Every helper chat it names: its helper(s) and a helper hand-off's progress line. */
+  readonly helperThreads?: ReadonlyArray<string>;
 }
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -481,6 +489,43 @@ export interface ItemsMeta extends ActivityLog {
   readonly deployGate: DeployGate;
   /** #90: the pinned Agent asks entry, once an agent has filed a question there. */
   readonly asks: WorkItem | null;
+  /** Passed items no release carried yet, from the hub; null from an older hub. */
+  readonly releaseReady?: ReadonlyArray<number> | null;
+  /** What is really running for the items now; null from an older hub. */
+  readonly runs?: LiveRuns | null;
+}
+
+/** A chat's run as the machines report it. */
+export type RunState = "working" | "waiting" | "idle" | "done";
+export interface LiveRun {
+  readonly run: RunState;
+  /** When it last ran (or changed). */
+  readonly at: string | null;
+}
+/** The chat's own run and each open item's helper chats', by thread id (fleet/hub/itemRuns.mjs). */
+export interface LiveRuns {
+  readonly chat: LiveRun | null;
+  readonly threads: Readonly<Record<string, LiveRun>>;
+}
+
+const RUN_STATES: ReadonlyArray<RunState> = ["working", "waiting", "idle", "done"];
+
+function parseRun(raw: unknown): LiveRun | null {
+  const entry = raw as Record<string, unknown> | null;
+  if (!entry || typeof entry !== "object" || !RUN_STATES.includes(entry.run as RunState))
+    return null;
+  return { run: entry.run as RunState, at: strOrNull(entry.at) };
+}
+
+function parseRuns(raw: unknown): LiveRuns | null {
+  const entry = raw as Record<string, unknown> | null;
+  if (!entry || typeof entry !== "object") return null;
+  const threads: Record<string, LiveRun> = {};
+  for (const [id, value] of Object.entries((entry.threads ?? {}) as Record<string, unknown>)) {
+    const run = parseRun(value);
+    if (run) threads[id] = run;
+  }
+  return { chat: parseRun(entry.chat), threads };
 }
 
 /**
@@ -675,6 +720,10 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
       : [],
     deployGate: parseDeployGate(entry.deployGate),
     asks: entry.asks ? (parseWorkItems({ items: [entry.asks] })[0] ?? null) : null,
+    releaseReady: Array.isArray(entry.releaseReady)
+      ? entry.releaseReady.filter((n): n is number => typeof n === "number")
+      : null,
+    runs: parseRuns(entry.runs),
     ...parseActivity(body),
   };
 }
@@ -919,6 +968,22 @@ function fallbackMove(entry: Record<string, unknown>, summary: Record<string, un
   return status === "added" || status === "sorted" ? "new" : "agent";
 }
 
+// A helper hand-off's progress line starts with the helper's thread id ("thread:…: what it does").
+const PROGRESS_THREAD = /^(thread:\S+?):\s/;
+
+/** The helper chats an item names (fleet/hub/itemRuns.mjs `helperThreads`). */
+function helperThreadsOf(entry: Record<string, unknown>): ReadonlyArray<string> {
+  const list = [entry.helper, ...(Array.isArray(entry.helpers) ? entry.helpers : [])];
+  const ids = list.flatMap((raw) => {
+    const thread = (raw as { thread?: unknown } | null)?.thread;
+    return typeof thread === "string" && thread ? [thread] : [];
+  });
+  const progress = (entry.progress ?? {}) as Record<string, unknown>;
+  const match = progress.stage === "helper" ? PROGRESS_THREAD.exec(str(progress.text)) : null;
+  if (match?.[1]) ids.push(match[1]);
+  return [...new Set(ids)];
+}
+
 export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
   const items = (body as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return [];
@@ -964,6 +1029,10 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         comments: Array.isArray(entry.comments)
           ? entry.comments.flatMap((comment) => parseComment(comment) ?? [])
           : [],
+        passed: entry.passed === true,
+        reviews: num(entry.reviews),
+        handedBackAt: strOrNull(entry.handedBackAt),
+        helperThreads: helperThreadsOf(entry),
         summary: {
           tests: num(summary.tests),
           toTest: num(summary.toTest),
