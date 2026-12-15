@@ -11,6 +11,8 @@ export const HUB_FLAG_IDS = {
   smallerDataFile: "62a611c263e0",
   // POST /fleet/work/:thread, a chat's role and card fields as one small action each.
   workActions: "e66deffec568",
+  // GET /fleet/work/:thread, a chat's own work entry, so agents don't read the whole notes.
+  workReads: "120382a451b8",
 };
 
 /** Whether flag `id` is on for this hub. */

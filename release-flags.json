@@ -60,6 +60,11 @@
       "stage": "dev",
       "what": "Hub screens stay fresh through one shared cache that reloads on hub changes and polls only when the live link is down",
       "item": "#171 Hub data: screens stay fresh with TanStack Query"
+    },
+    "120382a451b8": {
+      "stage": "dev",
+      "what": "Agents read only their own chat's entry (GET /fleet/work/<chat>) instead of the whole notes, for the repo-page lookup, agent title and backlog take; older hubs fall back to the whole read",
+      "item": "#173 Hub data: agents read only what they need instead of the whole notes"
     }
   }
 }

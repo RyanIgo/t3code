@@ -216,7 +216,8 @@ tests and emergencies. Stages, each shipped in an approved release batch:
    from desknotes.json, as today.
 4. **Retire.** After one clean release window, stop the SQLite mirror (keep the file read-only for 30
    days). Then retire the compatibility PUT (see §2), then the full GET once desk.mjs reads resources
-   (desk.mjs:414, 527, 644 read the whole document today).
+   (#173: desk.mjs reads its own entry via GET /fleet/work/:thread, flag 120382a451b8; the whole GET is
+   left only as its fallback for hubs without the route, next to the PUT fallback of #170).
 
 - **desk.mjs / older agents.** The new desk.mjs calls `/fleet/work/:thread` and falls back to the PUT on
   404, so it works with old hubs. Old desk.mjs copies keep using the compatibility PUT through stage 3. Every

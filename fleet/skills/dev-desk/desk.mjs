@@ -151,6 +151,26 @@ async function resolveApp(given) {
   return page.app;
 }
 
+/**
+ * Chat `threadId`'s work entry and its parent's role and app, `{ work, parent }`, from hub
+ * GET /fleet/work/<thread>. A hub without the route (404 with its flag off, 405 or text from an
+ * older hub) gets the whole-notes GET instead, read the same way.
+ */
+async function workEntry(threadId) {
+  const answer = await call(`/fleet/work/${encodeURIComponent(threadId)}`);
+  if (answer.status === 200 && answer.body && "work" in answer.body)
+    return { work: answer.body.work ?? null, parent: answer.body.parent ?? null };
+  if (answer.status !== 404 && answer.status !== 405)
+    fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  const notes = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
+  const work = notes.work?.[threadId] ?? null;
+  const lead = typeof work?.parent === "string" ? notes.work?.[work.parent] : null;
+  return {
+    work,
+    parent: lead ? { thread: work.parent, role: lead.role ?? null, app: lead.app ?? null } : null,
+  };
+}
+
 /** Reads the desk notes, changes them, and saves them, retrying when someone saved meanwhile. */
 async function changeNotes(change) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -443,8 +463,7 @@ async function pageApp(given) {
   if (given.app) return resolveApp(given.app);
   const threadId = process.env.T3CODE_THREAD_ID;
   if (threadId) {
-    const notes = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
-    const mine = notes.work?.[threadId]?.app;
+    const mine = (await workEntry(threadId)).work?.app;
     if (mine) return mine;
   }
   return resolveApp(null);
@@ -556,9 +575,8 @@ async function agentTitle(sub, more) {
     fail(
       'Usage: node desk.mjs agent title "<3-6 plain words of what you are working on>" [--mode frontend|developer|maintenance] [--app X]   (empty "" clears it)',
     );
-  const notes = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
-  const mine = notes.work?.[thisThread()];
-  const lead = REPO_ROLES.includes(mine?.role) ? mine : notes.work?.[mine?.parent ?? ""];
+  const { work: mine, parent } = await workEntry(thisThread());
+  const lead = REPO_ROLES.includes(mine?.role) ? mine : parent;
   const mode = given.mode ?? lead?.role;
   if (!["frontend", "developer", "maintenance"].includes(mode))
     fail("This chat isn't a repo agent or its helper: add --mode frontend|developer|maintenance.");
@@ -673,8 +691,7 @@ async function backlog(sub, rest) {
   if (sub === "take" || sub === "drop") {
     let agent = null;
     if (sub === "take") {
-      const notes = JSON.parse((await call("/fleet/desknotes")).body?.document ?? "{}");
-      agent = notes.work?.[thisThread()]?.role;
+      agent = (await workEntry(thisThread())).work?.role;
       if (!REPO_ROLES.includes(agent))
         fail(`Only a repo agent takes items: role ${REPO_ROLES.join("|")} --app "<app>" first.`);
     }
