@@ -27,6 +27,11 @@ function why(summary) {
  * ({ threads, work, auditor }) each chat adds crew/moreCrew, inWork/inTest titles and, without a
  * repo, the dev thread it works for (`parent`); all capped.
  */
+const ms = (at) => {
+  const parsed = typeof at === "string" ? Date.parse(at) : Number.NaN;
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
+
 export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, options = {}) {
   // With the flag: the repo as Needs you names it, and how many questions each row holds.
   const clean = options.clean === true;
@@ -52,6 +57,9 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
     const inWork = [];
     const inTest = [];
     let lastAt = state?.lastHumanAt ?? "";
+    // The chat's real last activity: its own messages and runs, and any change to its items
+    // (a progress note, a status, a block), not only comments.
+    let activeMs = Math.max(ms(lastAt), ms(chat?.activeAt));
     for (const item of items) {
       const summary = itemSummary(item);
       // "In test" counts only what is Rigo's move; Test with nothing open is the agent's (#7).
@@ -65,6 +73,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
       else if (crew && item.status === "agent") inWork.push(item);
       const at = item.comments?.at(-1)?.at ?? item.createdAt ?? "";
       if (at > lastAt) lastAt = at;
+      activeMs = Math.max(activeMs, ms(at), ms(item.updatedAt), ms(item.progress?.at));
       const snoozed = item.blocked?.snoozedUntil && Date.parse(item.blocked.snoozedUntil) > nowMs;
       if (summary.needsYou && !snoozed) {
         counts.needsYou += 1;
@@ -111,6 +120,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
           ? { status: last.status, at: last.finishedAt ?? last.requestedAt }
           : null,
       lastAt: lastAt || null,
+      activeAt: activeMs > 0 ? new Date(activeMs).toISOString() : null,
       ...(crew
         ? crewFields(threadId, state, inWork, inTest, { ...crew, children, workItems, nowMs })
         : {}),

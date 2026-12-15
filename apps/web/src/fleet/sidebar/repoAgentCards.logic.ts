@@ -3,6 +3,7 @@ import { type Agent, agentChat, type HomeRepo } from "../phoneRepos/phoneReposDa
 import { asksIn, groupPart, type ListGroup, type ListRepo } from "../needs/oneList.logic";
 import { appForName } from "../repoAddress";
 import { releaseCount } from "../workItems/liveState";
+import { newestTime } from "../chatTimes";
 
 /**
  * Fleet fork: the side panel's agent cards for one repo, built from what the panel already reads
@@ -194,6 +195,8 @@ export function repoAgentCards(
   list: ListRepo | null = null,
   /** Counts from what is really happening (release flag 15c6f099b24a). */
   live = false,
+  /** Release flag cd745301b865: each card's time is the chat's real last activity. */
+  trueTimes = false,
 ): ReadonlyArray<PanelCard> {
   const chats = homeChatsById(itemsHome);
   const partOf = (key: string) => (list ? groupPart(list, key) : null);
@@ -234,7 +237,9 @@ export function repoAgentCards(
         : chat
           ? stateOf(chat.state, question !== null)
           : "none",
-      lastAt: latest(chat?.seenAt, items?.lastAt),
+      lastAt: trueTimes
+        ? newestTime(chat?.activeAt, items?.activeAt, items?.lastAt)
+        : latest(chat?.seenAt, items?.lastAt),
       question,
       moreQuestions: Math.max(0, asked.count - (ask ? 0 : 1)),
       waiting,
@@ -283,7 +288,7 @@ export function repoAgentCards(
       threadId: chat.threadId,
       environmentId: chat.environmentId,
       state: asked.first ? "you" : working ? "working" : "idle",
-      lastAt: chat.lastAt,
+      lastAt: trueTimes ? newestTime(chat.activeAt, chat.lastAt) : chat.lastAt,
       question: asked.first,
       moreQuestions: Math.max(0, asked.count - 1),
       waiting,
@@ -340,7 +345,9 @@ export function repoAgentCards(
       threadId: ticket.agent,
       environmentId: ticket.agentChat?.environmentId ?? null,
       state: question || onYou ? "you" : ticket.state === "working" ? "working" : "idle",
-      lastAt: latest(ticket.updatedAt, items?.lastAt),
+      lastAt: trueTimes
+        ? newestTime(ticket.updatedAt, ticket.agentChat?.activeAt, items?.activeAt, items?.lastAt)
+        : latest(ticket.updatedAt, items?.lastAt),
       question,
       moreQuestions: Math.max(0, asked.count - (question === asked.first ? 1 : 0)),
       on: null,

@@ -7,6 +7,7 @@ import {
   projectApp,
   projectApps,
   rosterWithPresence,
+  threadActiveAt,
 } from "./chatSummary.mjs";
 
 const nowMs = Date.parse("2026-12-01T12:00:00.000Z");
@@ -237,5 +238,38 @@ describe("chatPlaces", () => {
     // A machine's report wins over the record's saved environment.
     expect(chats.get("t1")?.environmentId).toBe("env-hp");
     expect(chats.has("no-env")).toBe(false);
+  });
+});
+
+describe("a chat's real last activity (#176)", () => {
+  it("is its newest message or run, not its machine's last report", () => {
+    const presence = chatPresence([
+      report([
+        thread("busy", { latestUserMessageAt: minutesAgo(4), latestRunCompletedAt: minutesAgo(2) }),
+        thread("quiet", { latestRunCompletedAt: minutesAgo(5 * 60) }),
+      ]),
+    ]);
+    // Both machines reported a minute ago; only the busy chat did anything lately.
+    expect(presence.get("busy")).toMatchObject({ seenAt: minutesAgo(1), activeAt: minutesAgo(2) });
+    expect(presence.get("quiet")).toMatchObject({
+      seenAt: minutesAgo(1),
+      activeAt: minutesAgo(5 * 60),
+    });
+    const [agent] = rosterWithPresence([{ chats: [{ threadId: "busy" }] }], presence);
+    expect(agent.chats[0].activeAt).toBe(minutesAgo(2));
+    expect(
+      chatPlaces([report([thread("busy", { latestRunStartedAt: minutesAgo(1) })])]).get("busy")
+        ?.activeAt,
+    ).toBe(minutesAgo(1));
+  });
+
+  it("compares times as instants, whatever their spelling", () => {
+    expect(
+      threadActiveAt({
+        latestUserMessageAt: "2026-12-01T11:58:00Z",
+        latestRunCompletedAt: "2026-12-01T11:57:59.999Z",
+      }),
+    ).toBe("2026-12-01T11:58:00.000Z");
+    expect(threadActiveAt({})).toBeNull();
   });
 });

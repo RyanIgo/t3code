@@ -43,6 +43,8 @@ import { ItemGroups } from "../workItems/WorkItemsPanel";
 import { useWorkItems } from "../workItems/workItemsStore";
 import { usePinnedChats } from "../sidebar/pinnedChats";
 import { useOpenItem } from "./desktopParts";
+import { TRUE_TIMES_FLAG } from "../chatTimes";
+import { useReleaseFlag } from "../releaseFlags";
 import {
   CARD_STATUS,
   type CardInput,
@@ -142,6 +144,8 @@ function agentCard(
   data: ReadonlyMap<string, ChatData>,
   now: Date,
   list: ListRepo | null,
+  /** Release flag cd745301b865: Last active is the chat's real last activity. */
+  trueTimes = false,
 ) {
   const key = `agent:${agent.role}`;
   const { part, listed } = listedOf(list, key);
@@ -166,7 +170,10 @@ function agentCard(
     title: agent.name,
     status,
     summary: chat ? cardSummary(input, status) : agentLine(agent, now.getTime()),
-    lastActive: lastActive(read?.items ?? [], [glance?.lastCheckIn, chat?.seenAt]),
+    lastActive: lastActive(read?.items ?? [], [
+      glance?.lastCheckIn,
+      trueTimes ? chat?.activeAt : chat?.seenAt,
+    ]),
     chat: chat ? { threadId: chat.threadId, environmentId: chat.environmentId ?? null } : null,
     ticket: null,
     start: chat ? null : startAgentLink(page, agent),
@@ -179,6 +186,8 @@ function ticketCard(
   data: ReadonlyMap<string, ChatData>,
   now: Date,
   list: ListRepo | null,
+  /** Release flag cd745301b865: Last active is the chat's real last activity. */
+  trueTimes = false,
 ) {
   const { part, listed } = listedOf(list, `ticket:${ticket.id}`);
   const facts = ticket.agent ? chatFacts(page, ticket.agent) : null;
@@ -207,6 +216,7 @@ function ticketCard(
       ticket.updatedAt,
       glance?.lastCheckIn,
       ticket.messages?.at(-1)?.at,
+      trueTimes ? ticket.agentChat?.activeAt : null,
     ]),
     chat: ticket.agent
       ? { threadId: ticket.agent, environmentId: ticket.agentChat?.environmentId ?? null }
@@ -236,9 +246,10 @@ export function RepoCards(props: {
   const [ticketId, setTicket] = useRepoTicket();
   const [agentKey, setAgentKey] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const agents = page.roster.map((agent) => agentCard(page, agent, data, now, list));
+  const trueTimes = useReleaseFlag(TRUE_TIMES_FLAG);
+  const agents = page.roster.map((agent) => agentCard(page, agent, data, now, list, trueTimes));
   const open = page.tickets.filter((ticket) => ticket.state !== "closed");
-  const tickets = open.map((ticket) => ticketCard(page, ticket, data, now, list));
+  const tickets = open.map((ticket) => ticketCard(page, ticket, data, now, list, trueTimes));
   const closed = page.tickets.length - open.length;
   const addressed =
     ticketId && ticketId !== ALL_TICKETS
@@ -246,7 +257,7 @@ export function RepoCards(props: {
       : undefined;
   const preview =
     agents.find((card) => card.key === agentKey) ??
-    (addressed ? ticketCard(page, addressed, data, now, list) : null);
+    (addressed ? ticketCard(page, addressed, data, now, list, trueTimes) : null);
   const openCard = (card: Card) => {
     if (card.ticket) setTicket(card.ticket.id);
     else setAgentKey(card.key);

@@ -17,6 +17,7 @@ import { repoPart } from "../needs/oneList.logic";
 import { postHub } from "../hubPost";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { type HomeRepo, refreshHubHome } from "../phoneRepos/phoneReposData";
+import { TRUE_TIMES_FLAG } from "../chatTimes";
 import { useReleaseFlag } from "../releaseFlags";
 import { LIVE_STATE_FLAG } from "../workItems/liveState";
 import { timeAgo } from "../workItems/workItems";
@@ -164,6 +165,7 @@ function RepoCards(props: {
     props.now.getTime(),
     repoPart(list, props.repo.app),
     useReleaseFlag(LIVE_STATE_FLAG),
+    useReleaseFlag(TRUE_TIMES_FLAG),
   );
   if (cards.length === 0)
     return <p className="px-2 py-4 text-xs text-muted-foreground">No agent chats in this repo.</p>;

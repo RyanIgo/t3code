@@ -22,6 +22,7 @@ import { needContext, needSourceText, refreshNeeds } from "../needs/needsData";
 import { NeedTypeBadge } from "../needs/NeedTypeBadge";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useReleaseFlag } from "../releaseFlags";
+import { useScreenNow } from "../useScreenNow";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useRepoHref } from "../useRepoLinks";
 import { useDictation } from "../workItems/dictation";
@@ -153,7 +154,7 @@ export function AnswerRun(props: {
   // Entry history: the Feedback sub-screen, the history list and the Being rewritten tag.
   const history = useReleaseFlag(ENTRY_HISTORY_FLAG);
   const [feedbackFor, setFeedbackFor] = useState<string | null>(null);
-  const [now] = useState(() => new Date());
+  const now = useScreenNow();
   const repoHref = useRepoHref().href;
   const dictation = useDictation((spoken) =>
     setText((current) => (current ? `${current} ${spoken}` : spoken)),

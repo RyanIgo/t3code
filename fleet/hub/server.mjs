@@ -1858,6 +1858,7 @@ function withMachines(view) {
             title: chat.title,
             machine: chat.machine,
             environmentId: chat.environmentId,
+            activeAt: chat.activeAt,
           },
         }
       : ticket;

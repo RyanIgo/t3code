@@ -67,3 +67,23 @@ describe("the web home screen", () => {
     expect(home.totals.needsYou).toBe(0);
   });
 });
+
+describe("a chat's last activity on the home summary (#176)", () => {
+  it("counts the chat's own runs and every change to its items, not only comments", () => {
+    let a = step(emptyItems(), { op: "create", title: "Times" }, "2026-12-15T07:00:00Z");
+    a = step(
+      a,
+      { op: "progress", item: 1, stage: "building", text: "Reading the code" },
+      "2026-12-15T11:50:00Z",
+      "agent",
+    );
+    a = step(a, { op: "status", item: 1, status: "test" }, "2026-12-15T11:55:00Z", "agent");
+    const quiet = itemsHome({ a }, new Map(), Date.parse("2026-12-15T12:00:00Z"));
+    // A move to Test leaves no comment, so the old field missed it; activeAt has it.
+    expect(quiet.repos[0].chats[0].lastAt).toBe("2026-12-15T11:50:00Z");
+    expect(quiet.repos[0].chats[0].activeAt).toBe("2026-12-15T11:55:00.000Z");
+    const chats = new Map([["a", { environmentId: "e1", activeAt: "2026-12-15T11:58:00.000Z" }]]);
+    const busy = itemsHome({ a }, chats, Date.parse("2026-12-15T12:00:00Z"));
+    expect(busy.repos[0].chats[0].activeAt).toBe("2026-12-15T11:58:00.000Z");
+  });
+});

@@ -225,6 +225,8 @@ export interface AtWork {
   readonly environmentId: string | null;
   readonly machine: string | null;
   readonly seenAt: string | null;
+  /** when the chat itself last did something (its newest message or run). */
+  readonly activeAt: string | null;
 }
 
 const ROLE_SHORT: Record<AtWork["role"], string> = {
@@ -258,6 +260,7 @@ export function agentsAtWork(
           environmentId: chat.environmentId ?? null,
           machine: chat.machine ?? null,
           seenAt: chat.seenAt ?? null,
+          activeAt: chat.activeAt ?? null,
         },
       ];
     });
@@ -294,6 +297,7 @@ function workingCrew(itemsHome: ItemsHomeView | null): ReadonlyArray<readonly [s
           environmentId: chat.environmentId,
           machine: null,
           seenAt: null,
+          activeAt: null,
         },
       ]);
     }
