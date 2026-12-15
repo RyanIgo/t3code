@@ -95,8 +95,11 @@ export function loadMonitor() {
     view(at = Date.now()) {
       trim(at);
       const routes = new Map();
-      for (const entry of calls)
-        routes.set(entry.route, [...(routes.get(entry.route) ?? []), entry.ms]);
+      for (const entry of calls) {
+        const times = routes.get(entry.route);
+        if (times) times.push(entry.ms);
+        else routes.set(entry.route, [entry.ms]);
+      }
       const shares = cpu.map((entry) => entry.share);
       return {
         cpu: {
@@ -122,6 +125,9 @@ export function loadMonitor() {
     },
     /** Needs you entries: the hub's CPU or call times high for LOAD_ALERT_MS. */
     needs(at = Date.now()) {
+      // The common, healthy case answers from the two timestamps alone: no diagnostics rebuilt.
+      const longSince = (since) => since !== null && at - since >= LOAD_ALERT_MS;
+      if (!longSince(cpuHighSince) && !longSince(callsHighSince)) return [];
       const view = this.view(at);
       const long = (since) => since !== null && at - Date.parse(since) >= LOAD_ALERT_MS;
       const cpuHigh = long(view.cpu.highSince);

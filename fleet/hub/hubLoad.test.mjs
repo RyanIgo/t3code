@@ -80,6 +80,22 @@ describe("call times and the overload alert", () => {
     expect(load.needs(t0 + LOAD_ALERT_MS + 30_000)).toEqual([]);
   });
 
+  it("a healthy hub answers needs() without rebuilding the diagnostics view", () => {
+    const load = loadMonitor();
+    for (let at = t0; at <= t0 + LOAD_ALERT_MS; at += 1_000) {
+      load.call("GET /fleet/wake", 5, at);
+      load.cpu(0.2, at);
+    }
+    let views = 0;
+    const view = load.view;
+    load.view = (...args) => {
+      views++;
+      return view.apply(load, args);
+    };
+    expect(load.needs(t0 + LOAD_ALERT_MS)).toEqual([]);
+    expect(views).toBe(0);
+  });
+
   it("a short spike doesn't alert", () => {
     const load = loadMonitor();
     load.cpu(0.95, t0);
