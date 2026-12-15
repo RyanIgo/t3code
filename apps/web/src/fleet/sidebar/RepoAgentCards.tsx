@@ -1,4 +1,6 @@
 import * as Schema from "effect/Schema";
+import { useReleaseFlag } from "../releaseFlags";
+import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { ArrowUpRightIcon, ChevronDownIcon, CircleHelpIcon } from "lucide-react";
 import { useLocation } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
@@ -27,6 +29,9 @@ import {
   stagesLine,
   titlesLine,
 } from "./repoAgentCards.logic";
+
+/** The card of the open chat stands out. */
+const ACTIVE_CARD_FLAG = "f00db3d8f1fb";
 
 const PICK_KEY = "t3-fleet:panel-repo";
 const Picked = Schema.NullOr(Schema.String);
@@ -195,6 +200,14 @@ function AgentCard(props: {
 }) {
   const { card } = props;
   const openChat = useOpenChat();
+  // Rigo (15 Dec): the card of the chat that's open stands out.
+  const route = useThreadRouteTarget();
+  const highlight = useReleaseFlag(ACTIVE_CARD_FLAG);
+  const active =
+    highlight &&
+    card.threadId !== null &&
+    route?.kind === "server" &&
+    route.threadRef.threadId === card.threadId;
   const openItem = useOpenItem();
   const stages = stagesLine(card.stages);
   const building = titlesLine(card.inWork);
@@ -224,7 +237,9 @@ function AgentCard(props: {
       className={cn(
         "flex flex-col rounded-md border bg-card text-card-foreground",
         question ? "border-warning/70" : "border-border",
+        active && "bg-primary/8 ring-2 ring-primary/60",
       )}
+      aria-current={active ? "page" : undefined}
     >
       <SharedTooltipTrigger
         side="right"
