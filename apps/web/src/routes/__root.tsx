@@ -1,4 +1,5 @@
 import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,
@@ -42,6 +43,7 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
+import { hubQueryClient } from "../fleet/hubQueryClient";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
 import { isElectron } from "../env";
 import { useClientSettings } from "../hooks/useSettings";
@@ -143,16 +145,19 @@ function RootRouteView() {
   // Above every branch: app services raise toasts for the whole page, so the surface they write to
   // must not unmount when the root switches branches (for example /welcome to the app shell).
   // Fleet fork: notices go bottom right, clear of the chat header and the Review bar.
+  // Fleet fork: the one cache for hub reads, so hub screens can use queries and mutations.
   return (
-    <ToastProvider position="bottom-right">
-      <AnchoredToastProvider>
-        {/* One tooltip for every trigger in the app: mounting a tooltip per trigger made opening a
-            thread, panel or message pay for tooltips nobody hovers. */}
-        <SharedTooltipProvider>
-          <RootRouteBranch />
-        </SharedTooltipProvider>
-      </AnchoredToastProvider>
-    </ToastProvider>
+    <QueryClientProvider client={hubQueryClient}>
+      <ToastProvider position="bottom-right">
+        <AnchoredToastProvider>
+          {/* One tooltip for every trigger in the app: mounting a tooltip per trigger made opening a
+              thread, panel or message pay for tooltips nobody hovers. */}
+          <SharedTooltipProvider>
+            <RootRouteBranch />
+          </SharedTooltipProvider>
+        </AnchoredToastProvider>
+      </ToastProvider>
+    </QueryClientProvider>
   );
 }
 

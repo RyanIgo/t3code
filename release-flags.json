@@ -40,6 +40,11 @@
       "stage": "dev",
       "what": "Work Items tags and groups items by what is really happening: Agent working only while a helper or the chat runs, Agent idle with its last update otherwise, Waiting on you for pages to mark, passed and live items out of the active groups; the Deploys card counts only passed items not yet released",
       "item": "#164 Work Items says 'Agent working' when no agent is working"
+    },
+    "b72269624f83": {
+      "stage": "dev",
+      "what": "Hub screens stay fresh through one shared cache that reloads on hub changes and polls only when the live link is down",
+      "item": "#171 Hub data: screens stay fresh with TanStack Query"
     }
   }
 }
