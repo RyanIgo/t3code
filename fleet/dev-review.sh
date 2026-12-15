@@ -67,7 +67,8 @@ copy_hub() {
 
 # Needs hub_url, login and token (start sets them; the watcher gets them in its env).
 launch_hub() {
-  HUB_ENV=preview HUB_MIRROR_CHATS_FROM="$hub_url" HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
+  # A preview runs SQLite only and is given no database settings: it never reaches Postgres.
+  HUB_ENV=preview HUB_STORE=sqlite HUB_DATABASE_URL= HUB_DATABASE_CA_CERT= HUB_MIRROR_CHATS_FROM="$hub_url" HUB_PORT="$hub_port" HUB_CONNECTOR_PORT="$((hub_port - 1))" HUB_OWNERS="$login" HUB_DATA="$state/data" HUB_WEB="$state/hub/no-web" \
     HUB_GITHUB_TOKEN="$token" setsid node "$state/hub/server.mjs" >> "$state/hub.log" 2>&1 < /dev/null &
   echo $! > "$state/hub.pid"
 }
@@ -180,11 +181,35 @@ copy_hub_database() {
   mv "$into/hub.sqlite.incoming" "$into/hub.sqlite"
 }
 
+# The notes from the hub's composed export (GET /fleet/store-export, on while the hub's pgStore flag
+# is): whichever store the hub runs, Postgres included, the preview gets a fresh SQLite copy and
+# never a connection to the database. Answers 1 when the hub has no export (flag off); the caller
+# then copies hub.sqlite as before.
+copy_hub_notes() {
+  local into="$1" export="$1/notes-export.json.incoming" status
+  rm -f "$export" "$into/hub.sqlite.incoming"
+  status="$(curl -sS --max-time 120 -o "$export" -w '%{http_code}' "$hub_url/fleet/store-export" 2>/dev/null || true)"
+  if [[ "$status" != 200 ]]; then
+    rm -f "$export"
+    return 1
+  fi
+  echo "Copying the hub's notes from its store export…"
+  node "$repo_root/fleet/hub/storeRestore.mjs" sqlite "$export" "$into/hub.sqlite.incoming" > /dev/null \
+    && node "$repo_root/fleet/hub/dbCopy.mjs" check "$into/hub.sqlite.incoming" > /dev/null || {
+    echo "The hub's store export didn't restore; the preview keeps its old copy." >&2
+    rm -f "$export" "$into/hub.sqlite.incoming"
+    exit 1
+  }
+  rm -f "$export" "$into/hub.sqlite" "$into/hub.sqlite-wal" "$into/hub.sqlite-shm"
+  mv "$into/hub.sqlite.incoming" "$into/hub.sqlite"
+}
+
 # Data: a copy of the real hub's documents, never the original. The GitHub token and the phone
 # alert subscriptions stay there (#92): the preview never alerts the real phone.
 # shellcheck source=fleet/hub-host.sh
 source "$(dirname "${BASH_SOURCE[0]}")/hub-host.sh"
 from="$(hub_ssh_host "$from")"
+hub_url="${T3_FLEET_HUB_URL:-$(cat "$HOME/.config/t3-fleet/hub-url" 2>/dev/null || echo https://t3-hub.tail0392d7.ts.net)}"
 if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
   echo "Copying the hub data from $from…"
   mkdir -p "$state/data" && chmod 700 "$state/data"
@@ -193,14 +218,13 @@ if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
   # are the hub's own nightly backups (GBs the preview never reads).
   rsync -rlpt --delete --exclude github-token --exclude push-subscriptions.json --exclude push-vapid.json \
     --exclude 'hub.sqlite*' --exclude backups/ "$from:t3-fleet-hub/data/" "$state/data/"
-  copy_hub_database "$from" "$state/data"
+  copy_hub_notes "$state/data" || copy_hub_database "$from" "$state/data"
 elif ! node "$repo_root/fleet/hub/dbCopy.mjs" check "$state/data/hub.sqlite" > /dev/null 2>&1; then
   echo "The preview's copy of the hub database is damaged; taking a fresh one."
-  copy_hub_database "$from" "$state/data"
+  copy_hub_notes "$state/data" || copy_hub_database "$from" "$state/data"
 fi
 # The hub owner's login: ask the hub who this machine's user is (no SSH, so no Tailscale SSH
 # check); fall back to reading the hub service's settings over SSH.
-hub_url="${T3_FLEET_HUB_URL:-$(cat "$HOME/.config/t3-fleet/hub-url" 2>/dev/null || echo https://t3-hub.tail0392d7.ts.net)}"
 login="$(curl -fsS --max-time 10 "$hub_url/fleet/whoami" 2>/dev/null \
   | jq -r 'select(.owner == true) | .login // empty' 2>/dev/null || true)"
 [[ -n "$login" ]] || login="$(ssh "$from" "systemctl --user show t3-fleet-hub -p Environment" | tr ' ' '\n' \

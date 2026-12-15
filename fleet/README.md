@@ -125,6 +125,29 @@ again. A preview hub always runs SQLite. The database settings (`HUB_DATABASE_UR
 `HUB_DATABASE_CA_CERT`, `HUB_PG_POOL_MAX`) come from the hub's Doppler config and are checked at
 start, naming any that is missing.
 
+Runbook for the notes store:
+
+- **Which mode runs:** `GET /fleet/status` (owner) shows `store.mode`, `readOnly` and, for
+  `HUB_STORE=pg` that started as shadow, `refused` with the reason. Postgres becomes primary only
+  when its notes equal SQLite's, or SQLite is unchanged since they last matched and Postgres
+  records that same match; anything else runs shadow and raises a Needs you entry.
+- **Switch back:** turn the pgStore flag off, or set `HUB_STORE=shadow` (or `sqlite`) in the
+  hub's Doppler config, then restart the hub (`systemctl --user restart t3-fleet-hub`). SQLite
+  holds every save in every mode, so nothing is lost.
+- **Check:** `GET /fleet/store-check` (owner) compares Postgres with SQLite entry by entry; the
+  hub also runs it hourly and raises a Needs you entry when they differ.
+- **Read-only:** while the database is out of reach in `pg` mode, saves get 503 ("Hub database
+  unreachable; nothing was saved"), reads keep working and the web shows a banner. It clears by
+  itself once the database answers. To keep saving meanwhile, switch back to shadow (above).
+- **Restore:** the hub writes a nightly export to `<HUB_DATA>/backups/notes-<date>.json.gz` (14
+  kept); `GET /fleet/store-export` (owner) gives the current notes. Run
+  `node fleet/hub/storeRestore.mjs drill <export>` to restore one into a scratch SQLite and a
+  scratch Postgres and compare them (local only, never the cluster), and
+  `node fleet/hub/storeRestore.mjs sqlite <export> <new hub.sqlite>` to build a SQLite file from
+  it. Stop the hub before putting a restored file in place of `<HUB_DATA>/hub.sqlite`.
+- **Previews** copy the live hub's notes from `/fleet/store-export` into their own SQLite and
+  always run `HUB_STORE=sqlite`: a preview never opens the production database.
+
 A desktop T3 app runs the client installed on its own computer, not the hub's, so a UI
 change reaches it only after `fleet/install-client.sh` on that computer. After every deploy
 that changes the client, reinstall it on the owner's computer (it restarts T3 there for about

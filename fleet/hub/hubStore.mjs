@@ -221,6 +221,8 @@ export async function openHubStore({
 
   // Shadow: Postgres follows SQLite, best effort; a failed write is counted, never a failed request.
   let syncing = /** @type {Promise<void> | null} */ (null);
+  // The mirror's last match, being recorded in Postgres (flush and close wait for it).
+  let matching = Promise.resolve();
   let again = false;
   /** Brings Postgres up to SQLite's document (only changed rows are written). One at a time. */
   function syncShadow() {
@@ -296,6 +298,7 @@ export async function openHubStore({
     closed = true;
     retry?.();
     await (syncing ?? Promise.resolve());
+    await matching;
     await pg?.close?.();
     await pool.close?.();
   };
@@ -360,7 +363,7 @@ export async function openHubStore({
         by: "pg-mirror",
       });
       if (outcome?.conflict) log("sqlite mirror conflict", {});
-      else void recordMatch(doc);
+      else matching = recordMatch(doc);
     } catch (error) {
       log("sqlite mirror failed", { error: String(error) });
     }
@@ -473,7 +476,7 @@ export async function openHubStore({
     prune,
     status,
     check: () => runCheck(),
-    flush: () => syncing ?? Promise.resolve(),
+    flush: () => Promise.all([syncing, matching]).then(() => {}),
     close,
   };
 
