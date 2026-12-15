@@ -1,6 +1,7 @@
 import { Option, Schema } from "effect";
 
 import { createHubResource } from "./hubResource";
+import { noteHubOwner } from "./hubRealtime";
 
 /**
  * Fleet fork (#99): who this browser is on the hub (GET /fleet/whoami), the one check for
@@ -26,4 +27,9 @@ const whoami = createHubResource(
 /** Whether T3 is open from the fleet hub; false off it (and until the hub first answers). */
 export const useOnHub = (): boolean => whoami.useSelect((me) => me.onHub);
 /** Whether this viewer is one of the hub's owners (the release flags' Me stage). */
-export const useHubOwner = (): boolean => whoami.useSelect((me) => me.owner);
+export const useHubOwner = (): boolean => {
+  const owner = whoami.useSelect((me) => me.owner);
+  // The shared cache reads its release flag outside React, so it learns the viewer here.
+  noteHubOwner(owner);
+  return owner;
+};

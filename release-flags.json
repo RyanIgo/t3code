@@ -50,6 +50,11 @@
       "stage": "dev",
       "what": "A banner across fleet screens when the hub's database can't be reached and saves are refused",
       "item": "#174 Hub: a banner when the hub's database can't be reached"
+    },
+    "b0763925e9f4": {
+      "stage": "dev",
+      "what": "Hub screens and the Work Items panel update from each save's change event: only the chat and screens it touches re-read, no 4 s polling while connected",
+      "item": "#175 Screens update in real time as work happens in T3"
     }
   }
 }
