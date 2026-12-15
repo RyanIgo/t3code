@@ -56,6 +56,11 @@
       "what": "Hub screens and the Work Items panel update from each save's change event: only the chat and screens it touches re-read, no 4 s polling while connected",
       "item": "#175 Screens update in real time as work happens in T3"
     },
+    "cd745301b865": {
+      "stage": "dev",
+      "what": "Chat cards and lists show when the chat last really did something (its newest message, run or Work Item change), and every 'ago' time keeps ticking",
+      "item": "#176 Times on chat cards show the right age"
+    },
     "07bb6bd00737": {
       "stage": "dev",
       "what": "Hub screens make fewer calls: no re-read of everything when the live feed first connects, Work Items re-reads answer 'unchanged' (304) instead of 1 MB, and screens don't re-read on revisit while the feed is live",

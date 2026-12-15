@@ -3,9 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   asksToRemind,
   backupQuestions,
+  isHelperChat,
   itemRefs,
   lastReplyText,
   questionsInReply,
+  stalePending,
   stopHookDecision,
   turnStartedAt,
   unfiledQuestions,
@@ -321,5 +323,87 @@ describe("#98 auditor dispute round 5: markdown or bare item lists never hide a 
       "Approve _batch #6_ (#95, #96).",
     ])
       expect(unfiledQuestions(args(`Needs you:\n1. ${line}`))).toEqual([]);
+  });
+});
+
+describe("no noise from the end-of-turn check (#177)", () => {
+  const cardsReply = [
+    "Done: preview refreshed on the dev branch.",
+    "",
+    "Needs you:",
+    "1. Try the three test cards on the preview (date filter, export, times).",
+  ].join("\n");
+
+  it("lets a line that only points at the chat's waiting test cards pass", () => {
+    const base = { asks: [], startedAt: null, reply: cardsReply, waiting: [176, 177] };
+    expect(unfiledQuestions({ ...base, cards: [176, 177] })).toEqual([]);
+    // Without the fix (an older hub, or no card waiting) it is still flagged.
+    expect(unfiledQuestions({ ...base, cards: [] })).toHaveLength(1);
+    expect(unfiledQuestions({ ...base, cards: null })).toHaveLength(1);
+  });
+
+  it("still flags a card line that also asks something else of Rigo", () => {
+    const reply = "Needs you:\n1. Try the test cards, then pick a name for the tab?";
+    expect(
+      unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [], cards: [176] }),
+    ).toHaveLength(1);
+    const ui = "Needs you:\n1. Should the bids page use cards or a grid?";
+    expect(
+      unfiledQuestions({ asks: [], startedAt: null, reply: ui, waiting: [], cards: [176] }),
+    ).toHaveLength(1);
+  });
+
+  it("still flags a card line that also asks Rigo to decide (auditor, #177)", () => {
+    for (const line of [
+      "Please try the test card and tell me whether to deploy?",
+      "Try the test cards and approve the batch if they pass.",
+      "Check the test card, then should I merge it?",
+      "Test cards are up; ok to ship once they pass?",
+      "Try the test card and let me know which layout you prefer.",
+    ]) {
+      const reply = `Needs you:\n1. ${line}`;
+      expect(
+        unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [], cards: [176] }),
+        line,
+      ).toEqual([line]);
+    }
+    // Lines that only point at the cards stay quiet.
+    for (const line of [
+      "Try the three test cards on the preview (date filter, export, times).",
+      "Test cards are waiting for you on the preview.",
+      "Can you try the test cards on your phone?",
+    ]) {
+      const reply = `Needs you:\n1. ${line}`;
+      expect(
+        unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [], cards: [176] }),
+        line,
+      ).toEqual([]);
+    }
+  });
+
+  it("reads items written out by name", () => {
+    expect(itemRefs("Test Work Item 54 and item #55 on the preview")).toEqual([54, 55]);
+    const reply = "Needs you:\n1. Test Work Item 54 on the preview.";
+    expect(unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [54] })).toEqual([]);
+  });
+
+  it("never asks a helper to file its report's questions (they go to its dev thread)", () => {
+    const reply = "Needs you:\n1. Should the flag stay off on live?";
+    const helper = "thread:delegated-task:command%3Amcp%3Aabc";
+    expect(isHelperChat(helper)).toBe(true);
+    expect(isHelperChat("thread-1", "dev-thread")).toBe(true);
+    expect(isHelperChat("thread-1")).toBe(false);
+    expect(stopHookDecision({ input: {}, threadId: helper, asks: [], reply })).toBeNull();
+    expect(
+      stopHookDecision({ input: {}, threadId: "t1", asks: [], reply, parent: "dev" }),
+    ).toBeNull();
+    expect(stopHookDecision({ input: {}, threadId: "t1", asks: [], reply })).not.toBeNull();
+  });
+
+  it("drops a backup left over from an earlier turn", () => {
+    const now = Date.parse("2026-12-15T12:00:00Z");
+    expect(stalePending({ at: "2026-12-14T14:58:58Z" }, now)).toBe(true);
+    expect(stalePending({ at: "2026-12-15T11:59:00Z" }, now)).toBe(false);
+    expect(stalePending({}, now)).toBe(true);
   });
 });

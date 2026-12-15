@@ -139,6 +139,26 @@ export function chatSummary({ reports, items, pages = [], nowMs }) {
 }
 
 /**
+ * When a chat last did something: its newest message or run, as ISO, or null. Not when its
+ * machine last reported (a heartbeat, every couple of minutes, busy or not).
+ */
+export function threadActiveAt(thread) {
+  let best = Number.NaN;
+  for (const at of [
+    thread?.latestUserMessageAt,
+    thread?.latestRunRequestedAt,
+    thread?.latestRunStartedAt,
+    thread?.latestRunCompletedAt,
+    thread?.activityRunStartedAt,
+    thread?.createdAt,
+  ]) {
+    const ms = typeof at === "string" ? Date.parse(at) : Number.NaN;
+    if (!Number.isNaN(ms) && !(ms <= best)) best = ms;
+  }
+  return Number.isNaN(best) ? null : new Date(best).toISOString();
+}
+
+/**
  * Where each chat is, from every machine's last report, offline machines and archived chats
  * included (#8 Steer): `{ title, machine, environmentId, seenAt, archived, running }` by thread
  * id. `seenAt` is when its machine last reported, so the phone can skip a chat whose machine has
@@ -157,6 +177,7 @@ export function chatPresence(reports) {
         machine: report.machine ?? null,
         environmentId: report.environmentId ?? null,
         seenAt: report.at ?? null,
+        activeAt: threadActiveAt(thread),
         archived: Boolean(thread.archivedAt || thread.deletedAt),
         running: needsYou(thread) || working(thread),
       });
@@ -177,6 +198,7 @@ export function rosterWithPresence(roster, presence) {
         machine: seen?.machine ?? null,
         environmentId: seen?.environmentId ?? null,
         seenAt: seen?.seenAt ?? null,
+        activeAt: seen?.activeAt ?? null,
         archived: seen?.archived ?? false,
         running: seen?.running ?? false,
       };
@@ -198,6 +220,8 @@ export function chatPlaces(reports, records = []) {
           environmentId: report.environmentId,
           title: thread.title ?? null,
           machine: report.machine ?? null,
+          // Only when the thread carries its times (older reports don't).
+          ...(threadActiveAt(thread) ? { activeAt: threadActiveAt(thread) } : {}),
         });
   for (const record of records) {
     const chat = record?.chat;

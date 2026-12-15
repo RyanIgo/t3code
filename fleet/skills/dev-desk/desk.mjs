@@ -16,6 +16,8 @@ import {
   agentAsksLines,
   shortQuestionId,
   splitBackup,
+  isHelperChat,
+  stalePending,
 } from "./asksHook.mjs";
 import {
   auditMark,
@@ -369,11 +371,21 @@ async function asks(options) {
     });
     if (!response.ok) return;
     // #98 gap 8: `batches` (proposed, on Rigo's list for his Approve) from a hub with the flag on.
-    const { asks: open, waiting, rigoSpokeAt, batches = null } = await response.json();
+    // #177: `cards` (items with an untested test card) and `parent` (a helper's dev thread).
+    const {
+      asks: open,
+      waiting,
+      rigoSpokeAt,
+      batches = null,
+      cards = null,
+      parent = null,
+    } = await response.json();
     const list = Array.isArray(open) ? open : [];
     if (input.stop_hook_active) {
       // The agent had its turn to file them: whatever it left goes to Rigo as it is.
       NodeFS.rmSync(pendingPath, { force: true });
+      // #177: a backup left by a turn that never got its continuation is not this turn's.
+      if (pending && stalePending(pending)) return;
       // #90: a question naming no Work Item goes on the chat's pinned Agent asks entry; one that
       // names an item stays "from chat", beside that item.
       const { general, chat } = splitBackup(backupQuestions({ pending, asks: list }));
@@ -394,7 +406,9 @@ async function asks(options) {
     } catch {}
     const startedAt = turnStartedAt(transcript);
     const reply = lastReplyText(transcript);
-    const unfiled = unfiledQuestions({ asks: list, startedAt, reply, waiting, batches });
+    const unfiled = isHelperChat(threadId, parent)
+      ? []
+      : unfiledQuestions({ asks: list, startedAt, reply, waiting, batches, cards });
     if (unfiled.length > 0) {
       NodeFS.mkdirSync(NodePath.dirname(pendingPath), { recursive: true });
       NodeFS.writeFileSync(
@@ -411,6 +425,8 @@ async function asks(options) {
       waiting,
       rigoSpokeAt,
       batches,
+      cards,
+      parent,
     });
     if (decision) {
       // #76: record what this check reminded of, so it (and the hub's settle check) stays quiet

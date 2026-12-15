@@ -23,6 +23,8 @@ const AgentChat = Schema.Struct({
   environmentId: Schema.optional(Schema.NullOr(Schema.String)),
   /** When its machine last reported, whether it's archived, and whether a run is going (Steer). */
   seenAt: Schema.optional(Schema.NullOr(Schema.String)),
+  /** when the chat itself last did something (its newest message or run). */
+  activeAt: Schema.optional(Schema.NullOr(Schema.String)),
   archived: Schema.optional(Schema.Boolean),
   running: Schema.optional(Schema.Boolean),
   /** #15: backlog items queued on this chat for its downtime, oldest first. */
@@ -70,6 +72,7 @@ const Ticket = Schema.Struct({
         title: Schema.NullOr(Schema.String),
         machine: Schema.NullOr(Schema.String),
         environmentId: Schema.NullOr(Schema.String),
+        activeAt: Schema.optional(Schema.NullOr(Schema.String)),
       }),
     ),
   ),

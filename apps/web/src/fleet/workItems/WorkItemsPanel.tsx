@@ -61,6 +61,7 @@ import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
 import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS, useReleaseFlag } from "../releaseFlags";
+import { useScreenNow } from "../useScreenNow";
 import {
   FLEET_GROUP_NAMES,
   retryHubSidebar,
@@ -665,7 +666,7 @@ export function OnePageBars(props: {
   readonly onView: (view: ReviewView) => void;
 }) {
   const { app } = useWorkItems(props.threadRef.threadId);
-  const [now] = useState(() => new Date());
+  const now = useScreenNow();
   return (
     <>
       <ChatPlaceLine

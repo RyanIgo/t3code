@@ -115,6 +115,13 @@ describe("#91: the auditor confirms or disputes", () => {
     expect(deployGate(waiting).unpassed).toEqual([1]);
   });
 
+  it("confirm tells the dev thread once that the item passed (#177)", () => {
+    const result = audit(checked(), { item: 1, outcome: "confirm", text: "ok" }, "09:30:00");
+    const wakes = (result.state.phoneWakes ?? []).filter((w) => w.kind === "audit-confirmed");
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0].text).toContain("confirmed the agent check on #1");
+  });
+
   it("dispute sends it back to the dev thread with the reason, as a wake", () => {
     const result = audit(
       checked(),

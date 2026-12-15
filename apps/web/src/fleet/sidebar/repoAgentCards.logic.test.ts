@@ -474,3 +474,59 @@ describe("#158: agent cards' letter and title", () => {
     );
   });
 });
+
+describe("card times (#176)", () => {
+  // Rigo, 15 Dec: the Front-end developer card said "5 h ago" minutes after the chat was busy.
+  const repo = repoOf({
+    roster: [
+      agentOf("frontend", "Front-end developer", [
+        chatOf({
+          threadId: "fe",
+          seenAt: "2026-12-15T07:00:00.000Z",
+          activeAt: "2026-12-15T11:56:00.000Z",
+        }),
+      ]),
+    ],
+    tickets: [
+      ticketOf({
+        id: "T-1",
+        agent: "tk",
+        updatedAt: "2026-12-15T08:00:00.000Z",
+        agentChat: {
+          title: null,
+          machine: null,
+          environmentId: "env",
+          activeAt: "2026-12-15T11:50:00.000Z",
+        },
+      }),
+    ],
+  });
+  const items = itemsOf([
+    homeChat({ threadId: "fe", lastAt: "2026-12-15T06:00:00.000Z" }),
+    homeChat({
+      threadId: "dev",
+      chat: "Dev thread",
+      counts: counts({ agent: 1 }),
+      lastAt: "2026-12-15T06:00:00.000Z",
+      activeAt: "2026-12-15T11:59:00Z",
+    }),
+  ]);
+
+  it("with the flag, show when the chat last did something", () => {
+    const cards = repoAgentCards(repo, items, NOW, null, false, true);
+    expect(cards.find((card) => card.key === "agent:frontend")?.lastAt).toBe(
+      "2026-12-15T11:56:00.000Z",
+    );
+    expect(cards.find((card) => card.threadId === "dev")?.lastAt).toBe("2026-12-15T11:59:00Z");
+    expect(cards.find((card) => card.key === "ticket:T-1")?.lastAt).toBe(
+      "2026-12-15T11:50:00.000Z",
+    );
+  });
+
+  it("without the flag, keep the old times", () => {
+    const cards = repoAgentCards(repo, items, NOW);
+    expect(cards.find((card) => card.key === "agent:frontend")?.lastAt).toBe(
+      "2026-12-15T07:00:00.000Z",
+    );
+  });
+});

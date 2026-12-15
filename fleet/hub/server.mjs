@@ -92,6 +92,8 @@ import { activeReminders, changeReminder } from "./reminders.mjs";
 import {
   chatAsks,
   waitingItemNumbers,
+  untestedCardItems,
+  helperParent,
   planSettleWake,
   tagMaybeSettled,
   idle as threadIdle,
@@ -1860,6 +1862,7 @@ function withMachines(view) {
             title: chat.title,
             machine: chat.machine,
             environmentId: chat.environmentId,
+            activeAt: chat.activeAt,
           },
         }
       : ticket;
@@ -2965,7 +2968,9 @@ async function handleProjects(pathname, req, res, login) {
     const doc = notesDocument();
     const threadId = currentChat(doc, decodeURIComponent(asksMatch[1]));
     const reminded = doc.asksReminded?.[threadId] ?? {};
-    const spoke = rigoSpokeAt(reportedThreads().get(threadId));
+    const thread = reportedThreads().get(threadId);
+    const spoke = rigoSpokeAt(thread);
+    const parent = helperParent(thread, doc?.work?.[threadId]);
     send(res, 200, {
       threadId,
       // #76: when each ask was last reminded, and when Rigo last wrote in the chat, so the
@@ -2976,6 +2981,9 @@ async function handleProjects(pathname, req, res, login) {
       })),
       rigoSpokeAt: spoke === null ? null : new Date(spoke).toISOString(),
       waiting: waitingItemNumbers(doc?.workItems?.[threadId]),
+      // Items with a test card waiting on Rigo, and the dev thread a helper reports to.
+      cards: untestedCardItems(doc?.workItems?.[threadId]),
+      ...(parent ? { parent } : {}),
       // #98 gap 8: release batches already on Rigo's list for his Approve; a reply line about
       // one isn't an unfiled question.
       ...(HANDOFFS_ON

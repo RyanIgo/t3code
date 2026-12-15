@@ -4,6 +4,8 @@ import { needsView } from "./phoneNow.mjs";
 import {
   chatAsks,
   waitingItemNumbers,
+  untestedCardItems,
+  helperParent,
   movedOn,
   planSettleWake,
   remindDue,
@@ -293,5 +295,38 @@ describe("each ask reminds once per Rigo message (#76)", () => {
       a: "y",
       b: "t",
     });
+  });
+});
+
+describe("what the end-of-turn check needs to stay quiet (#177)", () => {
+  it("lists only items with an untested, live test card", () => {
+    const state = {
+      items: [
+        { number: 1, comments: [{ kind: "test", id: "t", at: "2026-12-09T10:00:00Z" }] },
+        {
+          number: 2,
+          comments: [
+            { kind: "test", id: "t", at: "2026-12-09T10:00:00Z" },
+            { kind: "result", testId: "t" },
+          ],
+        },
+        { number: 3, blocked: { kind: "approval", text: "Merge", at: "x" }, comments: [] },
+        {
+          number: 4,
+          comments: [{ kind: "test", id: "t", at: "x", withdrawnAt: "y" }],
+        },
+        { number: 5, status: "done", comments: [{ kind: "test", id: "t", at: "x" }] },
+      ],
+    };
+    expect(untestedCardItems(state)).toEqual([1]);
+    expect(untestedCardItems(undefined)).toEqual([]);
+  });
+
+  it("names the dev thread a helper reports to, and nothing for chats that talk to Rigo", () => {
+    expect(helperParent({ delegatedFrom: { threadId: "dev" } }, null)).toBe("dev");
+    expect(helperParent(undefined, { role: "helper", parent: "dev" })).toBe("dev");
+    // A ticket chat launched under a repo chat still talks to Rigo.
+    expect(helperParent({ lineage: { parentThreadId: "dev" } }, { role: "support" })).toBeNull();
+    expect(helperParent(undefined, { role: "developer", parent: "x" })).toBeNull();
   });
 });

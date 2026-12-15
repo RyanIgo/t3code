@@ -75,6 +75,7 @@ import {
   type RowsRepo,
   rowsOrder,
 } from "../needs/oneList.logic";
+import { TRUE_TIMES_FLAG } from "../chatTimes";
 import { useReleaseFlag } from "../releaseFlags";
 import { LIVE_STATE_FLAG } from "../workItems/liveState";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
@@ -1126,6 +1127,9 @@ function AgentsAtWork(props: {
   const openChat = useOpenChat();
   const machineOf = useMachineOf();
   const groups = agentsAtWork(props.repos, props.nowMs, props.crew);
+  // How long since the chat did something, not since its machine last reported.
+  const trueTimes = useReleaseFlag(TRUE_TIMES_FLAG);
+  const ago = (at: string | null) => (at ? timeAgo(at, props.now) : null);
   const count = groups.reduce((sum, group) => sum + group.agents.length, 0);
   return (
     <section className="flex flex-col gap-3 text-muted-foreground">
@@ -1166,9 +1170,7 @@ function AgentsAtWork(props: {
                         onMachine(machineOf(agent.environmentId, agent.machine, agent.threadId)),
                         agent.waiting
                           ? "waiting on you"
-                          : agent.seenAt
-                            ? timeAgo(agent.seenAt, props.now)
-                            : null,
+                          : ago(trueTimes ? agent.activeAt : agent.seenAt),
                       ]
                         .filter(Boolean)
                         .join(" · ")}
