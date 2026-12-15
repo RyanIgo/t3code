@@ -110,14 +110,45 @@ export function questionsInReply(reply) {
  */
 export function itemRefs(text) {
   const plain = String(text ?? "").replace(/\[(?:PR|Issue)\b[^\]]*\]/gi, "");
-  return [...plain.matchAll(/(?<![\w/])#(\d+)\b/g)].map((match) => Number(match[1]));
+  // #177: "#54", and "item 54" / "Work Item 54" written out.
+  return [...plain.matchAll(/(?<![\w/])#(\d+)\b|\bitem\s+#?(\d+)\b/gi)].map((match) =>
+    Number(match[1] ?? match[2]),
+  );
 }
+
+/**
+ * #177: whether this chat's replies go to another agent rather than to Rigo: a delegated task
+ * (T3 names its thread `thread:delegated-task:…`) or a chat the hub knows has a parent (`parent`
+ * in its /fleet/asks answer). A helper's questions reach Rigo through `items block`/`items ask`,
+ * which wake its dev thread first; its final report is read by that dev thread, not by Rigo.
+ */
+export function isHelperChat(threadId, parent = null) {
+  return Boolean(parent) || String(threadId ?? "").startsWith("thread:delegated-task:");
+}
+
+/** #177: how long the end-of-turn check's backup questions stay good (one turn, not days). */
+export const PENDING_MAX_MS = 30 * 60_000;
+
+/** #177: whether a pending backup (`{ at }`) is from too long ago to post now. */
+export function stalePending(pending, nowMs = Date.now()) {
+  const at = Date.parse(pending?.at ?? "");
+  return Number.isNaN(at) || nowMs - at > PENDING_MAX_MS;
+}
+
+const CARD_MENTION = /\btest\s+cards?\b/i;
 
 /**
  * The questions in this turn's reply that the turn filed nowhere (#54). A line that only points
  * at Work Items already waiting on Rigo (an untested card, a raised block) is filed already.
  */
-export function unfiledQuestions({ asks, startedAt, reply, waiting = [], batches = null }) {
+export function unfiledQuestions({
+  asks,
+  startedAt,
+  reply,
+  waiting = [],
+  batches = null,
+  cards = null,
+}) {
   const raisedNow = (asks ?? []).some(
     (ask) => ask.kind !== "chat" && startedAt && ask.at && ask.at >= startedAt,
   );
@@ -133,7 +164,20 @@ export function unfiledQuestions({ asks, startedAt, reply, waiting = [], batches
     // Anything else on that line keeps the whole line an ask; when unsure, flag.
     if (proposed && BATCH_MENTION.test(plain))
       return !lineParts(plain).every((part) => approvalOnly(part, proposed));
-    return open(text, itemRefs(text));
+    const refs = itemRefs(text);
+    // #177: "try the test cards on the preview" names no item, but when this chat has untested
+    // cards waiting on Rigo, they are on his list already. `null`: an older hub; flag as before.
+    // Every part of the line must be about the cards; "try the cards, then pick X" still asks.
+    if (
+      refs.length === 0 &&
+      Array.isArray(cards) &&
+      cards.length > 0 &&
+      lineParts(plain)
+        .flatMap((part) => part.split(/,\s*then\s+|\s+then\s+(?=\w+\s)/i))
+        .every((part) => CARD_MENTION.test(part))
+    )
+      return false;
+    return open(text, refs);
   });
 }
 
@@ -194,10 +238,15 @@ export function stopHookDecision({
   waiting = [],
   rigoSpokeAt = null,
   batches = null,
+  cards = null,
+  parent = null,
 }) {
   if (!threadId || input?.stop_hook_active) return null;
   const older = asksToRemind({ asks, startedAt, rigoSpokeAt });
-  const unfiled = unfiledQuestions({ asks, startedAt, reply, waiting, batches });
+  // #177: a helper's reply goes to its dev thread, which files what reaches Rigo.
+  const unfiled = isHelperChat(threadId, parent)
+    ? []
+    : unfiledQuestions({ asks, startedAt, reply, waiting, batches, cards });
   if (older.length === 0 && unfiled.length === 0) return null;
   const reason = [];
   if (unfiled.length > 0)
