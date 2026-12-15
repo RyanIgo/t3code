@@ -42,32 +42,32 @@
       "item": "#164 Work Items says 'Agent working' when no agent is working"
     },
     "e66deffec568": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Hub: a chat's role and card lines (on, waiting, ask) are saved as one small action each (POST /fleet/work/<chat>), not a whole-notes save; whole-notes saves are logged by sender",
       "item": "#170 Hub data: small agent actions instead of whole-notes saves"
     },
     "f4c393f279e3": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Notes document as Postgres rows and back (codec only; nothing in the hub calls it yet)",
       "item": "#167 Hub data: convert notes to rows and back"
     },
     "6cc527670e69": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Hub data in Postgres: the tables (001_core) and the migration runner, a draft nothing runs yet",
       "item": "#166 Hub data: Postgres tables and migration runner"
     },
     "b72269624f83": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Hub screens stay fresh through one shared cache that reloads on hub changes and polls only when the live link is down",
       "item": "#171 Hub data: screens stay fresh with TanStack Query"
     },
     "36365fdc3cdf": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Postgres store with the notes store's interface, plus the drift check (nothing selects it until P4)",
       "item": "#168 Hub data: Postgres store with the same interface"
     },
     "30faba38eb71": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Hub notes store switch: SQLite with a Postgres shadow (HUB_STORE picks shadow or Postgres first), change feed, 304 on unchanged screens, store check and export, nightly export, saves refused (read-only) while the database is out of reach",
       "item": "#169 Hub data: wire the store, shadow writes and the switch"
     },
@@ -77,7 +77,7 @@
       "item": "#172 Hub data: previews, backups and outage drill"
     },
     "120382a451b8": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Agents read only their own chat's entry (GET /fleet/work/<chat>) instead of the whole notes, for the repo-page lookup, agent title and backlog take; older hubs fall back to the whole read",
       "item": "#173 Hub data: agents read only what they need instead of the whole notes"
     },
