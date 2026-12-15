@@ -46,6 +46,13 @@ describe("hub deploy: which changes need the UI rebuilt", () => {
     expect(uiChanges(["release-flags.json"])).toEqual(["release-flags.json"]);
   });
 
+  it("rebuilds the UI when the rules it shares with the hub change", () => {
+    expect(uiChanges(["fleet/hub/leanRules.mjs", "fleet/hub/itemsDelta.mjs"])).toEqual([
+      "fleet/hub/leanRules.mjs",
+    ]);
+    expect(CLIENT_PATHS).toContain("fleet/hub/leanRules.mjs");
+  });
+
   it("keeps hub-only changes and the hub-read artifact helper out of the UI build", () => {
     expect(
       uiChanges([

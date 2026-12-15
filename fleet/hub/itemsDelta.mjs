@@ -5,6 +5,8 @@
 
 import * as NodeCrypto from "node:crypto";
 
+import { isOpenComment, testedIds, WHOLE_ITEMS_MAX } from "./leanRules.mjs";
+
 /** Reads remembered per chat (a few tabs, each with its own open items). */
 const READS_PER_CHAT = 6;
 /** Chats remembered; the oldest is forgotten first. */
@@ -13,15 +15,6 @@ const CHATS = 64;
 const hashOf = (/** @type {string} */ text) =>
   NodeCrypto.createHash("sha1").update(text).digest("base64url").slice(0, 16);
 
-/** A comment a screen still reads on a finished item (see the file's header). */
-function stillRead(item, comment, results) {
-  if (comment.withdrawnAt) return false;
-  if (comment.kind === "question") return !comment.answer && !comment.withDev;
-  if (comment.kind === "test") return !results.has(comment.id);
-  if (comment.kind === "review") return !comment.doneAt;
-  return false;
-}
-
 /** The agent's posts Rigo hasn't seen (the list row's reply count). */
 const unseenReply = (item, comment) =>
   comment.by === "agent" && String(comment.at ?? "") > String(item.rigoSeenAt ?? "");
@@ -29,10 +22,9 @@ const unseenReply = (item, comment) =>
 /** A finished item without its history; `hiddenComments` says how many were left out. */
 export function leanItem(item) {
   const comments = Array.isArray(item.comments) ? item.comments : [];
-  const results = new Set(
-    comments.filter((c) => c.kind === "result" && c.testId).map((c) => c.testId),
-  );
-  const kept = comments.filter((comment) => stillRead(item, comment, results));
+  // Only what the page shows as still open (leanRules.mjs, the web's rule too) is kept.
+  const tested = testedIds(comments);
+  const kept = comments.filter((comment) => isOpenComment(comment, tested));
   if (kept.length === comments.length) return item;
   const replies = comments.filter(
     (comment) => !kept.includes(comment) && unseenReply(item, comment),
@@ -56,14 +48,14 @@ export function leanView(body, full) {
   };
 }
 
-/** What `?full=` names: up to 50 item ids. */
+/** What `?full=` names: up to WHOLE_ITEMS_MAX item ids, the most the page asks for. */
 export function fullIds(raw) {
   return new Set(
     String(raw ?? "")
       .split(",")
       .map((id) => id.trim())
       .filter((id) => /^[\w-]{1,40}$/.test(id))
-      .slice(0, 50),
+      .slice(0, WHOLE_ITEMS_MAX),
   );
 }
 

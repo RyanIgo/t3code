@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { postHub } from "../hubPost";
 import { readErrorOf, revOf, type HubReadStatus } from "../hubResource";
@@ -21,6 +21,7 @@ import {
   type WorkItem,
 } from "./workItems";
 import { isDelta, mergeItemsDelta, pageReadQuery } from "./workItemsDelta";
+import { WHOLE_ITEMS_MAX } from "../../../../../fleet/hub/leanRules.mjs";
 
 /**
  * Fleet fork: each chat's Work Items, read from the hub and shared by every component showing
@@ -154,10 +155,11 @@ function failed(store: Store, error: string) {
  * Reads this chat's items. With quiet refresh, polls, hub events and changes all join the read
  * on its way instead of stacking up 1 MB reads that time out behind each other; a caller arriving
  * while one is out gets one more read after it, so it still sees an answer from after it asked.
+ * Changes-only reads (small saves) always go one at a time: each builds on the one before.
  */
 function load(threadId: string): Promise<void> {
   const store = storeOf(threadId);
-  if (!store.quiet) return readOnce(threadId);
+  if (!store.quiet && !hubSmallSavesOn()) return readOnce(threadId);
   if (store.inFlight) {
     store.queued ??= store.inFlight.then(() => {
       store.queued = null;
@@ -190,20 +192,24 @@ async function readFromHub(threadId: string): Promise<void> {
     const small = hubSmallSavesOn();
     const fewer = hubFewerCallsOn() || small;
     const beforeHello = !hubHelloSeen();
-    // Lean, and only what changed since the read this tab holds.
-    const since = small && store.raw !== null && store.loaded ? store.etag : null;
+    // Lean, and only what changed since the read this tab holds. The base and its ETag are taken
+    // together, so the answer only merges onto the read it was asked against.
+    const base = store.raw;
+    const sent = store.etag !== null && store.loaded ? store.etag : null;
+    const since = small && base !== null ? sent : null;
     const path = small
       ? pathOf(threadId) + pageReadQuery({ full: store.full, since })
       : pathOf(threadId);
     response = await fetch(path, {
       cache: "no-store",
       credentials: "same-origin",
-      headers: fewer && store.etag !== null && store.loaded ? { "If-None-Match": store.etag } : {},
+      headers: fewer && sent !== null ? { "If-None-Match": sent } : {},
       signal: AbortSignal.timeout(store.quiet ? QUIET_READ_TIMEOUT_MS : 8000),
     });
     if (response.status === 304) {
       // What is shown is still what the hub has. A change sent meanwhile reads again.
       if (store.pending > 0 || generation !== store.generation) return;
+      if (small && store.etag !== sent) return readWhole(threadId, store);
       store.rev = revOf(response) ?? store.rev;
       readWorked(store);
       if (noteHubRead(store.rev, beforeHello)) setTimeout(() => void load(threadId), 0);
@@ -215,18 +221,12 @@ async function readFromHub(threadId: string): Promise<void> {
     const answer = (await response.json()) as Record<string, unknown>;
     // A change went out while this read was on its way: its answer reads again.
     if (store.pending > 0 || generation !== store.generation) return;
-    const body = !small
-      ? answer
-      : isDelta(answer)
-        ? mergeItemsDelta(store.raw ?? {}, answer)
-        : answer;
-    if (body === null) {
-      // The changes don't fit what this tab holds: read whole again.
-      store.raw = null;
-      store.etag = null;
-      setTimeout(() => void load(threadId), 0);
-      return;
-    }
+    // Changes against a read this tab no longer holds (another read landed meanwhile) or that
+    // don't fit it: read whole again.
+    if (small && isDelta(answer) && (store.raw !== base || store.etag !== since))
+      return readWhole(threadId, store);
+    const body = !small ? answer : isDelta(answer) ? mergeItemsDelta(base ?? {}, answer) : answer;
+    if (body === null) return readWhole(threadId, store);
     store.raw = small ? body : null;
     store.items = parseWorkItems(body);
     store.meta = parseItemsMeta(body);
@@ -248,6 +248,13 @@ async function readFromHub(threadId: string): Promise<void> {
           : readErrorOf(null),
     );
   }
+}
+
+/** Forgets the read this tab holds, so the next read is whole, and starts it. */
+function readWhole(threadId: string, store: Store): void {
+  store.raw = null;
+  store.etag = null;
+  setTimeout(() => void load(threadId), 0);
 }
 
 /** A good read (new items or a 304): no error, and when. */
@@ -328,29 +335,54 @@ function subscribe(threadId: string, listener: () => void) {
   };
 }
 
-/** The most items a tab keeps whole at once; the longest-open one goes lean again. */
-const FULL_ITEMS = 20;
-
 /**
- * An item opened here comes whole from now on. A finished item read lean (its history left
- * out) reads once more, so its card shows the history.
+ * An item opened here comes whole from now on (at most WHOLE_ITEMS_MAX; the longest-open one goes
+ * lean again). A finished item read lean (its history left out) reads once more, so its card shows
+ * the history. False when it still came lean (the read failed): it is dropped from the whole
+ * ones, so asking again retries.
  */
-export function openWholeItem(threadId: string, itemId: string): Promise<void> | null {
+export async function openWholeItem(threadId: string, itemId: string): Promise<boolean> {
   const store = storeOf(threadId);
-  if (store.full.has(itemId)) return null;
+  const lean = () => (store.items.find((entry) => entry.id === itemId)?.hiddenComments ?? 0) > 0;
+  store.full.delete(itemId);
   store.full.add(itemId);
-  while (store.full.size > FULL_ITEMS) store.full.delete(store.full.values().next().value!);
-  const item = store.items.find((entry) => entry.id === itemId);
-  return (item?.hiddenComments ?? 0) > 0 ? load(threadId) : null;
+  while (store.full.size > WHOLE_ITEMS_MAX) store.full.delete(store.full.values().next().value!);
+  if (!lean()) return true;
+  await load(threadId);
+  if (!lean()) return true;
+  store.full.delete(itemId);
+  return false;
 }
 
-/** The card's item comes whole while it's open (with the flag on). */
-export function useWholeItem(threadId: string, item: Pick<WorkItem, "id" | "hiddenComments">) {
+/**
+ * The card's item comes whole while it's open (with the flag on). `failed` while its history
+ * couldn't be loaded; `retry` asks again.
+ */
+export function useWholeItem(
+  threadId: string,
+  item: Pick<WorkItem, "id" | "hiddenComments">,
+): { readonly failed: boolean; readonly retry: () => void } {
   const lean = (item.hiddenComments ?? 0) > 0;
+  // The item whose history last failed to load (state, so the card re-renders to say so).
+  const [failedId, setFailedId] = useState<string | null>(null);
+  const ask = () =>
+    void openWholeItem(threadId, item.id).then((ok) =>
+      setFailedId((current) => (ok ? (current === item.id ? null : current) : item.id)),
+    );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening a finished item loads the history the lean list left out
   useEffect(() => {
-    if (lean && hubSmallSavesOn()) void openWholeItem(threadId, item.id);
+    if (!lean || !hubSmallSavesOn()) return;
+    void openWholeItem(threadId, item.id).then((ok) =>
+      setFailedId((current) => (ok ? (current === item.id ? null : current) : item.id)),
+    );
   }, [threadId, item.id, lean]);
+  return {
+    failed: failedId === item.id && lean,
+    retry: () => {
+      setFailedId(null);
+      ask();
+    },
+  };
 }
 
 /** Test hook: follow one chat's items as a view would; returns the unsubscribe. */
