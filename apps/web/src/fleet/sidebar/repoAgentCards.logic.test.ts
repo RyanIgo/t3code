@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import type { HomeChat, ItemsHomeView } from "../home/itemsHomeData";
+import type { Agent, AgentChat, HomeRepo, RepoTicket } from "../phoneRepos/phoneReposData";
+import { pickRepo, repoAgentCards, stagesLine } from "./repoAgentCards.logic";
+
+const NOW = Date.parse("2026-12-15T12:00:00.000Z");
+
+const chatOf = (over: Partial<AgentChat> & { threadId: string }): AgentChat => ({
+  state: "idle",
+  waitingFor: null,
+  on: null,
+  next: null,
+  ask: null,
+  environmentId: "env",
+  seenAt: "2026-12-15T11:59:00.000Z",
+  ...over,
+});
+
+const agentOf = (role: Agent["role"], name: string, chats: AgentChat[]): Agent => ({
+  role,
+  name,
+  threadId: chats[0]?.threadId ?? null,
+  state: chats[0]?.state ?? "idle",
+  waitingFor: null,
+  on: null,
+  next: null,
+  ask: null,
+  chats,
+});
+
+const counts = (over: Partial<HomeChat["counts"]> = {}): HomeChat["counts"] => ({
+  needsYou: 0,
+  test: 0,
+  agent: 0,
+  added: 0,
+  done: 0,
+  toDeploy: 0,
+  ...over,
+});
+
+const homeChat = (over: Partial<HomeChat> & { threadId: string }): HomeChat => ({
+  environmentId: "env",
+  chat: "A chat",
+  app: "Precon",
+  counts: counts(),
+  needsYou: [],
+  deploy: null,
+  lastAt: "2026-12-15T10:00:00.000Z",
+  ...over,
+});
+
+const ticketOf = (over: Partial<RepoTicket> & { id: string }): RepoTicket => ({
+  app: "Precon",
+  type: "issue",
+  title: "Export drops alternates",
+  who: null,
+  state: "working",
+  waitingFor: null,
+  agent: null,
+  createdAt: "2026-12-14T10:00:00.000Z",
+  updatedAt: "2026-12-15T09:00:00.000Z",
+  ...over,
+});
+
+const repoOf = (over: Partial<HomeRepo> = {}): HomeRepo => ({
+  app: "Precon",
+  now: null,
+  open: 0,
+  inNow: 0,
+  roster: [],
+  tickets: [],
+  ...over,
+});
+
+const itemsOf = (chats: HomeChat[]): ItemsHomeView => ({
+  repos: [{ app: "Precon", chats }],
+  totals: { needsYou: 0, test: 0, agent: 0, toDeploy: 0 },
+});
+
+describe("side panel agent cards", () => {
+  it("lists the agents in roster order with their Work Items by stage", () => {
+    const repo = repoOf({
+      roster: [
+        agentOf("frontend", "Front-end developer", [
+          chatOf({ threadId: "fe", state: "working", on: "bid grid" }),
+        ]),
+        agentOf("developer", "Developer", []),
+      ],
+    });
+    const items = itemsOf([
+      homeChat({ threadId: "fe", counts: counts({ agent: 3, test: 1, toDeploy: 2 }) }),
+    ]);
+    const cards = repoAgentCards(repo, items, NOW);
+    expect(cards.map((card) => card.title)).toEqual(["Front-end developer", "Developer"]);
+    expect(cards[0]).toMatchObject({
+      state: "working",
+      on: "bid grid",
+      threadId: "fe",
+      lastAt: "2026-12-15T11:59:00.000Z",
+    });
+    expect(stagesLine(cards[0]!.stages)).toBe("3 building · 1 to test · 2 to release");
+    expect(cards[1]).toMatchObject({ state: "none", threadId: null, question: null });
+  });
+
+  it("puts the question waiting on Rigo on the card, linked to its item", () => {
+    const repo = repoOf({
+      roster: [agentOf("developer", "Developer", [chatOf({ threadId: "dev" })])],
+    });
+    const items = itemsOf([
+      homeChat({
+        threadId: "dev",
+        counts: counts({ needsYou: 2 }),
+        needsYou: [
+          { id: "a", number: 12, title: "Show closed RFIs", why: "Question", urgent: true },
+          { id: "b", number: 14, title: "Other", why: "To test", urgent: false },
+        ],
+      }),
+    ]);
+    const [card] = repoAgentCards(repo, items, NOW);
+    expect(card).toMatchObject({
+      state: "you",
+      question: { text: "#12 Show closed RFIs · Question", number: 12, urgent: true },
+      moreQuestions: 1,
+    });
+  });
+
+  it("prefers the chat's own ask, which opens the chat", () => {
+    const repo = repoOf({
+      roster: [
+        agentOf("developer", "Developer", [chatOf({ threadId: "dev", ask: "Ship it today?" })]),
+      ],
+    });
+    const items = itemsOf([
+      homeChat({
+        threadId: "dev",
+        needsYou: [{ id: "a", number: 12, title: "T", why: "Question", urgent: false }],
+      }),
+    ]);
+    const [card] = repoAgentCards(repo, items, NOW);
+    expect(card?.question).toEqual({ text: "Ship it today?", number: null, urgent: false });
+    expect(card?.moreQuestions).toBe(1);
+  });
+
+  it("adds the repo's other chats with open Work Items, questions first, and skips idle ones", () => {
+    const repo = repoOf({
+      roster: [agentOf("developer", "Developer", [chatOf({ threadId: "dev" })])],
+      otherChats: [
+        {
+          threadId: "busy",
+          title: "Dev thread",
+          machine: null,
+          environmentId: "env",
+          working: true,
+          ticket: null,
+        },
+      ],
+    });
+    const items = itemsOf([
+      homeChat({ threadId: "dev" }),
+      homeChat({ threadId: "busy", chat: "Dev thread", counts: counts({ agent: 4 }) }),
+      homeChat({
+        threadId: "asks",
+        chat: "Side chat",
+        counts: counts({ needsYou: 1 }),
+        needsYou: [{ id: "q", number: 0, title: "Agent asks", why: "Question", urgent: false }],
+        lastAt: "2026-12-14T10:00:00.000Z",
+      }),
+      homeChat({ threadId: "quiet", chat: "Quiet", counts: counts({ done: 9 }) }),
+    ]);
+    const cards = repoAgentCards(repo, items, NOW);
+    expect(cards.map((card) => card.key)).toEqual(["agent:developer", "chat:asks", "chat:busy"]);
+    expect(cards[1]).toMatchObject({
+      state: "you",
+      question: { text: "Agent asks · Question", number: null },
+    });
+    expect(cards[2]).toMatchObject({ state: "working", running: true });
+  });
+
+  it("counts a chat with no repo set when the hub lists it as one of the repo's chats", () => {
+    const repo = repoOf({
+      otherChats: [
+        { threadId: "loose", title: "Loose", machine: null, environmentId: "env", ticket: null },
+      ],
+    });
+    const items: ItemsHomeView = {
+      repos: [
+        {
+          app: null,
+          chats: [homeChat({ threadId: "loose", app: null, counts: counts({ agent: 2 }) })],
+        },
+        {
+          app: "Other",
+          chats: [homeChat({ threadId: "x", app: "Other", counts: counts({ agent: 1 }) })],
+        },
+      ],
+      totals: { needsYou: 0, test: 0, agent: 0, toDeploy: 0 },
+    };
+    expect(repoAgentCards(repo, items, NOW).map((card) => card.key)).toEqual(["chat:loose"]);
+  });
+
+  it("ends with the open tickets; one waiting on Rigo shows what for", () => {
+    const repo = repoOf({
+      tickets: [
+        ticketOf({ id: "T-1", state: "you", waitingFor: "Which job?", agent: "tk" }),
+        ticketOf({ id: "T-2", state: "closed" }),
+      ],
+    });
+    const items = itemsOf([homeChat({ threadId: "tk", counts: counts({ agent: 1 }) })]);
+    const cards = repoAgentCards(repo, items, NOW);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({
+      kind: "ticket",
+      title: "T-1 · Export drops alternates",
+      state: "you",
+      threadId: "tk",
+      question: { text: "Which job?", number: null },
+    });
+  });
+
+  it("works before the Work Items summary loads", () => {
+    const repo = repoOf({
+      roster: [agentOf("developer", "Developer", [chatOf({ threadId: "dev", state: "waiting" })])],
+    });
+    const [card] = repoAgentCards(repo, null, NOW);
+    expect(card).toMatchObject({ state: "you", question: null });
+    expect(stagesLine(card!.stages)).toBeNull();
+  });
+});
+
+describe("side panel repo picker", () => {
+  const repos = [repoOf({ app: "Precon" }), repoOf({ app: "BizDev Leads" })];
+  it("keeps the remembered repo while it exists", () => {
+    expect(pickRepo(repos, "BizDev Leads")).toBe("BizDev Leads");
+  });
+  it("falls back to the first repo", () => {
+    expect(pickRepo(repos, "Gone")).toBe("Precon");
+    expect(pickRepo(repos, null)).toBe("Precon");
+    expect(pickRepo([], null)).toBeNull();
+  });
+});
