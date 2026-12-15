@@ -215,14 +215,16 @@ export function chatPlaces(reports, records = []) {
   const chats = new Map();
   for (const report of reports)
     for (const thread of Array.isArray(report.threads) ? report.threads : [])
-      if (thread?.id)
+      if (thread?.id) {
+        const activeAt = threadActiveAt(thread);
         chats.set(thread.id, {
           environmentId: report.environmentId,
           title: thread.title ?? null,
           machine: report.machine ?? null,
           // Only when the thread carries its times (older reports don't).
-          ...(threadActiveAt(thread) ? { activeAt: threadActiveAt(thread) } : {}),
+          ...(activeAt ? { activeAt } : {}),
         });
+      }
   for (const record of records) {
     const chat = record?.chat;
     if (!chat?.threadId || !chat.environmentId || chats.has(chat.threadId)) continue;
