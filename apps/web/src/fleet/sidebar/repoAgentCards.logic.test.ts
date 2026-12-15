@@ -317,7 +317,7 @@ describe("side panel cards: helpers and titles", () => {
   };
 
   it("carries the hub's crew and titles onto the dev thread's card, with its helpers' asks", () => {
-    const [card] = repoAgentCards(repo, items, NOW, { crew: true });
+    const [card] = repoAgentCards(repo, items, NOW);
     expect(card?.crew).toHaveLength(3);
     expect(card?.helperAsks).toBe(1);
     expect(crewLine(card!)).toBe("1 working · 1 waiting · 1 done · +2 more · 1 asking you");
@@ -332,10 +332,7 @@ describe("side panel cards: helpers and titles", () => {
         { threadId: "h1", title: "Helper", machine: null, environmentId: "env", ticket: null },
       ],
     });
-    const keys = (crew: boolean) =>
-      repoAgentCards(listed, items, NOW, { crew }).map((card) => card.key);
-    expect(keys(true)).toEqual(["agent:frontend"]);
-    expect(keys(false)).toEqual(["agent:frontend", "chat:h1"]);
+    expect(repoAgentCards(listed, items, NOW).map((card) => card.key)).toEqual(["agent:frontend"]);
   });
 
   it("says nothing with no helpers and no titles", () => {

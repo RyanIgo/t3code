@@ -37,9 +37,8 @@ import {
 import { NeedsGroupsLine, useNeedsYouCount } from "../needs/needsCount";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
-import { useReleaseFlag } from "../releaseFlags";
 import { useSidebarMobile } from "~/components/ui/sidebar";
-import { PANEL_CARDS_FLAG, RepoAgentPanel } from "./RepoAgentCards";
+import { RepoAgentPanel } from "./RepoAgentCards";
 import { PinnedList, type PinnedChatInfo, SidebarViewSwitch, useSidebarView } from "./SidebarViews";
 
 /**
@@ -167,7 +166,6 @@ export function FleetSidebarList({
   const hub = useHubSidebar();
   const homeRepos = useHubHome().repos;
   const repoApps = homeRepos.map((repo) => repo.app);
-  const repoCards = useReleaseFlag(PANEL_CARDS_FLAG);
   const { needs, reminders = [] } = useNeeds();
   const needsYou = useNeedsYouCount();
   const [collapsed, setCollapsed] = useLocalStorage<readonly string[], readonly string[]>(
@@ -367,7 +365,7 @@ export function FleetSidebarList({
 
   const sections = buildByRepo(chats, hub, repoApps);
   const byRepo = (
-    <div className={cn("flex flex-col gap-1", !repoCards && "px-2")} aria-label="Chats by repo">
+    <div className="flex flex-col gap-1" aria-label="Chats by repo">
       {sections.map((section) => {
         const isCollapsed = collapsed.includes(section.app);
         const doneOpen = openDone.includes(section.app);
@@ -458,7 +456,6 @@ export function FleetSidebarList({
       })}
     </div>
   );
-  if (!repoCards) return byRepo;
   return (
     <div className="px-2">
       <RepoAgentPanel
