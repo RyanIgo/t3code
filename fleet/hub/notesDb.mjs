@@ -259,6 +259,9 @@ export function openNotesDb(file) {
     onChange: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
     prune: (now = Date.now(), keepMs = CHANGE_KEEP_MS) =>
       prune.run(new Date(now - keepMs).toISOString()).changes,
+    /** A store mark (e.g. the Postgres version this copy last matched), or null. */
+    mark: (name) => getMeta.get(`mark:${name}`)?.value ?? null,
+    setMark: (name, value) => void setMeta.run(`mark:${name}`, String(value)),
     /** A consistent copy of the whole database, while it keeps serving. */
     backup: (path) => NodeSqlite.backup(db, path),
     close: () => db.close(),

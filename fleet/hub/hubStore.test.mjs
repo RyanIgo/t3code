@@ -27,6 +27,7 @@ function fakePg({ down = false } = {}) {
     version: 0,
     saves: 0,
     imported: false,
+    backfilled: () => fake.imported || fake.version > 0,
     read: () => ({
       version: fake.version,
       updatedAt: null,
@@ -282,5 +283,148 @@ describe("openHubStore", () => {
     expect(
       storeNeeds({ readOnly: false, lastCheck: { at: "2026-12-15T10:00:00Z", drift: 2 } }, "t")[0],
     ).toMatchObject({ id: "hub:store:drift", urgent: false });
+  });
+
+  describe("pg start on a database that isn't ready", () => {
+    /** SQLite holding one Work Item, as a live hub does. */
+    const withItem = () => {
+      const sqlite = seeded();
+      sqlite.change((doc) => {
+        doc.workItems = { "thread:dev": { items: [{ id: "1", title: "Keep me" }] } };
+      }, "x");
+      return sqlite;
+    };
+    const item = (sqlite) => JSON.parse(sqlite.read().document).workItems?.["thread:dev"];
+
+    it("an empty Postgres never becomes primary nor erases SQLite: the hub runs as shadow", async () => {
+      const sqlite = withItem();
+      const pg = fakePg(); // reachable, version 0, no document, not backfilled
+      const store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+      expect(item(sqlite)).toEqual({ items: [{ id: "1", title: "Keep me" }] });
+      expect(store.read().version).toBe(sqlite.read().version);
+      expect(store.status()).toMatchObject({
+        mode: "shadow",
+        readOnly: false,
+        refused: { requested: "pg", reason: "Postgres has no completed backfill" },
+      });
+      expect(storeNeeds(store.status(), "t").map((need) => need.id)).toContain(
+        "hub:store:pg-refused",
+      );
+      // Saves go to SQLite, and Postgres is backfilled and follows.
+      await store.change((doc) => void (doc.work.t1 = { on: "a" }), "x");
+      await store.flush();
+      expect(pg.doc.workItems["thread:dev"].items[0].title).toBe("Keep me");
+      expect(pg.doc.work.t1).toEqual({ on: "a" });
+      await store.close();
+    });
+
+    it("a Postgres behind SQLite is refused the same way", async () => {
+      const sqlite = withItem();
+      const pg = fakePg();
+      pg.imported = true;
+      pg.doc = { apps: {}, work: {} }; // backfilled before the item existed
+      pg.version = 50; // its own counter: a bigger number doesn't make it newer
+      const store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+      expect(item(sqlite).items[0].title).toBe("Keep me");
+      expect(store.status()).toMatchObject({
+        mode: "shadow",
+        refused: { reason: "Postgres is behind SQLite" },
+      });
+      await store.flush();
+      expect(pg.doc.workItems["thread:dev"].items[0].title).toBe("Keep me");
+      await store.close();
+    });
+
+    it("a backfilled Postgres in step with SQLite is primary, as before", async () => {
+      const sqlite = withItem();
+      const pg = fakePg();
+      pg.imported = true;
+      pg.doc = JSON.parse(sqlite.read().document);
+      pg.version = 7;
+      const store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+      expect(store.status()).toMatchObject({ mode: "pg", readOnly: false });
+      expect(store.status().refused).toBeUndefined();
+      await store.change((doc) => void (doc.work.t1 = { on: "a" }), "x");
+      expect(pg.version).toBe(8);
+      expect(item(sqlite).items[0].title).toBe("Keep me");
+      expect(JSON.parse(sqlite.read().document).work.t1).toEqual({ on: "a" });
+      await store.close();
+    });
+
+    it("a Postgres ahead of a mirror that missed writes stays primary; the mirror never goes back", async () => {
+      const sqlite = withItem();
+      const pg = fakePg();
+      pg.imported = true;
+      pg.doc = JSON.parse(sqlite.read().document);
+      pg.version = 7;
+      let store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+      await store.change((doc) => void (doc.work.t1 = { on: "a" }), "x"); // pg 8, mirrored
+      await store.close();
+      // A write SQLite never got (the mirror failed): Postgres is ahead, SQLite unchanged since.
+      pg.doc.work.t2 = { on: "b" };
+      pg.version = 9;
+      store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+      expect(store.status()).toMatchObject({ mode: "pg" });
+      expect(JSON.parse(sqlite.read().document).work.t2).toEqual({ on: "b" });
+      await store.close();
+      // An older Postgres (e.g. restored from an old copy) is refused, and SQLite keeps its notes.
+      pg.doc = { apps: {}, work: {} };
+      pg.version = 3;
+      store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+      expect(store.status()).toMatchObject({ mode: "shadow" });
+      expect(item(sqlite).items[0].title).toBe("Keep me");
+      await store.close();
+    });
+  });
+});
+
+// The same start on the real Postgres store, in-process (HUB_TEST_PGLITE names a
+// @electric-sql/pglite module), as the auditor's replay. Skipped without it.
+const pgliteModule = process.env.HUB_TEST_PGLITE;
+describe.skipIf(!pgliteModule)("pg start on the real store (PGlite)", () => {
+  it("an empty, reachable Postgres: SQLite's item survives and the hub runs as shadow", async () => {
+    const NodeFS = await import("node:fs");
+    const NodePath = await import("node:path");
+    const { openPgStore } = await import("./pgStore.mjs");
+    const { PGlite } = await import(pgliteModule);
+    const db = new PGlite();
+    await db.exec(
+      NodeFS.readFileSync(NodePath.join(import.meta.dirname, "migrations", "001_core.sql"), "utf8"),
+    );
+    const query = (text, values) =>
+      db
+        .query(text, values)
+        .then((result) => ({ rows: result.rows, rowCount: result.affectedRows }));
+    const pool = { connect: async () => ({ query, release() {} }) };
+    const sqlite = seeded();
+    sqlite.change((doc) => {
+      doc.workItems = { "thread:dev": { items: [{ id: "1", title: "Keep me" }] } };
+    }, "x");
+    const store = await openHubStore({
+      mode: "pg",
+      sqlite,
+      openPg: async () => ({ store: await openPgStore({ pool }), check: async () => ({}) }),
+      isUnreachable,
+    });
+    expect(JSON.parse(sqlite.read().document).workItems["thread:dev"].items[0].title).toBe(
+      "Keep me",
+    );
+    expect(store.status()).toMatchObject({ mode: "shadow", refused: { requested: "pg" } });
+    await store.flush();
+    await store.close();
+    // Backfilled from SQLite, so a later start with HUB_STORE=pg finds it in step.
+    const again = await openPgStore({ pool });
+    expect(JSON.parse(again.read().document).workItems["thread:dev"].items[0].title).toBe(
+      "Keep me",
+    );
+    const next = await openHubStore({
+      mode: "pg",
+      sqlite,
+      openPg: async () => ({ store: again, check: async () => ({}) }),
+      isUnreachable,
+    });
+    expect(next.status()).toMatchObject({ mode: "pg", readOnly: false });
+    await next.close();
+    await db.close();
   });
 });

@@ -4,6 +4,8 @@
 // interface, so the hub's routes don't know which one runs. SQLite is written in every mode, so the
 // change feed, the desknotes event and desknotes.json keep coming from it.
 
+import { entriesOf } from "./hubRows.mjs";
+
 export const STORE_MODES = /** @type {const} */ (["sqlite", "shadow", "pg"]);
 /** @typedef {typeof STORE_MODES[number]} StoreMode */
 export const UNREACHABLE = "Hub database unreachable; nothing was saved";
@@ -64,6 +66,15 @@ export function changesBody(sqlite, params) {
   return { status: 200, body: { rev: events.length === limit && last ? last.rev : rev, events } };
 }
 
+/** Whether two documents hold the same entries (the store check's comparison, storeCheck.mjs). */
+function sameEntries(/** @type {any} */ a, /** @type {any} */ b) {
+  const ours = entriesOf(a);
+  const theirs = entriesOf(b);
+  if (ours.size !== theirs.size) return false;
+  for (const [id, value] of ours) if (theirs.get(id) !== value) return false;
+  return true;
+}
+
 /** The document a store record holds, parsed (an empty store: {}). */
 const parsed = (/** @type {{ document?: string | null }} */ record) =>
   record?.document ? JSON.parse(record.document) : {};
@@ -106,6 +117,8 @@ export async function openHubStore({
       lastAt: /** @type {string | null} */ (null),
     },
     lastCheck: /** @type {any} */ (null),
+    /** Why HUB_STORE=pg runs as shadow: Postgres not backfilled, empty or behind SQLite. */
+    refused: /** @type {{ requested: string, reason: string, at: string } | null} */ (null),
   };
   /** @type {(() => void) | null} */
   let retry = null;
@@ -126,6 +139,7 @@ export async function openHubStore({
     readOnly: state.readOnly,
     reason: state.reason,
     ...(state.mode === "shadow" ? { shadow: { ...state.shadow, connected: Boolean(pg) } } : {}),
+    ...(state.refused ? { refused: state.refused } : {}),
     ...(state.lastCheck ? { lastCheck: state.lastCheck } : {}),
   });
 
@@ -168,6 +182,12 @@ export async function openHubStore({
     }
   }
 
+  /** Records that Postgres (at its version now) holds what SQLite held at `sqliteVersion`. */
+  function markInStep(/** @type {number} */ sqliteVersion) {
+    sqlite.setMark?.("pgVersion", pg.read().version);
+    sqlite.setMark?.("sqliteVersion", sqliteVersion);
+  }
+
   // Shadow: Postgres follows SQLite, best effort; a failed write is counted, never a failed request.
   let syncing = /** @type {Promise<void> | null} */ (null);
   let again = false;
@@ -182,13 +202,15 @@ export async function openHubStore({
       for (;;) {
         again = false;
         try {
+          const synced = sqlite.read();
           const outcome = await pg.save({
             baseVersion: pg.read().version,
-            document: parsed(sqlite.read()),
+            document: parsed(synced),
             by: "shadow",
             action: "shadow",
           });
           if (outcome?.conflict) throw new Error("conflict");
+          markInStep(synced.version);
           state.shadow.synced += 1;
           state.shadow.lastAt = new Date().toISOString();
         } catch (error) {
@@ -217,31 +239,48 @@ export async function openHubStore({
     await syncShadow();
   }
 
+  /** The shadow store's methods: SQLite answers, Postgres follows. */
+  const shadowMethods = {
+    read: sqlite.read,
+    save: sqlite.save,
+    change: sqlite.change,
+  };
+  let following = false;
+  /** Starts following SQLite's saves (once). */
+  function follow() {
+    if (following) return;
+    following = true;
+    sqlite.onChange(() => void syncShadow());
+  }
+  const prune = (
+    /** @type {number | undefined} */ now,
+    /** @type {number | undefined} */ keepMs,
+  ) => {
+    pg?.prune?.(now).catch((/** @type {unknown} */ error) =>
+      log("hub database prune failed", { error: String(error) }),
+    );
+    return sqlite.prune(now, keepMs);
+  };
+  const close = async () => {
+    closed = true;
+    retry?.();
+    await (syncing ?? Promise.resolve());
+    await pg?.close?.();
+    await pool.close?.();
+  };
+
   if (mode === "shadow") {
     afterConnect = () => void backfillShadow();
-    sqlite.onChange(() => void syncShadow());
+    follow();
     if (await connect()) await backfillShadow();
     return {
       ...base,
-      read: sqlite.read,
-      save: sqlite.save,
-      change: sqlite.change,
-      prune: (/** @type {number | undefined} */ now, /** @type {number | undefined} */ keepMs) => {
-        pg?.prune?.(now).catch((/** @type {unknown} */ error) =>
-          log("hub database prune failed", { error: String(error) }),
-        );
-        return sqlite.prune(now, keepMs);
-      },
+      ...shadowMethods,
+      prune,
       status,
       check: () => runCheck(),
       flush: () => syncing ?? Promise.resolve(),
-      close: async () => {
-        closed = true;
-        retry?.();
-        await (syncing ?? Promise.resolve());
-        await pg?.close?.();
-        await pool.close?.();
-      },
+      close,
     };
   }
 
@@ -257,24 +296,74 @@ export async function openHubStore({
     state.readOnly = false;
     state.reason = null;
   }
-  /** SQLite takes Postgres's document after a commit, so a rollback loses nothing. */
+  /**
+   * SQLite takes Postgres's document after a commit, so a rollback loses nothing. Never a missing
+   * or empty document, nor one older than the Postgres version SQLite already holds.
+   */
   function mirror() {
     try {
-      const record = sqlite.read();
+      const record = pg.read();
+      const doc = parsed(record);
+      const held = Number(sqlite.mark?.("pgVersion") ?? 0);
+      if (!record.document || Object.keys(doc).length === 0 || record.version < held) {
+        log("sqlite mirror refused", { version: record.version, held, empty: !record.document });
+        return;
+      }
       const outcome = sqlite.save({
-        baseVersion: record.version,
-        document: parsed(pg.read()),
+        baseVersion: sqlite.read().version,
+        document: doc,
         by: "pg-mirror",
       });
       if (outcome?.conflict) log("sqlite mirror conflict", {});
+      else markInStep(sqlite.read().version);
     } catch (error) {
       log("sqlite mirror failed", { error: String(error) });
     }
   }
-  /** @param {() => Promise<any>} write */
-  async function write(write) {
-    if (!pg || state.readOnly) {
-      if (pg) probe();
+  /**
+   * Why Postgres may not be primary, or null. It must hold a completed backfill and a document, and
+   * hold everything SQLite does: the same document, or a newer one SQLite only missed mirroring
+   * (SQLite unchanged since it last matched Postgres, and Postgres at or past that version).
+   */
+  function primaryRefusal() {
+    const record = pg.read();
+    if (pg.backfilled && !pg.backfilled()) return "Postgres has no completed backfill";
+    if (!record.document || Object.keys(parsed(record)).length === 0)
+      return "Postgres holds no notes";
+    const ours = sqlite.read();
+    if (sameEntries(parsed(record), parsed(ours))) return null;
+    const pgMark = sqlite.mark?.("pgVersion");
+    const sqliteMark = sqlite.mark?.("sqliteVersion");
+    if (
+      pgMark !== null &&
+      pgMark !== undefined &&
+      Number(sqliteMark) === ours.version &&
+      record.version >= Number(pgMark)
+    )
+      return null;
+    return "Postgres is behind SQLite";
+  }
+  let primary = false;
+  /** Postgres becomes primary, or, refused, the hub runs as shadow until Postgres catches up. */
+  async function promote() {
+    const why = primaryRefusal();
+    backOnline();
+    if (!why) {
+      primary = true;
+      mirror();
+      return;
+    }
+    state.mode = "shadow";
+    state.refused = { requested: "pg", reason: why, at: new Date().toISOString() };
+    log("Postgres not made primary; running as shadow", { reason: why });
+    follow();
+    await backfillShadow();
+  }
+  /** @param {() => Promise<any>} write @param {() => any} fallback SQLite's (shadow) */
+  async function write(write, fallback) {
+    if (!primary && state.mode === "shadow") return fallback();
+    if (!pg || !primary || state.readOnly) {
+      if (pg && primary) probe();
       throw unreachableError();
     }
     try {
@@ -310,33 +399,29 @@ export async function openHubStore({
     };
     retry = schedule(attempt, retryMs);
   }
-  afterConnect = () => {
-    backOnline();
-    mirror();
-  };
+  afterConnect = () => void promote();
   if (!(await connect())) goReadOnly("Postgres could not be opened at start");
-  else mirror();
+  else await promote();
 
   return {
     ...base,
-    // Out of reach at start: the screens read SQLite's copy until Postgres opens.
-    read: () => (pg ? pg.read() : sqlite.read()),
-    save: (/** @type {any} */ input) => write(() => pg.save(input)),
-    change: (/** @type {any} */ edit, /** @type {any} */ by) => write(() => pg.change(edit, by)),
-    prune: (/** @type {number | undefined} */ now, /** @type {number | undefined} */ keepMs) => {
-      pg?.prune?.(now).catch((/** @type {unknown} */ error) =>
-        log("hub database prune failed", { error: String(error) }),
-      );
-      return sqlite.prune(now, keepMs);
-    },
+    // Not primary (out of reach at start, or refused): the screens read SQLite.
+    read: () => (primary ? pg.read() : sqlite.read()),
+    save: (/** @type {any} */ input) =>
+      write(
+        () => pg.save(input),
+        () => sqlite.save(input),
+      ),
+    change: (/** @type {any} */ edit, /** @type {any} */ by) =>
+      write(
+        () => pg.change(edit, by),
+        () => sqlite.change(edit, by),
+      ),
+    prune,
     status,
     check: () => runCheck(),
-    close: async () => {
-      closed = true;
-      retry?.();
-      await pg?.close?.();
-      await pool.close?.();
-    },
+    flush: () => syncing ?? Promise.resolve(),
+    close,
   };
 
   /** Postgres against SQLite, entry by entry (after any shadow write in flight). */
@@ -363,7 +448,7 @@ export const STORE_THREAD = "hub:store";
 /**
  * The store's Needs you entries: read-only (the database is out of reach) and drift found by the
  * last check. Both clear by themselves.
- * @param {{ readOnly?: boolean, reason?: string | null, lastCheck?: { at: string, drift: number } | null } | null | undefined} status
+ * @param {{ readOnly?: boolean, reason?: string | null, lastCheck?: { at: string, drift: number } | null, refused?: { reason: string, at: string } | null } | null | undefined} status
  * @param {string} at
  */
 export function storeNeeds(status, at) {
@@ -389,6 +474,14 @@ export function storeNeeds(status, at) {
     at: since,
   });
   const needs = [];
+  if (status.refused)
+    needs.push(
+      entry(
+        "pg-refused",
+        `HUB_STORE=pg was not used: ${status.refused.reason}. The hub runs as shadow (SQLite first) until Postgres is in step; restart after a clean store check.`,
+        status.refused.at,
+      ),
+    );
   if (status.readOnly)
     needs.push(
       entry(

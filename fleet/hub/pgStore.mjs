@@ -568,6 +568,8 @@ export async function openPgStore({ pool, log = () => {}, historyKeepMs = HISTOR
         backfilled = true;
         return true;
       }),
+    /** Whether the backfill completed (its mark is in the meta table). */
+    backfilled: () => backfilled,
     onChange: (/** @type {(saved: Saved) => void} */ listener) =>
       (listeners.add(listener), () => listeners.delete(listener)),
     /**
