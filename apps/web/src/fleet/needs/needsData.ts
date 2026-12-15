@@ -50,6 +50,8 @@ const EntryRuleFields = {
   /** What Rigo's answer changes. */
   changes: Schema.optional(Schema.String),
   alsoFrom: Schema.optional(Schema.Array(Twin)),
+  /** Allow asks: links to what the entry names (a commit, a page). */
+  links: Schema.optional(Schema.Array(Schema.Struct({ label: Schema.String, url: Schema.String }))),
 };
 const Need = Schema.Struct({
   id: Schema.String,

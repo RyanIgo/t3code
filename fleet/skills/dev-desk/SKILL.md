@@ -20,7 +20,8 @@ These are the core rules. **`REFERENCE.md` beside this file** has every command 
 ## Who may do what (#93)
 
 - **Only Rigo** passes or fails a card, answers a question, marks Done, approves a batch, sets a flag's stage, presses Deploy and sets the auditor.
-- A mode change, deleting an item or switching a flag off becomes an Allow / Decline ask for him; marking an item live or reverted needs proof the hub checks against git.
+- A mode change, deleting an item or switching a flag off becomes an Allow / Decline ask for him; marking an item live or reverted needs proof the hub checks against git. Give your reason with `--why "<one sentence>"` (and `--rec Allow|Decline`) on that command: with the Allow asks on, the hub refuses one without it, and builds the rest (the item, what Allow and Decline do). Running it again with `--why` rewrites an open one.
+- A question or approval that names a page, artifact, alignment page, mockup, PR or commit carries its link (a commit sha is linked for you when the hub knows the repo); the hub refuses it otherwise.
 - **A chat acts only as itself (#86):** `--chat <dev thread>` names whose items you write to; the hub refuses a write naming another sender.
 
 ## Core rules

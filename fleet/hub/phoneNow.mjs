@@ -119,11 +119,18 @@ export function needsView(
         asks.push({
           id: `${threadId}:chat-${ask.id}`,
           ...where,
-          item: { id: `chat-${ask.id}`, number: 0, title: "Asked in the chat" },
+          item: ask.item
+            ? { id: ask.item.id, number: ask.item.number, title: ask.item.title }
+            : { id: `chat-${ask.id}`, number: 0, title: "Asked in the chat" },
           question: null,
           chatAsk: ask.id,
           text: ask.text,
           options: ask.options ?? [],
+          ...(ask.why ? { why: ask.why } : {}),
+          ...(ask.rec ? { rec: ask.rec } : {}),
+          ...(Array.isArray(ask.choices) ? { choices: ask.choices } : {}),
+          ...(ask.changes ? { changes: ask.changes } : {}),
+          ...(ask.links?.length ? { links: ask.links } : {}),
           at: ask.at,
           type: "question",
           role: roleKey(state),

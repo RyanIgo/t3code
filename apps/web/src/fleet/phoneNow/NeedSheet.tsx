@@ -28,6 +28,7 @@ import {
   reminderKey,
 } from "../needs/needsData";
 import { useSeenOnScreen } from "../needs/seenOnScreen";
+import { NeedLinks } from "../needs/NeedLinks";
 import { NeedChoices, NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
@@ -597,6 +598,7 @@ function NeedSheetBody({
       <p className="text-sm whitespace-pre-wrap">{need.text}</p>
       <NeedWhyRec why={need.why} rec={need.rec} />
       <NeedChoices choices={need.choices} changes={need.changes} alsoFrom={need.alsoFrom} />
+      <NeedLinks links={need.links} />
       <p className="text-xs text-muted-foreground">{timeAgo(need.at, props.now)}</p>
       {computer ? (
         <div className="flex items-start gap-2 rounded-lg border border-dashed bg-muted/40 p-3 text-sm">

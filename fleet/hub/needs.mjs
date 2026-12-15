@@ -25,6 +25,8 @@ function withType(need, type, raised) {
   // Entry rules: what each choice does, and what the answer changes.
   if (Array.isArray(raised?.choices)) need.choices = raised.choices;
   if (raised?.changes) need.changes = raised.changes;
+  // Allow asks: the links to what it names (a commit, a page).
+  if (Array.isArray(raised?.links) && raised.links.length) need.links = raised.links;
   return need;
 }
 
@@ -252,7 +254,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
           {
             id: `${threadId}:chat-${ask.id}`,
             ...where,
-            item: null,
+            // An Allow ask names the item it is about, so the entry links it.
+            item: ask.item ?? null,
             chatAsk: ask.id,
             kind: "question",
             urgent: true,
@@ -263,6 +266,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             at: ask.at,
           },
           "question",
+          ask,
         ),
         ask.snoozedUntil,
       );

@@ -26,6 +26,7 @@ import { ItemClosePopover } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { MaybeSettledTag } from "./MaybeSettledTag";
+import { NeedLinks } from "./NeedLinks";
 import { NeedChoices } from "./NeedTypeBadge";
 import { EntryFeedback, EntryHistoryList, RewritingTag } from "./EntryFeedback";
 import { ENTRY_HISTORY_FLAG } from "./entryFeedback.logic";
@@ -134,6 +135,7 @@ function NeedRow(props: {
         </p>
       ) : null}
       <NeedChoices choices={need.choices} changes={need.changes} alsoFrom={need.alsoFrom} />
+      <NeedLinks links={need.links} />
       {feedback && need.entryId ? (
         <div className="mt-2 rounded-lg border bg-card p-2">
           <EntryFeedback

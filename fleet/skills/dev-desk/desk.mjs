@@ -899,7 +899,7 @@ async function items(sub, allArgs) {
   items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
   items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
   items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check; the auditor confirms or disputes it
-  items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted <revert commit sha> | merged-again   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
+  items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted <revert commit sha> | merged-again [--why "<why>" --rec Allow|Decline]   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
   items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] [--server-skip "<why>"] | failed "<why>"   # fleet: done refuses while the hub's server build lacks the release's apps/server or packages changes
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
@@ -1641,7 +1641,13 @@ async function items(sub, allArgs) {
     fail("Only Rigo marks an item Done: add it without --status done.");
   const post = (body) =>
     call(path, { method: "POST", body: JSON.stringify({ ...body, by: "agent", actor }) });
-  const answer = await post(bodies[sub]());
+  // An op that needs Rigo's OK goes to him as Allow / Decline with the agent's reason and pick.
+  const built = bodies[sub]();
+  const answer = await post({
+    ...built,
+    ...(options.why && !("why" in built) ? { why: options.why } : {}),
+    ...(options.rec && !("rec" in built) ? { rec: options.rec } : {}),
+  });
   if (answer.status !== 200)
     fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
   // #93: an op the dev thread may run only with Rigo's OK waits as an Allow / Decline on his list.

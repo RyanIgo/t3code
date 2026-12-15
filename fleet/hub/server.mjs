@@ -2327,6 +2327,7 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       productionHosts: productionHosts(),
       role: roleIn(doc),
       proof,
+      repo: proofSetup(doc, threadId).repo,
       handoffs: HANDOFFS_ON,
       hubFlags: HUB_FLAGS,
     });

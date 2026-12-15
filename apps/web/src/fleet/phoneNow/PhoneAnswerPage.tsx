@@ -14,6 +14,7 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import { chatHref, itemHref } from "../fleetLinks";
+import { ALLOW_ASKS_FLAG, NeedLinks } from "../needs/NeedLinks";
 import { EntryFeedback, EntryHistoryList, RewritingTag } from "../needs/EntryFeedback";
 import { ENTRY_HISTORY_FLAG } from "../needs/entryFeedback.logic";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
@@ -151,6 +152,8 @@ export function AnswerRun(props: {
   const [busy, setBusy] = useState(false);
   // Entry history: the Feedback sub-screen, the history list and the Being rewritten tag.
   const history = useReleaseFlag(ENTRY_HISTORY_FLAG);
+  // Allow asks: the agent's reason shows with what it changes, and the links to what it names.
+  const allowAsks = useReleaseFlag(ALLOW_ASKS_FLAG);
   const [feedbackFor, setFeedbackFor] = useState<string | null>(null);
   const [now] = useState(() => new Date());
   const repoHref = useRepoHref().href;
@@ -319,6 +322,13 @@ export function AnswerRun(props: {
                     rec={ask.rec}
                     alsoFrom={ask.alsoFrom}
                   />
+                  {allowAsks && ask.why && ask.changes ? (
+                    <p className="text-sm leading-snug">
+                      <span className="font-medium text-muted-foreground">Why: </span>
+                      {ask.why}
+                    </p>
+                  ) : null}
+                  <NeedLinks links={ask.links} />
                   {ask.options.length > 0 ? (
                     <div className="flex flex-col gap-2">
                       {ask.options.map((option, index) => {

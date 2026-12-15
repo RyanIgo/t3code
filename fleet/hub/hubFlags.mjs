@@ -6,6 +6,8 @@
 export const HUB_FLAG_IDS = {
   // Each Needs you entry's history, and Rigo's Feedback on it (respond, could be better, fix).
   entryHistory: "84ca802419d4",
+  // Allow / Decline asks carry why, what each answer does and the item; named pages are linked.
+  allowAsks: "a573f2eb81e5",
 };
 
 /** Whether flag `id` is on for this hub. */

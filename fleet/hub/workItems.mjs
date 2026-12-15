@@ -27,6 +27,7 @@ import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
 import { entryFields, INFO_TYPE, needFields } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { checkOp } from "./whoMay.mjs";
+import { allowFields, linkGap } from "./allowAsk.mjs";
 import { ambiguousQuestion, shortQuestionId } from "./questionIds.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
@@ -856,6 +857,8 @@ function changeItemsOnce(current, body, context) {
     productionHosts = [],
     role = null,
     proof = null,
+    // The chat's GitHub repo ("owner/name"), for commit links in an Allow ask.
+    repo = null,
     // #98: the hand-off rules (handoffs.mjs).
     handoffs = false,
     // The hub's own release flags (hubFlags.mjs), by key.
@@ -864,6 +867,9 @@ function changeItemsOnce(current, body, context) {
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
   const op = body?.op;
+  // Allow asks: a question or approval that names a page, artifact, PR or commit links it.
+  const gap = hubFlags.allowAsks === true && isAgent(by) ? namedLinkGap(body, repo) : null;
+  if (gap) return { error: gap };
   // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
   // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.
   if (role) {
@@ -874,7 +880,18 @@ function changeItemsOnce(current, body, context) {
       handoffs,
     });
     if (verdict?.error) return { error: verdict.error };
-    if (verdict?.ask) return askRigoFirst(state, body, { at, by, id, actor, ask: verdict.ask });
+    if (verdict?.ask)
+      return askRigoFirst(state, body, {
+        at,
+        id,
+        actor,
+        ask: verdict.ask,
+        // Allow asks: what the agent wants and why, what each answer does, the item it's about.
+        allow: hubFlags.allowAsks === true,
+        item: findItem(state, body?.item) ?? null,
+        proof,
+        repo,
+      });
     if (op === "auditor-request") {
       // Rigo's own: the chat named (or, from his Allow, the chat that asked) becomes the auditor.
       // #98: the auditor asking again names no chat: it is itself.
@@ -2222,26 +2239,67 @@ function unansweredWait(state, deploy) {
   return !item?.blocked?.answeredAt;
 }
 
+/** What an agent's new question or approval names without its link (linkGap), or null. */
+function namedLinkGap(body, repo) {
+  const op = body?.op;
+  const asking =
+    (op === "comment" && body.kind === "question") ||
+    (op === "block" && (body.kind === "question" || body.kind === "approval") && !body.clear) ||
+    (op === "ask-general" && body.fromChat !== true) ||
+    op === "reask";
+  if (!asking || body.type === INFO_TYPE) return null;
+  const options = Array.isArray(body.options) ? body.options : [];
+  const questions = Array.isArray(body.questions) ? body.questions : [];
+  return linkGap([body.text, body.why, body.changes, ...options, ...questions], { repo });
+}
+
 /**
  * #93: an op an agent may run only with Rigo's OK. It waits as an Allow / Decline ask on his
  * Needs you list (a chat ask carrying the op); it runs, as his, when he taps Allow.
  */
-function askRigoFirst(state, body, { at, id, actor, ask }) {
+function askRigoFirst(state, body, { at, id, actor, ask, allow = false, item, proof, repo }) {
   state.chatAsks ??= [];
   const pendingBody =
     body.op === "auditor-request" ? { ...body, thread: actor ?? body.thread } : { ...body };
   delete pendingBody.by;
+  delete pendingBody.why;
+  delete pendingBody.rec;
+  const fields = allow ? allowFields(body, { item, proof, repo }) : null;
+  if (fields?.error) return { error: fields.error };
   const same = openChatAsks(state).find(
     (entry) => entry.pending && JSON.stringify(entry.pending.body) === JSON.stringify(pendingBody),
   );
+  // Asked again with its reason: the open ask is rewritten in place (same entry, his list keeps it).
+  if (same && fields) {
+    Object.assign(same, {
+      text: fields.text,
+      why: fields.why,
+      rec: fields.rec,
+      choices: fields.choices,
+      changes: fields.changes,
+      links: fields.links,
+      ...(fields.item ? { item: fields.item } : {}),
+    });
+    touch(state, null, at, "agent");
+  }
   if (same) return { state, pending: same };
   const entry = {
     id,
-    text: `Allow? ${ask}`,
+    text: fields?.text ?? `Allow? ${ask}`,
     at,
     answeredAt: null,
     options: [ALLOW, DECLINE],
     pending: { body: pendingBody, actor: actor ?? null, at },
+    ...(fields
+      ? {
+          why: fields.why,
+          rec: fields.rec,
+          choices: fields.choices,
+          changes: fields.changes,
+          links: fields.links,
+          ...(fields.item ? { item: fields.item } : {}),
+        }
+      : {}),
   };
   state.chatAsks = [...state.chatAsks, entry].slice(-MAX_CHAT_ASKS);
   touch(state, null, at, "agent");
@@ -2253,7 +2311,7 @@ function answerPending(state, ask, body, context) {
   const { at, by, id } = context;
   const answer = clip(body.answer, MAX.field) || "got it";
   const allowed = answer.toLowerCase() === ALLOW.toLowerCase();
-  const what = ask.text.replace(/^Allow\? /, "");
+  const what = ask.text.split("\n")[0].replace(/^Allow\? /, "");
   if (!allowed) {
     ask.answeredAt = at;
     ask.answer = answer;
