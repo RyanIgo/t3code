@@ -1159,7 +1159,7 @@ function AgentsAtWork(props: {
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs text-foreground/80">
-                      {roleShort(agent.role)} · {agent.on}
+                      {agent.role === "helper" ? agent.name : roleShort(agent.role)} · {agent.on}
                     </span>
                     <span className="block truncate text-2xs">
                       {[

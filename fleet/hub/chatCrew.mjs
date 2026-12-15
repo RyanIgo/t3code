@@ -43,11 +43,15 @@ const ORDER = { working: 0, waiting: 1, done: 2 };
 export function chatCrew({ threadId, state, threads, children, work, auditor, nowMs }) {
   const byThread = new Map();
   const titleOf = (id) => clip(threads?.get(id)?.thread?.title);
-  const put = (id, entry) => {
+  const seenAt = new Map();
+  const put = (id, entry, at = 0) => {
     if (!id || id === threadId) return;
     const seen = byThread.get(id);
-    // One line per chat: a working claim beats a waiting one beats done.
-    if (seen && ORDER[seen.state] <= ORDER[entry.state]) return;
+    // One line per chat: a working claim beats a waiting one beats done; on a tie, the item it
+    // checked in on last (a helper moves between items).
+    if (seen && ORDER[seen.state] < ORDER[entry.state]) return;
+    if (seen && ORDER[seen.state] === ORDER[entry.state] && (seenAt.get(id) ?? 0) >= at) return;
+    seenAt.set(id, at);
     // Empty fields are left out: every panel polls this summary.
     const member = { thread: id, title: titleOf(id), ...entry };
     for (const key of ["title", "item", "on"]) if (member[key] === null) delete member[key];
@@ -67,12 +71,16 @@ export function chatCrew({ threadId, state, threads, children, work, auditor, no
       else status = "waiting";
       if (status === "done" && nowMs - last > DONE_SHOWN_MS) continue;
       if (status === "waiting" && nowMs - last > STALE_MS) continue;
-      put(helper.thread, {
-        kind: "helper",
-        item: item.number,
-        on: clip(helper.part ? `${item.title} (${helper.part})` : item.title),
-        state: status,
-      });
+      put(
+        helper.thread,
+        {
+          kind: "helper",
+          item: item.number,
+          on: clip(helper.part ? `${item.title} (${helper.part})` : item.title),
+          state: status,
+        },
+        last,
+      );
     }
   }
 
