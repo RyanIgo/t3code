@@ -1,5 +1,6 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { FolderGit2Icon, HouseIcon, RotateCwIcon } from "lucide-react";
+import { HubReadOnlyBanner } from "./HubReadOnlyBanner";
 import { useEffect } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -80,6 +81,7 @@ function RepoProblem(props: { readonly message: string; readonly onRetry?: () =>
       <WorkspacePageHeader electron={isElectron} className="border-b">
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">Repos</h1>
       </WorkspacePageHeader>
+      <HubReadOnlyBanner />
       <div className="flex flex-col gap-3 p-6">
         <p className="text-sm text-muted-foreground">{props.message}</p>
         <div className="flex gap-2">

@@ -240,7 +240,8 @@ describe("openHubStore", () => {
       message: UNREACHABLE,
       status: 503,
     });
-    expect(store.status()).toMatchObject({ readOnly: true });
+    expect(store.status()).toMatchObject({ readOnly: true, since: expect.any(String) });
+    const since = store.status().since;
     // Read-only: refused without trying, while reads keep answering from memory.
     await expect(store.save({ baseVersion: 10, document: {} })).rejects.toMatchObject({
       status: 503,
@@ -252,10 +253,10 @@ describe("openHubStore", () => {
     });
     // The probe asks again while it's down, then the first answer ends read-only.
     await timers.shift()();
-    expect(store.status()).toMatchObject({ readOnly: true });
+    expect(store.status()).toMatchObject({ readOnly: true, since });
     pg.down = false;
     await timers.shift()();
-    expect(store.status()).toMatchObject({ readOnly: false });
+    expect(store.status()).toMatchObject({ readOnly: false, since: null });
     await store.change((doc) => void (doc.work.t1 = { on: "a" }), "x");
     expect(pg.doc.work.t1).toEqual({ on: "a" });
     await store.close();

@@ -1,4 +1,5 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { HubReadOnlyBanner } from "../HubReadOnlyBanner";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -188,6 +189,7 @@ export function DesktopRepoPage(props: {
         ) : null}
         <RepoMenu />
       </WorkspacePageHeader>
+      <HubReadOnlyBanner />
       {page ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-gutter-both">
           <div className="flex max-w-[90rem] flex-col gap-4">

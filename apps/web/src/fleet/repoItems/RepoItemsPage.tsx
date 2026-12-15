@@ -1,4 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
+import { HubReadOnlyBanner } from "../HubReadOnlyBanner";
 import {
   ArrowLeftIcon,
   ChevronLeftIcon,
@@ -279,6 +280,7 @@ function ItemsBody(props: {
           )}
         </Button>
       </WorkspacePageHeader>
+      <HubReadOnlyBanner />
       <div className="flex min-h-0 flex-1">
         {showList ? (
           <ItemsList
