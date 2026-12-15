@@ -27,7 +27,7 @@ import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
 import { entryFields, INFO_TYPE, needFields } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { checkOp } from "./whoMay.mjs";
-import { allowFields, linkGap } from "./allowAsk.mjs";
+import { allowFields, commitLinks, linkGap } from "./allowAsk.mjs";
 import { ambiguousQuestion, shortQuestionId } from "./questionIds.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
@@ -841,7 +841,11 @@ function viewGate(state) {
  */
 export function changeItems(current, body, context) {
   const result = changeItemsOnce(current, body, context);
-  if (result.error || !result.state || context?.hubFlags?.entryHistory !== true) return result;
+  if (result.error || !result.state) return result;
+  // Allow asks: a question let through because the hub links its commits carries those links.
+  if (context?.hubFlags?.allowAsks === true && isAgent(context.by))
+    addCommitLinks(result.state, body, context);
+  if (context?.hubFlags?.entryHistory !== true) return result;
   recordHistory(current, result.state, body, context);
   return result;
 }
@@ -2239,8 +2243,8 @@ function unansweredWait(state, deploy) {
   return !item?.blocked?.answeredAt;
 }
 
-/** What an agent's new question or approval names without its link (linkGap), or null. */
-function namedLinkGap(body, repo) {
+/** An agent's new question or approval's words, or null for any other op. */
+function askedTexts(body) {
   const op = body?.op;
   const asking =
     (op === "comment" && body.kind === "question") ||
@@ -2250,7 +2254,37 @@ function namedLinkGap(body, repo) {
   if (!asking || body.type === INFO_TYPE) return null;
   const options = Array.isArray(body.options) ? body.options : [];
   const questions = Array.isArray(body.questions) ? body.questions : [];
-  return linkGap([body.text, body.why, body.changes, ...options, ...questions], { repo });
+  return [body.text, body.why, body.changes, ...options, ...questions];
+}
+
+/** What an agent's new question or approval names without its link (linkGap), or null. */
+function namedLinkGap(body, repo) {
+  const texts = askedTexts(body);
+  return texts ? linkGap(texts, { repo }) : null;
+}
+
+/**
+ * The commit links the hub built for a question it let through without them (linkGap), put on
+ * the entry it filed, so Needs you and the phone show them.
+ */
+function addCommitLinks(state, body, { id, at, repo = null }) {
+  const texts = askedTexts(body);
+  if (!texts) return;
+  const words = texts.filter((text) => typeof text === "string").join("\n");
+  const links = commitLinks(words, repo)
+    .filter((link) => !words.includes(link.url))
+    .map((link) => ({ label: `Commit ${link.sha}`, url: link.url }));
+  if (links.length === 0) return;
+  const item = body.op === "ask-general" ? state.generalAsks : findItem(state, body.item);
+  const entries =
+    body.op === "reask"
+      ? [findEntry(state, body.entry)?.entry]
+      : body.op === "block"
+        ? [item?.blocked?.at === at ? item.blocked : null]
+        : (item?.comments ?? []).filter(
+            (comment) => comment.id === id || String(comment.id).startsWith(`${id}-`),
+          );
+  for (const entry of entries) if (entry) entry.links = links;
 }
 
 /**

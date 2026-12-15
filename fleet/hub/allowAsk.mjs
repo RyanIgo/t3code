@@ -8,17 +8,28 @@ import { describeOp } from "./whoMay.mjs";
 const clip = (text, max = 300) =>
   typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, max) : "";
 
-const URL = /https?:\/\/\S+/i;
 const SHA = /\b[0-9a-f]{7,40}\b/gi;
-// What a question can name that Rigo needs to open to decide.
+// A hub page (/a/<id>) or a claude.ai artifact: what a page, mockup or alignment link must be.
+const PAGE_LINK = /https?:\/\/\S*(\/a\/[\w-]+|claude\.ai\/\S*artifacts?\/)/i;
+const PR_LINK = /https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/i;
+const COMMIT_LINK = /https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/commits?\/[0-9a-f]{7,40}/i;
+// What a question can name that Rigo needs to open to decide, and the link that opens it.
 const NAMED = [
-  ["an alignment page", /\balignment\b/i],
-  ["a mockup", /\bmock-?ups?\b/i],
-  ["an artifact", /\bartifacts?\b/i],
-  ["a page", /\bpages?\b/i],
-  ["a PR", /\b(PRs?|pull requests?)\b/],
-  ["a commit", /\bcommits?\b/i],
+  ["an alignment page", /\balignment\b/i, PAGE_LINK],
+  ["a mockup", /\bmock-?ups?\b/i, PAGE_LINK],
+  ["an artifact", /\bartifacts?\b/i, PAGE_LINK],
+  ["a page", /\bpages?\b/i, PAGE_LINK],
+  ["a PR", /\b(PRs?|pull requests?)\b/, PR_LINK],
+  ["a commit", /\bcommits?\b/i, COMMIT_LINK],
 ];
+const LINK_HINT = {
+  "an alignment page": "its hub page (…/a/<id>)",
+  "a mockup": "its hub page (…/a/<id>)",
+  "an artifact": "its hub page (…/a/<id>) or artifact link",
+  "a page": "its hub page (…/a/<id>)",
+  "a PR": "its GitHub PR link (…/pull/<n>)",
+  "a commit": "its GitHub commit link (…/commit/<sha>)",
+};
 
 /** A GitHub link per commit sha in `text`, when the repo ("owner/name") is known. */
 export function commitLinks(text, repo) {
@@ -31,17 +42,19 @@ export function commitLinks(text, repo) {
 
 /**
  * Why a question or approval can't go to Rigo as written: it names something to look at (a page,
- * an artifact, an alignment page, a mockup, a PR or a commit) without its link. A commit is fine
- * without one when the hub knows the repo (it builds the link). Null when nothing is missing.
+ * an artifact, an alignment page, a mockup, a PR or a commit) without a link to that very thing:
+ * a page or mockup needs a hub page or artifact link, a PR its GitHub PR link, a commit its commit
+ * link (built by the hub when it knows the repo: see commitLinks). Null when nothing is missing.
  */
 export function linkGap(texts, { repo = null } = {}) {
   const all = texts.filter((text) => typeof text === "string" && text).join("\n");
-  if (!all || URL.test(all)) return null;
-  const named = NAMED.filter(([, word]) => word.test(all)).map(([what]) => what);
-  const missing =
-    repo && commitLinks(all, repo).length > 0 ? named.filter((what) => what !== "a commit") : named;
+  if (!all) return null;
+  const built = commitLinks(all, repo).length > 0;
+  const missing = NAMED.filter(
+    ([what, word, link]) => word.test(all) && !link.test(all) && !(what === "a commit" && built),
+  ).map(([what]) => what);
   if (missing.length === 0) return null;
-  return `It names ${missing.join(" and ")} but gives no link: put the link in the question so Rigo can open it (https://…).`;
+  return `It names ${missing.join(" and ")} but doesn't link it: put ${[...new Set(missing.map((what) => LINK_HINT[what]))].join(" and ")} in the question so Rigo can open it.`;
 }
 
 const named = (item) => (item ? `#${item.number} ${item.title}` : "it");

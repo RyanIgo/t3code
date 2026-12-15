@@ -106,7 +106,7 @@ describe("Allow / Decline asks say what is being allowed and why", () => {
     ).state;
     const body = { ...markLive, why: "The page is approved." };
     expect(run(state, body, 1, "dev", { proof: unchecked }).error).toMatch(
-      /names an alignment page and a page but gives no link/,
+      /names an alignment page and a page but doesn't link it/,
     );
     const linked = run(
       state,
@@ -141,7 +141,7 @@ describe("a question that names something to look at carries its link", () => {
   };
 
   it("refuses one without the link, naming what is missing", () => {
-    expect(run(emptyItems(), ask, 1, "dev").error).toMatch(/alignment page.*no link/);
+    expect(run(emptyItems(), ask, 1, "dev").error).toMatch(/alignment page.*doesn't link it/);
     expect(
       run(emptyItems(), { ...ask, text: `${ask.text} https://t3-hub.example/a/1` }, 1, "dev").error,
     ).toBeUndefined();
@@ -163,5 +163,52 @@ describe("a question that names something to look at carries its link", () => {
     expect(commitLinks("live at b9e8673", REPO)).toEqual([
       { sha: "b9e8673", url: `https://github.com/${REPO}/commit/b9e8673` },
     ]);
+  });
+});
+
+describe("each thing a question names has its own link", () => {
+  const question = (text) => ({
+    op: "ask-general",
+    type: "question",
+    text,
+    options: ["Yes: go ahead as it is", "No: change it first"],
+    rec: "Yes",
+    changes: "Whether the work goes ahead",
+  });
+
+  it("a question naming a commit the hub can link carries that link onto Needs you", () => {
+    const { state } = run(emptyItems(), question("Revert commit 3c36379 before Friday?"), 1, "dev");
+    const [need] = needsList({ [DEV]: state }, new Map(), Date.parse(at(5))).needs;
+    expect(need.links).toEqual([
+      { label: "Commit 3c36379", url: `https://github.com/${REPO}/commit/3c36379` },
+    ]);
+    const [ask] = needsView({ [DEV]: state }, new Map(), [], Date.parse(at(5))).asks;
+    expect(ask.links).toEqual(need.links);
+  });
+
+  it("any URL isn't enough: a mockup needs its page, a PR its PR link", () => {
+    const status = "https://status.example.com/incidents/12";
+    expect(
+      run(emptyItems(), question(`Ship the mockup as it is? ${status}`), 1, "dev").error,
+    ).toMatch(/names a mockup but doesn't link it/);
+    expect(
+      run(emptyItems(), question("Ship the mockup? https://t3-hub.example/a/9f2c1d"), 1, "dev")
+        .error,
+    ).toBeUndefined();
+    expect(run(emptyItems(), question(`Merge the PR now? ${status}`), 1, "dev").error).toMatch(
+      /names a PR but doesn't link it/,
+    );
+    expect(
+      run(
+        emptyItems(),
+        question("Merge the PR now? https://github.com/cfevans/sharepoint-connector/pull/12"),
+        1,
+        "dev",
+      ).error,
+    ).toBeUndefined();
+    // A commit with no repo known needs its commit link, not the PR's.
+    expect(linkGap(["Revert commit 3c36379? https://github.com/cfevans/x/pull/12"])).toMatch(
+      /names a commit/,
+    );
   });
 });

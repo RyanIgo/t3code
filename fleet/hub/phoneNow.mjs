@@ -90,6 +90,7 @@ export function needsView(
       ...(raised.rec ? { rec: raised.rec } : {}),
       ...(Array.isArray(raised.choices) ? { choices: raised.choices } : {}),
       ...(raised.changes ? { changes: raised.changes } : {}),
+      ...(Array.isArray(raised.links) && raised.links.length ? { links: raised.links } : {}),
     };
   };
   // Every need, item questions included: the phone walks those in its Answer tab (asks below).
