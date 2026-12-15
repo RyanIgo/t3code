@@ -2,7 +2,9 @@
 // The notes document as Postgres rows and back (POSTGRES-PLAN.md section 1): every section but
 // workItems as hub_entries rows; each workItems chat as a chats row, its items (and its Agent asks
 // item) as work_items rows, their comments as item_comments rows. Pure: no database here.
-// Table and column names live in TABLES only, so a model change is one edit.
+// Table names come from hubSchema.mjs; the column names the codec writes are in C and the maps below.
+
+import { TABLES as SCHEMA } from "./hubSchema.mjs";
 
 /** @typedef {Record<string, unknown>} Json */
 /** @typedef {Record<string, unknown>} Row */
@@ -10,12 +12,16 @@
 /** @typedef {{ entries: Row[], chats: Row[], workItems: Row[], comments: Row[] }} Rows */
 /** @typedef {{ upserts: Rows, deletes: Rows }} RowDiff */
 
-/** Every table and column name the codec writes. */
+/** The rows tables: names from hubSchema.mjs (one place), with each table's key and JSON columns. */
 export const TABLES = Object.freeze({
-  entries: { name: "hub_entries", key: ["section", "key"], json: ["value"] },
-  chats: { name: "chats", key: ["thread_id"], json: ["state"] },
-  workItems: { name: "work_items", key: ["thread_id", "item_id"], json: ["body"] },
-  comments: { name: "item_comments", key: ["thread_id", "item_id", "comment_id"], json: ["body"] },
+  entries: { name: SCHEMA.entries.name, key: ["section", "key"], json: ["value"] },
+  chats: { name: SCHEMA.chats.name, key: ["thread_id"], json: ["state"] },
+  workItems: { name: SCHEMA.workItems.name, key: ["thread_id", "item_id"], json: ["body"] },
+  comments: {
+    name: SCHEMA.itemComments.name,
+    key: ["thread_id", "item_id", "comment_id"],
+    json: ["body"],
+  },
 });
 const C = Object.freeze({
   section: "section",
@@ -106,6 +112,26 @@ const needId = (/** @type {unknown} */ id, /** @type {string} */ what) => {
   if (typeof id !== "string" || id === "") throw new Error(`${what} has no id`);
   return id;
 };
+
+/**
+ * A document as notesDb entries: "section\u0001key" -> canonical JSON. An object section is a
+ * marker ("{}" under key "") plus one entry per key; any other value is its marker alone.
+ */
+export function entriesOf(/** @type {Json} */ doc) {
+  /** @type {Map<string, string>} */
+  const entries = new Map();
+  for (const [section, value] of Object.entries(doc)) {
+    if (!isObject(value)) {
+      entries.set(`${section}\u0001`, canonical(value));
+      continue;
+    }
+    entries.set(`${section}\u0001`, "{}");
+    for (const [key, inner] of Object.entries(value)) {
+      if (key !== "") entries.set(`${section}\u0001${key}`, canonical(inner));
+    }
+  }
+  return entries;
+}
 
 /** The notes document as rows: { entries, chats, workItems, comments }. */
 export function toRows(/** @type {Json} */ doc) {
