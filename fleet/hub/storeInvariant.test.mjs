@@ -52,6 +52,7 @@ function pausable(pool) {
   const pauses = {
     armed: [],
     failing: [],
+    losing: [],
     failed: 0,
     gates: [],
     seen: 0,
@@ -72,6 +73,14 @@ function pausable(pool) {
           if (/^\s*COMMIT\b/i.test(String(text))) await client.query("ROLLBACK");
           throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
         }
+        const loseAt = pauses.losing.indexOf(pauses.seen);
+        if (loseAt !== -1) {
+          // The statement runs (a COMMIT commits), then the reply is lost with the connection.
+          pauses.losing.splice(loseAt, 1);
+          pauses.failed += 1;
+          await client.query(text, values);
+          throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+        }
         const at = pauses.armed.indexOf(pauses.seen);
         if (at !== -1 && !pauses.flowing) {
           pauses.armed.splice(at, 1);
@@ -88,6 +97,8 @@ function pausable(pool) {
     arm: (n) => pauses.armed.push(pauses.seen + n),
     /** The n-th BEGIN or COMMIT from now fails once with ECONNRESET. */
     failOnce: (n) => pauses.failing.push(pauses.seen + n),
+    /** The n-th BEGIN or COMMIT from now runs, but its reply is lost once (ECONNRESET). */
+    loseReplyOnce: (n) => pauses.losing.push(pauses.seen + n),
     failures: () => pauses.failed,
     release: () => {
       for (const go of pauses.gates.splice(0)) go();
@@ -354,7 +365,7 @@ describe.skipIf(!pgliteThere)("the write lock (PGlite)", () => {
 
 describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlite)", () => {
   /** A shadow or pg store over real SQLite and PGlite whose statements can pause or hang. */
-  async function setup(mode, { failAt = 0, seed = false } = {}) {
+  async function setup(mode, { failAt = 0, loseAt = 0, seed = false } = {}) {
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-shadow-"));
     const database = await scratchPostgres({});
     const pauses = pausable(database.pool);
@@ -390,6 +401,7 @@ describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlit
       await first.close();
     }
     if (failAt) pauses.failOnce(failAt);
+    if (loseAt) pauses.loseReplyOnce(loseAt);
     const store = await open(mode);
     await store.flush();
     const stall = () => {
@@ -407,7 +419,7 @@ describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlit
     const pgState = async () => {
       const reopened = await openPgStore({ pool: database.pool });
       return {
-        work: keysOf(reopened.read().document).sort(),
+        work: JSON.parse(reopened.read().document ?? "{}").work ?? null,
         matched: (await reopened.lastMatch())?.hash ?? null,
       };
     };
@@ -416,7 +428,11 @@ describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlit
       await database.end();
       NodeFS.rmSync(dir, { recursive: true, force: true });
     };
-    return { store, pauses, stall, retries, work, pgWork, pgState, sqlite, end };
+    const reopen = async (as) => {
+      await store.close();
+      return open(as);
+    };
+    return { store, pauses, stall, retries, work, pgWork, pgState, sqlite, reopen, end };
   }
 
   it("a sync paused at BEGIN: the next SQLite save is acknowledged at once", async () => {
@@ -540,37 +556,76 @@ describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlit
     }
   });
 
-  it("one failure at any step (backfill, sync, match record): Postgres converges with no further save", async () => {
-    // Every BEGIN and COMMIT in turn, from loading the store through the backfill, its match
-    // record, one save's sync and that match record.
-    for (let failAt = 1; failAt <= 10; failAt += 1) {
-      const { store, pauses, retries, work, pgState, sqlite, end } = await setup("shadow", {
-        seed: true,
-        failAt,
-      });
-      try {
-        await store.change((doc) => void (doc.work.after = { on: "a" }), "x");
+  it("a lost reply to the backfill's COMMIT, then a delete: Postgres drops it, and a restart doesn't bring it back", async () => {
+    // The auditor's replay: the first backfill's COMMIT runs but its reply is lost (load BEGIN and
+    // COMMIT come first), then a deletion is acknowledged in SQLite.
+    const { store, pauses, retries, sqlite, pgState, reopen, end } = await setup("shadow", {
+      seed: true,
+      loseAt: 4,
+    });
+    try {
+      expect(pauses.failures()).toBe(1);
+      await store.change((doc) => void delete doc.work.seed, "x");
+      await store.flush();
+      for (let round = 0; round < 10 && retries.length > 0; round += 1) {
+        await retries.shift()();
         await store.flush();
-        // Only scheduled retries from here: no save, no restart.
-        for (let round = 0; round < 10 && retries.length > 0; round += 1) {
-          await retries.shift()();
-          await store.flush();
-        }
-        expect({ failAt, fired: pauses.failures() }).toEqual({ failAt, fired: 1 });
-        expect({ failAt, ...(await pgState()) }).toEqual({
-          failAt,
-          work: work().sort(),
-          matched: sqlite.mark("matchHash"),
-        });
-        expect({ failAt, shadow: store.status().shadow.state }).toEqual({
-          failAt,
-          shadow: "in-step",
-        });
-        await store.close();
-      } finally {
-        await end();
       }
+      expect(store.status().shadow).toMatchObject({ state: "in-step", behind: false });
+      expect(await pgState()).toEqual({ work: {}, matched: sqlite.mark("matchHash") });
+      const again = await reopen("shadow");
+      await again.flush();
+      expect(JSON.parse(sqlite.read().document).work).toEqual({});
+      expect(again.status().held).toBeUndefined();
+      await again.close();
+    } finally {
+      await end();
     }
+  });
+
+  it("one failure or lost reply at any step, with edits and deletes: Postgres converges, SQLite unchanged", async () => {
+    // Every BEGIN and COMMIT in turn, from loading the store through the backfill, its match
+    // record and the syncs of an add, a delete and an edit (and their match records). A failure
+    // stops the statement; a lost reply lets it run and drops the answer.
+    for (const how of ["failAt", "loseAt"])
+      for (let at = 1; at <= 14; at += 1) {
+        const { store, pauses, retries, sqlite, pgState, end } = await setup("shadow", {
+          seed: true,
+          [how]: at,
+        });
+        try {
+          await store.change((doc) => void (doc.work.after = { on: "a" }), "x");
+          await store.flush();
+          await store.change((doc) => {
+            delete doc.work.seed;
+            doc.work.after = { on: "b" };
+          }, "x");
+          await store.flush();
+          // Only scheduled retries from here: no save, no restart.
+          for (let round = 0; round < 12 && retries.length > 0; round += 1) {
+            await retries.shift()();
+            await store.flush();
+          }
+          const step = `${how} ${at}`;
+          expect({ step, fired: pauses.failures() }).toEqual({ step, fired: 1 });
+          expect({ step, sqlite: JSON.parse(sqlite.read().document).work }).toEqual({
+            step,
+            sqlite: { after: { on: "b" } },
+          });
+          expect({ step, ...(await pgState()) }).toEqual({
+            step,
+            work: { after: { on: "b" } },
+            matched: sqlite.mark("matchHash"),
+          });
+          expect({ step, shadow: store.status().shadow.state }).toEqual({
+            step,
+            shadow: "in-step",
+          });
+          await store.close();
+        } finally {
+          await end();
+        }
+      }
   });
 
   it("a hung connection in pg mode: the save fails with 503 and the hub goes read-only", async () => {

@@ -448,7 +448,14 @@ async function transaction(
   /** @type {Pool} */ pool,
   /** @type {(client: PoolClient) => Promise<void>} */ work,
 ) {
-  const client = await pool.connect();
+  /** @type {PoolClient} */
+  let client;
+  try {
+    client = await pool.connect();
+  } catch (error) {
+    // No connection, so nothing was sent: the outcome is known (nothing written).
+    throw Object.assign(/** @type {object} */ (error), { beforeBegin: true });
+  }
   try {
     await client.query("BEGIN");
     await work(client);
@@ -494,6 +501,27 @@ export async function openPgStore({
   const listeners = new Set();
   /** @type {{ version: number, updatedAt: string | null, updatedBy: string | null, document: string | null } | null} */
   let cached = null;
+  // A write whose outcome is unknown (any error once it began, a lost COMMIT reply included)
+  // leaves memory possibly wrong: the next write reloads from the database first.
+  let stale = false;
+  /** refresh before a write: failing, the write fails as unreachable (or otherwise) too. */
+  const refreshForWrite = () =>
+    refresh().catch((/** @type {unknown} */ error) => {
+      throw writeError(error);
+    });
+  /** Reloads head, backfill mark and rows from the database (a fresh transaction). */
+  async function refresh() {
+    const fresh = await loadDocument(pool);
+    doc = fresh.doc;
+    head = fresh.head;
+    backfilled = fresh.backfilled;
+    entries = entriesOf(doc);
+    history.clear();
+    const now = Date.now();
+    for (const [id, value] of entries) history.set(id, [{ version: head.version, at: now, value }]);
+    cached = null;
+    stale = false;
+  }
   /** @type {Promise<unknown>} */
   let queue = Promise.resolve();
 
@@ -538,6 +566,7 @@ export async function openPgStore({
         await setMeta(client, { version, updatedAt: at, updatedBy: by ?? "" });
       });
     } catch (error) {
+      if (!(/** @type {any} */ (error)?.beforeBegin)) stale = true;
       log("hub database write failed", { error: String(error), action });
       throw writeError(error);
     }
@@ -590,7 +619,11 @@ export async function openPgStore({
   return {
     read,
     /** A whole document written against `baseVersion` (as notesDb.save); resolves when committed. */
-    save: (/** @type {Parameters<typeof saveNow>[0]} */ input) => enqueue(() => saveNow(input)),
+    save: (/** @type {Parameters<typeof saveNow>[0]} */ input) =>
+      enqueue(async () => {
+        if (stale) await refreshForWrite();
+        return saveNow(input);
+      }),
     /** Lets `edit` change the current document in place, then saves it (the connector's writes). */
     change: (
       /** @type {(doc: Json, at: string) => void} */ edit,
@@ -598,6 +631,7 @@ export async function openPgStore({
       action = "change",
     ) =>
       enqueue(async () => {
+        if (stale) await refreshForWrite();
         const draft = structuredClone(doc);
         edit(draft, new Date().toISOString());
         const result = await saveNow({ baseVersion: head.version, document: draft, by, action });
@@ -608,7 +642,9 @@ export async function openPgStore({
       /** @type {{ version?: number, document?: string | null, updatedAt?: string, updatedBy?: string | null }} */ record,
     ) =>
       enqueue(async () => {
-        if (backfilled || head.version !== 0 || !record?.document) return false;
+        if (stale) await refreshForWrite();
+        // Only into tables that are really empty: never "as if empty" from memory.
+        if (backfilled || head.version !== 0 || entries.size > 0 || !record?.document) return false;
         const next = /** @type {Json} */ (JSON.parse(record.document));
         const version = Math.max(1, Number(record.version) || 1);
         const at = record.updatedAt ?? new Date().toISOString();
@@ -633,6 +669,7 @@ export async function openPgStore({
             });
           });
         } catch (error) {
+          if (!(/** @type {any} */ (error)?.beforeBegin)) stale = true;
           log("hub database backfill failed", { error: String(error) });
           throw writeError(error);
         }
@@ -643,6 +680,12 @@ export async function openPgStore({
         head = { version, updatedAt: at, updatedBy: record.updatedBy ?? "" };
         backfilled = true;
         return true;
+      }),
+    /** What the database holds now, read in a fresh transaction (memory takes it too). */
+    reload: () =>
+      enqueue(async () => {
+        await refresh();
+        return read();
       }),
     /** Whether the backfill completed (its mark is in the meta table). */
     backfilled: () => backfilled,

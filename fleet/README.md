@@ -130,7 +130,9 @@ Runbook for the notes store:
 - **Which mode runs:** `GET /fleet/status` (owner) shows `store.mode`, `readOnly`, `refused`
   (`HUB_STORE=pg` running as shadow while Postgres catches up) and `held`. The two copies are
   compared by content, never by version numbers. When one side still holds exactly their last
-  match, it catches up; Postgres becomes primary only once both hold the same notes.
+  match, it catches up; Postgres becomes primary only once both hold the same notes. Shadow
+  copies one way only, SQLite to Postgres: if Postgres holds notes SQLite doesn't, shadow holds
+  rather than copying them back.
 - **Held:** when both sides changed since they last matched, or there's no shared record of a
   match, the hub holds. SQLite serves and saves; Postgres is left untouched; a Needs you entry
   says why. Nothing automatic leaves a hold. The owner picks the side to keep with
@@ -151,7 +153,10 @@ Runbook for the notes store:
   `store.shadow.behind` is true the hub tries again on its own (every 30 s, backing off to 5 min).
   `store.shadow.state` says where it stands: `needs-backfill` (the first copy into an empty
   Postgres hasn't landed yet), `behind`, `in-step`, `held` or `offline`. Every step (backfill,
-  sync, its match record) retries this way, so no save or restart is needed to catch up.
+  sync, its match record) retries this way, so no save or restart is needed to catch up. When a
+  write's outcome is unknown (the connection dropped after it began, even on its last step),
+  the hub rereads Postgres before its next write or comparison and writes the difference from
+  what Postgres actually holds, deletions included.
 - **Restore:** the hub writes a nightly export to `<HUB_DATA>/backups/notes-<date>.json.gz` (14
   kept); `GET /fleet/store-export` (owner) gives the current notes. Run
   `node fleet/hub/storeRestore.mjs drill <export>` to restore one into a scratch SQLite and a

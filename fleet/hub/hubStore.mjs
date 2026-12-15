@@ -374,6 +374,7 @@ export async function openHubStore({
     if (!pg || closed) return "offline";
     if (state.held) return "held";
     if (needsBackfill) return "needs-backfill";
+    if (unsettled) return "behind";
     if (!inStep) return "offline";
     if (matchUnrecorded || sqliteHash() !== sqlite.mark?.("matchHash")) return "behind";
     return "in-step";
@@ -387,20 +388,53 @@ export async function openHubStore({
   /** The backfill into an empty Postgres; on failure the worker tries again later. */
   async function backfill() {
     needsBackfill = true;
+    const intended = parsed(sqlite.read());
     try {
-      const record = sqlite.read();
-      if (await pg.importOnce(record)) {
+      if (await pg.importOnce(sqlite.read())) {
         log("hub database backfilled", { version: pg.read().version });
-        needsBackfill = false;
-        await recordCommitted(pg, parsed(record));
-      } else needsBackfill = !pg.backfilled || !pg.backfilled();
+        await backfilled(intended);
+        return;
+      }
+      // Not empty after all (pgStore reloaded it): only the notes we meant to put there will do.
+      if (pg.backfilled && pg.backfilled()) {
+        if (sameEntries(parsed(pg.read()), intended)) await backfilled(intended);
+        else hold("Postgres was filled with other notes than SQLite's");
+      }
     } catch (error) {
       shadowFailed(error, "hub database backfill failed");
-      return;
+      unsettled = { doc: intended, backfill: true };
+      await settleUnknown();
     }
-    if (needsBackfill || state.held || pgHash() !== sqlite.mark?.("matchHash")) return;
+  }
+  /** The backfill landed: Postgres holds `intended`, recorded as their match; sync follows. */
+  async function backfilled(/** @type {any} */ intended) {
+    needsBackfill = false;
+    if (!(await recordCommitted(pg, intended))) return;
     inStep = true;
     follow();
+  }
+  // A Postgres write whose outcome is unknown (an error once it began, a lost COMMIT reply).
+  /** @type {{ doc: any, backfill: boolean } | null} */
+  let unsettled = null;
+  /**
+   * Settles an unknown outcome from the database itself (a fresh read, never memory): the write
+   * landed (record the match) or it didn't (the usual rules decide). Unreadable: tried next pass.
+   */
+  async function settleUnknown() {
+    if (!unsettled) return true;
+    const pending = unsettled;
+    try {
+      const fresh = parsed(pg.reload ? await pg.reload() : pg.read());
+      unsettled = null;
+      if (!sameEntries(fresh, pending.doc)) return true;
+      if (pending.backfill) await backfilled(pending.doc);
+      else await recordMatch(pending.doc);
+      return true;
+    } catch (error) {
+      // Still out of reach: the same failure, already counted; tried on the next pass.
+      log("hub database outcome unknown", { error: String(error) });
+      return false;
+    }
   }
   /** While behind, a catch-up pass on a timer, so no new save is needed (30 s, up to 5 min). */
   function scheduleCatchUp() {
@@ -417,6 +451,8 @@ export async function openHubStore({
    * it, so SQLite never waits on Postgres. Postgres takes the latest snapshot (coalescing).
    */
   async function syncOnce() {
+    if (stopSync || state.held) return;
+    if (!(await settleUnknown())) return;
     if (needsBackfill) {
       if (!stopSync) await backfill();
       return;
@@ -456,8 +492,11 @@ export async function openHubStore({
       state.shadow.lastAt = new Date().toISOString();
       catchUpMs = CATCH_UP_MS;
     } catch (error) {
-      // Abandoned (a stalled or refused statement): the catch-up timer tries again later.
+      // Abandoned (a stalled or refused statement, a lost reply): settled from the database, and
+      // the catch-up timer tries again later.
       shadowFailed(error, "shadow write failed");
+      unsettled = { doc: synced, backfill: false };
+      await settleUnknown();
     }
   }
   /** Brings Postgres up to SQLite's document, one write at a time, after the writes before it. */
@@ -488,7 +527,8 @@ export async function openHubStore({
     /** @type {any} */ intended,
     wait = true,
   ) {
-    const committed = parsed(target.read());
+    // Postgres is read back from the database, never from the store's memory.
+    const committed = parsed(target === pg && pg.reload ? await pg.reload() : target.read());
     if (contentHash(committed) !== contentHash(intended)) {
       hold("A write committed other notes than intended");
       return false;
@@ -582,6 +622,9 @@ export async function openHubStore({
     const found = await relation();
     if (mode === "pg") backOnline();
     if (found.kind === "diverged") return hold(found.reason);
+    // Shadow is one-way (SQLite to Postgres): Postgres ahead of SQLite there is a hold.
+    if (found.kind === "pgAhead" && mode !== "pg")
+      return hold("Postgres holds notes SQLite doesn't; shadow only copies SQLite to Postgres");
     if (found.kind === "pgAhead") {
       await (locked ? mirror() : exclusive(mirror));
       if (state.held) return;
