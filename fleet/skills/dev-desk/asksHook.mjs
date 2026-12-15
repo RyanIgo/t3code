@@ -91,7 +91,8 @@ export function questionsInReply(reply) {
       else if (/^\s{2,}\S/.test(line) && found.length > 0) continue;
       else break;
     }
-    return found.map((text) => oneLine(text)).filter((text) => text && !text.endsWith(":"));
+    // #177: whole lines; the check reads all of them and only the display is cut short.
+    return found.map((text) => oneLine(text, Infinity)).filter((text) => text && !text.endsWith(":"));
   }
   const paragraphs = String(reply ?? "")
     .trim()
@@ -102,7 +103,7 @@ export function questionsInReply(reply) {
     .split(/(?<=[?])\s+|\n/)
     .map((part) => part.replace(LIST_ITEM, "$1").trim())
     .filter((part) => part.endsWith("?"))
-    .map((part) => oneLine(part));
+    .map((part) => oneLine(part, Infinity));
 }
 
 /**
@@ -110,8 +111,9 @@ export function questionsInReply(reply) {
  */
 export function itemRefs(text) {
   const plain = String(text ?? "").replace(/\[(?:PR|Issue)\b[^\]]*\]/gi, "");
-  // #177: "#54", and "item 54" / "Work Item 54" written out.
-  return [...plain.matchAll(/(?<![\w/])#(\d+)\b|\bitem\s+#?(\d+)\b/gi)].map((match) =>
+  // #177: "#54", and "Work Item 54" written out. A bare "item 3" is too common in plain prose
+  // ("item 3 of the plan") to mean a Work Item.
+  return [...plain.matchAll(/(?<![\w/])#(\d+)\b|\bwork\s+item\s+#?(\d+)\b/gi)].map((match) =>
     Number(match[1] ?? match[2]),
   );
 }
@@ -139,7 +141,8 @@ export function stalePending(pending, nowMs = Date.now()) {
 // just points Rigo at test cards already waiting: "Test cards waiting, all on the preview: #176
 // card times, #175 live updates", "please try the test cards". Any other clause, in any wording,
 // keeps the line an ask: a little noise beats a lost question.
-const CARD_MENTION = /\btest\s+cards?\b/i;
+// A clause that says "card" is about test cards: its numbers must be cards waiting on Rigo.
+const CARD_MENTION = /\bcards?\b/i;
 const POINTER_WORDS = new Set(
   `please can could would you try test tests testing check run through go look at open the a an all
   these those them it new card cards waiting wait ready posted up is are on in for to of your
@@ -158,6 +161,16 @@ export function clausesOf(text) {
     .filter(Boolean);
 }
 
+/**
+ * #177: every number a pointer clause names: "#176", and bare numbers too ("test card 999",
+ * "Work Item 54"). A pointer has no other use for digits, so each one must be a known item.
+ */
+export function clauseNumbers(text) {
+  return [...String(text ?? "").matchAll(/#(\d+)\b|(?<![\w#])(\d+)(?!\w)/g)].map((match) =>
+    Number(match[1] ?? match[2]),
+  );
+}
+
 const isLabel = (text) => {
   const words = text.trim().split(/\s+/).filter(Boolean);
   return words.length <= 4 && !LABEL_DENY.test(text) && !/[?]/.test(text);
@@ -171,42 +184,80 @@ const isListEntry = (entry) => {
   return ref ? isLabel(ref[1]) : isLabel(text);
 };
 
-/** A clause that is only a list of cards ("#164, #159, #155"), as the tail of a pointer. */
+/** A clause that is only a list ("#164, #159, #155"), continuing the pointer before it. */
 const isListOnly = (clause) =>
-  /#\d+/.test(clause) && clause.split(",").every((entry) => /^\s*#\d+/.test(entry) && isListEntry(entry));
+  /#\d+/.test(clause) &&
+  clause.split(",").every((entry) => /^\s*#\d+/.test(entry) && isListEntry(entry));
 
-/** #177: whether one clause only points at test cards (`afterCard`: a card pointer came before). */
-export function isCardPointer(clause, afterCard = false) {
-  let text = String(clause ?? "")
-    .trim()
-    .replace(/[.!?]+$/, "");
-  // A parenthetical is allowed only as a list of short labels: "(date filter, export, times)".
-  const parens = [...text.matchAll(/\(([^)]*)\)/g)].map((match) => match[1]);
-  if (!parens.every((inner) => inner.split(",").every(isListEntry))) return false;
-  text = text.replace(/\([^)]*\)/g, " ").trim();
-  if (/[?()]/.test(text)) return false;
-  if (afterCard && isListOnly(text)) return true;
-  const colon = text.indexOf(":");
-  const head = colon === -1 ? text : text.slice(0, colon);
-  const tail = colon === -1 ? "" : text.slice(colon + 1);
-  if (!CARD_MENTION.test(head)) return false;
-  const words = head
+// Words an item pointer's head may use besides the card pointer's: "Still open from earlier: #34".
+const ITEM_WORDS = new Set([...POINTER_WORDS, "still", "open", "from", "earlier", "verify"]);
+
+const headWords = (head) =>
+  head
     .toLowerCase()
+    .replace(/\[(?:pr|issue)\b[^\]]*\]/g, " ? ")
+    .replace(/#?\d+\b/g, " ")
     .replace(/[,—–-]/g, " ")
     .split(/\s+/)
     .filter(Boolean);
-  if (!words.every((word) => POINTER_WORDS.has(word) || /^\d+$/.test(word))) return false;
-  return tail.split(",").every(isListEntry);
+
+/**
+ * #177: what one clause points Rigo at, or null when it does anything else.
+ * - "card": it says card(s); every number in it is a card waiting on him (`cards`, never just
+ *   a waiting item), and there is at least one such card.
+ * - "item": no card wording; it names a Work Item, and every number is one waiting on him.
+ * `previous`: the kind of the clause before, which a bare list ("#164, #159 and #140") continues.
+ */
+export function pointerKind(clause, { cards, waiting, previous = null }) {
+  let text = String(clause ?? "")
+    .trim()
+    .replace(/[.!]+$/, "");
+  const numbers = clauseNumbers(text);
+  // A parenthetical is allowed only as a list of short labels: "(date filter, export, times)".
+  const parens = [...text.matchAll(/\(([^)]*)\)/g)].map((match) => match[1]);
+  if (!parens.every((inner) => inner.split(",").every(isListEntry))) return null;
+  text = text.replace(/\([^)]*\)/g, " ").trim();
+  if (/[?()]/.test(text)) return null;
+  const within = (set) => numbers.every((number) => set.has(number));
+  if (previous && isListOnly(text))
+    return within(previous === "card" ? cards : waiting) ? previous : null;
+  const colon = text.indexOf(":");
+  const head = colon === -1 ? text : text.slice(0, colon);
+  const tail = colon === -1 ? "" : text.slice(colon + 1);
+  const words = headWords(head);
+  if (CARD_MENTION.test(text)) {
+    // Card wording makes it a card pointer, never an item pointer.
+    if (cards.size === 0 || !within(cards) || !CARD_MENTION.test(head)) return null;
+    if (!words.every((word) => POINTER_WORDS.has(word))) return null;
+    return tail.split(",").every(isListEntry) ? "card" : null;
+  }
+  // A waiting item: "Test #54 on your computer: ask an agent a question". Its tail says what to
+  // do with that item; it may not ask him anything.
+  if (numbers.length === 0 || !within(waiting)) return null;
+  if (!words.every((word) => ITEM_WORDS.has(word))) return null;
+  // "Still open from earlier: #34": with no number before the colon, the tail is only a list.
+  if (clauseNumbers(head).length === 0) return isListOnly(tail) ? "item" : null;
+  return LABEL_DENY.test(tail) ? null : "item";
 }
 
-/** #177: whether a reply line only points Rigo at test cards: every clause a pointer. */
-export function onlyPointsAtCards(text) {
+/**
+ * #177: whether a reply line only points Rigo at what is already on his list: every clause a
+ * card or item pointer, every number checked against its own kind. No whole-line pass.
+ */
+export function onlyPointers(text, { waiting = [], cards = null } = {}) {
+  const sets = {
+    cards: new Set(Array.isArray(cards) ? cards : []),
+    waiting: new Set(waiting ?? []),
+  };
+  // Dev thread's decision (#177, auditor round 5): pointers are statements. A line with a
+  // question mark anywhere is never exempted here; only "?"-free lines can be pointers.
+  if (String(text ?? "").includes("?")) return false;
   const clauses = clausesOf(withoutMarkdown(text));
   if (clauses.length === 0) return false;
-  let afterCard = false;
+  let previous = null;
   for (const clause of clauses) {
-    if (!isCardPointer(clause, afterCard)) return false;
-    afterCard = true;
+    previous = pointerKind(clause, { ...sets, previous });
+    if (!previous) return false;
   }
   return true;
 }
@@ -227,10 +278,8 @@ export function unfiledQuestions({
     (ask) => ask.kind !== "chat" && startedAt && ask.at && ask.at >= startedAt,
   );
   if (raisedNow) return [];
-  const already = new Set(waiting);
   // #98 gap 8: release batches already on Rigo's list for his Approve (`null`: an older hub).
   const proposed = Array.isArray(batches) ? new Set(batches) : null;
-  const open = (text, refs) => refs.length === 0 || !refs.every((number) => already.has(number));
   return questionsInReply(reply).filter((text) => {
     const plain = withoutMarkdown(text);
     // #98: a line that names any release batch is filed only when every part of it is purely
@@ -238,11 +287,11 @@ export function unfiledQuestions({
     // Anything else on that line keeps the whole line an ask; when unsure, flag.
     if (proposed && BATCH_MENTION.test(plain))
       return !lineParts(plain).every((part) => approvalOnly(part, proposed));
-    const refs = itemRefs(text);
-    // #177: a line that only points at test cards, when this chat has untested cards waiting on
-    // Rigo, is on his list already. `null`: an older hub; flag as before.
-    if (Array.isArray(cards) && cards.length > 0 && onlyPointsAtCards(text)) return false;
-    return open(text, refs);
+    // #54, #177: filed already only when every clause just points at what waits on Rigo (test
+    // cards, or Work Items with a card, block or question open) and every number it names is one
+    // of those. Naming a waiting item doesn't cover a question beside it. `cards` null: an older
+    // hub; only item pointers count.
+    return !onlyPointers(text, { waiting, cards });
   });
 }
 
@@ -317,7 +366,7 @@ export function stopHookDecision({
   if (unfiled.length > 0)
     reason.push(
       `Before you finish: your reply asks Rigo ${unfiled.length === 1 ? "this" : "these"}, and nothing reached him (he may never read the chat):`,
-      ...unfiled.map((text) => `- "${text}"`),
+      ...unfiled.map((text) => `- "${oneLine(text)}"`),
       'File each one now, in one short line, on its Work Item: `items ask <#n> "<question>" "<choice>" "<choice>"` or `items block <#n> approval|question "<what you need>"`; one not about a single item goes on Agent asks: `items ask-general "<question>" "<choice>" "<choice>"`. That puts it on his Needs you list and phone; clear it yourself once he answers. If none needs an answer from him, run `asks none`. Otherwise they go to his Needs you list as they are (on Agent asks when they name no item).',
     );
   if (older.length > 0)

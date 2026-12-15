@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { hubQueryClient } from "./hubQueryClient";
 import { createHubResource } from "./hubResource";
+import { forceHubFewerCalls } from "./hubRealtime";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -69,7 +70,11 @@ describe.each(PATHS)("createHubResource on the $name", ({ legacy }) => {
   describe("periodic refresh (#94)", () => {
     it("re-reads on its timer while refreshWhen allows, so a failed read recovers", async () => {
       vi.useFakeTimers();
-      vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => undefined });
+      vi.stubGlobal("document", {
+        visibilityState: "visible",
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      });
       let answer = () => json({ error: "down" }, 503);
       vi.stubGlobal(
         "fetch",
@@ -99,5 +104,33 @@ describe.each(PATHS)("createHubResource on the $name", ({ legacy }) => {
       expect(resource.current()).toEqual({ owner: true });
       stop();
     });
+  });
+});
+
+describe("the hand-written store's poll", () => {
+  it("stops when the last reader leaves, and starts again with a read", async () => {
+    forceHubFewerCalls(true);
+    vi.useFakeTimers();
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    });
+    const fetchMock = vi.fn(() => Promise.resolve(json({ n: 1 })));
+    vi.stubGlobal("fetch", fetchMock);
+    const resource = createHubResource("/fleet/poll-test", (body) => body, null, 1_000, {
+      legacy: true,
+    });
+    const stop = resource.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    stop();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const again = resource.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    again();
+    forceHubFewerCalls(null);
   });
 });

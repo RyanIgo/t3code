@@ -13,6 +13,7 @@ const stream = vi.hoisted(() => ({
 vi.mock("../hubEvents", () => ({
   hubStreamOpen: () => stream.open,
   noteHubRead: () => false,
+  hubHelloSeen: () => true,
   onHubChange: () => () => undefined,
   signalHubChange: () => undefined,
   onHubBurst: (listener: (events: readonly HubStreamEvent[]) => void) => {

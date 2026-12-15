@@ -1,7 +1,7 @@
 import { QueryObserver } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-import { hubStreamOpen, noteHubRead, onHubChange } from "./hubEvents";
+import { hubHelloSeen, hubStreamOpen, noteHubRead, onHubChange } from "./hubEvents";
 import { keyForPath } from "./hubKeys";
 import { attachHubBridge, hubQueryClient } from "./hubQueryClient";
 import { hubFewerCallsOn } from "./hubRealtime";
@@ -107,6 +107,7 @@ function createLegacyStore<T>(
   let value = empty;
   let status: HubReadStatus = { loaded: false, error: null, lastOkAt: null };
   let started = false;
+  let timer: ReturnType<typeof setInterval> | null = null;
   const listeners = new Set<() => void>();
   let stopLive: (() => void) | null = null;
   let loaded = status.loaded;
@@ -167,7 +168,7 @@ function createLegacyStore<T>(
       started = true;
       void load();
       if (refreshMs !== undefined) {
-        setInterval(() => {
+        timer = setInterval(() => {
           if (options.refreshWhen?.() === false) return;
           if (document.visibilityState === "visible") void load();
         }, refreshMs);
@@ -179,6 +180,13 @@ function createLegacyStore<T>(
       if (listeners.size === 0 && stopLive !== null) {
         stopLive();
         stopLive = null;
+      }
+      // With no one reading, the poll stops too; the next reader starts it again with a read.
+      if (listeners.size === 0 && timer !== null && hubFewerCallsOn()) {
+        clearInterval(timer);
+        timer = null;
+        document.removeEventListener("visibilitychange", onVisible);
+        started = false;
       }
     };
   }
@@ -257,21 +265,25 @@ function createQueryStore<T>(
   }
 
   // A read served before the stream's first hello, older than it, reads once more.
-  function checkRev(rev: number | null) {
-    if (hubFewerCallsOn() && noteHubRead(rev)) setTimeout(() => void refresh(), 0);
+  // Only a read that started before the hello asks, so the re-read never asks again.
+  function checkRev(rev: number | null, startedBeforeHello: boolean) {
+    if (hubFewerCallsOn() && noteHubRead(rev, startedBeforeHello)) {
+      setTimeout(() => void refresh(), 0);
+    }
   }
 
   async function queryFn(): Promise<T> {
+    const beforeHello = !hubHelloSeen();
     const outcome = await read();
     switch (outcome.kind) {
       case "value":
-        checkRev(outcome.rev);
+        checkRev(outcome.rev, beforeHello);
         etag = outcome.etag;
         status = { loaded: true, error: null, lastOkAt: Date.now() };
         emit();
         return outcome.value;
       case "unchanged":
-        checkRev(outcome.rev);
+        checkRev(outcome.rev, beforeHello);
         status = { loaded: true, error: null, lastOkAt: Date.now() };
         emit();
         return current();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  splitBackup,
   asksToRemind,
   backupQuestions,
   isHelperChat,
@@ -378,16 +379,52 @@ describe("no noise from the end-of-turn check (#177)", () => {
     expect(asked(line)).toEqual([line]);
   });
 
-  // Lines that only point at waiting cards stay quiet.
+  // Auditor, third round (#177): a waiting item's number covers only its own pointer clause, and
+  // a card pointer may name only cards that are waiting.
+  const askedWith = (line) =>
+    unfiledQuestions({
+      asks: [],
+      startedAt: null,
+      reply: `Needs you:\n1. ${line}`,
+      waiting: [177],
+      cards: [177],
+    });
+  it.each([
+    "Please try the test card for #177. Can I turn on the production flag?",
+    "Could you try the test card: #999?",
+    "#177: can I turn on the production flag?",
+    "Test #177 on your computer, then can I ship it?",
+    "Test cards waiting on you: #177 card times, #999 new tab.",
+    // Round 5: a question mark is never a pointer.
+    "Could you try the test card: #177?",
+  ])("flags it though it names a waiting item: %s", (line) => {
+    expect(askedWith(line)).toEqual([line]);
+  });
+  it.each([
+    "Please try the test card for #177.",
+    "Test #177 on your computer: open the chat list.",
+  ])("stays quiet when it only points at waiting #177: %s", (line) => {
+    expect(askedWith(line)).toEqual([]);
+  });
+
+  // Lines that only point at waiting cards stay quiet (every number named has a card waiting).
+  const pointed = (line) =>
+    unfiledQuestions({
+      asks: [],
+      startedAt: null,
+      reply: `Needs you:\n1. ${line}`,
+      waiting: [],
+      cards: [140, 155, 159, 164, 174, 175, 176, 177],
+    });
   it.each([
     "Test cards waiting, all on the preview: #176 card times, #175 live updates, #174 database-down banner, and #164, #159, #155 and #140.",
     "Try the three test cards on the preview (date filter, export, times).",
     "Test cards are waiting for you on the preview.",
-    "Can you try the test cards on your phone?",
+    "Please try the test cards on your phone.",
     "Please try the test cards.",
     "Test cards waiting on you: #176 card times, #175 live updates.",
   ])("stays quiet on a pure pointer: %s", (line) => {
-    expect(asked(line)).toEqual([]);
+    expect(pointed(line)).toEqual([]);
   });
 
   it("reads items written out by name", () => {
@@ -414,5 +451,121 @@ describe("no noise from the end-of-turn check (#177)", () => {
     expect(stalePending({ at: "2026-12-14T14:58:58Z" }, now)).toBe(true);
     expect(stalePending({ at: "2026-12-15T11:59:00Z" }, now)).toBe(false);
     expect(stalePending({}, now)).toBe(true);
+  });
+});
+
+describe("pointer kinds: cards against cards, items against waiting (#177, auditor round 4)", () => {
+  const ask = (line, { cards, waiting }) =>
+    unfiledQuestions({ asks: [], startedAt: null, reply: `Needs you:\n1. ${line}`, waiting, cards });
+
+  it.each([
+    ["Could you try the test card for #177?", { cards: [178], waiting: [177] }],
+    ["Could you try the test card for #177?", { cards: [], waiting: [177] }],
+    ["Could you try test card 999?", { cards: [177], waiting: [177] }],
+    ["Please check Work Item 999 on the preview.", { cards: [177], waiting: [177] }],
+    ["Test cards waiting on you: #177 card times, #178 new tab.", { cards: [177], waiting: [178] }],
+  ])("flags %s with %o", (line, sets) => {
+    expect(ask(line, sets)).toEqual([line]);
+  });
+
+  // Every template × where its number is × what follows it. Quiet only when a card template names
+  // a card waiting on Rigo, or an item template names a waiting item, and nothing follows.
+  const CARD = 10; // has a test card waiting (and, as on the hub, waits on Rigo)
+  const WAITING = 20; // waits on Rigo (a block or question), no card
+  const NEITHER = 30;
+  const sets = { cards: [CARD], waiting: [CARD, WAITING] };
+  const templates = [
+    { kind: "card", text: (n) => `Please try the test card for #${n}` },
+    { kind: "card", text: (n) => `Could you try test card ${n}` },
+    { kind: "card", text: (n) => `Test cards waiting on you: #${n} card times` },
+    { kind: "card", text: (n) => `Try card #${n} on the preview` },
+    { kind: "item", text: (n) => `Test #${n} on your computer` },
+    { kind: "item", text: (n) => `Please check Work Item ${n} on the preview` },
+    { kind: "item", text: (n) => `Still open from earlier: #${n}` },
+  ];
+  const numbers = [
+    { n: CARD, card: true, waiting: true },
+    { n: WAITING, card: false, waiting: true },
+    { n: NEITHER, card: false, waiting: false },
+  ];
+  const seconds = [
+    { what: "none", text: (line) => `${line}.`, quiet: true },
+    { what: "none, no full stop", text: (line) => line, quiet: true },
+    // Round 5: any "?" is filed, whatever the pointer before it.
+    { what: "none, as a question", text: (line) => `${line}?`, quiet: false },
+    { what: "a question after a colon", text: (line) => `${line}: Are the backups current?`, quiet: false },
+    { what: "a question in brackets", text: (line) => `${line} (backups current?)`, quiet: false },
+    { what: "a question", text: (line) => `${line}. Can I turn on the production flag?`, quiet: false },
+    { what: "a question after then", text: (line) => `${line}, then confirm the launch date?`, quiet: false },
+    { what: "an instruction", text: (line) => `${line}, then approve the release.`, quiet: false },
+    { what: "an instruction after and", text: (line) => `${line} and merge it into main.`, quiet: false },
+  ];
+  const cases = templates.flatMap((template) =>
+    numbers.flatMap((number) =>
+      seconds.map((second) => {
+        const pointsRight = template.kind === "card" ? number.card : number.waiting;
+        return {
+          line: second.text(template.text(number.n)),
+          quiet: pointsRight && second.quiet,
+        };
+      }),
+    ),
+  );
+
+  it("covers every combination", () => {
+    expect(cases).toHaveLength(templates.length * numbers.length * seconds.length);
+    expect(cases.filter((c) => c.quiet)).toHaveLength(
+      2 * (4 * 1 + 3 * 2), // two "?"-free endings x (card templates: CARD; items: CARD, WAITING)
+    );
+  });
+
+  it.each(cases)("$line → quiet: $quiet", ({ line, quiet }) => {
+    expect(ask(line, sets)).toEqual(quiet ? [] : [line]);
+  });
+});
+
+describe("a question mark is never a pointer (#177, auditor round 5)", () => {
+  it.each([
+    ["Please check #177: Are the backups current?", { waiting: [177], cards: [] }],
+    ["Please try test card #177: Are the backups current?", { waiting: [], cards: [177] }],
+    ["Test cards waiting, all on the preview: #177 card times?", { waiting: [], cards: [177] }],
+  ])("flags %s with %o", (line, { waiting, cards }) => {
+    const reply = `Needs you:\n1. ${line}`;
+    expect(unfiledQuestions({ asks: [], startedAt: null, reply, waiting, cards })).toEqual([line]);
+  });
+});
+
+describe("code review cleanups (#177)", () => {
+  it('reads "Work Item 3" as an item, not a bare "item 3" in prose', () => {
+    expect(itemRefs("item 3 of the plan needs a call")).toEqual([]);
+    expect(itemRefs("Work Item 3 needs a call")).toEqual([3]);
+    // So a general question goes on the chat's Agent asks, not beside Work Item #3.
+    expect(splitBackup(["Is item 3 of the plan still needed?"])).toEqual({
+      general: ["Is item 3 of the plan still needed?"],
+      chat: [],
+    });
+  });
+
+  it("checks the whole line, not the 140-character display cut", () => {
+    const line =
+      "Test cards waiting on you: #176 card times, #175 live updates, #174 database banner, #164 sidebar, #159 export, #155 chat names, #140 dates and times?";
+    expect(line.length).toBeGreaterThan(140);
+    const found = unfiledQuestions({
+      asks: [],
+      startedAt: null,
+      reply: `Needs you:\n1. ${line}`,
+      waiting: [],
+      cards: [140, 155, 159, 164, 174, 175, 176],
+    });
+    expect(found).toEqual([line]);
+    // The reminder shows it cut short.
+    const decision = stopHookDecision({
+      input: {},
+      threadId: "t1",
+      asks: [],
+      reply: `Needs you:\n1. ${line}`,
+      cards: [140],
+    });
+    expect(decision.reason).toContain("…");
   });
 });

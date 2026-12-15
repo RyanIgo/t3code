@@ -11,6 +11,7 @@ const stream = vi.hoisted(() => ({
 vi.mock("./hubEvents", () => ({
   hubStreamOpen: () => stream.open,
   noteHubRead: () => false,
+  hubHelloSeen: () => true,
   onHubChange: () => () => undefined,
   onHubEvent: (listener: (event: HubStreamEvent) => void) => {
     stream.listeners.add(listener);

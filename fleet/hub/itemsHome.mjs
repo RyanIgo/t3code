@@ -22,15 +22,16 @@ function why(summary) {
   return "needs you";
 }
 
+const ms = (at) => {
+  const parsed = typeof at === "string" ? Date.parse(at) : Number.NaN;
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
+
 /**
  * Returns { repos: [{ app, chats }], totals }, repos with something for Rigo first. With `crew`
  * ({ threads, work, auditor }) each chat adds crew/moreCrew, inWork/inTest titles and, without a
  * repo, the dev thread it works for (`parent`); all capped.
  */
-const ms = (at) => {
-  const parsed = typeof at === "string" ? Date.parse(at) : Number.NaN;
-  return Number.isNaN(parsed) ? 0 : parsed;
-};
 
 export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, options = {}) {
   // With the flag: the repo as Needs you names it, and how many questions each row holds.

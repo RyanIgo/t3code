@@ -6,7 +6,7 @@
 import { needsList } from "./needs.mjs";
 import { shortQuestionId } from "./questionIds.mjs";
 import { itemLive, typeOf } from "./needTypes.mjs";
-import { hiddenFromRigo, relayText } from "./workItems.mjs";
+import { MAX_PHONE_WAKES, hiddenFromRigo, relayText } from "./workItems.mjs";
 
 export const STALL_MS = 20 * 60_000;
 const HELPER_STAGES = new Set(["helper", "building"]);
@@ -93,11 +93,12 @@ export function planStallWake(state, threadId, at) {
         "Look at the helper's chat. If it's stuck or gone, restart it or hand the item to a new helper (items brief). If it's waiting on Rigo, raise it on the item (items block). If it finished, note the merge. Rigo is flagged only if the item is still quiet in 20 minutes.",
       ].join("\n"),
     },
-  ].slice(-10);
+  ].slice(-MAX_WAKES);
   return state;
 }
 
-const MAX_WAKES = 10;
+// #177: the one cap shared with workItems.mjs.
+const MAX_WAKES = MAX_PHONE_WAKES;
 const MERGED_NOTE = /^Merged into the dev branch at /;
 // The commit a merge note names ("Merged into the dev branch at <sha>").
 const mergeSha = (text) =>
