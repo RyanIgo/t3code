@@ -345,7 +345,14 @@ function LeftHeader(props: {
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
       <div className="flex min-w-0 flex-1 flex-col">{heading}</div>
-      <TipButton size="icon-sm" variant="ghost" label="New ticket" onClick={props.onNewTicket}>
+      {/* The phone's home has its own New ticket button; the drawer leaves it there. */}
+      <TipButton
+        size="icon-sm"
+        variant="ghost"
+        label="New ticket"
+        onClick={props.onNewTicket}
+        className="in-data-[fleet-touch]:hidden"
+      >
         <PlusIcon />
       </TipButton>
     </div>
@@ -738,7 +745,7 @@ function EverythingElse(props: { readonly now: Date }) {
               aria-expanded={open === entry.id}
               onClick={() => toggle(entry.id)}
               className={cn(
-                "flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs hover:bg-muted/60",
+                "flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs hover:bg-muted/60 in-data-[fleet-touch]:min-h-10 in-data-[fleet-touch]:text-sm",
                 open === entry.id ? "bg-muted text-foreground" : "text-muted-foreground",
               )}
             >
@@ -922,7 +929,7 @@ function RepoRow(props: {
     <button
       type="button"
       onClick={props.onOpen}
-      className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-muted/60"
+      className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-muted/60 in-data-[fleet-touch]:min-h-12"
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center gap-2">
@@ -990,7 +997,7 @@ function AgentsAtWork(props: {
                 <button
                   type="button"
                   onClick={() => openChat(agent.threadId, agent.environmentId)}
-                  className="flex w-full cursor-pointer items-start gap-2 rounded-md px-1 py-1 text-left hover:bg-muted"
+                  className="flex w-full cursor-pointer items-start gap-2 rounded-md px-1 py-1 text-left hover:bg-muted max-md:min-h-11 max-md:items-center"
                 >
                   <span
                     aria-hidden

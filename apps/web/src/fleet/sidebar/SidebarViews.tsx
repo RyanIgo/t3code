@@ -63,15 +63,15 @@ export function SidebarViewSwitch(props: {
           aria-selected={props.view === view.id}
           onClick={() => props.onChange(view.id)}
           className={cn(
-            "flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+            "flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors in-data-[fleet-touch]:min-h-10 in-data-[fleet-touch]:text-sm",
             props.view === view.id
-              ? "bg-background text-foreground shadow-xs"
+              ? "bg-background text-foreground shadow-xs dark:in-data-[fleet-touch]:bg-foreground/12"
               : "text-muted-foreground hover:text-foreground",
           )}
         >
           {view.label}
           {view.id === "needs" && props.needsCount > 0 ? (
-            <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
+            <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground in-data-[fleet-touch]:bg-warning/20 in-data-[fleet-touch]:text-2xs in-data-[fleet-touch]:leading-5 in-data-[fleet-touch]:font-semibold">
               {props.needsCount}
             </span>
           ) : null}
@@ -195,7 +195,7 @@ function PinnedRow(props: {
       <button
         type="button"
         aria-label={`Drag ${title} to sort`}
-        className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground/60 hover:text-foreground"
+        className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground/60 hover:text-foreground in-data-[fleet-touch]:size-10"
         {...attributes}
         {...listeners}
       >
@@ -205,7 +205,7 @@ function PinnedRow(props: {
         type="button"
         onClick={props.onOpen}
         disabled={!info}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 text-left text-sm disabled:cursor-default disabled:text-muted-foreground"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 text-left text-sm disabled:cursor-default disabled:text-muted-foreground in-data-[fleet-touch]:min-h-12"
       >
         <span
           aria-hidden
@@ -225,7 +225,7 @@ function PinnedRow(props: {
         type="button"
         aria-label={`Unpin ${title}`}
         onClick={props.onUnpin}
-        className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground max-md:opacity-100"
+        className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground max-md:opacity-100 in-data-[fleet-touch]:size-10"
       >
         <PinOffIcon className="size-3" />
       </button>
@@ -260,7 +260,7 @@ export function ReviewLines(props: { readonly onOpen?: () => void }) {
                     props.onOpen?.();
                     openItem(group, group.rows[0]!.item.number);
                   }}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60"
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60 in-data-[fleet-touch]:min-h-11"
                 />
               }
             >
@@ -293,7 +293,7 @@ export function AgentsWorkingMeter(props: {
         render={
           <button
             type="button"
-            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground in-data-[fleet-touch]:min-h-11 in-data-[fleet-touch]:text-sm"
           >
             <span aria-hidden className="size-1.5 rounded-full bg-info" />
             Agents working
@@ -347,7 +347,7 @@ export function NeedIconRows(props: {
                   aria-current={props.openKey === key ? "true" : undefined}
                   onClick={() => props.onOpen(key)}
                   className={cn(
-                    "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60",
+                    "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60 in-data-[fleet-touch]:min-h-12",
                     props.openKey === key && "bg-accent",
                   )}
                 />
@@ -357,7 +357,15 @@ export function NeedIconRows(props: {
                 aria-label={view.icon}
                 className={cn("size-3.5 shrink-0", view.red ? "text-destructive" : "text-warning")}
               />
-              <span className="min-w-0 flex-1 truncate">{view.title}</span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate">{view.title}</span>
+                {/* A finger has no hover: on the phone the hover words are a muted second line. */}
+                {view.hover ? (
+                  <span className="hidden truncate text-xs text-muted-foreground in-data-[fleet-touch]:block">
+                    {view.hover.replaceAll("\n", " · ")}
+                  </span>
+                ) : null}
+              </span>
             </SharedTooltipTrigger>
           </li>
         );

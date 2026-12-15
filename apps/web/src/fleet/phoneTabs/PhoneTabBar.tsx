@@ -10,6 +10,7 @@ import { useVisibleThreadShells } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
+import { showHomeChats } from "../desktopHome/homeSidebar";
 import { useNeedsYouCount } from "../needs/needsCount";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
@@ -122,7 +123,11 @@ export function PhoneTabBar() {
         "now",
         "Home",
         <HouseIcon />,
-        go(() => void navigate({ to: "/hub/$page", params: { page: "overview" } })),
+        go(() => {
+          // Home also puts the drawer back on the side panel after All chats.
+          showHomeChats(false);
+          void navigate({ to: "/hub/$page", params: { page: "overview" } });
+        }),
         { count: badge, className: "bg-destructive" },
       )}
       {tab(
