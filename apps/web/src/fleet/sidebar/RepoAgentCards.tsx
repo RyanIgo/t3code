@@ -1,0 +1,271 @@
+import * as Schema from "effect/Schema";
+import { ArrowUpRightIcon, CircleHelpIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { cn } from "~/lib/utils";
+
+import { LOOK_DOT, useOpenItem } from "../desktopHome/desktopParts";
+import { useItemsHome } from "../home/itemsHomeData";
+import { useOpenChat } from "../phoneNow/phoneParts";
+import type { HomeRepo } from "../phoneRepos/phoneReposData";
+import { timeAgo } from "../workItems/workItems";
+import {
+  type PanelCard,
+  type PanelCardState,
+  pickRepo,
+  repoAgentCards,
+  stagesLine,
+} from "./repoAgentCards.logic";
+
+/** The side panel's repo agent cards (Dev stage while Rigo tries them). */
+export const PANEL_CARDS_FLAG = "1e5b48a25a98";
+
+const PICK_KEY = "t3-fleet:panel-repo";
+/** The picker's "All repos": the list the panel showed before. */
+const ALL = "*";
+const Picked = Schema.NullOr(Schema.String);
+
+const DOT: Record<PanelCardState, string> = {
+  you: LOOK_DOT.waiting,
+  working: LOOK_DOT.working,
+  idle: LOOK_DOT.idle,
+  none: LOOK_DOT.none,
+};
+
+const STATE_WORD: Record<PanelCardState, string> = {
+  you: "Waiting on you",
+  working: "Working",
+  idle: "Idle",
+  none: "No live chat",
+};
+
+const GROUPS: ReadonlyArray<{ readonly kind: PanelCard["kind"]; readonly title: string }> = [
+  { kind: "agent", title: "Agents" },
+  { kind: "chat", title: "Chats with Work Items" },
+  { kind: "ticket", title: "Tickets" },
+];
+
+/**
+ * Fleet fork: the Repos view as one repo at a time. Pick a repo (remembered), see a card per agent
+ * chat: what waits on Rigo, what it's on, its Work Items by stage. Built from the hub home and the
+ * Work Items summary the panel already reads, so it adds no reads of its own. "All repos" shows
+ * the list the view had before.
+ */
+export function RepoAgentPanel(props: {
+  readonly repos: ReadonlyArray<HomeRepo>;
+  /** Opens a repo's page. */
+  readonly onOpenRepo: (app: string) => void;
+  /** After any pick (closes the phone drawer). */
+  readonly onPicked?: () => void;
+  /** What "All repos" shows. */
+  readonly allRepos: ReactNode;
+}) {
+  const [remembered, setRemembered] = useLocalStorage<string | null, string | null>(
+    PICK_KEY,
+    null,
+    Picked,
+  );
+  const now = new Date(useNowMinute());
+  const all = remembered === ALL;
+  const app = all ? null : pickRepo(props.repos, remembered);
+  const repo = props.repos.find((entry) => entry.app === app) ?? null;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-1.5">
+        <select
+          aria-label="Repo"
+          value={all ? ALL : (app ?? "")}
+          onChange={(event) => setRemembered(event.target.value || null)}
+          className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm font-medium text-foreground in-data-[fleet-touch]:h-11"
+        >
+          {props.repos.length === 0 ? <option value="">Loading the repos…</option> : null}
+          {props.repos.map((entry) => (
+            <option key={entry.app} value={entry.app}>
+              {entry.app}
+            </option>
+          ))}
+          <option value={ALL}>All repos</option>
+        </select>
+        {repo ? (
+          <SharedTooltipTrigger
+            side="bottom"
+            label={`Open ${repo.app}'s repo page`}
+            render={
+              <button
+                type="button"
+                aria-label={`Open ${repo.app}'s repo page`}
+                onClick={() => {
+                  props.onPicked?.();
+                  props.onOpenRepo(repo.app);
+                }}
+                className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border text-muted-foreground hover:bg-muted/60 hover:text-foreground in-data-[fleet-touch]:size-11"
+              />
+            }
+          >
+            <ArrowUpRightIcon className="size-4" />
+          </SharedTooltipTrigger>
+        ) : null}
+      </div>
+      {all ? (
+        props.allRepos
+      ) : repo ? (
+        <RepoCards
+          repo={repo}
+          now={now}
+          onOpenRepo={() => props.onOpenRepo(repo.app)}
+          onPicked={props.onPicked}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function RepoCards(props: {
+  readonly repo: HomeRepo;
+  readonly now: Date;
+  readonly onOpenRepo: () => void;
+  readonly onPicked: (() => void) | undefined;
+}) {
+  const cards = repoAgentCards(props.repo, useItemsHome(), props.now.getTime());
+  if (cards.length === 0)
+    return <p className="px-2 py-4 text-xs text-muted-foreground">No agent chats in this repo.</p>;
+  return (
+    <div className="flex flex-col gap-2" aria-label={`${props.repo.app}'s agent cards`}>
+      {GROUPS.map((group) => {
+        const shown = cards.filter((card) => card.kind === group.kind);
+        if (shown.length === 0) return null;
+        return (
+          <section key={group.kind} className="flex flex-col gap-1">
+            <h3 className="px-0.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+              {group.title}
+            </h3>
+            <ul className="flex flex-col gap-1">
+              {shown.map((card) => (
+                <li key={card.key}>
+                  <AgentCard
+                    card={card}
+                    now={props.now}
+                    onOpenRepo={props.onOpenRepo}
+                    onPicked={props.onPicked}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function AgentCard(props: {
+  readonly card: PanelCard;
+  readonly now: Date;
+  readonly onOpenRepo: () => void;
+  readonly onPicked: (() => void) | undefined;
+}) {
+  const { card } = props;
+  const openChat = useOpenChat();
+  const openItem = useOpenItem();
+  const stages = stagesLine(card.stages);
+  const when = card.lastAt ? timeAgo(card.lastAt, props.now) : null;
+  const open = () => {
+    props.onPicked?.();
+    if (card.threadId) openChat(card.threadId, card.environmentId);
+    else props.onOpenRepo();
+  };
+  const question = card.question;
+  const more = card.moreQuestions > 0 ? ` · +${card.moreQuestions} more` : "";
+  const hover = [
+    card.title,
+    STATE_WORD[card.state] + (when ? ` · ${when}` : ""),
+    card.on ? `On: ${card.on}` : null,
+    stages,
+    card.running ? "A run is going on its machine" : null,
+    card.threadId ? null : "Opens the repo page",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return (
+    <div
+      className={cn(
+        "flex flex-col rounded-md border bg-card text-card-foreground",
+        question ? "border-warning/70" : "border-border",
+      )}
+    >
+      <SharedTooltipTrigger
+        side="right"
+        label={<span className="whitespace-pre-line">{hover}</span>}
+        render={
+          <button
+            type="button"
+            onClick={open}
+            className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-muted/60 in-data-[fleet-touch]:min-h-12 in-data-[fleet-touch]:justify-center in-data-[fleet-touch]:py-2"
+          />
+        }
+      >
+        <span className="flex items-center gap-1.5">
+          <span
+            aria-label={STATE_WORD[card.state]}
+            className={cn("size-2 shrink-0 rounded-full", DOT[card.state])}
+          />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{card.title}</span>
+          {card.running ? (
+            <span className="shrink-0 rounded-full bg-info/15 px-1.5 text-3xs leading-4 font-semibold text-info-foreground">
+              Running
+            </span>
+          ) : null}
+          {when ? <span className="shrink-0 text-2xs text-muted-foreground">{when}</span> : null}
+        </span>
+        {card.on ? (
+          <span className="truncate ps-3.5 text-xs text-muted-foreground">On: {card.on}</span>
+        ) : null}
+        {stages ? (
+          <span className="truncate ps-3.5 text-xs text-muted-foreground">{stages}</span>
+        ) : null}
+        {!card.on && !stages && !question ? (
+          <span className="truncate ps-3.5 text-xs text-muted-foreground">
+            {STATE_WORD[card.state]}
+          </span>
+        ) : null}
+      </SharedTooltipTrigger>
+      {question ? (
+        <SharedTooltipTrigger
+          side="right"
+          label={
+            <span className="whitespace-pre-line">
+              {question.text + more + (question.number === null ? "\nOpens the chat" : "")}
+            </span>
+          }
+          render={
+            <button
+              type="button"
+              onClick={() => {
+                props.onPicked?.();
+                if (question.number !== null && card.threadId)
+                  openItem(
+                    { threadId: card.threadId, environmentId: card.environmentId },
+                    question.number,
+                  );
+                else open();
+              }}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-1.5 rounded-b-md border-t border-warning/40 bg-warning-surface px-2 py-1 text-left text-xs font-medium hover:bg-warning/20 in-data-[fleet-touch]:min-h-11",
+                question.urgent ? "text-destructive" : "text-warning-foreground",
+              )}
+            />
+          }
+        >
+          <CircleHelpIcon className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{question.text}</span>
+          {card.moreQuestions > 0 ? (
+            <span className="shrink-0 text-2xs">+{card.moreQuestions}</span>
+          ) : null}
+        </SharedTooltipTrigger>
+      ) : null}
+    </div>
+  );
+}

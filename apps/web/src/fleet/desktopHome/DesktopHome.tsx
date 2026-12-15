@@ -62,6 +62,7 @@ import { columnSearch, historyFor } from "../navRules";
 import { useSidebar } from "~/components/ui/sidebar";
 import { linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
+import { PANEL_CARDS_FLAG, RepoAgentPanel } from "../sidebar/RepoAgentCards";
 import { useReleaseFlag } from "../releaseFlags";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { useFleetChats } from "../sidebar/FleetSidebar";
@@ -318,11 +319,25 @@ function ColumnViews(props: {
         ) : view === "pinned" ? (
           <PinnedList chats={pinned} onOpen={(ref) => openChat(ref.threadId, ref.environmentId)} />
         ) : (
-          <ReposList repos={home.repos} nowMs={now.getTime()} onOpen={props.onShowRepo} />
+          <ReposView repos={home.repos} now={now} onShowRepo={props.onShowRepo} />
         )}
       </div>
     </>
   );
+}
+
+/** The Repos view: one repo's agent cards (behind its flag), or every repo, one line each. */
+function ReposView(props: {
+  readonly repos: ReadonlyArray<HomeRepo>;
+  readonly now: Date;
+  readonly onShowRepo: (app: string) => void;
+}) {
+  const cards = useReleaseFlag(PANEL_CARDS_FLAG);
+  const list = (
+    <ReposList repos={props.repos} nowMs={props.now.getTime()} onOpen={props.onShowRepo} />
+  );
+  if (!cards) return list;
+  return <RepoAgentPanel repos={props.repos} onOpenRepo={props.onShowRepo} allRepos={list} />;
 }
 
 /** The column's top: Home, how many machines and chats, and the few things to start. */

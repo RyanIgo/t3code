@@ -25,6 +25,11 @@
       "stage": "dev",
       "what": "Work Items list: one refresh at a time (no stacked 1 MB reads timing out), and 'Couldn't refresh' only after two misses in a row or data over a minute old",
       "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
+    },
+    "1e5b48a25a98": {
+      "stage": "dev",
+      "what": "Side panel Repos view: pick a repo (remembered) and see a compact card per agent chat, with what waits on you, what it's on and its Work Items by stage",
+      "item": "#149 Side panel Repos: pick a repo, see its agent cards"
     }
   }
 }
