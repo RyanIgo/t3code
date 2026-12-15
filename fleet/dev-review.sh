@@ -152,6 +152,27 @@ if alive hub || alive vite; then
   exit 0
 fi
 
+# The hub's database, copied through SQLite (fleet/hub/dbCopy.mjs, piped to the hub host's node):
+# a consistent, compacted snapshot taken while the hub keeps serving, checked on both sides
+# before it replaces the preview's copy. The snapshot on the hub host is removed afterwards.
+copy_hub_database() {
+  local from="$1" into="$2" snapshot="t3-fleet-hub/preview-copy.sqlite"
+  echo "Copying the hub database through SQLite (a consistent snapshot)…"
+  ssh "$from" "node --input-type=module - copy t3-fleet-hub/data/hub.sqlite $snapshot" \
+    < "$repo_root/fleet/hub/dbCopy.mjs" > /dev/null || {
+    echo "Couldn't take a snapshot of the hub database on $from." >&2
+    exit 1
+  }
+  rsync -t "$from:$snapshot" "$into/hub.sqlite.incoming" && ssh "$from" "rm -f $snapshot"
+  node "$repo_root/fleet/hub/dbCopy.mjs" check "$into/hub.sqlite.incoming" > /dev/null || {
+    echo "The copied hub database failed its integrity check; the preview keeps its old copy." >&2
+    rm -f "$into/hub.sqlite.incoming"
+    exit 1
+  }
+  rm -f "$into/hub.sqlite" "$into/hub.sqlite-wal" "$into/hub.sqlite-shm"
+  mv "$into/hub.sqlite.incoming" "$into/hub.sqlite"
+}
+
 # Data: a copy of the real hub's documents, never the original. The GitHub token and the phone
 # alert subscriptions stay there (#92): the preview never alerts the real phone.
 # shellcheck source=fleet/hub-host.sh
@@ -160,7 +181,15 @@ from="$(hub_ssh_host "$from")"
 if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
   echo "Copying the hub data from $from…"
   mkdir -p "$state/data" && chmod 700 "$state/data"
-  rsync -rlpt --delete --exclude github-token --exclude push-subscriptions.json --exclude push-vapid.json "$from:t3-fleet-hub/data/" "$state/data/"
+  # The database is not rsynced: copied while the hub writes, hub.sqlite and its -wal are caught
+  # at different moments and the copy is torn ("database disk image is malformed", #146). Nor
+  # are the hub's own nightly backups (GBs the preview never reads).
+  rsync -rlpt --delete --exclude github-token --exclude push-subscriptions.json --exclude push-vapid.json \
+    --exclude 'hub.sqlite*' --exclude backups/ "$from:t3-fleet-hub/data/" "$state/data/"
+  copy_hub_database "$from" "$state/data"
+elif ! node "$repo_root/fleet/hub/dbCopy.mjs" check "$state/data/hub.sqlite" > /dev/null 2>&1; then
+  echo "The preview's copy of the hub database is damaged; taking a fresh one."
+  copy_hub_database "$from" "$state/data"
 fi
 # The hub owner's login: ask the hub who this machine's user is (no SSH, so no Tailscale SSH
 # check); fall back to reading the hub service's settings over SSH.

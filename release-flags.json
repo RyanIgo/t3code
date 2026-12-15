@@ -25,6 +25,11 @@
       "stage": "dev",
       "what": "Answer card on the computer sits at the left edge of the main area, not centered",
       "item": "#159 Answer card sits on the left, not centered"
+    },
+    "4d434842f39c": {
+      "stage": "dev",
+      "what": "Preview hub copies the hub database through SQLite (no torn copy); nothing in the hub is gated, the preview script changes directly",
+      "item": "#146 Preview hub's data copy reports 'database disk image is malformed'"
     }
   }
 }
