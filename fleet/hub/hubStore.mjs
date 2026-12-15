@@ -215,17 +215,23 @@ export async function openHubStore({
    * Records, on both sides, that Postgres (at its version now) and SQLite hold `doc`: the last
    * match every later step must share. A side that fails to record makes that step hold.
    */
-  async function recordMatch(/** @type {any} */ doc) {
+  function recordMatch(/** @type {any} */ doc) {
     const match = { hash: contentHash(doc), version: pg.read().version };
     pgHashed = { version: match.version, hash: match.hash };
     sqlite.setMark?.("matchHash", match.hash);
     sqlite.setMark?.("matchPgVersion", match.version);
-    try {
-      await pg.recordMatch?.(match);
-    } catch (error) {
-      log("hub database match not recorded", { error: String(error) });
-    }
+    const recording = Promise.resolve()
+      .then(() => pg.recordMatch?.(match))
+      .catch((/** @type {unknown} */ error) =>
+        log("hub database match not recorded", { error: String(error) }),
+      );
+    background.add(recording);
+    void recording.finally(() => background.delete(recording));
+    return recording;
   }
+  // Postgres writes left running in the background (flush and close wait for them).
+  /** @type {Set<Promise<unknown>>} */
+  const background = new Set();
 
   /**
    * Divergence: SQLite serves and saves, Postgres is left untouched (nothing backfilled, synced or
@@ -324,15 +330,25 @@ export async function openHubStore({
   let again = false;
   // Postgres may follow SQLite: it was empty or exactly at their last match when this run began.
   let inStep = false;
-  /** One shadow write, under the lock: Postgres takes SQLite's document if it still holds their match. */
+  // Set while a resolve waits for the shadow worker to stop.
+  let stopSync = false;
+  /** @type {(() => void) | null} */
+  let syncRetry = null;
+  /**
+   * One shadow write. Only the snapshot of SQLite takes the lock; the Postgres write runs outside
+   * it, so SQLite never waits on Postgres. Postgres takes the latest snapshot (coalescing).
+   */
   async function syncOnce() {
-    if (!pg || !inStep || state.held || closed) return;
-    if (pgHash() !== sqlite.mark?.("matchHash")) {
-      hold("Postgres changed outside this hub since it last matched SQLite");
-      return;
-    }
+    const synced = await exclusive(() => {
+      if (!pg || !inStep || state.held || closed || stopSync) return null;
+      if (pgHash() !== sqlite.mark?.("matchHash")) {
+        hold("Postgres changed outside this hub since it last matched SQLite");
+        return null;
+      }
+      return parsed(sqlite.read());
+    });
+    if (!synced) return;
     try {
-      const synced = parsed(sqlite.read());
       const outcome = await pg.save({
         baseVersion: pg.read().version,
         document: synced,
@@ -347,6 +363,12 @@ export async function openHubStore({
       state.shadow.failed += 1;
       state.shadow.lastError = String(error instanceof Error ? error.message : error);
       log("shadow write failed", { error: state.shadow.lastError, failed: state.shadow.failed });
+      // Abandoned (a stalled or refused statement): tried again later, from the latest snapshot.
+      if (!closed && !syncRetry)
+        syncRetry = schedule(() => {
+          syncRetry = null;
+          void syncShadow();
+        }, retryMs);
     }
   }
   /** Brings Postgres up to SQLite's document, one write at a time, after the writes before it. */
@@ -359,8 +381,8 @@ export async function openHubStore({
     syncing = (async () => {
       for (;;) {
         again = false;
-        await exclusive(syncOnce);
-        if (!again || closed || state.held) break;
+        await syncOnce();
+        if (!again || closed || state.held || stopSync) break;
       }
     })().finally(() => {
       syncing = null;
@@ -371,13 +393,18 @@ export async function openHubStore({
    * After a write meant to leave both sides holding `intended`: reads what `target` committed and
    * records that as their match. If it isn't what was intended, the hub holds instead.
    */
-  async function recordCommitted(/** @type {any} */ target, /** @type {any} */ intended) {
+  async function recordCommitted(
+    /** @type {any} */ target,
+    /** @type {any} */ intended,
+    wait = true,
+  ) {
     const committed = parsed(target.read());
     if (contentHash(committed) !== contentHash(intended)) {
       hold("A write committed other notes than intended");
       return false;
     }
-    await recordMatch(committed);
+    const recording = recordMatch(committed);
+    if (wait) await recording;
     return true;
   }
 
@@ -393,8 +420,10 @@ export async function openHubStore({
     /** @type {number | undefined} */ now,
     /** @type {number | undefined} */ keepMs,
   ) => {
+    // Postgres-first prunes under the lock; shadow never makes SQLite wait on Postgres.
+    const prunePg = () => (state.held ? 0 : pg.prune?.(now));
     if (pg && !state.held)
-      Promise.resolve(exclusive(() => (state.held ? 0 : pg.prune?.(now)))).catch(
+      Promise.resolve(primary ? exclusive(prunePg) : prunePg()).catch(
         (/** @type {unknown} */ error) =>
           log("hub database prune failed", { error: String(error) }),
       );
@@ -404,8 +433,10 @@ export async function openHubStore({
     closed = true;
     unfollow?.();
     retry?.();
+    syncRetry?.();
     await (syncing ?? Promise.resolve());
     await lockTail;
+    await Promise.all(background);
     await pg?.close?.();
     await pool.close?.();
   };
@@ -444,7 +475,7 @@ export async function openHubStore({
         by: "pg-mirror",
       });
       if (outcome?.conflict) log("sqlite mirror conflict", {});
-      else await recordCommitted(sqlite, doc);
+      else await recordCommitted(sqlite, doc, primary);
     } catch (error) {
       log("sqlite mirror failed", { error: String(error) });
     }
@@ -456,12 +487,12 @@ export async function openHubStore({
    * up (an empty Postgres is backfilled) and HUB_STORE=pg becomes primary once both match.
    * Shadow writes it starts run after it, once the lock is free.
    */
-  async function establish() {
+  async function establish(locked = false) {
     const found = await relation();
     if (mode === "pg") backOnline();
     if (found.kind === "diverged") return hold(found.reason);
     if (found.kind === "pgAhead") {
-      await mirror();
+      await (locked ? mirror() : exclusive(mirror));
       if (state.held) return;
     }
     if (mode === "pg" && (found.kind === "same" || found.kind === "pgAhead")) {
@@ -491,7 +522,9 @@ export async function openHubStore({
   }
   /** Opens the store's relation to Postgres under the lock, then lets Postgres catch up. */
   async function start() {
-    await exclusive(establish);
+    // Postgres-first decides under the lock; shadow takes it only for its SQLite writes.
+    if (mode === "pg") await exclusive(() => establish(true));
+    else await establish(false);
     await syncShadow();
   }
 
@@ -503,6 +536,9 @@ export async function openHubStore({
     /** @type {"sqlite" | "pg"} */ keep,
     /** @type {(side: string, record: any) => Promise<unknown>} */ keepCopy,
   ) {
+    // The shadow worker stops first, so no Postgres write is in flight while it copies.
+    stopSync = true;
+    await (syncing ?? Promise.resolve());
     const result = await exclusive(async () => {
       if (!state.held) return { resolved: false, reason: "Nothing is held" };
       if (!pg) throw unreachableError();
@@ -514,8 +550,10 @@ export async function openHubStore({
       log("hub database hold resolved", { keep });
       state.held = null;
       state.refused = null;
-      await establish();
+      await establish(true);
       return { resolved: true, kept: keep, ...status() };
+    }).finally(() => {
+      stopSync = false;
     });
     if (result.resolved) await syncShadow();
     return result.resolved ? { ...result, ...status() } : result;
@@ -602,7 +640,7 @@ export async function openHubStore({
     status,
     check: () => runCheck(),
     resolve,
-    flush: () => Promise.all([syncing, lockTail]).then(() => {}),
+    flush: () => Promise.all([syncing, lockTail, ...background]).then(() => {}),
     close,
   };
   if (mode === "shadow")
@@ -634,7 +672,8 @@ export async function openHubStore({
     if (!pg || !checkPg) return { mode: state.mode, checked: false, reason: "Postgres not open" };
     await (syncing ?? Promise.resolve());
     const check = checkPg;
-    const result = await exclusive(() => check(sqlite.read()));
+    // Postgres-first checks under the lock; shadow compares a SQLite snapshot without it.
+    const result = await (primary ? exclusive(() => check(sqlite.read())) : check(sqlite.read()));
     state.lastCheck = {
       at: new Date().toISOString(),
       entries: result.entries,

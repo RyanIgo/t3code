@@ -145,6 +145,9 @@ Runbook for the notes store:
 - **Read-only:** while the database is out of reach in `pg` mode, saves get 503 ("Hub database
   unreachable; nothing was saved"), reads keep working and the web shows a banner. It clears by
   itself once the database answers. To keep saving meanwhile, switch back to shadow (above).
+  A statement that stalls (a hung connection, not only a refused one) is abandoned after 15 s
+  and its connection dropped. In shadow, SQLite never waits on Postgres: a stalled or failed
+  shadow write is counted in the status and retried later from the latest notes.
 - **Restore:** the hub writes a nightly export to `<HUB_DATA>/backups/notes-<date>.json.gz` (14
   kept); `GET /fleet/store-export` (owner) gives the current notes. Run
   `node fleet/hub/storeRestore.mjs drill <export>` to restore one into a scratch SQLite and a

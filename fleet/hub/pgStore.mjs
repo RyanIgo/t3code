@@ -32,6 +32,8 @@ const HISTORY_KEEP_MS = 60 * 60 * 1000;
 /** The change feed's length (plan section 1). */
 const EVENTS_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
 const ROWS_PER_STATEMENT = 500;
+/** How long one statement (or getting a connection) may take before it is abandoned. */
+const QUERY_TIMEOUT_MS = 15_000;
 
 const SslMode = z.enum(["verify", "off"]);
 const StoreEnv = z
@@ -108,6 +110,72 @@ export function isUnreachable(/** @type {unknown} */ error) {
   return /timeout exceeded when trying to connect|Connection terminated|connect ECONN|getaddrinfo/i.test(
     String(message ?? ""),
   );
+}
+
+/** @typedef {(run: () => void, ms: number) => () => void} Timer */
+/** @type {Timer} */
+const realTimer = (run, ms) => {
+  const timer = setTimeout(run, ms);
+  timer.unref?.();
+  return () => clearTimeout(timer);
+};
+
+/**
+ * A pool whose statements fail as unreachable (ETIMEDOUT) after `timeoutMs`, their connection destroyed.
+ * @param {any} pool @param {{ timeoutMs?: number, timer?: Timer }} [options] @returns {any}
+ */
+function guardPool(pool, { timeoutMs = QUERY_TIMEOUT_MS, timer = realTimer } = {}) {
+  const stalled = (/** @type {string} */ what) =>
+    Object.assign(new Error(`Hub database stalled: ${what} took over ${timeoutMs} ms`), {
+      code: "ETIMEDOUT",
+    });
+  /** @template T @param {Promise<T>} work @param {string} what @param {() => void} onStall */
+  const bounded = (work, what, onStall) =>
+    /** @type {Promise<T>} */ (
+      new Promise((resolve, reject) => {
+        const stop = timer(() => {
+          onStall();
+          reject(stalled(what));
+        }, timeoutMs);
+        work.then(
+          (value) => (stop(), resolve(value)),
+          (error) => (stop(), reject(error)),
+        );
+      })
+    );
+  return {
+    ...pool,
+    connect: async () => {
+      let late = false;
+      const client = await bounded(pool.connect(), "a connection", () => (late = true));
+      if (late) {
+        client.release(true);
+        throw stalled("a connection");
+      }
+      /** @type {Error | null} */
+      let dead = null;
+      let released = false;
+      const release = (/** @type {unknown} */ error) => {
+        if (released) return;
+        released = true;
+        client.release(error);
+      };
+      return {
+        query: (/** @type {string} */ text, /** @type {unknown[]} */ values) =>
+          dead
+            ? Promise.reject(dead)
+            : bounded(
+                client.query(text, values),
+                String(text).trim().split(/\s/)[0] ?? "a statement",
+                () => {
+                  dead = stalled("a statement");
+                  release(dead);
+                },
+              ),
+        release,
+      };
+    },
+  };
 }
 
 /** The error a failed write throws: unreachable gets the plan's words, anything else says so too. */
@@ -400,9 +468,17 @@ async function transaction(
 /**
  * The store: read / save / change / importOnce (the backfill) / onChange / prune / close, as
  * notesDb, except that writes return promises. Loads the document from Postgres first.
- * @param {{ pool: Pool, log?: (message: string, fields?: Record<string, unknown>) => void, historyKeepMs?: number }} options
+ * @param {{ pool: Pool, log?: (message: string, fields?: Record<string, unknown>) => void, historyKeepMs?: number, queryTimeoutMs?: number, timer?: Timer }} options
  */
-export async function openPgStore({ pool, log = () => {}, historyKeepMs = HISTORY_KEEP_MS }) {
+export async function openPgStore({
+  pool: given,
+  log = () => {},
+  historyKeepMs = HISTORY_KEEP_MS,
+  queryTimeoutMs = QUERY_TIMEOUT_MS,
+  timer = realTimer,
+}) {
+  /** @type {Pool} */
+  const pool = guardPool(given, { timeoutMs: queryTimeoutMs, timer });
   const loaded = await loadDocument(pool);
   let doc = loaded.doc;
   let head = loaded.head;

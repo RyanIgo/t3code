@@ -8,7 +8,7 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { openHubStore } from "./hubStore.mjs";
+import { UNREACHABLE, openHubStore } from "./hubStore.mjs";
 import { openNotesDb } from "./notesDb.mjs";
 import { isUnreachable, openPgStore } from "./pgStore.mjs";
 import { scratchPostgres } from "./storeRestore.mjs";
@@ -328,6 +328,124 @@ describe.skipIf(!pgliteThere)("the write lock (PGlite)", () => {
       sqlite.close();
       await database.end();
       NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlite)", () => {
+  /** A shadow or pg store over real SQLite and PGlite whose statements can pause or hang. */
+  async function setup(mode) {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-shadow-"));
+    const database = await scratchPostgres({});
+    const pauses = pausable(database.pool);
+    const sqlite = openNotesDb(NodePath.join(dir, "hub.sqlite"));
+    sqlite.importOnce({ version: 3, document: JSON.stringify({ apps: {}, work: {} }) });
+    // The stall timers (per statement) and the store's retries, run by hand.
+    const stalls = new Set();
+    const retries = [];
+    const open = (as) =>
+      openHubStore({
+        mode: as,
+        sqlite: { ...sqlite, close: () => {} },
+        openPg: async () => ({
+          store: await openPgStore({
+            pool: pauses.pool,
+            timer: (run) => {
+              const stall = { run };
+              stalls.add(stall);
+              return () => stalls.delete(stall);
+            },
+          }),
+          ping: async () => {},
+        }),
+        isUnreachable: (error) => error?.code === "HUB_DB_UNREACHABLE" || isUnreachable(error),
+        schedule: (task) => (retries.push(task), () => {}),
+      });
+    if (mode === "pg") {
+      const first = await open("shadow");
+      await first.flush();
+      await first.close();
+    }
+    const store = await open(mode);
+    await store.flush();
+    const stall = () => {
+      for (const entry of stalls) {
+        stalls.delete(entry);
+        entry.run();
+      }
+    };
+    const work = () => keysOf(sqlite.read().document);
+    const pgWork = async () => {
+      const reopened = await openPgStore({ pool: database.pool });
+      return keysOf(reopened.read().document);
+    };
+    const end = async () => {
+      sqlite.close();
+      await database.end();
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    };
+    return { store, pauses, stall, retries, work, pgWork, end };
+  }
+
+  it("a sync paused at BEGIN: the next SQLite save is acknowledged at once", async () => {
+    // The auditor's replay: BEGIN of the first background sync after save A pauses; save B must
+    // still land in SQLite straight away.
+    const { store, pauses, work, pgWork, end } = await setup("shadow");
+    try {
+      pauses.arm(1);
+      await store.change((doc) => void (doc.work.A = { on: "a" }), "x");
+      await pauses.pausedOne();
+      const saved = store.change((doc) => void (doc.work.B = { on: "b" }), "x");
+      expect(typeof saved?.then).not.toBe("function"); // acknowledged synchronously, as SQLite
+      expect(work()).toEqual(expect.arrayContaining(["A", "B"]));
+      expect(store.status()).toMatchObject({ mode: "shadow", readOnly: false });
+      pauses.release();
+      await store.flush();
+      expect(await pgWork()).toEqual(expect.arrayContaining(["A", "B"]));
+      await store.close();
+    } finally {
+      await end();
+    }
+  });
+
+  it("a hung connection: the stalled sync is abandoned, counted, and retried from the latest notes", async () => {
+    const { store, pauses, stall, retries, work, pgWork, end } = await setup("shadow");
+    try {
+      pauses.arm(1); // this BEGIN never returns: a connection that hangs, not one refused
+      store.change((doc) => void (doc.work.A = { on: "a" }), "x");
+      await pauses.pausedOne();
+      store.change((doc) => void (doc.work.B = { on: "b" }), "x");
+      expect(work()).toEqual(expect.arrayContaining(["A", "B"]));
+      stall(); // the statement timer fires
+      await store.flush();
+      // Abandoned and counted; the worker then caught up from the latest snapshot (B's save asked
+      // for another pass), and a retry stays scheduled for when nothing else comes.
+      expect(store.status().shadow).toMatchObject({ failed: 1, lastError: UNREACHABLE });
+      expect(retries.length).toBeGreaterThan(0);
+      for (const retry of retries.splice(0)) await retry();
+      await store.flush();
+      expect(store.status().shadow.failed).toBe(1);
+      expect(await pgWork()).toEqual(expect.arrayContaining(["A", "B"]));
+      await store.close();
+    } finally {
+      await end();
+    }
+  });
+
+  it("a hung connection in pg mode: the save fails with 503 and the hub goes read-only", async () => {
+    const { store, pauses, stall, work, end } = await setup("pg");
+    try {
+      expect(store.status()).toMatchObject({ mode: "pg" });
+      pauses.arm(1);
+      const saving = store.change((doc) => void (doc.work.A = { on: "a" }), "x");
+      await pauses.pausedOne();
+      stall();
+      await expect(saving).rejects.toMatchObject({ status: 503 });
+      expect(store.status()).toMatchObject({ readOnly: true });
+      expect(work()).not.toContain("A");
+      await store.close();
+    } finally {
+      await end();
     }
   });
 });
