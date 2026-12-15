@@ -1,19 +1,11 @@
 import { useReleaseFlag } from "./releaseFlags";
 
-const LEFT_HALF_FLAG = "5f18f8f3072b";
-
-/**
- * Fleet screens are built for the left half of the window (the right half is the
- * side panel), so wide panes hold their content to the left edge instead of
- * centering it in empty space.
- */
-export function useLeftHalf(): boolean {
-  return useReleaseFlag(LEFT_HALF_FLAG);
-}
-
-/** The same rule for the hub's framed pages and Scheduled tasks, which came after the first release. */
 const LEFT_HALF_MORE_FLAG = "75e5d9b3ce58";
 
+/**
+ * Fleet screens are built for the left half of the window (the right half is the side panel):
+ * the hub's framed pages and Scheduled tasks hold their content to the left edge.
+ */
 export function useLeftHalfMore(): boolean {
   return useReleaseFlag(LEFT_HALF_MORE_FLAG);
 }
