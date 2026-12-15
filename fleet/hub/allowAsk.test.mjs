@@ -104,7 +104,7 @@ describe("Allow / Decline asks say what is being allowed and why", () => {
       0,
       "rigo",
     ).state;
-    const body = { ...markLive, why: "The page is approved." };
+    const body = { ...markLive, why: "Rigo approved that page." };
     expect(run(state, body, 1, "dev", { proof: unchecked }).error).toMatch(
       /names an alignment page and a page but doesn't link it/,
     );
@@ -211,6 +211,25 @@ describe("each thing a question names has its own link", () => {
     expect(linkGap(["Revert commit 3c36379? https://github.com/cfevans/x/pull/12"])).toMatch(
       /names commit 3c36379/,
     );
+  });
+});
+
+describe("a page to review needs its link; an app screen called a page doesn't", () => {
+  it("passes screen names and still refuses an unlinked page to review", () => {
+    const screens = [
+      "Approve batch #40 (items #129, #162: Work Items page and three hub pages fit the left half of the screen)?",
+      "Move the Machines page link onto the repo page and the settings page?",
+    ];
+    for (const ask of screens) expect(linkGap([ask], { items: [129, 162] })).toBeNull();
+    for (const ask of [
+      "See the alignment page before I build?",
+      "Is the review page right?",
+      "Does this page read well?",
+      "Approve the hub page for the new header?",
+    ]) {
+      expect(linkGap([ask])).toMatch(/doesn't link it/);
+      expect(linkGap([`${ask} https://t3-hub.example/a/41b787b4cf1c`])).toBeNull();
+    }
   });
 });
 

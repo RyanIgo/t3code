@@ -21,7 +21,13 @@ const KINDS = [
   ["an alignment page", /\balignment\b/i, PAGE_LINK, "its hub page (…/a/<id>)"],
   ["a mockup", /\bmock-?ups?\b/i, PAGE_LINK, "its hub page (…/a/<id>)"],
   ["an artifact", /\bartifacts?\b/i, PAGE_LINK, "its hub page (…/a/<id>) or artifact link"],
-  ["a page", /\bpages?\b/i, PAGE_LINK, "its hub page (…/a/<id>)"],
+  // A page meant to be opened and reviewed; app screens ("Work Items page", "hub pages") aren't.
+  [
+    "a page",
+    /\b(?:review|hub|published|this|that)\s+page\b/i,
+    PAGE_LINK,
+    "its hub page (…/a/<id>)",
+  ],
   ["a PR", /\b(PRs?|pull requests?)\b/, PR_LINK, "its GitHub PR link (…/pull/<n>)"],
   ["a commit", /\bcommits?\b/i, COMMIT_LINK, "its GitHub commit link (…/commit/<sha>)"],
 ];
