@@ -86,7 +86,7 @@ import { CreateItemForm } from "./CreateItemForm";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
 import { Linked, RichText } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
-import { ChatArchiveDelete, ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
+import { ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
 import { MarkupPrompt } from "./MarkupPrompt";
@@ -628,7 +628,7 @@ function WorkItemsOnHub(props: {
 
 const OFFLINE_REASON = "This chat's machine isn't connected";
 
-/** Release flag: the calm chat bar (nothing overlaps; archive and delete in a ⋯ menu). */
+/** Release flag: the one Work Items page fits half a window. */
 const ONE_PAGE_HALF_FLAG = "25aed9e1b8e2";
 
 /** On the one page, holds a bar in the item's column (2); elsewhere the bar stands as it is. */
@@ -636,7 +636,6 @@ function BarSlot(props: { readonly beside: boolean; readonly children: React.Rea
   if (!props.beside) return props.children;
   return <div className="col-start-2 flex min-w-0 flex-col">{props.children}</div>;
 }
-const CALM_BAR_FLAG = "e01339bbdb7e";
 /** Below this bar width (44rem, the container query below) Quick look moves into the ⋯ menu. */
 const QUICK_LOOK_FOLD_PX = 704;
 
@@ -708,7 +707,6 @@ function ChatHeader(props: {
         : { text: "Idle", dot: "bg-muted-foreground/50" };
   const role = chat ? FLEET_GROUP_NAMES[chat.group] : null;
   const app = chat?.app ?? props.app;
-  const calm = useReleaseFlag(CALM_BAR_FLAG);
   // The ⋯ menu opens outside the bar, so its Quick look entry follows the bar's measured width
   // (the bar's own buttons fold with container queries at the same width).
   const [barNarrow, setBarNarrow] = useState(false);
@@ -732,136 +730,79 @@ function ChatHeader(props: {
       onClose={() => setChatOpen(false)}
     />
   );
-  if (calm) {
-    // One calm row at any middle width: the state is a dot with its words on hover, archive and
-    // delete live in the ⋯ menu, and as the bar narrows Quick look folds into that menu and
-    // Needs you drops to its count. Chat | Work Items and Repo page always stay.
-    const stateTip = [state.text, app, role && !app ? role : null].filter(Boolean).join(" · ");
-    return (
-      <div
-        ref={barRef}
-        data-chat-bar="calm"
-        className="@container/chat-bar h-11 shrink-0 border-b bg-background"
-      >
-        <div className="flex h-full min-w-0 items-center gap-2 px-2">
-          <Button
-            size="xs"
-            variant="outline"
-            className="shrink-0 @max-[44rem]/chat-bar:hidden"
-            disabled={props.offline}
-            onClick={() => setChatOpen(true)}
-          >
-            <EyeIcon /> Quick look
-          </Button>
-          {popup}
-          {props.named ? null : (
-            <Tip tip={props.title || "This chat"}>
-              <span className="min-w-0 truncate text-sm font-semibold">
-                {props.title || "This chat"}
-              </span>
-            </Tip>
-          )}
-          <Tip tip={stateTip}>
-            <span
-              role="img"
-              aria-label={stateTip}
-              className={cn("size-2 shrink-0 rounded-full", state.dot)}
-            />
-          </Tip>
-          {app ? (
-            <ChatRoleLine
-              app={app}
-              threadId={props.threadRef.threadId}
-              className="shrink-0"
-              selectClassName="max-w-none [field-sizing:content]"
-              hintAsTip
-            />
-          ) : null}
-          <span className="min-w-0 flex-1" />
-          <NeedsAlert
-            now={props.now}
-            labelClassName="@max-[38rem]/chat-bar:hidden"
-            countClassName="hidden @max-[38rem]/chat-bar:inline"
-          />
-          <ReviewViewSwitch
-            {...(props.view ? { view: props.view } : {})}
-            {...(props.onView ? { onView: props.onView } : {})}
-          />
-          {app ? (
-            <Button
-              size="xs"
-              variant="outline"
-              className="shrink-0"
-              render={<a href={repoLinks.href(app)} />}
-              onClick={linkClick(() => router.history.push(repoLinks.href(app)))}
-            >
-              <ArrowRightIcon /> Repo page
-            </Button>
-          ) : null}
-          <ChatMoreMenu
-            threadRef={props.threadRef}
-            title={props.title || "This chat"}
-            offline={props.offline}
-            onQuickLook={() => setChatOpen(true)}
-            quickLookInMenu={barNarrow}
-          />
-        </div>
-      </div>
-    );
-  }
+  // One row at any middle width: the state is a dot with its words on hover, archive and
+  // delete live in the ⋯ menu, and as the bar narrows Quick look folds into that menu and
+  // Needs you drops to its count. Chat | Work Items and Repo page always stay.
+  const stateTip = [state.text, app, role && !app ? role : null].filter(Boolean).join(" · ");
   return (
-    <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2">
-      <Button
-        size="xs"
-        variant="outline"
-        disabled={props.offline}
-        onClick={() => setChatOpen(true)}
-      >
-        <EyeIcon /> Quick look
-      </Button>
-      {popup}
-      <div className="flex min-w-0 flex-1 flex-col leading-tight">
-        {props.named ? null : (
-          <span className="truncate text-sm font-semibold">{props.title || "This chat"}</span>
-        )}
-        <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
-          <span className={cn("size-1.5 shrink-0 rounded-full", state.dot)} />
-          <span className="truncate">
-            {state.text}
-            {app ? ` · ${app}` : ""}
-            {role && !app ? ` · ${role}` : ""}
-          </span>
-          {/* #16: this chat's role on its repo, changeable here. */}
-          {app ? (
-            <ChatRoleLine
-              app={app}
-              threadId={props.threadRef.threadId}
-              className="shrink"
-              selectClassName="h-5"
-            />
-          ) : null}
-          {/* #29: archive or delete this chat, beside its role. */}
-          {props.offline ? null : (
-            <ChatArchiveDelete threadRef={props.threadRef} title={props.title || "This chat"} />
-          )}
-        </span>
-      </div>
-      {/* #38: Needs you as one alert that opens a pop-up, not a column on the left. */}
-      <NeedsAlert now={props.now} />
-      <ReviewViewSwitch
-        {...(props.view ? { view: props.view } : {})}
-        {...(props.onView ? { onView: props.onView } : {})}
-      />
-      {app ? (
+    <div
+      ref={barRef}
+      data-chat-bar="calm"
+      className="@container/chat-bar h-11 shrink-0 border-b bg-background"
+    >
+      <div className="flex h-full min-w-0 items-center gap-2 px-2">
         <Button
           size="xs"
           variant="outline"
-          render={<a href={repoLinks.href(app)} />}
-          onClick={linkClick(() => router.history.push(repoLinks.href(app)))}
+          className="shrink-0 @max-[44rem]/chat-bar:hidden"
+          disabled={props.offline}
+          onClick={() => setChatOpen(true)}
         >
-          <ArrowRightIcon /> Repo page
+          <EyeIcon /> Quick look
         </Button>
-      ) : null}
+        {popup}
+        {props.named ? null : (
+          <Tip tip={props.title || "This chat"}>
+            <span className="min-w-0 truncate text-sm font-semibold">
+              {props.title || "This chat"}
+            </span>
+          </Tip>
+        )}
+        <Tip tip={stateTip}>
+          <span
+            role="img"
+            aria-label={stateTip}
+            className={cn("size-2 shrink-0 rounded-full", state.dot)}
+          />
+        </Tip>
+        {app ? (
+          <ChatRoleLine
+            app={app}
+            threadId={props.threadRef.threadId}
+            className="shrink-0"
+            selectClassName="max-w-none [field-sizing:content]"
+            hintAsTip
+          />
+        ) : null}
+        <span className="min-w-0 flex-1" />
+        <NeedsAlert
+          now={props.now}
+          labelClassName="@max-[38rem]/chat-bar:hidden"
+          countClassName="hidden @max-[38rem]/chat-bar:inline"
+        />
+        <ReviewViewSwitch
+          {...(props.view ? { view: props.view } : {})}
+          {...(props.onView ? { onView: props.onView } : {})}
+        />
+        {app ? (
+          <Button
+            size="xs"
+            variant="outline"
+            className="shrink-0"
+            render={<a href={repoLinks.href(app)} />}
+            onClick={linkClick(() => router.history.push(repoLinks.href(app)))}
+          >
+            <ArrowRightIcon /> Repo page
+          </Button>
+        ) : null}
+        <ChatMoreMenu
+          threadRef={props.threadRef}
+          title={props.title || "This chat"}
+          offline={props.offline}
+          onQuickLook={() => setChatOpen(true)}
+          quickLookInMenu={barNarrow}
+        />
+      </div>
     </div>
   );
 }

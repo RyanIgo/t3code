@@ -35,8 +35,6 @@ import {
   workingChats,
 } from "./machineUpdates";
 import { settle } from "../settle";
-import { useLeftHalf } from "../leftHalf";
-import { cn } from "~/lib/utils";
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
@@ -423,7 +421,6 @@ function MachineCard(props: {
 
 /** Fleet fork: the hub's Machines page: usage, sign-in, rules and app version, one card each. */
 export function MachinesPage() {
-  const leftHalf = useLeftHalf();
   const linked = useMachines();
   const { updates, chats, status, post, now } = useFleetUpdates();
   const [asking, setAsking] = useState(false);
@@ -445,7 +442,7 @@ export function MachinesPage() {
 
   return (
     <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-      <div className={cn("flex max-w-6xl flex-col gap-3 p-4", !leftHalf && "mx-auto")}>
+      <div className="flex max-w-6xl flex-col gap-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-muted-foreground text-sm">
             {cards.length} {cards.length === 1 ? "machine" : "machines"}

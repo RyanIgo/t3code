@@ -127,44 +127,6 @@ function report(title: string, result: ActionResult) {
   }
 }
 
-/** Archive and Delete for the chat itself, beside its role dropdown. */
-export function ChatArchiveDelete(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly title: string;
-}) {
-  // Our own confirm: the desktop dialog behind confirmAndDeleteThread is missing on the web.
-  const { archiveThread, deleteThread } = useThreadActions();
-  return (
-    <span className="flex shrink-0 items-center">
-      <Tip tip="Archive this chat (undo from the notice, or Settings → Archived)">
-        <button
-          type="button"
-          aria-label="Archive this chat"
-          className={iconButton}
-          onClick={() =>
-            void archiveThread(props.threadRef).then((result) =>
-              report("Couldn't archive this chat", result),
-            )
-          }
-        >
-          <ArchiveIcon />
-        </button>
-      </Tip>
-      <DeletePopover
-        label="Delete this chat"
-        tip="Delete this chat and its history for good"
-        question={`Delete the chat "${props.title}"?`}
-        detail="Its conversation history is gone for good. Archive keeps it instead."
-        onConfirm={async () => {
-          const result = await deleteThread(props.threadRef);
-          report("Couldn't delete this chat", result);
-          return result._tag !== "Failure";
-        }}
-      />
-    </span>
-  );
-}
-
 /**
  * The chat bar's ⋯ menu: Archive and Delete for the chat (asked once in a dialog), and Quick look
  * once the bar is too narrow to show it as a button.
