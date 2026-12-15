@@ -2,7 +2,7 @@
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
     "60d7664d662a": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Phone chat: the send row clears the bottom bar, and the collapsed composer keeps its mic (#28; also closes #18's typing-in-a-box gap)",
       "item": "#28 Mobile: Submit Button on a Chat gets lost under the bottom nav"
     },
@@ -17,7 +17,7 @@
       "item": "#140 Pinned chats show their repo and type"
     },
     "e01339bbdb7e": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Chat bar: one calm row that never overlaps; archive and delete move into a ⋯ menu, the state is a dot with its words on hover",
       "item": "#138 Clean up Nav UI on and overlapping items"
     },
@@ -37,7 +37,7 @@
       "item": "#159 Answer card sits on the left, not centered"
     },
     "5f18f8f3072b": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Fleet screens hold their content to the left edge of the main area instead of centering it in wide empty space",
       "item": "#160 Every screen built for the left half of the window"
     },
