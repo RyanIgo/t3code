@@ -1041,6 +1041,10 @@ function changeItemsOnce(current, body, context) {
       handoffs,
     });
     if (!result.error) touch(state, null, at, by);
+    // #177: Rigo's Approve or Decline on the hub reached nobody: a batch is no item change, so
+    // the changes wake had nothing to say. Tell the dev thread once, with its next step.
+    if (!result.error && result.batch && (op === "release-approve" || op === "release-decline"))
+      tellAgent(state, batchDecisionMessage(result.batch), "next", { at, id: `batch-${id}` });
     return result;
   }
   if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { ...context, at, by, id });
@@ -1905,7 +1909,19 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
         ].join("\n"),
       },
     ].slice(-20);
-  }
+  } else
+    // #177: a confirmed check passes the item, and nothing told the dev thread, which proposes
+    // batches from passed items. One quiet wake, like a passed card's.
+    state.phoneWakes = [
+      ...(state.phoneWakes ?? []),
+      {
+        id: `fleet-wake:audit-${item.id}-${id}`,
+        at,
+        mode: "queue",
+        kind: "audit-confirmed",
+        text: `[Hub] The auditor confirmed the agent check on #${item.number} ${item.title}: it passed. Propose it in a release batch with the other passed items when it suits.`,
+      },
+    ].slice(-20);
   state.version = (state.version ?? 0) + 1;
   item.updatedAt = at;
   item.updatedBy = "auditor";
@@ -2131,6 +2147,16 @@ export function phoneMessage(tell, text, item) {
  * Queues a message for the chat's machine to collect (GET /fleet/wake). Phone messages keep
  * their own list, apart from the hub's single change wake, so neither replaces the other.
  */
+/** #177: the dev thread's wake when Rigo approves or declines one of its release batches. */
+export function batchDecisionMessage(batch) {
+  const items = (batch.items ?? []).map((number) => `#${number}`).join(", ");
+  const what = `batch #${batch.number}${items ? ` (${items})` : ""}`;
+  const why = batch.reason ? ` His reason: ${relayText(batch.reason)}` : "";
+  return batch.status === "approved"
+    ? `[Hub] Rigo approved release ${what}.${why}\nNext: cut it (items release cut ${batch.number}) and hand it to a release helper to deploy.`
+    : `[Hub] Rigo declined release ${what}.${why}\nDon't deploy it. Fix what he named, then propose again.`;
+}
+
 export function tellAgent(state, text, tell, { at, id }) {
   state.phoneWakes = [
     ...(state.phoneWakes ?? []),

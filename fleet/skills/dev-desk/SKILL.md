@@ -7,7 +7,7 @@ description: Repo pages on the T3 fleet hub - each repo's About, Objectives, bac
 
 Each repo has one page on the fleet hub (`<hub>/fleet/project?app=<app>`): About, Objectives, one backlog, tickets and its agents. Each chat has **Work Items**: its bugs, fixes and features, one card each. Agents read and change both with `node ~/.claude/skills/dev-desk/desk.mjs` (`desk` below). The hub never contacts anyone outside.
 
-These are the core rules. **`REFERENCE.md` beside this file** has every command and the rarer detail (cards, wakes, deploy steps, critical changes, tickets, Support, Project and Monitoring chats, reconciling): read it the first time you do one of those.
+Who hears what, where and once: `COMMUNICATION.md`. These are the core rules. **`REFERENCE.md` beside this file** has every command and the rarer detail (cards, wakes, deploy steps, critical changes, tickets, Support, Project and Monitoring chats, reconciling): read it the first time you do one of those.
 
 ## Who you are
 

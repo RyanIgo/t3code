@@ -114,6 +114,37 @@ export function waitingItemNumbers(state) {
 }
 
 /**
+ * #177: the Work Items with a test card still waiting on Rigo. A reply line that only says "try
+ * the test cards" (no item number) is filed already when this is not empty.
+ */
+export function untestedCardItems(state) {
+  const numbers = [];
+  for (const item of state?.items ?? []) {
+    if (item.stashed || item.status === "done") continue;
+    const comments = item.comments ?? [];
+    const tested = new Set(comments.filter((c) => c.kind === "result").map((c) => c.testId));
+    if (
+      comments.some(
+        (c) => c.kind === "test" && !c.withdrawnAt && afterHandBack(item, c) && !tested.has(c.id),
+      )
+    )
+      numbers.push(item.number);
+  }
+  return numbers;
+}
+
+/**
+ * #177: the dev thread a helper reports to, or null for a chat that talks to Rigo: the chat a
+ * delegated task came from, else the parent its desk role "helper" names. Deliberately narrow: a
+ * ticket or repo chat launched under another chat still talks to Rigo.
+ */
+export function helperParent(thread, work) {
+  const delegated = thread?.delegatedFrom?.threadId ?? null;
+  if (delegated) return delegated;
+  return work?.role === "helper" && work.parent ? work.parent : null;
+}
+
+/**
  * Everything one chat has in Rigo's court: its Work Items' raised blocks and open questions, its
  * roster "waiting" line (doc.work[thread].waitingOnRigo), and tickets it is the agent of that wait
  * on him. `tickets` is the ticket list (projects.mjs ticketList). Oldest first.
