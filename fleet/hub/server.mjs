@@ -63,6 +63,7 @@ import {
 } from "./pageDelivery.mjs";
 import { retiredPageForward } from "./retiredPages.mjs";
 import { parentChat } from "./chatCrew.mjs";
+import { itemRuns } from "./itemRuns.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { howItWorks, howItWorksIndex, threadIndex } from "./howItWorks.mjs";
 import {
@@ -2113,6 +2114,12 @@ async function handleWorkItems(pathname, req, res, login) {
       app: chatAppFor(doc, threadId) ?? itemsApp(doc.workItems?.[threadId], projectAppsNow()),
       agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
       ...itemsView(doc.workItems?.[threadId]),
+      // What is really running for the items now (the chat, each item's helpers).
+      runs: itemRuns(
+        threadId,
+        doc.workItems?.[threadId],
+        threadIndex(chatReports.values(), Date.now()),
+      ),
       ...activityWithChats(doc.workItems?.[threadId], threadId),
       hubFlags: HUB_FLAGS,
       hubWakes: hubWakes(threadId),

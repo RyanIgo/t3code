@@ -60,7 +60,7 @@ import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
+import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS, useReleaseFlag } from "../releaseFlags";
 import {
   FLEET_GROUP_NAMES,
   retryHubSidebar,
@@ -86,6 +86,13 @@ import { CreateItemForm } from "./CreateItemForm";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
 import { Linked, RichText } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
+import {
+  LIVE_STATE_FLAG,
+  liveGroups,
+  liveTags,
+  nothingForYouLive,
+  type LiveTag,
+} from "./liveState";
 import { ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
@@ -116,6 +123,7 @@ import {
   stalledMinutes,
   testOutcomes,
   timeAgo,
+  type LiveRuns,
   type WorkItem,
   type WorkMode,
   AGENT_ASKS_ID,
@@ -286,7 +294,11 @@ function WorkItemsOnHub(props: {
   const setSelected = (id: string | null) => setPick({ visit: visitId(visit), id });
   const linked = visit.item;
   const [creating, setCreating] = useState(() => visit.panel === "create");
-  const groups = groupItems(items);
+  const [now, setNow] = useState(() => new Date());
+  const liveState = useReleaseFlag(LIVE_STATE_FLAG);
+  const tags = liveState ? liveTags(items, meta.runs ?? null, now) : null;
+  const groups = tags ? liveGroups(items, tags) : groupItems(items);
+  const calmLine = tags ? nothingForYouLive(items, tags) : nothingForYou(items);
   // The one chat page: where the chat belongs, on its own line above the bar.
   const placeLine = useIsReview();
   const active = shownItem({ items, loaded, selected, linked });
@@ -296,9 +308,11 @@ function WorkItemsOnHub(props: {
     .filter((group) => !FOLDED_GROUPS.has(group.id) && !MUTED_GROUPS.has(group.id))
     .flatMap((group) => group.items)
     .filter((item) => item.id !== active?.id && item.status !== "done");
-  const next = others.find((item) => item.summary.needsYou) ?? others[0] ?? null;
+  const next =
+    others.find((item) => item.summary.needsYou || tags?.get(item.id)?.group === "you") ??
+    others[0] ??
+    null;
   const goNext = () => setSelected(next?.id ?? null);
-  const [now, setNow] = useState(() => new Date());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a minute clock for "last deploy 5 min ago"
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
@@ -462,6 +476,7 @@ function WorkItemsOnHub(props: {
                   deploys={meta.deploys}
                   batches={meta.batches}
                   items={items}
+                  releaseReady={meta.releaseReady ?? null}
                   now={now}
                   active={!creating && selected === DEPLOYS_ID}
                   onSelect={() => {
@@ -482,8 +497,8 @@ function WorkItemsOnHub(props: {
                   }}
                 />
               ) : null}
-              {loaded && nothingForYou(items) ? (
-                <p className="mt-2 px-1 text-sm text-muted-foreground">{nothingForYou(items)}</p>
+              {loaded && calmLine ? (
+                <p className="mt-2 px-1 text-sm text-muted-foreground">{calmLine}</p>
               ) : null}
               {loaded && items.length === 0 ? (
                 <p className="px-1 py-4 text-sm text-muted-foreground">
@@ -496,6 +511,7 @@ function WorkItemsOnHub(props: {
                 now={now}
                 activeId={creating ? null : (active?.id ?? null)}
                 working={props.working}
+                runs={meta.runs ?? null}
                 onSelect={(id) => {
                   setCreating(false);
                   setSelected(id);
@@ -551,6 +567,7 @@ function WorkItemsOnHub(props: {
                   )
                 }
                 items={items}
+                releaseReady={meta.releaseReady ?? null}
                 now={now}
                 onRequest={requestDeploy}
                 onCancel={() =>
@@ -1069,12 +1086,17 @@ export function ItemGroups(props: {
   /** The open item, kept in view even in a folded group. */
   readonly activeId: string | null;
   readonly working: boolean;
+  /** What is really running for the items (the hub's `runs`); left out where nothing reports it. */
+  readonly runs?: LiveRuns | null;
   readonly onSelect: (id: string) => void;
 }) {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const liveState = useReleaseFlag(LIVE_STATE_FLAG);
+  const tags = liveState ? liveTags(props.items, props.runs ?? null, props.now) : null;
+  const groups = tags ? liveGroups(props.items, tags) : groupItems(props.items);
   return (
     <>
-      {groupItems(props.items).map((group) =>
+      {groups.map((group) =>
         group.items.length === 0 ? null : (
           <div key={group.id}>
             {FOLDED_GROUPS.has(group.id) ? (
@@ -1116,7 +1138,8 @@ export function ItemGroups(props: {
                 threadId={props.threadId}
                 now={props.now}
                 active={item.id === props.activeId}
-                muted={MUTED_GROUPS.has(group.id)}
+                muted={MUTED_GROUPS.has(group.id) && tags?.get(item.id)?.label !== "Agent working"}
+                tag={tags?.get(item.id) ?? null}
                 onSelect={() => props.onSelect(item.id)}
               />
             ))}
@@ -1138,35 +1161,42 @@ function ListRow(props: {
   readonly now: Date;
   /** #10: the agent's item, greyed like disabled; still opens. */
   readonly muted?: boolean;
+  /** What is really happening with it (liveState.ts): its pill and the line under the title. */
+  readonly tag?: LiveTag | null;
   readonly onSelect: () => void;
 }) {
-  const { item } = props;
+  const { item, tag } = props;
   const s = item.summary;
   const stage = item.progress?.stage;
   // What sits under the title: what is open for Rigo first, else where the work is.
-  const detail = s.blocked
-    ? { text: BLOCK_LABEL[s.blocked], tone: "font-semibold text-destructive" }
-    : openWork(s)
-      ? { text: openWork(s)!, tone: "font-medium text-fuchsia-800" }
-      : s.hold
-        ? { text: s.hold, tone: "text-muted-foreground" }
-        : s.wontDo
-          ? { text: s.wontDo, tone: "text-muted-foreground" }
-          : item.status === "done" && item.deployedAt === null
-            ? { text: "on dev, not deployed", tone: "text-amber-800" }
-            : item.status === "agent" && stage
-              ? {
-                  text:
-                    stage === "helper"
-                      ? "with a helper"
-                      : stage === "planned"
-                        ? "planned"
-                        : stage === "merged"
-                          ? "merged"
-                          : "building",
-                  tone: "text-muted-foreground",
-                }
-              : null;
+  const detail = tag
+    ? {
+        text: tag.detail,
+        tone: tag.group === "you" ? "font-medium text-fuchsia-800" : "text-muted-foreground",
+      }
+    : s.blocked
+      ? { text: BLOCK_LABEL[s.blocked], tone: "font-semibold text-destructive" }
+      : openWork(s)
+        ? { text: openWork(s)!, tone: "font-medium text-fuchsia-800" }
+        : s.hold
+          ? { text: s.hold, tone: "text-muted-foreground" }
+          : s.wontDo
+            ? { text: s.wontDo, tone: "text-muted-foreground" }
+            : item.status === "done" && item.deployedAt === null
+              ? { text: "on dev, not deployed", tone: "text-amber-800" }
+              : item.status === "agent" && stage
+                ? {
+                    text:
+                      stage === "helper"
+                        ? "with a helper"
+                        : stage === "planned"
+                          ? "planned"
+                          : stage === "merged"
+                            ? "merged"
+                            : "building",
+                    tone: "text-muted-foreground",
+                  }
+                : null;
   const replies = props.active ? 0 : newAgentReplies(item);
   return (
     <div
@@ -1188,6 +1218,7 @@ function ListRow(props: {
             move: s.move,
             hold: s.hold,
             wontDo: s.wontDo,
+            shown: tag ? { label: tag.label, move: tag.move } : null,
           }}
           // The open item stays open when its new status moves it to another group (#7).
           onChanged={props.active ? props.onSelect : undefined}
