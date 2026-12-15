@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { ArrowUpRightIcon, ChevronDownIcon, CircleHelpIcon } from "lucide-react";
+import { useLocation } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -14,6 +15,7 @@ import { useOpenChat } from "../phoneNow/phoneParts";
 import type { HomeRepo } from "../phoneRepos/phoneReposData";
 import { timeAgo } from "../workItems/workItems";
 import {
+  ALL_REPOS,
   crewKind,
   crewLine,
   crewText,
@@ -32,8 +34,6 @@ export const PANEL_CARDS_FLAG = "1e5b48a25a98";
 const CREW_FLAG = "6dc8cd49124c";
 
 const PICK_KEY = "t3-fleet:panel-repo";
-/** The picker's "All repos": the list the panel showed before. */
-const ALL = "*";
 const Picked = Schema.NullOr(Schema.String);
 
 const DOT: Record<PanelCardState, string> = {
@@ -77,16 +77,30 @@ export function RepoAgentPanel(props: {
     Picked,
   );
   const now = new Date(useNowMinute());
-  const all = remembered === ALL;
-  const app = all ? null : pickRepo(props.repos, remembered);
+  // On a repo page the picker starts on that repo; a pick made on the page holds until it changes.
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const [pickedHere, setPickedHere] = useState<{
+    readonly path: string;
+    readonly app: string;
+  } | null>(null);
+  const choice = pickRepo(props.repos, remembered, {
+    pathname,
+    pickedHere: pickedHere?.path === pathname ? pickedHere.app : null,
+  });
+  const all = choice === ALL_REPOS;
+  const app = all ? null : choice;
   const repo = props.repos.find((entry) => entry.app === app) ?? null;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1.5">
         <select
           aria-label="Repo"
-          value={all ? ALL : (app ?? "")}
-          onChange={(event) => setRemembered(event.target.value || null)}
+          value={all ? ALL_REPOS : (app ?? "")}
+          onChange={(event) => {
+            const picked = event.target.value || null;
+            setRemembered(picked);
+            setPickedHere(picked ? { path: pathname, app: picked } : null);
+          }}
           className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm font-medium text-foreground in-data-[fleet-touch]:h-11"
         >
           {props.repos.length === 0 ? <option value="">Loading the repos…</option> : null}
@@ -95,7 +109,7 @@ export function RepoAgentPanel(props: {
               {entry.app}
             </option>
           ))}
-          <option value={ALL}>All repos</option>
+          <option value={ALL_REPOS}>All repos</option>
         </select>
         {repo ? (
           <SharedTooltipTrigger

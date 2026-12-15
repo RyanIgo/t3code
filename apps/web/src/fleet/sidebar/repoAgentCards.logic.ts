@@ -1,5 +1,6 @@
 import type { CrewMember, HomeChat, ItemTitle, ItemsHomeView } from "../home/itemsHomeData";
 import { agentChat, type HomeRepo } from "../phoneRepos/phoneReposData";
+import { appForName } from "../repoAddress";
 
 /**
  * Fleet fork: the side panel's agent cards for one repo, built from what the panel already reads
@@ -249,10 +250,37 @@ export function stagesLine(stages: PanelStages): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-/** The repo to show: the remembered one while it still exists, else the first listed. */
-export function pickRepo(repos: ReadonlyArray<HomeRepo>, remembered: string | null): string | null {
-  if (remembered && repos.some((repo) => repo.app === remembered)) return remembered;
+/** The picker's "All repos" (the list the view had before). */
+export const ALL_REPOS = "*";
+
+/**
+ * The picker's choice. On a repo page (/repos/<name>) it is that page's repo, unless Rigo picked
+ * another while on this page (`pickedHere`); elsewhere the remembered one while it still exists,
+ * else the first listed. Returns an app, ALL_REPOS, or null with no repos.
+ */
+export function pickRepo(
+  repos: ReadonlyArray<HomeRepo>,
+  remembered: string | null,
+  where: { readonly pathname?: string; readonly pickedHere?: string | null } = {},
+): string | null {
+  const exists = (app: string | null | undefined): app is string =>
+    Boolean(app) && (app === ALL_REPOS || repos.some((repo) => repo.app === app));
+  if (exists(where.pickedHere)) return where.pickedHere;
+  const page = pageRepo(repos, where.pathname);
+  if (page) return page;
+  if (exists(remembered)) return remembered;
   return repos[0]?.app ?? null;
+}
+
+/** The repo whose page `pathname` is (/repos/<name>, its items and tickets too); null elsewhere. */
+function pageRepo(repos: ReadonlyArray<HomeRepo>, pathname: string | undefined): string | null {
+  const name = /^\/repos\/([^/?#]+)/.exec(pathname ?? "")?.[1];
+  if (!name) return null;
+  try {
+    return appForName(repos, decodeURIComponent(name));
+  } catch {
+    return null;
+  }
 }
 
 const KIND_WORD: Record<string, string> = {
