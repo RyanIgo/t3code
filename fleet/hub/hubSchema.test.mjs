@@ -3,6 +3,7 @@ import * as NodePath from "node:path";
 
 import { expect, it } from "vite-plus/test";
 
+import { TABLES as CODEC_TABLES } from "./hubRows.mjs";
 import { MIGRATIONS_TABLE, REV_SEQUENCE, TABLES } from "./hubSchema.mjs";
 
 const sql = NodeFS.readFileSync(
@@ -42,5 +43,15 @@ it("001_core.sql is additive and re-runnable: no drop, alter, truncate or delete
   expect(creates.length).toBeGreaterThan(0);
   for (const statement of code.matchAll(/CREATE (?:TABLE|INDEX|SEQUENCE) (\S+ \S+ \S+)/g)) {
     expect(statement[1]).toMatch(/^IF NOT EXISTS/);
+  }
+});
+
+it("the rows codec (hubRows.mjs) writes only tables and columns the schema has", () => {
+  const schema = new Map(Object.values(TABLES).map((table) => [table.name, table.columns]));
+  for (const table of Object.values(CODEC_TABLES)) {
+    expect(schema.has(table.name), table.name).toBe(true);
+    for (const column of [...table.key, ...table.json]) {
+      expect(schema.get(table.name), `${table.name}.${column}`).toContain(column);
+    }
   }
 });

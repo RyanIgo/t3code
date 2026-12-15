@@ -97,6 +97,8 @@ async function call(path, init = {}) {
       ...init,
       headers: {
         "content-type": "application/json",
+        // the hub logs who still sends whole-notes saves; this names the copy.
+        "user-agent": "dev-desk/work-actions",
         ...chatHeaders(),
       },
       signal: AbortSignal.timeout(20_000),
@@ -105,7 +107,14 @@ async function call(path, init = {}) {
     fail(`Couldn't reach the fleet hub (${error.cause?.code ?? error.message}).`);
   }
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : null };
+  // An older hub answers a route it lacks with plain text (405 "Method not allowed").
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = { error: text.trim() };
+  }
+  return { status: response.status, body };
 }
 
 function currentRepo() {
@@ -160,6 +169,22 @@ async function changeNotes(change) {
     if (saved.status !== 409) fail(saved.body?.error ?? `The hub answered ${saved.status}.`);
   }
   fail("The notes kept changing; try again.");
+}
+
+/**
+ * one small action on chat `threadId`'s work entry (hub POST /fleet/work/<thread>). Returns
+ * false when the hub has no such route yet (404 with the flag off, 405 from a hub older
+ * than this route), so the caller falls
+ * back to the whole-notes save; any other refusal fails with the hub's reason.
+ */
+async function workAction(threadId, action) {
+  const answer = await call(`/fleet/work/${encodeURIComponent(threadId)}`, {
+    method: "POST",
+    body: JSON.stringify(action),
+  });
+  if (answer.status === 404 || answer.status === 405) return false;
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  return true;
 }
 
 // #95 (Rigo, 2026-12-10): Rigo is asked only on a Work Item or on the chat's Agent asks entry.
@@ -261,16 +286,23 @@ async function role(value, options) {
     );
   }
   const app = given.app ? await resolveApp(given.app) : null;
-  await changeNotes((doc, at) => {
-    const current = doc.work[threadId] ?? { items: [], next: null };
-    doc.work[threadId] = {
-      ...current,
-      role: value,
-      ...(app ? { app } : {}),
-      ...(given.parent ? { parent: given.parent } : {}),
-      updatedAt: at,
-    };
+  const acted = await workAction(threadId, {
+    op: "role",
+    role: value,
+    ...(app ? { app } : {}),
+    ...(given.parent ? { parent: given.parent } : {}),
   });
+  if (!acted)
+    await changeNotes((doc, at) => {
+      const current = doc.work[threadId] ?? { items: [], next: null };
+      doc.work[threadId] = {
+        ...current,
+        role: value,
+        ...(app ? { app } : {}),
+        ...(given.parent ? { parent: given.parent } : {}),
+        updatedAt: at,
+      };
+    });
   console.log(
     `${given.thread ? `Chat ${threadId.slice(0, 8)}` : "This chat"} is now a ${value}${app ? ` for ${app}` : ""}.`,
   );
@@ -819,13 +851,14 @@ async function rosterField(field, text) {
     fail(
       'A question for Rigo goes on his list: items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>" (or items ask <#n> … on its item). A status goes in items note <#n> "…".',
     );
-  await changeNotes((doc, at) => {
-    const mine = doc.work[threadId] ?? { items: [] };
-    const next = { ...mine, updatedAt: at };
-    if (field === "waiting") next.waitingOnRigo = value;
-    else next[field] = value;
-    doc.work[threadId] = next;
-  });
+  if (!(await workAction(threadId, { op: "set", field, value })))
+    await changeNotes((doc, at) => {
+      const mine = doc.work[threadId] ?? { items: [] };
+      const next = { ...mine, updatedAt: at };
+      if (field === "waiting") next.waitingOnRigo = value;
+      else next[field] = value;
+      doc.work[threadId] = next;
+    });
   console.log(value ? `${field}: ${value}` : `${field} cleared.`);
 }
 
