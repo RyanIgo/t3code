@@ -31,8 +31,13 @@ let source: EventSource | null = null;
 let retryMs = RETRY_MIN_MS;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
-/** No event (the hub's beat comes every 25 s) for this long: the stream is dead though OPEN. */
-const SILENT_MS = 60_000;
+/**
+ * The hub's beat interval (its hello's `beatMs`, server.mjs BEAT_MS), learnt once per page; null
+ * until the hub shows it beats. Silence for two beats and a margin means the stream is dead.
+ */
+let beatMs: number | null = null;
+const DEFAULT_BEAT_MS = 25_000;
+const silentMs = (beat: number): number => beat * 2 + 10_000;
 let silentTimer: ReturnType<typeof setTimeout> | null = null;
 /** Whether this page has had a hello yet, the version it named, and the reads before it. */
 let helloSeen = false;
@@ -69,6 +74,7 @@ export function noteHubRead(rev: number | null, startedBeforeHello: boolean): bo
 /** Test hook: back to a page that has had no hello (and no stream). */
 export function resetHubHello(): void {
   close();
+  beatMs = null;
   helloSeen = false;
   firstHelloVersion = null;
   lowestReadBeforeHello = null;
@@ -147,24 +153,27 @@ function open() {
   const stream = new EventSource("/fleet/events", { withCredentials: true });
   source = stream;
   // A sleeping laptop or a dropped network path can leave the stream OPEN with nothing arriving,
-  // while polling waits for it. Once the hub has shown it beats, silence means reconnect (which
-  // re-reads, as any reconnect does). A hub that doesn't beat is never timed out.
-  let beats = false;
+  // while polling waits for it. Once the hub has shown it beats (on this page, any stream),
+  // silence means reconnect (which re-reads, as any reconnect does). Armed from the hello on, so
+  // a stream that dies before its first beat is caught too. A hub that doesn't beat never is.
   const heard = () => {
-    if (!beats || !hubFewerCallsOn() || source !== stream) return;
+    if (beatMs === null || !hubFewerCallsOn() || source !== stream) return;
     if (silentTimer !== null) clearTimeout(silentTimer);
     silentTimer = setTimeout(() => {
       silentTimer = null;
       if (source !== stream) return;
       close();
       if (wanted()) open();
-    }, SILENT_MS);
+    }, silentMs(beatMs));
   };
   stream.addEventListener("beat", () => {
-    beats = true;
+    beatMs ??= DEFAULT_BEAT_MS;
     heard();
   });
   stream.addEventListener("hello", (event) => {
+    const hello = readData(event);
+    const beat = (hello as { beatMs?: unknown } | null)?.beatMs;
+    if (typeof beat === "number" && beat > 0) beatMs = beat;
     heard();
     // (Re)connected: whatever changed while it was down is read now.
     retryMs = RETRY_MIN_MS;
@@ -172,7 +181,7 @@ function open() {
     helloSeen = true;
     if (first && hubFewerCallsOn()) {
       // The first connect follows the page's own first reads; re-read only if one is older.
-      firstHelloVersion = versionOf(readData(event));
+      firstHelloVersion = versionOf(hello);
       if (firstHelloCurrent(firstHelloVersion, lowestReadBeforeHello)) return;
     }
     signalHubChange();

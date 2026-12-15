@@ -173,7 +173,7 @@ describe("#178 the event stream's hello", () => {
     const hub = await startHub({ HUB_STORE: "sqlite", HUB_FLAG_07bb6bd00737: "on" });
     expect((await hub.saveWork("thread:chat-0178", { on: "P4" })).status).toBe(200);
     const rev = (await hub.call("/fleet/changes?since=0")).body.rev;
-    expect(await helloOf(hub)).toEqual({ version: rev });
+    expect(await helloOf(hub)).toEqual({ version: rev, beatMs: 25_000 });
   });
 
   it("sends nothing for a save that changes nothing, so no page re-reads for it", async () => {
