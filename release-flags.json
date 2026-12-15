@@ -30,11 +30,6 @@
       "stage": "dev",
       "what": "Phone: the left drawer shows the side panel's Me, Pinned and Repos views (as on the computer), with touch-sized rows and a dark-mode tint",
       "item": "#143 Phone: the side panel's Me, Pinned and Repos views"
-    },
-    "8939ae3fd7ce": {
-      "stage": "everyone",
-      "what": "Release cut: unswitched work merged after the cut commit (--at) no longer blocks it; work the commit holds, or that git cannot place, still does",
-      "item": "#144 Release cut: --at an earlier commit ignores unswitched work merged after it Batch #28 (approved) couldn't be cut, even with --at 5aed0a099f before #141's merge: the cut counts every unswitched item on"
     }
   }
 }

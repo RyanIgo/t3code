@@ -1113,8 +1113,8 @@ async function items(sub, allArgs) {
         fail(`Not cut: ${error.message}`);
       }
       let riders = unbatchedUnflagged(answer.body.items, batch);
-      // Once the hub's flag is on: only those the cut commit holds count.
-      if (answer.body.hubFlags?.cutScope === true && riders.length) {
+      // Only those the cut commit holds count.
+      if (riders.length) {
         riders = ridersAtCommit(riders, base, gitIsAncestor(cwd)).map(({ item, why }) => ({
           ...item,
           title: `${item.title} (${why})`,
