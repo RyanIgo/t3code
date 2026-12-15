@@ -1,3 +1,5 @@
+import type { HubStreamEvent } from "./hubEvents";
+
 /**
  * Fleet fork: the cache keys of the hub's screens, and which keys a change on the hub makes stale.
  * Every key starts with "hub", so invalidating ["hub"] re-reads them all.
@@ -67,6 +69,8 @@ export interface HubChange {
   readonly op?: string | undefined;
   readonly thread?: string | undefined;
   readonly app?: string | undefined;
+  /** The hub's notes version after the save (matches the save's `desknotes` event). */
+  readonly rev?: number | undefined;
 }
 
 const text = (value: unknown): string | undefined =>
@@ -84,6 +88,7 @@ export function parseHubChange(raw: unknown): HubChange | null {
     op: text(record.op),
     thread: text(record.thread),
     app: text(record.app),
+    rev: typeof record.rev === "number" ? record.rev : undefined,
   };
 }
 
@@ -135,4 +140,85 @@ function keysForEntry(change: HubChange): HubKey[] {
   if (section === "records") return [hubKeys.records(), hubKeys.project(change.app)];
   if (PIN_SECTIONS.has(section)) return [hubKeys.pins, hubKeys.needs];
   return [ALL_HUB];
+}
+
+/**
+ * What a burst of stream events changed. Each save sends `desknotes`, one `changes` event
+ * per row and a `status` marked as the save's; the rows say exactly what changed, so the other two
+ * add nothing. `everything` is a reconnect, a resync, a row this can't read, or a save whose rows
+ * never came (an older hub).
+ */
+export interface HubBurst {
+  readonly everything: boolean;
+  /** A chat changed state on a machine (not a save): who is running, the counts. */
+  readonly status: boolean;
+  readonly changes: readonly HubChange[];
+}
+
+const versionOf = (data: unknown): number | null => {
+  const version = (data as { version?: unknown } | null)?.version;
+  return typeof version === "number" ? version : null;
+};
+const causeOf = (data: unknown): unknown => (data as { cause?: unknown } | null)?.cause;
+
+export function burstOf(events: readonly HubStreamEvent[]): HubBurst {
+  let everything = false;
+  let status = false;
+  const changes: HubChange[] = [];
+  const saves: Array<number | null> = [];
+  const revs = new Set<number>();
+  for (const event of events) {
+    switch (event.topic) {
+      case "hello":
+        everything = true;
+        break;
+      case "desknotes":
+        saves.push(versionOf(event.data));
+        break;
+      case "status":
+        if (causeOf(event.data) !== "save") status = true;
+        break;
+      case "changes": {
+        const change = parseHubChange(event.data);
+        if (change === null || change.resource === "all") everything = true;
+        else {
+          changes.push(change);
+          if (change.rev !== undefined) revs.add(change.rev);
+        }
+        break;
+      }
+    }
+  }
+  if (saves.some((version) => version === null || !revs.has(version))) everything = true;
+  return { everything, status, changes };
+}
+
+/** The keys a burst makes stale. */
+export function keysForBurst(burst: HubBurst): HubKey[] {
+  if (burst.everything) return [ALL_HUB];
+  const keys = burst.changes.flatMap(keysFor);
+  if (burst.status) keys.push(...keysFor({ resource: "status" }));
+  return keys;
+}
+
+/**
+ * Whether a burst changes what one chat's Work Items read shows. `seenRev` is the notes
+ * version that read already reflects (its x-hub-rev), so a chat's own save isn't read twice.
+ */
+export function burstTouchesChat(
+  burst: HubBurst,
+  thread: string,
+  app: string | null,
+  seenRev: number | null,
+): boolean {
+  if (burst.everything || burst.status) return true;
+  return burst.changes.some((change) => {
+    if (seenRev !== null && change.rev !== undefined && change.rev <= seenRev) return false;
+    if (change.thread === thread) return true;
+    if (change.resource !== "entry") return false;
+    const id = change.id ?? "";
+    // The work section itself (no chat named), or the chat's repo page: its name and agents.
+    if (id === "work") return true;
+    return app !== null && change.app === app;
+  });
 }

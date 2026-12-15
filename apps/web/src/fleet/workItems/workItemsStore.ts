@@ -2,7 +2,9 @@ import { useSyncExternalStore } from "react";
 
 import { postHub } from "../hubPost";
 import { readErrorOf, type HubReadStatus } from "../hubResource";
-import { onHubChange, signalHubChange } from "../hubEvents";
+import { hubStreamOpen, onHubBurst, onHubChange, signalHubChange } from "../hubEvents";
+import { burstOf, burstTouchesChat, type HubBurst } from "../hubKeys";
+import { hubRealtimeOn } from "../hubRealtime";
 import { useReleaseFlag } from "../releaseFlags";
 import {
   optimisticItems,
@@ -47,6 +49,14 @@ interface Store {
   queued: Promise<void> | null;
   /** Failed reads in a row since the last good one. */
   misses: number;
+  /** The hub's notes version the shown items were read at (x-hub-rev), null when unknown. */
+  rev: number | null;
+  /** The read on its way (any mode), so a burst waits for it before deciding to read. */
+  reading: Promise<void> | null;
+  /** This tab's own change on its way, which reads again when the hub answers. */
+  changing: Promise<unknown> | null;
+  /** When a read last started, for the slow poll while the event stream is down. */
+  lastReadAt: number;
 }
 
 /** Release flag: quiet refresh for the Work Items list. */
@@ -63,6 +73,8 @@ export const WRITE_TIMEOUT_MESSAGE =
   "The hub didn't answer in 15 s. Showing what it has now; try again if your change isn't there.";
 
 const REFRESH_MS = 4000;
+/** With real time on, polling runs only while the event stream is down, this often. */
+const STREAM_DOWN_REFRESH_MS = 15_000;
 const stores = new Map<string, Store>();
 const EMPTY: ReadonlyArray<WorkItem> = [];
 const EMPTY_META: ItemsMeta = parseItemsMeta(null);
@@ -90,6 +102,10 @@ function storeOf(threadId: string): Store {
       inFlight: null,
       queued: null,
       misses: 0,
+      rev: null,
+      reading: null,
+      changing: null,
+      lastReadAt: 0,
     };
     stores.set(threadId, store);
   }
@@ -136,7 +152,17 @@ function load(threadId: string): Promise<void> {
   return read;
 }
 
-async function readOnce(threadId: string): Promise<void> {
+function readOnce(threadId: string): Promise<void> {
+  const store = storeOf(threadId);
+  store.lastReadAt = Date.now();
+  const read = readFromHub(threadId).finally(() => {
+    if (store.reading === read) store.reading = null;
+  });
+  store.reading = read;
+  return read;
+}
+
+async function readFromHub(threadId: string): Promise<void> {
   const store = storeOf(threadId);
   const generation = store.generation;
   let response: Response | null = null;
@@ -156,6 +182,8 @@ async function readOnce(threadId: string): Promise<void> {
     store.meta = parseItemsMeta(body);
     store.app = typeof body.app === "string" && body.app ? body.app : null;
     store.agent = typeof body.agent === "string" && body.agent ? body.agent : null;
+    const rev = Number(response.headers.get("x-hub-rev"));
+    store.rev = response.headers.has("x-hub-rev") && Number.isFinite(rev) ? rev : null;
     store.loaded = true;
     store.error = null;
     store.misses = 0;
@@ -194,15 +222,44 @@ export function setQuietRefresh(threadId: string, quiet: boolean) {
 /** #94: Retry after a failed read. */
 export const retryWorkItems = (threadId: string): Promise<void> => load(threadId);
 
+/**
+ * A burst of hub events, with real time on. Only a change to this chat (or a reconnect, or a
+ * machine's state) reads again, and not when the read on its way, or this tab's own change, already
+ * carries it.
+ */
+async function followBurst(threadId: string, burst: HubBurst): Promise<void> {
+  const store = storeOf(threadId);
+  const before = store.changing ?? store.reading;
+  if (before !== null) await before.catch(() => undefined);
+  if (burstTouchesChat(burst, threadId, store.app, store.rev)) await load(threadId);
+}
+
+function poll(threadId: string) {
+  if (document.visibilityState !== "visible") return;
+  if (hubRealtimeOn()) {
+    // The event stream carries every change; polling only stands in while it is down.
+    if (hubStreamOpen()) return;
+    if (Date.now() - storeOf(threadId).lastReadAt < STREAM_DOWN_REFRESH_MS) return;
+  }
+  void load(threadId);
+}
+
 function subscribe(threadId: string, listener: () => void) {
   const store = storeOf(threadId);
   store.listeners.add(listener);
   if (store.timer === null) {
     void load(threadId);
-    store.timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load(threadId);
-    }, REFRESH_MS);
-    store.stopLive = onHubChange(() => void load(threadId));
+    store.timer = setInterval(() => poll(threadId), REFRESH_MS);
+    const stopChange = onHubChange(() => {
+      if (!hubRealtimeOn()) void load(threadId);
+    });
+    const stopBurst = onHubBurst((events) => {
+      if (hubRealtimeOn()) void followBurst(threadId, burstOf(events));
+    });
+    store.stopLive = () => {
+      stopChange();
+      stopBurst();
+    };
   }
   return () => {
     store.listeners.delete(listener);
@@ -214,6 +271,10 @@ function subscribe(threadId: string, listener: () => void) {
     }
   };
 }
+
+/** Test hook: follow one chat's items as a view would; returns the unsubscribe. */
+export const watchWorkItems = (threadId: string, listener: () => void): (() => void) =>
+  subscribe(threadId, listener);
 
 /** Reads the hub now (not the last refresh, which a hidden tab doesn't run). */
 export async function freshWorkItems(
@@ -277,6 +338,25 @@ export async function changeWorkItems(
     store.items = guess;
     emit(store);
   }
+  const done = changeAndRead(threadId, body, store, before, guess);
+  store.changing = done;
+  try {
+    return await done;
+  } finally {
+    if (store.changing === done) store.changing = null;
+  }
+}
+
+async function changeAndRead(
+  threadId: string,
+  body: Record<string, unknown>,
+  store: Store,
+  before: ReadonlyArray<WorkItem>,
+  guess: ReadonlyArray<WorkItem> | null,
+): Promise<{
+  readonly item: { readonly id: string; readonly number: number } | null;
+  readonly message: string | null;
+}> {
   let answer: { error?: string; item?: { id: string; number: number }; message?: string | null };
   // #94: a change the hub never answers is given up after 15 s, so its buttons never stay grey.
   const timeout = new AbortController();

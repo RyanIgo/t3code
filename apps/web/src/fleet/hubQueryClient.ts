@@ -1,7 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { onHubEvent, type HubStreamEvent } from "./hubEvents";
-import { ALL_HUB, keysFor, parseHubChange, type HubKey } from "./hubKeys";
+import { onHubBurst, onHubEvent, type HubStreamEvent } from "./hubEvents";
+import { ALL_HUB, burstOf, keysFor, keysForBurst, parseHubChange, type HubKey } from "./hubKeys";
+import { hubRealtimeOn } from "./hubRealtime";
 
 /**
  * Fleet fork: the one cache for hub reads, and the bridge that marks its entries stale when the
@@ -19,13 +20,19 @@ const pending = new Map<string, HubKey>();
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
 let bridgeUsers = 0;
 let stopEvents: (() => void) | null = null;
+let stopBursts: (() => void) | null = null;
 
 function flush() {
   settleTimer = null;
   const keys = [...pending.values()];
   pending.clear();
+  invalidateNow(keys);
+}
+
+function invalidateNow(keys: readonly HubKey[]) {
   const everything = keys.some((key) => key.length === 1);
-  for (const queryKey of everything ? [ALL_HUB] : keys) {
+  const unique = new Map(keys.map((key) => [JSON.stringify(key), key]));
+  for (const queryKey of everything ? [ALL_HUB] : unique.values()) {
     void hubQueryClient.invalidateQueries({ queryKey });
   }
 }
@@ -49,15 +56,23 @@ function keysForEvent(event: HubStreamEvent): HubKey[] {
 /** Listens to the stream while any cached hub read is on screen; returns the release. */
 export function attachHubBridge(): () => void {
   bridgeUsers += 1;
-  stopEvents ??= onHubEvent((event) => invalidateHubKeys(keysForEvent(event)));
+  stopEvents ??= onHubEvent((event) => {
+    if (!hubRealtimeOn()) invalidateHubKeys(keysForEvent(event));
+  });
+  // The save's rows name what changed; its desknotes and status events add nothing.
+  stopBursts ??= onHubBurst((events) => {
+    if (hubRealtimeOn()) invalidateNow(keysForBurst(burstOf(events)));
+  });
   let released = false;
   return () => {
     if (released) return;
     released = true;
     bridgeUsers -= 1;
-    if (bridgeUsers === 0 && stopEvents !== null) {
-      stopEvents();
+    if (bridgeUsers === 0) {
+      stopEvents?.();
       stopEvents = null;
+      stopBursts?.();
+      stopBursts = null;
     }
   };
 }

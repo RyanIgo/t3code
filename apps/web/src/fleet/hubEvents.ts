@@ -9,8 +9,8 @@ const CHANGE_TOPICS = ["desknotes", "status", "changes"] as const;
 
 /** One event from the stream, for the shared cache (hubQueryClient) to turn into stale keys. */
 export type HubStreamEvent =
-  | { readonly topic: "hello" | "desknotes" | "status" }
-  | { readonly topic: "changes"; readonly data: unknown };
+  | { readonly topic: "hello" }
+  | { readonly topic: "desknotes" | "status" | "changes"; readonly data: unknown };
 
 /** A burst of saves (one tap often writes twice) is one refresh. */
 const SETTLE_MS = 150;
@@ -19,7 +19,11 @@ const RETRY_MAX_MS = 60_000;
 
 const listeners = new Set<() => void>();
 const eventListeners = new Set<(event: HubStreamEvent) => void>();
-const wanted = () => listeners.size > 0 || eventListeners.size > 0;
+const burstListeners = new Set<(events: readonly HubStreamEvent[]) => void>();
+const wanted = () => listeners.size > 0 || eventListeners.size > 0 || burstListeners.size > 0;
+/** The events of the burst being folded, handed over together when it settles. */
+let burst: HubStreamEvent[] = [];
+let burstTimer: ReturnType<typeof setTimeout> | null = null;
 let source: EventSource | null = null;
 let retryMs = RETRY_MIN_MS;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -42,7 +46,24 @@ export function signalHubChange(): void {
   settleTimer = setTimeout(fire, SETTLE_MS);
 }
 
+function settleBurst() {
+  burstTimer = null;
+  const events = burst;
+  burst = [];
+  for (const listener of burstListeners) {
+    try {
+      listener(events);
+    } catch {
+      // As in fire(): one reader failing must not stop the others.
+    }
+  }
+}
+
 function deliver(event: HubStreamEvent) {
+  if (burstListeners.size > 0) {
+    burst.push(event);
+    burstTimer ??= setTimeout(settleBurst, SETTLE_MS);
+  }
   for (const listener of eventListeners) {
     try {
       listener(event);
@@ -87,7 +108,7 @@ function open() {
   for (const topic of CHANGE_TOPICS) {
     stream.addEventListener(topic, (event) => {
       signalHubChange();
-      deliver(topic === "changes" ? { topic, data: readData(event) } : { topic });
+      deliver({ topic, data: readData(event) });
     });
   }
   stream.addEventListener("error", () => {
@@ -120,6 +141,25 @@ export function onHubEvent(listener: (event: HubStreamEvent) => void): () => voi
   open();
   return () => {
     eventListeners.delete(listener);
+    if (!wanted()) close();
+  };
+}
+
+/**
+ * Calls `listener` with each burst of stream events (folded over the same short pause),
+ * so a save's `desknotes`, `changes` and `status` events are read together; returns the
+ * unsubscribe.
+ */
+export function onHubBurst(listener: (events: readonly HubStreamEvent[]) => void): () => void {
+  burstListeners.add(listener);
+  open();
+  return () => {
+    burstListeners.delete(listener);
+    if (burstListeners.size === 0 && burstTimer !== null) {
+      clearTimeout(burstTimer);
+      burstTimer = null;
+      burst = [];
+    }
     if (!wanted()) close();
   };
 }

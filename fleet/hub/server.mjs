@@ -1233,9 +1233,10 @@ function machinesMissingKeys() {
     .filter(([environmentId]) => !machineKeys.machines[environmentId])
     .map(([environmentId, machine]) => ({ environmentId, machine }));
 }
-function statusChanged() {
+/** `data.cause` "save" marks a notes save's own status event (its rows already say what). */
+function statusChanged(data = {}) {
   statusCache = null;
-  broadcast("status");
+  broadcast("status", data);
 }
 function workStatus() {
   if (statusCache && Date.now() - statusCache.at < 60_000) return statusCache.value;
@@ -3523,7 +3524,7 @@ notes.onChange((saved) => {
         );
       }
   }
-  statusChanged();
+  statusChanged({ cause: "save", rev: saved.version });
   // One copy a minute at most (the 2.9 MB file was rewritten every few seconds).
   if (mirror) return;
   mirror = setTimeout(() => {
