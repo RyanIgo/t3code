@@ -3,6 +3,7 @@
 // need him, and its deploys. Built from the same documents as the Needs you list.
 
 import { chatCrew, childThreads, parentChat } from "./chatCrew.mjs";
+import { itemsApp } from "./needs.mjs";
 import { itemSummary, waitingToDeploy } from "./workItems.mjs";
 
 /** The most titles a chat lists per stage (in work, in test). */
@@ -25,7 +26,9 @@ function why(summary) {
  * ({ threads, work, auditor }) each chat adds crew/moreCrew, inWork/inTest titles and, without a
  * repo, the dev thread it works for (`parent`); all capped.
  */
-export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null) {
+export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, options = {}) {
+  // With the flag: the repo as Needs you names it, and how many questions each row holds.
+  const clean = options.clean === true;
   const rows = [];
   const children = crew ? childThreads(crew.threads) : null;
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
@@ -68,6 +71,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null) {
           title: item.title,
           why: why(summary),
           urgent: Boolean(summary.blocked) && summary.blocked !== "issue",
+          ...(clean ? { questions: Math.max(1, summary.questions ?? 0) } : {}),
         });
       }
     }
@@ -82,6 +86,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null) {
         general: true,
         why: why(asks),
         urgent: false,
+        ...(clean ? { questions: Math.max(1, asks.questions ?? 0) } : {}),
       });
     }
     counts.toDeploy = waitingToDeploy(state ?? {}).length;
@@ -93,7 +98,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null) {
       threadId,
       environmentId: chat?.environmentId ?? null,
       chat: chat?.title ?? null,
-      app: state?.app ?? null,
+      app: (clean ? itemsApp(state, options.apps) : state?.app) || null,
       counts,
       needsYou,
       deploy: open

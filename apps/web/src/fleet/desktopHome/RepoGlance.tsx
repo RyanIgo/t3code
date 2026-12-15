@@ -14,6 +14,8 @@ import { cn } from "~/lib/utils";
 
 import { OtherChatsList, SupportChatsList } from "../chatRole/ChatRoleSelect";
 import { useHubUpdates } from "../machines/machineUpdates";
+import { useNeeds } from "../needs/needsData";
+import { useReleaseFlag } from "../releaseFlags";
 import { type Agent, type AgentChat, agentChat, type RepoPage } from "../phoneRepos/phoneReposData";
 import { Linked } from "../workItems/LinkedText";
 import { type Deploy, timeAgo } from "../workItems/workItems";
@@ -101,8 +103,17 @@ function GlanceBody(props: {
   const machines = machineStates(useHubUpdates(), nowMs);
   const glances = views.flatMap((view) => (view.glance ? [view.glance] : []));
   const ticketsOnYou = page.tickets.filter((ticket) => ticket.state === "you").length;
+  // With the flag: the hub's count for this repo, every chat of it (tickets, extra dev chats).
+  const oneList = useReleaseFlag("4d28f037c2a8");
+  const byRepo = useNeeds().count?.byRepo;
+  const repoCount = byRepo?.[page.app];
   const stats = {
-    needsYou: glances.reduce((sum, g) => sum + g.needsYou.length, 0) + ticketsOnYou,
+    needsYou:
+      oneList && byRepo
+        ? repoCount
+          ? repoCount.total - repoCount.test
+          : 0
+        : glances.reduce((sum, g) => sum + g.needsYou.length, 0) + ticketsOnYou,
     helpers: glances.reduce((sum, g) => sum + g.helpers.length, 0),
     building: glances.reduce((sum, g) => sum + g.helpers.filter((h) => !h.waiting).length, 0),
     open: glances.reduce((sum, g) => sum + g.open, 0),

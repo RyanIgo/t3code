@@ -106,7 +106,8 @@ function itemQuestions(chat: HomeChat | undefined): {
       number: top.number === 0 ? null : top.number,
       urgent: top.urgent,
     },
-    count: needs.length,
+    // a row counts its questions (Agent asks can hold several), not 1.
+    count: needs.reduce((sum, need) => sum + (need.questions ?? 1), 0),
   };
 }
 

@@ -2,11 +2,11 @@
 // raised (needsList), plus the questions to answer one by one (the phone's Answer tab), open hot
 // fix tickets, checks waiting on a computer (Ready to test), held items and what is snoozed.
 
-import { agentName, itemsApp, needsList, roleKey, whereFor } from "./needs.mjs";
+import { agentName, itemsApp, needPlace, needsList, roleKey, whereFor } from "./needs.mjs";
 import { FIRST_ROLES, NEED_ORDER, itemLive, typeOf } from "./needTypes.mjs";
 import { ticketSnoozed } from "./projects.mjs";
 import { reviewRows } from "./reviewQueue.mjs";
-import { HOLD_STATUSES, itemSummary, withAsks, withDevThread } from "./workItems.mjs";
+import { HOLD_STATUSES, itemSummary, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
 
 const afterHandBack = (item, comment) =>
   (comment.escalatedAt ?? comment.at) > (item.handedBackAt ?? "");
@@ -60,9 +60,11 @@ export function needsView(
   rowSnoozes = {},
   apps = new Map(),
   extra = [],
+  options = {},
 ) {
   // Typed entries; a post-release ask stays off every list until live.
-  const listed = needsList(workItems, chats, nowMs, apps, extra);
+  const listed = needsList(workItems, chats, nowMs, apps, extra, options);
+  const clean = options.clean === true;
   // What a phone ask shows of its type, and whether it waits for the deploy.
   const typed = (state, item, raised, fallback) => {
     const type = typeOf(raised, fallback);
@@ -90,7 +92,27 @@ export function needsView(
       app: itemsApp(state, apps),
       agent: agentName(state),
       machine: chat?.machine ?? null,
+      ...(clean ? needPlace(threadId, state, { ...options, workItems, apps, chats }) : {}),
     };
+    // a ticket's or helper's chat with no repo of its own takes its ticket's or dev thread's.
+    if (clean && where.repo) where.app = where.repo;
+    // With the flag: a chat's own questions and Allow / Decline asks walk the Answer tab too.
+    if (clean)
+      for (const ask of openChatAsks(state)) {
+        if (ask.snoozedUntil && Date.parse(ask.snoozedUntil) > nowMs) continue;
+        asks.push({
+          id: `${threadId}:chat-${ask.id}`,
+          ...where,
+          item: { id: `chat-${ask.id}`, number: 0, title: "Asked in the chat" },
+          question: null,
+          chatAsk: ask.id,
+          text: ask.text,
+          options: ask.options ?? [],
+          at: ask.at,
+          type: "question",
+          role: roleKey(state),
+        });
+      }
     // #90: the pinned Agent asks entry's questions walk the Answer tab like any item's.
     for (const item of withAsks(state)) {
       if (item.stashed || item.status === "done") continue;

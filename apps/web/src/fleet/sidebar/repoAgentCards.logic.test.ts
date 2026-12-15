@@ -150,6 +150,30 @@ describe("side panel agent cards", () => {
     expect(card?.moreQuestions).toBe(1);
   });
 
+  it("counts the questions a row holds: Agent asks with three questions is two more, not none", () => {
+    const repo = repoOf({
+      roster: [agentOf("developer", "Developer", [chatOf({ threadId: "dev" })])],
+    });
+    const items = itemsOf([
+      homeChat({
+        threadId: "dev",
+        counts: counts({ needsYou: 1 }),
+        needsYou: [
+          {
+            id: "q",
+            number: 0,
+            title: "Agent asks",
+            why: "3 questions",
+            urgent: false,
+            questions: 3,
+          },
+        ],
+      }),
+    ]);
+    const [card] = repoAgentCards(repo, items, NOW);
+    expect(card?.moreQuestions).toBe(2);
+  });
+
   it("adds the repo's other chats with open Work Items, questions first, and skips idle ones", () => {
     const repo = repoOf({
       roster: [agentOf("developer", "Developer", [chatOf({ threadId: "dev" })])],

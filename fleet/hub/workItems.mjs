@@ -684,6 +684,8 @@ export function changeItems(current, body, context) {
     proof = null,
     // #98: the hand-off rules (handoffs.mjs).
     handoffs = false,
+    // The hub's own release flags (hubFlags.mjs), by key.
+    hubFlags = {},
   } = context;
   const state = structuredClone(current ?? emptyItems());
   state.items ??= [];
@@ -822,6 +824,7 @@ export function changeItems(current, body, context) {
       helper,
       repoBusy,
       rules: Boolean(role),
+      clean: hubFlags.needsClean === true,
     });
   if (op.startsWith("release-")) {
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
@@ -2172,7 +2175,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
 function changeDeploys(
   state,
   body,
-  { at, by, id, actor, helper = false, repoBusy = null, rules = false },
+  { at, by, id, actor, helper = false, repoBusy = null, rules = false, clean = false },
 ) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
@@ -2423,8 +2426,10 @@ function changeDeploys(
       text: ask,
       at,
       answeredAt: null,
-      options: [],
+      // With the flag: a go-ahead offers Approve and Decline, typed pre-release.
+      options: clean ? ["Approve", "Decline"] : [],
       where: "phone",
+      ...(clean ? { type: "pre-release", deployHold: current.id } : {}),
     };
     item.comments.push({ id, kind: "note", by, at, text: `approval: ${ask}`, images: [] });
     touch(state, item, at, by);
@@ -2447,6 +2452,12 @@ function changeDeploys(
     return { state, deploy: current };
   }
   if (op === "deploy-done" || op === "deploy-failed") {
+    // With the flag: a deploy that changed nothing ended fine; it isn't a failure on his list.
+    if (clean && op === "deploy-failed" && /^\s*no change\b/i.test(text))
+      return {
+        error:
+          'Nothing changed, so the deploy didn\'t fail: record it with items deploy done "No change: <why>".',
+      };
     current.status = op === "deploy-done" ? "done" : "failed";
     current.finishedAt = at;
     current.summary = text;

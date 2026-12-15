@@ -37,6 +37,8 @@ const HomeChat = Schema.Struct({
       title: Schema.String,
       why: Schema.String,
       urgent: Schema.Boolean,
+      /** how many questions the row holds (Agent asks can hold several); older hubs leave it out. */
+      questions: Schema.optional(Schema.Number),
     }),
   ),
   deploy: Schema.NullOr(

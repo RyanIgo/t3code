@@ -36,6 +36,70 @@ export function itemsApp(state, apps = new Map()) {
   return recordApp || projectApp(apps, state?.app);
 }
 
+/**
+ * where an entry belongs on the one list: its repo (the chat's, else its ticket's or its dev
+ * thread's) and its group inside the repo: the ticket a ticket chat works on, the dev thread a
+ * helper works for, the repo agent asking, else the chat itself. `key` is stable across reads.
+ */
+export function needPlace(
+  threadId,
+  state,
+  { workItems = {}, apps, tickets = [], parentOf, chats },
+) {
+  const ticket = tickets.find((entry) => entry?.agent === threadId && entry.state !== "closed");
+  const parent = ticket ? null : (parentOf?.(threadId) ?? null);
+  const parentState = parent ? workItems[parent] : null;
+  const repo =
+    itemsApp(state, apps) ||
+    ticket?.app ||
+    (parentState ? itemsApp(parentState, apps) : null) ||
+    null;
+  if (ticket)
+    return {
+      repo,
+      group: { kind: "ticket", key: `ticket:${ticket.id}`, name: ticket.title, ticket: ticket.id },
+    };
+  if (parent)
+    return {
+      repo,
+      group: {
+        kind: "helper",
+        key: `chat:${parent}`,
+        name: agentName(parentState) ?? chats?.get(parent)?.title ?? parentState?.chatTitle ?? null,
+        threadId: parent,
+      },
+    };
+  const agent = agentName(state);
+  if (agent) return { repo, group: { kind: "agent", key: `agent:${roleKey(state)}`, name: agent } };
+  return {
+    repo,
+    group: {
+      kind: "chat",
+      key: `chat:${threadId}`,
+      name: chats?.get(threadId)?.title ?? state?.chatTitle ?? null,
+      threadId,
+    },
+  };
+}
+
+/** an item approval that only says "approve batch #n", next to batch #n's own entry. */
+export function echoesBatch(raised, state) {
+  if (raised?.kind !== "approval") return false;
+  const named = /\bbatch #?(\d+)\b/i.exec(String(raised.text ?? ""));
+  return Boolean(named) && (state?.batches ?? []).some((b) => b.number === Number(named[1]));
+}
+
+/** a deploy hold ("Go-ahead to deploy: …") offers Approve and Decline. */
+export const isDeployHold = (raised) =>
+  Boolean(raised?.deployHold) || /^Go-ahead to deploy:/.test(String(raised?.text ?? ""));
+const holdOptions = (raised) =>
+  isDeployHold(raised) && !(raised.options ?? []).length
+    ? ["Approve", "Decline"]
+    : (raised.options ?? []);
+
+/** a deploy that changed nothing isn't a failure ("No change made: …"). */
+export const noChangeDeploy = (deploy) => /^\s*no change\b/i.test(String(deploy?.summary ?? ""));
+
 const URGENT = new Set(["approval", "question", "stuck"]);
 const PHONE = new Set(["approval", "question"]);
 
@@ -52,7 +116,9 @@ export function whereFor(raised) {
  * entries raised outside a chat's Work Items (the auditor's findings, #80).
  * Returns the alerts showing now, how many are snoozed, and (#95) the one Needs you count.
  */
-export function needsList(workItems, chats, nowMs, apps = new Map(), extra = []) {
+export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [], options = {}) {
+  // With the flag: stale and duplicate entries stay off, and each entry says its repo and group.
+  const clean = options.clean === true;
   // Typed entries, post-release ones held until live, in NEED_ORDER.
   // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
   const needs = extra.map((need) => withType({ ...need }, typeOf(need, "blocking"), need));
@@ -78,12 +144,17 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
       machine: chat?.machine ?? null,
       // The role key, for the order (developer and maintenance first within a type).
       role: roleKey(state),
+      ...(clean ? needPlace(threadId, state, { ...options, workItems, apps, chats }) : {}),
     };
+    // a ticket's or helper's chat with no repo of its own takes its ticket's or dev thread's.
+    if (clean && where.repo) where.app = where.repo;
     for (const item of state?.items ?? []) {
       const raised = item.blocked;
       // Waiting and Parked fold away with their reason (#7); what was raised before waits too.
       if (!raised || raised.answeredAt || item.stashed || HOLD_STATUSES.includes(item.status))
         continue;
+      // a Done item needs nothing more, and an approval echoing a batch is the batch's.
+      if (clean && (item.status === "done" || echoesBatch(raised, state))) continue;
       // #74: a helper's question waits on its dev thread until escalated.
       if (withDevThread(raised)) continue;
       // A post-release ask waits, unseen, until its item's deploy is live.
@@ -99,10 +170,10 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
             urgent: URGENT.has(raised.kind),
             where: whereFor(raised),
             text: raised.text,
-            options: raised.options ?? [],
+            options: clean ? holdOptions(raised) : (raised.options ?? []),
             at: raised.at,
           },
-          raisedType,
+          clean && isDeployHold(raised) ? "pre-release" : raisedType,
           raised,
         ),
         raised.snoozedUntil,
@@ -218,6 +289,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
       // Rigo, 2026-12-14: a status-only update (a deploy that went live) stays in the chat,
       // off Needs you and the phone.
       if (deploy.status !== "failed" || deploy.ackedAt) continue;
+      if (clean && noChangeDeploy(deploy)) continue;
       put(
         withType(
           {
@@ -243,12 +315,28 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [])
   // soonest back first.
   later.sort((a, b) => a.until.localeCompare(b.until));
   // #95: the one Needs you number (with its groups), the same on every screen.
-  return {
-    needs,
-    snoozed: later.length,
-    later,
-    count: needsYouCount(needs, testCardsWaiting(workItems)),
-  };
+  const count = needsYouCount(needs, testCardsWaiting(workItems));
+  // the same count per repo, every chat of it included (tickets, helpers, extra dev chats).
+  if (clean) count.byRepo = countByRepo(needs, workItems, apps, options);
+  return { needs, snoozed: later.length, later, count };
+}
+
+/** { repo: count } in needsYouCount's shape, test cards by their chat's repo. */
+function countByRepo(needs, workItems, apps, options) {
+  const byRepo = {};
+  const tests = {};
+  for (const [threadId, state] of Object.entries(workItems ?? {})) {
+    const { repo } = needPlace(threadId, state, { ...options, workItems, apps });
+    const cards = testCardsWaiting({ [threadId]: state });
+    if (repo && cards) tests[repo] = (tests[repo] ?? 0) + cards;
+  }
+  const repos = new Set([...needs.map((need) => need.repo).filter(Boolean), ...Object.keys(tests)]);
+  for (const repo of repos)
+    byRepo[repo] = needsYouCount(
+      needs.filter((need) => need.repo === repo),
+      tests[repo] ?? 0,
+    );
+  return byRepo;
 }
 
 const SNOOZE_OPS = new Set([

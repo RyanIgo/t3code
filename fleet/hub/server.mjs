@@ -56,6 +56,7 @@ import {
   recordSubmission,
 } from "./pageDelivery.mjs";
 import { retiredPageForward } from "./retiredPages.mjs";
+import { parentChat } from "./chatCrew.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { howItWorks, howItWorksIndex, threadIndex } from "./howItWorks.mjs";
 import {
@@ -1404,6 +1405,7 @@ setInterval(() => {
       Date.now(),
       projectAppsNow(),
       hubNeeds(doc, chats),
+      needsOptions(doc),
     );
     const plan = planAlert(
       alertState,
@@ -2123,6 +2125,21 @@ function snoozeRefused(req, body, res) {
   return true;
 }
 
+/**
+ * With the flag: the one list's rules, and what places each entry: open tickets (their chats group
+ * under the ticket) and each helper's dev thread.
+ */
+function needsOptions(doc) {
+  if (!HUB_FLAGS.needsClean) return {};
+  const threads = threadIndex(chatReports.values(), Date.now());
+  return {
+    clean: true,
+    tickets: Object.values(doc.tickets ?? {}),
+    parentOf: (threadId) =>
+      parentChat(threadId, { workItems: doc.workItems, threads, work: doc.work }),
+  };
+}
+
 /** #99: the one Needs you, for the computer and the phone. */
 function needsBody() {
   const doc = notesDocument();
@@ -2135,6 +2152,7 @@ function needsBody() {
     rowSnoozesOf(doc),
     projectAppsNow(),
     hubNeeds(doc, chats),
+    needsOptions(doc),
   );
   // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
   const threads = reportedThreads();
@@ -2267,6 +2285,7 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
       role: roleIn(doc),
       proof,
       handoffs: HANDOFFS_ON,
+      hubFlags: HUB_FLAGS,
     });
     if (result.error) {
       // A refused Deploy press still saves the stale batches it closed (deployPick.mjs).
@@ -2764,7 +2783,14 @@ async function handleProjects(pathname, req, res, login) {
       work: doc.work,
       auditor: hubAuditor(doc),
     };
-    send(res, 200, itemsHome(doc.workItems, reportedChats(), now, crew));
+    send(
+      res,
+      200,
+      itemsHome(doc.workItems, reportedChats(), now, crew, {
+        clean: HUB_FLAGS.needsClean,
+        apps: projectAppsNow(),
+      }),
+    );
     return true;
   }
   // The caller's pinned chats (the sidebar's Pinned view), shared by phone and computer.
@@ -2780,7 +2806,11 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/sidebar" && req.method === "GET") {
-    send(res, 200, sidebarView(notesDocument(), workStatus().chats));
+    send(
+      res,
+      200,
+      sidebarView(notesDocument(), workStatus().chats, { clean: HUB_FLAGS.needsClean }),
+    );
     return true;
   }
   if (pathname === "/fleet/ping" && req.method === "GET") {

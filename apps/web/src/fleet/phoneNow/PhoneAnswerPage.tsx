@@ -133,9 +133,11 @@ export function AnswerRun(props: {
     if (!ask || !answer || busy) return;
     const last = left.length === 1;
     send(
-      ask.question
-        ? { op: "answer", item: ask.item.id, question: ask.question, answer }
-        : { op: "block-answer", item: ask.item.id, answer },
+      ask.chatAsk !== undefined
+        ? { op: "chat-ask-answer", chatAsk: ask.chatAsk, answer }
+        : ask.question
+          ? { op: "answer", item: ask.item.id, question: ask.question, answer }
+          : { op: "block-answer", item: ask.item.id, answer },
       () => {
         setAnswered([...answered, answer]);
         if (last) props.onDone?.();
@@ -270,7 +272,7 @@ export function AnswerRun(props: {
               <p className="text-xs text-muted-foreground">
                 1–{Math.min(ask.options.length, 9) || 1} pick · Enter answer · Esc close
               </p>
-            ) : (
+            ) : ask.chatAsk !== undefined ? null : (
               <Button
                 variant="ghost"
                 className="h-11"

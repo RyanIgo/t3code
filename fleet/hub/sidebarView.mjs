@@ -12,7 +12,9 @@ const TYPE_NAMES = {
 };
 
 /** `chats`: the hub status's open chats ({ environmentId, threadId, app }). */
-export function sidebarView(doc, chats) {
+export function sidebarView(doc, chats, { clean = false } = {}) {
+  // With the flag: `work.waitingOnRigo` was retired by #95; what waits on him is on Needs you.
+  const waitingOn = (work) => (clean ? null : (work?.waitingOnRigo ?? null));
   const tickets = Object.values(doc.tickets ?? {}).filter((t) => t.state !== "closed");
   const ticketByThread = new Map(tickets.filter((t) => t.agent).map((t) => [t.agent, t]));
   const threads = chats.map((chat) => {
@@ -33,7 +35,7 @@ export function sidebarView(doc, chats) {
         app: work.app ?? chat.app,
         group: work.role,
         label: null,
-        waitingFor: work.waitingOnRigo ?? null,
+        waitingFor: waitingOn(work),
       };
     // #32: a Support chat without a ticket sits in Other, named so it reads as short-term work;
     // #71: so do Project and Monitoring threads, named by type (and feature, when it has one).
@@ -43,7 +45,7 @@ export function sidebarView(doc, chats) {
       app: (typed ? work.app : null) ?? chat.app ?? null,
       group: "other",
       label: typed ? (work.feature ? `${typed}: ${work.feature}` : typed) : null,
-      waitingFor: work?.waitingOnRigo ?? null,
+      waitingFor: waitingOn(work),
     };
   });
   const waiting = tickets

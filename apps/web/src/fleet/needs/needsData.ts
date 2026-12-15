@@ -82,6 +82,19 @@ const NeedsCount = Schema.Struct({
   approve: Schema.Number,
   problems: Schema.Number,
   test: Schema.Number,
+  /** the same count per repo, every chat of it included; older hubs leave it out. */
+  byRepo: Schema.optional(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        total: Schema.Number,
+        answer: Schema.Number,
+        approve: Schema.Number,
+        problems: Schema.Number,
+        test: Schema.Number,
+      }),
+    ),
+  ),
 });
 export type NeedsCount = typeof NeedsCount.Type;
 export { NeedsCount as NeedsCountSchema };
@@ -112,6 +125,8 @@ const Ask = Schema.Struct({
   why: Schema.optional(Schema.String),
   rec: Schema.optional(Schema.String),
   role: Schema.optional(Schema.NullOr(Schema.String)),
+  /** a question asked in the chat itself (Allow / Decline included); older hubs leave it out. */
+  chatAsk: Schema.optional(Schema.String),
 });
 const SnoozedNeed = Schema.Struct({
   id: Schema.String,

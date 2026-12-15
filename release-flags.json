@@ -25,6 +25,11 @@
       "stage": "dev",
       "what": "Work Items list: one refresh at a time (no stacked 1 MB reads timing out), and 'Couldn't refresh' only after two misses in a row or data over a minute old",
       "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
+    },
+    "4d28f037c2a8": {
+      "stage": "dev",
+      "what": "One waiting-on-you list: no stale or duplicate entries (Done items, batch echoes, no-op deploys), deploy holds with Approve/Decline, chat asks in Answer, each entry with its repo and group, the same per-repo count on the repo Summary",
+      "item": "#152 Needs you: clean today's list and fix the audit's 9 bugs"
     }
   }
 }
