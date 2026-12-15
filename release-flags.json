@@ -32,12 +32,12 @@
       "item": "#161 Allow / Decline questions say what's being allowed, why, and link what to look at"
     },
     "75e5d9b3ce58": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "How it works, Accountability and Scheduled tasks hold their content to the left edge; Scheduled's task column gives way in half a window",
       "item": "#162 Left half: How it works, Accountability and Scheduled pages"
     },
     "25aed9e1b8e2": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "One Work Items page fits half a window: with the list folded, the chat header and app bar stay over the item instead of widening an empty first column and pushing the item off screen",
       "item": "#129 One Work Items page with a chat toggle and fixed widths"
     }
