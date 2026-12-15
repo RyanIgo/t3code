@@ -27,6 +27,8 @@ const Twin = Schema.Struct({
   agent: Schema.optional(Schema.NullOr(Schema.String)),
 });
 const EntryRuleFields = {
+  /** A chat blocked on a prompt in T3 itself: answered in the chat, never snoozed. */
+  chatWaiting: Schema.optional(Schema.String),
   choices: Schema.optional(Schema.Array(Choice)),
   /** What Rigo's answer changes. */
   changes: Schema.optional(Schema.String),

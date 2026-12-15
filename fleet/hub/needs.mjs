@@ -317,6 +317,47 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       );
     }
   }
+  // Entry rules: a chat blocked on a prompt in T3 itself (an approval or a question there), with
+  // nothing else on the list: it waits for him in the chat.
+  if (rules)
+    for (const wait of options.waiting ?? []) {
+      if ([...needs, ...later].some((need) => need.threadId === wait.threadId)) continue;
+      const state = workItems?.[wait.threadId];
+      const chat = chats.get(wait.threadId) ?? null;
+      const place = clean
+        ? needPlace(wait.threadId, state, { ...options, workItems, apps, chats })
+        : {};
+      const app = place.repo || itemsApp(state, apps) || wait.app || null;
+      put(
+        withType(
+          {
+            id: `${wait.threadId}:waiting-${wait.requestId}`,
+            threadId: wait.threadId,
+            environmentId: chat?.environmentId ?? null,
+            chat: chat?.title ?? state?.chatTitle ?? wait.title ?? null,
+            agent: agentName(state),
+            machine: chat?.machine ?? null,
+            role: roleKey(state),
+            ...place,
+            app,
+            ...(clean ? { repo: app } : {}),
+            item: null,
+            chatWaiting: wait.requestId,
+            kind: "stuck",
+            urgent: true,
+            where: "phone",
+            text:
+              wait.kind === "user_input"
+                ? "Waiting in the chat for your answer"
+                : "Waiting in the chat for your approval",
+            options: [],
+            at: wait.at,
+          },
+          "blocking",
+        ),
+        null,
+      );
+    }
   if (rules) mergeTwins(needs);
   // In NEED_ORDER (needTypes.mjs).
   needs.sort(byNeedOrder);

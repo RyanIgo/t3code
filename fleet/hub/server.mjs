@@ -42,7 +42,13 @@ import {
   startSession,
   verifyPassword,
 } from "./rigoSignIn.mjs";
-import { chatPlaces, chatPresence, chatSummary, rosterWithPresence } from "./chatSummary.mjs";
+import {
+  chatPlaces,
+  chatPresence,
+  chatSummary,
+  needsYou as needsYouInChat,
+  rosterWithPresence,
+} from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
 import { changePins, pinsOf } from "./pins.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
@@ -174,6 +180,7 @@ import {
   ROLE_NAMES,
   ensure as ensureSections,
 } from "./projects.mjs";
+import { ticketOnYou } from "./ticketAsk.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
 // The Dev Desk connector's own port, published by `tailscale funnel`; only connector paths answer.
@@ -2137,8 +2144,9 @@ function snoozeRefused(req, body, res) {
  * under the ticket) and each helper's dev thread.
  */
 function needsOptions(doc) {
-  // Entry rules: batch entries built from the batch, and twin questions merged.
-  const rules = HUB_FLAGS.entryRules ? { rules: true } : {};
+  // Entry rules: batch entries built from the batch, twin questions merged, and chats blocked on
+  // a prompt in T3.
+  const rules = HUB_FLAGS.entryRules ? { rules: true, waiting: waitingChats(doc) } : {};
   if (!HUB_FLAGS.needsClean) return rules;
   const threads = threadIndex(chatReports.values(), Date.now());
   return {
@@ -2148,6 +2156,26 @@ function needsOptions(doc) {
     parentOf: (threadId) =>
       parentChat(threadId, { workItems: doc.workItems, threads, work: doc.work }),
   };
+}
+
+/** Entry rules: chats whose machine reports them blocked on Rigo in T3 (an approval, a question). */
+function waitingChats(doc) {
+  const waiting = [];
+  for (const [threadId, place] of threadIndex(chatReports.values(), Date.now())) {
+    const thread = place.thread;
+    if (!place.online || thread.archivedAt || thread.deletedAt || !needsYouInChat(thread)) continue;
+    const request = thread.pendingRuntimeRequest;
+    if (request.blocking === false) continue;
+    waiting.push({
+      threadId,
+      requestId: String(request.id ?? "request"),
+      kind: request.kind ?? null,
+      at: String(request.createdAt ?? thread.updatedAt ?? ""),
+      title: thread.title ?? null,
+      app: chatAppFor(doc, threadId),
+    });
+  }
+  return waiting;
 }
 
 /** #99: the one Needs you, for the computer and the phone. */
@@ -2194,6 +2222,8 @@ async function snoozeFrom(req, res, login) {
   }
   const need = body.need;
   if (!need?.threadId) return send(res, 400, { error: "Say what to snooze: row, need or ticket." });
+  if (need.chatWaiting !== undefined)
+    return send(res, 400, { error: "Answer it in the chat; it leaves once you do." });
   if (need.finding !== undefined)
     return send(res, 400, { error: "Mark the finding Resolved or Wrong." });
   if (need.threadId === LOGIN_EXPIRY_THREAD)
@@ -2998,7 +3028,9 @@ async function handleProjects(pathname, req, res, login) {
         ? (doc, at) => orderBacklog(doc, app, body.lane, body.order, at)
         : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
     tickets: itemId
-      ? (doc, at) => updateTicket(doc, itemId, body, at, newId)
+      ? HUB_FLAGS.entryRules && body?.state === "you"
+        ? (doc, at) => ticketOnYou(doc, itemId, body, at, newId)
+        : (doc, at) => updateTicket(doc, itemId, body, at, newId)
       : (doc, at) => addTicket(doc, { ...body, app }, at, newId),
   };
   const result = changeProjects(login, changes[list ?? "page"]);

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { needsList, twinAnswers } from "./needs.mjs";
 import { sameQuestion } from "./needTypes.mjs";
+import { addTicket, updateTicket } from "./projects.mjs";
+import { ticketOnYou } from "./ticketAsk.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
@@ -316,5 +318,134 @@ describe("entry rules: entries leave when the item is Done or parked", () => {
     };
     expect(needsList({ dev: state }, chats, now).needs).toHaveLength(1);
     expect(needsList({ dev: state }, chats, now, new Map(), [], { rules: true }).needs).toEqual([]);
+  });
+});
+
+describe("entry rules: tickets on Rigo count through a real question", () => {
+  /** A doc with ticket t1 on Custom portal, taken by chat "ticket-chat". */
+  function withTicket() {
+    const doc = { workItems: {} };
+    addTicket(
+      doc,
+      { app: "Custom portal", type: "request", title: "Scheduler runs jobs" },
+      at,
+      "t1",
+    );
+    updateTicket(doc, "t1", { agent: "ticket-chat" }, at, null);
+    return doc;
+  }
+  const ticketChats = new Map([["ticket-chat", { title: "Scheduler: runs jobs" }]]);
+
+  it("files the ticket's question on its chat, so the list has it under the ticket's repo", () => {
+    const doc = withTicket();
+    const result = ticketOnYou(
+      doc,
+      "t1",
+      {
+        state: "you",
+        waitingFor: "Turn on the nightly run?",
+        ask: {
+          text: "Turn on the nightly run?",
+          options: ["Turn it on: jobs run at 2am from tonight", "Wait: nothing runs until Monday"],
+          rec: "Turn it on",
+          changes: "Whether the scheduler runs jobs overnight",
+        },
+      },
+      at,
+      "a1",
+    );
+    expect(result.ticket).toMatchObject({ state: "you", waitingFor: "Turn on the nightly run?" });
+    const list = needsList(doc.workItems, ticketChats, now, new Map(), [], {
+      rules: true,
+      clean: true,
+      tickets: Object.values(doc.tickets),
+    });
+    expect(list.needs).toHaveLength(1);
+    expect(list.needs[0]).toMatchObject({
+      repo: "Custom portal",
+      group: { kind: "ticket", ticket: "t1" },
+      rec: "Turn it on",
+    });
+    expect(list.count.byRepo["Custom portal"].total).toBe(1);
+  });
+
+  it("refuses a ticket question without what each choice does", () => {
+    const result = ticketOnYou(
+      withTicket(),
+      "t1",
+      { state: "you", ask: { text: "Go?", options: ["Yes", "No"], rec: "Yes", changes: "x" } },
+      at,
+      "a1",
+    );
+    expect(result.error).toMatch(/Say what each choice does/);
+  });
+
+  it("with no question, the line goes on the ticket's History and the ticket isn't on him", () => {
+    const doc = withTicket();
+    const result = ticketOnYou(doc, "t1", { state: "you", waitingFor: "DNS is pointed" }, at, "s1");
+    expect(result.info).toBe(true);
+    expect(result.ticket.state).not.toBe("you");
+    expect(result.ticket.steps.at(-1).text).toBe("For Rigo (no question): DNS is pointed");
+  });
+
+  it("a ticket chat already asking him keeps the ticket on him", () => {
+    const doc = withTicket();
+    doc.workItems["ticket-chat"] = changeItems(
+      emptyItems(),
+      {
+        op: "ask-general",
+        text: "Which branch deploys?",
+        options: ["main: the default branch", "ryan: today's branch"],
+        type: "question",
+        rec: "main",
+        changes: "What production runs",
+      },
+      { ...agent("g1"), ...on },
+    ).state;
+    const result = ticketOnYou(doc, "t1", { state: "you", waitingFor: "branch" }, at, "s1");
+    expect(result.ticket.state).toBe("you");
+  });
+});
+
+describe("entry rules: a chat blocked on a prompt in T3 is on the list", () => {
+  const waiting = [
+    {
+      threadId: "fe",
+      requestId: "r1",
+      kind: "user_input",
+      at,
+      title: "Front-end",
+      app: "Custom portal",
+    },
+  ];
+
+  it("lists it with its repo as waiting in the chat, and counts it", () => {
+    const list = needsList({}, new Map(), now, new Map(), [], {
+      rules: true,
+      clean: true,
+      waiting,
+    });
+    expect(list.needs).toEqual([
+      expect.objectContaining({
+        id: "fe:waiting-r1",
+        repo: "Custom portal",
+        app: "Custom portal",
+        chatWaiting: "r1",
+        type: "blocking",
+        text: "Waiting in the chat for your answer",
+      }),
+    ]);
+    expect(list.count.byRepo["Custom portal"].total).toBe(1);
+    // the flag off lists nothing
+    expect(needsList({}, new Map(), now, new Map(), [], { waiting }).needs).toEqual([]);
+  });
+
+  it("isn't listed again when the chat already has an entry", () => {
+    const state = changeItems(withItem(), goodAsk, { ...agent("q1"), ...on }).state;
+    const list = needsList({ fe: state }, new Map(), now, new Map(), [], {
+      rules: true,
+      waiting,
+    });
+    expect(list.needs.map((need) => need.id)).not.toContain("fe:waiting-r1");
   });
 });

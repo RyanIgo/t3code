@@ -624,7 +624,7 @@ async function backlog(sub, rest) {
 
 const TICKET_TYPES = ["hotfix", "question", "issue", "request", "reconcile"];
 const TICKET_USAGE =
-  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request|reconcile> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | summary <id> [--issue "<what happened>"] [--resolution "<what was done>"] [--procore "<ready to paste into Procore>"] | heard <id> "<more from them>" | waiting <id> you|them "<what for>" | waiting <id> working (no longer on Rigo) | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
+  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request|reconcile> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | summary <id> [--issue "<what happened>"] [--resolution "<what was done>"] [--procore "<ready to paste into Procore>"] | heard <id> "<more from them>" | waiting <id> you|them "<what for>" | waiting <id> you "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>" [--why "…"] (entry rules: a question on the list for Rigo; without one the line goes on the ticket History) | waiting <id> working (no longer on Rigo) | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
 
 const ticketLine = (t) =>
   `- [${t.id}] ${t.type} · ${t.app} · ${t.title} — ${t.state}${t.waitingFor ? ` (${t.waitingFor})` : ""}${t.who ? ` · from ${t.who}` : ""}`;
@@ -714,14 +714,31 @@ async function ticket(sub, rest) {
     waiting: () =>
       words[0] === "working"
         ? { state: "working" }
-        : ["you", "them"].includes(words[0]) && words[1]
-          ? { state: words[0], waitingFor: words.slice(1).join(" ") }
-          : null,
+        : words[0] === "you" && words.length > 2 && (given.rec || given.changes)
+          ? // Entry rules: the question Rigo answers, filed on this ticket chat's Agent asks.
+            {
+              state: "you",
+              waitingFor: words[1],
+              ask: {
+                text: words[1],
+                options: words.slice(2),
+                rec: given.rec,
+                changes: given.changes,
+                ...(given.why ? { why: given.why } : {}),
+              },
+            }
+          : ["you", "them"].includes(words[0]) && words[1]
+            ? { state: words[0], waitingFor: words.slice(1).join(" ") }
+            : null,
   };
   const body = bodies[sub]?.();
   if (!body) fail(TICKET_USAGE);
-  const { ticket: after } = await change(body);
-  console.log(ticketLine(after));
+  const result = await change(body);
+  if (result.info)
+    console.log(
+      `No question, so it went on the ticket's History, not Rigo's list. To ask him: ticket waiting ${id} you "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>"`,
+    );
+  console.log(ticketLine(result.ticket));
 }
 
 /** `chats [--app X]`: the repo's older chats. `chats done <thread id> "<where its work went>"`. */
@@ -760,12 +777,23 @@ async function olderChats(sub, rest) {
   console.log(`${threadId} reconciled. Rigo archives it in T3.`);
 }
 
+/** The hub's own flags, from this chat's Work Items read; {} when the hub doesn't say. */
+async function hubFlagsOf(threadId) {
+  const answer = await call(`/fleet/workitems/${encodeURIComponent(threadId)}`);
+  return answer.status === 200 ? (answer.body?.hubFlags ?? {}) : {};
+}
+
 /** `on "<what this chat is working on>"`, `ask "<a prompt Rigo can send it>"`, `waiting "<what>"|off`: the roster's cell. */
 async function rosterField(field, text) {
   const threadId = thisThread();
   const value = text?.trim() && text.trim() !== "off" ? text.trim().slice(0, 200) : null;
   // Clearing the line ("waiting off") still works, so an old one can be taken down.
   if (field === "waiting" && value) refuseRetired('The chat\'s "waiting on you" line');
+  // Entry rules: a line on the chat's card isn't on Rigo's list; a question goes there instead.
+  if (field === "ask" && value && (await hubFlagsOf(threadId)).entryRules)
+    fail(
+      'With the entry rules on, a question for Rigo goes on his list: items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>" (or items ask <#n> … on its item). A status goes in items note <#n> "…".',
+    );
   await changeNotes((doc, at) => {
     const mine = doc.work[threadId] ?? { items: [] };
     const next = { ...mine, updatedAt: at };

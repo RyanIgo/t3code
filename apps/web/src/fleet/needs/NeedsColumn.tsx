@@ -139,9 +139,11 @@ function NeedRow(props: {
             <CheckIcon /> Dismiss
           </Button>
         ) : null}
-        <Button size="xs" variant="ghost" disabled={busy} onClick={() => setSnoozing(!snoozing)}>
-          <BellOffIcon /> Snooze
-        </Button>
+        {need.chatWaiting === undefined ? (
+          <Button size="xs" variant="ghost" disabled={busy} onClick={() => setSnoozing(!snoozing)}>
+            <BellOffIcon /> Snooze
+          </Button>
+        ) : null}
         {need.item ? (
           <ItemClosePopover
             target={{ threadId: need.threadId, item: need.item }}
