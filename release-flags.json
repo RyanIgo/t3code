@@ -35,6 +35,11 @@
       "stage": "dev",
       "what": "Answer card on the computer sits at the left edge of the main area, not centered",
       "item": "#159 Answer card sits on the left, not centered"
+    },
+    "5f18f8f3072b": {
+      "stage": "dev",
+      "what": "Fleet screens hold their content to the left edge of the main area instead of centering it in wide empty space",
+      "item": "#160 Every screen built for the left half of the window"
     }
   }
 }
