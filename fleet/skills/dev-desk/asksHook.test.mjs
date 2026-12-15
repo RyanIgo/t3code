@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  splitBackup,
   asksToRemind,
   backupQuestions,
   isHelperChat,
@@ -531,5 +532,40 @@ describe("a question mark is never a pointer (#177, auditor round 5)", () => {
   ])("flags %s with %o", (line, { waiting, cards }) => {
     const reply = `Needs you:\n1. ${line}`;
     expect(unfiledQuestions({ asks: [], startedAt: null, reply, waiting, cards })).toEqual([line]);
+  });
+});
+
+describe("code review cleanups (#177)", () => {
+  it('reads "Work Item 3" as an item, not a bare "item 3" in prose', () => {
+    expect(itemRefs("item 3 of the plan needs a call")).toEqual([]);
+    expect(itemRefs("Work Item 3 needs a call")).toEqual([3]);
+    // So a general question goes on the chat's Agent asks, not beside Work Item #3.
+    expect(splitBackup(["Is item 3 of the plan still needed?"])).toEqual({
+      general: ["Is item 3 of the plan still needed?"],
+      chat: [],
+    });
+  });
+
+  it("checks the whole line, not the 140-character display cut", () => {
+    const line =
+      "Test cards waiting on you: #176 card times, #175 live updates, #174 database banner, #164 sidebar, #159 export, #155 chat names, #140 dates and times?";
+    expect(line.length).toBeGreaterThan(140);
+    const found = unfiledQuestions({
+      asks: [],
+      startedAt: null,
+      reply: `Needs you:\n1. ${line}`,
+      waiting: [],
+      cards: [140, 155, 159, 164, 174, 175, 176],
+    });
+    expect(found).toEqual([line]);
+    // The reminder shows it cut short.
+    const decision = stopHookDecision({
+      input: {},
+      threadId: "t1",
+      asks: [],
+      reply: `Needs you:\n1. ${line}`,
+      cards: [140],
+    });
+    expect(decision.reason).toContain("…");
   });
 });

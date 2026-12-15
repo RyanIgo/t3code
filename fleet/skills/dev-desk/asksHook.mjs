@@ -91,7 +91,8 @@ export function questionsInReply(reply) {
       else if (/^\s{2,}\S/.test(line) && found.length > 0) continue;
       else break;
     }
-    return found.map((text) => oneLine(text)).filter((text) => text && !text.endsWith(":"));
+    // #177: whole lines; the check reads all of them and only the display is cut short.
+    return found.map((text) => oneLine(text, Infinity)).filter((text) => text && !text.endsWith(":"));
   }
   const paragraphs = String(reply ?? "")
     .trim()
@@ -102,7 +103,7 @@ export function questionsInReply(reply) {
     .split(/(?<=[?])\s+|\n/)
     .map((part) => part.replace(LIST_ITEM, "$1").trim())
     .filter((part) => part.endsWith("?"))
-    .map((part) => oneLine(part));
+    .map((part) => oneLine(part, Infinity));
 }
 
 /**
@@ -110,8 +111,9 @@ export function questionsInReply(reply) {
  */
 export function itemRefs(text) {
   const plain = String(text ?? "").replace(/\[(?:PR|Issue)\b[^\]]*\]/gi, "");
-  // #177: "#54", and "item 54" / "Work Item 54" written out.
-  return [...plain.matchAll(/(?<![\w/])#(\d+)\b|\bitem\s+#?(\d+)\b/gi)].map((match) =>
+  // #177: "#54", and "Work Item 54" written out. A bare "item 3" is too common in plain prose
+  // ("item 3 of the plan") to mean a Work Item.
+  return [...plain.matchAll(/(?<![\w/])#(\d+)\b|\bwork\s+item\s+#?(\d+)\b/gi)].map((match) =>
     Number(match[1] ?? match[2]),
   );
 }
@@ -364,7 +366,7 @@ export function stopHookDecision({
   if (unfiled.length > 0)
     reason.push(
       `Before you finish: your reply asks Rigo ${unfiled.length === 1 ? "this" : "these"}, and nothing reached him (he may never read the chat):`,
-      ...unfiled.map((text) => `- "${text}"`),
+      ...unfiled.map((text) => `- "${oneLine(text)}"`),
       'File each one now, in one short line, on its Work Item: `items ask <#n> "<question>" "<choice>" "<choice>"` or `items block <#n> approval|question "<what you need>"`; one not about a single item goes on Agent asks: `items ask-general "<question>" "<choice>" "<choice>"`. That puts it on his Needs you list and phone; clear it yourself once he answers. If none needs an answer from him, run `asks none`. Otherwise they go to his Needs you list as they are (on Agent asks when they name no item).',
     );
   if (older.length > 0)
