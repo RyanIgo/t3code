@@ -40,6 +40,24 @@ export function refreshMissWorthShowing(status: HubReadStatus, nowMs: number): b
   return status.lastOkAt === null || nowMs - status.lastOkAt > STALE_AFTER_MS;
 }
 
+/**
+ * The status both Work Items pages (computer and phone) hand HubLoadState, so the miss count that
+ * quiet refresh keeps reaches the line on each of them.
+ */
+export function itemsLoadStatus(read: {
+  readonly loaded: boolean;
+  readonly error: string | null;
+  readonly lastOkAt: number | null;
+  readonly misses?: number | undefined;
+}): HubReadStatus {
+  return {
+    loaded: read.loaded,
+    error: read.error,
+    lastOkAt: read.lastOkAt,
+    ...(read.misses === undefined ? {} : { misses: read.misses }),
+  };
+}
+
 /** The line from hubLoadLine with a Retry button (#94). */
 export function HubLoadState(props: {
   readonly status: HubReadStatus;

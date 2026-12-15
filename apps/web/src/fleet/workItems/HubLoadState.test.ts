@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { hubLoadLine, refreshMissWorthShowing } from "./HubLoadState";
+import { hubLoadLine, itemsLoadStatus, refreshMissWorthShowing } from "./HubLoadState";
 
 // #94: a hub error says what went wrong with Retry, never an endless Loading…
 describe("hubLoadLine (#94)", () => {
@@ -57,5 +57,28 @@ describe("quiet refresh line", () => {
     expect(
       hubLoadLine({ loaded: true, error: "unreachable", lastOkAt: fresh }, now),
     ).not.toBeNull();
+  });
+});
+
+// The phone-sized Work Items page dropped the miss count, so one missed read still showed the
+// red line there: both pages now build their status here.
+describe("itemsLoadStatus", () => {
+  const now = new Date("2026-12-15T12:00:00Z");
+  it("carries the miss count, so a single miss stays hidden on every page", () => {
+    const status = itemsLoadStatus({
+      loaded: true,
+      error: "unreachable",
+      lastOkAt: now.getTime() - 4_000,
+      misses: 1,
+    });
+    expect(status.misses).toBe(1);
+    expect(hubLoadLine(status, now)).toBeNull();
+  });
+  it("adds no count when quiet refresh is off", () => {
+    expect(itemsLoadStatus({ loaded: true, error: null, lastOkAt: 1 })).toEqual({
+      loaded: true,
+      error: null,
+      lastOkAt: 1,
+    });
   });
 });

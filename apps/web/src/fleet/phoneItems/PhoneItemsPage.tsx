@@ -55,7 +55,7 @@ import {
   type WorkMode,
 } from "../workItems/workItems";
 import { changeWorkItems, retryWorkItems, useWorkItems } from "../workItems/workItemsStore";
-import { HubLoadState } from "../workItems/HubLoadState";
+import { HubLoadState, itemsLoadStatus } from "../workItems/HubLoadState";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { AgentAsksRow, AgentAsksView } from "../workItems/AgentAsksView";
 import {
@@ -595,7 +595,7 @@ export function PhoneItemsPage(props: {
   readonly item?: number | null;
 }) {
   const { threadId } = props;
-  const { items, loaded, app, agent, meta, error, lastOkAt } = useWorkItems(threadId);
+  const { items, loaded, app, agent, meta, error, lastOkAt, misses } = useWorkItems(threadId);
   const threads = useVisibleThreadShells();
   const chatTitle = threads.find((thread) => thread.id === threadId)?.title ?? null;
   const title = chatTitle ?? "Work Items";
@@ -768,7 +768,7 @@ export function PhoneItemsPage(props: {
               <p className="text-sm text-muted-foreground">No Work Items on this chat yet.</p>
             ) : null}
             <HubLoadState
-              status={{ loaded, error, lastOkAt }}
+              status={itemsLoadStatus({ loaded, error, lastOkAt, misses })}
               onRetry={() => void retryWorkItems(threadId)}
             />
             {loaded && nothingForYou(items) ? (

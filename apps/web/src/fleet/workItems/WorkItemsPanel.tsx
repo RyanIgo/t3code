@@ -68,7 +68,7 @@ import {
   useHubSidebarStatus,
 } from "../sidebar/fleetSidebarData";
 import { useOnHub } from "../onHub";
-import { HubLoadState } from "./HubLoadState";
+import { HubLoadState, itemsLoadStatus } from "./HubLoadState";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -443,7 +443,7 @@ function WorkItemsOnHub(props: {
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
               <HubLoadState
                 className="px-1 py-2 text-xs"
-                status={{ loaded, error, lastOkAt, ...(misses === undefined ? {} : { misses }) }}
+                status={itemsLoadStatus({ loaded, error, lastOkAt, misses })}
                 onRetry={() => void retryWorkItems(threadId)}
               />
               {loaded ? (
