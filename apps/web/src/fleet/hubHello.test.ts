@@ -150,6 +150,30 @@ describe("a silent stream", () => {
     expect(seen).toEqual([{ topic: "hello" }]);
   });
 
+  it("times out a reconnected stream that dies after its hello, before its first beat", async () => {
+    forceHubFewerCalls(true);
+    vi.useFakeTimers();
+    const first = connect();
+    first.send("hello", { version: 12 });
+    first.send("beat", {});
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(FakeStream.made).toBe(2);
+    // The laptop woke, the new stream said hello, and the lid closed before its first beat.
+    FakeStream.last!.send("hello", { version: 12 });
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(FakeStream.made).toBe(3);
+  });
+
+  it("times out from the interval the hub's hello names, before any beat", async () => {
+    forceHubFewerCalls(true);
+    vi.useFakeTimers();
+    connect().send("hello", { version: 12, beatMs: 5_000 });
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(FakeStream.made).toBe(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(FakeStream.made).toBe(2);
+  });
+
   it("is never timed out by a hub that doesn't beat", async () => {
     forceHubFewerCalls(true);
     vi.useFakeTimers();

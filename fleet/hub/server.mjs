@@ -348,6 +348,8 @@ function broadcast(topic, data = {}) {
   const line = `event: ${topic}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of listeners) res.write(line);
 }
+/** How often the event stream beats; pages time out a stream silent for two beats and a margin. */
+const BEAT_MS = 25_000;
 function handleEvents(req, res) {
   res.writeHead(200, {
     "content-type": "text/event-stream",
@@ -357,14 +359,16 @@ function handleEvents(req, res) {
     // Proxies must pass each event on as it's written.
     "x-accel-buffering": "no",
   });
-  // The notes version now, so a screen whose reads are at least this new needn't re-read.
-  const hello = HUB_FLAGS.fewerCalls ? { version: notes.read().version } : {};
+  // The notes version now, so a screen whose reads are at least this new needn't re-read, and the
+  // beat interval, from which the page times out a silent stream (hubEvents.ts silentMs).
+  const hello = HUB_FLAGS.fewerCalls ? { version: notes.read().version, beatMs: BEAT_MS } : {};
   res.write(`retry: 5000\nevent: hello\ndata: ${JSON.stringify(hello)}\n\n`);
   listeners.add(res);
-  // A named beat, so a page can tell a silent dead stream from a quiet one (older pages ignore
-  // the name); the comment beat keeps proxies from closing an idle stream either way.
+  // Every beat keeps proxies from closing an idle stream. With the flag on it is a named event
+  // (older pages ignore the name), so a page can tell a silent dead stream from a quiet one;
+  // off, a comment, which pages never see.
   const beatLine = HUB_FLAGS.fewerCalls ? "event: beat\ndata: {}\n\n" : ": beat\n\n";
-  const beat = setInterval(() => res.write(beatLine), 25_000);
+  const beat = setInterval(() => res.write(beatLine), BEAT_MS);
   req.on("close", () => {
     clearInterval(beat);
     listeners.delete(res);
