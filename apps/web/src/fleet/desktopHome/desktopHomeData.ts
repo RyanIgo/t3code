@@ -1,7 +1,9 @@
 import type { NeedType } from "../needs/needsData";
 import { typeGroups } from "../needs/needTypes";
 import { type ToTestRow, toTestByChat, type UrgentRow } from "../phoneNow/phoneNowData";
+import type { ItemsHomeView } from "../home/itemsHomeData";
 import { type Agent, agentChat, agentLook, type HomeRepo } from "../phoneRepos/phoneReposData";
+import { crewKind, crewText } from "../sidebar/repoAgentCards.logic";
 import { sentences } from "../phoneRepos/steer";
 
 /**
@@ -214,7 +216,8 @@ export function orderRepos<T extends Pick<HomeRepo, "app" | "roster">>(
 }
 
 export interface AtWork {
-  readonly role: Agent["role"];
+  /** A repo agent's role, or "helper" for a chat working for one (helper, release, auditor, task). */
+  readonly role: Agent["role"] | "helper";
   readonly name: string;
   readonly on: string;
   readonly waiting: boolean;
@@ -224,19 +227,23 @@ export interface AtWork {
   readonly seenAt: string | null;
 }
 
-const ROLE_SHORT: Record<Agent["role"], string> = {
+const ROLE_SHORT: Record<AtWork["role"], string> = {
   frontend: "Front-end",
   developer: "Developer",
   maintenance: "Maintenance",
+  helper: "Helper",
 };
-export const roleShort = (role: Agent["role"]) => ROLE_SHORT[role];
+export const roleShort = (role: AtWork["role"]) => ROLE_SHORT[role];
 
 /** Agents at work, by repo in the Repos column's order: who's on what, nothing to press. */
 export function agentsAtWork(
   repos: ReadonlyArray<Pick<HomeRepo, "app" | "roster">>,
   nowMs: number,
+  /** With it, the chats working for one (helpers, release helpers, auditor, tasks) running now. */
+  itemsHome: ItemsHomeView | null = null,
 ): ReadonlyArray<{ readonly app: string; readonly agents: ReadonlyArray<AtWork> }> {
-  return repos.flatMap((repo) => {
+  const groups = new Map<string, AtWork[]>();
+  for (const repo of repos) {
     const agents = busyAgents(repo, nowMs).flatMap((agent): AtWork[] => {
       const chat = agentChat(agent, nowMs);
       if (!chat) return [];
@@ -254,8 +261,43 @@ export function agentsAtWork(
         },
       ];
     });
-    return agents.length > 0 ? [{ app: repo.app, agents }] : [];
-  });
+    if (agents.length > 0) groups.set(repo.app, agents);
+  }
+  for (const [app, helper] of workingCrew(itemsHome)) {
+    if ([...groups.values()].some((list) => list.some((a) => a.threadId === helper.threadId)))
+      continue;
+    groups.set(app, [...(groups.get(app) ?? []), helper]);
+  }
+  return [...groups.entries()].map(([app, agents]) => ({ app, agents }));
+}
+
+/** Chats the hub reports running now for a chat's work (its crew, state working), by repo. */
+function workingCrew(itemsHome: ItemsHomeView | null): ReadonlyArray<readonly [string, AtWork]> {
+  const chats = new Map(
+    (itemsHome?.repos ?? []).flatMap((repo) => repo.chats.map((chat) => [chat.threadId, chat])),
+  );
+  const seen = new Set<string>();
+  const out: Array<readonly [string, AtWork]> = [];
+  for (const chat of chats.values())
+    for (const member of chat.crew ?? []) {
+      if (member.state !== "working" || seen.has(member.thread)) continue;
+      seen.add(member.thread);
+      const app = chat.app ?? (chat.parent ? chats.get(chat.parent)?.app : null) ?? "Other chats";
+      out.push([
+        app,
+        {
+          role: "helper",
+          name: crewKind(member.kind),
+          on: crewText(member),
+          waiting: false,
+          threadId: member.thread,
+          environmentId: chat.environmentId,
+          machine: null,
+          seenAt: null,
+        },
+      ]);
+    }
+  return out;
 }
 
 /** Two letters for a repo's badge: "Precon" PC, "BizDev Leads" BL, "Data warehouse" DW. */

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { threadIndex } from "./howItWorks.mjs";
 import { helperThreads, itemRuns } from "./itemRuns.mjs";
 import { passedWaiting } from "./releaseBatches.mjs";
+import { itemsHome } from "./itemsHome.mjs";
 import { itemsView } from "./workItems.mjs";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -91,6 +92,14 @@ describe("items view: passed and ready to release", () => {
   it("marks each item whose newest check passed", () => {
     const passed = Object.fromEntries(itemsView(state).items.map((i) => [i.number, i.passed]));
     expect(passed).toEqual({ 1: true, 2: false, 3: true, 4: true, 5: false });
+  });
+
+  it("gives each chat's summary the same ready count as the Deploys card", () => {
+    const home = itemsHome({ chat: state }, new Map());
+    const counts = home.repos.flatMap((repo) => repo.chats)[0].counts;
+    expect(counts.ready).toBe(1);
+    expect(counts.toDeploy).toBe(2);
+    expect(home.totals.ready).toBe(1);
   });
 
   it("counts the mockups and sheets still waiting for marks", () => {

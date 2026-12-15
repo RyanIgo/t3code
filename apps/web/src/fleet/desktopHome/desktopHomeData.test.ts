@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { HomeChat, ItemsHomeView } from "../home/itemsHomeData";
 import type { Need } from "../needs/needsData";
 import type { ToTestRow, UrgentRow } from "../phoneNow/phoneNowData";
 import type { Agent } from "../phoneRepos/phoneReposData";
@@ -125,6 +126,57 @@ describe("desktop home (#11)", () => {
         ],
       },
     ]);
+  });
+
+  it("counts helper chats running now, by their dev thread's repo, once each", () => {
+    const repos = [{ app: "Precon", roster: [agent("developer", "working", "alternates export")] }];
+    const chat = (over: Partial<HomeChat> & { threadId: string }): HomeChat => ({
+      environmentId: "env",
+      chat: "c",
+      app: "Precon",
+      counts: { needsYou: 0, test: 0, agent: 0, added: 0, done: 0, toDeploy: 0 },
+      needsYou: [],
+      deploy: null,
+      lastAt: null,
+      ...over,
+    });
+    const itemsHome: ItemsHomeView = {
+      repos: [
+        {
+          app: "Precon",
+          chats: [
+            chat({
+              threadId: "dev",
+              crew: [
+                { thread: "h1", kind: "helper", item: 4, on: "Export", state: "working" },
+                { thread: "h2", kind: "helper", item: 5, on: "Grid", state: "done" },
+                { thread: "h3", kind: "release", on: "Release batch #9", state: "waiting" },
+              ],
+            }),
+            // A helper chat with no repo set names its dev thread; listed once even if repeated.
+            chat({
+              threadId: "loose",
+              app: null,
+              parent: "dev",
+              crew: [{ thread: "h1", kind: "helper", item: 4, on: "Export", state: "working" }],
+            }),
+          ],
+        },
+      ],
+      totals: { needsYou: 0, test: 0, agent: 0, toDeploy: 0 },
+    };
+    const groups = agentsAtWork(repos, NOW, itemsHome);
+    expect(groups).toEqual([
+      {
+        app: "Precon",
+        agents: [
+          expect.objectContaining({ role: "developer", on: "alternates export" }),
+          expect.objectContaining({ role: "helper", on: "#4 Export", threadId: "h1" }),
+        ],
+      },
+    ]);
+    // Without the hub's crew (flag off), only the repos' own agents count, as before.
+    expect(agentsAtWork(repos, NOW)[0]?.agents).toHaveLength(1);
   });
 
   it("makes two-letter repo badges", () => {

@@ -4,6 +4,7 @@
 
 import { chatCrew, childThreads, parentChat } from "./chatCrew.mjs";
 import { itemsApp } from "./needs.mjs";
+import { passedWaiting } from "./releaseBatches.mjs";
 import { itemSummary, waitingToDeploy } from "./workItems.mjs";
 
 /** The most titles a chat lists per stage (in work, in test). */
@@ -44,6 +45,8 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
       parked: 0,
       done: 0,
       toDeploy: 0,
+      // Passed and not live yet (the Deploys card's rule); toDeploy counts every undeployed Done.
+      ready: 0,
     };
     const needsYou = [];
     const inWork = [];
@@ -90,6 +93,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
       });
     }
     counts.toDeploy = waitingToDeploy(state ?? {}).length;
+    counts.ready = passedWaiting(state ?? {}).length;
     const deploys = state?.deploys ?? [];
     const open = deploys.find((d) => OPEN_DEPLOY.has(d.status)) ?? null;
     const last = deploys.findLast((d) => d.status === "done" || d.status === "failed") ?? null;
@@ -135,12 +139,13 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
         Number(score(b.chats) > 0) - Number(score(a.chats) > 0) ||
         latest(b.chats).localeCompare(latest(a.chats)),
     );
-  const totals = { needsYou: 0, test: 0, agent: 0, toDeploy: 0 };
+  const totals = { needsYou: 0, test: 0, agent: 0, toDeploy: 0, ready: 0 };
   for (const row of rows) {
     totals.needsYou += row.counts.needsYou;
     totals.test += row.counts.test;
     totals.agent += row.counts.agent;
     totals.toDeploy += row.counts.toDeploy;
+    totals.ready += row.counts.ready;
   }
   return { repos, totals };
 }
