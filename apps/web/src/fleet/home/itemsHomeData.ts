@@ -14,6 +14,16 @@ const Counts = Schema.Struct({
   done: Schema.Number,
   toDeploy: Schema.Number,
 });
+const CrewMember = Schema.Struct({
+  thread: Schema.String,
+  title: Schema.optional(Schema.String),
+  kind: Schema.String,
+  item: Schema.optional(Schema.Number),
+  on: Schema.optional(Schema.String),
+  state: Schema.String,
+  asks: Schema.optional(Schema.Number),
+});
+const ItemTitle = Schema.Struct({ number: Schema.Number, title: Schema.String });
 const HomeChat = Schema.Struct({
   threadId: Schema.String,
   environmentId: Schema.NullOr(Schema.String),
@@ -37,6 +47,14 @@ const HomeChat = Schema.Struct({
     }),
   ),
   lastAt: Schema.NullOr(Schema.String),
+  // Who works for the chat (its helpers, release helper, auditor, background tasks), capped;
+  // optional so an older hub's summary still reads.
+  crew: Schema.optional(Schema.Array(CrewMember)),
+  moreCrew: Schema.optional(Schema.Number),
+  inWork: Schema.optional(Schema.Array(ItemTitle)),
+  inTest: Schema.optional(Schema.Array(ItemTitle)),
+  /** The dev thread a chat with no repo set works for. */
+  parent: Schema.optional(Schema.String),
 });
 const ItemsHome = Schema.Struct({
   repos: Schema.Array(
@@ -50,6 +68,8 @@ const ItemsHome = Schema.Struct({
   }),
 });
 export type HomeChat = typeof HomeChat.Type;
+export type CrewMember = typeof CrewMember.Type;
+export type ItemTitle = typeof ItemTitle.Type;
 export type ItemsHomeView = typeof ItemsHome.Type;
 
 const decode = Schema.decodeUnknownOption(ItemsHome);

@@ -1,4 +1,4 @@
-import type { HomeChat, ItemsHomeView } from "../home/itemsHomeData";
+import type { CrewMember, HomeChat, ItemTitle, ItemsHomeView } from "../home/itemsHomeData";
 import { agentChat, type HomeRepo } from "../phoneRepos/phoneReposData";
 
 /**
@@ -44,6 +44,32 @@ export interface PanelCard {
   readonly stages: PanelStages;
   /** Its machine reports a run going. */
   readonly running: boolean;
+  /** Who works for it (helpers, release helper, auditor, background tasks), working first. */
+  readonly crew: ReadonlyArray<CrewMember>;
+  /** More of them than the hub lists. */
+  readonly moreCrew: number;
+  /** Questions for Rigo from its helper chats (chats with no repo set that work for it). */
+  readonly helperAsks: number;
+  /** The Work Items being built, and those in test, by title (a few of each). */
+  readonly inWork: ReadonlyArray<ItemTitle>;
+  readonly inTest: ReadonlyArray<ItemTitle>;
+}
+
+const NO_TITLES: ReadonlyArray<ItemTitle> = [];
+const NO_CREW: ReadonlyArray<CrewMember> = [];
+
+/** The hub's crew fields for one chat's card. */
+function crewOf(
+  chat: HomeChat | undefined,
+  asksByParent: ReadonlyMap<string, number>,
+): Pick<PanelCard, "crew" | "moreCrew" | "helperAsks" | "inWork" | "inTest"> {
+  return {
+    crew: chat?.crew ?? NO_CREW,
+    moreCrew: chat?.moreCrew ?? 0,
+    helperAsks: chat ? (asksByParent.get(chat.threadId) ?? 0) : 0,
+    inWork: chat?.inWork ?? NO_TITLES,
+    inTest: chat?.inTest ?? NO_TITLES,
+  };
 }
 
 const NO_STAGES: PanelStages = { building: 0, test: 0, release: 0, added: 0 };
@@ -106,8 +132,15 @@ export function repoAgentCards(
   repo: HomeRepo,
   itemsHome: ItemsHomeView | null,
   nowMs: number,
+  /** With helpers shown, a helper chat folds into its dev thread's card instead of its own. */
+  options: { readonly crew?: boolean } = {},
 ): ReadonlyArray<PanelCard> {
   const chats = homeChatsById(itemsHome);
+  // A helper chat with no repo set shows on the card of the dev thread it works for.
+  const asksByParent = new Map<string, number>();
+  for (const chat of chats.values())
+    if (chat.parent && chat.counts.needsYou > 0)
+      asksByParent.set(chat.parent, (asksByParent.get(chat.parent) ?? 0) + chat.counts.needsYou);
   const shown = new Set<string>();
   const cards: PanelCard[] = [];
 
@@ -133,6 +166,7 @@ export function repoAgentCards(
       on: chat?.on ?? null,
       stages: stagesOf(items),
       running: chat?.running === true,
+      ...crewOf(items, asksByParent),
     });
   }
 
@@ -143,7 +177,8 @@ export function repoAgentCards(
   // the repo's chats (a chat with no repo set yet still belongs to the repo it works in).
   const listed = new Set((repo.otherChats ?? []).map((other) => other.threadId));
   const repoChats = [...chats.values()].filter(
-    (chat) => chat.app === repo.app || listed.has(chat.threadId),
+    (chat) =>
+      (chat.app === repo.app || listed.has(chat.threadId)) && !(options.crew && chat.parent),
   );
   const others = repoChats
     .filter((chat) => !shown.has(chat.threadId) && !ticketChats.has(chat.threadId))
@@ -172,6 +207,7 @@ export function repoAgentCards(
       on: null,
       stages: stagesOf(chat),
       running: working === true,
+      ...crewOf(chat, asksByParent),
     });
   }
 
@@ -196,6 +232,7 @@ export function repoAgentCards(
       on: null,
       stages: stagesOf(items),
       running: false,
+      ...crewOf(items, asksByParent),
     });
   }
   return cards;
@@ -217,3 +254,44 @@ export function pickRepo(repos: ReadonlyArray<HomeRepo>, remembered: string | nu
   if (remembered && repos.some((repo) => repo.app === remembered)) return remembered;
   return repos[0]?.app ?? null;
 }
+
+const KIND_WORD: Record<string, string> = {
+  helper: "Helper",
+  release: "Release helper",
+  auditor: "Auditor",
+  task: "Background task",
+};
+
+const KIND_SHORT: Record<string, string> = {
+  helper: "Helper",
+  release: "Release",
+  auditor: "Audit",
+  task: "Task",
+};
+
+/** "Helper", "Release helper", "Auditor", "Background task"; `short` for a narrow row. */
+export const crewKind = (kind: string, short = false): string =>
+  (short ? KIND_SHORT[kind] : KIND_WORD[kind]) ?? "Helper";
+
+/** The card's Helpers line: "2 working · 1 waiting · 1 done"; null with nobody. */
+export function crewLine(card: Pick<PanelCard, "crew" | "moreCrew" | "helperAsks">): string | null {
+  const count = (state: string) => card.crew.filter((member) => member.state === state).length;
+  const parts = [
+    count("working") > 0 ? `${count("working")} working` : null,
+    count("waiting") > 0 ? `${count("waiting")} waiting` : null,
+    count("done") > 0 ? `${count("done")} done` : null,
+    card.moreCrew > 0 ? `+${card.moreCrew} more` : null,
+    card.helperAsks > 0 ? `${card.helperAsks} asking you` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/** One helper as a line: what it's on, else its chat's title. */
+export function crewText(member: CrewMember): string {
+  const on = member.item !== undefined && member.on ? `#${member.item} ${member.on}` : member.on;
+  return on ?? member.title ?? crewKind(member.kind);
+}
+
+/** "#3 Bid grid · #4 Export"; null with none. */
+export const titlesLine = (titles: ReadonlyArray<ItemTitle>): string | null =>
+  titles.length > 0 ? titles.map((entry) => `#${entry.number} ${entry.title}`).join(" · ") : null;
