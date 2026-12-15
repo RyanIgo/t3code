@@ -1,4 +1,4 @@
-// #177 code review: every wake queued on a chat shares one cap, so a batch decision or phone
+// Every wake queued on a chat shares one cap, so a batch decision or phone
 // message no longer trims older audit wakes with a smaller one.
 import { describe, expect, it } from "vite-plus/test";
 
