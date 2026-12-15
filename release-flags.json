@@ -40,6 +40,11 @@
       "stage": "dev",
       "what": "Entry rules: every question or approval on Needs you says its choices, what each does, a recommendation and what it changes; twins merge; entries leave when the item is Done or parked",
       "item": "#154 Entry rules: question, choices, recommendation, what it changes"
+    },
+    "aef64cc6d0fb": {
+      "stage": "dev",
+      "what": "Answer card: one centered card about 400 px wide on the computer (full width on the phone) with the ask, what it changes, the recommendation, each choice with what it does, Send under the choices, links to the chat, the item and the agent card, and a Feedback button",
+      "item": "#156 Answer card: phone width on the computer, with links"
     }
   }
 }
