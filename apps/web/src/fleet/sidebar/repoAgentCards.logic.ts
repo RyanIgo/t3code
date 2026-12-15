@@ -2,6 +2,7 @@ import type { CrewMember, HomeChat, ItemTitle, ItemsHomeView } from "../home/ite
 import { type Agent, agentChat, type HomeRepo } from "../phoneRepos/phoneReposData";
 import { asksIn, groupPart, type ListGroup, type ListRepo } from "../needs/oneList.logic";
 import { appForName } from "../repoAddress";
+import { releaseCount } from "../workItems/liveState";
 
 /**
  * Fleet fork: the side panel's agent cards for one repo, built from what the panel already reads
@@ -108,12 +109,12 @@ function crewOf(
 
 const NO_STAGES: PanelStages = { building: 0, test: 0, release: 0, added: 0 };
 
-const stagesOf = (chat: HomeChat | undefined): PanelStages =>
+const stagesOf = (chat: HomeChat | undefined, live: boolean): PanelStages =>
   chat
     ? {
         building: chat.counts.agent,
         test: chat.counts.test,
-        release: chat.counts.toDeploy,
+        release: releaseCount(chat.counts, live),
         added: chat.counts.added,
       }
     : NO_STAGES;
@@ -191,6 +192,8 @@ export function repoAgentCards(
   nowMs: number,
   /** The repo's part of the one waiting-on-you list; with it, only that list counts. */
   list: ListRepo | null = null,
+  /** Counts from what is really happening (release flag 15c6f099b24a). */
+  live = false,
 ): ReadonlyArray<PanelCard> {
   const chats = homeChatsById(itemsHome);
   const partOf = (key: string) => (list ? groupPart(list, key) : null);
@@ -236,7 +239,7 @@ export function repoAgentCards(
       moreQuestions: Math.max(0, asked.count - (ask ? 0 : 1)),
       waiting,
       on: chat?.on ?? null,
-      stages: stagesOf(items),
+      stages: stagesOf(items, live),
       running: chat?.running === true,
       ...crewOf(items, asksByParent),
     });
@@ -256,7 +259,11 @@ export function repoAgentCards(
     .filter(
       (chat) =>
         partOf(`chat:${chat.threadId}`) !== null ||
-        chat.counts.needsYou + chat.counts.agent + chat.counts.test + chat.counts.toDeploy > 0,
+        chat.counts.needsYou +
+          chat.counts.agent +
+          chat.counts.test +
+          releaseCount(chat.counts, live) >
+          0,
     )
     .toSorted(
       (a, b) =>
@@ -281,7 +288,7 @@ export function repoAgentCards(
       moreQuestions: Math.max(0, asked.count - 1),
       waiting,
       on: null,
-      stages: stagesOf(chat),
+      stages: stagesOf(chat, live),
       running: working === true,
       ...crewOf(chat, asksByParent),
     });
@@ -337,7 +344,7 @@ export function repoAgentCards(
       question,
       moreQuestions: Math.max(0, asked.count - (question === asked.first ? 1 : 0)),
       on: null,
-      stages: stagesOf(items),
+      stages: stagesOf(items, live),
       running: false,
       ...crewOf(items, asksByParent),
     });

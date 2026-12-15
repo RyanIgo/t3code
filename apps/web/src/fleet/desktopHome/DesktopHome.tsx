@@ -61,7 +61,7 @@ import { useRepoLinks } from "../useRepoLinks";
 import { columnSearch, historyFor } from "../navRules";
 import { useSidebar } from "~/components/ui/sidebar";
 import { linkClick } from "../fleetLinks";
-import { useItemsHome } from "../home/itemsHomeData";
+import { type ItemsHomeView, useItemsHome } from "../home/itemsHomeData";
 import { RepoAgentPanel } from "../sidebar/RepoAgentCards";
 import { useOneList, WordChips } from "../needs/OneList";
 import {
@@ -76,6 +76,7 @@ import {
   rowsOrder,
 } from "../needs/oneList.logic";
 import { useReleaseFlag } from "../releaseFlags";
+import { LIVE_STATE_FLAG } from "../workItems/liveState";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import {
@@ -369,7 +370,9 @@ function ColumnViews(props: {
       ? groups.typed.flatMap((group) => group.rows)
       : [...groups.urgent, ...groups.answers]
   ).map((row) => ({ key: rowKey(row), row }));
-  const agents = agentsAtWork(home.repos, now.getTime()).reduce(
+  const itemsHome = useItemsHome();
+  const crew = useReleaseFlag(LIVE_STATE_FLAG) ? itemsHome : null;
+  const agents = agentsAtWork(home.repos, now.getTime(), crew).reduce(
     (sum, group) => sum + group.agents.length,
     0,
   );
@@ -404,7 +407,7 @@ function ColumnViews(props: {
             )}
             <ReviewLines />
             <AgentsWorkingMeter count={agents}>
-              <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} />
+              <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} crew={crew} />
             </AgentsWorkingMeter>
             <EverythingElse now={now} />
           </>
@@ -1117,10 +1120,12 @@ function AgentsAtWork(props: {
   readonly repos: ReadonlyArray<HomeRepo>;
   readonly nowMs: number;
   readonly now: Date;
+  /** The hub's per-chat crew, to list helpers running now (release flag 15c6f099b24a). */
+  readonly crew: ItemsHomeView | null;
 }) {
   const openChat = useOpenChat();
   const machineOf = useMachineOf();
-  const groups = agentsAtWork(props.repos, props.nowMs);
+  const groups = agentsAtWork(props.repos, props.nowMs, props.crew);
   const count = groups.reduce((sum, group) => sum + group.agents.length, 0);
   return (
     <section className="flex flex-col gap-3 text-muted-foreground">

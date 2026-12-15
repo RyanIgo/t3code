@@ -13,6 +13,8 @@ const Counts = Schema.Struct({
   added: Schema.Number,
   done: Schema.Number,
   toDeploy: Schema.Number,
+  /** Passed and not live yet (the Deploys card's rule); older hubs leave it out. */
+  ready: Schema.optional(Schema.Number),
 });
 const CrewMember = Schema.Struct({
   thread: Schema.String,
@@ -67,6 +69,7 @@ const ItemsHome = Schema.Struct({
     test: Schema.Number,
     agent: Schema.Number,
     toDeploy: Schema.Number,
+    ready: Schema.optional(Schema.Number),
   }),
 });
 export type HomeChat = typeof HomeChat.Type;

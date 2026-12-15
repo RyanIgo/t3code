@@ -177,3 +177,14 @@ export function readyToRelease(
   const numbers = new Set(ready);
   return items.filter((item) => numbers.has(item.number) && !item.stashed);
 }
+
+/**
+ * A chat's "to release" count: with the flag, the hub's passed-and-not-live count (the rule the
+ * Deploys card uses); without it, or from an older hub, every undeployed Done item as before.
+ */
+export function releaseCount(
+  counts: { readonly toDeploy: number; readonly ready?: number | undefined },
+  live: boolean,
+): number {
+  return live && counts.ready !== undefined ? counts.ready : counts.toDeploy;
+}
