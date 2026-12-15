@@ -394,12 +394,13 @@ describe("no noise from the end-of-turn check (#177)", () => {
     "#177: can I turn on the production flag?",
     "Test #177 on your computer, then can I ship it?",
     "Test cards waiting on you: #177 card times, #999 new tab.",
+    // Round 5: a question mark is never a pointer.
+    "Could you try the test card: #177?",
   ])("flags it though it names a waiting item: %s", (line) => {
     expect(askedWith(line)).toEqual([line]);
   });
   it.each([
     "Please try the test card for #177.",
-    "Could you try the test card: #177?",
     "Test #177 on your computer: open the chat list.",
   ])("stays quiet when it only points at waiting #177: %s", (line) => {
     expect(askedWith(line)).toEqual([]);
@@ -418,7 +419,7 @@ describe("no noise from the end-of-turn check (#177)", () => {
     "Test cards waiting, all on the preview: #176 card times, #175 live updates, #174 database-down banner, and #164, #159, #155 and #140.",
     "Try the three test cards on the preview (date filter, export, times).",
     "Test cards are waiting for you on the preview.",
-    "Can you try the test cards on your phone?",
+    "Please try the test cards on your phone.",
     "Please try the test cards.",
     "Test cards waiting on you: #176 card times, #175 live updates.",
   ])("stays quiet on a pure pointer: %s", (line) => {
@@ -488,7 +489,11 @@ describe("pointer kinds: cards against cards, items against waiting (#177, audit
   ];
   const seconds = [
     { what: "none", text: (line) => `${line}.`, quiet: true },
-    { what: "none, as a question", text: (line) => `${line}?`, quiet: true },
+    { what: "none, no full stop", text: (line) => line, quiet: true },
+    // Round 5: any "?" is filed, whatever the pointer before it.
+    { what: "none, as a question", text: (line) => `${line}?`, quiet: false },
+    { what: "a question after a colon", text: (line) => `${line}: Are the backups current?`, quiet: false },
+    { what: "a question in brackets", text: (line) => `${line} (backups current?)`, quiet: false },
     { what: "a question", text: (line) => `${line}. Can I turn on the production flag?`, quiet: false },
     { what: "a question after then", text: (line) => `${line}, then confirm the launch date?`, quiet: false },
     { what: "an instruction", text: (line) => `${line}, then approve the release.`, quiet: false },
@@ -509,11 +514,22 @@ describe("pointer kinds: cards against cards, items against waiting (#177, audit
   it("covers every combination", () => {
     expect(cases).toHaveLength(templates.length * numbers.length * seconds.length);
     expect(cases.filter((c) => c.quiet)).toHaveLength(
-      2 * (4 * 1 + 3 * 2), // card templates: only CARD; item templates: CARD and WAITING
+      2 * (4 * 1 + 3 * 2), // two "?"-free endings x (card templates: CARD; items: CARD, WAITING)
     );
   });
 
   it.each(cases)("$line → quiet: $quiet", ({ line, quiet }) => {
     expect(ask(line, sets)).toEqual(quiet ? [] : [line]);
+  });
+});
+
+describe("a question mark is never a pointer (#177, auditor round 5)", () => {
+  it.each([
+    ["Please check #177: Are the backups current?", { waiting: [177], cards: [] }],
+    ["Please try test card #177: Are the backups current?", { waiting: [], cards: [177] }],
+    ["Test cards waiting, all on the preview: #177 card times?", { waiting: [], cards: [177] }],
+  ])("flags %s with %o", (line, { waiting, cards }) => {
+    const reply = `Needs you:\n1. ${line}`;
+    expect(unfiledQuestions({ asks: [], startedAt: null, reply, waiting, cards })).toEqual([line]);
   });
 });

@@ -209,7 +209,7 @@ const headWords = (head) =>
 export function pointerKind(clause, { cards, waiting, previous = null }) {
   let text = String(clause ?? "")
     .trim()
-    .replace(/[.!?]+$/, "");
+    .replace(/[.!]+$/, "");
   const numbers = clauseNumbers(text);
   // A parenthetical is allowed only as a list of short labels: "(date filter, export, times)".
   const parens = [...text.matchAll(/\(([^)]*)\)/g)].map((match) => match[1]);
@@ -247,6 +247,9 @@ export function onlyPointers(text, { waiting = [], cards = null } = {}) {
     cards: new Set(Array.isArray(cards) ? cards : []),
     waiting: new Set(waiting ?? []),
   };
+  // Dev thread's decision (#177, auditor round 5): pointers are statements. A line with a
+  // question mark anywhere is never exempted here; only "?"-free lines can be pointers.
+  if (String(text ?? "").includes("?")) return false;
   const clauses = clausesOf(withoutMarkdown(text));
   if (clauses.length === 0) return false;
   let previous = null;
