@@ -3,7 +3,6 @@ import { useSyncExternalStore } from "react";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 
 import { useOnHub } from "../onHub";
-import { useReleaseFlag } from "../releaseFlags";
 
 /**
  * Fleet fork (#59): on a computer the left of every page is the fleet panel (the home's column
@@ -36,15 +35,11 @@ const useHomeChatsShown = () =>
 /** The phone keeps its own home and the chat list behind ☰ (the sidebar's mobile width). */
 const PHONE_WIDTH = "(max-width: 767px)";
 
-/** The phone's drawer shows the computer's side panel (Me, Pinned, Repos) instead of T3's list. */
-const PHONE_PANEL_FLAG = "070e4ba4b311";
-
 /** Whether this screen is a phone whose drawer is the side panel. */
 export function usePhonePanel(): boolean {
   const phone = useMediaQuery(PHONE_WIDTH);
-  const flag = useReleaseFlag(PHONE_PANEL_FLAG);
   const onHub = useOnHub();
-  return phone && flag && onHub;
+  return phone && onHub;
 }
 
 /** Which list the left sidebar draws on this screen. */
