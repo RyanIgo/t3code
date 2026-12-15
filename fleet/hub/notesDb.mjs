@@ -138,7 +138,16 @@ export function openNotesDb(file) {
       throw error;
     }
     const saved = { version, updatedAt: at };
-    for (const listener of listeners) listener(saved);
+    // Listeners also get what changed (each entry's new text, null when removed); `saved` alone is
+    // what callers are given back, as before.
+    const event = {
+      ...saved,
+      changed: [...changed].map(([id, value]) => {
+        const [section, key] = split(id);
+        return { section, key, value };
+      }),
+    };
+    for (const listener of listeners) listener(event);
     return saved;
   }
 
@@ -215,9 +224,36 @@ export function openNotesDb(file) {
     return true;
   }
 
+  let feedQuery = null;
+  /**
+   * The entries changed after version `since`, oldest first, at most `limit`: { version, section,
+   * key, removed, app } (app from the value's own `app`, when it has one). Every entry's latest
+   * change is never pruned, so the list is complete for "what changed since".
+   */
+  function changesSince(since, limit) {
+    if (!feedQuery) {
+      // Made on first use, so a hub that never serves the feed never builds the index.
+      db.exec("CREATE INDEX IF NOT EXISTS changes_version ON changes (version)");
+      feedQuery = db.prepare(`
+        SELECT version, section, key, value IS NULL AS removed,
+          CASE WHEN json_valid(value) AND json_type(value) = 'object'
+            THEN json_extract(value, '$.app') END AS app
+        FROM changes WHERE version > ? ORDER BY version, rowid LIMIT ?
+      `);
+    }
+    return feedQuery.all(since, limit).map((row) => ({
+      version: Number(row.version),
+      section: row.section,
+      key: row.key,
+      removed: Boolean(row.removed),
+      app: typeof row.app === "string" ? row.app : null,
+    }));
+  }
+
   return {
     read,
     save,
+    changesSince,
     change,
     importOnce,
     onChange: (listener) => (listeners.add(listener), () => listeners.delete(listener)),

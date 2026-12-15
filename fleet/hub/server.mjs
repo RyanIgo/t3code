@@ -164,6 +164,16 @@ import {
   waitingMachines,
 } from "./chatTokens.mjs";
 import { openNotesDb } from "./notesDb.mjs";
+import {
+  STORE_THREAD,
+  changesBody,
+  etagRead,
+  feedEvent,
+  openHubStore,
+  storeMode,
+  storeNeeds,
+  viewEtag,
+} from "./hubStore.mjs";
 import { HUB_LOAD_THREAD, loadMonitor, notesCache, routeName } from "./hubLoad.mjs";
 import {
   addBacklogItem,
@@ -282,6 +292,21 @@ function log(message, extra = {}) {
 
 function send(res, status, body, headers = {}) {
   const payload = typeof body === "string" ? body : JSON.stringify(body);
+  // Per-screen reads (pgStore flag): an ETag of the rev and the body, and 304 when it matches.
+  if (res.etagFor && status === 200 && typeof body !== "string") {
+    const etag = viewEtag(notes.read().version, payload, (text) =>
+      NodeCrypto.createHash("sha1").update(text).digest("base64url").slice(0, 22),
+    );
+    const extra = { etag, "cache-control": "no-cache", "x-hub-rev": String(notes.read().version) };
+    if (res.etagFor === etag) {
+      res.writeHead(304, extra);
+      res.end();
+      return;
+    }
+    res.writeHead(status, { "content-type": "application/json", ...extra, ...headers });
+    res.end(payload);
+    return;
+  }
   res.writeHead(status, {
     "content-type": typeof body === "string" ? "text/plain; charset=utf-8" : "application/json",
     "cache-control": "no-store",
@@ -407,6 +432,7 @@ readDocument("catalog").then(
 /** Needs you entries raised outside a chat's Work Items: the auditor's and the logins' expiry. */
 const hubNeeds = (doc, chats) => [
   ...hubLoad.needs(),
+  ...(HUB_FLAGS.pgStore ? storeNeeds(notes.status(), new Date().toISOString()) : []),
   ...accountabilityNeeds(doc, chats),
   ...loginExpiryNeeds(catalogText, Date.now()),
   ...(CHAT_TOKENS_ON ? machineKeyNeeds(machineKeys) : []),
@@ -466,7 +492,7 @@ async function handleDocument(name, req, res, login) {
       ? (changes) =>
           (RULES_ON ? notesWriteError(changes, { sender }) : null) ?? retiredAskError(changes)
       : null;
-    const outcome = notes.save({
+    const outcome = await notes.save({
       baseVersion: body.baseVersion,
       document: parsed,
       by: login,
@@ -897,7 +923,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
   });
   // marks sent on a page close the review cards that link to it.
   if (action === "submit" && outcome.status === 200 && !outcome.body?.repeat)
-    notes.change((doc, at) => {
+    await notes.change((doc, at) => {
       const closed = closeReviewsForPage(doc.workItems, id, at, login);
       if (closed > 0) log("review cards closed by marks", { id, closed });
     }, login);
@@ -1343,7 +1369,7 @@ async function pagesDelivered(ids) {
     }
   });
 }
-function planWakes() {
+async function planWakes() {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const threads = reportedThreads();
@@ -1365,7 +1391,7 @@ function planWakes() {
   // #15: a backlog item queued on an agent chat is handed over once that chat goes idle.
   const handovers = handoversDue(notesDocument(), threads, now, hubWakes).length > 0;
   if (due.length === 0 && !handovers) return;
-  notes.change((doc, at) => {
+  await notes.change((doc, at) => {
     if (handovers) {
       const handed = planHandovers(
         doc,
@@ -1406,11 +1432,7 @@ function planWakes() {
   }, "hub");
 }
 setInterval(() => {
-  try {
-    planWakes();
-  } catch (error) {
-    log("wake planning failed", { error: String(error) });
-  }
+  planWakes().catch((error) => log("wake planning failed", { error: String(error) }));
 }, 5000);
 
 // Phone alerts (#55): a new entry on the Needs you list pushes to the phones that turned them on.
@@ -1519,7 +1541,7 @@ async function handleDesk(pathname, req, res) {
     jobs.push(...(await pageWakeJobs((id) => reported.has(id))));
     if (dropped.length > 0) {
       const ids = new Set(dropped);
-      notes.change((doc) => {
+      await notes.change((doc) => {
         for (const state of Object.values(doc.workItems ?? {}))
           if (state?.phoneWakes?.some((wake) => ids.has(wake.id)))
             state.phoneWakes = state.phoneWakes.filter((wake) => !ids.has(wake.id));
@@ -1534,7 +1556,7 @@ async function handleDesk(pathname, req, res) {
       Array.isArray(body?.ids) ? body.ids.filter((id) => typeof id === "string") : [],
     );
     await pagesDelivered(ids);
-    notes.change((doc) => {
+    await notes.change((doc) => {
       for (const state of Object.values(doc.workItems ?? {})) {
         if (state?.wake && ids.has(state.wake.id)) delete state.wake;
         if (state?.phoneWakes?.some((wake) => ids.has(wake.id)))
@@ -1591,7 +1613,8 @@ async function handleDesk(pathname, req, res) {
     return true;
   }
   if (pathname === "/fleet/status" && req.method === "GET") {
-    send(res, 200, workStatus());
+    // pgStore: which store runs and whether saves are refused (the web's read-only banner).
+    send(res, 200, HUB_FLAGS.pgStore ? { ...workStatus(), store: notes.status() } : workStatus());
     return true;
   }
   if (pathname === "/fleet/measures" && req.method === "POST") {
@@ -1767,11 +1790,11 @@ function notesCopy() {
 }
 
 /** Runs a pure change from projects.mjs on the notes; saves only when it succeeded. */
-function changeProjects(login, change) {
+async function changeProjects(login, change) {
   const preview = change(notesCopy(), new Date().toISOString());
   if (preview?.error) return preview;
   let result = preview;
-  notes.change((current, at) => {
+  await notes.change((current, at) => {
     current.schemaVersion ??= 1;
     result = change(current, at);
   }, login);
@@ -1801,7 +1824,11 @@ function pageOf(app) {
   const view = withMachines(projectView(notesDocument(), app));
   if (view.repo) return view;
   const repo = appRepo(app);
-  if (repo) changeProjects("hub", (doc, at) => updateProject(doc, app, { repo }, at));
+  // A side note while reading: not waited on, and a refused save (read-only) only logs.
+  if (repo)
+    void changeProjects("hub", (doc, at) => updateProject(doc, app, { repo }, at)).catch((error) =>
+      log("repo note failed", { app, error: String(error) }),
+    );
   return { ...view, repo };
 }
 /** Where the repo lives (its home machine against the machines reporting it), and the choices. */
@@ -2136,7 +2163,7 @@ async function handleWorkItems(pathname, req, res, login) {
       releaseHandoffs: releaseHandoffs(doc.workItems, threadId),
     });
     if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId]) {
-      notes.change((current) => {
+      await notes.change((current) => {
         markAgentRead(current.workItems?.[threadId]);
       }, login);
     }
@@ -2230,11 +2257,11 @@ async function snoozeFrom(req, res, login) {
   if (snoozeRefused(req, body, res)) return;
   const until = body.until ?? null;
   if (body.row) {
-    const result = changeProjects(login, (doc, at) => snoozeRow(doc, { ...body.row, until }, at));
+    const result = await changeProjects(login, (doc, at) => snoozeRow(doc, { ...body.row, until }, at));
     return send(res, result?.error ? 400 : 200, result);
   }
   if (body.ticket) {
-    const result = changeProjects(login, (doc, at) =>
+    const result = await changeProjects(login, (doc, at) =>
       updateTicket(doc, String(body.ticket.id ?? ""), { snooze: until }, at, null),
     );
     return send(res, result?.error ? (/^no such/.test(result.error) ? 404 : 400) : 200, result);
@@ -2249,6 +2276,8 @@ async function snoozeFrom(req, res, login) {
     return send(res, 400, { error: "This clears once the machine logins are re-paired." });
   if (need.threadId === HUB_LOAD_THREAD)
     return send(res, 400, { error: "This clears once the hub's load eases." });
+  if (need.threadId === STORE_THREAD)
+    return send(res, 400, { error: "This clears once the hub's database is back in step." });
   if (need.threadId === MACHINE_KEY_THREAD)
     return send(res, 400, { error: "Allow or Decline the machine's key." });
   const threadId = currentChat(notesDocument(), String(need.threadId));
@@ -2288,7 +2317,7 @@ async function handleWorkAction(pathname, req, res, login) {
     return (send(res, 403, { error: refused }), true);
   }
   let entry = null;
-  const saved = notes.change((doc, at) => {
+  const saved = await notes.change((doc, at) => {
     entry = applyWorkAction(doc, thread, parsed.action, at);
   }, login);
   return (send(res, 200, { version: saved?.version ?? null, work: entry }), true);
@@ -2459,13 +2488,13 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
     };
   };
   const preview = apply(notesCopy(), new Date().toISOString());
-  if (preview.error && preview.kept) notes.change((doc, at) => void apply(doc, at), login);
+  if (preview.error && preview.kept) await notes.change((doc, at) => void apply(doc, at), login);
   if (preview.error) return (send(res, 400, { error: preview.error }), true);
   // Entry rules: the twins of the question Rigo answers (the same question from other chats).
   const twins =
     rigo && TWIN_OPS.has(body?.op) ? twinAnswers(needsBody().needs, threadId, body) : [];
   let outcome = preview;
-  notes.change((doc, at) => {
+  await notes.change((doc, at) => {
     outcome = apply(doc, at);
     if (!outcome.error) answerTwins(doc, twins, { at, by, id });
   }, login);
@@ -2506,10 +2535,10 @@ function answerTwins(doc, twins, { at, by, id }) {
 }
 
 /** #80: Rigo marks a finding resolved or wrong, only from his hub page (signed in once set up). */
-function closeFindingFrom(req, res, body, login) {
+async function closeFindingFrom(req, res, body, login) {
   const rigo = fromHubPage(req) && ownerSession(req);
   const outcome = body?.outcome ?? "resolved";
-  const result = changeProjects(login, (doc, at) =>
+  const result = await changeProjects(login, (doc, at) =>
     closeFinding(doc, { ...body, outcome }, { at, rigo }),
   );
   send(res, result?.error ? (rigo ? 400 : 403) : 200, result);
@@ -2612,7 +2641,7 @@ async function handleAccountability(pathname, req, res, login) {
       build: HUB_BUILD,
     });
     const id = NodeCrypto.randomBytes(6).toString("hex");
-    const result = changeProjects(login, (doc, at) =>
+    const result = await changeProjects(login, (doc, at) =>
       fileFinding(doc, body, {
         at,
         id,
@@ -2671,7 +2700,7 @@ async function handleAccountability(pathname, req, res, login) {
     const preview = apply(structuredClone(notesDocument()), new Date().toISOString());
     if (preview.error) return (send(res, 400, preview), true);
     let outcome = preview;
-    notes.change((doc, at) => {
+    await notes.change((doc, at) => {
       outcome = apply(doc, at);
     }, login);
     send(res, outcome.error ? 400 : 200, outcome);
@@ -2680,7 +2709,7 @@ async function handleAccountability(pathname, req, res, login) {
   const close = /^\/fleet\/accountability\/findings\/([\w-]{1,40})$/.exec(pathname);
   if (close && req.method === "POST") {
     const body = await readJsonBody(req);
-    closeFindingFrom(req, res, { ...body, finding: close[1] }, login);
+    await closeFindingFrom(req, res, { ...body, finding: close[1] }, login);
     return true;
   }
   if (pathname === "/fleet/accountability/auditor" && req.method === "GET" && HANDOFFS_ON) {
@@ -2717,7 +2746,7 @@ async function handleAccountability(pathname, req, res, login) {
       updates: await readUpdates(),
     });
     if (url.searchParams.get("reader") === "auditor")
-      notes.change((current, at) => {
+      await notes.change((current, at) => {
         current.accountability ??= { findings: [] };
         current.accountability.lastRunAt = at;
       }, login);
@@ -2807,7 +2836,7 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname === "/fleet/phone-now" && req.method === "POST") {
     const body = (await readJsonBody(req)) ?? {};
     if (snoozeRefused(req, body, res)) return true;
-    const result = changeProjects(login, (doc, at) => snoozeRow(doc, body, at));
+    const result = await changeProjects(login, (doc, at) => snoozeRow(doc, body, at));
     send(res, result?.error ? 400 : 200, result);
     return true;
   }
@@ -2838,7 +2867,7 @@ async function handleProjects(pathname, req, res, login) {
   // #8: "Remind me at my computer": save or clear one reminder ({ key, clear: true }).
   if (pathname === "/fleet/reminders" && req.method === "POST") {
     const body = JSON.parse((await readBody(req, 8 * 1024)) || "{}");
-    const result = changeProjects(login, (doc, at) => changeReminder(doc, body, at));
+    const result = await changeProjects(login, (doc, at) => changeReminder(doc, body, at));
     send(res, result?.error ? 400 : 200, result);
     return true;
   }
@@ -2878,7 +2907,7 @@ async function handleProjects(pathname, req, res, login) {
     const keys = Array.isArray(body?.keys)
       ? body.keys.filter((key) => typeof key === "string").slice(0, 100)
       : [];
-    notes.change((doc, at) => {
+    await notes.change((doc, at) => {
       const threadId = currentChat(doc, decodeURIComponent(remindedMatch[1]));
       doc.asksReminded ??= {};
       doc.asksReminded[threadId] = stampReminded(
@@ -2957,7 +2986,7 @@ async function handleProjects(pathname, req, res, login) {
     // A person's own list: a chat (an agent) never writes it.
     if (senderOf(req.headers))
       return (send(res, 403, { error: "Only a person pins chats." }), true);
-    const result = changeProjects(login, (doc, at) => changePins(doc, login, body, at));
+    const result = await changeProjects(login, (doc, at) => changePins(doc, login, body, at));
     send(res, result?.error ? 400 : 200, result);
     return true;
   }
@@ -3016,7 +3045,7 @@ async function handleProjects(pathname, req, res, login) {
     const mode = titleMatch[2];
     const body = JSON.parse((await readBody(req, 4 * 1024)) || "{}");
     const by = senderOf(req.headers) ?? "rigo";
-    const result = changeProjects(login, (doc, at) =>
+    const result = await changeProjects(login, (doc, at) =>
       setRecordTitle(doc, app, mode, body?.title ?? null, by, at),
     );
     if (result?.error) return (send(res, 400, result), true);
@@ -3042,7 +3071,7 @@ async function handleProjects(pathname, req, res, login) {
     // The chat's machine, when the caller named only the thread.
     if (body?.chat && typeof body.chat === "object" && !body.chat.environmentId)
       body.chat.environmentId = reportedChats().get(body.chat.threadId)?.environmentId ?? null;
-    const result = changeProjects(login, (doc, at) => updateRecord(doc, app, mode, body, at));
+    const result = await changeProjects(login, (doc, at) => updateRecord(doc, app, mode, body, at));
     if (result?.error) return (send(res, 400, result), true);
     if (result.moved) log("record moved its chat", { record: result.record.id, ...result.moved });
     statusChanged();
@@ -3060,7 +3089,7 @@ async function handleProjects(pathname, req, res, login) {
     const threadId = decodeURIComponent(agentMatch[2]);
     const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
     const role = body?.role ?? null;
-    const result = changeProjects(login, (doc, at) =>
+    const result = await changeProjects(login, (doc, at) =>
       setAgentRole(doc, app, threadId, role, at, body?.feature ?? null),
     );
     if (result?.error) return (send(res, /^no such/.test(result.error) ? 404 : 400, result), true);
@@ -3081,7 +3110,7 @@ async function handleProjects(pathname, req, res, login) {
     }
     const threadId = decodeURIComponent(chatsMatch[2]);
     const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
-    const result = changeProjects(login, (doc, at) => reconcileChat(doc, threadId, body?.note, at));
+    const result = await changeProjects(login, (doc, at) => reconcileChat(doc, threadId, body?.note, at));
     if (result?.error) return (send(res, 400, result), true);
     statusChanged();
     send(res, 200, result);
@@ -3129,7 +3158,7 @@ async function handleProjects(pathname, req, res, login) {
         : (doc, at) => updateTicket(doc, itemId, body, at, newId)
       : (doc, at) => addTicket(doc, { ...body, app }, at, newId),
   };
-  const result = changeProjects(login, changes[list ?? "page"]);
+  const result = await changeProjects(login, changes[list ?? "page"]);
   if (result?.error) {
     send(res, /^no such/.test(result.error) ? 404 : 400, result);
     return true;
@@ -3259,13 +3288,55 @@ if (OWNERS.size === 0) {
   process.exit(1);
 }
 await NodeFSP.mkdir(DATA_ROOT, { recursive: true, mode: 0o700 });
-notes = openNotesDb(NodePath.join(DATA_ROOT, "hub.sqlite"));
-if (notes.importOnce(await readDocument("desknotes"))) log("desknotes imported into hub.sqlite");
+const sqliteNotes = openNotesDb(NodePath.join(DATA_ROOT, "hub.sqlite"));
+if (sqliteNotes.importOnce(await readDocument("desknotes")))
+  log("desknotes imported into hub.sqlite");
+// Which store holds the notes (hubStore.mjs): SQLite unless the pgStore flag is on, then HUB_STORE
+// (shadow by default). Postgres's settings are parsed here, once, and a bad one stops the start.
+const STORE_MODE = storeMode({
+  flagOn: HUB_FLAGS.pgStore,
+  environment: HUB_ENVIRONMENT,
+  store: process.env.HUB_STORE,
+});
+let pgUnreachable = null;
+const pgSettings =
+  STORE_MODE === "sqlite" ? null : (await import("./hubDatabase.mjs")).databaseEnv(process.env);
+notes = await openHubStore({
+  mode: STORE_MODE,
+  sqlite: sqliteNotes,
+  log,
+  isUnreachable: (error) => (pgUnreachable ? pgUnreachable(error) : true),
+  openPg: pgSettings
+    ? async () => {
+        const [{ default: pg }, { poolConfig }, pgStore, { storeCheck }] = await Promise.all([
+          import("pg"),
+          import("./hubDatabase.mjs"),
+          import("./pgStore.mjs"),
+          import("./storeCheck.mjs"),
+        ]);
+        pgUnreachable = pgStore.isUnreachable ?? null;
+        const pool = new pg.Pool(poolConfig(pgSettings));
+        // An idle connection dropped by the server must not take the hub down.
+        pool.on("error", (error) => log("hub database pool error", { error: String(error) }));
+        try {
+          const store = await pgStore.openPgStore({ pool, log });
+          return {
+            store,
+            check: (record) => storeCheck({ pool, sqliteDocument: record.document }),
+          };
+        } catch (error) {
+          await pool.end().catch(() => {});
+          throw error;
+        }
+      }
+    : undefined,
+});
+log("notes store", { mode: STORE_MODE });
 // Items whose checks were settled under an older status rule get the current one at start, so an
 // item whose newest checks all passed reads Done instead of sitting at Agent working.
 if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
   let resettled = 0;
-  notes.change((doc) => {
+  await notes.change((doc) => {
     resettled = resettleAll(doc.workItems);
   }, "hub");
   log("work items resettled", { resettled });
@@ -3275,7 +3346,7 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
   const moved = moveRetiredAsks(structuredClone(notesDocument()), new Date().toISOString());
   if (moved.decisions + moved.waiting > 0) {
     let done = null;
-    notes.change((doc, at) => {
+    await notes.change((doc, at) => {
       done = moveRetiredAsks(doc, at);
     }, "hub");
     log("retired asks moved to Agent asks", done);
@@ -3289,7 +3360,7 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
   const seeded = applySeeds(preview, RECORD_SEEDS, new Date().toISOString());
   if (seeded.error) log("record seed refused", { error: seeded.error });
   else if (made > 0 || seeded.applied.length > 0) {
-    notes.change((doc, at) => {
+    await notes.change((doc, at) => {
       migrateRecords(doc, at);
       applySeeds(doc, RECORD_SEEDS, at);
     }, "hub");
@@ -3300,8 +3371,32 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
 // still starts with today's notes if this one is rolled back.
 let mirror = null;
 notes.onChange((saved) => {
-  log("desknotes saved", saved);
+  log("desknotes saved", { version: saved.version, updatedAt: saved.updatedAt });
   broadcast("desknotes", { version: saved.version });
+  // pgStore: one "changes" event per changed entry (the feed's shape); a big save sends a resync.
+  if (HUB_FLAGS.pgStore && saved.changed) {
+    if (saved.changed.length > 50)
+      broadcast("changes", { resource: "all", op: "resync", rev: saved.version });
+    else
+      for (const change of saved.changed) {
+        let app = null;
+        try {
+          app = change.value ? (JSON.parse(change.value)?.app ?? null) : null;
+        } catch {
+          app = null;
+        }
+        broadcast(
+          "changes",
+          feedEvent({
+            version: saved.version,
+            section: change.section,
+            key: change.key,
+            removed: change.value === null,
+            app: typeof app === "string" ? app : null,
+          }),
+        );
+      }
+  }
   statusChanged();
   // One copy a minute at most (the 2.9 MB file was rewritten every few seconds).
   if (mirror) return;
@@ -3406,7 +3501,7 @@ const connector = createConnector({
   readSetting,
   // The connector's writes (inbox notes) go through the same queue and version as the Board's.
   changeNotes: async (change) => {
-    notes.change((doc, at) => {
+    await notes.change((doc, at) => {
       doc.schemaVersion ??= 1;
       change(doc, at);
     }, "connector");

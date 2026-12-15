@@ -20,6 +20,8 @@ import {
 } from "./migrate.mjs";
 
 const SECRET = "s3cret-pass";
+// A made-up PEM shape (not a real certificate): only its form is checked here.
+const CA = "-----BEGIN CERTIFICATE-----\nMIIBmadeup\n-----END CERTIFICATE-----";
 
 describe("parseEnv", () => {
   it("accepts a local URL and a remote one with sslmode=require", () => {
@@ -29,8 +31,25 @@ describe("parseEnv", () => {
     expect(
       parseEnv({
         HUB_DATABASE_URL: `postgresql://fleet_hub:${SECRET}@db.example.com:25060/fleet_hub?sslmode=require`,
+        HUB_DATABASE_CA_CERT: CA,
       }).databaseUrl,
     ).toContain("db.example.com");
+  });
+
+  it("needs the CA for a remote host, verifies TLS with it, and keeps sslmode out of the URL", () => {
+    const remote = `postgresql://fleet_hub:${SECRET}@db.example.com:25060/fleet_hub?sslmode=require`;
+    expect(() => parseEnv({ HUB_DATABASE_URL: remote })).toThrow(
+      /^migrate: HUB_DATABASE_CA_CERT is not set/,
+    );
+    expect(() => parseEnv({ HUB_DATABASE_URL: remote, HUB_DATABASE_CA_CERT: "nope" })).toThrow(
+      /HUB_DATABASE_CA_CERT is not a PEM certificate/,
+    );
+    const config = parseEnv({ HUB_DATABASE_URL: remote, HUB_DATABASE_CA_CERT: CA });
+    expect(config.databaseUrl).not.toContain("sslmode");
+    expect(config.ssl).toEqual({ ca: CA, rejectUnauthorized: true });
+    expect(parseEnv({ HUB_DATABASE_URL: "postgres://hub@localhost/fleet_hub" }).ssl).toBe(false);
+    const client = connect(config.databaseUrl, config.ssl);
+    expect(client.connectionParameters.ssl).toEqual({ ca: CA, rejectUnauthorized: true });
   });
 
   it.each([

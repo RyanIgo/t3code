@@ -18,8 +18,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import pg from "pg";
-import { z } from "zod";
-
+import { databaseEnv } from "./hubDatabase.mjs";
 import { MIGRATIONS_TABLE } from "./hubSchema.mjs";
 
 export const APPLICATION_NAME = "t3-fleet-hub-migrate";
@@ -31,7 +30,6 @@ export const MIGRATIONS_DIR = NodePath.join(
 export const LOCK_KEY = "7165734201133041";
 /** A migration file: three digits, underscore, lowercase name. */
 const FILE_NAME = /^(\d{3})_[a-z0-9_]+\.sql$/;
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1", ""]);
 
 /**
  * @typedef {{ name: string, sql: string, checksum: string }} Migration
@@ -40,37 +38,15 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1", ""]);
  * @typedef {(line: string) => void} Log
  */
 
-const databaseUrl = z
-  .string({ error: "is not set" })
-  .trim()
-  .superRefine((value, ctx) => {
-    /** @param {string} message */
-    const fail = (message) => ctx.addIssue({ code: "custom", message });
-    if (value === "") return fail("is empty");
-    if (!URL.canParse(value)) return fail("is not a URL");
-    const url = new URL(value);
-    if (!/^postgres(ql)?:$/.test(url.protocol))
-      return fail("must start with postgres:// or postgresql://");
-    const sslmode = url.searchParams.get("sslmode") ?? "";
-    if (!LOCAL_HOSTS.has(url.hostname) && !/^(require|verify-ca|verify-full)$/.test(sslmode)) {
-      fail("must set sslmode=require (or verify-ca/verify-full) for a non-local host");
-    }
-  });
-
-const envSchema = z.object({ HUB_DATABASE_URL: databaseUrl });
-
 /**
- * Reads HUB_DATABASE_URL once. Throws an Error naming the variable and what is wrong, never its value.
+ * Reads HUB_DATABASE_URL and HUB_DATABASE_CA_CERT once (hubDatabase.mjs, shared with the hub's pool).
+ * Throws an Error naming the variable and what is wrong, never its value.
  * @param {Record<string, string | undefined>} env
- * @returns {{ databaseUrl: string }}
+ * @returns {{ databaseUrl: string, ssl: false | { ca?: string, rejectUnauthorized: true } }}
  */
 export function parseEnv(env) {
-  const parsed = envSchema.safeParse({ HUB_DATABASE_URL: env.HUB_DATABASE_URL });
-  if (!parsed.success) {
-    const reasons = parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`);
-    throw new Error(`migrate: ${reasons.join("; ")}`);
-  }
-  return { databaseUrl: parsed.data.HUB_DATABASE_URL };
+  const settings = databaseEnv(env, "migrate");
+  return { databaseUrl: settings.connectionString, ssl: settings.ssl };
 }
 
 /** @param {string} sql */
@@ -231,10 +207,12 @@ export async function up(client, { migrations = listMigrations(), log }) {
 /**
  * One connection, closed when done. Short timeouts so a migration never waits long on a busy table.
  * @param {string} connectionString
+ * @param {false | { ca?: string, rejectUnauthorized: true }} [ssl] TLS, verified against the CA
  */
-export function connect(connectionString) {
+export function connect(connectionString, ssl = false) {
   return new pg.Client({
     connectionString,
+    ssl,
     application_name: APPLICATION_NAME,
     connectionTimeoutMillis: 5000,
     statement_timeout: 60_000,
@@ -269,7 +247,7 @@ export async function main(argv, env, log) {
     log(/** @type {Error} */ (error).message);
     return 1;
   }
-  const client = connect(config.databaseUrl);
+  const client = connect(config.databaseUrl, config.ssl);
   try {
     await client.connect();
     await (command === "status" ? status : up)(client, { migrations, log });
