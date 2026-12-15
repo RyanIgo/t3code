@@ -60,6 +60,11 @@
       "stage": "dev",
       "what": "Hub screens stay fresh through one shared cache that reloads on hub changes and polls only when the live link is down",
       "item": "#171 Hub data: screens stay fresh with TanStack Query"
+    },
+    "36365fdc3cdf": {
+      "stage": "dev",
+      "what": "Postgres store with the notes store's interface, plus the drift check (nothing selects it until P4)",
+      "item": "#168 Hub data: Postgres store with the same interface"
     }
   }
 }
