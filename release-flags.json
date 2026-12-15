@@ -56,6 +56,11 @@
       "what": "Hub data in Postgres: the tables (001_core) and the migration runner, a draft nothing runs yet",
       "item": "#166 Hub data: Postgres tables and migration runner"
     },
+    "b72269624f83": {
+      "stage": "dev",
+      "what": "Hub screens stay fresh through one shared cache that reloads on hub changes and polls only when the live link is down",
+      "item": "#171 Hub data: screens stay fresh with TanStack Query"
+    },
     "36365fdc3cdf": {
       "stage": "dev",
       "what": "Postgres store with the notes store's interface, plus the drift check (nothing selects it until P4)",

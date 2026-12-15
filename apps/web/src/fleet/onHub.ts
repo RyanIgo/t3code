@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 
+import { setHubOwnerRead } from "./hubQueryClient";
 import { createHubResource } from "./hubResource";
 
 /**
@@ -20,7 +21,9 @@ const whoami = createHubResource(
     }),
   OFF,
   WHOAMI_REFRESH_MS,
+  { legacy: true },
 );
+setHubOwnerRead(() => whoami.current().owner);
 
 /** Whether T3 is open from the fleet hub; false off it (and until the hub first answers). */
 export const useOnHub = (): boolean => whoami.useSelect((me) => me.onHub);
