@@ -181,6 +181,7 @@ import {
   ensure as ensureSections,
 } from "./projects.mjs";
 import { ticketOnYou } from "./ticketAsk.mjs";
+import { feedbackCounts } from "./entryHistory.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
 // The Dev Desk connector's own port, published by `tailscale funnel`; only connector paths answer.
@@ -2146,7 +2147,11 @@ function snoozeRefused(req, body, res) {
 function needsOptions(doc) {
   // Entry rules: batch entries built from the batch, twin questions merged, and chats blocked on
   // a prompt in T3.
-  const rules = HUB_FLAGS.entryRules ? { rules: true, waiting: waitingChats(doc) } : {};
+  const rules = {
+    ...(HUB_FLAGS.entryRules ? { rules: true, waiting: waitingChats(doc) } : {}),
+    // Entry history: each entry's id, history, and whether it is being rewritten.
+    ...(HUB_FLAGS.entryHistory ? { history: true } : {}),
+  };
   if (!HUB_FLAGS.needsClean) return rules;
   const threads = threadIndex(chatReports.values(), Date.now());
   return {
@@ -2421,17 +2426,21 @@ const TWIN_OPS = new Set(["answer", "block-answer", "chat-ask-answer"]);
 /** Entry rules: Rigo's answer goes to each twin's chat too; a twin that refuses is logged. */
 function answerTwins(doc, twins, { at, by, id }) {
   for (const [index, twin] of twins.entries()) {
-    const result = changeItems(doc.workItems?.[twin.threadId], twin.body, {
-      at,
-      by,
-      id: `${id}-twin${index}`,
-      actor: twin.threadId,
-      owner: twin.threadId,
-      productionHosts: productionHosts(),
-      role: RULES_ON ? "rigo" : null,
-      handoffs: HANDOFFS_ON,
-      hubFlags: HUB_FLAGS,
-    });
+    const result = changeItems(
+      doc.workItems?.[twin.threadId],
+      { ...twin.body, twin: true },
+      {
+        at,
+        by,
+        id: `${id}-twin${index}`,
+        actor: twin.threadId,
+        owner: twin.threadId,
+        productionHosts: productionHosts(),
+        role: RULES_ON ? "rigo" : null,
+        handoffs: HANDOFFS_ON,
+        hubFlags: HUB_FLAGS,
+      },
+    );
     if (result.error) {
       log("twin answer refused", {
         threadId: twin.threadId,
@@ -2751,6 +2760,26 @@ async function handleProjects(pathname, req, res, login) {
   }
   if (pathname === "/fleet/needs" && req.method === "GET")
     return (send(res, 200, needsBody()), true);
+  // Entry history: Rigo's feedback per agent over the last `days` (7), for the weekly review.
+  if (pathname === "/fleet/feedback" && req.method === "GET") {
+    if (!HUB_FLAGS.entryHistory) return (send(res, 404, { error: "not-on" }), true);
+    const days = Math.min(
+      Math.max(Number(new URL(req.url, "http://hub").searchParams.get("days")) || 7, 1),
+      92,
+    );
+    const doc = notesDocument();
+    const apps = projectAppsNow();
+    return (
+      send(res, 200, {
+        days,
+        agents: feedbackCounts(namedWorkItems(doc), Date.now() - days * 86_400_000, {
+          appOf: (threadId, state) => chatAppFor(doc, threadId) ?? itemsApp(state, apps),
+          agentOf: (state) => agentName(state),
+        }),
+      }),
+      true
+    );
+  }
   if (pathname === "/fleet/snooze" && req.method === "POST")
     return (await snoozeFrom(req, res, login), true);
   // #8: "Remind me at my computer": save or clear one reminder ({ key, clear: true }).
@@ -3084,6 +3113,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/sidebar" ||
         pathname === "/fleet/pins" ||
         pathname === "/fleet/needs" ||
+        pathname === "/fleet/feedback" ||
         pathname === "/fleet/phone-now" ||
         pathname === "/fleet/snooze" ||
         pathname === "/fleet/reminders" ||

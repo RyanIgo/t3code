@@ -14,6 +14,8 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import { chatHref, itemHref } from "../fleetLinks";
+import { EntryFeedback, EntryHistoryList, RewritingTag } from "../needs/EntryFeedback";
+import { ENTRY_HISTORY_FLAG } from "../needs/entryFeedback.logic";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { needContext, needLink, needSourceText, refreshNeeds } from "../needs/needsData";
 import { NeedChoices, NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
@@ -139,12 +141,17 @@ export function AnswerRun(props: {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const card = useReleaseFlag(ANSWER_CARD_FLAG);
+  // Entry history: the Feedback sub-screen, the history list and the Being rewritten tag.
+  const history = useReleaseFlag(ENTRY_HISTORY_FLAG);
+  const [feedbackFor, setFeedbackFor] = useState<string | null>(null);
+  const [now] = useState(() => new Date());
   const repoHref = useRepoHref().href;
   const dictation = useDictation((spoken) =>
     setText((current) => (current ? `${current} ${spoken}` : spoken)),
   );
   const left = props.asks.filter((ask) => !skipped.has(ask.id));
   const ask = left[0] ?? null;
+  const feedbackOpen = history && ask !== null && feedbackFor === ask.id && Boolean(ask.entryId);
   const total = props.asks.length + answered.length;
   const position = answered.length + (props.asks.length - left.length) + 1;
 
@@ -182,7 +189,8 @@ export function AnswerRun(props: {
     );
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!props.desktop || !ask || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!props.desktop || !ask || feedbackOpen || event.metaKey || event.ctrlKey || event.altKey)
+      return;
     const typing = event.target instanceof HTMLTextAreaElement;
     if (!typing && /^[1-9]$/.test(event.key)) {
       const option = ask.options[Number(event.key) - 1];
@@ -274,153 +282,179 @@ export function AnswerRun(props: {
             >
               {/* Answers count as Rigo's only once this device is signed in. */}
               <PhoneSignInCard />
-              <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                {ask.type ? <NeedTypeBadge type={ask.type} /> : null}
-                {/* Who is asking, in full: repo › agent › Work Item. */}
-                <span className="min-w-0">{needContext(ask)}</span>
-                {ask.maybeSettled ? <MaybeSettledTag /> : null}
-                {card ? null : (
-                  <span className="ms-auto">
-                    <OpenNeedLink link={needLink(ask)} />
-                  </span>
-                )}
-              </p>
-              <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">{ask.text}</h1>
-              {card ? (
-                <AnswerWhyRec
-                  changes={ask.changes ?? ask.why}
-                  rec={ask.rec}
-                  alsoFrom={ask.alsoFrom}
+              {feedbackOpen ? (
+                <EntryFeedback
+                  entry={ask}
+                  onBack={() => setFeedbackFor(null)}
+                  onSent={() => {
+                    setFeedbackFor(null);
+                    void refresh();
+                  }}
                 />
               ) : (
                 <>
-                  <NeedWhyRec why={ask.why} rec={ask.rec} />
-                  <NeedChoices
-                    choices={ask.choices}
-                    changes={ask.changes}
-                    alsoFrom={ask.alsoFrom}
-                  />
-                </>
-              )}
-              {ask.options.length > 0 ? (
-                <div className="flex flex-col gap-2">
-                  {ask.options.map((option, index) => {
-                    const split = card
-                      ? choiceOf(option, ask.choices)
-                      : { label: option, does: null };
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        aria-pressed={choice === option}
-                        onClick={() => {
-                          setChoice(choice === option ? null : option);
-                          setText("");
-                        }}
-                        className={cn(
-                          "flex min-h-12 cursor-pointer items-start rounded-xl border-2 px-3 py-2.5 text-left text-base",
-                          choice === option
-                            ? "border-primary bg-primary/10"
-                            : "border-border bg-card",
-                        )}
-                      >
-                        {props.desktop && index < 9 ? (
-                          <span className="me-2 mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded border text-xs text-muted-foreground">
-                            {index + 1}
-                          </span>
-                        ) : null}
-                        <span className="min-w-0">
-                          <span className="block">{split.label}</span>
-                          {split.does ? (
-                            <span className="block text-sm leading-snug text-muted-foreground">
-                              {split.does}
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    {ask.type ? <NeedTypeBadge type={ask.type} /> : null}
+                    {/* Who is asking, in full: repo › agent › Work Item. */}
+                    <span className="min-w-0">{needContext(ask)}</span>
+                    {ask.maybeSettled ? <MaybeSettledTag /> : null}
+                    {history && ask.rewriting ? <RewritingTag /> : null}
+                    {card ? null : (
+                      <span className="ms-auto">
+                        <OpenNeedLink link={needLink(ask)} />
+                      </span>
+                    )}
+                  </p>
+                  <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">
+                    {ask.text}
+                  </h1>
+                  {history && ask.rewriting ? (
+                    <p className="text-xs text-muted-foreground">
+                      Sent back to rewrite "{ask.rewriting.option}": {ask.rewriting.why}
+                    </p>
+                  ) : null}
+                  {card ? (
+                    <AnswerWhyRec
+                      changes={ask.changes ?? ask.why}
+                      rec={ask.rec}
+                      alsoFrom={ask.alsoFrom}
+                    />
+                  ) : (
+                    <>
+                      <NeedWhyRec why={ask.why} rec={ask.rec} />
+                      <NeedChoices
+                        choices={ask.choices}
+                        changes={ask.changes}
+                        alsoFrom={ask.alsoFrom}
+                      />
+                    </>
+                  )}
+                  {ask.options.length > 0 ? (
+                    <div className="flex flex-col gap-2">
+                      {ask.options.map((option, index) => {
+                        const split = card
+                          ? choiceOf(option, ask.choices)
+                          : { label: option, does: null };
+                        return (
+                          <button
+                            key={option}
+                            type="button"
+                            aria-pressed={choice === option}
+                            onClick={() => {
+                              setChoice(choice === option ? null : option);
+                              setText("");
+                            }}
+                            className={cn(
+                              "flex min-h-12 cursor-pointer items-start rounded-xl border-2 px-3 py-2.5 text-left text-base",
+                              choice === option
+                                ? "border-primary bg-primary/10"
+                                : "border-border bg-card",
+                            )}
+                          >
+                            {props.desktop && index < 9 ? (
+                              <span className="me-2 mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded border text-xs text-muted-foreground">
+                                {index + 1}
+                              </span>
+                            ) : null}
+                            <span className="min-w-0">
+                              <span className="block">{split.label}</span>
+                              {split.does ? (
+                                <span className="block text-sm leading-snug text-muted-foreground">
+                                  {split.does}
+                                </span>
+                              ) : null}
                             </span>
-                          ) : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-              <div className="flex items-end gap-1.5">
-                <Textarea
-                  value={text}
-                  onChange={(event) => {
-                    setText(event.target.value);
-                    if (event.target.value) setChoice(null);
-                  }}
-                  placeholder="Or answer in your own words"
-                  className="min-h-11 flex-1"
-                />
-                {dictation.supported ? (
-                  <Button
-                    type="button"
-                    size="icon-xl"
-                    variant={dictation.listening ? "destructive" : "outline"}
-                    aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
-                    onClick={dictation.toggle}
-                  >
-                    <MicIcon />
-                  </Button>
-                ) : null}
-              </div>
-              {card ? sendRow : null}
-              {props.desktop ? (
-                <p className="text-xs text-muted-foreground">
-                  1–{Math.min(ask.options.length, 9) || 1} pick · Enter answer · Esc close
-                </p>
-              ) : ask.chatAsk !== undefined ? null : (
-                <Button
-                  variant="ghost"
-                  className="h-11"
-                  disabled={busy}
-                  onClick={() =>
-                    send(
-                      {
-                        op: "not-phone",
-                        item: ask.item.id,
-                        ...(ask.question ? { question: ask.question } : {}),
-                      },
-                      () => {},
-                    )
-                  }
-                >
-                  <MonitorIcon /> Not doable from my phone
-                </Button>
-              )}
-              {card ? (
-                <>
-                  <nav
-                    aria-label="Open"
-                    className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-sm"
-                  >
-                    {cardLinks(ask, repoHref).map((link) => (
-                      <OpenNeedLink key={link.label} link={link} look="text" />
-                    ))}
-                  </nav>
-                  <Button
-                    variant="outline"
-                    className="self-start"
-                    onClick={() =>
-                      toastManager.add({
-                        type: "info",
-                        title: "Feedback is coming",
-                        description: "Its own screen comes in the next update.",
-                      })
-                    }
-                  >
-                    <MessageSquareIcon /> Feedback
-                  </Button>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  <div className="flex items-end gap-1.5">
+                    <Textarea
+                      value={text}
+                      onChange={(event) => {
+                        setText(event.target.value);
+                        if (event.target.value) setChoice(null);
+                      }}
+                      placeholder="Or answer in your own words"
+                      className="min-h-11 flex-1"
+                    />
+                    {dictation.supported ? (
+                      <Button
+                        type="button"
+                        size="icon-xl"
+                        variant={dictation.listening ? "destructive" : "outline"}
+                        aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+                        onClick={dictation.toggle}
+                      >
+                        <MicIcon />
+                      </Button>
+                    ) : null}
+                  </div>
+                  {card ? sendRow : null}
+                  {props.desktop ? (
+                    <p className="text-xs text-muted-foreground">
+                      1–{Math.min(ask.options.length, 9) || 1} pick · Enter answer · Esc close
+                    </p>
+                  ) : ask.chatAsk !== undefined ? null : (
+                    <Button
+                      variant="ghost"
+                      className="h-11"
+                      disabled={busy}
+                      onClick={() =>
+                        send(
+                          {
+                            op: "not-phone",
+                            item: ask.item.id,
+                            ...(ask.question ? { question: ask.question } : {}),
+                          },
+                          () => {},
+                        )
+                      }
+                    >
+                      <MonitorIcon /> Not doable from my phone
+                    </Button>
+                  )}
+                  {card ? (
+                    <>
+                      <nav
+                        aria-label="Open"
+                        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-sm"
+                      >
+                        {cardLinks(ask, repoHref).map((link) => (
+                          <OpenNeedLink key={link.label} link={link} look="text" />
+                        ))}
+                      </nav>
+                      {history && ask.history ? (
+                        <EntryHistoryList history={ask.history} now={now} />
+                      ) : null}
+                      <Button
+                        variant="outline"
+                        className="self-start"
+                        onClick={() =>
+                          history && ask.entryId
+                            ? setFeedbackFor(ask.id)
+                            : toastManager.add({
+                                type: "info",
+                                title: "Feedback is coming",
+                                description: "Its own screen comes in the next update.",
+                              })
+                        }
+                      >
+                        <MessageSquareIcon /> Feedback
+                      </Button>
+                    </>
+                  ) : null}
+                  {answered.length > 0 ? (
+                    <p className="truncate text-xs text-muted-foreground">
+                      Answered {answered.length}: "{answered.at(-1)}" ✓
+                    </p>
+                  ) : null}
                 </>
-              ) : null}
-              {answered.length > 0 ? (
-                <p className="truncate text-xs text-muted-foreground">
-                  Answered {answered.length}: "{answered.at(-1)}" ✓
-                </p>
-              ) : null}
+              )}
             </div>
           </div>
-          {card ? null : <footer className="border-t p-3">{sendRow}</footer>}
+          {card || feedbackOpen ? null : <footer className="border-t p-3">{sendRow}</footer>}
         </>
       )}
     </div>

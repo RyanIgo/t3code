@@ -1,4 +1,12 @@
-import { BellIcon, BellOffIcon, CheckIcon, InfoIcon, MonitorIcon, XIcon } from "lucide-react";
+import {
+  BellIcon,
+  BellOffIcon,
+  CheckIcon,
+  InfoIcon,
+  MessageSquareIcon,
+  MonitorIcon,
+  XIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -19,6 +27,9 @@ import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { MaybeSettledTag } from "./MaybeSettledTag";
 import { NeedChoices } from "./NeedTypeBadge";
+import { EntryFeedback, RewritingTag } from "./EntryFeedback";
+import { ENTRY_HISTORY_FLAG } from "./entryFeedback.logic";
+import { useReleaseFlag } from "../releaseFlags";
 import { OpenNeedLink } from "./OpenNeedLink";
 import {
   needsOfChat,
@@ -58,6 +69,9 @@ function NeedRow(props: {
   const [replying, setReplying] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
   const [reply, setReply] = useState("");
+  // Entry history: one Feedback button opens its sub-screen in place of the row's answers.
+  const history = useReleaseFlag(ENTRY_HISTORY_FLAG);
+  const [feedback, setFeedback] = useState(false);
   const run = (work: Promise<unknown>) => {
     setBusy(true);
     void work
@@ -99,12 +113,18 @@ function NeedRow(props: {
           </span>
         ) : null}
         {need.maybeSettled ? <MaybeSettledTag /> : null}
+        {history && need.rewriting ? <RewritingTag /> : null}
         <span className="ms-auto text-2xs text-muted-foreground">
           {timeAgo(need.at, props.now)}
         </span>
       </div>
       <p className="mt-1 text-2xs leading-snug text-muted-foreground">{needContext(need)}</p>
       <p className="mt-0.5 text-sm leading-snug font-medium">{need.text}</p>
+      {history && need.rewriting ? (
+        <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
+          Sent back to rewrite "{need.rewriting.option}": {need.rewriting.why}
+        </p>
+      ) : null}
       {need.why ? (
         <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">Why: {need.why}</p>
       ) : null}
@@ -114,7 +134,19 @@ function NeedRow(props: {
         </p>
       ) : null}
       <NeedChoices choices={need.choices} changes={need.changes} alsoFrom={need.alsoFrom} />
-      <div className="mt-1.5 flex flex-wrap gap-1">
+      {feedback && need.entryId ? (
+        <div className="mt-2 rounded-lg border bg-card p-2">
+          <EntryFeedback
+            entry={need}
+            onBack={() => setFeedback(false)}
+            onSent={() => {
+              setFeedback(false);
+              void refreshNeeds();
+            }}
+          />
+        </div>
+      ) : null}
+      <div className={cn("mt-1.5 flex flex-wrap gap-1", feedback && "hidden")}>
         {need.options.map((option) => (
           <Button key={option} size="xs" disabled={busy} onClick={() => answer(option)}>
             {option}
@@ -137,6 +169,11 @@ function NeedRow(props: {
         {need.chatAsk !== undefined ? (
           <Button size="xs" variant="ghost" disabled={busy} onClick={() => answer("got it")}>
             <CheckIcon /> Dismiss
+          </Button>
+        ) : null}
+        {history && need.entryId ? (
+          <Button size="xs" variant="ghost" disabled={busy} onClick={() => setFeedback(true)}>
+            <MessageSquareIcon /> Feedback
           </Button>
         ) : null}
         {need.chatWaiting === undefined ? (

@@ -50,6 +50,7 @@ desk items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--wh
 desk items review-done <#n> <card id> "<why>"   # #109: take a mockup or sheet out of the queue (replaced, or marked another way)
 desk items ask <#n> "<question>" "<label>: <what it does>" "<label>: <what it does>" [--type question|blocking|pre-release|post-release|info] [--why "…"] [--rec "<label>"] [--changes "…"]
 desk items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" [--type question|blocking|pre-release] [--why "…"] [--rec "<label>"] [--changes "…"]   # #90: about no single item (Agent asks)
+desk items reask <#n> <entry key> "<question>" "<label>: <what it does>" "<label>: <what it does>" [--rec "<label>"] [--changes "…"]   # rewrite a question Rigo sent back with Fix this option (the key is in the hub's message)
 # entry rules (hub flag cf51b40d6e20): a question or approval needs 2+ choices that say what they do, --rec naming one, and --changes; --type info puts a status on the item's History
 desk items block <#n> approval|question|stuck|issue "<what you need>" [--options "A|B"] [--where phone|computer]
 desk items unblock <#n> | items unask <#n> <question id>

@@ -42,6 +42,7 @@ export const WHO_MAY = {
   pin: RIGO_ONLY,
   stash: RIGO_ONLY,
   "chat-ask-answer": RIGO_ONLY,
+  "entry-feedback": RIGO_ONLY,
   "chat-ask-snooze": RIGO_ONLY,
   "release-snooze": RIGO_ONLY,
   "deploy-snooze": RIGO_ONLY,
@@ -76,6 +77,8 @@ export const WHO_MAY = {
   progress: row(YES, YES, YES),
   block: row(YES, YES, YES),
   "withdraw-question": row(YES, YES),
+  // The agent that asked rewrites its question (Rigo sent it back with Fix this option).
+  reask: row(YES, YES),
   // The agent that posted a mockup or sheet closes it once marked; Rigo marks it done.
   "review-done": row(YES, YES),
   "ask-general": row(YES, YES),

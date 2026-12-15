@@ -26,6 +26,23 @@ const Twin = Schema.Struct({
   chat: Schema.optional(Schema.NullOr(Schema.String)),
   agent: Schema.optional(Schema.NullOr(Schema.String)),
 });
+/** Entry history (flag 84ca802419d4): one event in an entry's history; older hubs send none. */
+const HistoryEvent = Schema.Struct({
+  at: Schema.String,
+  by: Schema.optional(Schema.String),
+  what: Schema.String,
+  text: Schema.optional(Schema.String),
+  kind: Schema.optional(Schema.String),
+  option: Schema.optional(Schema.String),
+});
+const EntryHistoryFields = {
+  /** Stable for the entry's life, across reads. */
+  entryId: Schema.optional(Schema.String),
+  history: Schema.optional(Schema.Array(HistoryEvent)),
+  /** Rigo sent it back with Fix this option: the agent is rewriting it. */
+  rewriting: Schema.optional(Schema.Struct({ option: Schema.String, why: Schema.String })),
+};
+export type HistoryEvent = typeof HistoryEvent.Type;
 const EntryRuleFields = {
   /** A chat blocked on a prompt in T3 itself: answered in the chat, never snoozed. */
   chatWaiting: Schema.optional(Schema.String),
@@ -90,6 +107,7 @@ const Need = Schema.Struct({
     }),
   ),
   ...EntryRuleFields,
+  ...EntryHistoryFields,
 });
 /** "Remind me at my computer" (#8): a check or need saved on the hub until Rigo is at one. */
 const Reminder = Schema.Struct({
@@ -159,6 +177,7 @@ const Ask = Schema.Struct({
   /** a question asked in the chat itself (Allow / Decline included); older hubs leave it out. */
   chatAsk: Schema.optional(Schema.String),
   ...EntryRuleFields,
+  ...EntryHistoryFields,
 });
 const SnoozedNeed = Schema.Struct({
   id: Schema.String,

@@ -6,6 +6,7 @@
 import { projectApp } from "./chatSummary.mjs";
 import { needsYouCount, testCardsWaiting } from "./oneAsk.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
+import { entryView } from "./entryHistory.mjs";
 import { byNeedOrder, itemLive, sameQuestion, typeOf } from "./needTypes.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
@@ -359,6 +360,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       );
     }
   if (rules) mergeTwins(needs);
+  // Entry history: each entry's stable id, its history, and whether it is being rewritten.
+  if (options.history === true) withHistory(needs, workItems);
   // In NEED_ORDER (needTypes.mjs).
   needs.sort(byNeedOrder);
   // soonest back first.
@@ -368,6 +371,15 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
   // the same count per repo, every chat of it included (tickets, helpers, extra dev chats).
   if (clean) count.byRepo = countByRepo(needs, workItems, apps, options);
   return { needs, snoozed: later.length, later, count };
+}
+
+/** Entry history: adds entryId, history and rewriting to each entry that has them. */
+export function withHistory(entries, workItems) {
+  for (const entry of entries) {
+    const view = entryView(workItems, entry);
+    if (view) Object.assign(entry, view);
+  }
+  return entries;
 }
 
 /** Entry rules: a release batch's entry, built from the batch: what each answer does and ships. */

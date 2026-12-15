@@ -25,6 +25,7 @@ import {
 } from "./handoffs.mjs";
 import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
 import { entryFields, INFO_TYPE, needFields } from "./needTypes.mjs";
+import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { checkOp } from "./whoMay.mjs";
 import { ambiguousQuestion, shortQuestionId } from "./questionIds.mjs";
 
@@ -596,6 +597,91 @@ function settleStatus(item) {
 
 // `what` is a short line for the agent ("failed: header overlaps"); Rigo's changes are kept on
 // the item until the agent reads them, so the chat can be told exactly what changed.
+const entryRef = (item) => (item ? (item.general ? ASKS_REF : `#${item.number}`) : null);
+
+/**
+ * Rigo's Feedback on an open entry (one button, three kinds): respond (a reply without picking a
+ * choice), better (enough to decide, a note on asking better) or fix (a choice is wrong: back to
+ * the agent to rewrite; it stays on his list marked as being rewritten). Logged on the entry.
+ */
+function entryFeedback(state, body, { at, by, id }) {
+  if (isAgent(by)) return { error: "Only Rigo gives feedback on what an agent asked." };
+  const found = findEntry(state, body.entry);
+  if (!found) return { error: "No such entry in this chat." };
+  const { entry, item, kind: entryKind } = found;
+  const open = entryKind === "q" ? !entry.answer && !entry.withdrawnAt : !entry.answeredAt;
+  if (!open) return { error: "That entry is no longer open." };
+  if (!FEEDBACK_KINDS.includes(body.kind))
+    return { error: `Feedback is one of ${FEEDBACK_KINDS.join(", ")}.` };
+  const text = clip(body.text, MAX.field);
+  if (!text) return { error: "Say what you want the agent to know." };
+  const question = quoteShort(entry.text);
+  let message;
+  let option = null;
+  if (body.kind === "fix") {
+    if (entryKind === "c")
+      return { error: "A question from the chat itself can't be sent back; respond instead." };
+    option = (entry.options ?? []).find((choice) => choice === body.option) ?? null;
+    if (!option) return { error: "Pick the choice that's wrong." };
+    entry.rewrite = { at, option, why: text };
+    const ref = entryRef(item);
+    message = `Rigo sent back your question "${question}": the choice "${option}" is wrong: ${relayText(text)}. Rewrite it and ask again: node desk.mjs items reask ${ref} ${found.key} "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>". It stays on his list as being rewritten until you do.`;
+  } else if (body.kind === "respond")
+    message = `Rigo replied about your question "${question}" (no choice picked yet): ${relayText(text)}`;
+  else
+    message = `Rigo had enough to decide "${question}", and says it could be asked better: ${relayText(text)}. Ask that way from now on.`;
+  logEvent(state, item, found.key, {
+    at,
+    by,
+    what: "feedback",
+    kind: body.kind,
+    text,
+    ...(option ? { option } : {}),
+  });
+  tellAgent(state, message, "next", { at, id });
+  touch(state, item, at, by);
+  return { state, item, comment: entryKind === "q" ? entry : null };
+}
+
+/** The agent rewrites an entry Rigo sent back (or any of its open asks): same entry, new words. */
+function reask(state, body, { at, by, entryRules }) {
+  if (!isAgent(by)) return { error: "Only the agent rewrites its question." };
+  const found = findEntry(state, body.entry);
+  if (!found || found.kind === "c") return { error: "No such question or raised entry here." };
+  const { entry, item, kind: entryKind } = found;
+  const open = entryKind === "q" ? !entry.answer && !entry.withdrawnAt : !entry.answeredAt;
+  if (!open) return { error: "That entry is no longer open." };
+  const text = clip(body.text, entryKind === "q" ? MAX.text : MAX.field);
+  if (!text) return { error: "Say the question." };
+  const ruled = entryRules ? entryFields(body) : null;
+  if (ruled?.error) return { error: ruled.error };
+  const options = (ruled?.options ?? (Array.isArray(body.options) ? body.options : []))
+    .map((o) => clip(o, MAX.option))
+    .filter(Boolean)
+    .slice(0, MAX.options);
+  if (options.length < 2) return { error: "A question needs at least two options." };
+  const fresh = {
+    text,
+    options,
+    ...(ruled ? { choices: ruled.choices, rec: ruled.rec, changes: ruled.changes } : {}),
+    ...(!ruled && body.rec ? { rec: clip(body.rec, 200) } : {}),
+    ...(body.why ? { why: clip(body.why, 300) } : {}),
+  };
+  const was = entry.rewrite?.option ?? null;
+  Object.assign(entry, fresh);
+  delete entry.rewrite;
+  if (entryKind === "b") item.blocked = entry;
+  logEvent(state, item, found.key, {
+    at,
+    by,
+    what: "rewritten",
+    text,
+    ...(was ? { option: was } : {}),
+  });
+  touch(state, item, at, by);
+  return { state, item, comment: entryKind === "q" ? entry : null };
+}
+
 /** Entry rules: a deploy hold's choices and what it changes, from the deploy's batch. */
 function holdFields(state, deploy, why) {
   const batch = (state.batches ?? []).find((entry) => entry.id === deploy.batch) ?? null;
@@ -748,7 +834,18 @@ function viewGate(state) {
   };
 }
 
+/**
+ * One write to a chat's Work Items. With the entry history on (hub flag entryHistory), what it
+ * did to each Needs you entry is logged on the entry's item.
+ */
 export function changeItems(current, body, context) {
+  const result = changeItemsOnce(current, body, context);
+  if (result.error || !result.state || context?.hubFlags?.entryHistory !== true) return result;
+  recordHistory(current, result.state, body, context);
+  return result;
+}
+
+function changeItemsOnce(current, body, context) {
   const {
     at,
     by,
@@ -930,6 +1027,12 @@ export function changeItems(current, body, context) {
     return result;
   }
   if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { ...context, at, by, id });
+  if (op === "entry-feedback" || op === "reask") {
+    if (hubFlags.entryHistory !== true) return { error: `op ${op} isn't on yet.` };
+    return op === "reask"
+      ? reask(state, body, { at, by, entryRules })
+      : entryFeedback(state, body, { at, by, id });
+  }
   if (op === "ask-general")
     return askGeneral(state, body, { at, by, id, actor, helper, entryRules });
 

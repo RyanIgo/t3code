@@ -50,6 +50,11 @@
       "stage": "dev",
       "what": "Side panel agent cards: the card of the chat you have open gets a blue ring",
       "item": "#157 Agent cards: highlight the chat you have open"
+    },
+    "84ca802419d4": {
+      "stage": "dev",
+      "what": "Each Needs you entry keeps its history, and one Feedback button opens Respond, Enough to decide but could be better, or Fix this option (back to its agent, listed as being rewritten); feedback counted per agent",
+      "item": "#155 Entry history and Feedback on every entry"
     }
   }
 }

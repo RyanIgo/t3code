@@ -2,7 +2,15 @@
 // raised (needsList), plus the questions to answer one by one (the phone's Answer tab), open hot
 // fix tickets, checks waiting on a computer (Ready to test), held items and what is snoozed.
 
-import { agentName, itemsApp, needPlace, needsList, roleKey, whereFor } from "./needs.mjs";
+import {
+  agentName,
+  itemsApp,
+  needPlace,
+  needsList,
+  roleKey,
+  whereFor,
+  withHistory,
+} from "./needs.mjs";
 import { FIRST_ROLES, NEED_ORDER, itemLive, typeOf } from "./needTypes.mjs";
 import { ticketSnoozed } from "./projects.mjs";
 import { reviewRows } from "./reviewQueue.mjs";
@@ -194,6 +202,7 @@ export function needsView(
         });
     }
   }
+  if (options.history === true) withHistory(asks, workItems);
   // Entry rules: a question merged into its twin is answered there, so it isn't walked twice.
   if (options.rules === true) {
     const twins = new Set(needs.flatMap((need) => need.alsoFrom ?? []).map(twinKey));

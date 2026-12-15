@@ -855,6 +855,7 @@ async function items(sub, allArgs) {
   items ask <#n> "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<the label you recommend>"] [--changes "<what the answer changes>"]   # entry rules: info = a status, onto the item's History
   items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release] [--why "…"] [--rec "<label>"] [--changes "…"]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
+  items reask <#n> <entry key> "<question>" "<label>: <what it does>" "<label>: <what it does>" [--rec "<label>"] [--changes "…"] [--why "…"]   # rewrite a question Rigo sent back (Fix this option); the key is in the hub's message
   items answer <#n> <question id> "<answer>"     # dev thread (#74): answer a helper's question that is yours to decide; never Rigo's
   items escalate <#n> <question id>|block        # dev thread (#74): pass a helper's question on to Rigo (his call: scope, security, cost, anything users see)
   items decided <#n> "<decision>" [--source "<where Rigo said it>"]   # #75: record a decision Rigo made anywhere, before anyone acts on it
@@ -1583,6 +1584,14 @@ async function items(sub, allArgs) {
       ...needOptions("blocking"),
     }),
     unblock: () => ({ op: "block", item: ref, clear: true }),
+    reask: () => ({
+      op: "reask",
+      item: ref,
+      entry: positional[1],
+      text: positional[2],
+      options: positional.slice(3),
+      ...needOptions("question"),
+    }),
     foryou: () =>
       "clear" in options
         ? { op: "foryou", item: ref, clear: true }

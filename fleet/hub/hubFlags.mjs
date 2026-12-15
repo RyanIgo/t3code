@@ -8,6 +8,8 @@ export const HUB_FLAG_IDS = {
   needsClean: "4d28f037c2a8",
   // Entry rules: a question or approval carries its choices, recommendation and what it changes.
   entryRules: "cf51b40d6e20",
+  // Each Needs you entry's history, and Rigo's Feedback on it (respond, could be better, fix).
+  entryHistory: "84ca802419d4",
 };
 
 /** Whether flag `id` is on for this hub. */
