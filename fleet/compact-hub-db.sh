@@ -74,7 +74,12 @@ wait_up() {
 
 stopped="$(date +%s)"
 echo "Stopping the hub…"
-remote "systemctl --user stop t3-fleet-hub"
+stopped_proof='state=$(systemctl --user show t3-fleet-hub -p ActiveState --value) && { [ "$state" = inactive ] || [ "$state" = failed ]; }'
+if ! remote "systemctl --user stop t3-fleet-hub; $stopped_proof"; then
+  echo "Couldn't confirm the hub stopped; nothing compacted or moved." >&2
+  remote "systemctl --user start t3-fleet-hub" || true
+  exit 1
+fi
 echo "Compacting (the hub is stopped)…"
 if ! remote "node $tool copy $data/hub.sqlite $data/hub.compact.sqlite \
   && node $tool swap $data/hub.sqlite $data/hub.compact.sqlite $data/hub.pre-compact.sqlite"; then
@@ -90,7 +95,8 @@ if remote "systemctl --user start t3-fleet-hub" && wait_up; then
 else
   echo "The hub didn't answer on the compacted file; putting the old file back." >&2
   # No file is touched until the hub is confirmed stopped: never swap a file under a running hub.
-  if ! remote "systemctl --user stop t3-fleet-hub; ! systemctl --user is-active --quiet t3-fleet-hub"; then
+  # Proof it stopped: systemd says inactive or failed. An error or any other answer counts as running.
+  if ! remote "systemctl --user stop t3-fleet-hub; $stopped_proof"; then
     echo "Couldn't stop the hub to put the old file back; nothing moved. The old file is $data/hub.pre-compact.sqlite. Check: ssh $host journalctl --user -u t3-fleet-hub -n 50" >&2
     exit 1
   fi

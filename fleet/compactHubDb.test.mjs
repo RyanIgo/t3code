@@ -43,10 +43,14 @@ function fakeHost({ rows = 3000, keep = 50 } = {}) {
     "systemctl",
     `echo "systemctl $*" >> "$FAKE_LOG"
 case "$*" in
-  *is-active*) [[ -f "$FAKE_HOME/running" ]] ;;
+  *ActiveState*)
+    [[ "$FAKE_BUS_ERROR" == yes && $(cat "$FAKE_HOME/stops" 2>/dev/null) == 2 ]] && { echo "Failed to connect to bus" >&2; exit 1; }
+    if [[ -f "$FAKE_HOME/running" ]]; then echo active; else echo inactive; fi ;;
+  *is-active*) [[ "$FAKE_BUS_ERROR" == yes ]] && exit 1; [[ -f "$FAKE_HOME/running" ]] ;;
   *stop*)
     n=$(( $(cat "$FAKE_HOME/stops" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE_HOME/stops"
     if [[ "$FAKE_STOP_FAIL" == second && $n == 2 ]]; then exit 5; fi
+    if [[ "$FAKE_STOP_FAIL" == first && $n == 1 ]]; then exit 5; fi
     rm -f "$FAKE_HOME/running" ;;
   *start*)
     if [[ "$FAKE_START_FAIL" == once && ! -f "$FAKE_HOME/start-failed" ]]; then
@@ -151,6 +155,29 @@ describe("the hub's one-time compaction", () => {
     expect(result.stderr).toMatch(/back up on its old file/);
     expect(NodeFS.statSync(file).size).toBe(before);
     expect(rowsIn(file)).toBe(50);
+  });
+
+  it("compacts nothing when the hub can't be confirmed stopped first", () => {
+    const host = fakeHost();
+    const file = NodePath.join(host.data, "hub.sqlite");
+    const before = NodeFS.statSync(file).size;
+    const result = run(host, ["--batch", "b1"], { FAKE_STOP_FAIL: "first" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/Couldn't confirm the hub stopped; nothing compacted or moved/);
+    expect(NodeFS.statSync(file).size).toBe(before);
+  });
+
+  it("moves no file when the hub's state can't be read after a failed stop", () => {
+    const host = fakeHost();
+    const result = run(host, ["--batch", "b1"], {
+      FAKE_DOWN: "yes",
+      FAKE_STOP_FAIL: "second",
+      FAKE_BUS_ERROR: "yes",
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/nothing moved/);
+    expect(NodeFS.existsSync(NodePath.join(host.data, "hub.pre-compact.sqlite"))).toBe(true);
+    expect(NodeFS.existsSync(NodePath.join(host.data, "hub.compact-failed.sqlite"))).toBe(false);
   });
 
   it("moves no file when the hub can't be stopped for the rollback", () => {
