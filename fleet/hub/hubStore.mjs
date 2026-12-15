@@ -12,6 +12,9 @@ export const STORE_MODES = /** @type {const} */ (["sqlite", "shadow", "pg"]);
 /** @typedef {typeof STORE_MODES[number]} StoreMode */
 export const UNREACHABLE = "Hub database unreachable; nothing was saved";
 const RETRY_MS = 60_000;
+// While Postgres is behind SQLite in shadow, the worker tries again on its own: 30 s, backing off.
+const CATCH_UP_MS = 30_000;
+const CATCH_UP_MAX_MS = 5 * 60_000;
 
 /**
  * The store this hub runs: SQLite unless the pgStore flag is on. With it on, HUB_STORE picks
@@ -151,7 +154,9 @@ export async function openHubStore({
     readOnly: state.readOnly,
     reason: state.reason,
     since: state.since,
-    ...(state.mode === "shadow" ? { shadow: { ...state.shadow, connected: Boolean(pg) } } : {}),
+    ...(state.mode === "shadow"
+      ? { shadow: { ...state.shadow, connected: Boolean(pg), behind: isBehind() } }
+      : {}),
     ...(state.refused ? { refused: state.refused } : {}),
     ...(state.held ? { held: state.held } : {}),
     ...(state.lastCheck ? { lastCheck: state.lastCheck } : {}),
@@ -330,10 +335,27 @@ export async function openHubStore({
   let again = false;
   // Postgres may follow SQLite: it was empty or exactly at their last match when this run began.
   let inStep = false;
-  // Set while a resolve waits for the shadow worker to stop.
+  // Set while a resolve waits for the shadow worker to stop; a pass it skips runs after.
   let stopSync = false;
   /** @type {(() => void) | null} */
   let syncRetry = null;
+  let catchUpMs = CATCH_UP_MS;
+  /** Postgres is behind: SQLite's notes differ from their last match and nothing holds them. */
+  function isBehind() {
+    return (
+      Boolean(pg) && inStep && !state.held && !closed && sqliteHash() !== sqlite.mark?.("matchHash")
+    );
+  }
+  /** While behind, a catch-up pass on a timer, so no new save is needed (30 s, up to 5 min). */
+  function scheduleCatchUp() {
+    if (syncRetry || !isBehind()) return;
+    const wait = catchUpMs;
+    catchUpMs = Math.min(catchUpMs * 2, CATCH_UP_MAX_MS);
+    syncRetry = schedule(() => {
+      syncRetry = null;
+      void syncShadow();
+    }, wait);
+  }
   /**
    * One shadow write. Only the snapshot of SQLite takes the lock; the Postgres write runs outside
    * it, so SQLite never waits on Postgres. Postgres takes the latest snapshot (coalescing).
@@ -341,6 +363,7 @@ export async function openHubStore({
   async function syncOnce() {
     const synced = await exclusive(() => {
       if (!pg || !inStep || state.held || closed || stopSync) return null;
+      if (sqliteHash() === sqlite.mark?.("matchHash")) return null; // nothing new
       if (pgHash() !== sqlite.mark?.("matchHash")) {
         hold("Postgres changed outside this hub since it last matched SQLite");
         return null;
@@ -359,16 +382,12 @@ export async function openHubStore({
       await recordCommitted(pg, synced);
       state.shadow.synced += 1;
       state.shadow.lastAt = new Date().toISOString();
+      catchUpMs = CATCH_UP_MS;
     } catch (error) {
+      // Abandoned (a stalled or refused statement): the catch-up timer tries again later.
       state.shadow.failed += 1;
       state.shadow.lastError = String(error instanceof Error ? error.message : error);
       log("shadow write failed", { error: state.shadow.lastError, failed: state.shadow.failed });
-      // Abandoned (a stalled or refused statement): tried again later, from the latest snapshot.
-      if (!closed && !syncRetry)
-        syncRetry = schedule(() => {
-          syncRetry = null;
-          void syncShadow();
-        }, retryMs);
     }
   }
   /** Brings Postgres up to SQLite's document, one write at a time, after the writes before it. */
@@ -386,6 +405,7 @@ export async function openHubStore({
       }
     })().finally(() => {
       syncing = null;
+      scheduleCatchUp();
     });
     return syncing;
   }
@@ -536,7 +556,9 @@ export async function openHubStore({
     /** @type {"sqlite" | "pg"} */ keep,
     /** @type {(side: string, record: any) => Promise<unknown>} */ keepCopy,
   ) {
-    // The shadow worker stops first, so no Postgres write is in flight while it copies.
+    if (!state.held) return { resolved: false, reason: "Nothing is held" };
+    // The shadow worker stops first, so no Postgres write is in flight while it copies; it starts
+    // again however the resolve ends, from the latest notes.
     stopSync = true;
     await (syncing ?? Promise.resolve());
     const result = await exclusive(async () => {
@@ -554,8 +576,9 @@ export async function openHubStore({
       return { resolved: true, kept: keep, ...status() };
     }).finally(() => {
       stopSync = false;
+      void syncShadow();
     });
-    if (result.resolved) await syncShadow();
+    await (syncing ?? Promise.resolve());
     return result.resolved ? { ...result, ...status() } : result;
   }
   const changedWhileResolving = () =>

@@ -147,7 +147,8 @@ Runbook for the notes store:
   itself once the database answers. To keep saving meanwhile, switch back to shadow (above).
   A statement that stalls (a hung connection, not only a refused one) is abandoned after 15 s
   and its connection dropped. In shadow, SQLite never waits on Postgres: a stalled or failed
-  shadow write is counted in the status and retried later from the latest notes.
+  shadow write is counted in the status and retried later from the latest notes: while
+  `store.shadow.behind` is true the hub tries again on its own (every 30 s, backing off to 5 min).
 - **Restore:** the hub writes a nightly export to `<HUB_DATA>/backups/notes-<date>.json.gz` (14
   kept); `GET /fleet/store-export` (owner) gives the current notes. Run
   `node fleet/hub/storeRestore.mjs drill <export>` to restore one into a scratch SQLite and a

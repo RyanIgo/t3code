@@ -409,7 +409,7 @@ describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlit
   });
 
   it("a hung connection: the stalled sync is abandoned, counted, and retried from the latest notes", async () => {
-    const { store, pauses, stall, retries, work, pgWork, end } = await setup("shadow");
+    const { store, pauses, stall, work, pgWork, end } = await setup("shadow");
     try {
       pauses.arm(1); // this BEGIN never returns: a connection that hangs, not one refused
       store.change((doc) => void (doc.work.A = { on: "a" }), "x");
@@ -419,13 +419,58 @@ describe.skipIf(!pgliteThere)("shadow never makes SQLite wait on Postgres (PGlit
       stall(); // the statement timer fires
       await store.flush();
       // Abandoned and counted; the worker then caught up from the latest snapshot (B's save asked
-      // for another pass), and a retry stays scheduled for when nothing else comes.
-      expect(store.status().shadow).toMatchObject({ failed: 1, lastError: UNREACHABLE });
-      expect(retries.length).toBeGreaterThan(0);
-      for (const retry of retries.splice(0)) await retry();
-      await store.flush();
-      expect(store.status().shadow.failed).toBe(1);
+      // for another pass).
+      expect(store.status().shadow).toMatchObject({
+        failed: 1,
+        lastError: UNREACHABLE,
+        behind: false,
+      });
       expect(await pgWork()).toEqual(expect.arrayContaining(["A", "B"]));
+      await store.close();
+    } finally {
+      await end();
+    }
+  });
+
+  it("a resolve with nothing held during a paused sync: Postgres still gets the later save", async () => {
+    // The auditor's replay: A's sync paused at BEGIN, B acknowledged in SQLite, resolve called
+    // with no hold (409), BEGIN released. Postgres must get B with no further save.
+    const { store, pauses, work, pgWork, end } = await setup("shadow");
+    try {
+      pauses.arm(1);
+      await store.change((doc) => void (doc.work.A = { on: "a" }), "x");
+      await pauses.pausedOne();
+      await store.change((doc) => void (doc.work.B = { on: "b" }), "x");
+      const resolving = store.resolve("sqlite", async () => {});
+      pauses.release();
+      expect(await resolving).toMatchObject({ resolved: false, reason: "Nothing is held" });
+      await store.flush();
+      expect(work()).toEqual(expect.arrayContaining(["A", "B"]));
+      expect(await pgWork()).toEqual(expect.arrayContaining(["A", "B"]));
+      expect(store.status()).toMatchObject({ shadow: { failed: 0, behind: false } });
+      expect(store.status().held).toBeUndefined();
+      await store.close();
+    } finally {
+      await end();
+    }
+  });
+
+  it("a dropped pass is caught up by the timer, with no new save", async () => {
+    const { store, pauses, stall, retries, pgWork, end } = await setup("shadow");
+    try {
+      pauses.arm(1);
+      store.change((doc) => void (doc.work.A = { on: "a" }), "x");
+      await pauses.pausedOne();
+      stall();
+      await store.flush();
+      expect(store.status().shadow).toMatchObject({ failed: 1, behind: true });
+      expect(await pgWork()).not.toContain("A");
+      expect(retries).toHaveLength(1); // the catch-up timer, not a save, brings it back
+      await retries.shift()();
+      await store.flush();
+      expect(store.status().shadow).toMatchObject({ failed: 1, behind: false });
+      expect(await pgWork()).toContain("A");
+      expect(retries).toHaveLength(0);
       await store.close();
     } finally {
       await end();
