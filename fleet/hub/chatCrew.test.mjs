@@ -65,6 +65,27 @@ describe("a chat's crew for the side panel cards", () => {
     ]);
   });
 
+  it("names the item a running helper checked in on last, when it worked on several", () => {
+    const state = {
+      items: [
+        {
+          number: 119,
+          title: "Old tile",
+          status: "agent",
+          helper: { thread: "h1", lastAt: at(300) },
+        },
+        {
+          number: 164,
+          title: "Real state",
+          status: "agent",
+          helper: { thread: "h1", lastAt: at(3) },
+        },
+      ],
+    };
+    const { crew } = crewOf(state, [running("h1")]);
+    expect(crew).toEqual([expect.objectContaining({ thread: "h1", item: 164, state: "working" })]);
+  });
+
   it("shows a merged helper as done for a while, then drops it", () => {
     const item = (minutesAgo) => ({
       items: [
