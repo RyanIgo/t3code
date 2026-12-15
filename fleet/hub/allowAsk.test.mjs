@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { commitLinks, linkGap } from "./allowAsk.mjs";
+import { linkGap, namedLinks } from "./allowAsk.mjs";
 import { needsList } from "./needs.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
@@ -151,7 +151,8 @@ describe("a question that names something to look at carries its link", () => {
 
   it.each([
     ["the mockup", "a mockup"],
-    ["PR 12", "a PR"],
+    ["PR 12", "PR #12"],
+    ["the PR", "a PR"],
     ["the artifact", "an artifact"],
   ])("names %s", (words, what) => {
     expect(linkGap([`Ship ${words} as it is?`])).toMatch(new RegExp(`names ${what}`));
@@ -159,9 +160,9 @@ describe("a question that names something to look at carries its link", () => {
 
   it("builds a commit's link from the repo; without a repo it asks for one", () => {
     expect(linkGap(["Revert commit 3c36379?"], { repo: REPO })).toBeNull();
-    expect(linkGap(["Revert commit 3c36379?"])).toMatch(/a commit/);
-    expect(commitLinks("live at b9e8673", REPO)).toEqual([
-      { sha: "b9e8673", url: `https://github.com/${REPO}/commit/b9e8673` },
+    expect(linkGap(["Revert commit 3c36379?"])).toMatch(/commit 3c36379/);
+    expect(namedLinks(["live at b9e8673"], { repo: REPO }).built).toEqual([
+      { label: "Commit b9e8673", url: `https://github.com/${REPO}/commit/b9e8673` },
     ]);
   });
 });
@@ -208,7 +209,61 @@ describe("each thing a question names has its own link", () => {
     ).toBeUndefined();
     // A commit with no repo known needs its commit link, not the PR's.
     expect(linkGap(["Revert commit 3c36379? https://github.com/cfevans/x/pull/12"])).toMatch(
-      /names a commit/,
+      /names commit 3c36379/,
     );
+  });
+});
+
+describe("a thing named by its number or sha needs the link to that one", () => {
+  it("PR #42 with only PR 41's link is refused; with its own it passes", () => {
+    const pr41 = "https://github.com/cfevans/x/pull/41";
+    expect(linkGap([`Merge PR #42 now? ${pr41}`])).toMatch(/names PR #42 .*\/pull\/42/);
+    expect(linkGap(["Merge PR #42 now? https://github.com/cfevans/x/pull/42"])).toBeNull();
+    // With the repo known the hub links it itself.
+    expect(namedLinks([`Merge PR #42 now? ${pr41}`], { repo: REPO }).built).toEqual([
+      { label: "PR #42", url: `https://github.com/${REPO}/pull/42` },
+    ]);
+  });
+
+  it("a commit sha with another commit's link is refused", () => {
+    const other = "https://github.com/cfevans/x/commit/1111111aaa";
+    expect(linkGap([`Revert 3c36379? ${other}`])).toMatch(/names commit 3c36379/);
+    expect(linkGap(["Revert 3c36379? https://github.com/cfevans/x/commit/3c36379"])).toBeNull();
+  });
+
+  it("issue #N needs its issue link; item #N must be one of this chat's and gets linked", () => {
+    expect(linkGap(["Close issue #7? https://github.com/cfevans/x/issues/8"])).toMatch(
+      /names issue #7/,
+    );
+    expect(linkGap(["Close issue #7? https://github.com/cfevans/x/issues/7"])).toBeNull();
+    expect(linkGap(["Park item #5?"], { items: [1, 2] })).toMatch(/names item #5/);
+    expect(namedLinks(["Park item #2?"], { items: [1, 2] }).items).toEqual([2]);
+  });
+
+  it("an item named in a question shows as a link on Needs you", () => {
+    let state = run(emptyItems(), { op: "create", title: "Search" }, 0, "rigo").state;
+    state = run(
+      state,
+      {
+        op: "ask-general",
+        type: "question",
+        text: "Ship item #1 today?",
+        options: ["Yes: ship it today", "No: wait for Friday"],
+        rec: "Yes",
+        changes: "When search ships",
+      },
+      1,
+      "dev",
+    ).state;
+    const chats = new Map([[DEV, { environmentId: "env1", title: "Dev" }]]);
+    const need = needsList({ [DEV]: state }, chats, Date.parse(at(5))).needs.find(
+      (entry) => entry.text === "Ship item #1 today?",
+    );
+    expect(need.links).toEqual([{ label: "Item #1", url: `/env1/${DEV}?item=1` }]);
+  });
+
+  it("a flag id or a chat's id isn't taken for a commit", () => {
+    expect(linkGap(["Turn on flag a573f2eb81e5 for everyone?"])).toBeNull();
+    expect(linkGap(["Answer chat fff682e6-cfd5-4bc1-956c-9b3b3d7c5048?"])).toBeNull();
   });
 });

@@ -27,7 +27,7 @@ import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
 import { entryFields, INFO_TYPE, needFields } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { checkOp } from "./whoMay.mjs";
-import { allowFields, commitLinks, linkGap } from "./allowAsk.mjs";
+import { allowFields, linkGap, namedLinks } from "./allowAsk.mjs";
 import { ambiguousQuestion, shortQuestionId } from "./questionIds.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
@@ -844,7 +844,7 @@ export function changeItems(current, body, context) {
   if (result.error || !result.state) return result;
   // Allow asks: a question let through because the hub links its commits carries those links.
   if (context?.hubFlags?.allowAsks === true && isAgent(context.by))
-    addCommitLinks(result.state, body, context);
+    addBuiltLinks(result.state, body, context);
   if (context?.hubFlags?.entryHistory !== true) return result;
   recordHistory(current, result.state, body, context);
   return result;
@@ -872,7 +872,7 @@ function changeItemsOnce(current, body, context) {
   state.items ??= [];
   const op = body?.op;
   // Allow asks: a question or approval that names a page, artifact, PR or commit links it.
-  const gap = hubFlags.allowAsks === true && isAgent(by) ? namedLinkGap(body, repo) : null;
+  const gap = hubFlags.allowAsks === true && isAgent(by) ? namedLinkGap(state, body, repo) : null;
   if (gap) return { error: gap };
   // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
   // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.
@@ -2258,23 +2258,24 @@ function askedTexts(body) {
 }
 
 /** What an agent's new question or approval names without its link (linkGap), or null. */
-function namedLinkGap(body, repo) {
+function namedLinkGap(state, body, repo) {
   const texts = askedTexts(body);
-  return texts ? linkGap(texts, { repo }) : null;
+  return texts ? linkGap(texts, { repo, items: itemNumbers(state) }) : null;
 }
 
+/** This chat's Work Item numbers (what "item #n" in a question may name). */
+const itemNumbers = (state) => (state.items ?? []).map((item) => item.number);
+
 /**
- * The commit links the hub built for a question it let through without them (linkGap), put on
- * the entry it filed, so Needs you and the phone show them.
+ * The links the hub built for a question it let through without them (namedLinks: a commit, a PR
+ * or an issue it can link from the repo) and the items it names, put on the entry it filed, so
+ * Needs you and the phone show them.
  */
-function addCommitLinks(state, body, { id, at, repo = null }) {
+function addBuiltLinks(state, body, { id, at, repo = null }) {
   const texts = askedTexts(body);
   if (!texts) return;
-  const words = texts.filter((text) => typeof text === "string").join("\n");
-  const links = commitLinks(words, repo)
-    .filter((link) => !words.includes(link.url))
-    .map((link) => ({ label: `Commit ${link.sha}`, url: link.url }));
-  if (links.length === 0) return;
+  const { built, items } = namedLinks(texts, { repo, items: itemNumbers(state) });
+  if (built.length === 0 && items.length === 0) return;
   const item = body.op === "ask-general" ? state.generalAsks : findItem(state, body.item);
   const entries =
     body.op === "reask"
@@ -2284,7 +2285,11 @@ function addCommitLinks(state, body, { id, at, repo = null }) {
         : (item?.comments ?? []).filter(
             (comment) => comment.id === id || String(comment.id).startsWith(`${id}-`),
           );
-  for (const entry of entries) if (entry) entry.links = links;
+  for (const entry of entries) {
+    if (!entry) continue;
+    if (built.length) entry.links = built;
+    if (items.length) entry.itemRefs = items;
+  }
 }
 
 /**
@@ -2298,7 +2303,7 @@ function askRigoFirst(state, body, { at, id, actor, ask, allow = false, item, pr
   delete pendingBody.by;
   delete pendingBody.why;
   delete pendingBody.rec;
-  const fields = allow ? allowFields(body, { item, proof, repo }) : null;
+  const fields = allow ? allowFields(body, { item, proof, repo, items: itemNumbers(state) }) : null;
   if (fields?.error) return { error: fields.error };
   const same = openChatAsks(state).find(
     (entry) => entry.pending && JSON.stringify(entry.pending.body) === JSON.stringify(pendingBody),

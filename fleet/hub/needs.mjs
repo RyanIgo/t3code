@@ -18,6 +18,13 @@ export const roleKey = (state) => String(state?.record ?? "").split("|")[1] || n
  * An entry carries its type (blocking, question, pre-release, post-release), the agent's why
  * and recommendation, and the chat's role for the order.
  */
+/** Allow asks: links to the chat's Work Items a question names ("item #4"), opened in its chat. */
+export function itemLinks(need, raised) {
+  if (!Array.isArray(raised?.itemRefs) || !need.environmentId || !need.threadId) return [];
+  const chat = `/${need.environmentId}/${encodeURIComponent(need.threadId)}`;
+  return raised.itemRefs.map((n) => ({ label: `Item #${n}`, url: `${chat}?item=${n}` }));
+}
+
 function withType(need, type, raised) {
   need.type = type;
   if (raised?.why) need.why = raised.why;
@@ -26,7 +33,8 @@ function withType(need, type, raised) {
   if (Array.isArray(raised?.choices)) need.choices = raised.choices;
   if (raised?.changes) need.changes = raised.changes;
   // Allow asks: the links to what it names (a commit, a page).
-  if (Array.isArray(raised?.links) && raised.links.length) need.links = raised.links;
+  const links = [...(Array.isArray(raised?.links) ? raised.links : []), ...itemLinks(need, raised)];
+  if (links.length) need.links = links;
   return need;
 }
 

@@ -4,6 +4,7 @@
 
 import {
   agentName,
+  itemLinks,
   itemsApp,
   needPlace,
   needsList,
@@ -91,6 +92,7 @@ export function needsView(
       ...(Array.isArray(raised.choices) ? { choices: raised.choices } : {}),
       ...(raised.changes ? { changes: raised.changes } : {}),
       ...(Array.isArray(raised.links) && raised.links.length ? { links: raised.links } : {}),
+      ...(Array.isArray(raised.itemRefs) ? { itemRefs: raised.itemRefs } : {}),
     };
   };
   // Every need, item questions included: the phone walks those in its Answer tab (asks below).
@@ -219,6 +221,13 @@ export function needsView(
   }
   // A chat's questions stay together, oldest first, so the Answer tab walks them in order.
   asks.sort((a, b) => a.threadId.localeCompare(b.threadId) || a.at.localeCompare(b.at));
+  // Allow asks: the items a question names become links, as on Needs you.
+  for (const ask of asks) {
+    if (!ask.itemRefs) continue;
+    const links = [...(ask.links ?? []), ...itemLinks(ask, ask)];
+    delete ask.itemRefs;
+    if (links.length) ask.links = links;
+  }
   snoozedNeeds.sort((a, b) => a.until.localeCompare(b.until));
   held.sort((a, b) => b.at.localeCompare(a.at));
   const hotfixRow = (ticket) => ({
