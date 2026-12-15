@@ -5,7 +5,12 @@
  */
 
 /** The topics that re-read the views. */
-const CHANGE_TOPICS = ["desknotes", "status"] as const;
+const CHANGE_TOPICS = ["desknotes", "status", "changes"] as const;
+
+/** One event from the stream, for the shared cache (hubQueryClient) to turn into stale keys. */
+export type HubStreamEvent =
+  | { readonly topic: "hello" | "desknotes" | "status" }
+  | { readonly topic: "changes"; readonly data: unknown };
 
 /** A burst of saves (one tap often writes twice) is one refresh. */
 const SETTLE_MS = 150;
@@ -13,6 +18,8 @@ const RETRY_MIN_MS = 2_000;
 const RETRY_MAX_MS = 60_000;
 
 const listeners = new Set<() => void>();
+const eventListeners = new Set<(event: HubStreamEvent) => void>();
+const wanted = () => listeners.size > 0 || eventListeners.size > 0;
 let source: EventSource | null = null;
 let retryMs = RETRY_MIN_MS;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -35,6 +42,31 @@ export function signalHubChange(): void {
   settleTimer = setTimeout(fire, SETTLE_MS);
 }
 
+function deliver(event: HubStreamEvent) {
+  for (const listener of eventListeners) {
+    try {
+      listener(event);
+    } catch {
+      // As in fire(): one reader failing must not stop the others.
+    }
+  }
+}
+
+const readData = (event: Event): unknown => {
+  try {
+    return JSON.parse(String((event as MessageEvent).data));
+  } catch {
+    return null;
+  }
+};
+
+/** Whether the stream is connected now; polling runs while it is not. */
+export function hubStreamOpen(): boolean {
+  return (
+    source !== null && typeof EventSource !== "undefined" && source.readyState === EventSource.OPEN
+  );
+}
+
 function close() {
   source?.close();
   source = null;
@@ -50,17 +82,23 @@ function open() {
     // (Re)connected: whatever changed while it was down is read now.
     retryMs = RETRY_MIN_MS;
     signalHubChange();
+    deliver({ topic: "hello" });
   });
-  for (const topic of CHANGE_TOPICS) stream.addEventListener(topic, signalHubChange);
+  for (const topic of CHANGE_TOPICS) {
+    stream.addEventListener(topic, (event) => {
+      signalHubChange();
+      deliver(topic === "changes" ? { topic, data: readData(event) } : { topic });
+    });
+  }
   stream.addEventListener("error", () => {
     // The browser retries on its own while the stream is CONNECTING; a CLOSED stream (off the
     // hub, or an answer that isn't a stream) is retried here, more slowly each time.
     if (stream.readyState !== EventSource.CLOSED || source !== stream) return;
     source = null;
-    if (listeners.size === 0) return;
+    if (!wanted()) return;
     retryTimer = setTimeout(() => {
       retryTimer = null;
-      if (listeners.size > 0) open();
+      if (wanted()) open();
     }, retryMs);
     retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
   });
@@ -72,6 +110,16 @@ export function onHubChange(listener: () => void): () => void {
   open();
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) close();
+    if (!wanted()) close();
+  };
+}
+
+/** Calls `listener` with each event from the stream; returns the unsubscribe. */
+export function onHubEvent(listener: (event: HubStreamEvent) => void): () => void {
+  eventListeners.add(listener);
+  open();
+  return () => {
+    eventListeners.delete(listener);
+    if (!wanted()) close();
   };
 }
