@@ -353,6 +353,34 @@ describe("no noise from the end-of-turn check (#177)", () => {
     ).toHaveLength(1);
   });
 
+  it("still flags a card line that also asks Rigo to decide (auditor, #177)", () => {
+    for (const line of [
+      "Please try the test card and tell me whether to deploy?",
+      "Try the test cards and approve the batch if they pass.",
+      "Check the test card, then should I merge it?",
+      "Test cards are up; ok to ship once they pass?",
+      "Try the test card and let me know which layout you prefer.",
+    ]) {
+      const reply = `Needs you:\n1. ${line}`;
+      expect(
+        unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [], cards: [176] }),
+        line,
+      ).toEqual([line]);
+    }
+    // Lines that only point at the cards stay quiet.
+    for (const line of [
+      "Try the three test cards on the preview (date filter, export, times).",
+      "Test cards are waiting for you on the preview.",
+      "Can you try the test cards on your phone?",
+    ]) {
+      const reply = `Needs you:\n1. ${line}`;
+      expect(
+        unfiledQuestions({ asks: [], startedAt: null, reply, waiting: [], cards: [176] }),
+        line,
+      ).toEqual([]);
+    }
+  });
+
   it("reads items written out by name", () => {
     expect(itemRefs("Test Work Item 54 and item #55 on the preview")).toEqual([54, 55]);
     const reply = "Needs you:\n1. Test Work Item 54 on the preview.";

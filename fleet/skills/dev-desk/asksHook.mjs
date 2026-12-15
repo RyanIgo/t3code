@@ -136,6 +136,15 @@ export function stalePending(pending, nowMs = Date.now()) {
 }
 
 const CARD_MENTION = /\btest\s+cards?\b/i;
+// #177 (auditor): a card line that also asks Rigo to decide something is a real question.
+const DECISION =
+  /\b(?:deploy\w*|ship\w*|releas\w*|approv\w*|merg\w*|decid\w*|decision|choose|choice|pick|prefer\w*|whether|which|should|shall|ok(?:ay)?\s+to|go[\s-]?ahead|yes\b|no\b|let\s+me\s+know|tell\s+me|your\s+call)/i;
+
+/** #177: whether a reply line only points Rigo at test cards already on his list. */
+export function onlyPointsAtCards(text) {
+  const plain = withoutMarkdown(text);
+  return CARD_MENTION.test(plain) && !DECISION.test(plain);
+}
 
 /**
  * The questions in this turn's reply that the turn filed nowhere (#54). A line that only points
@@ -167,15 +176,8 @@ export function unfiledQuestions({
     const refs = itemRefs(text);
     // #177: "try the test cards on the preview" names no item, but when this chat has untested
     // cards waiting on Rigo, they are on his list already. `null`: an older hub; flag as before.
-    // Every part of the line must be about the cards; "try the cards, then pick X" still asks.
-    if (
-      refs.length === 0 &&
-      Array.isArray(cards) &&
-      cards.length > 0 &&
-      lineParts(plain)
-        .flatMap((part) => part.split(/,\s*then\s+|\s+then\s+(?=\w+\s)/i))
-        .every((part) => CARD_MENTION.test(part))
-    )
+    // Only a line that merely points at the cards; one that also asks him to decide is flagged.
+    if (refs.length === 0 && Array.isArray(cards) && cards.length > 0 && onlyPointsAtCards(text))
       return false;
     return open(text, refs);
   });
