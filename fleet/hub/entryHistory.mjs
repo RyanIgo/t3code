@@ -155,6 +155,24 @@ export function feedbackCounts(workItems, sinceMs, { appOf, agentOf } = {}) {
 }
 
 /**
+ * An entry raised before its log began (or whose log was trimmed) still shows when it was raised
+ * and by whom, read from the entry itself.
+ */
+function withRaised(history, source) {
+  if (history.some((event) => event.what === "raised") || !source?.at) return history;
+  const text = clip(source.text ?? "");
+  return [
+    {
+      at: source.at,
+      ...(source.by ? { by: source.by } : {}),
+      what: "raised",
+      ...(text ? { text } : {}),
+    },
+    ...history,
+  ];
+}
+
+/**
  * A Needs you entry's (or a phone ask's) stable id, its history and, when Rigo sent it back,
  * what is being rewritten. Nothing for entries without one (batches, deploys, stalls).
  */
@@ -180,7 +198,7 @@ export function entryView(workItems, entry) {
   if (!found) return null;
   return {
     entryId: `${entry.threadId}:${found.key}`,
-    history: historyOf(state, found.item, found.key),
+    history: withRaised(historyOf(state, found.item, found.key), found.source),
     ...(found.source.rewrite
       ? { rewriting: { option: found.source.rewrite.option, why: found.source.rewrite.why } }
       : {}),

@@ -34,6 +34,14 @@ const refresh = () => refreshNeeds();
 /** The answer card: one centered card about phone width, with its links and Feedback. */
 const ANSWER_CARD_FLAG = "aef64cc6d0fb";
 
+/** The hub op that answers an ask: a chat's ask, a question card, or what an item raised. */
+function answerBody(ask: Ask, answer: string): Record<string, unknown> {
+  if (ask.chatAsk !== undefined) return { op: "chat-ask-answer", chatAsk: ask.chatAsk, answer };
+  return ask.question
+    ? { op: "answer", item: ask.item.id, question: ask.question, answer }
+    : { op: "block-answer", item: ask.item.id, answer };
+}
+
 /** Where an ask's card links go: its chat, its item, and its repo's agent cards. */
 function cardLinks(
   ask: Ask,
@@ -176,17 +184,10 @@ export function AnswerRun(props: {
   const sendAnswer = () => {
     if (!ask || !answer || busy) return;
     const last = left.length === 1;
-    send(
-      ask.chatAsk !== undefined
-        ? { op: "chat-ask-answer", chatAsk: ask.chatAsk, answer }
-        : ask.question
-          ? { op: "answer", item: ask.item.id, question: ask.question, answer }
-          : { op: "block-answer", item: ask.item.id, answer },
-      () => {
-        setAnswered([...answered, answer]);
-        if (last) props.onDone?.();
-      },
-    );
+    send(answerBody(ask, answer), () => {
+      setAnswered([...answered, answer]);
+      if (last) props.onDone?.();
+    });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!props.desktop || !ask || feedbackOpen || event.metaKey || event.ctrlKey || event.altKey)
@@ -290,6 +291,12 @@ export function AnswerRun(props: {
                     setFeedbackFor(null);
                     void refresh();
                   }}
+                  onDecide={(decided) =>
+                    changeWorkItems(ask.threadId, answerBody(ask, decided)).then(() => {
+                      setAnswered([...answered, decided]);
+                      next();
+                    })
+                  }
                 />
               ) : (
                 <>

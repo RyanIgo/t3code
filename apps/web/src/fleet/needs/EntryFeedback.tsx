@@ -28,22 +28,34 @@ export function EntryFeedback(props: {
   readonly entry: FeedbackTarget;
   readonly onBack: () => void;
   readonly onSent: () => void;
+  /** Answers the entry with a choice: "could be better" can decide it in the same send. */
+  readonly onDecide?: ((choice: string) => Promise<unknown>) | undefined;
 }) {
   const [kind, setKind] = useState<FeedbackKind | null>(null);
   const [option, setOption] = useState<string | null>(null);
+  const [decision, setDecision] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const kinds = kindsFor(props.entry);
   const picked = kinds.find((entry) => entry.kind === kind) ?? null;
   const built = feedbackBody({ entryId: props.entry.entryId, kind, text, option });
+  const onDecide = props.onDecide;
+  const canDecide = kind === "better" && onDecide !== undefined && props.entry.options.length > 0;
+  const deciding = canDecide && decision !== null ? decision : null;
   const send = () => {
     if (!("body" in built) || busy) return;
     setBusy(true);
     void changeWorkItems(props.entry.threadId, built.body)
+      .then(() => (deciding !== null && onDecide ? onDecide(deciding) : undefined))
       .then(() => {
         toastManager.add({
           type: "success",
-          title: kind === "fix" ? "Sent back to the agent to rewrite" : "Feedback sent",
+          title:
+            kind === "fix"
+              ? "Sent back to the agent to rewrite"
+              : deciding !== null
+                ? `Feedback sent; answered "${deciding}"`
+                : "Feedback sent",
         });
         props.onSent();
       })
@@ -82,6 +94,7 @@ export function EntryFeedback(props: {
             onClick={() => {
               setKind(entry.kind);
               if (entry.kind !== "fix") setOption(null);
+              if (entry.kind !== "better") setDecision(null);
             }}
             className={cn(
               "flex cursor-pointer flex-col items-start rounded-xl border-2 px-3 py-2 text-left",
@@ -116,6 +129,27 @@ export function EntryFeedback(props: {
           </div>
         </div>
       ) : null}
+      {canDecide ? (
+        <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Your decision">
+          <span className="text-xs font-medium text-muted-foreground">
+            Your decision (optional): it goes with the feedback
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {props.entry.options.map((choice) => (
+              <Button
+                key={choice}
+                size="sm"
+                role="radio"
+                aria-checked={decision === choice}
+                variant={decision === choice ? "default" : "outline"}
+                onClick={() => setDecision(decision === choice ? null : choice)}
+              >
+                {choice}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {picked ? (
         <Textarea
           value={text}
@@ -127,7 +161,11 @@ export function EntryFeedback(props: {
       ) : null}
       <div className="flex items-center gap-2">
         <Button disabled={busy || !("body" in built)} onClick={send}>
-          {kind === "fix" ? "Send back to rewrite" : "Send feedback"}
+          {kind === "fix"
+            ? "Send back to rewrite"
+            : deciding !== null
+              ? "Send feedback and decide"
+              : "Send feedback"}
         </Button>
         {"missing" in built && kind ? (
           <span className="text-xs text-muted-foreground">{built.missing}</span>

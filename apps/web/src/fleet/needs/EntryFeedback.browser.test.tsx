@@ -65,3 +65,24 @@ it.each([
     });
   document.documentElement.classList.remove("dark");
 });
+
+it("could be better can decide the entry in the same send", async () => {
+  await page.viewport(400, 900);
+  const decided: string[] = [];
+  await using screen = await render(
+    <EntryFeedback
+      entry={entry}
+      onBack={() => {}}
+      onSent={() => {}}
+      onDecide={async (choice) => {
+        decided.push(choice);
+      }}
+    />,
+    { router: false },
+  );
+  await screen.getByRole("radio", { name: /could be better/ }).click();
+  await screen.getByRole("radio", { name: "Switch everyone" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Send feedback and decide" }))
+    .toBeVisible();
+});

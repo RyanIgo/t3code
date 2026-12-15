@@ -27,7 +27,7 @@ import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { MaybeSettledTag } from "./MaybeSettledTag";
 import { NeedChoices } from "./NeedTypeBadge";
-import { EntryFeedback, RewritingTag } from "./EntryFeedback";
+import { EntryFeedback, EntryHistoryList, RewritingTag } from "./EntryFeedback";
 import { ENTRY_HISTORY_FLAG } from "./entryFeedback.logic";
 import { useReleaseFlag } from "../releaseFlags";
 import { OpenNeedLink } from "./OpenNeedLink";
@@ -143,7 +143,13 @@ function NeedRow(props: {
               setFeedback(false);
               void refreshNeeds();
             }}
+            onDecide={(choice) => answerNeed(need, choice)}
           />
+        </div>
+      ) : null}
+      {history && need.history && !feedback ? (
+        <div className="mt-1">
+          <EntryHistoryList history={need.history} now={props.now} />
         </div>
       ) : null}
       <div className={cn("mt-1.5 flex flex-wrap gap-1", feedback && "hidden")}>

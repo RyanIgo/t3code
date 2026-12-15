@@ -213,4 +213,30 @@ describe("Feedback on an entry", () => {
       ).error,
     ).toMatch(/Pick the choice/);
   });
+
+  it("an entry raised before the log began still shows when it was raised", () => {
+    // Raised with the history off: nothing on its log, as for every entry older than the log.
+    let state = changeItems(
+      emptyItems(),
+      { op: "create", title: "Search" },
+      {
+        at: t(0),
+        by: "Rigo",
+        id: "c1",
+      },
+    ).state;
+    state = changeItems(state, question, { at: t(1), by: "agent", id: "q1" }).state;
+    expect(state.items[0].entryLog ?? []).toEqual([]);
+    const [need] = listed(state);
+    expect(need.history).toEqual([
+      expect.objectContaining({ at: t(1), by: "agent", what: "raised", text: question.text }),
+    ]);
+    // Feedback on it keeps the raised line first.
+    state = changeItems(
+      state,
+      { op: "entry-feedback", entry: "q-q1", kind: "better", text: "Say who it affects" },
+      rigo("f1", 2),
+    ).state;
+    expect(listed(state)[0].history.map((event) => event.what)).toEqual(["raised", "feedback"]);
+  });
 });
