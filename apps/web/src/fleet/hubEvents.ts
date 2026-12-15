@@ -4,6 +4,7 @@
  * Polling in each view stays the fallback; off the hub the stream is retried slowly.
  */
 
+import { versionOf } from "./hubKeys";
 import { hubFewerCallsOn } from "./hubRealtime";
 
 /** The topics that re-read the views. */
@@ -30,13 +31,16 @@ let source: EventSource | null = null;
 let retryMs = RETRY_MIN_MS;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
+/** No event (the hub's beat comes every 25 s) for this long: the stream is dead though OPEN. */
+const SILENT_MS = 60_000;
+let silentTimer: ReturnType<typeof setTimeout> | null = null;
 /** Whether this page has had a hello yet, the version it named, and the reads before it. */
 let helloSeen = false;
 let firstHelloVersion: number | null = null;
 let lowestReadBeforeHello: number | null = null;
 
 /**
- * whether the page's first hello (at notes version `version`) can skip re-reading: every
+ * Whether the page's first hello (at notes version `version`) can skip re-reading: every
  * read that landed before it was at that version or later. Reads still on their way check
  * themselves when they land (noteHubRead).
  */
@@ -44,33 +48,31 @@ function firstHelloCurrent(version: number | null, lowestRead: number | null): b
   return version !== null && (lowestRead === null || lowestRead >= version);
 }
 
+/** Whether the stream has said hello on this page; a read notes it when it starts. */
+export const hubHelloSeen = (): boolean => helloSeen;
+
 /**
- * a hub read landed at notes version `rev` (its x-hub-rev). True when it was served before
- * the stream's first hello named a newer version: a save in between never reached this tab, so
- * the caller reads once more.
+ * A read landed at notes version `rev`. True only for a read started before the first hello and
+ * older than it (a save in between never reached this tab): the caller reads once more. That
+ * read starts after the hello, so a hub whose version went backwards can't loop it.
  */
-export function noteHubRead(rev: number | null): boolean {
+export function noteHubRead(rev: number | null, startedBeforeHello: boolean): boolean {
   if (rev === null) return false;
   if (!helloSeen) {
     lowestReadBeforeHello =
       lowestReadBeforeHello === null ? rev : Math.min(lowestReadBeforeHello, rev);
     return false;
   }
-  return firstHelloVersion !== null && rev < firstHelloVersion;
+  return startedBeforeHello && firstHelloVersion !== null && rev < firstHelloVersion;
 }
 
-/** Test hook: back to a page that has had no hello. */
+/** Test hook: back to a page that has had no hello (and no stream). */
 export function resetHubHello(): void {
+  close();
   helloSeen = false;
   firstHelloVersion = null;
   lowestReadBeforeHello = null;
 }
-
-/** The notes version a hello names, or null (an older hub, or the flag off on the hub). */
-const helloVersionOf = (data: unknown): number | null => {
-  const version = (data as { version?: unknown } | null)?.version;
-  return typeof version === "number" ? version : null;
-};
 
 function fire() {
   settleTimer = null;
@@ -134,6 +136,8 @@ export function hubStreamOpen(): boolean {
 function close() {
   source?.close();
   source = null;
+  if (silentTimer !== null) clearTimeout(silentTimer);
+  silentTimer = null;
   if (retryTimer !== null) clearTimeout(retryTimer);
   retryTimer = null;
 }
@@ -142,14 +146,33 @@ function open() {
   if (source !== null || retryTimer !== null || typeof EventSource === "undefined") return;
   const stream = new EventSource("/fleet/events", { withCredentials: true });
   source = stream;
+  // A sleeping laptop or a dropped network path can leave the stream OPEN with nothing arriving,
+  // while polling waits for it. Once the hub has shown it beats, silence means reconnect (which
+  // re-reads, as any reconnect does). A hub that doesn't beat is never timed out.
+  let beats = false;
+  const heard = () => {
+    if (!beats || !hubFewerCallsOn() || source !== stream) return;
+    if (silentTimer !== null) clearTimeout(silentTimer);
+    silentTimer = setTimeout(() => {
+      silentTimer = null;
+      if (source !== stream) return;
+      close();
+      if (wanted()) open();
+    }, SILENT_MS);
+  };
+  stream.addEventListener("beat", () => {
+    beats = true;
+    heard();
+  });
   stream.addEventListener("hello", (event) => {
+    heard();
     // (Re)connected: whatever changed while it was down is read now.
     retryMs = RETRY_MIN_MS;
     const first = !helloSeen;
     helloSeen = true;
     if (first && hubFewerCallsOn()) {
       // The first connect follows the page's own first reads; re-read only if one is older.
-      firstHelloVersion = helloVersionOf(readData(event));
+      firstHelloVersion = versionOf(readData(event));
       if (firstHelloCurrent(firstHelloVersion, lowestReadBeforeHello)) return;
     }
     signalHubChange();
@@ -157,6 +180,7 @@ function open() {
   });
   for (const topic of CHANGE_TOPICS) {
     stream.addEventListener(topic, (event) => {
+      heard();
       signalHubChange();
       deliver({ topic, data: readData(event) });
     });

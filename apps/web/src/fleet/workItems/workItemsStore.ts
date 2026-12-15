@@ -2,7 +2,14 @@ import { useSyncExternalStore } from "react";
 
 import { postHub } from "../hubPost";
 import { readErrorOf, revOf, type HubReadStatus } from "../hubResource";
-import { hubStreamOpen, noteHubRead, onHubBurst, onHubChange, signalHubChange } from "../hubEvents";
+import {
+  hubHelloSeen,
+  hubStreamOpen,
+  noteHubRead,
+  onHubBurst,
+  onHubChange,
+  signalHubChange,
+} from "../hubEvents";
 import { burstOf, burstTouchesChat, type HubBurst } from "../hubKeys";
 import { hubFewerCallsOn, hubRealtimeOn } from "../hubRealtime";
 import { useReleaseFlag } from "../releaseFlags";
@@ -171,6 +178,7 @@ async function readFromHub(threadId: string): Promise<void> {
   let response: Response | null = null;
   try {
     const fewer = hubFewerCallsOn();
+    const beforeHello = !hubHelloSeen();
     response = await fetch(pathOf(threadId), {
       cache: "no-store",
       credentials: "same-origin",
@@ -182,7 +190,7 @@ async function readFromHub(threadId: string): Promise<void> {
       if (store.pending > 0 || generation !== store.generation) return;
       store.rev = revOf(response) ?? store.rev;
       readWorked(store);
-      if (noteHubRead(store.rev)) setTimeout(() => void load(threadId), 0);
+      if (noteHubRead(store.rev, beforeHello)) setTimeout(() => void load(threadId), 0);
       return;
     }
     if (!response.ok) return failed(store, readErrorOf(response));
@@ -198,7 +206,7 @@ async function readFromHub(threadId: string): Promise<void> {
     store.rev = revOf(response);
     store.etag = fewer ? response.headers.get("etag") : null;
     readWorked(store);
-    if (fewer && noteHubRead(store.rev)) setTimeout(() => void load(threadId), 0);
+    if (fewer && noteHubRead(store.rev, beforeHello)) setTimeout(() => void load(threadId), 0);
   } catch (error) {
     // Not on a hub, or it can't be reached: keep what we had, and say so (#94).
     const timedOut = error instanceof DOMException && error.name === "TimeoutError";

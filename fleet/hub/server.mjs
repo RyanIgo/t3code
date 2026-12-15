@@ -360,7 +360,10 @@ function handleEvents(req, res) {
   const hello = HUB_FLAGS.fewerCalls ? { version: notes.read().version } : {};
   res.write(`retry: 5000\nevent: hello\ndata: ${JSON.stringify(hello)}\n\n`);
   listeners.add(res);
-  const beat = setInterval(() => res.write(": beat\n\n"), 25_000);
+  // A named beat, so a page can tell a silent dead stream from a quiet one (older pages ignore
+  // the name); the comment beat keeps proxies from closing an idle stream either way.
+  const beatLine = HUB_FLAGS.fewerCalls ? "event: beat\ndata: {}\n\n" : ": beat\n\n";
+  const beat = setInterval(() => res.write(beatLine), 25_000);
   req.on("close", () => {
     clearInterval(beat);
     listeners.delete(res);

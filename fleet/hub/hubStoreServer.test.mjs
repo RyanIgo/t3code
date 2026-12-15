@@ -176,6 +176,31 @@ describe("#178 the event stream's hello", () => {
     expect(await helloOf(hub)).toEqual({ version: rev });
   });
 
+  it("sends nothing for a save that changes nothing, so no page re-reads for it", async () => {
+    const hub = await startHub({ HUB_STORE: "sqlite", HUB_FLAG_07bb6bd00737: "on" });
+    expect((await hub.saveWork("thread:chat-0178", { on: "P4" })).status).toBe(200);
+    const events = await fetch(`${hub.url}/fleet/events`, { headers: LOGIN });
+    const reader = events.body.getReader();
+    let heard = "";
+    const hearing = (async () => {
+      while (!heard.includes("event: changes")) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        heard += new TextDecoder().decode(value);
+      }
+    })();
+    const before = (await hub.call("/fleet/changes?since=0")).body.rev;
+    // The same value again: no entry changes, so no version and no event.
+    expect((await hub.saveWork("thread:chat-0178", { on: "P4" })).status).toBe(200);
+    expect((await hub.call("/fleet/changes?since=0")).body.rev).toBe(before);
+    // The next real save is the first thing the stream says, with its row.
+    expect((await hub.saveWork("thread:chat-0178", { on: "P5" })).status).toBe(200);
+    await hearing;
+    await reader.cancel();
+    expect(heard.match(/event: desknotes/g)).toHaveLength(1);
+    expect(heard).toContain(`event: desknotes\ndata: {"version":${before + 1}}`);
+  });
+
   it("is empty with the flag off (the page re-reads everything, as before)", async () => {
     const hub = await startHub({ HUB_STORE: "sqlite", HUB_FLAG_07bb6bd00737: "off" });
     expect(await helloOf(hub)).toEqual({});

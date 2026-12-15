@@ -155,7 +155,8 @@ export interface HubBurst {
   readonly changes: readonly HubChange[];
 }
 
-const versionOf = (data: unknown): number | null => {
+/** The notes version an event names (`desknotes`, `hello`), or null. */
+export const versionOf = (data: unknown): number | null => {
   const version = (data as { version?: unknown } | null)?.version;
   return typeof version === "number" ? version : null;
 };
