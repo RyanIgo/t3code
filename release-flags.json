@@ -27,12 +27,12 @@
       "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
     },
     "aef64cc6d0fb": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Answer card: one centered card about 400 px wide on the computer (full width on the phone) with the ask, what it changes, the recommendation, each choice with what it does, Send under the choices, links to the chat, the item and the agent card, and a Feedback button",
       "item": "#156 Answer card: phone width on the computer, with links"
     },
     "f00db3d8f1fb": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Side panel agent cards: the card of the chat you have open gets a blue ring",
       "item": "#157 Agent cards: highlight the chat you have open"
     },
@@ -42,7 +42,7 @@
       "item": "#155 Entry history and Feedback on every entry"
     },
     "ded7069f5915": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Agent cards: each repo agent shows its letter (F front-end, D developer, M maintenance) and a short title of what it is working on, which the agent updates and Rigo or a worker can edit on the card",
       "item": "#158 Agent cards: F / D / M badge and a short title of what it's working on"
     }
