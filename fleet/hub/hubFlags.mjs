@@ -14,6 +14,8 @@ export const HUB_FLAG_IDS = {
   // The notes store switch (HUB_STORE=sqlite|shadow|pg, shadow by default), the change feed,
   // ETag/304 on per-screen reads, the "changes" event, store check/export and the nightly export.
   pgStore: "30faba38eb71",
+  // GET /fleet/work/:thread, a chat's own work entry, so agents don't read the whole notes.
+  workReads: "120382a451b8",
 };
 
 /**

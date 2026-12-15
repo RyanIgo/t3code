@@ -146,6 +146,7 @@ import {
 import { createDesk } from "./desk.mjs";
 import { hubFlags } from "./hubFlags.mjs";
 import { applyWorkAction, parseWorkAction, workActionError } from "./workActions.mjs";
+import { workReadError, workReadView } from "./workReads.mjs";
 import { backupsToDrop } from "./dbCopy.mjs";
 import { knownHelpers, senderError, senderOf, withSender } from "./sender.mjs";
 import {
@@ -2293,6 +2294,7 @@ async function snoozeFrom(req, res, login) {
  * app?, parent?} or {op:'set', field, value}) instead of a whole-notes PUT. Off: 404, as before.
  */
 async function handleWorkAction(pathname, req, res, login) {
+  if (req.method === "GET") return handleWorkRead(pathname, req, res);
   if (!HUB_FLAGS.workActions) return (send(res, 404, { error: "not-on" }), true);
   const match = /^\/fleet\/work\/([\w:.%-]{1,300})$/.exec(pathname);
   if (!match) return (send(res, 404, { error: "not-found" }), true);
@@ -2345,6 +2347,30 @@ async function handleStore(pathname, req, res) {
     mode: STORE_MODE,
     document: record.document ? JSON.parse(record.document) : null,
   });
+}
+
+// GET /fleet/work/:thread (flag 120382a451b8), a chat's own work entry and its parent's
+// role and app, instead of the whole notes. Off: 404, and desk.mjs falls back to the whole GET.
+function handleWorkRead(pathname, req, res) {
+  if (!HUB_FLAGS.workReads) return (send(res, 404, { error: "not-on" }), true);
+  const match = /^\/fleet\/work\/([\w:.%-]{1,300})$/.exec(pathname);
+  if (!match) return (send(res, 404, { error: "not-found" }), true);
+  let thread;
+  try {
+    thread = decodeURIComponent(match[1]);
+  } catch {
+    return (send(res, 400, { error: "bad thread id" }), true);
+  }
+  const untrusted = chatTrustError(req, "work-read");
+  if (untrusted) return (send(res, 403, { error: untrusted }), true);
+  const refused = workReadError({
+    thread,
+    sender: senderOf(req.headers),
+    rigo: rigoFrom(req),
+    rules: RULES_ON,
+  });
+  if (refused) return (send(res, 403, { error: refused }), true);
+  return (send(res, 200, workReadView(notesDocument(), thread)), true);
 }
 
 /** A change to one chat's Work Items, from Rigo's page, a chat's desk command or a snooze. */
