@@ -324,9 +324,13 @@ export function NeedIconRows(props: {
   readonly rows: ReadonlyArray<{ readonly key: string; readonly row: UrgentRow }>;
   readonly openKey: string | null;
   readonly onOpen: (key: string) => void;
+  /** Draw nothing with no rows (a group that only has test cards). */
+  readonly hideEmpty?: boolean;
 }) {
   if (props.rows.length === 0)
-    return <p className="px-2 py-1 text-xs text-muted-foreground">Nothing needs you right now.</p>;
+    return props.hideEmpty ? null : (
+      <p className="px-2 py-1 text-xs text-muted-foreground">Nothing needs you right now.</p>
+    );
   return (
     <ul className="flex flex-col">
       {props.rows.map(({ key, row }) => {

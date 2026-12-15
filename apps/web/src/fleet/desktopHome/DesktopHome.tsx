@@ -63,6 +63,18 @@ import { useSidebar } from "~/components/ui/sidebar";
 import { linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
 import { RepoAgentPanel } from "../sidebar/RepoAgentCards";
+import { useOneList, useOneListOn, WordChips } from "../needs/OneList";
+import {
+  NEED_WORD,
+  type NeedWord,
+  wordChips,
+  type ListRepo,
+  listRows,
+  type OneList,
+  repoPart,
+  type RowsRepo,
+  rowsOrder,
+} from "../needs/oneList.logic";
 import { useReleaseFlag } from "../releaseFlags";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { useFleetChats } from "../sidebar/FleetSidebar";
@@ -103,11 +115,19 @@ export function useHomeWalk(search: FleetHubSearch) {
   const chatOf = useChatOf();
   const open = parseHomeOpen(search);
   const openKey = homeOpenKey(open);
-  const { groups, listed, testsInOrder, keys, total } = homeWalk(
+  const walked = homeWalk(
     rows,
     data.toTest,
     data.typeOrder ? { order: data.typeOrder, firstRoles: data.firstRoles ?? [] } : null,
   );
+  // With the one list on, Me reads the hub's list by repo, then agent, and J / K walk it so.
+  const oneListOn = useOneListOn();
+  const list = useOneList();
+  const byRepo = oneListOn ? meLayout(list, walked.listed) : null;
+  const { groups, testsInOrder } = walked;
+  const listed = byRepo ? byRepo.rows : walked.listed;
+  const keys = byRepo ? byRepo.keys : walked.keys;
+  const total = keys.length;
   const show = (next: HomeOpen | null, replace = false) => {
     // #95: a repo opens at its own address, /repos/<name>.
     if (next?.kind === "repo") return links.open(next.app, null, replace);
@@ -129,6 +149,7 @@ export function useHomeWalk(search: FleetHubSearch) {
     open,
     openKey,
     groups,
+    list: byRepo ? { list, laid: byRepo.laid } : null,
     listed,
     testsInOrder,
     keys,
@@ -144,7 +165,7 @@ export function useHomeWalk(search: FleetHubSearch) {
  */
 export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   const walk = useHomeWalk(props.search);
-  const { chats, chatOf, open, openKey, groups, listed, keys, show } = walk;
+  const { chats, chatOf, open, openKey, groups, listed, keys, show, list } = walk;
   const home = useHubHome();
   const machines = useMachines();
   const now = new Date(useNowMinute());
@@ -194,6 +215,7 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       nowMs={nowMs}
       rows={listed}
       groups={groups}
+      list={list}
       now={now}
       apps={apps}
       machines={machines.length}
@@ -236,7 +258,7 @@ export function FleetHomeColumn() {
   const search = useLocation({
     select: (location) => columnSearch(location.pathname, location.search as FleetHubSearch),
   });
-  const { chats, groups, openKey, show, openByKey } = useHomeWalk(search);
+  const { chats, groups, list, openKey, show, openByKey } = useHomeWalk(search);
   // New ticket opens beside the page you are on, not on the home.
   const [filing, setFiling] = useState(false);
   const machines = useMachines();
@@ -251,6 +273,7 @@ export function FleetHomeColumn() {
       />
       <ColumnViews
         groups={groups}
+        list={list}
         now={now}
         openKey={openKey}
         onOpen={(key) => openByKey(key)}
@@ -263,9 +286,75 @@ export function FleetHomeColumn() {
 
 const NO_QUIET: ReadonlySet<string> = new Set();
 
+interface MeList {
+  readonly list: OneList;
+  readonly laid: ReadonlyArray<RowsRepo<UrgentRow>>;
+}
+
+/**
+ * For you's rows laid out on the one list. A question the phone can answer sits in its
+ * chat's row of questions; anything only a machine reports (no hub entry) isn't on it.
+ */
+function meLayout(list: OneList, rows: ReadonlyArray<UrgentRow>) {
+  const byKey = new Map(rows.map((row) => [rowKey(row), row]));
+  const laid = listRows(list, (entry) => {
+    if (!entry.need) return null;
+    for (const key of [`need:${entry.need.id}`, `asks:${entry.threadId}`]) {
+      const row = byKey.get(key);
+      if (row) return { key, row };
+    }
+    return null;
+  });
+  const keys = rowsOrder(laid);
+  return { laid, keys, rows: keys.flatMap((key) => byKey.get(key) ?? []) };
+}
+
+/** Me, by repo then agent (a ticket by its name, a helper under its dev thread). */
+function MeByRepo(props: {
+  readonly list: MeList;
+  readonly openKey: string | null;
+  readonly onOpen: (key: string) => void;
+}) {
+  const { list, laid } = props.list;
+  return (
+    <section className="flex flex-col gap-2" aria-label="Waiting on you">
+      <h3 className="flex flex-wrap items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        Waiting on you · {list.total}
+        <WordChips words={list.words} total={list.total} noNumber className="normal-case" />
+      </h3>
+      {list.total === 0 ? (
+        <p className="px-2 py-1 text-xs text-muted-foreground">Nothing needs you right now.</p>
+      ) : null}
+      {laid.map(({ repo, groups }) => (
+        <div key={repo.app ?? "none"} className="flex flex-col gap-0.5">
+          <div className="flex items-center gap-1.5 px-1 text-sm font-semibold">
+            <span className="min-w-0 truncate">{repo.app ?? "No repo yet"}</span>
+            <WordChips words={repo.words} total={repo.total} />
+          </div>
+          {groups.map(({ group, rows }) => (
+            <div key={group.key} className="flex flex-col">
+              <div className="flex items-center gap-1.5 ps-3 pe-1 text-xs text-muted-foreground">
+                <span className="min-w-0 truncate">
+                  {group.kind === "ticket" ? `Ticket: ${group.label}` : group.label}
+                </span>
+                <WordChips words={group.words} total={group.total} noNumber />
+              </div>
+              <div className="ps-2">
+                <NeedIconRows rows={rows} openKey={props.openKey} onOpen={props.onOpen} hideEmpty />
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /** The column: one switch, Me | Pinned | Repos, remembered. */
 function ColumnViews(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
+  /** The one list, by repo then agent; null with its flag off. */
+  readonly list: MeList | null;
   readonly now: Date;
   readonly openKey: string | null;
   readonly onOpen: (key: string) => void;
@@ -295,7 +384,7 @@ function ColumnViews(props: {
       <SidebarViewSwitch
         view={view}
         onChange={setView}
-        needsCount={rows.length}
+        needsCount={props.list ? props.list.list.total : rows.length}
         className="mx-3 mt-2"
       />
       <div
@@ -304,12 +393,16 @@ function ColumnViews(props: {
       >
         {view === "needs" ? (
           <>
-            <section className="flex flex-col gap-0.5">
-              <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Needs you · {rows.length}
-              </h3>
-              <NeedIconRows rows={rows} openKey={props.openKey} onOpen={props.onOpen} />
-            </section>
+            {props.list ? (
+              <MeByRepo list={props.list} openKey={props.openKey} onOpen={props.onOpen} />
+            ) : (
+              <section className="flex flex-col gap-0.5">
+                <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  Needs you · {rows.length}
+                </h3>
+                <NeedIconRows rows={rows} openKey={props.openKey} onOpen={props.onOpen} />
+              </section>
+            )}
             <ReviewLines />
             <AgentsWorkingMeter count={agents}>
               <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} />
@@ -379,6 +472,7 @@ function RightPane(props: {
   readonly nowMs: number;
   readonly rows: ReadonlyArray<UrgentRow>;
   readonly groups: ReturnType<typeof homeWalk>["groups"];
+  readonly list: MeList | null;
   readonly now: Date;
   readonly apps: ReadonlyArray<string>;
   readonly machines: number;
@@ -403,6 +497,7 @@ function RightPane(props: {
     const summary = (
       <HomeSummary
         groups={props.groups}
+        list={props.list}
         machines={props.machines}
         working={props.working}
         onNewTicket={() => setFiling(true)}
@@ -505,9 +600,34 @@ function Pane(props: {
   );
 }
 
+const WORD_TEXT: Record<NeedWord, string> = {
+  fix: "text-destructive",
+  approve: "text-warning-foreground",
+  answer: "text-guest-foreground",
+  test: "text-info-foreground",
+};
+
+/** The summary's tiles on the one list: one per word with something, opening its first row. */
+function wordTiles(me: MeList) {
+  const firstOf = (word: NeedWord) => {
+    for (const { groups } of me.laid)
+      for (const { group, rows } of groups)
+        if (group.words[word] > 0 && rows[0]) return rows[0].key;
+    return null;
+  };
+  return wordChips(me.list.words).map((chip) => ({
+    label: NEED_WORD[chip.word],
+    count: chip.n,
+    tone: WORD_TEXT[chip.word],
+    first: chip.word === "test" ? null : firstOf(chip.word),
+  }));
+}
+
 /** Nothing picked: what is waiting by kind, and how to walk through it. */
 function HomeSummary(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
+  /** With the one list on: its number and one tile per word. */
+  readonly list: MeList | null;
   readonly machines: number;
   readonly working: number;
   readonly onNewTicket: () => void;
@@ -543,11 +663,14 @@ function HomeSummary(props: {
     tone: GROUP_TONE_TEXT[group.type],
     first: group.rows[0] ? rowKey(group.rows[0]) : null,
   }));
+  const listTiles = props.list ? wordTiles(props.list) : null;
   // Test cards live in For your review, so the summary has no Ready to test tile.
-  const shownTiles = typedTiles ?? tiles;
-  const waiting = typedTiles
-    ? typedTiles.reduce((sum, tile) => sum + tile.count, 0)
-    : urgent.length + answers.length;
+  const shownTiles = listTiles ?? typedTiles ?? tiles;
+  const waiting = props.list
+    ? props.list.list.total
+    : typedTiles
+      ? typedTiles.reduce((sum, tile) => sum + tile.count, 0)
+      : urgent.length + answers.length;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
@@ -561,7 +684,7 @@ function HomeSummary(props: {
             the top.
           </p>
         </div>
-        <div className="grid grid-cols-3 gap-3">
+        <div className={cn("grid gap-3", listTiles ? "grid-cols-4" : "grid-cols-3")}>
           {shownTiles.map((tile) => (
             <button
               key={tile.label}
@@ -873,7 +996,16 @@ function ReposList(props: {
 }) {
   const phone = useUrgentRows().data;
   const [showQuiet, setShowQuiet] = useState(false);
-  const waiting = new Map(props.repos.map((repo) => [repo.app, waitingFor(repo.app, phone, repo)]));
+  // One number and the four words from the one list, the same as Me and the repo page.
+  const oneListOn = useOneListOn();
+  const list = useOneList();
+  const waiting = new Map(
+    props.repos.map((repo) => {
+      if (!oneListOn) return [repo.app, waitingFor(repo.app, phone, repo)];
+      const part = repoPart(list, repo.app);
+      return [repo.app, { chips: [], total: part.total, red: part.words.fix }];
+    }),
+  );
   const empty = { chips: [], total: 0, red: 0 };
   // Every repo, always, in one fixed order (A to Z), so a row never moves under the pointer.
   const fixedOrder = useReleaseFlag(FIXED_REPOS_FLAG);
@@ -904,6 +1036,7 @@ function ReposList(props: {
               <RepoRow
                 repo={repo}
                 chips={(waiting.get(repo.app) ?? empty).chips}
+                part={oneListOn ? repoPart(list, repo.app) : null}
                 nowMs={props.nowMs}
                 onOpen={() => props.onOpen(repo.app)}
               />
@@ -933,6 +1066,8 @@ function ReposList(props: {
 function RepoRow(props: {
   readonly repo: HomeRepo;
   readonly chips: ReturnType<typeof waitingFor>["chips"];
+  /** Its part of the one list; null with the flag off. */
+  readonly part: ListRepo | null;
   readonly nowMs: number;
   readonly onOpen: () => void;
 }) {
@@ -956,7 +1091,9 @@ function RepoRow(props: {
             ))}
           </span>
         </span>
-        {props.chips.length > 0 ? (
+        {props.part ? (
+          <WordChips words={props.part.words} total={props.part.total} />
+        ) : props.chips.length > 0 ? (
           <span className="flex flex-wrap gap-1">
             {props.chips.map((chip) => (
               <span

@@ -1,5 +1,6 @@
 import type { CrewMember, HomeChat, ItemTitle, ItemsHomeView } from "../home/itemsHomeData";
 import { agentChat, type HomeRepo } from "../phoneRepos/phoneReposData";
+import { asksIn, groupPart, type ListGroup, type ListRepo } from "../needs/oneList.logic";
 import { appForName } from "../repoAddress";
 
 /**
@@ -54,6 +55,8 @@ export interface PanelCard {
   /** The Work Items being built, and those in test, by title (a few of each). */
   readonly inWork: ReadonlyArray<ItemTitle>;
   readonly inTest: ReadonlyArray<ItemTitle>;
+  /** Its part of the one waiting-on-you list (with that list on); null when nothing waits. */
+  readonly waiting: ListGroup | null;
 }
 
 const NO_TITLES: ReadonlyArray<ItemTitle> = [];
@@ -111,6 +114,28 @@ function itemQuestions(chat: HomeChat | undefined): {
   };
 }
 
+/** The card's question from its part of the one list: its first entry that isn't a test. */
+function listQuestion(part: ListGroup | null): {
+  readonly first: PanelQuestion | null;
+  readonly count: number;
+} {
+  const top = part?.entries.find((entry) => entry.word !== "test" && entry.need);
+  if (!part || !top?.need) return { first: null, count: 0 };
+  const number = top.need.item?.number ?? 0;
+  return {
+    first: { text: top.text, number: number === 0 ? null : number, urgent: top.need.urgent },
+    count: asksIn(part),
+  };
+}
+
+/** With the one list, only its entries put a card on Rigo; a chat saying it waits doesn't. */
+const listStateOf = (reported: string | null | undefined, asks: number): PanelCardState => {
+  if (asks > 0) return "you";
+  if (reported === "working") return "working";
+  if (reported === null || reported === undefined) return "none";
+  return "idle";
+};
+
 const stateOf = (reported: string | null | undefined, needsYou: boolean): PanelCardState => {
   if (needsYou || reported === "waiting" || reported === "you") return "you";
   if (reported === "working") return "working";
@@ -134,11 +159,15 @@ export function repoAgentCards(
   repo: HomeRepo,
   itemsHome: ItemsHomeView | null,
   nowMs: number,
+  /** The repo's part of the one waiting-on-you list; with it, only that list counts. */
+  list: ListRepo | null = null,
 ): ReadonlyArray<PanelCard> {
   const chats = homeChatsById(itemsHome);
+  const partOf = (key: string) => (list ? groupPart(list, key) : null);
   // A helper chat with no repo set shows on the card of the dev thread it works for.
+  // With the one list, a helper's asks are already in its dev thread's part of it.
   const asksByParent = new Map<string, number>();
-  for (const chat of chats.values())
+  for (const chat of list ? [] : chats.values())
     if (chat.parent && chat.counts.needsYou > 0)
       asksByParent.set(chat.parent, (asksByParent.get(chat.parent) ?? 0) + chat.counts.needsYou);
   const shown = new Set<string>();
@@ -147,22 +176,29 @@ export function repoAgentCards(
   for (const agent of repo.roster) {
     const chat = agentChat(agent, nowMs);
     const items = chat ? chats.get(chat.threadId) : undefined;
-    const asked = itemQuestions(items);
-    const ask = chat?.ask ?? null;
+    const key = `agent:${agent.role}`;
+    const waiting = partOf(key);
+    const asked = list ? listQuestion(waiting) : itemQuestions(items);
+    const ask = list ? null : (chat?.ask ?? null);
     const question: PanelQuestion | null = ask
       ? { text: ask, number: null, urgent: false }
       : asked.first;
     if (chat) shown.add(chat.threadId);
     cards.push({
-      key: `agent:${agent.role}`,
+      key,
       kind: "agent",
       title: agent.name,
       threadId: chat?.threadId ?? null,
       environmentId: chat?.environmentId ?? null,
-      state: chat ? stateOf(chat.state, question !== null) : "none",
+      state: list
+        ? listStateOf(chat?.state, asked.count)
+        : chat
+          ? stateOf(chat.state, question !== null)
+          : "none",
       lastAt: latest(chat?.seenAt, items?.lastAt),
       question,
       moreQuestions: Math.max(0, asked.count - (ask ? 0 : 1)),
+      waiting,
       on: chat?.on ?? null,
       stages: stagesOf(items),
       running: chat?.running === true,
@@ -183,6 +219,7 @@ export function repoAgentCards(
     .filter((chat) => !shown.has(chat.threadId) && !ticketChats.has(chat.threadId))
     .filter(
       (chat) =>
+        partOf(`chat:${chat.threadId}`) !== null ||
         chat.counts.needsYou + chat.counts.agent + chat.counts.test + chat.counts.toDeploy > 0,
     )
     .toSorted(
@@ -191,10 +228,12 @@ export function repoAgentCards(
     );
   for (const chat of others) {
     shown.add(chat.threadId);
-    const asked = itemQuestions(chat);
+    const key = `chat:${chat.threadId}`;
+    const waiting = partOf(key);
+    const asked = list ? listQuestion(waiting) : itemQuestions(chat);
     const working = repo.otherChats?.find((other) => other.threadId === chat.threadId)?.working;
     cards.push({
-      key: `chat:${chat.threadId}`,
+      key,
       kind: "chat",
       title: chat.chat ?? "A chat",
       threadId: chat.threadId,
@@ -203,6 +242,7 @@ export function repoAgentCards(
       lastAt: chat.lastAt,
       question: asked.first,
       moreQuestions: Math.max(0, asked.count - 1),
+      waiting,
       on: null,
       stages: stagesOf(chat),
       running: working === true,
@@ -210,16 +250,44 @@ export function repoAgentCards(
     });
   }
 
+  // A chat with entries on the list that the summary doesn't file here still gets its card.
+  for (const group of list?.groups ?? []) {
+    if (group.kind !== "chat" || shown.has(group.threadId) || ticketChats.has(group.threadId))
+      continue;
+    shown.add(group.threadId);
+    const asked = listQuestion(group);
+    cards.push({
+      key: group.key,
+      kind: "chat",
+      title: group.label,
+      threadId: group.threadId,
+      environmentId: group.entries.find((entry) => entry.need)?.need?.environmentId ?? null,
+      state: asked.count > 0 ? "you" : "idle",
+      lastAt: latest(...group.entries.map((entry) => entry.at)),
+      question: asked.first,
+      moreQuestions: Math.max(0, asked.count - 1),
+      on: null,
+      stages: NO_STAGES,
+      running: false,
+      ...crewOf(undefined, asksByParent),
+      waiting: group,
+    });
+  }
+
   for (const ticket of open) {
     const items = ticket.agent ? chats.get(ticket.agent) : undefined;
-    const asked = itemQuestions(items);
-    const onYou = ticket.state === "you";
+    const key = `ticket:${ticket.id}`;
+    const waiting = partOf(key);
+    const asked = list ? listQuestion(waiting) : itemQuestions(items);
+    // With the one list, a ticket is on Rigo only through its entries (the hub's to count).
+    const onYou = !list && ticket.state === "you";
     const question: PanelQuestion | null =
       onYou && ticket.waitingFor
         ? { text: ticket.waitingFor, number: null, urgent: false }
         : asked.first;
     cards.push({
-      key: `ticket:${ticket.id}`,
+      key,
+      waiting,
       kind: "ticket",
       // The ticket number means nothing at a glance (Rigo, 15 Dec): the title alone.
       title: ticket.title,

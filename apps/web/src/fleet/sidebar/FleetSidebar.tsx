@@ -39,6 +39,8 @@ import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
 import { useSidebarMobile } from "~/components/ui/sidebar";
 import { RepoAgentPanel } from "./RepoAgentCards";
+import { useOneList, useOneListOn, WordChips } from "../needs/OneList";
+import { NEED_WORD, type OneList, repoPart } from "../needs/oneList.logic";
 import { PinnedList, type PinnedChatInfo, SidebarViewSwitch, useSidebarView } from "./SidebarViews";
 
 /**
@@ -128,9 +130,14 @@ export function FleetSidebarTabs({
   const needsList = useNeeds();
   // #95: the one Needs you number, the same as the home and the phone.
   const needsYou = useNeedsYouCount();
-  const nowCount = needsYou
-    ? needsYou.total
-    : buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
+  // With the one list on, Me's number is that list's (test cards too).
+  const oneListOn = useOneListOn();
+  const list = useOneList();
+  const nowCount = oneListOn
+    ? list.total
+    : needsYou
+      ? needsYou.total
+      : buildNow(chats, hub).length + needsList.needs.length + (needsList.reminders?.length ?? 0);
   return (
     <SidebarViewSwitch
       view={view === "now" || view === "all" ? "needs" : view}
@@ -168,6 +175,8 @@ export function FleetSidebarList({
   const repoApps = homeRepos.map((repo) => repo.app);
   const { needs, reminders = [] } = useNeeds();
   const needsYou = useNeedsYouCount();
+  const oneListOn = useOneListOn();
+  const list = useOneList();
   const [collapsed, setCollapsed] = useLocalStorage<readonly string[], readonly string[]>(
     COLLAPSED_KEY,
     [],
@@ -301,6 +310,14 @@ export function FleetSidebarList({
           </ul>
         </section>
       );
+    // Me is the one list, by repo then agent, and nothing else counts.
+    if (oneListOn)
+      return (
+        <div className="flex flex-col px-2" aria-label="Waiting on you">
+          <SidebarOneList list={list} onPicked={closeDrawer} />
+          {remindersSection}
+        </div>
+      );
     if (entries.length === 0 && (needsSection !== null || remindersSection !== null))
       return (
         <div className="flex flex-col px-2" aria-label="Waiting on you">
@@ -397,7 +414,12 @@ export function FleetSidebarList({
                 <span className={cn("truncate", empty && "text-sidebar-muted-foreground")}>
                   {section.app}
                 </span>
-                {section.needsYou > 0 ? (
+                {oneListOn ? (
+                  <WordChips
+                    words={repoPart(list, section.app).words}
+                    total={repoPart(list, section.app).total}
+                  />
+                ) : section.needsYou > 0 ? (
                   <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground">
                     {section.needsYou}
                   </span>
@@ -465,5 +487,81 @@ export function FleetSidebarList({
         allRepos={byRepo}
       />
     </div>
+  );
+}
+
+/** Me in the side panel and the phone's drawer: the one list, by repo then agent. */
+function SidebarOneList(props: { readonly list: OneList; readonly onPicked: () => void }) {
+  const { list } = props;
+  if (list.total === 0)
+    return (
+      <p className="px-2 py-8 text-center text-xs text-sidebar-muted-foreground">
+        Nothing needs you right now.
+      </p>
+    );
+  return (
+    <>
+      <Caption>
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          Waiting on you ({list.total})
+          <WordChips words={list.words} total={list.total} noNumber />
+        </span>
+      </Caption>
+      {list.repos.map((repo) => (
+        <section key={repo.app ?? "none"} className="flex flex-col pt-1.5">
+          <div className="flex items-center gap-1.5 px-2 text-sm font-medium">
+            <span className="min-w-0 truncate">{repo.app ?? "No repo yet"}</span>
+            <WordChips words={repo.words} total={repo.total} />
+          </div>
+          {repo.groups.map((group) => (
+            <div key={group.key} className="ml-3 border-l border-sidebar-border pl-1">
+              <div className="flex items-center gap-1.5 px-2 pt-1 text-2xs text-sidebar-muted-foreground">
+                <span className="min-w-0 truncate">
+                  {group.kind === "ticket" ? `Ticket: ${group.label}` : group.label}
+                </span>
+                <WordChips words={group.words} total={group.total} noNumber />
+              </div>
+              <ul className="flex flex-col">
+                {group.entries.map((entry) => (
+                  <li key={entry.key} className="px-2 py-0.5 text-xs leading-snug">
+                    <div className="flex items-start gap-1.5">
+                      <span
+                        className={cn(
+                          "shrink-0 font-semibold",
+                          entry.word === "fix"
+                            ? "text-destructive"
+                            : entry.word === "approve"
+                              ? "text-warning-foreground"
+                              : entry.word === "answer"
+                                ? "text-guest-foreground"
+                                : "text-info-foreground",
+                        )}
+                      >
+                        {NEED_WORD[entry.word]}
+                      </span>
+                      <span className="line-clamp-2 min-w-0 flex-1">
+                        {entry.count > 1 ? `${entry.count} checks · ` : ""}
+                        {entry.text}
+                      </span>
+                    </div>
+                    <span className="contents" onClickCapture={props.onPicked}>
+                      <OpenNeedLink
+                        look="text"
+                        link={needLink({
+                          threadId: entry.threadId,
+                          environmentId:
+                            entry.need?.environmentId ?? entry.test?.environmentId ?? null,
+                          item: entry.need?.item ?? entry.test?.item ?? null,
+                        })}
+                      />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      ))}
+    </>
   );
 }

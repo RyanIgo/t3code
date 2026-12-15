@@ -12,6 +12,7 @@ import { useUiStateStore } from "~/uiStateStore";
 
 import { showHomeChats } from "../desktopHome/homeSidebar";
 import { useNeedsYouCount } from "../needs/needsCount";
+import { useOneList, useOneListOn } from "../needs/OneList";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { urgentCount, usePhoneNow } from "../phoneNow/phoneNowData";
@@ -58,7 +59,10 @@ export function PhoneTabBar() {
   const openRepos = useOpenReposPanel();
   // #95: the Now badge is the one Needs you number, the same on every screen.
   const needsYou = useNeedsYouCount();
-  const badge = needsYou ? needsYou.total : urgentCount(phone);
+  // With the one list on, the badge is that list's number, the same as Me.
+  const oneListOn = useOneListOn();
+  const list = useOneList();
+  const badge = oneListOn ? list.total : needsYou ? needsYou.total : urgentCount(phone);
   const typing = useTyping();
   // Focus inside a hub page's frame never reaches this document; the keyboard itself does (#5).
   const keyboardOpen = useSoftwareKeyboardOpen();

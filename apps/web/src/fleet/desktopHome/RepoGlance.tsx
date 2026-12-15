@@ -21,6 +21,8 @@ import { Linked } from "../workItems/LinkedText";
 import { type Deploy, timeAgo } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
 import { cardThreadIds, type ChatData, RepoCards } from "./RepoCards";
+import { useOneList, useOneListOn, WordChips } from "../needs/OneList";
+import { batchesIn, repoPart } from "../needs/oneList.logic";
 import {
   type AgentGlance,
   agentGlance,
@@ -103,13 +105,18 @@ function GlanceBody(props: {
   const machines = machineStates(useHubUpdates(), nowMs);
   const glances = views.flatMap((view) => (view.glance ? [view.glance] : []));
   const ticketsOnYou = page.tickets.filter((ticket) => ticket.state === "you").length;
-  // With the flag: the hub's count for this repo, every chat of it (tickets, extra dev chats).
-  const oneList = useReleaseFlag("4d28f037c2a8");
+  // With the hub's one-list flag: the hub's count for this repo, every chat of it (tickets, extra
+  // dev chats). With the one list on: this repo's part of it, the only count of what needs Rigo.
+  const hubCount = useReleaseFlag("4d28f037c2a8");
   const byRepo = useNeeds().count?.byRepo;
   const repoCount = byRepo?.[page.app];
+  const oneListOn = useOneListOn();
+  const whole = useOneList();
+  const list = oneListOn ? repoPart(whole, page.app) : null;
   const stats = {
-    needsYou:
-      oneList && byRepo
+    needsYou: list
+      ? list.total
+      : hubCount && byRepo
         ? repoCount
           ? repoCount.total - repoCount.test
           : 0
@@ -125,7 +132,12 @@ function GlanceBody(props: {
     <section className="flex min-w-0 flex-col gap-2" aria-label="Summary">
       <h2 className="text-sm font-semibold">Summary</h2>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat value={stats.needsYou} label="need you" tone="you" />
+        <Stat
+          value={stats.needsYou}
+          label={list ? "waiting on you" : "need you"}
+          tone="you"
+          chips={list ? <WordChips words={list.words} total={list.total} noNumber /> : null}
+        />
         <Stat
           value={stats.helpers}
           label={`helper${stats.helpers === 1 ? "" : "s"} · ${stats.building} building`}
@@ -136,13 +148,18 @@ function GlanceBody(props: {
         />
         <Stat value={stats.now} label={`backlog Now · ${stats.backlog} open`} />
       </div>
-      <DeployBox deploys={deploys} machines={machines} now={now} />
+      <DeployBox
+        deploys={deploys}
+        machines={machines}
+        now={now}
+        toApprove={list ? batchesIn(list) : null}
+      />
     </section>
   );
   // Agents, then tickets, as one kind of card; the summary and deploys below them.
   return (
     <>
-      <RepoCards page={page} data={data} nowMs={nowMs} />
+      <RepoCards page={page} data={data} nowMs={nowMs} list={list} />
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         {summary}
         <div className="flex flex-col gap-2">
@@ -155,7 +172,12 @@ function GlanceBody(props: {
   );
 }
 
-function Stat(props: { readonly value: number; readonly label: string; readonly tone?: "you" }) {
+function Stat(props: {
+  readonly value: number;
+  readonly label: string;
+  readonly tone?: "you";
+  readonly chips?: ReactNode;
+}) {
   return (
     <div className="rounded-xl border bg-card px-3 py-2">
       <div
@@ -167,6 +189,7 @@ function Stat(props: { readonly value: number; readonly label: string; readonly 
         {props.value}
       </div>
       <div className="truncate text-xs text-muted-foreground">{props.label}</div>
+      {props.chips ? <div className="mt-1">{props.chips}</div> : null}
     </div>
   );
 }
@@ -280,8 +303,11 @@ function DeployBox(props: {
   readonly deploys: DeployGlance;
   readonly machines: ReadonlyArray<MachineState>;
   readonly now: Date;
+  /** The batches waiting on Rigo by the one list; null with it off. */
+  readonly toApprove: number | null;
 }) {
   const { deploys, machines } = props;
+  const toApprove = props.toApprove ?? deploys.toApprove.length;
   const [open, setOpen] = useState(false);
   const head = deploys.open ?? deploys.recent[0] ?? null;
   const batch = head ? deploys.batchOf(head) : null;
@@ -317,8 +343,8 @@ function DeployBox(props: {
             </span>
           ) : null}
           <span className="ms-auto text-2xs text-muted-foreground">
-            {deploys.toApprove.length > 0
-              ? `${deploys.toApprove.length} waiting for your approval`
+            {toApprove > 0
+              ? `${toApprove} waiting for your approval`
               : "nothing waiting for approval"}{" "}
             ›
           </span>

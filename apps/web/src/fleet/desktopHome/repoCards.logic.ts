@@ -28,6 +28,16 @@ export interface CardInput {
   /** A ticket's "the issue" summary, the fallback line when its chat says nothing. */
   readonly ticketIssue: string | null;
   readonly glance: AgentGlance | null;
+  /**
+   * Its part of the one waiting-on-you list, when that list is on: then only its entries put the
+   * card on Rigo (not the chat saying it waits, not the ticket's state).
+   */
+  readonly listed?: {
+    readonly asks: number;
+    readonly tests: number;
+    /** The first entry to answer, approve or fix, in its own words. */
+    readonly first: string | null;
+  };
 }
 
 /** Rows of Needs you that are only checks to test (Ready to test, not a question or a block). */
@@ -43,20 +53,24 @@ const onlyTesting = (glance: AgentGlance) =>
 
 /** Waiting on you beats Ready to test beats Working beats Idle: Rigo's own move shows first. */
 export function cardStatus(input: CardInput): CardStatus {
-  const { glance } = input;
+  const { glance, listed } = input;
+  if (listed) {
+    if (listed.asks > 0) return "you";
+    if (listed.tests > 0 || (glance?.counts.test ?? 0) > 0) return "test";
+    return isWorking(input) ? "working" : "idle";
+  }
   const testing = glance ? onlyTesting(glance) : [];
   const asked = glance ? glance.needsYou.length - testing.length : 0;
   if (input.chatState === "waiting" || input.ticketState === "you" || asked > 0) return "you";
   if (testing.length > 0 || (glance?.counts.test ?? 0) > 0) return "test";
-  if (
-    input.chatState === "working" ||
-    input.ticketState === "working" ||
-    (glance?.counts.agent ?? 0) > 0 ||
-    (glance?.helpers.some((row) => !row.waiting) ?? false)
-  )
-    return "working";
-  return "idle";
+  return isWorking(input) ? "working" : "idle";
 }
+
+const isWorking = (input: CardInput) =>
+  input.chatState === "working" ||
+  input.ticketState === "working" ||
+  (input.glance?.counts.agent ?? 0) > 0 ||
+  (input.glance?.helpers.some((row) => !row.waiting) ?? false);
 
 const numbered = (number: number | null, title: string) => (number ? `#${number} ${title}` : title);
 
@@ -65,6 +79,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** The card's one line, in the chat's or the item's own words. */
 export function cardSummary(input: CardInput, status: CardStatus): string {
   const { glance } = input;
+  if (status === "you" && input.listed?.first) return input.listed.first;
   if (status === "you") {
     const testing = glance ? onlyTesting(glance) : [];
     const top = glance?.needsYou.find((row) => !testing.includes(row)) ?? null;
