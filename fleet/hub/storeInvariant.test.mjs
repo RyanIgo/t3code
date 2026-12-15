@@ -106,20 +106,24 @@ async function run(seed, steps) {
     return [...acknowledged].filter((key) => !held.has(key));
   };
 
+  const save = async () => {
+    const key = `k${(count += 1)}`;
+    try {
+      await store.change((doc) => void (doc.work[key] = { n: key }), "p");
+      acknowledged.add(key);
+      trail.push(`save ${key}`);
+    } catch (error) {
+      if (error?.status !== 503) throw error;
+      trail.push(`save ${key} refused`);
+    }
+  };
+
   try {
     await open("shadow");
     for (let step = 0; step < steps; step += 1) {
       const roll = next();
       if (roll < 0.4) {
-        const key = `k${(count += 1)}`;
-        try {
-          await store.change((doc) => void (doc.work[key] = { n: count }), "p");
-          acknowledged.add(key);
-          trail.push(`save ${key}`);
-        } catch (error) {
-          if (error?.status !== 503) throw error;
-          trail.push(`save ${key} refused`);
-        }
+        await save();
       } else if (roll < 0.55) {
         flaky.mirror = !flaky.mirror;
         trail.push(`mirror ${flaky.mirror ? "fails" : "works"}`);
@@ -131,16 +135,27 @@ async function run(seed, steps) {
         trail.push("timers");
       } else if (roll < 0.8 && store.resolve && store.status().held) {
         const keep = pick(["sqlite", "pg"]);
-        try {
-          await store.resolve(
-            keep,
-            async (side, record) => void copies.push(structuredClone(record)),
+        // Saves race the resolve: started while its copy is being written, not after it.
+        let copied;
+        const copying = new Promise((resolve) => (copied = resolve));
+        const resolving = store
+          .resolve(keep, async (side, record) => {
+            copies.push(structuredClone(record));
+            copied();
+            for (let tick = 0; tick < 3; tick += 1) await Promise.resolve();
+          })
+          .then(
+            () => trail.push(`resolve keep ${keep}`),
+            (error) => {
+              if (![503, 409].includes(error?.status) && !isUnreachable(error)) throw error;
+              trail.push(`resolve keep ${keep} refused`);
+            },
           );
-          trail.push(`resolve keep ${keep}`);
-        } catch (error) {
-          if (error?.status !== 503 && !isUnreachable(error)) throw error;
-          trail.push(`resolve keep ${keep} refused`);
-        }
+        const racing = [];
+        if (next() < 0.5) racing.push(save());
+        await Promise.race([copying, resolving]);
+        for (let more = Math.floor(next() * 3); more >= 0; more -= 1) racing.push(save());
+        await Promise.all([resolving, ...racing]);
       } else {
         await store.flush?.();
         await store.close();

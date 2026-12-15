@@ -454,49 +454,63 @@ export async function openHubStore({
     /** @type {(side: string, record: any) => Promise<unknown>} */ keepCopy,
   ) {
     if (!state.held) return { resolved: false, reason: "Nothing is held" };
+    if (resolving) return { resolved: false, reason: "A resolve is already running" };
     if (!pg) throw unreachableError();
+    // Exclusive: saves are refused from here until it ends, so nothing lands between the copy
+    // and the overwrite.
+    resolving = true;
     try {
-      await settle(keep, keepCopy);
-    } catch (error) {
-      throw isUnreachable(error) ? unreachableError() : error;
+      await (syncing ?? Promise.resolve());
+      await matching;
+      try {
+        await settle(keep, keepCopy);
+      } catch (error) {
+        throw isUnreachable(error) ? unreachableError() : error;
+      }
+      log("hub database hold resolved", { keep });
+      state.held = null;
+      state.refused = null;
+      await establish();
+      return { resolved: true, kept: keep, ...status() };
+    } finally {
+      resolving = false;
     }
-    log("hub database hold resolved", { keep });
-    state.held = null;
-    state.refused = null;
-    await establish();
-    return { resolved: true, kept: keep, ...status() };
   }
-  /** Copies the losing side, then makes it hold the kept side's notes and records their match. */
+  /**
+   * Copies the losing side, then makes it hold the kept side's notes and records their match. The
+   * copy and the overwrite use one captured revision; if it changed, nothing is overwritten.
+   */
   async function settle(
     /** @type {"sqlite" | "pg"} */ keep,
     /** @type {(side: string, record: any) => Promise<unknown>} */ keepCopy,
   ) {
-    if (keep === "sqlite") {
-      await keepCopy("postgres", pg.read());
-      const doc = parsed(sqlite.read());
-      const outcome = await pg.save({
-        baseVersion: pg.read().version,
-        document: doc,
-        by: "store-resolve",
-        action: "resolve",
+    const losing = keep === "sqlite" ? pg : sqlite;
+    const captured = losing.read();
+    const doc = parsed(keep === "sqlite" ? sqlite.read() : pg.read());
+    await keepCopy(keep === "sqlite" ? "postgres" : "sqlite", captured);
+    if (losing.read().version !== captured.version)
+      throw Object.assign(new Error("The notes changed while resolving; still held, try again"), {
+        status: 409,
       });
-      if (outcome?.conflict) throw new Error("Postgres changed while resolving; try again");
-      await recordMatch(doc);
-    } else {
-      await keepCopy("sqlite", sqlite.read());
-      const doc = parsed(pg.read());
-      const outcome = sqlite.save({
-        baseVersion: sqlite.read().version,
-        document: doc,
-        by: "store-resolve",
+    const input = { baseVersion: captured.version, document: doc, by: "store-resolve" };
+    const outcome =
+      keep === "sqlite" ? await pg.save({ ...input, action: "resolve" }) : sqlite.save(input);
+    if (outcome?.conflict)
+      throw Object.assign(new Error("The notes changed while resolving; still held, try again"), {
+        status: 409,
       });
-      if (outcome?.conflict) throw new Error("SQLite changed while resolving; try again");
-      await recordMatch(doc);
-    }
+    await recordMatch(doc);
+  }
+  let resolving = false;
+  /** A save while a resolve runs: refused, never slipped between its copy and overwrite. */
+  function refuseWhileResolving() {
+    if (resolving)
+      throw Object.assign(new Error("Resolving the hub database hold; try again"), { status: 503 });
   }
 
   /** @param {() => Promise<any>} write @param {() => any} fallback SQLite's (shadow) */
   async function write(write, fallback) {
+    refuseWhileResolving();
     if (!primary && state.mode === "shadow") return fallback();
     if (!pg || !primary || state.readOnly) {
       if (pg && primary) probe();
@@ -551,7 +565,14 @@ export async function openHubStore({
     close,
   };
   if (mode === "shadow")
-    return { ...common, read: sqlite.read, save: sqlite.save, change: sqlite.change };
+    return {
+      ...common,
+      read: sqlite.read,
+      save: (/** @type {any} */ input) =>
+        (refuseWhileResolving(), sqlite.save(input)),
+      change: (/** @type {any} */ edit, /** @type {any} */ by) =>
+        (refuseWhileResolving(), sqlite.change(edit, by)),
+    };
   return {
     ...common,
     // Not primary (out of reach at start, refused or held): the screens read SQLite.

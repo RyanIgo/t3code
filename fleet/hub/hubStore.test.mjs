@@ -488,6 +488,71 @@ describe("openHubStore", () => {
       await store.close();
     });
 
+    it("resolve is exclusive: a save while its copy is written is refused, never lost", async () => {
+      // The auditor's race: keep pg, the copy of SQLite captured, a save lands, the copy finishes.
+      for (const mode of ["pg", "shadow"]) {
+        const sqlite = withItem();
+        const pg = fakePg();
+        Object.assign(pg, {
+          imported: true,
+          version: 5,
+          doc: { apps: {}, work: { pgOnly: { on: "p" } } },
+        });
+        const store = await openHubStore({ mode, sqlite, openPg: opener(pg), isUnreachable });
+        expect(store.status().held).toBeTruthy();
+        const copies = [];
+        let release;
+        const gate = new Promise((resolve) => (release = resolve));
+        let captured;
+        const copying = new Promise((resolve) => (captured = resolve));
+        const resolving = store.resolve("pg", async (side, record) => {
+          copies.push(structuredClone(record));
+          captured();
+          await gate;
+        });
+        await copying;
+        const saving = Promise.resolve().then(() =>
+          store.change((doc) => void (doc.work.raced = { on: "during resolve" }), "x"),
+        );
+        const outcome = await saving.then(
+          (saved) => ({ saved }),
+          (error) => ({ error }),
+        );
+        release();
+        expect(await resolving).toMatchObject({ resolved: true, kept: "pg" });
+        const everywhere = [
+          JSON.parse(sqlite.read().document),
+          pg.doc,
+          ...copies.map((copy) => JSON.parse(copy.document)),
+        ];
+        if (outcome.saved) expect(everywhere.some((doc) => doc.work?.raced)).toBe(true);
+        expect(outcome.error).toMatchObject({ status: 503 });
+        // After the resolve, saves work again.
+        await store.change((doc) => void (doc.work.after = { on: "a" }), "x");
+        expect(JSON.parse(store.read().document).work.after).toEqual({ on: "a" });
+        await store.close();
+      }
+    });
+
+    it("a resolve whose captured side changed underneath aborts and keeps the hold", async () => {
+      const sqlite = withItem();
+      const pg = fakePg();
+      Object.assign(pg, {
+        imported: true,
+        version: 5,
+        doc: { apps: {}, work: { pgOnly: { on: "p" } } },
+      });
+      const store = await openHubStore({ mode: "pg", sqlite, openPg: opener(pg), isUnreachable });
+      await expect(
+        store.resolve("pg", async () => {
+          sqlite.change((doc) => void (doc.work.direct = { on: "x" }), "x"); // not through the hub
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(store.status().held).toBeTruthy();
+      expect(JSON.parse(sqlite.read().document).work.direct).toEqual({ on: "x" });
+      await store.close();
+    });
+
     it("resolve is explicit: the other side is copied first, then they match and the hold ends", async () => {
       for (const keep of ["sqlite", "pg"]) {
         const sqlite = withItem();
