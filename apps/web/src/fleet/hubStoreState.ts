@@ -1,6 +1,8 @@
 import { Option, Schema } from "effect";
 import { useSyncExternalStore } from "react";
 
+import { hubStreamOpen } from "./hubEvents";
+import { hubSmallSavesOn } from "./hubRealtime";
 import { createHubResource } from "./hubResource";
 
 /**
@@ -37,7 +39,30 @@ export function parseHubStore(body: unknown): HubStoreState | null {
 
 /** Re-read every 30 s and on the hub's events, so the banner clears itself when saves work. */
 const STATUS_REFRESH_MS = 30_000;
-const statusResource = createHubResource("/fleet/status", parseHubStore, null, STATUS_REFRESH_MS);
+const statusResource = createHubResource("/fleet/status", parseHubStore, null, STATUS_REFRESH_MS, {
+  refreshWhen: () => statusPollDue(),
+});
+
+/**
+ * While the live connection is up, the status isn't polled: a refused save shows the
+ * banner and reads it at once. It polls again while a refusal or read-only state is showing (so
+ * the banner clears itself), and whenever the connection is down.
+ */
+export function statusPollDue(
+  input: {
+    readonly small: boolean;
+    readonly streamOpen: boolean;
+    readonly refused: boolean;
+    readonly readOnly: boolean;
+  } = {
+    small: hubSmallSavesOn(),
+    streamOpen: hubStreamOpen(),
+    refused: refusedAt !== null,
+    readOnly: statusResource.current()?.readOnly === true,
+  },
+): boolean {
+  return !input.small || !input.streamOpen || input.refused || input.readOnly;
+}
 
 let refusedAt: string | null = null;
 const refusalListeners = new Set<() => void>();

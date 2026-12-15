@@ -377,6 +377,13 @@ export interface WorkItem {
   readonly status: ItemStatus;
   readonly updatedAt: string;
   readonly comments: ReadonlyArray<ItemComment>;
+  /**
+   * A finished item read from the lean list comes without its history; this many comments
+   * were left out (it loads them when opened). Absent when the item came whole.
+   */
+  readonly hiddenComments?: number;
+  /** Of those, the agent's posts Rigo hasn't seen (the row's reply count). */
+  readonly hiddenReplies?: number;
   readonly summary: ItemSummary;
   /** Its newest check passed (a passed test card or the auditor's confirmation); older hubs omit it. */
   readonly passed?: boolean;
@@ -877,9 +884,14 @@ export function splitHistory(item: Pick<WorkItem, "comments">): {
 }
 
 /** The agent's comments Rigo hasn't seen yet (posted after he last opened the item). */
-export function newAgentReplies(item: Pick<WorkItem, "comments" | "rigoSeenAt">): number {
+export function newAgentReplies(
+  item: Pick<WorkItem, "comments" | "rigoSeenAt" | "hiddenReplies">,
+): number {
   const since = item.rigoSeenAt ?? "";
-  return item.comments.filter((comment) => comment.by === "agent" && comment.at > since).length;
+  return (
+    item.comments.filter((comment) => comment.by === "agent" && comment.at > since).length +
+    (item.hiddenReplies ?? 0)
+  );
 }
 
 export type TrackState = "done" | "current" | "todo";
@@ -1030,6 +1042,8 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
           ? entry.comments.flatMap((comment) => parseComment(comment) ?? [])
           : [],
         passed: entry.passed === true,
+        ...(num(entry.hiddenComments) > 0 ? { hiddenComments: num(entry.hiddenComments) } : {}),
+        ...(num(entry.hiddenReplies) > 0 ? { hiddenReplies: num(entry.hiddenReplies) } : {}),
         reviews: num(entry.reviews),
         handedBackAt: strOrNull(entry.handedBackAt),
         helperThreads: helperThreadsOf(entry),

@@ -22,7 +22,7 @@ vi.mock("../hubEvents", () => ({
   },
 }));
 
-const { forceHubFewerCalls, forceHubRealtime } = await import("../hubRealtime");
+const { forceHubFewerCalls, forceHubRealtime, forceHubSmallSaves } = await import("../hubRealtime");
 const { changeWorkItems, freshWorkItems, watchWorkItems, workItemsStatus } =
   await import("./workItemsStore");
 
@@ -52,6 +52,8 @@ const reads = (thread: string) =>
 
 beforeEach(() => {
   forceHubRealtime(true);
+  // The lean reads change the address; its own tests are in workItemsSmallSaves.test.ts.
+  forceHubSmallSaves(false);
   stream.open = true;
   rev = 1;
   fetchMock.mockClear();
@@ -63,6 +65,7 @@ beforeEach(() => {
 
 afterEach(() => {
   forceHubRealtime(null);
+  forceHubSmallSaves(null);
   forceHubFewerCalls(null);
   vi.useRealTimers();
   vi.unstubAllGlobals();

@@ -48,3 +48,24 @@ export function hubFewerCallsOn(): boolean {
     owner,
   });
 }
+
+/**
+ * Work Items saves move kilobytes: the list comes lean (finished items without their
+ * history, loaded when an item is opened), re-reads ask only for what changed since the last
+ * one, and the hub status check doesn't poll while the event stream is up.
+ */
+const SMALL_SAVES_FLAG = "e726e2500674";
+let smallForced: boolean | null = null;
+
+/** Test hook: on or off regardless of the flag's stage; null goes back to the flag. */
+export function forceHubSmallSaves(on: boolean | null): void {
+  smallForced = on;
+}
+
+export function hubSmallSavesOn(): boolean {
+  if (smallForced !== null) return smallForced;
+  return flagOn(RELEASE_FLAGS.get(SMALL_SAVES_FLAG)?.stage, {
+    devBuild: import.meta.env.DEV,
+    owner,
+  });
+}
