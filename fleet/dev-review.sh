@@ -15,7 +15,7 @@ usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 original_args=("$@")
 command="${1:-}"; shift || true
-from="t3hub" fresh=0 port=5740 hub_port=3799
+from="" fresh=0 port=5740 hub_port=3799
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --from) from="${2:?}"; shift ;;
@@ -130,13 +130,12 @@ fi
 
 # Data: a copy of the real hub's documents, never the original. The GitHub token and the phone
 # alert subscriptions stay there (#92): the preview never alerts the real phone.
+# shellcheck source=fleet/hub-host.sh
+source "$(dirname "${BASH_SOURCE[0]}")/hub-host.sh"
+from="$(hub_ssh_host "$from")"
 if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
   echo "Copying the hub data from $from…"
   mkdir -p "$state/data" && chmod 700 "$state/data"
-  # The "t3hub" SSH alias exists only on some machines; elsewhere the hub takes root over Tailscale.
-  if [[ "$from" == t3hub ]] && ! ssh -o BatchMode=yes -o ConnectTimeout=6 t3hub true 2>/dev/null; then
-    from="root@t3-hub"
-  fi
   rsync -rlpt --delete --exclude github-token --exclude push-subscriptions.json --exclude push-vapid.json "$from:t3-fleet-hub/data/" "$state/data/"
 fi
 # The hub owner's login: ask the hub who this machine's user is (no SSH, so no Tailscale SSH

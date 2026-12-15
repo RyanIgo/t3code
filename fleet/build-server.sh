@@ -3,13 +3,13 @@
 # changes) for Linux and Mac, and puts it on the hub, where each machine's Install picks it up.
 # Chats and settings live in ~/.t3/userdata and are never touched; only the program is swapped.
 #
-#   fleet/build-server.sh [hub-host] --batch <id>   build both targets and upload (hub-host: an ssh name, default t3hub)
+#   fleet/build-server.sh [hub-host] --batch <id>   build both targets and upload (hub-host: an ssh name; default: fleet/hub-host.sh)
 #
 # Needs a release batch Rigo approved (--batch or T3_RELEASE_BATCH; fleet/release-gate.sh).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-host="t3hub" batch="${T3_RELEASE_BATCH:-}"
+host="" batch="${T3_RELEASE_BATCH:-}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --batch) batch="${2:?--batch needs the approved release batch id}"; shift ;;
@@ -17,6 +17,9 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+# shellcheck source=fleet/hub-host.sh
+source "$repo_root/fleet/hub-host.sh"
+host="$(hub_ssh_host "$host")"
 # shellcheck source=fleet/release-gate.sh
 source "$repo_root/fleet/release-gate.sh"
 require_release_batch "$batch"
