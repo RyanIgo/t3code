@@ -363,7 +363,7 @@ describe("no noise from the end-of-turn check (#177)", () => {
       cards: [177],
     });
 
-  // Auditor's disputes (#177): every one must reach Rigo, whatever the wording.
+  // Auditor's disputes: every one must reach Rigo, whatever the wording.
   it.each([
     "Please try the test card. Can I turn on the production flag?",
     "Please try the test card, then confirm the launch date?",
@@ -379,7 +379,7 @@ describe("no noise from the end-of-turn check (#177)", () => {
     expect(asked(line)).toEqual([line]);
   });
 
-  // Auditor, third round (#177): a waiting item's number covers only its own pointer clause, and
+  // Auditor, third round: a waiting item's number covers only its own pointer clause, and
   // a card pointer may name only cards that are waiting.
   const askedWith = (line) =>
     unfiledQuestions({
@@ -456,7 +456,13 @@ describe("no noise from the end-of-turn check (#177)", () => {
 
 describe("pointer kinds: cards against cards, items against waiting (#177, auditor round 4)", () => {
   const ask = (line, { cards, waiting }) =>
-    unfiledQuestions({ asks: [], startedAt: null, reply: `Needs you:\n1. ${line}`, waiting, cards });
+    unfiledQuestions({
+      asks: [],
+      startedAt: null,
+      reply: `Needs you:\n1. ${line}`,
+      waiting,
+      cards,
+    });
 
   it.each([
     ["Could you try the test card for #177?", { cards: [178], waiting: [177] }],
@@ -493,12 +499,28 @@ describe("pointer kinds: cards against cards, items against waiting (#177, audit
     { what: "none, no full stop", text: (line) => line, quiet: true },
     // Round 5: any "?" is filed, whatever the pointer before it.
     { what: "none, as a question", text: (line) => `${line}?`, quiet: false },
-    { what: "a question after a colon", text: (line) => `${line}: Are the backups current?`, quiet: false },
+    {
+      what: "a question after a colon",
+      text: (line) => `${line}: Are the backups current?`,
+      quiet: false,
+    },
     { what: "a question in brackets", text: (line) => `${line} (backups current?)`, quiet: false },
-    { what: "a question", text: (line) => `${line}. Can I turn on the production flag?`, quiet: false },
-    { what: "a question after then", text: (line) => `${line}, then confirm the launch date?`, quiet: false },
+    {
+      what: "a question",
+      text: (line) => `${line}. Can I turn on the production flag?`,
+      quiet: false,
+    },
+    {
+      what: "a question after then",
+      text: (line) => `${line}, then confirm the launch date?`,
+      quiet: false,
+    },
     { what: "an instruction", text: (line) => `${line}, then approve the release.`, quiet: false },
-    { what: "an instruction after and", text: (line) => `${line} and merge it into main.`, quiet: false },
+    {
+      what: "an instruction after and",
+      text: (line) => `${line} and merge it into main.`,
+      quiet: false,
+    },
   ];
   const cases = templates.flatMap((template) =>
     numbers.flatMap((number) =>

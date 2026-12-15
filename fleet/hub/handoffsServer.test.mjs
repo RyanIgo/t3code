@@ -207,7 +207,7 @@ describe("#98 on the running hub, flag on", () => {
     const asks = await hub.call(`/fleet/asks/${DEV}`);
     expect(asks.status).toBe(200);
     expect(asks.body.batches).toEqual([]);
-    // #177: the end-of-turn check also learns which items have test cards waiting.
+    // The end-of-turn check also learns which items have test cards waiting.
     expect(Array.isArray(asks.body.cards)).toBe(true);
     expect(asks.body.parent).toBeUndefined();
   });

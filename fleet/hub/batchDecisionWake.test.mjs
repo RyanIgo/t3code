@@ -1,4 +1,4 @@
-// #177: Rigo's Approve or Decline on a release batch wakes the dev thread once. Before the fix
+// Rigo's Approve or Decline on a release batch wakes the dev thread once. Before the fix
 // the hub bumped its change count but the changes wake had nothing to say about a batch, so the
 // dev thread never heard and the approved batch sat.
 import { describe, expect, it } from "vite-plus/test";

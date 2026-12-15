@@ -91,8 +91,10 @@ export function questionsInReply(reply) {
       else if (/^\s{2,}\S/.test(line) && found.length > 0) continue;
       else break;
     }
-    // #177: whole lines; the check reads all of them and only the display is cut short.
-    return found.map((text) => oneLine(text, Infinity)).filter((text) => text && !text.endsWith(":"));
+    // Whole lines; the check reads all of them and only the display is cut short.
+    return found
+      .map((text) => oneLine(text, Infinity))
+      .filter((text) => text && !text.endsWith(":"));
   }
   const paragraphs = String(reply ?? "")
     .trim()
@@ -111,7 +113,7 @@ export function questionsInReply(reply) {
  */
 export function itemRefs(text) {
   const plain = String(text ?? "").replace(/\[(?:PR|Issue)\b[^\]]*\]/gi, "");
-  // #177: "#54", and "Work Item 54" written out. A bare "item 3" is too common in plain prose
+  // "#N", and "Work Item 54" written out. A bare "item 3" is too common in plain prose
   // ("item 3 of the plan") to mean a Work Item.
   return [...plain.matchAll(/(?<![\w/])#(\d+)\b|\bwork\s+item\s+#?(\d+)\b/gi)].map((match) =>
     Number(match[1] ?? match[2]),
@@ -119,7 +121,7 @@ export function itemRefs(text) {
 }
 
 /**
- * #177: whether this chat's replies go to another agent rather than to Rigo: a delegated task
+ * Whether this chat's replies go to another agent rather than to Rigo: a delegated task
  * (T3 names its thread `thread:delegated-task:…`) or a chat the hub knows has a parent (`parent`
  * in its /fleet/asks answer). A helper's questions reach Rigo through `items block`/`items ask`,
  * which wake its dev thread first; its final report is read by that dev thread, not by Rigo.
@@ -128,20 +130,18 @@ export function isHelperChat(threadId, parent = null) {
   return Boolean(parent) || String(threadId ?? "").startsWith("thread:delegated-task:");
 }
 
-/** #177: how long the end-of-turn check's backup questions stay good (one turn, not days). */
+/** How long the end-of-turn check's backup questions stay good (one turn, not days). */
 export const PENDING_MAX_MS = 30 * 60_000;
 
-/** #177: whether a pending backup (`{ at }`) is from too long ago to post now. */
+/** Whether a pending backup (`{ at }`) is from too long ago to post now. */
 export function stalePending(pending, nowMs = Date.now()) {
   const at = Date.parse(pending?.at ?? "");
   return Number.isNaN(at) || nowMs - at > PENDING_MAX_MS;
 }
 
-// #177 (auditor): an allowlist, not a keyword list. A line is quiet only when every clause in it
-// just points Rigo at test cards already waiting: "Test cards waiting, all on the preview: #176
-// card times, #175 live updates", "please try the test cards". Any other clause, in any wording,
-// keeps the line an ask: a little noise beats a lost question.
-// A clause that says "card" is about test cards: its numbers must be cards waiting on Rigo.
+// An allowlist: a line is quiet only when every clause just points at what already waits on
+// Rigo ("Test cards waiting on you: #N card times"). Any other clause keeps it an ask: a little
+// noise beats a lost question. A clause that says "card" names only cards waiting on him.
 const CARD_MENTION = /\bcards?\b/i;
 const POINTER_WORDS = new Set(
   `please can could would you try test tests testing check run through go look at open the a an all
@@ -153,7 +153,7 @@ const POINTER_WORDS = new Set(
 const LABEL_DENY =
   /\b(?:i|me|my|we|us|you|your|can|could|should|shall|would|will|may|might|must|do|does|did|ok|okay|yes|no|please|tell|let|know|confirm|approve|deploy|ship|merge|release|launch|turn|switch|enable|disable|decide|choose|pick|prefer|whether|which|what|when|why|how|go|ahead|flag)\b/i;
 
-/** #177: a reply line split into clauses: sentences, ";", ", then", "and then", "and". */
+/** A reply line split into clauses: sentences, ";", ", then", "and then", "and". */
 export function clausesOf(text) {
   return String(text ?? "")
     .split(/(?<=[.?!])\s+|;\s*|,?\s+and\s+then\s+|,\s*then\s+|\s+then\s+|,?\s+and\s+/i)
@@ -162,7 +162,7 @@ export function clausesOf(text) {
 }
 
 /**
- * #177: every number a pointer clause names: "#176", and bare numbers too ("test card 999",
+ * Every number a pointer clause names: "#N", and bare numbers too ("test card 999",
  * "Work Item 54"). A pointer has no other use for digits, so each one must be a known item.
  */
 export function clauseNumbers(text) {
@@ -176,7 +176,7 @@ const isLabel = (text) => {
   return words.length <= 4 && !LABEL_DENY.test(text) && !/[?]/.test(text);
 };
 
-/** "#176 card times", "#164", "date filter": one entry of a card list. */
+/** "#N card times", "#N", "date filter": one entry of a card list. */
 const isListEntry = (entry) => {
   const text = entry.trim();
   if (!text) return true;
@@ -184,7 +184,7 @@ const isListEntry = (entry) => {
   return ref ? isLabel(ref[1]) : isLabel(text);
 };
 
-/** A clause that is only a list ("#164, #159, #155"), continuing the pointer before it. */
+/** A clause that is only a list ("#N, #N, #N"), continuing the pointer before it. */
 const isListOnly = (clause) =>
   /#\d+/.test(clause) &&
   clause.split(",").every((entry) => /^\s*#\d+/.test(entry) && isListEntry(entry));
@@ -202,11 +202,9 @@ const headWords = (head) =>
     .filter(Boolean);
 
 /**
- * #177: what one clause points Rigo at, or null when it does anything else.
- * - "card": it says card(s); every number in it is a card waiting on him (`cards`, never just
- *   a waiting item), and there is at least one such card.
- * - "item": no card wording; it names a Work Item, and every number is one waiting on him.
- * `previous`: the kind of the clause before, which a bare list ("#164, #159 and #140") continues.
+ * What one clause points Rigo at: "card" (card wording; every number a waiting card), "item"
+ * (no card wording; every number a waiting Work Item), or null. `previous`: the kind before it,
+ * which a bare list ("#N, #N and #N") continues.
  */
 export function pointerKind(clause, { cards, waiting, previous = null }) {
   let text = String(clause ?? "")
@@ -241,7 +239,7 @@ export function pointerKind(clause, { cards, waiting, previous = null }) {
 }
 
 /**
- * #177: whether a reply line only points Rigo at what is already on his list: every clause a
+ * Whether a reply line only points Rigo at what is already on his list: every clause a
  * card or item pointer, every number checked against its own kind. No whole-line pass.
  */
 export function onlyPointers(text, { waiting = [], cards = null } = {}) {
@@ -249,7 +247,7 @@ export function onlyPointers(text, { waiting = [], cards = null } = {}) {
     cards: new Set(Array.isArray(cards) ? cards : []),
     waiting: new Set(waiting ?? []),
   };
-  // Dev thread's decision (#177, auditor round 5): pointers are statements. A line with a
+  // Dev thread's decision: pointers are statements. A line with a
   // question mark anywhere is never exempted here; only "?"-free lines can be pointers.
   if (String(text ?? "").includes("?")) return false;
   const clauses = clausesOf(withoutMarkdown(text));
@@ -287,7 +285,7 @@ export function unfiledQuestions({
     // Anything else on that line keeps the whole line an ask; when unsure, flag.
     if (proposed && BATCH_MENTION.test(plain))
       return !lineParts(plain).every((part) => approvalOnly(part, proposed));
-    // #54, #177: filed already only when every clause just points at what waits on Rigo (test
+    // Filed already only when every clause just points at what waits on Rigo (test
     // cards, or Work Items with a card, block or question open) and every number it names is one
     // of those. Naming a waiting item doesn't cover a question beside it. `cards` null: an older
     // hub; only item pointers count.
@@ -357,7 +355,7 @@ export function stopHookDecision({
 }) {
   if (!threadId || input?.stop_hook_active) return null;
   const older = asksToRemind({ asks, startedAt, rigoSpokeAt });
-  // #177: a helper's reply goes to its dev thread, which files what reaches Rigo.
+  // A helper's reply goes to its dev thread, which files what reaches Rigo.
   const unfiled = isHelperChat(threadId, parent)
     ? []
     : unfiledQuestions({ asks, startedAt, reply, waiting, batches, cards });

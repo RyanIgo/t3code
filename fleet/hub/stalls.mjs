@@ -97,7 +97,7 @@ export function planStallWake(state, threadId, at) {
   return state;
 }
 
-// #177: the one cap shared with workItems.mjs.
+// The one cap shared with workItems.mjs.
 const MAX_WAKES = MAX_PHONE_WAKES;
 const MERGED_NOTE = /^Merged into the dev branch at /;
 // The commit a merge note names ("Merged into the dev branch at <sha>").

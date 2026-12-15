@@ -77,7 +77,7 @@ export const BLOCK_WHERE = ["phone", "computer"];
 const LATER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** #8: how a message from the phone lands: after what the agent is on, or right away. */
 export const TELL_MODES = ["next", "now"];
-// #177: one cap for every wake queued on a chat (phone messages, audits, batch decisions,
+// One cap for every wake queued on a chat (phone messages, audits, batch decisions,
 // deploys, helper wakes), so no writer trims another's wakes with a smaller one.
 export const MAX_PHONE_WAKES = 20;
 
@@ -1048,7 +1048,7 @@ function changeItemsOnce(current, body, context) {
       handoffs,
     });
     if (!result.error) touch(state, null, at, by);
-    // #177: Rigo's Approve or Decline on the hub reached nobody: a batch is no item change, so
+    // Rigo's Approve or Decline on the hub reached nobody: a batch is no item change, so
     // the changes wake had nothing to say. Tell the dev thread once, with its next step.
     if (!result.error && result.batch && (op === "release-approve" || op === "release-decline"))
       tellAgent(state, batchDecisionMessage(result.batch), "next", { at, id: `batch-${id}` });
@@ -1896,32 +1896,32 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
   });
   if (outcome === "disputed")
     queueWake(state, {
-        id: `fleet-wake:audit-${item.id}-${id}`,
-        at,
-        mode: "queue",
-        kind: "audit-dispute",
-        text: [
-          `[Hub] The auditor disputed the agent check on #${item.number} ${item.title}.`,
-          `Your check (at ${check.build}): ${check.what}`,
-          `Why it doesn't hold: ${relayText(text)}`,
-          `Fix what it names, run the check again, then record it: node ~/.claude/skills/dev-desk/desk.mjs items verify ${item.number} "<what was checked>" --result "<command and its output>" --build <sha>`,
-          // #98: a helper built it: the fix goes back to that same helper, like a failed card.
-          ...(builtBy
-            ? [
-                `A helper built it (chat ${builtBy}): send it node ~/.claude/skills/dev-desk/desk.mjs items brief ${item.number} --fix as a follow-up (t3_thread_send), then verify the new build; the standing auditor re-checks that build.`,
-              ]
-            : []),
-        ].join("\n"),
+      id: `fleet-wake:audit-${item.id}-${id}`,
+      at,
+      mode: "queue",
+      kind: "audit-dispute",
+      text: [
+        `[Hub] The auditor disputed the agent check on #${item.number} ${item.title}.`,
+        `Your check (at ${check.build}): ${check.what}`,
+        `Why it doesn't hold: ${relayText(text)}`,
+        `Fix what it names, run the check again, then record it: node ~/.claude/skills/dev-desk/desk.mjs items verify ${item.number} "<what was checked>" --result "<command and its output>" --build <sha>`,
+        // #98: a helper built it: the fix goes back to that same helper, like a failed card.
+        ...(builtBy
+          ? [
+              `A helper built it (chat ${builtBy}): send it node ~/.claude/skills/dev-desk/desk.mjs items brief ${item.number} --fix as a follow-up (t3_thread_send), then verify the new build; the standing auditor re-checks that build.`,
+            ]
+          : []),
+      ].join("\n"),
     });
   else
-    // #177: a confirmed check passes the item, and nothing told the dev thread, which proposes
+    // A confirmed check passes the item, and nothing told the dev thread, which proposes
     // batches from passed items. One quiet wake, like a passed card's.
     queueWake(state, {
-        id: `fleet-wake:audit-${item.id}-${id}`,
-        at,
-        mode: "queue",
-        kind: "audit-confirmed",
-        text: `[Hub] The auditor confirmed the agent check on #${item.number} ${item.title}: it passed. Propose it in a release batch with the other passed items when it suits.`,
+      id: `fleet-wake:audit-${item.id}-${id}`,
+      at,
+      mode: "queue",
+      kind: "audit-confirmed",
+      text: `[Hub] The auditor confirmed the agent check on #${item.number} ${item.title}: it passed. Propose it in a release batch with the other passed items when it suits.`,
     });
   state.version = (state.version ?? 0) + 1;
   item.updatedAt = at;
@@ -2144,7 +2144,7 @@ export function phoneMessage(tell, text, item) {
   ].join("\n");
 }
 
-/** #177: the dev thread's wake when Rigo approves or declines one of its release batches. */
+/** The dev thread's wake when Rigo approves or declines one of its release batches. */
 export function batchDecisionMessage(batch) {
   const items = (batch.items ?? []).map((number) => `#${number}`).join(", ");
   const what = `batch #${batch.number}${items ? ` (${items})` : ""}`;
@@ -2482,16 +2482,16 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
     : "no release branch on record";
   const desk = "node ~/.claude/skills/dev-desk/desk.mjs items";
   queueWake(state, {
-      id: `fleet-wake:deployed-${deploy.id}-${id}`,
-      at,
-      mode: "queue",
-      kind: "deployed",
-      text: [
-        `[Hub] Deployed: release helper ${actor} reports deploy #${deploy.number} live${batch ? ` (batch #${batch.number})` : ""}: ${deploy.summary ?? "no summary"}`,
-        `Release: ${release}`,
-        ...lines,
-        `Next: check it from the system (the live build), merge the release branch back into the dev branch, then remove the shipped flags in one cleanup commit (${desk} release cleanup ${batch?.number ?? "<batch #>"}).`,
-      ].join("\n"),
+    id: `fleet-wake:deployed-${deploy.id}-${id}`,
+    at,
+    mode: "queue",
+    kind: "deployed",
+    text: [
+      `[Hub] Deployed: release helper ${actor} reports deploy #${deploy.number} live${batch ? ` (batch #${batch.number})` : ""}: ${deploy.summary ?? "no summary"}`,
+      `Release: ${release}`,
+      ...lines,
+      `Next: check it from the system (the live build), merge the release branch back into the dev branch, then remove the shipped flags in one cleanup commit (${desk} release cleanup ${batch?.number ?? "<batch #>"}).`,
+    ].join("\n"),
   });
 }
 

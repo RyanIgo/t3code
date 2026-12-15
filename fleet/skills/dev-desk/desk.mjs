@@ -370,8 +370,8 @@ async function asks(options) {
       signal: AbortSignal.timeout(4_000),
     });
     if (!response.ok) return;
-    // #98 gap 8: `batches` (proposed, on Rigo's list for his Approve) from a hub with the flag on.
-    // #177: `cards` (items with an untested test card) and `parent` (a helper's dev thread).
+    // `batches` (proposed, on Rigo's list for his Approve) from a hub with the flag on.
+    // `cards` (items with an untested test card) and `parent` (a helper's dev thread).
     const {
       asks: open,
       waiting,
@@ -384,7 +384,7 @@ async function asks(options) {
     if (input.stop_hook_active) {
       // The agent had its turn to file them: whatever it left goes to Rigo as it is.
       NodeFS.rmSync(pendingPath, { force: true });
-      // #177: a backup left by a turn that never got its continuation is not this turn's.
+      // A backup left by a turn that never got its continuation is not this turn's.
       if (pending && stalePending(pending)) return;
       // #90: a question naming no Work Item goes on the chat's pinned Agent asks entry; one that
       // names an item stays "from chat", beside that item.

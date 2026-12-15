@@ -114,7 +114,7 @@ export function waitingItemNumbers(state) {
 }
 
 /**
- * #177: the Work Items with a test card still waiting on Rigo. A reply line that only says "try
+ * The Work Items with a test card still waiting on Rigo. A reply line that only says "try
  * the test cards" (no item number) is filed already when this is not empty.
  */
 export function untestedCardItems(state) {
@@ -134,7 +134,7 @@ export function untestedCardItems(state) {
 }
 
 /**
- * #177: the dev thread a helper reports to, or null for a chat that talks to Rigo: the chat a
+ * The dev thread a helper reports to, or null for a chat that talks to Rigo: the chat a
  * delegated task came from, else the parent its desk role "helper" names. Deliberately narrow: a
  * ticket or repo chat launched under another chat still talks to Rigo.
  */
