@@ -251,8 +251,6 @@ const HUB_FLAGS = hubFlags({
 setStatusRule({ marks: HUB_FLAGS.oneStatus });
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
-// One rolling Next release, one press, one number, with its flag on (nextRelease.mjs).
-setNextRelease(HUB_FLAGS.nextRelease);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({
   environment: HUB_ENVIRONMENT,
@@ -3479,6 +3477,11 @@ await NodeFSP.mkdir(DATA_ROOT, { recursive: true, mode: 0o700 });
 const sqliteNotes = openNotesDb(NodePath.join(DATA_ROOT, "hub.sqlite"));
 if (sqliteNotes.importOnce(await readDocument("desknotes")))
   log("desknotes imported into hub.sqlite");
+// One rolling Next release, one press, one number, with its flag on (nextRelease.mjs). The moment
+// it first ran is kept once: what passed before it never turns into a ready release.
+if (HUB_FLAGS.nextRelease && !sqliteNotes.mark("rolling-since"))
+  sqliteNotes.setMark("rolling-since", new Date().toISOString());
+setNextRelease(HUB_FLAGS.nextRelease, { since: sqliteNotes.mark("rolling-since") });
 // Which store holds the notes (hubStore.mjs): HUB_STORE=sqlite|shadow|pg; unset, shadow when
 // HUB_DATABASE_URL is set and SQLite when it isn't; always SQLite on a preview. Postgres's settings are parsed here, once, and a bad one stops the start.
 const STORE_MODE = storeMode({

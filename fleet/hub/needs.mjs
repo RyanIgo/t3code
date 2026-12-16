@@ -6,6 +6,7 @@
 import { projectApp } from "./chatSummary.mjs";
 import { needsYouCount, testCardsWaiting } from "./oneAsk.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
+import { passedAt } from "./releaseBatches.mjs";
 import { nextReleaseOn, releaseOfDeploy } from "./deployPick.mjs";
 import { entryView } from "./entryHistory.mjs";
 import { nextKey, nextReady, olderKey, olderWaits } from "./nextRelease.mjs";
@@ -293,7 +294,9 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             item: null,
             batch: nextKey(next.number),
             ...releaseEntry(state, next.number, next.items),
-            at: next.items.map((n) => passedAt(state, n)).reduce((a, b) => (a > b ? a : b), ""),
+            at: next.items
+              .map((n) => passedAt(state.items.find((entry) => entry.number === n)))
+              .reduce((a, b) => (a > b ? a : b), ""),
           },
           "pre-release",
         ),
@@ -444,13 +447,6 @@ function releaseEntry(state, number, items) {
     text: `Release ${number} is ready to deploy`,
     options: ["Deploy"],
   };
-}
-
-/** When the item passed (its latest result, or the auditor's confirmation). */
-function passedAt(state, n) {
-  const item = (state?.items ?? []).find((entry) => entry.number === n);
-  const result = (item?.comments ?? []).findLast((comment) => comment.kind === "result");
-  return result?.at ?? item?.check?.audit?.at ?? item?.updatedAt ?? "";
 }
 
 /** Entry rules: a release batch's entry, built from the batch: what each answer does and ships. */

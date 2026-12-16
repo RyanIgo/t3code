@@ -71,12 +71,14 @@ function blockedBy(state, items) {
       .flatMap((deploy) => namedBatch(state, deploy.batch ?? deploy.requestBatch)?.items ?? []),
   );
   const older = olderReleases(state);
+  // Passed before this flow and never recorded live: listed on Deploys, never in the way.
+  const earlier = new Set(passedWaiting(state, { earlier: true }));
   const numbers = [
     ...new Set([
       ...unflaggedBlockers(state).map((item) => item.number),
       ...propositionRiders(state.items, items).map((item) => item.number),
     ]),
-  ].filter((n) => !ahead.has(n) && !items.includes(n));
+  ].filter((n) => !ahead.has(n) && !earlier.has(n) && !items.includes(n));
   return numbers.map((n) => {
     const item = byNumber.get(n);
     const first = older.find((batch) => batch.items.includes(n));
@@ -116,6 +118,8 @@ export function nextRelease(state) {
     // Past what one release carries: these go in the one after.
     later: waiting.slice(MAX_ITEMS),
     out: passedWaiting(state, { leftOut: true }).filter((n) => out.has(n)),
+    // Passed before this flow was on: in only if someone adds it.
+    earlier: passedWaiting(state, { earlier: true }),
     blocked: blockedBy(state ?? {}, items),
     older: olderReleases(state).map((batch) => {
       return { id: batch.id, number: batch.number, ...olderWaits(state, batch) };
@@ -243,6 +247,7 @@ export function brokenItems(state, batch) {
 /** Leaving an item out of the Next release, putting it back, and Later on its Needs you entry. */
 export function changeNext(state, body, { rigo }) {
   if (body.op === "release-propose") return explainNext(state, body, { rigo });
+  if (body.op === "release-add") return addEarlier(state, body);
   if (!rigo) return { error: "Only Rigo changes what goes in the next release." };
   if (body.op === "release-override")
     return { error: "There is no batch step to override: press Deploy on the next release." };
@@ -275,6 +280,21 @@ export function changeNext(state, body, { rigo }) {
   return { state, item };
 }
 
+/** Rigo, or the dev thread, adds an item that passed before this flow; it still takes his press. */
+function addEarlier(state, body) {
+  const item = (state.items ?? []).find(
+    (entry) => entry.id === body.item || entry.number === Number(body.item),
+  );
+  if (!item) return { error: `No work item ${body.item ?? ""} in this chat.` };
+  if (!passedWaiting(state, { earlier: true }).includes(item.number))
+    return {
+      error: `#${item.number} isn't one that passed earlier and waits: items release show lists those.`,
+    };
+  state.nextRelease ??= {};
+  state.nextRelease.added = [...new Set([...(state.nextRelease.added ?? []), item.number])];
+  return { state, item };
+}
+
 /** `items release propose` from any desk tool: nothing to propose; say where each item stands. */
 function explainNext(state, body, { rigo }) {
   if (rigo) return { error: "Nothing to propose: press Deploy on the next release." };
@@ -293,6 +313,8 @@ function explainNext(state, body, { rigo }) {
     if (open) return `#${n} is in release ${open.number}`;
     const item = byNumber.get(n);
     if (item.deployedAt || item.live) return `#${n} is live`;
+    if (next.earlier.includes(n))
+      return `#${n} passed before this flow was on, so it isn't in it: items release add ${n}, or if it is already live, items flag ${n} live <build>`;
     return `#${n} hasn't passed yet; it joins by itself when it does`;
   });
   return {

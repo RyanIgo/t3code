@@ -763,6 +763,8 @@ export interface NextRelease {
   readonly later: ReadonlyArray<number>;
   /** Passed, and Rigo left them out. */
   readonly out: ReadonlyArray<number>;
+  /** Passed before this flow was on: in only if he adds one. */
+  readonly earlier: ReadonlyArray<number>;
   /** Work with no flag that would ship unlisted; `carry`: he can name it and ship anyway. */
   readonly blocked: ReadonlyArray<{
     readonly item: number;
@@ -787,6 +789,7 @@ function parseNextRelease(raw: unknown): NextRelease | null {
     items: numbers(entry.items),
     later: numbers(entry.later),
     out: numbers(entry.out),
+    earlier: numbers(entry.earlier),
     blocked: rows(entry.blocked).map((row) => ({
       item: num(row.item),
       why: str(row.why),

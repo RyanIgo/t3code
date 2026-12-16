@@ -47,10 +47,17 @@ export const deployNextOn = () => deployNext || oneRelease;
 
 // With flag 3849e441fd42: one rolling Next release, shipped by one press under one number.
 let oneRelease = false;
-/** The hub's flag, from hubFlags. The queue (Deploy next) comes with it. */
-export function setNextRelease(on) {
+let oneReleaseSince = Infinity;
+/**
+ * The hub's flag, from hubFlags. The queue (Deploy next) comes with it. `since`: when this hub
+ * first ran with it on; without one, nothing already passed joins a release by itself.
+ */
+export function setNextRelease(on, { since = null } = {}) {
   oneRelease = on === true;
+  const at = Date.parse(since ?? "");
+  oneReleaseSince = Number.isFinite(at) ? at : Infinity;
 }
+export const nextReleaseSince = () => oneReleaseSince;
 export const nextReleaseOn = () => oneRelease;
 
 /** One above every batch and deploy number so far, so a new release never reuses an old one. */

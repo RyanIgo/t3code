@@ -1,6 +1,7 @@
 import {
   CheckIcon,
   PackageCheckIcon,
+  PlusIcon,
   RocketIcon,
   ShieldAlertIcon,
   Undo2Icon,
@@ -216,6 +217,8 @@ export function NextReleaseView(props: {
   readonly onUndo: () => Promise<void>;
   readonly onLeaveOut: (item: number) => Promise<void>;
   readonly onPutBack: (item: number) => Promise<void>;
+  /** Puts in an item that passed before this flow was on. */
+  readonly onAdd: (item: number) => Promise<void>;
   /** Takes back a release from before this view, so its items join the next one. */
   readonly onMoveToNext: (batch: string) => Promise<void>;
   readonly onOpenItem: (id: string) => void;
@@ -358,6 +361,29 @@ export function NextReleaseView(props: {
               )}
             </ul>
           </div>
+        ) : null}
+        {next.earlier.length > 0 ? (
+          <details className="mt-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer">
+              {next.earlier.length} passed earlier, not in this release
+            </summary>
+            <ul className="mt-1 text-sm">
+              {next.earlier.map((n) =>
+                row(
+                  n,
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={busy}
+                    aria-label={`Add #${n}`}
+                    onClick={() => run(() => props.onAdd(n))}
+                  >
+                    <PlusIcon /> Add
+                  </Button>,
+                ),
+              )}
+            </ul>
+          </details>
         ) : null}
       </section>
 

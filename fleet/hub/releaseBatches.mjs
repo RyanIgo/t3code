@@ -12,6 +12,7 @@ import {
   deployNextOn,
   nextNumber,
   nextReleaseOn,
+  nextReleaseSince,
   mayReleaseNow,
   namedBatch,
   runningDeploy,
@@ -484,9 +485,10 @@ export function recordBypass(state, batch, { at, id, who, by, reason: why, unpas
 
 /**
  * Passed items waiting for a release. What the running deploy ships is out of it until that fails.
- * With one rolling release, so is what an open release carries and what Rigo left out.
+ * With one rolling release, so is what an open release carries, what Rigo left out, and what
+ * passed before the flow was on (`earlier` gives exactly those instead).
  */
-export const passedWaiting = (state, { leftOut = false } = {}) => {
+export const passedWaiting = (state, { leftOut = false, earlier = false } = {}) => {
   const running = deployNextOn() ? runningDeploy(state) : null;
   const taken = new Set(running ? (namedBatch(state, running.batch)?.items ?? []) : []);
   if (nextReleaseOn()) {
@@ -497,10 +499,37 @@ export const passedWaiting = (state, { leftOut = false } = {}) => {
   }
   return (state.items ?? [])
     .filter(
-      (item) => !taken.has(item.number) && stillPassed(item) && !item.deployedAt && !item.live,
+      (item) =>
+        !taken.has(item.number) &&
+        stillPassed(item) &&
+        !item.deployedAt &&
+        !item.live &&
+        (!nextReleaseOn() || joinsByItself(state, item) !== earlier),
     )
     .map((item) => item.number);
 };
+
+/** When the item passed: its latest result, or the auditor's confirmation if that is later. */
+export function passedAt(item) {
+  const result = (item?.comments ?? []).findLast((comment) => comment.kind === "result");
+  return [result?.at, item?.check?.audit?.at].filter(Boolean).toSorted().at(-1) ?? "";
+}
+
+/**
+ * Whether a passed item belongs in the rolling release: it passed since the flow was on, was in a
+ * release still open then, or was added by hand.
+ */
+function joinsByItself(state, item) {
+  const since = nextReleaseSince();
+  if (Date.parse(passedAt(item)) >= since) return true;
+  if ((state.nextRelease?.added ?? []).includes(item.number)) return true;
+  return (state.batches ?? []).some(
+    (batch) =>
+      (batch.items ?? []).includes(item.number) &&
+      ["withdrawn", "declined"].includes(batch.status) &&
+      Date.parse(batch.log?.at(-1)?.at ?? "") >= since,
+  );
+}
 
 /** What Rigo left out, with every item on the same flag: the flag is what turns the work on. */
 export function leftOutItems(state) {
@@ -634,7 +663,13 @@ export function releaseVerdict(item, batch, mergeChecks) {
   if (!shas.every(covered))
     return { outside: false, why: `a merge recorded on it wasn't checked against ${at}` };
   if (seen.verdict === "outside") return { outside: true, why: null };
-  if (seen.verdict === "inside") return { outside: false, why: `its merge is in ${at}` };
+  if (seen.verdict === "inside")
+    return {
+      outside: false,
+      inside: true,
+      live: seen.live === true,
+      why: `its merge is in ${at}`,
+    };
   return {
     outside: false,
     why: `the check couldn't tell whether ${at} holds its merge${text(seen.why) ? ` (${text(seen.why)})` : ""}`,
@@ -662,13 +697,17 @@ export function bindBatch(state, deploy, batchId, { at, who, mergeChecks = [] } 
   if (blockers.length) return { error: blockerError(blockers) };
   // Passed work with no flag that his press didn't list: the cut refuses it, and so does the hub.
   if (batch && nextReleaseOn()) {
+    const earlier = new Set(passedWaiting(state, { earlier: true }));
     const unseen = propositionRiders(state.items, batch.items)
       .filter((item) => !(batch.bypass?.carried ?? []).includes(item.number))
       .map((item) => ({ item, verdict: releaseVerdict(item, batch, mergeChecks) }))
-      .filter(({ verdict }) => !verdict.outside);
+      // Passed before this flow: most are live with no record, so only git's proof stops it.
+      .filter(({ item, verdict }) =>
+        earlier.has(item.number) ? verdict.inside && !verdict.live : !verdict.outside,
+      );
     if (unseen.length)
       return {
-        error: `${unseen.map(({ item, verdict }) => `#${item.number} ${item.title} (${verdict.why})`).join("; ")}: has no release flag and isn't in batch #${batch.number}, so it would ship live without Rigo seeing it. Start from a checkout of the repo with the current desk tool, so git can show its merge is outside the release.`,
+        error: `${unseen.map(({ item, verdict }) => `#${item.number} ${item.title} (${verdict.why})`).join("; ")}: has no release flag and isn't in batch #${batch.number}, so it would ship live without Rigo seeing it. Start from a checkout of the repo with the current desk tool, so git can show its merge is outside the release; if it is inside, Undo, then add it (items release add <n>) or record it live (items flag <n> live <build>).`,
       };
   }
   if (!batch)

@@ -1105,9 +1105,13 @@ function changeItemsOnce(current, body, context) {
     });
   if (
     nextReleaseOn() &&
-    (["release-propose", "release-override", "release-leave-out", "release-put-back"].includes(
-      op,
-    ) ||
+    ([
+      "release-propose",
+      "release-override",
+      "release-leave-out",
+      "release-put-back",
+      "release-add",
+    ].includes(op) ||
       (op === "release-snooze" && body.batch === nextKey(nextNumber(state))))
   ) {
     if (helper) return { error: "A helper never changes a release; the dev thread does." };

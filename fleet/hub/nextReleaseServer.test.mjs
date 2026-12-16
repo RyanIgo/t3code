@@ -5,6 +5,7 @@ import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -29,9 +30,9 @@ const DEV = "thread:dev-thread-0180";
 const HEADERS = { "content-type": "application/json", "tailscale-user-login": "rigo@example.com" };
 const PAGE = { ...HEADERS, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
 
-beforeAll(async () => {
-  data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-180-"));
+const startHub = async () => {
   port = await freePort();
+  output = "";
   hub = NodeChildProcess.spawn(
     process.execPath,
     [new URL("./server.mjs", import.meta.url).pathname],
@@ -62,6 +63,11 @@ beforeAll(async () => {
     hub.stderr.on("data", take);
     hub.once("exit", (code) => reject(new Error(`hub exited (${code}):\n${output}`)));
   });
+};
+
+beforeAll(async () => {
+  data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-180-"));
+  await startHub();
 });
 
 beforeAll(async () => {
@@ -95,19 +101,19 @@ const call = async (path, { method = "GET", headers = HEADERS, body } = {}) => {
   return { status: answer.status, body: await answer.json() };
 };
 const CHAT = { ...HEADERS, "x-t3-thread": DEV };
-const passed = (number) => ({
+const passed = (number, at = "2999-01-01T00:00:00.000Z") => ({
   id: `wi_${number}`,
   number,
   title: `Item ${number}`,
   status: "done",
   flagged: true,
   comments: [
-    { id: `t${number}`, kind: "test", by: "agent", at: "2026-12-16T16:00:00.000Z", text: "Look" },
+    { id: `t${number}`, kind: "test", by: "agent", at, text: "Look" },
     {
       id: `r${number}`,
       kind: "result",
       by: "Rigo",
-      at: "2026-12-16T16:01:00.000Z",
+      at,
       testId: `t${number}`,
       outcome: "pass",
     },
@@ -144,7 +150,7 @@ describe("one rolling release, through the hub", () => {
       [DEV]: {
         version: 1,
         humanVersion: 1,
-        items: [passed(1), passed(2)],
+        items: [passed(1), passed(2), passed(5, "2026-12-04T12:00:00.000Z")],
         batches: [{ id: "b52", number: 52, status: "used", items: [9], deploy: "d71", log: [] }],
         deploys: [
           { id: "d71", number: 71, status: "done", batch: "b52", steps: [], items: [9], prs: [] },
@@ -157,7 +163,11 @@ describe("one rolling release, through the hub", () => {
       body: { baseVersion: record.version, document: JSON.stringify(doc) },
     });
     expect(saved.status).toBe(200);
-    expect((await view()).nextRelease).toMatchObject({ number: 72, items: [1, 2] });
+    expect((await view()).nextRelease).toMatchObject({
+      number: 72,
+      items: [1, 2],
+      earlier: [5],
+    });
 
     expect(await desk("release", "show")).toContain("Next: Release 72: #1, #2");
     expect(await desk("release", "propose", "--items", "1,2", "Two")).toContain("#1 is in it");
@@ -180,5 +190,24 @@ describe("one rolling release, through the hub", () => {
     const shown = await desk("release", "show");
     expect(shown).toContain("release 72");
     expect(shown).not.toMatch(/batch #/i);
+
+    expect(await desk("release", "add", "5")).toContain("#5 is in the next release");
+    expect((await view()).nextRelease).toMatchObject({ items: [5], earlier: [] });
+  });
+
+  it("keeps the moment it was switched on through a restart", async () => {
+    const since = () => {
+      const db = new NodeSqlite.DatabaseSync(NodePath.join(data, "hub.sqlite"), { readOnly: true });
+      const row = db.prepare("SELECT value FROM meta WHERE name = 'mark:rolling-since'").get();
+      db.close();
+      return row.value;
+    };
+    const before = since();
+    expect(Date.parse(before)).toBeGreaterThan(0);
+    const gone = new Promise((resolve) => hub.once("close", resolve));
+    hub.kill();
+    await gone;
+    await startHub();
+    expect(since()).toBe(before);
   });
 });

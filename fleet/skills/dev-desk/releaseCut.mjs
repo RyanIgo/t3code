@@ -392,6 +392,27 @@ export function checkReleaseFix({ cwd, branch, recorded, at }) {
 
 const ITEM_PASSED = (item) => item?.status === "done" && !item.wontDo;
 
+/** The release commit of the last batch that went live here, or null. */
+const liveCommit = (state) =>
+  (state?.batches ?? []).findLast((b) => b.status === "used" && b.release?.commit)?.release
+    .commit ?? null;
+
+/**
+ * Riders that passed before the rolling release was on (the view's `nextRelease.earlier`): most are
+ * live with no record, so one stays only when git shows the cut holds it and the last live release
+ * doesn't.
+ */
+export function ridersNotLive(riders, state, commit, isAncestor) {
+  const earlier = new Set(state?.nextRelease?.earlier ?? []);
+  const live = liveCommit(state);
+  return riders.filter((item) => {
+    if (!earlier.has(item.number)) return true;
+    const shas = (item.merges ?? []).map((entry) => entry?.sha).filter(Boolean);
+    const inCut = shas.some((sha) => isAncestor(sha, commit) === true);
+    return inCut && !(live && shas.every((sha) => isAncestor(sha, live) === true));
+  });
+}
+
 /**
  * For deploy start, which unflagged unpassed merged items each cut batch's
  * release commit holds. `isAncestor(sha, commit)` answers true, false, or null (git couldn't tell).
@@ -408,6 +429,7 @@ export function releaseMergeChecks(state, isAncestor) {
       !item.reverted &&
       (item.merges ?? []).some((entry) => entry?.sha),
   );
+  const live = liveCommit(state);
   const commits = [
     ...new Set(
       (state?.batches ?? [])
@@ -421,7 +443,13 @@ export function releaseMergeChecks(state, isAncestor) {
       const shas = item.merges.map((entry) => entry?.sha).filter(Boolean);
       const answers = shas.map((sha) => isAncestor(sha, commit));
       if (answers.some((answer) => answer === true))
-        return { item: item.number, shas, verdict: "inside" };
+        return {
+          item: item.number,
+          shas,
+          verdict: "inside",
+          // Already in the last release that went live, so this one can't make it any more live.
+          ...(live && shas.every((sha) => isAncestor(sha, live) === true) ? { live: true } : {}),
+        };
       if (answers.every((answer) => answer === false))
         return { item: item.number, shas, verdict: "outside" };
       return {
