@@ -1,4 +1,5 @@
-import type { WorkItem } from "../workItems/workItems";
+import type { LiveRuns, WorkItem } from "../workItems/workItems";
+import { liveTag, type LiveTag } from "../workItems/liveState";
 import { bestChat } from "../phoneRepos/chatPresence";
 import type { Agent, AgentRole, BacklogItem, BacklogLane } from "../phoneRepos/phoneReposData";
 
@@ -24,6 +25,8 @@ export interface RepoItemRow {
   readonly item: WorkItem;
   /** #10: the agent has it, nothing for Rigo to do; shown greyed. */
   readonly muted: boolean;
+  /** what is really happening on it (the chat list's rule); null unless asked for (live). */
+  readonly tag: LiveTag | null;
 }
 
 /**
@@ -36,7 +39,11 @@ export function repoWorkItems(
     readonly environmentId: string | null;
     readonly chat: string | null;
     readonly items: ReadonlyArray<WorkItem>;
+    /** The chat's live runs (its Work Items meta), for each row's tag. */
+    readonly runs?: LiveRuns | null | undefined;
   }>,
+  live = false,
+  now: Date = new Date(),
 ): ReadonlyArray<RepoItemRow> {
   return chats
     .flatMap((chat) =>
@@ -48,6 +55,7 @@ export function repoWorkItems(
           chat: chat.chat,
           item,
           muted: item.summary.move === "agent",
+          tag: live ? liveTag(item, chat.runs ?? null, now) : null,
         })),
     )
     .toSorted(

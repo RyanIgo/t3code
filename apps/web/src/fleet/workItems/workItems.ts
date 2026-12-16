@@ -108,15 +108,20 @@ export function pillLabel(move: ItemMove, wontDo?: string | null, toTest = 0): s
  * test, a question to answer), else that nothing is; null when the item needs nothing said.
  */
 export function nextFallback(item: {
-  readonly summary: Pick<ItemSummary, "toTest" | "questions" | "blocked">;
+  readonly summary: Pick<ItemSummary, "toTest" | "questions" | "blocked" | "needsYou">;
   readonly forYou: { readonly missing: boolean };
+  readonly reviews?: number | undefined;
 }): string | null {
   const { toTest, questions, blocked } = item.summary;
+  const marks = item.summary.needsYou ? (item.reviews ?? 0) : 0;
   if (toTest > 0) return toTest === 1 ? "Test the check below" : `Test the ${toTest} checks below`;
   if (questions > 1) return `Answer the agent's ${questions} questions`;
   if (questions > 0 || blocked === "question") return "Answer the agent's question";
   if (blocked === "approval") return "Approve or decline what the agent asked";
   if (blocked) return "Read what the agent raised";
+  // Pages waiting for his marks make the item his (the hub's rule, behind its flag).
+  if (marks > 0)
+    return marks === 1 ? "Mark the page the agent sent" : `Mark the ${marks} pages the agent sent`;
   return item.forYou.missing
     ? "Nothing is waiting on you; the agent hasn't said what's next."
     : null;

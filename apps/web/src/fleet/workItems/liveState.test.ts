@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { liveGroups, liveTag, liveTags, nothingForYouLive, readyToRelease } from "./liveState";
+import {
+  liveGroups,
+  liveTag,
+  liveTags,
+  nothingForYouLive,
+  readyToRelease,
+  shownStatus,
+} from "./liveState";
 import { parseItemsMeta, parseWorkItems, type LiveRuns, type WorkItem } from "./workItems";
 
 const NOW = new Date("2026-12-15T18:00:00Z");
@@ -199,5 +206,33 @@ describe("parsing what the hub adds", () => {
     });
     expect(parsed.helperThreads).toEqual(["h1", "h2", HELPER]);
     expect(parsed).toMatchObject({ reviews: 1, passed: true, handedBackAt: ago(3) });
+  });
+});
+
+// An item waiting for marks: the card, the list, the repo page and the phone show one status.
+describe("shownStatus: one pill on every screen", () => {
+  it("shows Waiting on you for an agent item waiting for marks, from the hub's rule", () => {
+    // The hub (flag on) counts the open marks as Rigo's: the plain pill already says so.
+    const marks = item({ reviews: 1 }, { move: "you", needsYou: true });
+    const tag = liveTag(marks, runs({}, { run: "working", at: ago(1) }), NOW);
+    expect(shownStatus(tag)).toBeNull();
+    // An older hub: the list's own reading of the marks, which the card now shares.
+    const older = item({ reviews: 1 });
+    expect(shownStatus(liveTag(older, runs({}), NOW))).toEqual({
+      label: "Waiting on you",
+      move: "you",
+    });
+  });
+
+  it("says Agent working only while something runs, else Agent idle", () => {
+    const own = item({});
+    expect(shownStatus(liveTag(own, runs({}, { run: "working", at: ago(1) }), NOW))).toEqual({
+      label: "Agent working",
+      move: "agent",
+    });
+    expect(shownStatus(liveTag(own, runs({}, { run: "idle", at: ago(9) }), NOW))).toEqual({
+      label: "Agent idle",
+      move: "agent",
+    });
   });
 });

@@ -108,6 +108,7 @@ import {
   markAgentRead,
   planWake,
   resettleAll,
+  setStatusRule,
   wakeDue,
   MODE_ASK,
   modeOf,
@@ -239,6 +240,8 @@ const HUB_FLAGS = hubFlags({
   flags: RELEASE_FLAGS,
   env: process.env,
 });
+// marks waiting on Rigo count as his move on every screen, with the flag on.
+setStatusRule({ marks: HUB_FLAGS.oneStatus });
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({
   environment: HUB_ENVIRONMENT,

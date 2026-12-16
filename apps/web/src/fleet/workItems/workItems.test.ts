@@ -656,10 +656,15 @@ describe("chatItemCounts", () => {
 
 describe("For you's next step when the agent hasn't set one (#61)", () => {
   const item = (
-    summary: { toTest?: number; questions?: number; blocked?: "question" | "stuck" | null },
+    summary: {
+      toTest?: number;
+      questions?: number;
+      blocked?: "question" | "stuck" | null;
+      needsYou?: boolean;
+    },
     missing = true,
   ) => ({
-    summary: { toTest: 0, questions: 0, blocked: null, ...summary },
+    summary: { toTest: 0, questions: 0, blocked: null, needsYou: false, ...summary },
     forYou: { missing },
   });
 
@@ -676,6 +681,19 @@ describe("For you's next step when the agent hasn't set one (#61)", () => {
       "Nothing is waiting on you; the agent hasn't said what's next.",
     );
     expect(nextFallback(item({}, false))).toBeNull();
+  });
+
+  it("points at the page to mark when the hub makes marks his, never 'nothing is waiting'", () => {
+    const marks = (reviews: number, needsYou: boolean) => ({
+      ...item({ needsYou }),
+      reviews,
+    });
+    expect(nextFallback(marks(1, true))).toBe("Mark the page the agent sent");
+    expect(nextFallback(marks(2, true))).toBe("Mark the 2 pages the agent sent");
+    // The hub's flag off: marks aren't his move yet, so the old words stay.
+    expect(nextFallback(marks(1, false))).toBe(
+      "Nothing is waiting on you; the agent hasn't said what's next.",
+    );
   });
 });
 

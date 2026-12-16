@@ -90,6 +90,20 @@ export function liveTag(item: WorkItem, runs: LiveRuns | null, now: Date): LiveT
   };
 }
 
+/** the flag that makes every screen show an item's status by the one rule. */
+export const ONE_STATUS_FLAG = "38a264c971a0";
+
+/**
+ * what an item's status pill shows, the one rule for the card, the list and the phone: the
+ * hub's whose-move (it counts open checks, questions, raised blocks and marks to give as Rigo's),
+ * refined for the agent's lane by what is really running (liveTag). null keeps the plain pill.
+ */
+export function shownStatus(
+  tag: LiveTag | null | undefined,
+): { readonly label: string; readonly move: ItemMove } | null {
+  return tag ? { label: tag.label, move: tag.move } : null;
+}
+
 /** Each item's tag by id (items keeping their usual pill are left out). */
 export function liveTags(
   items: ReadonlyArray<WorkItem>,
