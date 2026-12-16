@@ -71,6 +71,13 @@ const Need = Schema.Struct({
   deployed: Schema.optional(Schema.String),
   /** #68: a release batch waiting for Rigo's Approve; older hubs leave it out. */
   batch: Schema.optional(Schema.String),
+  /** A release one press ships: its number and every item in it; older hubs leave it out. */
+  release: Schema.optional(
+    Schema.Struct({
+      number: Schema.Number,
+      items: Schema.Array(Schema.Struct({ number: Schema.Number, title: Schema.String })),
+    }),
+  ),
   /** #68: a helper still quiet after its dev thread was woken; older hubs leave it out. */
   stalled: Schema.optional(Schema.Boolean),
   /** A question the agent left only in its chat reply (#54); older hubs leave it out. */
@@ -370,6 +377,9 @@ export function needAnswerBody(
     readonly deploy?: string | undefined;
     readonly deployed?: string | undefined;
     readonly batch?: string | undefined;
+    readonly release?:
+      | { readonly number: number; readonly items: ReadonlyArray<{ readonly number: number }> }
+      | undefined;
     readonly stalled?: boolean | undefined;
     readonly chatAsk?: string | undefined;
     readonly question?: string | undefined;
@@ -381,6 +391,14 @@ export function needAnswerBody(
   if (need.deploy !== undefined) return { op: "deploy-ack", deploy: need.deploy };
   // #84: seeing the deployed notice clears it.
   if (need.deployed !== undefined) return { op: "deploy-ack", deploy: need.deployed };
+  // Exactly what the entry listed: the hub refuses it if the release changed since.
+  if (need.release !== undefined)
+    return {
+      op: "deploy-request",
+      urgency: "now",
+      release: need.release.number,
+      items: need.release.items.map((item) => item.number),
+    };
   if (need.batch !== undefined)
     return { op: answer === "Approve" ? "release-approve" : "release-decline", batch: need.batch };
   if (need.chatAsk !== undefined) return { op: "chat-ask-answer", chatAsk: need.chatAsk, answer };
@@ -552,6 +570,7 @@ export const NEED_TYPE_LABEL: Record<NeedType, string> = {
 export function needTag(need: Need): string {
   if (need.deploy !== undefined) return "Deploy failed";
   if (need.deployed !== undefined) return "Deployed";
+  if (need.release !== undefined) return "Release";
   if (need.batch !== undefined) return "Release batch";
   if (need.chatAsk !== undefined) return "From chat";
   return NEED_LABEL[need.kind];

@@ -196,7 +196,7 @@ export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}
   const at = `--chat ${chat}`;
   const release = batch.release;
   const items = (batch.items ?? []).map((n) => `#${n}`).join(", ");
-  return [
+  const lines = [
     `You are the release helper for release batch #${batch.number} (id ${batch.id}) of the dev thread ${chat}.`,
     `Rigo approved it: ${batch.summary} (${items || "no items"}).`,
     release
@@ -222,9 +222,13 @@ export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}
     "4. Then end with: what went out (each item and its commit), what you verified and how, and anything left (each machine still to install; the dev thread asks for it once its chat is idle).",
     "",
     "Never: deploy anything but this batch, change code (a fix found during the release goes back to the dev thread), merge anything (the dev thread merges the release branch back and cleans up the flags), ask Rigo to approve anything (you were handed an approved batch; a critical change that needs his go-ahead: record it with deploy step, stop, and report to the dev thread), mark items done or post test cards.",
+    batch.rolling
+      ? "Recording it failed or rolled back ends this release: its items wait for Rigo's next press. Put the last good release back before you record it; for a build break, stop and tell the dev thread while the deploy is still open, so the fix goes on this release's branch."
+      : "",
   ]
     .filter((line) => line !== "")
     .join("\n");
+  return releaseWords(batch.rolling === true, lines);
 }
 
 /**
@@ -236,4 +240,27 @@ export function releaseStepsFrom(text) {
     .split("\n")
     .find((entry) => /\bone release is:/i.test(entry));
   return line ? line.replace(/^\s*[-*]\s*/, "").trim() : null;
+}
+
+/**
+ * Text about release batches in Rigo's one number ("Release 72"), when the hub runs one rolling
+ * release (`hubFlags.nextRelease`). Commands (--batch, <batch #>), ids and branches stay.
+ */
+export function releaseWords(on, text) {
+  if (!on || typeof text !== "string") return text;
+  const word = (whole, rest) => (/^[A-Z]/.test(whole) ? `Release${rest}` : `release${rest}`);
+  return text
+    .replace(/(?<![-\w<])(?:release )?batch #?(\d+)/gi, (whole, n) => word(whole, ` ${n}`))
+    .replace(/(?<![-\w<])release batch\b(?! #>)/gi, (whole) => word(whole, ""));
+}
+
+/** The rolling Next release as desk prints it: what's in it and what holds it back. */
+export function nextReleaseLines(next) {
+  if (!next) return [];
+  const list = (numbers) => numbers.map((n) => `#${n}`).join(", ");
+  return [
+    `Next: Release ${next.number}: ${next.items.length ? list(next.items) : "nothing has passed yet"} · ships when Rigo presses Deploy`,
+    ...(next.out?.length ? [`  Rigo left out: ${list(next.out)}`] : []),
+    ...(next.blocked ?? []).map((entry) => `  Blocked: #${entry.item} ${entry.why}`),
+  ];
 }

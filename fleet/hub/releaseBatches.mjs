@@ -482,11 +482,8 @@ export function recordBypass(state, batch, { at, id, who, by, reason: why, unpas
 }
 
 /**
- * Passed items no deploy has shipped yet: what a batch may carry. Only items a check actually
- * passed (a passed test card, or the auditor's confirmation) that aren't live already or
- * reverted: a Done set by hand with nothing tested, or one marked live, stays out. So does what
- * the running deploy is shipping (it comes back if that deploy fails). With one rolling release,
- * so does what any open release carries and what Rigo left out (`leftOut` keeps those in).
+ * Passed items waiting for a release. What the running deploy ships is out of it until that fails.
+ * With one rolling release, so is what an open release carries and what Rigo left out.
  */
 export const passedWaiting = (state, { leftOut = false } = {}) => {
   const running = deployNextOn() ? runningDeploy(state) : null;
@@ -499,8 +496,7 @@ export const passedWaiting = (state, { leftOut = false } = {}) => {
   }
   return (state.items ?? [])
     .filter(
-      (item) =>
-        !taken.has(item.number) && stillPassed(item) && !item.deployedAt && !item.live,
+      (item) => !taken.has(item.number) && stillPassed(item) && !item.deployedAt && !item.live,
     )
     .map((item) => item.number);
 };

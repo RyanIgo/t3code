@@ -8,7 +8,7 @@ import { needsYouCount, testCardsWaiting } from "./oneAsk.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
 import { nextReleaseOn } from "./deployPick.mjs";
 import { entryView } from "./entryHistory.mjs";
-import { nextKey, nextReady, releaseWords } from "./nextRelease.mjs";
+import { nextKey, nextReady, olderKey, releaseWords } from "./nextRelease.mjs";
 import { byNeedOrder, itemLive, sameQuestion, typeOf } from "./needTypes.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
@@ -308,7 +308,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
               id: `${threadId}:batch-${batch.id}`,
               ...where,
               item: null,
-              batch: batch.id,
+              // Not the batch's own id: a page from before the flag sends Deploy as a decline.
+              batch: olderKey(batch.id),
               ...releaseEntry(state, batch.number, batch.items),
               at: batch.proposedAt,
             },

@@ -392,7 +392,7 @@ export function classify(command, depth = 0) {
   }
   // Only a line that sends a request (curl, desk.mjs, fetch) can approve a batch or ask the
   // machines to update; the whole text is checked then, since the body may be piped or a heredoc.
-  if (sends && /release-(approve|decline)/.test(text))
+  if (sends && /release-(approve|decline|leave-out|put-back)/.test(text))
     findings.push({ rule: "approve", what: "approving or declining a release batch", block: true });
   if (sends && /\/fleet\/updates\/request\b/.test(text))
     findings.push({ rule: "release", what: "asking every fleet machine to update" });
@@ -513,7 +513,7 @@ const REASONS = {
   destructive:
     "Blocked: this throws away work (git clean, git checkout -- ., git restore ., git branch -D). Commit or stash it with a unique tag instead; if it really must go, ask Rigo.",
   approve:
-    "Blocked: only Rigo approves or declines a release batch, on the hub's Deploys view. Propose it (items release propose) and tell him it's waiting.",
+    "Blocked: only Rigo approves or declines a release batch, on the hub's Deploys view. Propose it (items release propose) and tell him it's waiting; with the rolling release, passed items are already on it and he presses Deploy.",
 };
 
 /** The approved release batch this chat can deploy under, from its Work Items (GET view). */
@@ -601,7 +601,7 @@ export function guardDecision(findings, cleared) {
     return `Blocked: ${stopped.what} needs a release batch Rigo approved, and the hub couldn't be reached to check. Wait for the hub to come back; only Rigo can override (it's logged), so tell him what's waiting.`;
   if (stopped.rule === "reinstall")
     return "Blocked: reinstalling or rolling back the fleet client is allowed only while this chat has an approved release batch, or within an hour after one deploys. `fleet/install-client.sh --check` and `--skills-only` always run.";
-  return `Blocked: ${stopped.what} needs Rigo's approval, and this chat has no release batch he approved. Releases go out in batches: run \`node ~/.claude/skills/dev-desk/desk.mjs items release propose --items <n,n> "<summary>"\`, tell Rigo it's waiting on the Deploys view, and deploy only after he approves (items deploy start, then the script with --batch <id>). A batch belongs to the dev thread that proposed it; a helper deploys only the batch its dev thread handed it (items release hand), naming it with --batch <id>.`;
+  return `Blocked: ${stopped.what} needs Rigo's approval, and this chat has no release batch he approved. Releases go out in batches: run \`node ~/.claude/skills/dev-desk/desk.mjs items release propose --items <n,n> "<summary>"\`, tell Rigo it's waiting on the Deploys view, and deploy only after he approves (items deploy start, then the script with --batch <id>). With the rolling release (items release show prints Next: Release <#>) there is nothing to propose: passed items join by themselves and it ships when he presses Deploy. A batch belongs to the dev thread that proposed it; a helper deploys only the batch its dev thread handed it (items release hand), naming it with --batch <id>.`;
 }
 
 function hubUrl() {

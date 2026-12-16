@@ -1964,6 +1964,8 @@ const RIGO_PAGE_OPS = new Set([
   "release-approve",
   "release-decline",
   "release-override",
+  "release-leave-out",
+  "release-put-back",
   "deploy-request",
 ]);
 

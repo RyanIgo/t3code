@@ -309,15 +309,15 @@
 
         parts.push(`<h2>Releases</h2>`);
         const batches = view.batches.length
-          ? `<table><tr><th>Batch</th><th>Status</th><th>Items</th><th>Proposed</th><th>Decided</th></tr>${view.batches
+          ? `<table><tr><th>${view.oneNumber ? "Release" : "Batch"}</th><th>Status</th><th>Items</th><th>Proposed</th><th>Decided</th></tr>${view.batches
               .map(
                 (b) =>
                   `<tr><td>#${b.number} ${esc(b.summary ?? "")}</td><td>${esc(b.status)}</td><td>${b.items.map((n) => `#${n}`).join(", ")}</td><td>${time(b.proposedAt)}</td><td>${b.decidedAt ? `${time(b.decidedAt)} by ${esc(b.decidedBy)}` : "—"}</td></tr>`,
               )
               .join("")}</table>`
-          : `<div class="muted">No release batches.</div>`;
+          : `<div class="muted">${view.oneNumber ? "No releases." : "No release batches."}</div>`;
         const deploys = view.deploys.length
-          ? `<table style="margin-top: 10px"><tr><th>Deploy</th><th>Status</th><th>Items</th><th>Started</th><th>Finished</th><th>Last step</th></tr>${view.deploys
+          ? `<table style="margin-top: 10px"><tr><th>${view.oneNumber ? "Release" : "Deploy"}</th><th>Status</th><th>Items</th><th>Started</th><th>Finished</th><th>Last step</th></tr>${view.deploys
               .map(
                 (d) =>
                   `<tr><td>#${d.number}</td><td>${esc(d.status)}</td><td>${d.items.map((n) => `#${n}`).join(", ")}</td><td>${time(d.startedAt)}</td><td>${time(d.finishedAt)}</td><td>${esc(d.summary ?? d.lastStep ?? "")}</td></tr>`,

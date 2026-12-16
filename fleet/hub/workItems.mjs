@@ -1105,15 +1105,19 @@ function changeItemsOnce(current, body, context) {
     });
   if (
     nextReleaseOn() &&
-    (["release-propose", "release-override", "release-leave-out", "release-put-back"].includes(op) ||
+    (["release-propose", "release-override", "release-leave-out", "release-put-back"].includes(
+      op,
+    ) ||
       (op === "release-snooze" && body.batch === nextKey(nextNumber(state))))
   ) {
     if (helper) return { error: "A helper never changes a release; the dev thread does." };
-    const result = changeNext(state, body, { at, rigo: !isAgent(by) });
+    const result = changeNext(state, body, { rigo: !isAgent(by) });
     if (!result.error && op !== "release-propose") touch(state, null, at, by);
     return result;
   }
   if (op.startsWith("release-")) {
+    const key = /^older-(.+)$/.exec(String(body.batch ?? ""));
+    if (op === "release-snooze" && key) body = { ...body, batch: key[1] };
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
     if (handoffs && op === "release-propose" && Array.isArray(body.items)) {
       // Exactly the list the hub would save (changeBatches refuses one it would cut short).
@@ -2055,7 +2059,7 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
       at,
       mode: "queue",
       kind: "audit-confirmed",
-      text: `[Hub] The auditor confirmed the agent check on #${item.number} ${item.title}: it passed. Propose it in a release batch with the other passed items when it suits.`,
+      text: `[Hub] The auditor confirmed the agent check on #${item.number} ${item.title}: it passed. ${nextReleaseOn() ? "It joins the next release by itself." : "Propose it in a release batch with the other passed items when it suits."}`,
     });
   state.version = (state.version ?? 0) + 1;
   item.updatedAt = at;
@@ -2633,17 +2637,20 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
     at,
     mode: "queue",
     kind: "deployed",
-    text: releaseWords(state, [
-      `[Hub] Deployed: release helper ${actor} reports deploy #${deploy.number} live${batch ? ` (batch #${batch.number})` : ""}: ${deploy.summary ?? "no summary"}`,
-      `Release: ${release}`,
-      ...lines,
-      `Next: check it from the system (the live build), merge the release branch back into the dev branch, then remove the shipped flags in one cleanup commit (${desk} release cleanup ${batch?.number ?? "<batch #>"}).`,
-      ...(later.length
-        ? [
-            `Still to install, each once its chat is idle: ${later.join(", ")}. Ask the Board's Install for them with batch ${batch?.id ?? "<id>"}; the deploy is done, and its line turns to "installed" by itself.`,
-          ]
-        : []),
-    ].join("\n")),
+    text: releaseWords(
+      state,
+      [
+        `[Hub] Deployed: release helper ${actor} reports deploy #${deploy.number} live${batch ? ` (batch #${batch.number})` : ""}: ${deploy.summary ?? "no summary"}`,
+        `Release: ${release}`,
+        ...lines,
+        `Next: check it from the system (the live build), merge the release branch back into the dev branch, then remove the shipped flags in one cleanup commit (${desk} release cleanup ${batch?.number ?? "<batch #>"}).`,
+        ...(later.length
+          ? [
+              `Still to install, each once its chat is idle: ${later.join(", ")}. Ask the Board's Install for them with batch ${batch?.id ?? "<id>"}; the deploy is done, and its line turns to "installed" by itself.`,
+            ]
+          : []),
+      ].join("\n"),
+    ),
   });
 }
 
@@ -2681,7 +2688,9 @@ function changeDeploys(
         error: `Batch #${namedBatch(state, queued.requestBatch)?.number ?? "?"} already goes next; undo it first to queue another.`,
       });
     if (press?.next && current && !queue)
-      return { error: `Release ${releaseOfDeploy(state, current) ?? current.number} starts first; press again once it is running.` };
+      return {
+        error: `Release ${releaseOfDeploy(state, current) ?? current.number} starts first; press again once it is running.`,
+      };
     if (current && !queue) {
       // a press naming another batch than the one asked for isn't an expedite.
       if (body.batch) {
@@ -2737,7 +2746,7 @@ function changeDeploys(
       : approveForDeploy(state, {
           at,
           id: `${id}-b`,
-          batch: bypassed?.batch?.id ?? body.batch ?? null,
+          batch: press?.older?.id ?? bypassed?.batch?.id ?? body.batch ?? null,
         });
     if (approved.error) return refused(approved);
     deploy.requestBatch = approved.batch.id;

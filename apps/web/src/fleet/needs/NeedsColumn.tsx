@@ -27,7 +27,7 @@ import { timeAgo } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { MaybeSettledTag } from "./MaybeSettledTag";
 import { NeedLinks } from "./NeedLinks";
-import { NeedChoices } from "./NeedTypeBadge";
+import { NeedChoices, NeedRelease } from "./NeedTypeBadge";
 import { EntryFeedback, EntryHistoryList, RewritingTag } from "./EntryFeedback";
 import { ENTRY_HISTORY_FLAG } from "./entryFeedback.logic";
 import { useReleaseFlag } from "../releaseFlags";
@@ -121,6 +121,7 @@ function NeedRow(props: {
       </div>
       <p className="mt-1 text-2xs leading-snug text-muted-foreground">{needContext(need)}</p>
       <p className="mt-0.5 text-sm leading-snug font-medium">{need.text}</p>
+      <NeedRelease release={need.release} />
       {history && need.rewriting ? (
         <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
           Sent back to rewrite "{need.rewriting.option}": {need.rewriting.why}
@@ -204,7 +205,7 @@ function NeedRow(props: {
           </Tip>
         ) : null}
       </div>
-      {snoozing && (need.item || need.chatAsk !== undefined) ? (
+      {snoozing && (need.item || need.chatAsk !== undefined || need.release !== undefined) ? (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {snoozeTimes(props.now).map((time) => (
             <Button

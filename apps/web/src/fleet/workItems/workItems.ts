@@ -538,6 +538,8 @@ export interface ItemsMeta extends ActivityLog {
   readonly deployGate: DeployGate;
   /** The hub queues a Deploy press made while a deploy runs (its flag is on). */
   readonly deployNext: boolean;
+  /** The rolling next release; null from a hub without it. */
+  readonly nextRelease?: NextRelease | null;
   /** #90: the pinned Agent asks entry, once an agent has filed a question there. */
   readonly asks: WorkItem | null;
   /** Passed items no release carried yet, from the hub; null from an older hub. */
@@ -701,6 +703,8 @@ export interface Deploy {
   readonly items: ReadonlyArray<number>;
   readonly prs: ReadonlyArray<string>;
   readonly summary: string | null;
+  /** Why a press ended before it started. */
+  readonly cancelReason?: string | null;
   /** The batch the press was for. */
   readonly requestBatch: string | null;
   /** Machines that install after the release is done; `installedAt` once they have. */
@@ -737,6 +741,7 @@ function parseDeploy(raw: unknown): Deploy | null {
       : [],
     prs: strings(entry.prs),
     summary: strOrNull(entry.summary),
+    cancelReason: strOrNull(entry.cancelReason),
     requestBatch: strOrNull(entry.requestBatch),
     followUps: Array.isArray(entry.followUps)
       ? entry.followUps.flatMap((followUp: unknown) => {
@@ -746,6 +751,69 @@ function parseDeploy(raw: unknown): Deploy | null {
             : [];
         })
       : [],
+  };
+}
+
+/** The one release that fills as items pass, and what a press of Deploy ships. */
+export interface NextRelease {
+  readonly number: number;
+  /** Exactly what a press ships. */
+  readonly items: ReadonlyArray<number>;
+  /** Passed too, past what one release carries. */
+  readonly later: ReadonlyArray<number>;
+  /** Passed, and Rigo left them out. */
+  readonly out: ReadonlyArray<number>;
+  /** Work with no flag that would ship unlisted; `carry`: he can name it and ship anyway. */
+  readonly blocked: ReadonlyArray<{
+    readonly item: number;
+    readonly why: string;
+    readonly carry: boolean;
+  }>;
+  /** Releases proposed before this flow, still to ship under their own number. */
+  readonly older: ReadonlyArray<{
+    readonly id: string;
+    readonly unpassed: ReadonlyArray<number>;
+    readonly blockers: ReadonlyArray<number>;
+  }>;
+}
+
+function parseNextRelease(raw: unknown): NextRelease | null {
+  const entry = raw as Record<string, unknown> | null | undefined;
+  if (!entry || typeof entry.number !== "number") return null;
+  const rows = (value: unknown) =>
+    Array.isArray(value) ? (value as ReadonlyArray<Record<string, unknown>>) : [];
+  return {
+    number: entry.number,
+    items: numbers(entry.items),
+    later: numbers(entry.later),
+    out: numbers(entry.out),
+    blocked: rows(entry.blocked).map((row) => ({
+      item: num(row.item),
+      why: str(row.why),
+      carry: row.carry === true,
+    })),
+    older: rows(entry.older).map((row) => ({
+      id: str(row.id),
+      unpassed: numbers(row.unpassed),
+      blockers: numbers(row.blockers),
+    })),
+  };
+}
+
+/** A deploy under its release's one number; `was` is the separate deploy number it had before. */
+export function releaseLabel(
+  deploy: Deploy,
+  batches: ReadonlyArray<ReleaseBatch>,
+): { readonly name: string; readonly was: string | null; readonly batch: ReleaseBatch | null } {
+  const batch =
+    batches.find((entry) => entry.deploy === deploy.id) ??
+    batches.find((entry) => entry.id === deploy.requestBatch) ??
+    null;
+  if (!batch) return { name: `Deploy #${deploy.number}`, was: null, batch };
+  return {
+    name: `Release ${batch.number}`,
+    was: batch.number === deploy.number ? null : `deploy #${deploy.number}`,
+    batch,
   };
 }
 
@@ -795,6 +863,7 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
     deployGate: parseDeployGate(entry.deployGate),
     deployNext: (entry.hubFlags as Record<string, unknown> | undefined)?.deployNext === true,
     asks: entry.asks ? (parseWorkItems({ items: [entry.asks] })[0] ?? null) : null,
+    nextRelease: parseNextRelease(entry.nextRelease),
     releaseReady: Array.isArray(entry.releaseReady)
       ? entry.releaseReady.filter((n): n is number => typeof n === "number")
       : null,

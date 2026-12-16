@@ -71,3 +71,23 @@ export function NeedChoices(props: {
     </span>
   );
 }
+
+/** Every item a press of Deploy ships, in full: nothing goes out that this list didn't show. */
+export function NeedRelease(props: {
+  readonly release?:
+    | {
+        readonly items: ReadonlyArray<{ readonly number: number; readonly title: string }>;
+      }
+    | undefined;
+}) {
+  if (!props.release) return null;
+  return (
+    <ul aria-label="What ships" className="flex flex-col gap-0.5 text-sm leading-snug">
+      {props.release.items.map((item) => (
+        <li key={item.number}>
+          #{item.number} {item.title}
+        </li>
+      ))}
+    </ul>
+  );
+}

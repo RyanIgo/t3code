@@ -1,0 +1,294 @@
+// One rolling Next release: passed items join and leave by themselves, one press ships exactly
+// what Rigo's screen showed, and a release keeps one number that is never used again.
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+
+import { setDeployNext, setNextRelease } from "./deployPick.mjs";
+import { needSnoozeBody, needsList } from "./needs.mjs";
+import { nextRelease, releaseWords } from "./nextRelease.mjs";
+import { changeItems, itemsView, planWake } from "./workItems.mjs";
+
+const DEV = "dev-thread-0180";
+const at = (minute) => `2026-12-16T18:${String(minute).padStart(2, "0")}:00.000Z`;
+const card = (number, outcome) => [
+  { id: `t${number}`, kind: "test", by: "agent", at: at(0), text: "Look" },
+  ...(outcome
+    ? [{ id: `r${number}`, kind: "result", by: "Rigo", at: at(1), testId: `t${number}`, outcome }]
+    : []),
+];
+const passed = (number, over = {}) => ({
+  id: `wi_${number}`,
+  number,
+  title: `Item ${number}`,
+  status: "done",
+  flagged: true,
+  comments: card(number, "pass"),
+  ...over,
+});
+const testing = (number, over = {}) =>
+  passed(number, { status: "test", comments: card(number), ...over });
+const start = (over = {}) => ({
+  version: 10,
+  humanVersion: 1,
+  toldVersion: 10,
+  agentSeen: 10,
+  items: [passed(1), passed(2), testing(3)],
+  batches: [{ id: "old", number: 52, status: "used", items: [9], deploy: "d71", log: [] }],
+  deploys: [
+    {
+      id: "d71",
+      number: 71,
+      status: "done",
+      batch: "old",
+      items: [9],
+      steps: [],
+      prs: [],
+      version: 1,
+    },
+  ],
+  ...over,
+});
+let count = 0;
+const change = (state, body, by = "Rigo") =>
+  changeItems(state, body, {
+    at: at(5 + (count += 1)),
+    by,
+    id: `x${count}`,
+    actor: DEV,
+    owner: DEV,
+  });
+const ok = (...args) => {
+  const result = change(...args);
+  if (result.error) throw new Error(result.error);
+  return result.state;
+};
+const press = (release, items, over = {}) => ({
+  op: "deploy-request",
+  urgency: "now",
+  release,
+  items,
+  ...over,
+});
+const last = (state) => state.deploys.at(-1);
+
+beforeEach(() => {
+  count = 0;
+  setNextRelease(true);
+});
+afterEach(() => {
+  setNextRelease(false);
+  setDeployNext(false);
+});
+
+describe("what is in the next release", () => {
+  it("holds passed items, above every old batch and deploy number", () => {
+    expect(nextRelease(start())).toMatchObject({ number: 72, items: [1, 2], blocked: [] });
+  });
+
+  it("takes an item when it passes and drops it when it is failed", () => {
+    const joined = ok(start(), { op: "result", item: "wi_3", test: "t3", outcome: "pass" });
+    expect(nextRelease(joined).items).toEqual([1, 2, 3]);
+    const left = ok(joined, {
+      op: "result",
+      item: "wi_3",
+      test: "t3",
+      outcome: "fail",
+      text: "Broken",
+    });
+    expect(nextRelease(left).items).toEqual([1, 2]);
+  });
+
+  it("lets only Rigo leave an item out and put it back", () => {
+    const body = { op: "release-leave-out", item: "wi_2" };
+    expect(change(start(), body, "agent").error).toBeTruthy();
+    const out = ok(start(), body);
+    expect(nextRelease(out)).toMatchObject({ items: [1], out: [2] });
+    expect(nextRelease(ok(out, { op: "release-put-back", item: "wi_2" })).items).toEqual([1, 2]);
+  });
+
+  it("won't leave out an item with no flag: it would ship anyway", () => {
+    const state = start({
+      items: [passed(1), passed(2, { flagged: false, unflaggable: "schema" })],
+    });
+    expect(change(state, { op: "release-leave-out", item: "wi_2" }).error).toContain(
+      "no release flag",
+    );
+  });
+
+  it("is blocked, in plain words, by merged work with no flag that hasn't passed", () => {
+    const state = start({
+      items: [
+        passed(1),
+        testing(3, { flagged: false, unflaggable: "schema", merges: [{ sha: "a1" }] }),
+      ],
+    });
+    expect(nextRelease(state).blocked).toEqual([
+      { item: 3, why: "still needs your Pass", carry: true },
+    ]);
+    expect(change(state, press(72, [1])).error).toContain("#3 still needs your Pass");
+    const anyway = ok(state, press(72, [1], { anyway: { reason: "Safe", carry: [3] } }));
+    expect(anyway.batches.at(-1)).toMatchObject({ items: [1, 3], bypass: { unpassed: [3] } });
+  });
+});
+
+describe("the press", () => {
+  it("makes one approved release of what the screen showed, under its number", () => {
+    const state = ok(start(), press(72, [1, 2]));
+    expect(last(state)).toMatchObject({ number: 72, status: "requested" });
+    expect(state.batches.at(-1)).toMatchObject({ number: 72, status: "approved", items: [1, 2] });
+    expect(nextRelease(state)).toMatchObject({ number: 73, items: [] });
+  });
+
+  it("refuses a list that changed, naming the new one, and starts nothing", () => {
+    const changed = ok(start(), { op: "result", item: "wi_3", test: "t3", outcome: "pass" });
+    const result = change(changed, press(72, [1, 2]));
+    expect(result.error).toContain("Release 72 now has #1, #2 and #3");
+    expect(changed.deploys).toHaveLength(1);
+  });
+
+  it("refuses a press that doesn't say what was on screen", () => {
+    expect(change(start(), { op: "deploy-request", urgency: "now" }).error).toContain("Reload");
+  });
+
+  it("is only Rigo's", () => {
+    expect(change(start(), press(72, [1, 2]), "agent").error).toBeTruthy();
+  });
+
+  it("from the phone and the computer gives one release", () => {
+    const first = ok(start(), press(72, [1, 2]));
+    const second = change(first, press(72, [2, 1]));
+    expect(second.error).toBeUndefined();
+    expect(second.state.deploys.filter((deploy) => deploy.number === 72)).toHaveLength(1);
+    expect(second.state.batches.filter((batch) => batch.number === 72)).toHaveLength(1);
+  });
+
+  it("freezes the list: a later pass goes in the following release", () => {
+    const pressed = ok(start(), press(72, [1, 2]));
+    const later = ok(pressed, { op: "result", item: "wi_3", test: "t3", outcome: "pass" });
+    expect(later.batches.at(-1).items).toEqual([1, 2]);
+    expect(nextRelease(later)).toMatchObject({ number: 73, items: [3] });
+  });
+
+  it("while one runs queues the next, which starts by itself", () => {
+    let state = ok(start(), press(72, [1, 2]));
+    state = ok(state, { op: "deploy-start" }, "agent");
+    state = ok(state, { op: "result", item: "wi_3", test: "t3", outcome: "pass" });
+    state = ok(state, press(73, [3]));
+    expect(last(state)).toMatchObject({ number: 73, status: "queued" });
+    state = ok(state, { op: "deploy-done", text: "live" }, "agent");
+    expect(last(state)).toMatchObject({ number: 73, status: "requested" });
+    expect(planWake(state, DEV, at(59)).wake.text).not.toMatch(/(?<!-)\bbatch #\d|deploy #\d/i);
+  });
+
+  it("ends before it starts when one of its items is reopened", () => {
+    const pressed = ok(start(), press(72, [1, 2]));
+    const state = ok(pressed, {
+      op: "result",
+      item: "wi_2",
+      test: "t2",
+      outcome: "fail",
+      text: "Broken",
+    });
+    expect(last(state)).toMatchObject({ status: "cancelled" });
+    expect(last(state).cancelReason).toContain("#2");
+    expect(change(state, { op: "deploy-start", batch: "72" }, "agent").error).toBeTruthy();
+    expect(nextRelease(state)).toMatchObject({ number: 73, items: [1] });
+  });
+
+  it.each([
+    ["undone", [[{ op: "deploy-cancel" }, "Rigo"]]],
+    [
+      "failed",
+      [
+        [{ op: "deploy-start" }, "agent"],
+        [{ op: "deploy-failed", text: "Build broke" }, "agent"],
+      ],
+    ],
+  ])("%s keeps its number; its items wait in the next one for a new press", (_name, steps) => {
+    let state = ok(start(), press(72, [1, 2]));
+    for (const [body, by] of steps) state = ok(state, body, by);
+    expect(nextRelease(state)).toMatchObject({ number: 73, items: [1, 2] });
+    expect(change(state, press(72, [1, 2])).error).toContain("Release 72 was stopped");
+    expect(change(state, { op: "deploy-start", batch: "72" }, "agent").error).toBeTruthy();
+  });
+});
+
+describe("what came before the flag", () => {
+  const proposed = () =>
+    start({
+      batches: [
+        ...start().batches,
+        {
+          id: "b53",
+          number: 53,
+          status: "proposed",
+          items: [1],
+          notPassed: [],
+          log: [],
+          deploy: null,
+        },
+      ],
+    });
+
+  it("finishes under its old number, its items in one place only", () => {
+    const view = itemsView(proposed()).nextRelease;
+    expect(view.items).toEqual([2]);
+    expect(view.older).toMatchObject([{ number: 53 }]);
+    const state = ok(proposed(), press(53, [1]));
+    expect(last(state)).toMatchObject({ number: 53, status: "requested", requestBatch: "b53" });
+    expect(nextRelease(state)).toMatchObject({ number: 72, items: [2] });
+  });
+
+  it("offers its Deploy under a key an older page can't turn into a decline", () => {
+    const need = needsList({ [DEV]: proposed() }, new Map(), Date.parse(at(50))).needs.find(
+      (entry) => entry.release?.number === 53,
+    );
+    expect(change(proposed(), { op: "release-decline", batch: need.batch }).error).toBeTruthy();
+    const later = ok(proposed(), needSnoozeBody(need, "2026-12-20T12:00:00.000Z"));
+    expect(later.batches.at(-1).snoozedUntil).toBeTruthy();
+  });
+
+  it("an old desk tool's proposal makes nothing and says where each item stands", () => {
+    const result = change(
+      start(),
+      { op: "release-propose", items: [1, 3], summary: "Two things" },
+      "agent",
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.state.batches).toHaveLength(1);
+    expect(result.message).toContain("#1 is in it");
+    expect(result.message).toContain("#3 hasn't passed yet");
+  });
+});
+
+describe("Needs you", () => {
+  const list = (state) =>
+    needsList({ [DEV]: state }, new Map(), Date.parse(at(50))).needs.filter(
+      (need) => need.release !== undefined,
+    );
+
+  it("offers Deploy with every item, and Later hides it", () => {
+    const [need] = list(start());
+    expect(need).toMatchObject({
+      text: "Release 72 is ready to deploy",
+      options: ["Deploy"],
+      release: { number: 72, items: [{ number: 1, title: "Item 1" }, { number: 2 }] },
+    });
+    const later = ok(start(), needSnoozeBody(need, "2026-12-20T12:00:00.000Z"));
+    expect(list(later)).toEqual([]);
+  });
+});
+
+describe("words", () => {
+  it("say one number and leave commands alone", () => {
+    const state = start();
+    expect(
+      releaseWords(state, "Deploy #71 (batch #52): run --batch 52 for the release batch"),
+    ).toBe("Release 52 (release 52): run --batch 52 for the release");
+  });
+
+  it("stay as they were with the flag off", () => {
+    setNextRelease(false);
+    expect(releaseWords(start(), "Deploy #71")).toBe("Deploy #71");
+    expect(itemsView(start()).nextRelease).toBeUndefined();
+  });
+});

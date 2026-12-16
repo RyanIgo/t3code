@@ -1,4 +1,6 @@
 import { ChevronRightIcon, RocketIcon } from "lucide-react";
+import { useReleaseFlag } from "../releaseFlags";
+import { NEXT_RELEASE_FLAG } from "../workItems/NextRelease";
 import { type ReactNode, useState } from "react";
 
 import {
@@ -89,13 +91,16 @@ function GlanceBody(props: {
 }) {
   const { page, data, nowMs } = props;
   const now = new Date(nowMs);
+  const oneRelease = useReleaseFlag(NEXT_RELEASE_FLAG);
   const views: ReadonlyArray<AgentView> = page.roster.map((agent) => {
     const chat = agentChat(agent, nowMs);
     const read = chat ? data.get(chat.threadId) : undefined;
     return {
       agent,
       chat,
-      glance: read ? agentGlance(read.items, read.meta, now) : null,
+      glance: read
+        ? agentGlance(read.items, read.meta, now, oneRelease && Boolean(read.meta.nextRelease))
+        : null,
       loaded: read?.loaded ?? false,
     };
   });
@@ -293,6 +298,7 @@ function DeployBox(props: {
 }) {
   const { deploys, machines } = props;
   const toApprove = props.toApprove ?? deploys.toApprove.length;
+  const oneRelease = useReleaseFlag(NEXT_RELEASE_FLAG);
   const [open, setOpen] = useState(false);
   const head = deploys.open ?? deploys.recent[0] ?? null;
   const batch = head ? deploys.batchOf(head) : null;
@@ -324,20 +330,23 @@ function DeployBox(props: {
                     : "bg-info/12 text-info-foreground",
               )}
             >
-              #{head.number} {STATUS_WORD[head.status]} {timeAgo(deployTime(head), props.now)}
+              {oneRelease ? deploys.nameOf(head) : `#${head.number}`} {STATUS_WORD[head.status]}{" "}
+              {timeAgo(deployTime(head), props.now)}
             </span>
           ) : null}
           <span className="ms-auto text-2xs text-muted-foreground">
             {toApprove > 0
-              ? `${toApprove} waiting for your approval`
-              : "nothing waiting for approval"}{" "}
+              ? `${toApprove} ${oneRelease ? "ready to deploy" : "waiting for your approval"}`
+              : oneRelease
+                ? "nothing to deploy"
+                : "nothing waiting for approval"}{" "}
             ›
           </span>
         </span>
         <span className="truncate text-xs text-muted-foreground">
           {head
             ? batch
-              ? `Batch #${batch.number} · ${batch.summary}`
+              ? `${oneRelease ? "" : `Batch #${batch.number} · `}${batch.summary}`
               : (head.summary ?? head.steps.at(-1)?.text ?? "")
             : "No deploys yet"}
         </span>
@@ -384,6 +393,7 @@ function DeploysDialog(props: {
   readonly now: Date;
 }) {
   const { deploys } = props;
+  const oneRelease = useReleaseFlag(NEXT_RELEASE_FLAG);
   const [picked, setPicked] = useState<string | null>(null);
   const shown =
     [deploys.open, ...deploys.recent].find((deploy) => deploy?.id === picked) ??
@@ -397,7 +407,9 @@ function DeploysDialog(props: {
         <DialogHeader>
           <DialogTitle>Deploys</DialogTitle>
           <DialogDescription>
-            Approve or deploy a batch from the dev thread's Work Items (Deploys).
+            {oneRelease
+              ? "Press Deploy on the next release in the dev thread's Work Items (Deploys)."
+              : "Approve or deploy a batch from the dev thread's Work Items (Deploys)."}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -405,10 +417,21 @@ function DeploysDialog(props: {
             <div className="flex flex-col gap-4">
               <section>
                 <h3 className="mb-1 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
-                  Waiting for your approval
+                  {oneRelease ? "Next release" : "Waiting for your approval"}
                 </h3>
+                {oneRelease
+                  ? deploys.next.map((next) => (
+                      <p key={next.number} className="text-sm">
+                        Release {next.number}: {next.items.map((n) => `#${n}`).join(", ")}
+                      </p>
+                    ))
+                  : null}
                 {deploys.toApprove.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No batch waiting.</p>
+                  oneRelease && deploys.next.length > 0 ? null : (
+                    <p className="text-xs text-muted-foreground">
+                      {oneRelease ? "Nothing has passed yet." : "No batch waiting."}
+                    </p>
+                  )
                 ) : (
                   <ul className="flex flex-col gap-1 text-sm">
                     {deploys.toApprove.map((batch) => (
@@ -416,7 +439,8 @@ function DeploysDialog(props: {
                         key={batch.id}
                         className="rounded-lg border border-s-3 border-s-guest px-2 py-1.5"
                       >
-                        Batch #{batch.number}: {batch.summary}
+                        {oneRelease ? "Release " : "Batch #"}
+                        {batch.number}: {batch.summary}
                       </li>
                     ))}
                   </ul>
@@ -429,7 +453,7 @@ function DeploysDialog(props: {
                 ) : null}
                 {deploys.blockers.length > 0 ? (
                   <p className="mt-1 text-xs text-destructive">
-                    Holding back every batch (no release flag):{" "}
+                    Holding back every {oneRelease ? "release" : "batch"} (no release flag):{" "}
                     {deploys.blockers.map((n) => `#${n}`).join(", ")}
                   </p>
                 ) : null}
@@ -456,8 +480,9 @@ function DeploysDialog(props: {
                             )}
                           >
                             <span className="font-medium">
-                              Deploy #{deploy.number} · {STATUS_WORD[deploy.status]}
-                              {batch ? ` · batch #${batch.number}` : ""}
+                              {oneRelease ? deploys.nameOf(deploy) : `Deploy #${deploy.number}`} ·{" "}
+                              {STATUS_WORD[deploy.status]}
+                              {batch && !oneRelease ? ` · batch #${batch.number}` : ""}
                             </span>
                             <span className="truncate text-2xs text-muted-foreground">
                               {[
@@ -482,7 +507,7 @@ function DeploysDialog(props: {
               {shown ? (
                 <section>
                   <h3 className="mb-1 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
-                    Deploy #{shown.number} steps
+                    {oneRelease ? deploys.nameOf(shown) : `Deploy #${shown.number}`} steps
                   </h3>
                   <ol className="flex flex-col gap-1.5 border-s-2 ps-3">
                     {shown.steps.map((step) => (

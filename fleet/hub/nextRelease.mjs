@@ -27,11 +27,14 @@ const list = (numbers) => {
 };
 const same = (a, b) => a.length === b.length && a.every((n) => b.includes(n));
 const numbersOf = (raw) =>
-  Array.isArray(raw) ? [...new Set(raw.map(Number).filter((n) => Number.isInteger(n) && n > 0))] : null;
+  Array.isArray(raw)
+    ? [...new Set(raw.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+    : null;
 
 /** The name old clients and snoozes know the Next release by, in a batch's place. */
 export const nextKey = (number) => `next-${number}`;
-const isNextKey = (value) => /^next-\d+$/.test(String(value ?? ""));
+/** The same for a release from before the flag. */
+export const olderKey = (id) => `older-${id}`;
 
 /** Releases made before the flag that Rigo hasn't shipped yet: proposed, or approved and unused. */
 const olderReleases = (state) =>
@@ -67,7 +70,11 @@ function blockedBy(state, items) {
     const item = byNumber.get(n);
     const first = older.find((batch) => batch.items.includes(n));
     if (first)
-      return { item: n, why: `goes with Release ${first.number}: ship or move that one first`, carry: false };
+      return {
+        item: n,
+        why: `goes with Release ${first.number}: ship or move that one first`,
+        carry: false,
+      };
     if (!stillPassed(item))
       return {
         item: n,
@@ -101,7 +108,12 @@ export function nextRelease(state) {
     blocked: blockedBy(state ?? {}, items),
     older: olderReleases(state).map((batch) => {
       const gate = deployGate(state, batch.id);
-      return { id: batch.id, number: batch.number, unpassed: gate.unpassed, blockers: gate.blockers };
+      return {
+        id: batch.id,
+        number: batch.number,
+        unpassed: gate.unpassed,
+        blockers: gate.blockers,
+      };
     }),
   };
 }
@@ -115,27 +127,26 @@ export function nextReady(state) {
 }
 
 /**
- * Rigo's press, checked against the number and items his screen showed. Returns { older } (a
- * release from before the flag), { again: deploy } (this exact press was already taken, from
+ * Rigo's press, checked against the number and items his screen showed; a press that names
+ * neither is refused. Returns { older } (a release from before the flag), { again: deploy } (this exact press was already taken, from
  * another screen), { next, carry, reason } or { error }. Changes nothing.
  */
 export function checkPress(state, body) {
-  if (body.batch && !isNextKey(body.batch)) {
-    const older = namedBatch(state, body.batch);
-    if (!older) return { error: `There is no release ${body.batch} here. Reload Deploys.` };
-    if (older.rolling)
-      return { error: `Release ${older.number} was already pressed. Reload Deploys.` };
-    const seen = numbersOf(body.items);
-    if (seen && !same(seen, older.items))
-      return { error: `Release ${older.number} changed. Reload Deploys and press again.` };
-    return { older };
-  }
   const number = Number(body.release);
   const seen = numbersOf(body.items);
   if (!Number.isInteger(number) || !seen)
     return { error: "This screen is older than the hub. Reload it, then press Deploy again." };
   const carry = numbersOf(body.anyway?.carry) ?? [];
-  const pressed = (state.batches ?? []).find((batch) => batch.rolling && batch.number === number);
+  const older = olderReleases(state).find((batch) => batch.number === number);
+  if (older) {
+    if (!same(seen, older.items))
+      return { error: `Release ${number} changed. Check it and press Deploy again.` };
+    const { unpassed, blockers } = deployGate(state, older.id);
+    const waits = [...new Set([...unpassed, ...blockers])];
+    if (waits.length) return { error: `${list(waits)} hasn't passed, so release ${number} waits.` };
+    return { older };
+  }
+  const pressed = (state.batches ?? []).find((batch) => batch.number === number);
   if (pressed) {
     const deploy = (state.deploys ?? []).findLast((entry) => entry.requestBatch === pressed.id);
     const going = deploy && !["failed", "cancelled"].includes(deploy.status);
@@ -155,7 +166,8 @@ export function checkPress(state, body) {
   if (open.length)
     return { error: open.map((entry) => `#${entry.item} ${entry.why}`).join("; ") + "." };
   const extra = carry.filter((n) => !next.blocked.some((entry) => entry.item === n));
-  if (extra.length) return { error: `${list(extra)} isn't holding this release back. Reload Deploys.` };
+  if (extra.length)
+    return { error: `${list(extra)} isn't holding this release back. Reload Deploys.` };
   if (next.items.length === 0 && carry.length === 0)
     return { error: "Nothing has passed yet, so there is nothing to deploy." };
   return { next, carry, reason: body.anyway?.reason };
@@ -166,13 +178,27 @@ export function takeNext(state, { next, carry, reason }, { at, id, by }) {
   const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
   const items = [...next.items, ...carry];
   const titles = items.map((n) => byNumber.get(n)?.title).filter(Boolean);
-  const batch = makeBatch(state, { at, id, by: "rigo", items, summary: titles.join("; ").slice(0, 500) });
+  const batch = makeBatch(state, {
+    at,
+    id,
+    by: "rigo",
+    items,
+    summary: titles.join("; ").slice(0, 500),
+  });
   batch.rolling = true;
   batch.status = "approved";
   batch.decidedAt = at;
   batch.decidedBy = "rigo";
   if (carry.length)
-    recordBypass(state, batch, { at, id, who: "rigo", by, reason, unpassed: carry, carried: carry });
+    recordBypass(state, batch, {
+      at,
+      id,
+      who: "rigo",
+      by,
+      reason,
+      unpassed: carry,
+      carried: carry,
+    });
   if (state.nextRelease) delete state.nextRelease.snoozedUntil;
   return batch;
 }
@@ -192,7 +218,10 @@ export function endBrokenPresses(state, { at }) {
     deploy.finishedAt = at;
     deploy.cancelReason = `${list(broken)} ${broken.length === 1 ? "was" : "were"} reopened after you pressed Deploy`;
     batch.status = "withdrawn";
-    batch.log = [...(batch.log ?? []), { at, by: "hub", what: "withdrawn", note: deploy.cancelReason }];
+    batch.log = [
+      ...(batch.log ?? []),
+      { at, by: "hub", what: "withdrawn", note: deploy.cancelReason },
+    ];
   }
 }
 
@@ -200,13 +229,12 @@ export function endBrokenPresses(state, { at }) {
 export function brokenItems(state, batch) {
   const named = new Set(batch.bypass?.unpassed ?? []);
   return batch.items.filter(
-    (n) =>
-      !named.has(n) && !stillPassed((state.items ?? []).find((item) => item.number === n)),
+    (n) => !named.has(n) && !stillPassed((state.items ?? []).find((item) => item.number === n)),
   );
 }
 
 /** Leaving an item out of the Next release, putting it back, and Later on its Needs you entry. */
-export function changeNext(state, body, { at, rigo }) {
+export function changeNext(state, body, { rigo }) {
   if (body.op === "release-propose") return explainNext(state, body, { rigo });
   if (!rigo) return { error: "Only Rigo changes what goes in the next release." };
   if (body.op === "release-override")
@@ -228,7 +256,9 @@ export function changeNext(state, body, { at, rigo }) {
     if (!passedWaiting(state).includes(item.number))
       return { error: `#${item.number} isn't in the next release.` };
     if (shipsUnflagged(item) || item.flagged !== true)
-      return { error: `#${item.number} has no release flag, so it goes live with any release and can't be left out.` };
+      return {
+        error: `#${item.number} has no release flag, so it goes live with any release and can't be left out.`,
+      };
     out.add(item.number);
   }
   state.nextRelease.out = [...out];
@@ -280,5 +310,8 @@ export function releaseWords(state, text) {
     })
     .replace(/(?<![-\w<])(?:release )?batch #?(\d+)/gi, (whole, n) => cased(whole, ` ${n}`))
     .replace(/(?<![-\w<])release batch\b/gi, (whole) => cased(whole, ""))
-    .replace(/(?<![-\w])(an approved|the approved|any|the|this|that|its|his|each|every|a) batch\b/gi, "$1 release");
+    .replace(
+      /(?<![-\w])(an approved|the approved|any|the|this|that|its|his|each|every|a) batch\b/gi,
+      "$1 release",
+    );
 }
