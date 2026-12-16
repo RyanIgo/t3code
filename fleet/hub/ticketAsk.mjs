@@ -21,6 +21,48 @@ export function hasOpenEntry(state) {
   return openChatAsks(state).length > 0;
 }
 
+const oneLine = (text) =>
+  String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+/** Whether `text` is the question the ticket says it waits for (kept there as one short line). */
+const isWaitedFor = (ticket, text) => {
+  const waited = oneLine(ticket.waitingFor);
+  return waited !== "" && oneLine(text).startsWith(waited);
+};
+
+/**
+ * Whether what `ticket` waited for was answered or taken back on its chat: the question it names,
+ * or one that was already open when the ticket last moved and has been settled since.
+ */
+function isSettled(ticket, state) {
+  const moved = ticket.updatedAt ?? "";
+  const asked = [...(state.chatAsks ?? [])];
+  for (const item of withAsks(state)) {
+    if (item.blocked) asked.push(item.blocked);
+    for (const card of item.comments ?? []) if (card.kind === "question") asked.push(card);
+  }
+  return asked.some((ask) => {
+    const at = ask.answer?.at ?? ask.answeredAt ?? ask.withdrawnAt;
+    return at && (isWaitedFor(ticket, ask.text) || (ask.at <= moved && at >= moved));
+  });
+}
+
+/**
+ * Tickets still "you" whose chat has nothing open on his list any more, because he answered or the
+ * agent took the question back, go back to their agent. In place on `doc`; run after every save, so
+ * each way of answering moves the ticket. A ticket nothing was asked or answered for stays.
+ */
+export function settleTickets(doc, at) {
+  let moved = 0;
+  for (const ticket of Object.values(doc.tickets ?? {})) {
+    const state = ticket.state === "you" && ticket.agent ? doc.workItems?.[ticket.agent] : null;
+    if (!state || hasOpenEntry(state) || !isSettled(ticket, state)) continue;
+    if (!updateTicket(doc, ticket.id, { state: "working" }, at).error) moved += 1;
+  }
+  return moved;
+}
+
 /**
  * Ticket `id` moving to "you" (`change.state === "you"`), with the rules: `change.ask`
  * ({ text, options, rec, changes, why }) is filed on its chat's Agent asks; without one, a chat

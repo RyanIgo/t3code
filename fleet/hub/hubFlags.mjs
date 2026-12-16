@@ -13,6 +13,8 @@ export const HUB_FLAG_IDS = {
   oneStatus: "38a264c971a0",
   // A chat no machine reports is named by its Work Item (the phone fixes).
   phoneFixes: "84b0fde3a377",
+  // A ticket goes back to its agent once what it waited on Rigo for is answered.
+  ticketSettles: "4abcd79b80d9",
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",

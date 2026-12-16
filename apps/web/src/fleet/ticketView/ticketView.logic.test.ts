@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Need } from "../needs/needsData";
 import { parseWorkItems, type WorkItem } from "../workItems/workItems";
 import { type ChatWords, conversation, latestTalk, ticketLines } from "./ticketScreen.logic";
-import { answerBody, splitAsk, waitingAsks, waitingKicker } from "./waiting.logic";
+import { answerBody, lastAnswer, splitAsk, waitingAsks, waitingKicker } from "./waiting.logic";
 
 const NOW = new Date("2026-12-16T15:00:00.000Z");
 const item = (over: Record<string, unknown> = {}): WorkItem =>
@@ -197,5 +197,51 @@ describe("the conversation", () => {
     const items = [item({ comments: [note, decided] })];
     expect(conversation(null, items).map((entry) => entry.who)).toEqual(["decided", "agent"]);
     expect(conversation([], items).map((entry) => entry.who)).toEqual(["decided"]);
+  });
+});
+
+describe("a ticket whose question was answered", () => {
+  const ask = "Close the go-live ticket now?";
+  const ticket = {
+    state: "you",
+    waitingFor: ask,
+    updatedAt: "2026-12-16T12:00:00.000Z",
+  };
+  const decided = {
+    id: "d1",
+    kind: "decided",
+    by: "Rigo",
+    at: "2026-12-15T16:00:00.000Z",
+    text: `${ask} → Keep open`,
+  };
+  const waits = (comments: ReadonlyArray<Record<string, unknown>>, over = {}) =>
+    waitingAsks({
+      items: [item({ comments, status: "agent", summary: { needsYou: false } })],
+      asks: null,
+      needs: [],
+      ticket: { ...ticket, ...over },
+      now: NOW,
+    });
+
+  it("isn't waiting on him, even before the ticket's own state catches up", () => {
+    expect(waits([decided])).toEqual([]);
+    expect(lastAnswer([item({ comments: [decided] })])).toEqual({
+      question: ask,
+      answer: "Keep open",
+      at: decided.at,
+    });
+  });
+
+  it("counts a question the ticket named in other words, when it was open as the ticket moved", () => {
+    const answered = {
+      ...question,
+      answer: { text: "Hold", by: "Rigo", at: "2026-12-16T13:00:00.000Z" },
+    };
+    expect(waits([answered], { waitingFor: "the files" })).toEqual([]);
+  });
+
+  it("still waits when only something else was decided", () => {
+    const other = { ...decided, at: "2026-12-16T14:00:00.000Z", text: "Runs at 2am" };
+    expect(waits([other])).toMatchObject([{ kind: "note", ask }]);
   });
 });
