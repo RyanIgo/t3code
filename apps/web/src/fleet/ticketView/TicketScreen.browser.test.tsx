@@ -224,3 +224,21 @@ it("answers a question card with no choices from its box", async () => {
     expect(hub.posted.at(-1)).toMatchObject({ op: "answer", question: "q1", answer: "Flag both" }),
   );
 });
+
+it("names the Work Item that asks, and nothing when the ticket itself does", async () => {
+  await page.viewport(720, 900);
+  {
+    using _hub = hubWith([test]);
+    await using screen = await show();
+    const from = screen
+      .getByRole("region", { name: "Waiting on you" })
+      .getByRole("link", { name: "From Work Item #1: Flag unreadable files" });
+    await expect.element(from).toBeVisible();
+    await expect.element(from).toHaveAttribute("href", expect.stringContaining("item=1"));
+  }
+  using _hub = hubWith([]);
+  await using screen = await show({ state: "you", waitingFor: "Who should sign this off?" });
+  const waiting = screen.getByRole("region", { name: "Waiting on you" });
+  await expect.element(waiting.getByText("Who should sign this off?")).toBeVisible();
+  await expect.element(waiting.getByText(/^From Work Item/)).not.toBeInTheDocument();
+});

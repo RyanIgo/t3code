@@ -100,10 +100,20 @@ function WithChat(props: Parameters<typeof TicketScreen>[0] & { readonly threadI
   useEffect(() => {
     if (beside && loaded) cardInBrowser(threadId, cardKey, cardUrl, false);
   }, [beside, loaded, threadId, cardKey, cardUrl]);
+  const asking = ask?.item && !ask.item.general ? ask.item : null;
   return (
     <>
       {ask ? (
         <WaitingBlock
+          from={
+            asking ? (
+              <PlaceLink
+                href={itemAddressFor(itemHref(threadId, environmentId, asking.number), phone)}
+              >
+                From Work Item #{asking.number}: {asking.title}
+              </PlaceLink>
+            ) : null
+          }
           ask={ask}
           turn={turn}
           count={asks.length}

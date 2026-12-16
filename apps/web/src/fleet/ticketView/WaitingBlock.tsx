@@ -31,6 +31,8 @@ export function WaitingBlock(props: {
   readonly onNext: () => void;
   readonly environmentId: string | null;
   readonly phone?: boolean;
+  /** Which Work Item asks, under the kicker; left out when the screen's own subject does. */
+  readonly from?: ReactNode;
   /** Its Work Item and chat, after the links the ask itself names. */
   readonly places?: ReactNode;
   readonly onOpenScreen?: ((url: string) => void) | undefined;
@@ -51,6 +53,7 @@ export function WaitingBlock(props: {
             </Button>
           ) : null}
         </div>
+        {props.from ? <p className="-mt-2 text-xs">{props.from}</p> : null}
         <h2 className="text-base leading-snug font-semibold">
           <Linked text={ask.ask} label={webLinkLabel} />
         </h2>
