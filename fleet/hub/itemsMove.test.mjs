@@ -400,7 +400,7 @@ describe("undo", () => {
       items: [],
       nextNumber: 1,
       phoneWakes: [wake("n1"), wake("n2")],
-      wake: wake("n3"),
+      wake: { ...wake("n3"), kind: "changes" },
     };
     const { backup } = move(doc);
     const state = doc.workItems[NEW];
@@ -442,6 +442,19 @@ describe("undo", () => {
     const next = planWake({ ...state, mode: "realtime" }, OLD, "2026-12-16T12:00:00.000Z");
     expect(next.wake.text).toContain("Later item");
     expect(next.phoneWakes.map(firstId)).toContain("before");
+  });
+
+  it("a pending deploy or reminder stays replaceable: it never joins the kept messages", () => {
+    const doc = hub();
+    doc.workItems[OLD].wake = { id: "deploy", text: "Deploy now", at: AT, mode: "steer" };
+    const { backup } = move(doc);
+    const state = doc.workItems[NEW];
+    expect(firstId(state.wake)).toBe("deploy");
+    expect(state.phoneWakes.map(firstId)).not.toContain("deploy");
+    state.wake = { id: "next", text: "next", at: LATER, kind: "changes" };
+    undoMove(doc, backup, LATER);
+    expect(firstId(doc.workItems[OLD].wake)).toBe("next");
+    expect(doc.workItems[OLD].phoneWakes.map(firstId)).toEqual(["w1"]);
   });
 
   it("a late acknowledgment from one machine never removes the other chat's copy", () => {

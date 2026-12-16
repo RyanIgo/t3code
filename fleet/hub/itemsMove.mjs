@@ -357,10 +357,11 @@ function itemsBack(now, before, after, at) {
   const since = (now?.phoneWakes ?? []).filter((wake) => !known.has(wake.id));
   if (state.phoneWakes || since.length > 0)
     state.phoneWakes = sendOn([...(state.phoneWakes ?? []), ...copy(since)], at);
-  // A change wake planned since takes the single slot; the one from before waits in the list.
-  if (now?.wake && state.wake)
+  // A wake planned since takes the single slot; a change wake from before waits in the list.
+  if (now?.wake && now.wake.id !== after?.wake?.id && state.wake?.kind === "changes")
     state.phoneWakes = [...(state.phoneWakes ?? []), ...sendOn([state.wake], at)];
-  const wake = now?.wake ?? state.wake;
+  // One that came through the move and is still here, or was collected, goes back as it was.
+  const wake = now?.wake && now.wake.id !== after?.wake?.id ? now.wake : state.wake;
   if (wake) [state.wake] = sendOn([copy(wake)], at);
   if (since.length > 0 || now?.wake) state.phoneWakes = keepWakes(state.phoneWakes);
   return state;
@@ -369,7 +370,7 @@ function itemsBack(now, before, after, at) {
 /** The new chat's own state as it was, without the messages it has collected since. */
 function stillWaiting(before, now) {
   const state = copy(before);
-  const waiting = new Set((now?.phoneWakes ?? []).map((wake) => wake.id));
+  const waiting = new Set([...(now?.phoneWakes ?? []), now?.wake].map((wake) => wake?.id));
   if (state.phoneWakes) state.phoneWakes = state.phoneWakes.filter((wake) => waiting.has(wake.id));
   if (state.wake && !waiting.has(state.wake.id)) delete state.wake;
   return state;

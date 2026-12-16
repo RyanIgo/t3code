@@ -806,6 +806,27 @@ describe("work items", () => {
       expect(state.phoneWakes).toEqual([]);
     });
 
+    it("only a change wake waits: a cancelled deploy or a reminder is replaced, and no message is lost", () => {
+      let state = step(emptyItems(), { op: "mode", mode: "realtime" }, "15:00:00");
+      const full = Array.from({ length: 20 }, (_, index) => ({
+        id: `p${index}`,
+        at: at("15:00:00"),
+      }));
+      state.phoneWakes = full;
+      state.wake = { id: "deploy", text: "Rigo pressed Deploy now", at: at("15:00:00") };
+      state = step(state, { op: "create", title: "Header" }, "15:00:01");
+      state = planWake(state, "t1", at("15:00:15"));
+      expect(state.phoneWakes).toEqual(full);
+      state = step(state, { op: "create", title: "Footer" }, "15:01:00");
+      state = planWake(state, "t1", at("15:01:15"));
+      expect(state.phoneWakes.map((wake) => wake.id)).toEqual([
+        ...full.map((wake) => wake.id),
+        expect.stringContaining("fleet-wake:t1:"),
+      ]);
+      markAgentRead(state, at("15:01:16"));
+      expect(state.phoneWakes).toEqual(full);
+    });
+
     it("doesn't wake when a window already told the agent", () => {
       let state = step(emptyItems(), { op: "create", title: "A" }, "15:00:00");
       state = step(state, { op: "told", version: state.humanVersion }, "15:00:02");

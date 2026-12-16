@@ -254,13 +254,17 @@ export function moveChat(doc, record, from, to, at, { keepWaiting = false } = {}
       tellAgent(state, movedMessage(record, from, state), "next", { at, id: `moved-${at}` });
     if (keepWaiting) {
       // Neither the notice nor a later message may push out one nobody has read, and the next
-      // change wake must not replace the pending one.
-      const { wake = null } = state;
+      // change wake must not replace a pending one. Any other pending wake keeps its slot.
+      const pending = [...(state.wake ? sendOn([state.wake], at) : []), target?.wake].filter(
+        Boolean,
+      );
+      const slot = pending.find((wake) => wake.kind !== "changes");
       delete state.wake;
+      if (slot) state.wake = slot;
       state.phoneWakes = keepWakes([
-        ...sendOn([...(state.phoneWakes ?? []), ...(wake ? [wake] : [])], at),
+        ...sendOn(state.phoneWakes, at),
         ...(target?.phoneWakes ?? []),
-        ...(target?.wake ? [target.wake] : []),
+        ...pending.filter((wake) => wake.kind === "changes"),
       ]);
       notice();
       state.phoneWakes = keepWakes(state.phoneWakes);

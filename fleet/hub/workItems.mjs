@@ -2335,9 +2335,13 @@ export function tellAgent(state, text, tell, { at, id }) {
   });
 }
 
-/** Each change is told once, so a wake nobody collected yet joins the list before the next one. */
+/**
+ * Each change is told once, so a change wake nobody collected joins the list before the next wake,
+ * held past the cap. Any other pending wake (a deploy since cancelled, an ask reminder) is replaced.
+ */
 function keepPending(state) {
-  if (state.wake) queueWake(state, state.wake);
+  if (state.wake?.kind === "changes")
+    state.phoneWakes = [...(state.phoneWakes ?? []), ...keepWakes([state.wake])];
 }
 
 /**
