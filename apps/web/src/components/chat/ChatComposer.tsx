@@ -318,6 +318,8 @@ import { useComposerProviderModel } from "./useComposerProviderModel";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
 import { useComposerContextImport } from "./useComposerContextImport";
+import { PHONE_ATTACH_FLAG, PhoneAttachFailure } from "../../fleet/phoneChat/PhoneAttachFailure";
+import { useReleaseFlag } from "../../fleet/releaseFlags";
 import { useComposerAttachmentIntake } from "./useComposerAttachmentIntake";
 import { isQueuedFileAttachment, isQueuedImageAttachment } from "./queuedMessageEdit";
 import {
@@ -1167,6 +1169,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
+  const phoneAttach = useReleaseFlag(PHONE_ATTACH_FLAG) && isMobileViewport;
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const [composerSubmissionError, setComposerSubmissionError] = useState<string | null>(null);
@@ -3949,7 +3952,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       {showComposerAttachAction ? (
         <ComposerAttachInput
           ref={composerAttachInputRef}
-          addComposerAttachments={addComposerAttachments}
+          addComposerAttachments={(files) => {
+            // The picker closed the phone composer; open it so the files and their progress show.
+            if (phoneAttach && isComposerCollapsedMobile && files.length > 0)
+              expandMobileComposer();
+            return addComposerAttachments(files);
+          }}
           focusComposer={focusComposer}
         />
       ) : null}
@@ -3998,6 +4006,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
+                {phoneAttach && composerAttachButton ? (
+                  <div data-chat-composer-collapsed-controls="true" className="shrink-0">
+                    {composerAttachButton}
+                  </div>
+                ) : null}
                 {speechInput.available ? (
                   <ComposerSpeechButton
                     state={speechInput.state}
@@ -4259,6 +4272,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </div>
             </div>
 
+            {phoneAttach ? (
+              <PhoneAttachFailure
+                attachments={[...composerImages, ...composerFiles]}
+                environmentId={environmentId}
+                draftTarget={attachmentDraftTarget}
+              />
+            ) : null}
             <ComposerPromptLengthValidation
               message={providerInputSubmissionError ?? composerSubmissionError}
             />

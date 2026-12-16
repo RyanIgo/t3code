@@ -747,13 +747,57 @@ it("a file picked after the phone composer collapses still attaches", async () =
 
   // Opening the native picker blurs the editor, which collapses the phone composer.
   (editor.element() as HTMLElement).blur();
-  await expect.element(page.getByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Expand composer" })).toBeVisible();
   const files = new DataTransfer();
   files.items.add(new File([PNG], "picked.png", { type: "image/png" }));
   input!.files = files.files;
   input!.dispatchEvent(new Event("change", { bubbles: true }));
 
   await expect.element(page.getByRole("img", { name: "picked.png" })).toBeVisible();
+});
+
+it("the closed phone composer attaches a picture, and says why an upload failed (#184)", async () => {
+  const thread = threadWithHistory("phone-attach-184", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await page.viewport(390, 844);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  using _uploads = acceptAttachmentUploads();
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  (page.getByTestId("composer-editor").element() as HTMLElement).blur();
+  await expect.element(page.getByRole("button", { name: "Expand composer" })).toBeVisible();
+
+  const input = document.querySelector<HTMLInputElement>(
+    'form[data-chat-composer-form] input[type="file"]',
+  )!;
+  using openPicker = vi.spyOn(input, "click").mockImplementation(() => {});
+  await page.getByRole("button", { name: "Attach files" }).click();
+  expect(openPicker).toHaveBeenCalledOnce();
+
+  const refused = vi.spyOn(XMLHttpRequest.prototype, "status", "get").mockReturnValue(413);
+  const files = new DataTransfer();
+  files.items.add(new File([PNG], "picked.png", { type: "image/png" }));
+  input.files = files.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+
+  // The composer opens on what was picked; a phone has no hover for the reason.
+  await expect.element(page.getByRole("button", { name: "Remove picked.png" })).toBeVisible();
+  const failure = page.getByText("picked.png didn't upload: Upload rejected (413)");
+  await expect.element(failure).toBeVisible();
+
+  refused.mockReturnValue(200);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.element(failure).not.toBeInTheDocument();
 });
 
 it("the collapsed phone composer keeps the mic beside send (#28)", async () => {

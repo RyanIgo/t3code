@@ -45,6 +45,11 @@
       "stage": "dev",
       "what": "Hub data drills: previews copy the live hub's notes into their own SQLite and never open Postgres, outage and restore drills, store runbook",
       "item": "#172 Hub data: previews, backups and outage drill"
+    },
+    "b708cd98811b": {
+      "stage": "dev",
+      "what": "Phone chat: an attach button in the closed message box, the box opens to show what was picked, and a failed upload says why with Try again",
+      "item": "#184 Attaching photos and screenshots works in the phone chat"
     }
   }
 }
