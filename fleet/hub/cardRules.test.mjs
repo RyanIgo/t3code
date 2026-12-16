@@ -139,6 +139,25 @@ describe("the check record", () => {
 });
 
 describe("with the hub flag off", () => {
+  it("still refuses a general or phone localhost link from the tool that opens pages", () => {
+    const general = `${HOST}/hub/overview`;
+    const local = "http://localhost:5293/jobs/42";
+    for (const sent of [checked, () => ({ unchecked: "Excel add-in" })]) {
+      expect(post({ preview: general, ...sent(general) }, false).error).toMatch(/exact screen/);
+      expect(post({ preview: local, where: "phone", ...sent(local) }, false).error).toMatch(
+        /phone can't open a localhost link/,
+      );
+      expect(post({ ...sent(SCREEN), where: "phone" }, false).error).toBeUndefined();
+    }
+  });
+  it("still refuses them when that tool replaces an older card", () => {
+    const first = post({}, false);
+    const general = `${HOST}/hub/overview`;
+    const body = { op: "replace-test", item: 1, test: first.comment.id, preview: general };
+    expect(changeItems(first.state, { ...body, ...checked(general) }, ctx(false)).error).toMatch(
+      /exact screen/,
+    );
+  });
   it("takes an older tool's card as before, labelled as not checked", () => {
     const { comment, error } = post({ preview: `${HOST}/hub/overview`, where: "phone" }, false);
     expect(error).toBeUndefined();
@@ -171,6 +190,12 @@ describe("replacing a card", () => {
     });
   });
 
+  it("never carries an older card's picture into a new check", () => {
+    const first = post({ images: [PICTURE] }, false);
+    const check = { url: SCREEN, see: ["Rotate sheet A-101"] };
+    expect(replace(first.state, first.comment.id, { check }, false).error).toMatch(/picture/);
+  });
+
   it("needs a new check with the rules on", () => {
     const first = post(checked());
     expect(replace(first.state, first.comment.id, { text: "Other words" }).error).toMatch(/--see/);
@@ -185,9 +210,32 @@ describe("replacing a card", () => {
   });
 });
 
+describe("a card on the live app", () => {
+  const LIVE = "https://t3-hub.tail0392d7.ts.net/hub/items?thread=dev&item=1";
+  const deployed = () => ({
+    ...start(),
+    batches: [{ number: 1, status: "used", items: [1] }],
+  });
+  const live = (state) => reviewRows({ dev: state }, new Map())[0].live;
+  it("is told apart from one on the preview, also after a replacement moves it", () => {
+    const first = changeItems(deployed(), card({ preview: LIVE, ...checked(LIVE) }), ctx(true));
+    expect(first.error).toBeUndefined();
+    expect(live(first.state)).toBe(true);
+    const move = (state, url) =>
+      changeItems(
+        state,
+        { op: "replace-test", item: 1, test: first.comment.id, preview: url, ...checked(url) },
+        ctx(true),
+      ).state;
+    const preview = move(first.state, SCREEN);
+    expect(live(preview)).toBe(false);
+    expect(live(move(preview, LIVE))).toBe(true);
+  });
+});
+
 it("the review queue carries the picture and the check", () => {
   const { state } = post(checked());
   const [row] = reviewRows({ dev: state }, new Map());
-  expect(row).toMatchObject({ images: [PICTURE], unchecked: null });
+  expect(row).toMatchObject({ images: [PICTURE], unchecked: null, live: false });
   expect(row.checkedAt).toMatch(/^2026-12-16T/);
 });

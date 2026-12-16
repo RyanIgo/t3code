@@ -1,7 +1,7 @@
 // What a test card must carry: a link to the exact screen it tests, and a record that its page was
-// opened and seen before it was posted (desk.mjs `items test`), or why it couldn't be. The refusals
-// wait behind their own hub flag (cardRules) until every machine has the tool that meets them;
-// until then an older tool's card is taken and labelled as not checked.
+// opened and seen before it was posted (desk.mjs `items test`), or why it couldn't be. A card from
+// that tool meets every rule at once; an older tool's card is taken, labelled as not checked, until
+// the hub flag (cardRules) is on.
 
 /** What a card from a tool that can't open pages reads as. */
 export const OLD_TOOL = "posted with an older tool that doesn't open the page";
@@ -70,7 +70,7 @@ const line = (value) =>
 /**
  * The check fields of a card being posted or replaced: `{ check, unchecked, screen }`, or
  * `{ error }`. `preview` is the card's final link, `where` its place, `pictures` its image ids,
- * `rules` whether the refusals are on.
+ * `rules` whether an older tool's card is held to the rules too.
  */
 export function cardCheck(body, { preview, where, pictures, at, repo = null, rules = false }) {
   const unchecked = line(body.unchecked) || null;
@@ -90,7 +90,8 @@ export function cardCheck(body, { preview, where, pictures, at, repo = null, rul
   }
   if (check && unchecked)
     return { error: "A card is either checked (--see) or not (--unchecked), never both." };
-  if (rules) {
+  // Only the tool that opens pages sends either field, so its links can be held to the rules now.
+  if (rules || body.check !== undefined || body.unchecked !== undefined) {
     const general = generalLink(preview, { repo });
     if (general && !screen)
       return {
@@ -101,11 +102,11 @@ export function cardCheck(body, { preview, where, pictures, at, repo = null, rul
         error:
           "A phone can't open a localhost link. Use the preview's shared address (https://….ts.net).",
       };
-    if (!check && !unchecked)
-      return {
-        error:
-          'A test card is checked before it is posted: --see "<text Rigo should see there>" (the tool opens the link and takes the picture), or --unchecked "<why it can\'t be opened>". No --see in your desk.mjs? Update it: fleet/install-client.sh --skills-only.',
-      };
   }
+  if (rules && !check && !unchecked)
+    return {
+      error:
+        'A test card is checked before it is posted: --see "<text Rigo should see there>" (the tool opens the link and takes the picture), or --unchecked "<why it can\'t be opened>". No --see in your desk.mjs? Update it: fleet/install-client.sh --skills-only.',
+    };
   return { check, unchecked: check ? null : (unchecked ?? OLD_TOOL), screen };
 }

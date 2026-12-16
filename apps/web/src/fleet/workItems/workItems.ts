@@ -225,6 +225,8 @@ export interface ItemComment {
   /** test: when the tool opened the link and saw the expected text, or why it didn't. */
   readonly checkedAt?: string | null;
   readonly unchecked?: string | null;
+  /** test: its link is the live app (checked after the deploy), not a preview. */
+  readonly live?: boolean;
   /** test (#8): whether it can be checked on the phone; null when the agent didn't say. */
   readonly where: "phone" | "computer" | null;
   /** question: the choices, and the answer once given */
@@ -440,6 +442,7 @@ function parseComment(raw: unknown): ItemComment | null {
     preview: strOrNull(entry.preview),
     checkedAt: strOrNull((entry.check as Record<string, unknown> | null | undefined)?.at),
     unchecked: strOrNull(entry.unchecked),
+    live: entry.kind === "test" && entry.type === "post-release",
     where: entry.where === "phone" || entry.where === "computer" ? entry.where : null,
     options: strings(entry.options),
     answer:

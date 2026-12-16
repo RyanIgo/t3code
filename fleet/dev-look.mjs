@@ -8,13 +8,16 @@ import * as NodeModule from "node:module";
 import * as NodeNet from "node:net";
 import * as NodeTimersPromises from "node:timers/promises";
 
+import { landedElsewhere } from "./skills/dev-desk/cardCheck.mjs";
+
 const require = NodeModule.createRequire(new URL("../apps/web/package.json", import.meta.url));
 const { chromium } = require("playwright");
 
 const USAGE = `Usage:
   node fleet/dev-look.mjs <path or url> <out.png> [--click "<button or link name>"]... [--wait <text>] [--text <click this text>] [--menu <menu checkbox>] [--tall] [--phone | --tablet]
   node fleet/dev-look.mjs <url> <out.png> --see "<text>"... [--not-home [--home-is-it]] [--phone] [--within <ms>]
---see: every text must be visible on the page; prints one SEEN {"ok":…} line, a picture only on ok.
+--see: every text must be visible on the page the url names (menus and side lists don't count, nor a
+not-found page); prints one SEEN {"ok":…} line, and on ok a picture with each text outlined.
 --not-home: none may show on the site's home page, so a wrong page can't pass. --home-is-it: unless
 the home page is itself the page tested.`;
 
@@ -68,15 +71,87 @@ const SETTLE_MS = 2_000;
 // --within: how long to look for the texts (tests shorten it).
 const waitMs = args.includes("--within") ? Number(args[args.indexOf("--within") + 1]) : 45_000;
 
-/** Whether `text` is visible in the page or a frame of it. */
+/**
+ * In the page: whether an element sits in a menu or side list, where the words name a screen that
+ * isn't open. `data-side-list` marks a list no tag or role gives away; breadcrumbs are the page's.
+ */
+const inSideList = (element) => {
+  const side = "nav, aside, [role=navigation], [role=complementary], [data-side-list]";
+  for (let at = element; at; at = at.parentElement ?? at.getRootNode().host)
+    if (at.matches(side) && !/breadcrumb|file path/i.test(at.ariaLabel ?? "")) return true;
+  return false;
+};
+// Put on every page by Playwright, so a page's own rules against eval don't stop it.
+const IN_SIDE_LIST = { content: `window.t3InSideList = ${inSideList}` };
+
+/** Whether the frame itself sits in a side list of the page around it. */
+async function frameInSideList(frame) {
+  for (let at = frame; at.parentFrame(); at = at.parentFrame())
+    if (await (await at.frameElement()).evaluate((element) => window.t3InSideList(element)))
+      return true;
+  return false;
+}
+
+/** Where `text` is visible on the page or a frame of it, menus and side lists aside; or null. */
 async function showsText(page, text) {
   for (const frame of page.frames()) {
     const shown = frame.getByText(text).filter({ visible: true });
     // A frame can go away mid-look (the page reloaded); the next look finds its successor.
-    if ((await shown.count().catch(() => 0)) > 0) return shown.first();
+    const sides = await shown
+      .evaluateAll((elements) => elements.map((element) => window.t3InSideList(element)))
+      .catch(() => []);
+    const at = sides.indexOf(false);
+    if (at >= 0 && !(await frameInSideList(frame).catch(() => true))) return shown.nth(at);
   }
   return null;
 }
+
+// How a page says its subject isn't there. A bare code counts only alone ("404 Main St" is a job).
+const MISSING =
+  /\bnot found\b|\bcould(?:n['’]t| not) (?:be found|find)\b|\b(?:does(?:n['’]t| not)|no longer) exists?\b|\bsomething went wrong\b|\b(?:application|server) error\b|\baccess denied\b|^\s*(?:error\s*)?(?:40[0134]|410|50[0234])(?:\s*error)?\s*$/i;
+
+/**
+ * The words that make this a not-found or error page, or null: its title or a heading, text around
+ * a match, an element marked `data-not-found`, or a page with little else on it.
+ */
+async function missingPage(page, shown) {
+  // A card about the not-found page itself names its words in --see.
+  if (see.some((text) => MISSING.test(text))) return null;
+  const words = [await page.title()];
+  for (const frame of page.frames()) {
+    const marked = frame.locator("[data-not-found]").filter({ visible: true }).first();
+    if ((await marked.count().catch(() => 0)) > 0) return (await marked.innerText()).slice(0, 200);
+    const said = await frame
+      .evaluate(() => {
+        const visible = (element) =>
+          element.checkVisibility({ visibilityProperty: true }) && !window.t3InSideList(element);
+        const headings = [...document.querySelectorAll("h1, h2, h3, [role=heading]")]
+          .filter(visible)
+          .map((heading) => heading.innerText);
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let all = "";
+        while (walk.nextNode() && all.length <= 300)
+          if (visible(walk.currentNode.parentElement)) all += ` ${walk.currentNode.data.trim()}`;
+        return all.trim().length <= 300 ? [...headings, all] : headings;
+      })
+      .catch(() => []);
+    words.push(...said);
+  }
+  for (const match of shown) words.push(await match.innerText().catch(() => ""));
+  const found = words.find((value) => MISSING.test(value));
+  return found?.replace(/\s+/g, " ").trim().slice(0, 200) ?? null;
+}
+
+/** Draws a box around a match, above everything on the page, so the picture shows what was seen. */
+const outline = (match) =>
+  match.evaluate((element) => {
+    const at = element.getBoundingClientRect();
+    const box = document.createElement("div");
+    box.popover = "manual";
+    box.style.cssText = `position:fixed;inset:auto;margin:0;padding:0;left:${at.left - 4}px;top:${at.top - 4}px;width:${at.width + 8}px;height:${at.height + 8}px;box-sizing:border-box;border:3px solid rgb(225,29,72);border-radius:6px;background:transparent;pointer-events:none;z-index:2147483647`;
+    document.documentElement.append(box);
+    box.showPopover?.();
+  });
 
 /** Looks until every text shows; answers the ones that never did. */
 async function missingTexts(page, texts, timeoutMs) {
@@ -122,8 +197,9 @@ const address = (raw) => {
   return `${origin}${pathname.replace(/\/+$/, "")}${search}${hash.replace(/^#\/?$/, "")}`;
 };
 
-/** A test card's check: `{ ok: true }` with the picture saved, or why not. */
+/** A test card's check: `{ ok: true, url }` (where it landed) with the picture saved, or why not. */
 async function checkCard(page) {
+  await page.addInitScript(IN_SIDE_LIST);
   const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90_000 });
   if (response && response.status() >= 400)
     return { ok: false, error: `${url} answered ${response.status()}.` };
@@ -139,14 +215,23 @@ async function checkCard(page) {
     const shown = await pageText(page);
     return {
       ok: false,
-      error: `Not on the page: ${missing.map((text) => `"${text}"`).join(", ")}. ${page.url()} ("${await page.title()}") shows: ${shown.slice(0, 700) || "nothing"}`,
+      error: `Not on the page itself (menus and side lists don't count): ${missing.map((text) => `"${text}"`).join(", ")}. ${page.url()} ("${await page.title()}") shows: ${shown.slice(0, 700) || "nothing"}`,
     };
   }
-  const first = await showsText(page, see[0]);
-  await first?.scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => {});
+  const shown = (await Promise.all(see.map((text) => showsText(page, text)))).filter(Boolean);
+  const gone = await missingPage(page, shown);
+  if (gone !== null)
+    return {
+      ok: false,
+      error: `${page.url()} is a not-found or error page: "${gone}". If that is what the card tests, add those words as a --see.`,
+    };
+  await shown[0]?.scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => {});
   await page.waitForTimeout(300);
+  for (const match of shown) await outline(match).catch(() => {});
   const picture = await page.screenshot();
   const landed = page.url();
+  const moved = landedElsewhere(url, landed);
+  if (moved) return { ok: false, error: moved };
   if (args.includes("--not-home")) {
     const home = await page.goto(new URL("/", url).toString(), {
       waitUntil: "domcontentloaded",

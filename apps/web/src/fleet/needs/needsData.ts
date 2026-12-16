@@ -261,6 +261,7 @@ const ReviewRow = Schema.Struct({
   images: Schema.optional(Schema.Array(Schema.String)),
   checkedAt: Schema.optional(Schema.NullOr(Schema.String)),
   unchecked: Schema.optional(Schema.NullOr(Schema.String)),
+  live: Schema.optional(Schema.Boolean),
   at: Schema.String,
 });
 /** An item waiting on someone else or parked (#7), with its reason. */

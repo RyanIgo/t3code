@@ -5,9 +5,12 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 /** Text shorter than this is on almost any page. */
 export const MIN_SEE = 4;
+/** What the hub keeps of a text (cardRules.mjs). */
+const MAX_SEE_TEXT = 300;
 const LINK = /https?:\/\/|\bwww\.|\blocalhost:\d|\b[\w-]+\.ts\.net\b/i;
 const OWN_SIGN_IN = "the preview keeps its own sign-in";
 const STEP = /^\s*(\d{1,2})[.)]\s+/;
@@ -33,12 +36,14 @@ function opening(text) {
 
 /**
  * What is wrong with a card before anything is opened, or null. `previews` is every --preview
- * given, `see` every --see.
+ * given, `see` every --see; `kept` that a replacement leaves the old card's words as they were.
  */
-export function cardProblem({ text, pass, previews, see, unchecked, screen }) {
+export function cardProblem({ text, pass, previews, see, unchecked, screen, kept = false }) {
   if (!String(text ?? "").trim()) return "A test card needs what to check.";
   if (previews.length > 1)
     return "One card, one screen: give one --preview, and split a check that spans screens into a card each.";
+  if (kept && (LINK.test(text) || LINK.test(pass ?? "")))
+    return 'The old card\'s own text has links in it, so it can\'t be kept as it is. Rewrite it without them: items test <#n> "<new text>" --pass "<new passing>" --replace <card id>.';
   if (LINK.test(text) || LINK.test(pass ?? ""))
     return "No links in the steps: the card's button opens --preview. Split a check that needs another page into its own card.";
   if (see.length > 0 && unchecked !== undefined)
@@ -53,6 +58,8 @@ export function cardProblem({ text, pass, previews, see, unchecked, screen }) {
   const short = see.find((value) => value.length < MIN_SEE);
   if (short !== undefined)
     return `--see "${short}" is too short to prove the page: use at least ${MIN_SEE} characters from the changed screen.`;
+  if (see.some((value) => value.length > MAX_SEE_TEXT))
+    return `A --see text is at most ${MAX_SEE_TEXT} characters: use a short one from the changed screen.`;
   if (!see.some((value) => plain(opening(text)).includes(plain(value))))
     return `The card's title or step 1 names the example to look at, in the words on the page: use one of the --see texts there (${see.map((value) => `"${value}"`).join(", ")}), or add a --see for the example it names.`;
   return null;
@@ -84,9 +91,69 @@ export function openCards(item) {
   );
 }
 
+/** Every value `asked` gives is still in `got`; values the page added are fine. */
+const keepsValues = (asked, got) =>
+  [...new Set(asked.keys())].every((key) => {
+    const left = got.getAll(key);
+    return asked.getAll(key).every((value) => left.includes(value));
+  });
+
+/** A link's #/route as its path and values; a plain #anchor counts as a route too. */
+function hashRoute(url) {
+  const [path, query = ""] = url.hash.replace(/^#/, "").split("?");
+  return { path: path.replace(/^\/|\/+$/g, ""), values: new URLSearchParams(query) };
+}
+
+const trimmed = (url) => url.pathname.replace(/\/+$/, "");
+
+/** The Work Item a fleet app address opens: its number, chat and machine where the address has them. */
+function fleetItem(url) {
+  const parts = trimmed(url).split("/").slice(1).map(decodeURIComponent);
+  const values = url.searchParams;
+  if (trimmed(url) === "/hub/items")
+    return { item: values.get("item"), thread: values.get("thread"), env: values.get("env") };
+  if (parts.length === 4 && parts[0] === "repos" && parts[2] === "items")
+    return { item: parts[3], thread: values.get("chat"), env: null };
+  if (parts.length === 2 && !["hub", "repos", "a", "fleet"].includes(parts[0]))
+    return { item: values.get("item"), thread: parts[1], env: parts[0] };
+  return null;
+}
+
+/** The fleet app's own moves: the same Work Item at another of its addresses (fleetLinks.ts). */
+function sameFleetItem(from, to) {
+  const [asked, got] = [fleetItem(from), fleetItem(to)];
+  if (!asked?.item || !got || asked.item !== got.item || !got.thread) return false;
+  // A repo's item address may leave the chat out; any other names it, and it must be the same.
+  const repoLink = from.pathname.startsWith("/repos/");
+  if (asked.thread ? asked.thread !== got.thread : !repoLink) return false;
+  return !asked.env || !got.env || asked.env === got.env;
+}
+
+/**
+ * Why the address a link ended on isn't the screen it names, or null when it is: another host,
+ * path or #/route, or a value of the link changed or gone. Values the page added are fine.
+ */
+export function landedElsewhere(link, landed) {
+  if (!landed) return `${link} didn't say which address it ended on.`;
+  const [from, to] = [new URL(link), new URL(landed)];
+  const [asked, got] = [hashRoute(from), hashRoute(to)];
+  // An anchor the page adds to a link without one is the same screen; a #/route isn't.
+  const sameRoute = asked.path === got.path || (!asked.path && !to.hash.startsWith("#/"));
+  const samePlace =
+    trimmed(from) === trimmed(to) && keepsValues(from.searchParams, to.searchParams);
+  if (
+    from.host === to.host &&
+    sameRoute &&
+    keepsValues(asked.values, got.values) &&
+    (samePlace || sameFleetItem(from, to))
+  )
+    return null;
+  return `The link moved on to another address: ${landed} (asked for ${link}). If that is the screen to test, link it directly; otherwise fix the link or the preview's data.`;
+}
+
 /** The t3code checkout's browser script: beside this file in the repo, else ~/t3code. */
 function lookScript() {
-  const here = NodePath.dirname(new URL(import.meta.url).pathname);
+  const here = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
   const places = [
     process.env.T3_FLEET_REPO,
     NodePath.resolve(here, "..", "..", ".."),
@@ -99,9 +166,30 @@ function lookScript() {
   return null;
 }
 
+/** The browser script's answer about `url`; one that can't be read is a failed check. */
+function readAnswer(raw, url) {
+  let answer = null;
+  try {
+    answer = JSON.parse(raw);
+  } catch {
+    // Told below, like any answer without a yes or no.
+  }
+  if (typeof answer?.ok !== "boolean")
+    return { ok: false, error: `The browser check's answer can't be read: ${raw.slice(0, 200)}` };
+  if (!answer.ok) return { ok: false, error: String(answer.error ?? "it didn't say why") };
+  // Looked at here too: an older checkout's script passes a link that moved on.
+  let moved;
+  try {
+    moved = landedElsewhere(url, answer.url);
+  } catch {
+    moved = `The browser check ended on an address that can't be read: ${String(answer.url)}`;
+  }
+  return moved ? { ok: false, error: moved } : answer;
+}
+
 /**
  * Opens `url` and looks for every `see` text: `{ ok: true }` with the picture written to `out`, or
- * `{ ok: false, error }` saying what the page showed. `compareHome` also refuses text the site's
+ * `{ ok: false, error }` saying what the page showed or where else the link led. `compareHome` also refuses text the site's
  * home page shows; `screen` lets the home page itself be the thing tested.
  */
 export function openAndSee({ url, see, phone, out, compareHome = true, screen = false }) {
@@ -126,7 +214,7 @@ export function openAndSee({ url, see, phone, out, compareHome = true, screen = 
     { encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 8 * 1024 * 1024 },
   );
   const answer = /^SEEN (.+)$/m.exec(run.stdout ?? "")?.[1];
-  if (answer) return JSON.parse(answer);
+  if (answer) return readAnswer(answer, url);
   return {
     ok: false,
     error: `The browser check didn't run: ${(run.stderr || run.error?.message || "no answer (an older fleet/dev-look.mjs? pull the t3code checkout)").trim().slice(0, 600)}`,

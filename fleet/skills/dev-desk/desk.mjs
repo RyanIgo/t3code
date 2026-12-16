@@ -1731,6 +1731,7 @@ async function items(sub, allArgs) {
     return console.log(
       `Asked Rigo: ${answer.body.pending.text} It runs when he taps Allow; you'll hear either way.`,
     );
+  if (sub === "test") await confirmCard(built, answer.body?.comment, post);
   const item = answer.body.item;
   if (sub === "add" && options.status && options.status !== "added") {
     const moved = await post({ op: "status", item: item.id, status: options.status });
@@ -1802,33 +1803,70 @@ async function checkedCard(body, { path, options, args, signin }) {
     see,
     unchecked: options.unchecked,
     screen,
+    kept: old !== null && body.text === undefined,
   });
   if (problem) fail(problem);
   if (!/^https?:\/\//i.test(preview ?? ""))
     fail("A test card needs the preview it runs on (--preview <the exact screen's url>).");
   if (!(options.build ?? old?.build))
     fail("A test card needs the build it checks (--build <commit sha>).");
+  if (old || !("unchecked" in options)) await requireCardChecks();
   const card = {
     ...body,
     text: signin ? withSignIn(text, where) : text,
     ...(screen ? { screen } : {}),
   };
   if ("unchecked" in options) return { ...card, unchecked: options.unchecked };
+  const out = NodePath.join(tempFolder(), "card.png");
+  const phone = where === "phone";
+  const seen = openAndSee({ url: preview, see, phone, out, screen: Boolean(screen) });
+  if (!seen.ok) fail(`Not posted. ${seen.error}`);
+  return { ...card, check: { url: preview, see, phone }, images: [await uploadPicture(out)] };
+}
+
+/** A folder for pictures, gone when this run ends, also when it ends in `fail`. */
+function tempFolder() {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-card-"));
-  try {
-    const out = NodePath.join(dir, "card.png");
-    const phone = where === "phone";
-    const seen = openAndSee({ url: preview, see, phone, out, screen: Boolean(screen) });
-    if (!seen.ok) fail(`Not posted. ${seen.error}`);
-    return { ...card, check: { url: preview, see, phone }, images: [await uploadPicture(out)] };
-  } finally {
-    NodeFS.rmSync(dir, { recursive: true, force: true });
-  }
+  process.once("exit", () => NodeFS.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** Stops before anything is opened on a hub that would drop a card's check or keep an old picture. */
+async function requireCardChecks() {
+  const who = await call("/fleet/whoami");
+  if (who.status === 200 && who.body?.cardChecks === true) return;
+  fail(
+    "Not posted: this hub can't keep a card's check and picture yet (a replaced card would keep the old screen's picture). It needs the hub release with test card checks first. Stop here and say so; don't work around it.",
+  );
+}
+
+/** The hub's answer carries the check and picture just sent; if not, the card comes back off. */
+async function confirmCard(sent, comment, post) {
+  if (!sent.check) return;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (
+    same(comment?.check?.see, sent.check.see) &&
+    same(comment.images, sent.images) &&
+    comment.preview === sent.check.url
+  )
+    return;
+  const id = comment?.id ?? sent.test;
+  const back = id
+    ? await post({
+        op: "withdraw-test",
+        item: sent.item,
+        test: id,
+        reason: "The hub didn't keep its check and picture",
+      })
+    : null;
+  fail(
+    `The hub didn't keep the card's check and picture, so it can't be trusted. ${back?.status === 200 ? "It was withdrawn" : `Withdraw it yourself (items withdraw${id ? ` ${sent.item} ${id}` : ""})`}, and tell whoever runs the hub.`,
+  );
 }
 
 /** `items recheck`: every open card's saved link and text again. Writes nothing to the hub. */
 async function recheckCards(path) {
-  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-card-"));
+  const out = NodePath.join(tempFolder(), "card.png");
   let failed = 0;
   let checked = 0;
   for (const item of await readItems(path))
@@ -1843,13 +1881,12 @@ async function recheckCards(path) {
         url: card.preview,
         see: card.check.see,
         phone: card.check.phone === true,
-        out: NodePath.join(dir, "card.png"),
+        out,
         compareHome: false,
       });
       if (!seen.ok) failed += 1;
       console.log(seen.ok ? `OK ${name}` : `FAILED ${name}: ${seen.error}`);
     }
-  NodeFS.rmSync(dir, { recursive: true, force: true });
   console.log(`${checked} checked, ${failed} failed.`);
   if (failed > 0)
     fail(

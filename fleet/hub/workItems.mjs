@@ -196,6 +196,12 @@ function setCardCheck(card, { check, unchecked, screen }) {
     else delete card[key];
 }
 
+/** A card on the live app is post-release; one moved back to a preview no longer is. */
+function setPostRelease(card, productionHosts) {
+  if (isProductionUrl(card.preview, productionHosts)) card.type = "post-release";
+  else if (card.type === "post-release") delete card.type;
+}
+
 export function emptyItems() {
   return {
     nextNumber: 1,
@@ -1287,7 +1293,7 @@ function changeItemsOnce(current, body, context) {
       setCardCheck(comment, checked);
       // A card on the live app is post-release (it's already live: the hub refuses one
       // before the deploy); a preview card stays as it was.
-      if (isProductionUrl(target.preview, productionHosts)) comment.type = "post-release";
+      setPostRelease(comment, productionHosts);
     }
     // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
     if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
@@ -1797,7 +1803,8 @@ function changeItemsOnce(current, body, context) {
       if (target.error) return { error: target.error };
       const where = BLOCK_WHERE.includes(body.where) ? body.where : test.where;
       // An older check says nothing about the new version: its record and picture go to history.
-      const pictures = "images" in body || test.check ? images(body.images) : (test.images ?? []);
+      const pictures =
+        "images" in body || body.check || test.check ? images(body.images) : (test.images ?? []);
       const checked = cardCheck(body, {
         preview: target.preview,
         where,
@@ -1825,6 +1832,7 @@ function changeItemsOnce(current, body, context) {
       setCardCheck(test, checked);
       test.build = target.build;
       test.preview = target.preview;
+      setPostRelease(test, productionHosts);
       if ("pass" in body) test.pass = optional(body.pass, MAX.field);
       test.editedAt = at;
     }

@@ -15,6 +15,7 @@ export const EXACT_SCREEN_FLAG = "aa01bc03123c";
 function checkedLabel(card: {
   readonly checkedAt: string | null;
   readonly unchecked: string | null;
+  readonly live?: boolean;
 }): string {
   const at = card.checkedAt === null ? Number.NaN : Date.parse(card.checkedAt);
   if (Number.isNaN(at))
@@ -25,7 +26,7 @@ function checkedLabel(card: {
     hour: "numeric",
     minute: "2-digit",
   });
-  return `Checked on the preview ${time}`;
+  return `Checked on the ${card.live === true ? "live app" : "preview"} ${time}`;
 }
 
 /**
@@ -38,6 +39,8 @@ export function CardScreen(props: {
   readonly images: ReadonlyArray<string>;
   readonly checkedAt: string | null;
   readonly unchecked: string | null;
+  /** The card's link is the live app (a check after the deploy), not a preview. */
+  readonly live?: boolean;
   readonly environmentId: string | null;
   /** Opens the card's own link beside the item instead of a new tab. */
   readonly onOpen?: (url: string) => void;

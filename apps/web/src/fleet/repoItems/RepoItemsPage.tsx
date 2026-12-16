@@ -165,7 +165,7 @@ function ItemsBody(props: {
   );
   const turn = turned !== null && turned.key === openKey ? turned.turn : 0;
   const card = open && exactScreen ? turnCard(open.item, turn) : null;
-  const pickKey = card ? `${openKey}:${card.id}` : openKey;
+  const pickKey = card ? `${openKey}:${card.id}:${card.preview ?? ""}` : openKey;
   const own = open ? previewFor(open.item, card) : null;
   const preview = open ? (picked?.key === pickKey ? picked.url : own) : null;
 
@@ -382,7 +382,10 @@ function ItemsBody(props: {
             </CardTurnContext>
           </div>
         ) : !isMobile ? (
-          <div className="m-auto max-w-sm p-6 text-center text-sm text-muted-foreground">
+          <div
+            className="m-auto max-w-sm p-6 text-center text-sm text-muted-foreground"
+            data-not-found={props.loaded && props.item !== null ? "" : undefined}
+          >
             {!props.loaded
               ? "Reading the repo's Work Items…"
               : props.item !== null

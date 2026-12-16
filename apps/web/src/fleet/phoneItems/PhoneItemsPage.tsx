@@ -330,6 +330,7 @@ function CheckCard(props: {
           images={check.test.images}
           checkedAt={check.test.checkedAt ?? null}
           unchecked={check.test.unchecked ?? null}
+          live={check.test.live === true}
           environmentId={props.environmentId}
           large
         />
@@ -700,8 +701,10 @@ export function PhoneItemsPage(props: {
     </span>
   );
 
+  // The link's item isn't here, so its list shows instead: a test card's check must not pass on it.
+  const missing = loaded && linked !== null && open === null && !asksOpen;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" data-not-found={missing ? "" : undefined}>
       <PhoneTopBar
         title={
           open ? (

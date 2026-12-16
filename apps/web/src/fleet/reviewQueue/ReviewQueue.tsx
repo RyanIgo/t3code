@@ -393,6 +393,7 @@ function TestCardBody(props: { readonly row: ReviewRow; readonly onFinished: () 
             images={row.images ?? []}
             checkedAt={row.checkedAt ?? null}
             unchecked={row.unchecked ?? null}
+            live={row.live === true}
             environmentId={row.environmentId}
             large
           />

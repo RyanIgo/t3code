@@ -35,6 +35,12 @@ it.each([
   },
 );
 
+it("a card checked after its deploy says the live app, never the preview", async () => {
+  await using screen = await render(<CardScreen {...card} live />, { router: false });
+  await expect.element(screen.getByText(/^Checked on the live app Dec 16/)).toBeVisible();
+  await expect.element(screen.getByText(/on the preview/)).not.toBeInTheDocument();
+});
+
 it("says why a card wasn't checked, and never that it was", async () => {
   await using screen = await render(
     <CardScreen {...card} images={[]} checkedAt={null} unchecked="Needs the Excel add-in" />,
