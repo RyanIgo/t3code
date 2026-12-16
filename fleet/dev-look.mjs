@@ -108,7 +108,7 @@ async function showsText(page, text) {
 
 // How a page says its subject isn't there. A bare code counts only alone ("404 Main St" is a job).
 const MISSING =
-  /\bnot found\b|\bcould(?:n['’]t| not) (?:be found|find)\b|\b(?:does(?:n['’]t| not)|no longer) exists?\b|\bsomething went wrong\b|\b(?:application|server) error\b|\baccess denied\b|^\s*(?:error\s*)?(?:40[0134]|410|50[0234])(?:\s*error)?\s*$/i;
+  /\bnot found\b|\bcould(?:n['’]t| not) (?:be found|find)\b|\b(?:does(?:n['’]t| not)|no longer) exists?\b|\bsomething went wrong\b|\b(?:application|server) error\b|\baccess denied\b|\bisn['’]t (?:in this chat['’]s list|open in)\b|^\s*(?:error\s*)?(?:40[0134]|410|50[0234])(?:\s*error)?\s*$/i;
 
 /**
  * The words that make this a not-found or error page, or null: its title or a heading, text around

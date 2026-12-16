@@ -433,6 +433,7 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
           "<h1>Sheet E-500</h1><script>history.replaceState(null, '', '/sheets')</script>",
         "/crumbs": "<nav aria-label='Breadcrumb'>Sheets › Sheet H-800</nav>",
         "/gone": "<nav>Drawings</nav><h1>Sheet F-600 not found</h1>",
+        "/gone-item": `<p>${"Other words. ".repeat(40)}</p><div>Sheet F-600 isn't in this chat's list on this hub.</div>`,
         "/gone-marked": `<h1>Sheet F-600</h1><p>${"Other words. ".repeat(40)}</p><p data-not-found>It may be another chat's.</p>`,
         "/outlined": "<body style='background:#fff'><h1>Sheet G-700</h1>",
         "/moves":
@@ -521,7 +522,7 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
 
   it("refuses a not-found page that names the example, unless that page is tested", async () => {
     const base = await site();
-    for (const path of ["/gone", "/gone-marked"])
+    for (const path of ["/gone", "/gone-item", "/gone-marked"])
       expect(await look(`${base}${path}`, "--see", "Sheet F-600")).toMatchObject({
         ok: false,
         picture: false,
