@@ -98,7 +98,7 @@ function urlOf(value) {
  * null), testPort, tailscaleUrl. A new chat moves the old chat's Work Items, queued backlog items,
  * reminders and agent role to it (moveChat). Returns { record, moved? } or { error }.
  */
-export function updateRecord(doc, appName, mode, change, at) {
+export function updateRecord(doc, appName, mode, change, at, options) {
   const app = line(appName, 80);
   if (!app) return { error: "app required" };
   if (!AGENT_MODES.includes(mode)) return { error: `mode is one of ${AGENT_MODES.join(", ")}` };
@@ -162,7 +162,8 @@ export function updateRecord(doc, appName, mode, change, at) {
         ].slice(-MAX_PAST_CHATS);
       if (next) record.pastChats = record.pastChats.filter((p) => p.threadId !== next.threadId);
       record.chat = next ? { ...next, since: at } : null;
-      if (before && next) moved = moveChat(doc, record, before.threadId, next.threadId, at);
+      if (before && next)
+        moved = moveChat(doc, record, before.threadId, next.threadId, at, options);
       else if (next) claimChat(doc, record, next.threadId, at);
     }
   }
@@ -233,12 +234,10 @@ export function movedMessage(record, from, state) {
 }
 
 /**
- * Moves a record's work from one chat to another: the Work Items (with their questions, test
- * cards, deploys and pending wakes), backlog items queued on the old chat, "at your computer"
- * reminders and the agent role. The old chat is marked retired and gets nothing new. When the new
- * chat already had Work Items of its own, they follow the moved ones with new numbers.
+ * Moves a record's work to a new chat; the old one is retired. The new chat's own items follow the
+ * moved ones with new numbers. `keepWaiting`: messages waiting in either chat stay until collected.
  */
-export function moveChat(doc, record, from, to, at) {
+export function moveChat(doc, record, from, to, at, { keepWaiting = false } = {}) {
   doc.workItems ??= {};
   const source = doc.workItems[from];
   const target = doc.workItems[to];
@@ -251,11 +250,22 @@ export function moveChat(doc, record, from, to, at) {
     }
     state.record = record.id;
     state.movedFrom = [...(state.movedFrom ?? []), { threadId: from, at }].slice(-MAX_PAST_CHATS);
-    // Everything waiting in either chat is kept until collected: neither the notice nor a later
-    // message may push out one nobody has read.
-    state.phoneWakes = keepWakes([...(state.phoneWakes ?? []), ...(target?.phoneWakes ?? [])]);
-    tellAgent(state, movedMessage(record, from, state), "next", { at, id: `moved-${at}` });
-    state.phoneWakes = keepWakes(state.phoneWakes);
+    const notice = () =>
+      tellAgent(state, movedMessage(record, from, state), "next", { at, id: `moved-${at}` });
+    if (keepWaiting) {
+      // Neither the notice nor a later message may push out one nobody has read.
+      state.phoneWakes = keepWakes([
+        ...(state.phoneWakes ?? []),
+        ...(target?.phoneWakes ?? []),
+        ...(target?.wake ? [target.wake] : []),
+      ]);
+      notice();
+      state.phoneWakes = keepWakes(state.phoneWakes);
+    } else {
+      if (target?.phoneWakes?.length)
+        state.phoneWakes = [...(state.phoneWakes ?? []), ...target.phoneWakes];
+      notice();
+    }
     doc.workItems[to] = state;
     delete doc.workItems[from];
     items = state.items.filter((item) => item.status !== "done").length;

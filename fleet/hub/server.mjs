@@ -113,6 +113,7 @@ import {
   wakeDue,
   MODE_ASK,
   modeOf,
+  WAKE_KEEP_MS,
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
 import {
@@ -1364,7 +1365,6 @@ if (MIRROR_CHATS_FROM) {
 // browser's way of telling the agent.
 const wakeCollectors = new Map();
 const WAKE_COLLECTOR_MS = 60_000;
-const WAKE_KEEP_MS = 24 * 60 * 60_000;
 function machineOfThread(threadId) {
   for (const report of chatReports.values())
     if (report.threads.some((thread) => thread?.id === threadId)) return report.environmentId;

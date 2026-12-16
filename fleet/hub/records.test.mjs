@@ -208,6 +208,19 @@ describe("routing through the record (contract step 2)", () => {
     );
   });
 
+  it("a plain record change caps the messages as before: only items move keeps them all", () => {
+    const doc = { workItems: {}, records: {} };
+    updateRecord(doc, APP, "frontend", { chat: { threadId: BB, environmentId: null } }, at(1));
+    doc.workItems[BB] = {
+      ...emptyItems(),
+      phoneWakes: Array.from({ length: 20 }, (_, index) => ({ id: `w${index}`, at: at(1) })),
+    };
+    updateRecord(doc, APP, "frontend", { chat: { threadId: HP, environmentId: null } }, at(2));
+    const wakes = doc.workItems[HP].phoneWakes;
+    expect(wakes).toHaveLength(20);
+    expect(wakes.some((wake) => wake.kept)).toBe(false);
+  });
+
   it("the old chat gets nothing new: its requests resolve to the new chat, its role is gone", () => {
     const doc = moved();
     expect(currentChat(doc, BB)).toBe(HP);

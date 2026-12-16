@@ -276,6 +276,7 @@ export function moveItems(
       ...(target.machine ? { machine: target.machine } : {}),
     },
     at,
+    { keepWaiting: true },
   );
   if (result.error) throw new Error(result.error);
   const record = doc.records[old.id];
@@ -359,6 +360,15 @@ function itemsBack(now, before, after) {
   return state;
 }
 
+/** The new chat's own state as it was, without the messages it has collected since. */
+function stillWaiting(before, now) {
+  const state = copy(before);
+  const waiting = new Set((now?.phoneWakes ?? []).map((wake) => wake.id));
+  if (state.phoneWakes) state.phoneWakes = state.phoneWakes.filter((wake) => waiting.has(wake.id));
+  if (state.wake && !waiting.has(state.wake.id)) delete state.wake;
+  return state;
+}
+
 /** Points at the old chat again what was handed to the new one after the move. */
 function repointSince(doc, from, to, since) {
   const later = (at) => String(at ?? "") >= since;
@@ -392,7 +402,7 @@ export function undoMove(doc, backup, at) {
     };
   doc.workItems[from] = itemsBack(state, original.before, moved.after);
   if (moved.before === null) delete doc.workItems[to];
-  else doc.workItems[to] = copy(moved.before);
+  else doc.workItems[to] = stillWaiting(moved.before, state);
   for (const { section, key, before, after } of backup.entries) {
     if (section === "workItems") continue;
     doc[section] ??= {};

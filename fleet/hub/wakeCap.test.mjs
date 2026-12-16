@@ -21,4 +21,19 @@ describe("one cap for the wake queue (#177)", () => {
     expect(state.phoneWakes).toHaveLength(MAX_PHONE_WAKES);
     expect(state.phoneWakes.at(-1).id).toBe("fleet-wake:new");
   });
+
+  it("holds a moved wake past the cap only while it can still be delivered", () => {
+    const state = {
+      phoneWakes: [
+        { id: "expired", at: "2026-12-14T10:00:00.000Z", kept: true },
+        { id: "waiting", at: "2026-12-16T09:00:00.000Z", kept: true },
+      ],
+    };
+    for (let index = 0; index <= MAX_PHONE_WAKES; index += 1)
+      queueWake(state, { id: `new-${index}`, at: "2026-12-16T10:00:00.000Z" });
+    const ids = state.phoneWakes.map((wake) => wake.id);
+    expect(ids).not.toContain("expired");
+    expect(ids).toContain("waiting");
+    expect(ids).toHaveLength(MAX_PHONE_WAKES + 1);
+  });
 });

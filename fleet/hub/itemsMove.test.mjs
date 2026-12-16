@@ -386,6 +386,27 @@ describe("undo", () => {
     expect(doc.workItems[OLD].wake.id).toBe("w3");
   });
 
+  it("gives the new chat back only its own messages it hasn't collected", () => {
+    const wake = (id) => ({ id, text: id, at: AT, mode: "queue" });
+    const doc = hub();
+    doc.workItems[NEW] = {
+      items: [],
+      nextNumber: 1,
+      phoneWakes: [wake("n1"), wake("n2")],
+      wake: wake("n3"),
+    };
+    const { backup } = move(doc);
+    const state = doc.workItems[NEW];
+    expect(state.phoneWakes.map((entry) => entry.id)).toEqual(
+      expect.arrayContaining(["w1", "n1", "n2", "n3"]),
+    );
+    state.phoneWakes = state.phoneWakes.filter((entry) => !["n1", "n3"].includes(entry.id));
+    expect(undoMove(doc, backup, LATER).error).toBeUndefined();
+    expect(doc.workItems[NEW].phoneWakes).toEqual([wake("n2")]);
+    expect(doc.workItems[NEW].wake).toBeUndefined();
+    expect(doc.workItems[OLD].phoneWakes.map((entry) => entry.id)).toEqual(["w1"]);
+  });
+
   it("brings back rows as they are now, and what was handed to the new chat since", () => {
     const doc = hub();
     const { backup } = move(doc);
