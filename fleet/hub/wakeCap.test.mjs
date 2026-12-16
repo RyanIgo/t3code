@@ -36,4 +36,18 @@ describe("one cap for the wake queue (#177)", () => {
     expect(ids).toContain("waiting");
     expect(ids).toHaveLength(MAX_PHONE_WAKES + 1);
   });
+
+  it("an expired wake never takes a live one's place, wherever it stands in the list", () => {
+    const fresh = Array.from({ length: MAX_PHONE_WAKES - 1 }, (_, index) => ({
+      id: `fresh-${index}`,
+      at: "2026-12-16T09:00:00.000Z",
+    }));
+    const expired = { id: "expired", at: "2026-12-15T09:30:00.000Z", kept: true };
+    const state = { phoneWakes: [...fresh, expired] };
+    queueWake(state, { id: "new", at: "2026-12-16T10:00:00.000Z" });
+    expect(state.phoneWakes.map((wake) => wake.id)).toEqual([
+      ...fresh.map((wake) => wake.id),
+      "new",
+    ]);
+  });
 });
