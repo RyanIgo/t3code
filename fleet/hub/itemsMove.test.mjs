@@ -13,7 +13,7 @@ import {
   withMovedParents,
 } from "./itemsMove.mjs";
 import { currentChat } from "./records.mjs";
-import { MAX_PHONE_WAKES } from "./workItems.mjs";
+import { MAX_PHONE_WAKES, tellAgent } from "./workItems.mjs";
 
 const AT = "2026-12-16T10:00:00.000Z";
 const LATER = "2026-12-16T11:00:00.000Z";
@@ -191,19 +191,29 @@ describe("moving a chat's Work Items", () => {
     ]);
   });
 
-  it("a full queue of waiting messages all reach the new chat, with the notice after them", () => {
-    const doc = hub();
-    const waiting = Array.from({ length: MAX_PHONE_WAKES }, (_, index) => ({
-      id: `full-${index}`,
-      text: `Waiting ${index}`,
-      at: AT,
-      mode: "queue",
-    }));
-    doc.workItems[OLD].phoneWakes = structuredClone(waiting);
-    move(doc);
-    const wakes = doc.workItems[NEW].phoneWakes;
-    expect(wakes.slice(0, MAX_PHONE_WAKES)).toEqual(waiting);
-    expect(wakes).toHaveLength(MAX_PHONE_WAKES + 1);
+  it("no waiting message is lost to the notice, or to messages sent before they're collected", () => {
+    const waiting = (name, count) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `${name}-${index}`,
+        text: `Waiting ${index}`,
+        at: AT,
+        mode: "queue",
+      }));
+    for (const count of [MAX_PHONE_WAKES - 1, MAX_PHONE_WAKES]) {
+      const doc = hub();
+      doc.workItems[OLD].phoneWakes = waiting("old", count);
+      doc.workItems[NEW] = { items: [], nextNumber: 1, phoneWakes: waiting("new", 3) };
+      move(doc);
+      const state = doc.workItems[NEW];
+      for (let index = 0; index < MAX_PHONE_WAKES + 5; index += 1)
+        tellAgent(state, `Later ${index}`, "next", { at: LATER, id: `later-${index}` });
+      const ids = state.phoneWakes.map((wake) => wake.id);
+      expect(ids).toEqual(
+        expect.arrayContaining([...waiting("old", count), ...waiting("new", 3)].map((w) => w.id)),
+      );
+      expect(ids.filter((id) => id.includes("moved-"))).toHaveLength(1);
+      expect(ids.filter((id) => id.includes("later-"))).toHaveLength(MAX_PHONE_WAKES);
+    }
   });
 
   it("a second run changes nothing", () => {

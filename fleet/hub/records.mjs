@@ -2,7 +2,7 @@
 // stay keyed by the chat that owns them (doc.workItems[threadId]) and name their record; moving a
 // record's chat moves them, and requests to a chat it left resolve to the current one.
 
-import { tellAgent } from "./workItems.mjs";
+import { keepWakes, tellAgent } from "./workItems.mjs";
 
 export const AGENT_MODES = ["frontend", "developer", "maintenance"];
 const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
@@ -249,14 +249,13 @@ export function moveChat(doc, record, from, to, at) {
       state.items.push({ ...item, number: state.nextNumber });
       state.nextNumber += 1;
     }
-    if (target?.phoneWakes?.length)
-      state.phoneWakes = [...(state.phoneWakes ?? []), ...target.phoneWakes];
     state.record = record.id;
     state.movedFrom = [...(state.movedFrom ?? []), { threadId: from, at }].slice(-MAX_PAST_CHATS);
-    // Past the usual cap on purpose: the notice must not push out a message nobody has read.
-    const told = {};
-    tellAgent(told, movedMessage(record, from, state), "next", { at, id: `moved-${at}` });
-    state.phoneWakes = [...(state.phoneWakes ?? []), ...told.phoneWakes];
+    // Everything waiting in either chat is kept until collected: neither the notice nor a later
+    // message may push out one nobody has read.
+    state.phoneWakes = keepWakes([...(state.phoneWakes ?? []), ...(target?.phoneWakes ?? [])]);
+    tellAgent(state, movedMessage(record, from, state), "next", { at, id: `moved-${at}` });
+    state.phoneWakes = keepWakes(state.phoneWakes);
     doc.workItems[to] = state;
     delete doc.workItems[from];
     items = state.items.filter((item) => item.status !== "done").length;

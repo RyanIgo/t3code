@@ -6,6 +6,7 @@ import * as NodeUtil from "node:util";
 
 import { currentChat, recordOfChat, updateRecord } from "./records.mjs";
 import { itemAsks } from "./staleAsks.mjs";
+import { keepWakes } from "./workItems.mjs";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const copy = (value) => (value === undefined ? undefined : structuredClone(value));
@@ -353,7 +354,7 @@ function itemsBack(now, before, after) {
   const state = copy(before);
   const known = new Set((after?.phoneWakes ?? []).map((wake) => wake.id));
   const since = (now?.phoneWakes ?? []).filter((wake) => !known.has(wake.id));
-  if (since.length > 0) state.phoneWakes = [...(state.phoneWakes ?? []), ...copy(since)];
+  if (since.length > 0) state.phoneWakes = keepWakes([...(state.phoneWakes ?? []), ...copy(since)]);
   if (now?.wake && now.wake.id !== after?.wake?.id) state.wake = copy(now.wake);
   return state;
 }

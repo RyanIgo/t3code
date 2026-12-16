@@ -104,10 +104,18 @@ export const TELL_MODES = ["next", "now"];
 // deploys, helper wakes), so no writer trims another's wakes with a smaller one.
 export const MAX_PHONE_WAKES = 20;
 
-/** Queues one wake on the chat's list for its machine to collect, kept to MAX_PHONE_WAKES. */
+/**
+ * Queues one wake on the chat's list for its machine to collect, kept to MAX_PHONE_WAKES. Wakes
+ * that came through a move (`kept`) neither count nor get trimmed: they wait until collected.
+ */
 export function queueWake(state, wake) {
-  state.phoneWakes = [...(state.phoneWakes ?? []), wake].slice(-MAX_PHONE_WAKES);
+  const list = [...(state.phoneWakes ?? []), wake];
+  let over = list.filter((entry) => !entry.kept).length - MAX_PHONE_WAKES;
+  state.phoneWakes = list.filter((entry) => entry.kept || over-- <= 0);
 }
+
+/** The wakes waiting when a chat's work moves, marked so no later wake pushes them out. */
+export const keepWakes = (wakes) => (wakes ?? []).map((wake) => ({ ...wake, kept: true }));
 export const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;

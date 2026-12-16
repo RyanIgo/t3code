@@ -7,7 +7,7 @@ import { nextReleaseOn } from "./deployPick.mjs";
 import { needsList } from "./needs.mjs";
 import { shortQuestionId } from "./questionIds.mjs";
 import { itemLive, typeOf } from "./needTypes.mjs";
-import { MAX_PHONE_WAKES, hiddenFromRigo, relayText } from "./workItems.mjs";
+import { hiddenFromRigo, queueWake, relayText } from "./workItems.mjs";
 
 export const STALL_MS = 20 * 60_000;
 const HELPER_STAGES = new Set(["helper", "building"]);
@@ -81,25 +81,20 @@ export function planStallWake(state, threadId, at) {
     item.stallWokeAt = at;
     hubActivity(state, item, at, "woke the dev thread: helper stopped checking in");
   }
-  state.phoneWakes = [
-    ...(state.phoneWakes ?? []),
-    {
-      id: `fleet-wake:stall-${threadId}-${nowMs}`,
-      at,
-      mode: "queue",
-      text: [
-        "Hub check: a helper stopped checking in.",
-        ...lines,
-        "",
-        "Look at the helper's chat. If it's stuck or gone, restart it or hand the item to a new helper (items brief). If it's waiting on Rigo, raise it on the item (items block). If it finished, note the merge. Rigo is flagged only if the item is still quiet in 20 minutes.",
-      ].join("\n"),
-    },
-  ].slice(-MAX_WAKES);
+  queueWake(state, {
+    id: `fleet-wake:stall-${threadId}-${nowMs}`,
+    at,
+    mode: "queue",
+    text: [
+      "Hub check: a helper stopped checking in.",
+      ...lines,
+      "",
+      "Look at the helper's chat. If it's stuck or gone, restart it or hand the item to a new helper (items brief). If it's waiting on Rigo, raise it on the item (items block). If it finished, note the merge. Rigo is flagged only if the item is still quiet in 20 minutes.",
+    ].join("\n"),
+  });
   return state;
 }
 
-// The one cap shared with workItems.mjs.
-const MAX_WAKES = MAX_PHONE_WAKES;
 const MERGED_NOTE = /^Merged into the dev branch at /;
 // The commit a merge note names ("Merged into the dev branch at <sha>").
 const mergeSha = (text) =>
@@ -247,16 +242,13 @@ export function planHelperWake(state, body, item, { at, id, actor, owner, commen
               }),
             })
           : `[Hub] Helper blocked on #${item.number}: ${relayText(body.text)}\nDecide it yourself if it's yours; otherwise file it for Rigo.`;
-  state.phoneWakes = [
-    ...(state.phoneWakes ?? []),
-    {
-      id: wakeId,
-      at,
-      mode: "queue",
-      text,
-      ...(event === "merged" ? { kind: "helper-merged", item: item.number } : {}),
-    },
-  ].slice(-MAX_WAKES);
+  queueWake(state, {
+    id: wakeId,
+    at,
+    mode: "queue",
+    text,
+    ...(event === "merged" ? { kind: "helper-merged", item: item.number } : {}),
+  });
   hubActivity(
     state,
     item,
@@ -335,10 +327,13 @@ export function planFailedCardWake(state, body, item, comment, { at, id, helperC
       ? `Built by helper chat ${thread}, which is ${helperChat?.archived ? "archived" : "gone (no machine reports it)"}. Brief a fresh helper with the history: ${DESK} brief ${n} --fix, and hand it over as a new background helper.`
       : `Built by helper chat ${thread} ${where}. Send the fix back to that same chat: ${DESK} brief ${n} --fix, and send that brief to it.`,
   ].join("\n");
-  state.phoneWakes = [
-    ...(state.phoneWakes ?? []),
-    { id: `fleet-wake:failed-${item.id}-${id}`, at, mode: "queue", kind: "failed-card", text },
-  ].slice(-MAX_WAKES);
+  queueWake(state, {
+    id: `fleet-wake:failed-${item.id}-${id}`,
+    at,
+    mode: "queue",
+    kind: "failed-card",
+    text,
+  });
   hubActivity(
     state,
     item,
