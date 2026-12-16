@@ -2,7 +2,7 @@
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
     "38a264c971a0": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "One status everywhere: an item waiting for Rigo's marks reads Waiting on you on its card, the list, Home, repo page and phone; Agent working only when an agent really is",
       "item": "#182 An item's status matches what Needs you says"
     },
@@ -47,7 +47,7 @@
       "item": "#172 Hub data: previews, backups and outage drill"
     },
     "b708cd98811b": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Phone chat: an attach button in the closed message box, the box opens to show what was picked, and a failed upload says why with Try again",
       "item": "#184 Attaching photos and screenshots works in the phone chat"
     },
