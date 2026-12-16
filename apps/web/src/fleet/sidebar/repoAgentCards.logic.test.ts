@@ -116,7 +116,7 @@ describe("side panel agent cards", () => {
     expect(cards[1]).toMatchObject({ state: "none", threadId: null, question: null });
   });
 
-  it("with the live-state flag, counts only passed items not yet live as to release", () => {
+  it("counts only passed items not yet live as to release", () => {
     const repo = repoOf({
       roster: [agentOf("frontend", "Front-end developer", [chatOf({ threadId: "fe" })])],
     });
@@ -124,11 +124,10 @@ describe("side panel agent cards", () => {
     const items = itemsOf([
       homeChat({ threadId: "fe", counts: counts({ toDeploy: 9, ready: 0 }) }),
     ]);
-    expect(stagesLine(repoAgentCards(repo, items, NOW, null, true)[0]!.stages)).toBeNull();
-    expect(stagesLine(repoAgentCards(repo, items, NOW)[0]!.stages)).toBe("9 to release");
+    expect(stagesLine(repoAgentCards(repo, items, NOW)[0]!.stages)).toBeNull();
     // An older hub sends no ready count: the old count stands.
     const old = itemsOf([homeChat({ threadId: "fe", counts: counts({ toDeploy: 2 }) })]);
-    expect(stagesLine(repoAgentCards(repo, old, NOW, null, true)[0]!.stages)).toBe("2 to release");
+    expect(stagesLine(repoAgentCards(repo, old, NOW)[0]!.stages)).toBe("2 to release");
   });
 
   it("puts the question waiting on Rigo on the card, linked to its item", () => {

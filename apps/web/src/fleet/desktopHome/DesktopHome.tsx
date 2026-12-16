@@ -76,7 +76,6 @@ import {
   rowsOrder,
 } from "../needs/oneList.logic";
 import { useReleaseFlag } from "../releaseFlags";
-import { LIVE_STATE_FLAG } from "../workItems/liveState";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { useFleetChats } from "../sidebar/FleetSidebar";
 import {
@@ -370,8 +369,7 @@ function ColumnViews(props: {
       ? groups.typed.flatMap((group) => group.rows)
       : [...groups.urgent, ...groups.answers]
   ).map((row) => ({ key: rowKey(row), row }));
-  const itemsHome = useItemsHome();
-  const crew = useReleaseFlag(LIVE_STATE_FLAG) ? itemsHome : null;
+  const crew = useItemsHome();
   const agents = agentsAtWork(home.repos, now.getTime(), crew).reduce(
     (sum, group) => sum + group.agents.length,
     0,
@@ -1120,7 +1118,7 @@ function AgentsAtWork(props: {
   readonly repos: ReadonlyArray<HomeRepo>;
   readonly nowMs: number;
   readonly now: Date;
-  /** The hub's per-chat crew, to list helpers running now (release flag 15c6f099b24a). */
+  /** The hub's per-chat crew, to list helpers running now. */
   readonly crew: ItemsHomeView | null;
 }) {
   const openChat = useOpenChat();

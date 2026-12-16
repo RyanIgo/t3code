@@ -8,9 +8,6 @@ import {
   type WorkItem,
 } from "./workItems";
 
-/** The release flag for tags and groups from what is really happening. */
-export const LIVE_STATE_FLAG = "15c6f099b24a";
-
 /**
  * What an item in the agent's lane really is right now: its pill text and colour, the group it
  * belongs in, and the line under its title.
@@ -179,12 +176,12 @@ export function readyToRelease(
 }
 
 /**
- * A chat's "to release" count: with the flag, the hub's passed-and-not-live count (the rule the
- * Deploys card uses); without it, or from an older hub, every undeployed Done item as before.
+ * A chat's "to release" count: the hub's passed-and-not-live count (the rule the Deploys card
+ * uses); from an older hub, every undeployed Done item.
  */
-export function releaseCount(
-  counts: { readonly toDeploy: number; readonly ready?: number | undefined },
-  live: boolean,
-): number {
-  return live && counts.ready !== undefined ? counts.ready : counts.toDeploy;
+export function releaseCount(counts: {
+  readonly toDeploy: number;
+  readonly ready?: number | undefined;
+}): number {
+  return counts.ready ?? counts.toDeploy;
 }

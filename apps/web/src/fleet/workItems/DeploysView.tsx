@@ -20,12 +20,10 @@ import {
   openDeploy,
   type ReleaseBatch,
   timeAgo,
-  waitingToDeploy,
   type WorkItem,
 } from "./workItems";
-import { useReleaseFlag } from "../releaseFlags";
 import { Tip } from "../TipButton";
-import { LIVE_STATE_FLAG, readyToRelease } from "./liveState";
+import { readyToRelease } from "./liveState";
 
 /** The list's id for the Deploys entry, so it can be selected like an item. */
 export const DEPLOYS_ID = "deploys";
@@ -255,12 +253,7 @@ export function DeploysRow(props: {
   readonly now: Date;
   readonly onSelect: () => void;
 }) {
-  const liveState = useReleaseFlag(LIVE_STATE_FLAG);
-  const waiting = (
-    liveState
-      ? readyToRelease(props.items, { releaseReady: props.releaseReady ?? null })
-      : waitingToDeploy(props.items)
-  ).length;
+  const waiting = readyToRelease(props.items, { releaseReady: props.releaseReady ?? null }).length;
   const running = openDeploy(props.deploys)?.status === "running";
   const toApprove = props.batches.filter((batch) => batch.status === "proposed").length;
   return (
@@ -319,10 +312,7 @@ export function DeploysView(props: {
   const [busy, setBusy] = useState(false);
   const [anywayFor, setAnywayFor] = useState<"wait" | "now" | null>(null);
   const open = openDeploy(props.deploys);
-  const liveState = useReleaseFlag(LIVE_STATE_FLAG);
-  const waiting = liveState
-    ? readyToRelease(props.items, { releaseReady: props.releaseReady ?? null })
-    : waitingToDeploy(props.items);
+  const waiting = readyToRelease(props.items, { releaseReady: props.releaseReady ?? null });
   const past = props.deploys.filter((d) => d !== open).toReversed();
   const byNumber = new Map(props.items.map((item) => [item.number, item]));
   const run = (action: () => Promise<void>) => {

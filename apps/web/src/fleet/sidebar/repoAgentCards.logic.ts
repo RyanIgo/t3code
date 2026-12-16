@@ -110,12 +110,12 @@ function crewOf(
 
 const NO_STAGES: PanelStages = { building: 0, test: 0, release: 0, added: 0 };
 
-const stagesOf = (chat: HomeChat | undefined, live: boolean): PanelStages =>
+const stagesOf = (chat: HomeChat | undefined): PanelStages =>
   chat
     ? {
         building: chat.counts.agent,
         test: chat.counts.test,
-        release: releaseCount(chat.counts, live),
+        release: releaseCount(chat.counts),
         added: chat.counts.added,
       }
     : NO_STAGES;
@@ -193,8 +193,6 @@ export function repoAgentCards(
   nowMs: number,
   /** The repo's part of the one waiting-on-you list; with it, only that list counts. */
   list: ListRepo | null = null,
-  /** Counts from what is really happening (release flag 15c6f099b24a). */
-  live = false,
 ): ReadonlyArray<PanelCard> {
   const chats = homeChatsById(itemsHome);
   const partOf = (key: string) => (list ? groupPart(list, key) : null);
@@ -240,7 +238,7 @@ export function repoAgentCards(
       moreQuestions: Math.max(0, asked.count - (ask ? 0 : 1)),
       waiting,
       on: chat?.on ?? null,
-      stages: stagesOf(items, live),
+      stages: stagesOf(items),
       running: chat?.running === true,
       ...crewOf(items, asksByParent),
     });
@@ -260,11 +258,7 @@ export function repoAgentCards(
     .filter(
       (chat) =>
         partOf(`chat:${chat.threadId}`) !== null ||
-        chat.counts.needsYou +
-          chat.counts.agent +
-          chat.counts.test +
-          releaseCount(chat.counts, live) >
-          0,
+        chat.counts.needsYou + chat.counts.agent + chat.counts.test + releaseCount(chat.counts) > 0,
     )
     .toSorted(
       (a, b) =>
@@ -289,7 +283,7 @@ export function repoAgentCards(
       moreQuestions: Math.max(0, asked.count - 1),
       waiting,
       on: null,
-      stages: stagesOf(chat, live),
+      stages: stagesOf(chat),
       running: working === true,
       ...crewOf(chat, asksByParent),
     });
@@ -350,7 +344,7 @@ export function repoAgentCards(
       question,
       moreQuestions: Math.max(0, asked.count - (question === asked.first ? 1 : 0)),
       on: null,
-      stages: stagesOf(items, live),
+      stages: stagesOf(items),
       running: false,
       ...crewOf(items, asksByParent),
     });

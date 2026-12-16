@@ -8,7 +8,6 @@ import { createHubResource } from "./hubResource";
  * Fleet fork: whether the hub refuses saves because its database can't be reached (the hub's
  * read-only mode), read from GET /fleet/status, plus a save refused here a moment ago.
  */
-export const HUB_READ_ONLY_FLAG = "9fc092eaec38";
 
 /** The hub's answer to a save it refused while read-only (503). */
 export const HUB_UNREACHABLE = "Hub database unreachable; nothing was saved";

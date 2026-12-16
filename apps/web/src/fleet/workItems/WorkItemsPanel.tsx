@@ -60,7 +60,7 @@ import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS, useReleaseFlag } from "../releaseFlags";
+import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
 import { useScreenNow } from "../useScreenNow";
 import {
   FLEET_GROUP_NAMES,
@@ -87,13 +87,7 @@ import { CreateItemForm } from "./CreateItemForm";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
 import { Linked, RichText } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
-import {
-  LIVE_STATE_FLAG,
-  liveGroups,
-  liveTags,
-  nothingForYouLive,
-  type LiveTag,
-} from "./liveState";
+import { liveGroups, liveTags, nothingForYouLive, type LiveTag } from "./liveState";
 import { ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
@@ -105,9 +99,7 @@ import {
   cleanUrl,
   flagKey,
   FOLDED_GROUPS,
-  groupItems,
   MUTED_GROUPS,
-  nothingForYou,
   imageUrl,
   ITEM_TYPES,
   type ItemComment,
@@ -302,10 +294,9 @@ function WorkItemsOnHub(props: {
   const linked = visit.item;
   const [creating, setCreating] = useState(() => visit.panel === "create");
   const [now, setNow] = useState(() => new Date());
-  const liveState = useReleaseFlag(LIVE_STATE_FLAG);
-  const tags = liveState ? liveTags(items, meta.runs ?? null, now) : null;
-  const groups = tags ? liveGroups(items, tags) : groupItems(items);
-  const calmLine = tags ? nothingForYouLive(items, tags) : nothingForYou(items);
+  const tags = liveTags(items, meta.runs ?? null, now);
+  const groups = liveGroups(items, tags);
+  const calmLine = nothingForYouLive(items, tags);
   // The one chat page: where the chat belongs, on its own line above the bar.
   const placeLine = useIsReview();
   const active = shownItem({ items, loaded, selected, linked });
@@ -316,7 +307,7 @@ function WorkItemsOnHub(props: {
     .flatMap((group) => group.items)
     .filter((item) => item.id !== active?.id && item.status !== "done");
   const next =
-    others.find((item) => item.summary.needsYou || tags?.get(item.id)?.group === "you") ??
+    others.find((item) => item.summary.needsYou || tags.get(item.id)?.group === "you") ??
     others[0] ??
     null;
   const goNext = () => setSelected(next?.id ?? null);
@@ -1098,9 +1089,8 @@ export function ItemGroups(props: {
   readonly onSelect: (id: string) => void;
 }) {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-  const liveState = useReleaseFlag(LIVE_STATE_FLAG);
-  const tags = liveState ? liveTags(props.items, props.runs ?? null, props.now) : null;
-  const groups = tags ? liveGroups(props.items, tags) : groupItems(props.items);
+  const tags = liveTags(props.items, props.runs ?? null, props.now);
+  const groups = liveGroups(props.items, tags);
   return (
     <>
       {groups.map((group) =>
@@ -1145,8 +1135,8 @@ export function ItemGroups(props: {
                 threadId={props.threadId}
                 now={props.now}
                 active={item.id === props.activeId}
-                muted={MUTED_GROUPS.has(group.id) && tags?.get(item.id)?.label !== "Agent working"}
-                tag={tags?.get(item.id) ?? null}
+                muted={MUTED_GROUPS.has(group.id) && tags.get(item.id)?.label !== "Agent working"}
+                tag={tags.get(item.id) ?? null}
                 onSelect={() => props.onSelect(item.id)}
               />
             ))}

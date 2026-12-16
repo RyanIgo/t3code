@@ -1,8 +1,7 @@
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
-import { HUB_READ_ONLY_FLAG, useHubReadOnly } from "./hubStoreState";
-import { useReleaseFlag } from "./releaseFlags";
+import { useHubReadOnly } from "./hubStoreState";
 
 /** "2:14 PM" today, else "Dec 14, 2:14 PM". */
 export function asOfLabel(iso: string, now: Date = new Date()): string {
@@ -18,11 +17,6 @@ export function asOfLabel(iso: string, now: Date = new Date()): string {
  * work again.
  */
 export function HubReadOnlyBanner() {
-  const on = useReleaseFlag(HUB_READ_ONLY_FLAG);
-  return on ? <ReadOnlyLine /> : null;
-}
-
-function ReadOnlyLine() {
   const [fallbackAt] = useState(() => new Date().toISOString());
   const shown = useHubReadOnly(fallbackAt);
   if (shown === null) return null;
