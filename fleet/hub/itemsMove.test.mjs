@@ -13,7 +13,7 @@ import {
   withMovedParents,
 } from "./itemsMove.mjs";
 import { currentChat } from "./records.mjs";
-import { MAX_PHONE_WAKES, tellAgent } from "./workItems.mjs";
+import { changeItems, MAX_PHONE_WAKES, planWake, tellAgent } from "./workItems.mjs";
 
 const AT = "2026-12-16T10:00:00.000Z";
 const LATER = "2026-12-16T11:00:00.000Z";
@@ -428,6 +428,20 @@ describe("undo", () => {
       "before",
       "w1",
     ]);
+  });
+
+  it("a notice brought back by undo survives the next change on the old chat", () => {
+    const doc = hub();
+    doc.workItems[OLD].wake = { id: "before", text: "before", at: AT, kind: "changes", version: 1 };
+    undoMove(doc, move(doc).backup, LATER);
+    const { state } = changeItems(
+      doc.workItems[OLD],
+      { op: "create", title: "Later item" },
+      { at: LATER, by: "Rigo", id: "later" },
+    );
+    const next = planWake({ ...state, mode: "realtime" }, OLD, "2026-12-16T12:00:00.000Z");
+    expect(next.wake.text).toContain("Later item");
+    expect(next.phoneWakes.map(firstId)).toContain("before");
   });
 
   it("a late acknowledgment from one machine never removes the other chat's copy", () => {

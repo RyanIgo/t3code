@@ -793,6 +793,19 @@ describe("work items", () => {
       expect(state.wake).toBeUndefined();
     });
 
+    it("a wake not collected yet waits beside the next one, until the agent reads the list", () => {
+      let state = step(emptyItems(), { op: "mode", mode: "realtime" }, "15:00:00");
+      state = step(state, { op: "create", title: "Header" }, "15:00:01");
+      state = planWake(state, "t1", at("15:00:15"));
+      state = step(state, { op: "create", title: "Footer" }, "15:01:00");
+      state = planWake(state, "t1", at("15:01:15"));
+      expect(state.phoneWakes.map((wake) => wake.text).join()).toContain("#1 Header");
+      expect(state.wake.text).toContain("#2 Footer");
+      markAgentRead(state, at("15:01:16"));
+      expect(state.wake).toBeUndefined();
+      expect(state.phoneWakes).toEqual([]);
+    });
+
     it("doesn't wake when a window already told the agent", () => {
       let state = step(emptyItems(), { op: "create", title: "A" }, "15:00:00");
       state = step(state, { op: "told", version: state.humanVersion }, "15:00:02");

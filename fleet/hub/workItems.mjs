@@ -2140,7 +2140,12 @@ export function markAgentRead(state, at = new Date().toISOString()) {
   if ((state.agentSeen ?? 0) !== state.version) changed = true;
   state.agentSeen = state.version;
   // A change wake not collected yet is about what the agent just read: don't deliver it after.
-  if (state.wake?.kind === "changes" && state.wake.version <= state.agentSeen) {
+  const read = (wake) => wake?.kind === "changes" && wake.version <= state.agentSeen;
+  if (state.phoneWakes?.some(read)) {
+    state.phoneWakes = state.phoneWakes.filter((wake) => !read(wake));
+    changed = true;
+  }
+  if (read(state.wake)) {
     delete state.wake;
     changed = true;
   }
@@ -2330,6 +2335,11 @@ export function tellAgent(state, text, tell, { at, id }) {
   });
 }
 
+/** Each change is told once, so a wake nobody collected yet joins the list before the next one. */
+function keepPending(state) {
+  if (state.wake) queueWake(state, state.wake);
+}
+
 /**
  * Does the wake on the chat's state: hands saved Later feedback over, writes the message as a
  * pending wake (`state.wake`, collected by the chat's machine) and records what the agent was
@@ -2344,6 +2354,7 @@ export function planWake(state, threadId, at) {
     const deploy = untoldDeploy(current);
     deploy.toldAt = at;
     current.toldVersion = Math.max(current.toldVersion ?? 0, deploy.version);
+    keepPending(current);
     current.wake = {
       id: `fleet-wake:${threadId}:deploy-${deploy.id}`,
       text: deployMessage(current, deploy),
@@ -2371,7 +2382,8 @@ export function planWake(state, threadId, at) {
   current.toldVersion = current.humanVersion;
   for (const item of items)
     if (item.unread.length > 0) raw.get(item.id).toldThrough = current.humanVersion;
-  if (text !== null)
+  if (text !== null) {
+    keepPending(current);
     current.wake = {
       id: `fleet-wake:${threadId}:${current.humanVersion}`,
       text,
@@ -2379,6 +2391,7 @@ export function planWake(state, threadId, at) {
       kind: "changes",
       version: current.humanVersion,
     };
+  }
   return current;
 }
 
