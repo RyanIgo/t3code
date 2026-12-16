@@ -1772,7 +1772,14 @@ function SlimItemCard(props: ItemCardProps) {
           ) : (
             <Linked text={current.text} />
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {/* With a card's picture the block scrolls; Pass and Fail stay in view. */}
+          <div
+            className={cn(
+              "mt-2 flex flex-wrap items-center gap-1.5",
+              exactScreen &&
+                "sticky -bottom-2.5 -mx-3.5 -mb-2.5 border-t bg-background px-3.5 py-2",
+            )}
+          >
             {current.kind === "test" ? (
               <>
                 <Tip tip="Records the fail now (it goes back to the agent), then asks what failed">
