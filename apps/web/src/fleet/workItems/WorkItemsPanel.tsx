@@ -1444,7 +1444,7 @@ function BriefItemCard(props: ItemCardProps) {
     <div
       onClick={(event) => openLinksBeside(event, openLink)}
       className={cn(
-        "flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-t-4 bg-background shadow-sm",
+        "flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-xl border border-t-4 bg-background shadow-sm",
         TYPE_STYLE[item.type].edge,
       )}
     >
@@ -2541,6 +2541,7 @@ function FeedbackBox(props: {
                     text: note,
                     images,
                     ...(typed ? { reply: typed.type } : {}),
+                    ...(props.plain ? { keepRaised: true } : {}),
                   },
             );
             setText("");

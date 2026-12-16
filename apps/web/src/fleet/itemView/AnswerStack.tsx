@@ -90,11 +90,12 @@ export function AnswerStack(props: {
   return (
     <div
       className={cn(
-        "flex max-h-[60%] shrink-0 flex-col border-t bg-background",
-        phone && "group-has-[textarea:focus]/item:max-h-[75%]",
+        "flex max-h-[60%] min-h-0 flex-col border-t bg-background",
+        phone && "max-h-[68%]",
+        phone && "group-has-[textarea:focus]/item:max-h-[80%]",
       )}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2.5 pt-2.5 *:last:mb-2.5">
         <WaitingBlock
           key={ask.key}
           ask={ask}
@@ -236,11 +237,12 @@ function AskForm(props: {
         }}
       />
     );
-  const choices = draftChoices(ask);
+  const canSkip = ask.kind === "question" && ask.card !== null && !ask.skipped;
+  // Putting it off has its own button below, so a choice that says the same isn't listed twice.
+  const choices = draftChoices(ask).filter((choice) => !(canSkip && /^skip\b/i.test(choice.label)));
   const test = ask.kind === "test";
   const pick = (label: string) =>
     onDraft((was) => ({ ...was, choice: was.choice === label ? null : label }));
-  const canSkip = ask.kind === "question" && ask.card !== null && !ask.skipped;
   const more = (
     <>
       {canSkip ? (
@@ -267,7 +269,10 @@ function AskForm(props: {
         <div
           role="group"
           aria-label="Your answer"
-          className={cn("flex gap-1.5", test ? "flex-row" : "flex-col")}
+          className={cn(
+            "grid gap-1.5",
+            test ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]",
+          )}
         >
           {choices.map((choice) => {
             const on = draft.choice === choice.label;
@@ -279,7 +284,7 @@ function AskForm(props: {
                 onClick={() => pick(choice.label)}
                 className={cn(
                   "flex min-h-9 min-w-0 cursor-pointer items-start gap-2 rounded-md border bg-background px-2.5 py-1.5 text-start hover:bg-muted/50",
-                  test && "flex-1 items-center",
+                  test && "items-center",
                   on && "border-primary bg-primary/8 hover:bg-primary/8",
                 )}
               >
@@ -319,8 +324,8 @@ function AskForm(props: {
               ? "What did you see? A pasted screenshot helps."
               : choices.length > 0
                 ? test
-                  ? "Say what you saw (needed for a Fail)"
-                  : "Add a comment, or answer in your own words"
+                  ? "What you saw (a Fail needs it)"
+                  : "A comment, or your own answer"
                 : "Your answer, in your own words"
           }
           draft={{

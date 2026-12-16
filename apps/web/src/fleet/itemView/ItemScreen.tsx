@@ -36,9 +36,13 @@ import { itemLines, itemThread, plainStart, type ThreadEntry } from "./itemScree
 function useItemWaiting(threadId: string, item: WorkItem, now: Date): ReadonlyArray<WaitingAsk> {
   const needs = needsOfChat(useNeeds(), threadId).needs.filter((need) => need.item?.id === item.id);
   const own = `${itemName(item)}: `;
-  return waitingAsks({ items: [item], asks: null, needs, ticket: null, now }).map((ask) =>
-    ask.ask.startsWith(own) ? { ...ask, ask: ask.ask.slice(own.length) } : ask,
-  );
+  return waitingAsks({ items: [item], asks: null, needs, ticket: null, now }).map((ask) => ({
+    ...ask,
+    ask: ask.ask.startsWith(own) ? ask.ask.slice(own.length) : ask.ask,
+    // Only what the agent wrote: the summary and thread above already say what's on record.
+    why: ask.card ? (ask.card.why ?? ask.card.changes ?? null) : ask.why,
+    background: (ask.card ?? ask.need)?.background ?? [],
+  }));
 }
 
 /**
@@ -95,16 +99,19 @@ export function ItemScreen(props: {
           phone && "group-has-[textarea:focus]/item:hidden",
         )}
       >
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            {phone ? null : (
-              <h2 className="text-base leading-snug font-semibold">
-                {item.title}
-                {item.urgent ? (
-                  <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
-                ) : null}
-              </h2>
-            )}
+        <div className={cn("flex gap-2", phone ? "flex-wrap items-center" : "items-start")}>
+          <div className={cn("min-w-0 flex-1", phone && "contents")}>
+            <h2
+              className={cn(
+                "text-base leading-snug font-semibold",
+                phone && "line-clamp-2 basis-full",
+              )}
+            >
+              {item.title}
+              {item.urgent ? (
+                <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
+              ) : null}
+            </h2>
             <PlaceLine {...props} />
           </div>
           {props.status}
@@ -143,12 +150,13 @@ function PlaceLine(props: {
   readonly threadId: string;
   readonly environmentId: string | null;
   readonly app: string | null;
+  readonly phone: boolean;
 }) {
   const threads = useVisibleThreadShells();
   const chat = threads.find((thread) => thread.id === props.threadId)?.title;
   const href = chatHref(props.threadId, props.environmentId);
   return (
-    <p className="text-xs text-muted-foreground">
+    <p className={cn("text-xs text-muted-foreground", props.phone && "min-w-0 flex-1 truncate")}>
       Work Item #{props.item.number}
       {props.app ? <TicketPlace app={props.app} threadId={props.threadId} /> : null}
       {chat ? (
@@ -216,7 +224,11 @@ function Brief(props: {
           <div key={label} className="contents">
             <dt className="text-xs leading-5 font-semibold text-muted-foreground">{label}</dt>
             <dd
-              className={cn("min-w-0", !whole && "line-clamp-3", label === "Next" && "font-medium")}
+              className={cn(
+                "min-w-0",
+                !whole && (props.phone ? "line-clamp-2" : "line-clamp-3"),
+                label === "Next" && "font-medium",
+              )}
             >
               {lines.length > 1 ? (
                 <ul className="list-disc ps-4">

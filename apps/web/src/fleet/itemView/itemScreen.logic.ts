@@ -13,6 +13,7 @@ const tidy = (text: string) =>
     .replace(/:\s*:/g, ":")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/ +([,.;:])/g, "$1")
+    .replace(/^[\s:;,]+/, "")
     .trim();
 
 /** A message without chat ids, which mean nothing to a reader. */
@@ -30,16 +31,17 @@ const plainLine = (text: string): string =>
   );
 
 const LINE_MAX = 180;
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The first sentence of a long text, cut at a word when even that is long. */
 function firstSentence(text: string): string {
   const line = plainLine(text.split("\n").find((part) => part.trim() !== "") ?? "");
   const sentence = /^(.{24,}?[.?!]['"”’]?)\s/.exec(line)?.[1] ?? line;
-  return clipWords(sentence, LINE_MAX);
+  return clipWords(capital(sentence), LINE_MAX);
 }
 
 // "Rigo 2026-12-15 (screenshot of …): 'what he said'": who and when, before his words.
-const SAID_BY = /^Rigo\b[^:]{0,200}:\s*/;
+const SAID_BY = /^Rigo\b[^:(]{0,60}(?:\([^)]{0,200}\))?[^:(]{0,60}:\s*/;
 const STAGE = /^(?:planned|helper|building|merged):\s*/i;
 
 const MOVE_NEXT: Record<WorkItem["summary"]["move"], string> = {
@@ -83,7 +85,7 @@ export function itemLines(item: WorkItem, asks: ReadonlyArray<WaitingAsk>): Item
     asked: forYou.asked
       ? plainLine(forYou.asked)
       : said
-        ? clipWords(plainLine(said), 400)
+        ? clipWords(capital(plainLine(said)), 400)
         : item.title,
     stands:
       done && item.summary.wontDo

@@ -519,6 +519,7 @@ function BriefItemView(props: Parameters<typeof ItemView>[0]) {
               kind: images.length > 0 ? "shot" : "note",
               text,
               images,
+              keepRaised: true,
             });
             toastManager.add({ type: "success", title: "Sent to the agent" });
           }}
