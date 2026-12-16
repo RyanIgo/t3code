@@ -90,6 +90,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "0de6abe85d94": {
+      "stage": "dev",
+      "what": "Phone: one number for what needs you everywhere, New ticket as a small + at the top of Home, and one More button for the side panel's nine icons",
+      "item": "#185 Phone screens are clean and easy to use"
     }
   }
 }

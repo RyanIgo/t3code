@@ -1,10 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
 
-import { useSidebarMobile } from "~/components/ui/sidebar";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "~/components/ui/sidebar";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { resetHomeView, useSidebarContent } from "./desktopHome/homeSidebar";
 import {
   CalendarClockIcon,
+  EllipsisIcon,
   FolderGit2Icon,
   HomeIcon,
   ListChecksIcon,
@@ -117,4 +119,40 @@ export function FleetNavItems({
       }}
     />
   ));
+}
+
+/** A row of the phone drawer's More menu (the drawer's icons, each with its name). */
+export function DrawerMoreItem(props: {
+  readonly icon: ReactNode;
+  readonly label: string;
+  readonly onClick: () => void;
+}) {
+  return (
+    <MenuItem density="touch" className="min-h-11" onClick={props.onClick}>
+      {props.icon}
+      {props.label}
+    </MenuItem>
+  );
+}
+
+/** On the phone the drawer's footer icons fold into one More button; elsewhere they show as they are. */
+export function DrawerMore(props: { readonly more: boolean; readonly children: ReactNode }) {
+  if (!props.more) return props.children;
+  return (
+    <SidebarMenuItem className="shrink-0">
+      <Menu>
+        <MenuTrigger
+          render={
+            <SidebarMenuButton aria-label="More">
+              <EllipsisIcon />
+              <span>More</span>
+            </SidebarMenuButton>
+          }
+        />
+        <MenuPopup align="start" side="top">
+          {props.children}
+        </MenuPopup>
+      </Menu>
+    </SidebarMenuItem>
+  );
 }

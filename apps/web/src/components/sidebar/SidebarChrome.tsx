@@ -50,10 +50,18 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarOrderButton } from "./SidebarOrderButton";
-import { FleetHeaderLinks, FleetNavItems, FleetPanelReturn } from "~/fleet/FleetNav";
+import {
+  DrawerMore,
+  DrawerMoreItem,
+  FleetHeaderLinks,
+  FleetNavItems,
+  FleetPanelReturn,
+} from "~/fleet/FleetNav";
 import { SidebarMachineHealth } from "~/fleet/machines/MachineHealth";
 import { resetHomeView, showHomeChats } from "~/fleet/desktopHome/homeSidebar";
 import { useFleetSidebarView } from "~/fleet/sidebar/FleetSidebar";
+import { PHONE_CLEAN_FLAG } from "~/fleet/phoneClean";
+import { useReleaseFlag } from "~/fleet/releaseFlags";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -281,6 +289,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  // On the phone's fleet drawer the icon row folds into one More button.
+  const moreOnly = useReleaseFlag(PHONE_CLEAN_FLAG) && isMobile && fleetPanel;
+  const Item = moreOnly ? DrawerMoreItem : SidebarUtilityItem;
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -326,35 +337,27 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : (
-        <>
-          <SidebarUtilityItem
-            icon={<SettingsIcon />}
-            label={gt("Settings")}
-            onClick={handleSettingsClick}
-          />
+        <DrawerMore more={moreOnly}>
+          <Item icon={<SettingsIcon />} label={gt("Settings")} onClick={handleSettingsClick} />
           {pullRequestsSupported ? (
-            <SidebarUtilityItem
+            <Item
               icon={<PullRequestGlyph.pullRequest />}
               label={gt("Pull requests")}
               onClick={handlePullRequestsClick}
             />
           ) : null}
           {issuesSupported ? (
-            <SidebarUtilityItem
+            <Item
               icon={<IssueGlyph.issue />}
               label={gt("Issues", { $context: "sidebar link to the list of issues" })}
               onClick={handleIssuesClick}
             />
           ) : null}
-          <SidebarUtilityItem
-            icon={<ChartNoAxesColumnIcon />}
-            label={gt("Usage")}
-            onClick={handleUsageClick}
-          />
-          <FleetNavItems Item={SidebarUtilityItem} onNavigate={closeMobileSidebar} />
+          <Item icon={<ChartNoAxesColumnIcon />} label={gt("Usage")} onClick={handleUsageClick} />
+          <FleetNavItems Item={Item} onNavigate={closeMobileSidebar} />
           {allChats ? (
             // The column's ☰ is gone; its one entry the footer lacked comes here.
-            <SidebarUtilityItem
+            <Item
               icon={<MessagesSquareIcon />}
               label={gt("All chats")}
               onClick={() => {
@@ -363,7 +366,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
               }}
             />
           ) : null}
-        </>
+        </DrawerMore>
       )}
       <SidebarThreadUndoNotice />
       <SidebarUpdatePill />
