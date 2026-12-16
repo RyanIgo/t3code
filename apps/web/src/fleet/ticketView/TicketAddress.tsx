@@ -17,7 +17,7 @@ import { useRepoLinks } from "../useRepoLinks";
 import { TicketChips } from "./TicketBar";
 import { TicketScreen } from "./TicketScreen";
 import { chatTicketRow } from "./ticketScreen.logic";
-import { useTicketThread } from "./useTicketChat";
+import { useTicketThread, useTicketWaiting } from "./useTicketChat";
 
 /**
  * Fleet fork: a ticket's own address. On a computer it goes on to the ticket's chat page,
@@ -119,7 +119,11 @@ function TicketShell(props: {
       {ticket ? (
         <>
           <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
-            <TicketChips ticket={ticket} waiting={false} />
+            {ticket.agent ? (
+              <ChipsOfChat ticket={ticket} threadId={ticket.agent} />
+            ) : (
+              <TicketChips ticket={ticket} waiting={false} />
+            )}
             <span className="flex-1" />
             {phone ? null : (
               <Button
@@ -139,4 +143,10 @@ function TicketShell(props: {
       )}
     </div>
   );
+}
+
+/** The chips say whose move it is by the same list the screen under them shows. */
+function ChipsOfChat(props: { readonly ticket: RepoTicket; readonly threadId: string }) {
+  const { asks } = useTicketWaiting(props.threadId, props.ticket);
+  return <TicketChips ticket={props.ticket} waiting={asks.length > 0} />;
 }

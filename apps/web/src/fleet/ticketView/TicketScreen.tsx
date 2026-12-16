@@ -22,7 +22,7 @@ import { pillLabel, timeAgo, type WorkItem } from "../workItems/workItems";
 import { ResponseArea } from "./ResponseArea";
 import { latestTalk, type TalkEntry, ticketLines } from "./ticketScreen.logic";
 import { useTicketTalk, useTicketWaiting } from "./useTicketChat";
-import { dayLabel, itemName, type WaitingAsk } from "./waiting.logic";
+import { dayLabel, itemName, type WaitingAsk, webLinkLabel } from "./waiting.logic";
 import { WaitingBlock } from "./WaitingBlock";
 import { WriteBox } from "./WriteBox";
 
@@ -198,7 +198,7 @@ function ThreeLines(props: {
           <div key={label} className="contents">
             <dt className="text-xs leading-5 font-semibold text-muted-foreground">{label}</dt>
             <dd className="mb-1 min-w-0 sm:mb-0">
-              <Linked text={text} />
+              <Linked text={text} label={webLinkLabel} />
             </dd>
           </div>
         ))}

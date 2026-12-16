@@ -6,7 +6,7 @@ import { cn } from "~/lib/utils";
 
 import { CardScreen } from "../workItems/CardScreen";
 import { Linked, RichText } from "../workItems/LinkedText";
-import { type WaitingAsk, type WaitingLink, waitingKicker } from "./waiting.logic";
+import { type WaitingAsk, type WaitingLink, waitingKicker, webLinkLabel } from "./waiting.logic";
 
 function Part(props: { readonly title: string; readonly children: ReactNode }) {
   return (
@@ -52,7 +52,7 @@ export function WaitingBlock(props: {
           ) : null}
         </div>
         <h2 className="text-base leading-snug font-semibold">
-          <Linked text={ask.ask} />
+          <Linked text={ask.ask} label={webLinkLabel} />
         </h2>
         {props.phone && ask.where === "computer" ? (
           <p className="flex gap-2 rounded-md border bg-background p-2.5">
@@ -66,7 +66,7 @@ export function WaitingBlock(props: {
         {ask.why ? (
           <Part title="Why it's needed">
             <p>
-              <Linked text={ask.why} />
+              <Linked text={ask.why} label={webLinkLabel} />
             </p>
           </Part>
         ) : null}
@@ -74,7 +74,7 @@ export function WaitingBlock(props: {
           <Part title="Background">
             {ask.background.map((line) => (
               <p key={line}>
-                <Linked text={line} />
+                <Linked text={line} label={webLinkLabel} />
               </p>
             ))}
           </Part>
@@ -84,7 +84,7 @@ export function WaitingBlock(props: {
             <ol className="flex list-decimal flex-col gap-0.5 ps-5">
               {ask.steps.map((step) => (
                 <li key={step}>
-                  <Linked text={step} />
+                  <Linked text={step} label={webLinkLabel} />
                 </li>
               ))}
             </ol>

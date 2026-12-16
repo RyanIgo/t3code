@@ -113,7 +113,7 @@ export function splitAsk(text: string): {
 const URLS = /https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?]/g;
 
 /** A pull request or issue by its number, else the host and path. */
-function webLinkLabel(url: string): string {
+export function webLinkLabel(url: string): string {
   const github = /^https:\/\/github\.com\/[^/]+\/[^/]+\/(pull|issues)\/(\d+)/.exec(url);
   if (github) return `${github[1] === "pull" ? "PR" : "Issue"} #${github[2]}`;
   try {

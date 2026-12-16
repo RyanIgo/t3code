@@ -27,7 +27,12 @@ export function linkLabel(url: string): string {
 }
 
 /** Text with its web addresses as links (opened beside the item by the card's click handler). */
-export function Linked(props: { readonly text: string }) {
+export function Linked(props: {
+  readonly text: string;
+  /** A link's words, when the screen names them its own way (a PR by its number). */
+  readonly label?: (url: string) => string;
+}) {
+  const label = props.label ?? linkLabel;
   const parts = linkParts(props.text);
   return (
     <>
@@ -40,7 +45,7 @@ export function Linked(props: { readonly text: string }) {
             rel="noreferrer"
             className="break-all text-info underline-offset-2 hover:underline"
           >
-            {linkLabel(part)}
+            {label(part)}
           </a>
         ) : (
           <span key={key}>{part}</span>
