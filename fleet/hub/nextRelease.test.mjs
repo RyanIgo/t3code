@@ -72,7 +72,7 @@ const last = (state) => state.deploys.at(-1);
 
 beforeEach(() => {
   count = 0;
-  setNextRelease(true);
+  setNextRelease(true, { since: "2026-12-16T17:00:00.000Z" });
 });
 afterEach(() => {
   setNextRelease(false);
@@ -136,6 +136,75 @@ describe("what is in the next release", () => {
     expect(change(state, press(72, [1])).error).toContain("#3 still needs your Pass");
     const anyway = ok(state, press(72, [1], { anyway: { reason: "Safe", carry: [3] } }));
     expect(anyway.batches.at(-1)).toMatchObject({ items: [1, 3], bypass: { unpassed: [3] } });
+  });
+});
+
+describe("what passed before the flow was on", () => {
+  const OLD = "2026-12-04T12:00:00.000Z";
+  const old = (number, over = {}) => {
+    const item = passed(number, over);
+    return { ...item, comments: item.comments.map((comment) => ({ ...comment, at: OLD })) };
+  };
+  const past = (over = {}) => start({ items: [old(6), old(7, { flagged: undefined })], ...over });
+  const ready = (state) =>
+    needsList({ [DEV]: state }, new Map(), Date.parse(at(50))).needs.filter((need) => need.release);
+
+  it("never becomes a ready release, and never blocks one", () => {
+    expect(nextRelease(past())).toMatchObject({ items: [], earlier: [6, 7], blocked: [] });
+    expect(itemsView(past()).releaseReady).toEqual([]);
+    expect(ready(past())).toEqual([]);
+    const withNew = past({ items: [...past().items, passed(8)] });
+    expect(nextRelease(withNew)).toMatchObject({ items: [8], blocked: [] });
+    expect(ready(withNew)[0].release.items).toHaveLength(1);
+  });
+
+  it("joins when it passes again", () => {
+    const state = past({ items: [old(6, { status: "test" })] });
+    const again = ok(state, { op: "result", item: "wi_6", test: "t6", outcome: "pass" });
+    expect(nextRelease(again)).toMatchObject({ items: [6], earlier: [] });
+  });
+
+  it("joins when a release still open at the switch held it", () => {
+    const batch = { id: "b53", number: 53, notPassed: [], deploy: null, items: [6] };
+    const open = past({ batches: [{ ...batch, status: "proposed", log: [{ at: OLD }] }] });
+    expect(nextRelease(open)).toMatchObject({ earlier: [7], older: [{ number: 53 }] });
+    expect(nextRelease(ok(open, { op: "release-withdraw", batch: "b53" }))).toMatchObject({
+      items: [6],
+      earlier: [7],
+    });
+    const closed = past({ batches: [{ ...batch, status: "withdrawn", log: [{ at: OLD }] }] });
+    expect(nextRelease(closed)).toMatchObject({ items: [], earlier: [6, 7] });
+  });
+
+  it("is added by Rigo or the dev thread, and still takes his press", () => {
+    for (const by of ["Rigo", "agent"]) {
+      const added = ok(past(), { op: "release-add", item: "wi_6" }, by);
+      expect(nextRelease(added)).toMatchObject({ items: [6], earlier: [7] });
+      expect(added.deploys).toHaveLength(1);
+    }
+    expect(change(start(), { op: "release-add", item: "wi_3" }).error).toContain("#3");
+  });
+
+  it("still blocks while it is merged, unflagged and not passed", () => {
+    const state = start({
+      items: [passed(1), { ...testing(5, { flagged: false, merges: [{ sha: "a1" }] }) }],
+    });
+    expect(nextRelease(state).blocked).toMatchObject([{ item: 5 }]);
+  });
+
+  it.each([
+    [{ verdict: "inside" }, false],
+    [{ verdict: "inside", live: true }, true],
+    [{ verdict: "unknown" }, true],
+  ])("with no flag, stops a start only when git shows it would go live: %o", (seen, starts) => {
+    const commit = "c".repeat(40);
+    const sha = "d".repeat(40);
+    let state = past({ items: [passed(1), old(7, { flagged: false, merges: [{ sha }] })] });
+    state = ok(state, press(72, [1]));
+    state.batches.at(-1).release = { branch: "release/b72-x", commit };
+    const mergeChecks = [{ commit, items: [{ item: 7, shas: [sha], ...seen }] }];
+    const result = change(state, { op: "deploy-start", batch: "72", mergeChecks }, "agent");
+    expect(!result.error).toBe(starts);
   });
 });
 

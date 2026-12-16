@@ -49,6 +49,7 @@ const show = (next: Record<string, unknown>, body: Record<string, unknown> = HIS
     onUndo: vi.fn(async () => undefined),
     onLeaveOut: vi.fn(async () => undefined),
     onPutBack: vi.fn(async () => undefined),
+    onAdd: vi.fn(async () => undefined),
     onMoveToNext: vi.fn(async () => undefined),
   };
   const screen = render(
@@ -88,6 +89,14 @@ it("leaves an item out and puts it back", async () => {
   expect(onLeaveOut).toHaveBeenCalledWith(140);
   await screen.getByRole("button", { name: "Put back #190" }).click();
   expect(onPutBack).toHaveBeenCalledWith(190);
+});
+
+it("folds what passed earlier into one line, with Add", async () => {
+  const { screen: shown, onAdd } = show({ items: [], earlier: [140, 190] });
+  await using screen = await shown;
+  await screen.getByText("2 passed earlier, not in this release").click();
+  await screen.getByRole("button", { name: "Add #140" }).click();
+  expect(onAdd).toHaveBeenCalledWith(140);
 });
 
 it("says why Deploy is gray, and ships anyway only what he ticks", async () => {

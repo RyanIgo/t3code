@@ -40,6 +40,7 @@ import {
   releaseMergeChecks,
   FLAGS_FILE,
   shippedFlags,
+  ridersNotLive,
   unbatchedUnflagged,
   ridersAtCommit,
   resolveCutBase,
@@ -1004,6 +1005,7 @@ async function items(sub, allArgs) {
   items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>] [--fix]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards; --fix (#85): after a failed card, for the helper that built it (the failure, the card, what passing looks like)
   items brief release <batch #> [--worktree <path>]   # #84: the release helper's brief: deploy exactly this approved, cut batch, nothing else
   items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view). With the rolling release (release show prints "Next: Release <#>"): nothing to propose, it says where each item stands
+  items release add <#n>   # dev thread: put an item that passed before the rolling release into it (release show lists them); already live: items flag <#n> live <build>
   items release show | withdraw <batch #> ["<why>"]
   items release hand <batch #> --helper <thread id>   # #84: hand the approved, cut batch to its release helper (a background child); only it may deploy it
   items release cut <batch #> [--at <dev commit, default HEAD>] [--push no] [--stage <item #>=dev|me|everyone,...]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
@@ -1287,7 +1289,12 @@ async function items(sub, allArgs) {
       } catch (error) {
         fail(`Not cut: ${error.message}`);
       }
-      let riders = unbatchedUnflagged(answer.body.items, batch);
+      let riders = ridersNotLive(
+        unbatchedUnflagged(answer.body.items, batch),
+        answer.body,
+        base,
+        gitIsAncestor(cwd),
+      );
       // Only those the cut commit holds count.
       if (riders.length) {
         riders = ridersAtCommit(riders, base, gitIsAncestor(cwd)).map(({ item, why }) => ({
@@ -1416,6 +1423,21 @@ async function items(sub, allArgs) {
         `Deploy from a checkout of it (git worktree add <path> ${branch}), with --batch ${batch.id}; the release scripts refuse any other commit. A fix found during the release goes on ${branch} and is merged back into the dev branch.`,
       );
       return;
+    }
+    if (action === "add") {
+      const added = await call(path, {
+        method: "POST",
+        body: JSON.stringify({
+          op: "release-add",
+          item: Number(String(positional[1] ?? "").replace(/^#/, "")),
+          by: "agent",
+          actor,
+        }),
+      });
+      if (added.status !== 200) fail(added.body?.error ?? `The hub answered ${added.status}.`);
+      return console.log(
+        `#${String(positional[1]).replace(/^#/, "")} is in the next release; it ships when Rigo presses Deploy.`,
+      );
     }
     const body =
       action === "propose"

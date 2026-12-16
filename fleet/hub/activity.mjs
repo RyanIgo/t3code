@@ -63,6 +63,7 @@ const NEXT_WHAT = {
   "release-withdraw": (_body, result) => `took back Release ${result?.batch?.number ?? "?"}`,
   "release-leave-out": () => "left it out of the next release",
   "release-put-back": () => "put it back in the next release",
+  "release-add": () => "added it to the next release",
   "release-propose": () => null,
 };
 const DEPLOY_WHAT = {

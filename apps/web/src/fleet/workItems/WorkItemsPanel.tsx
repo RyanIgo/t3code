@@ -600,6 +600,7 @@ function WorkItemsOnHub(props: {
                 onPress={(press) => sendDeploy({ urgency: "now", ...press })}
                 onUndo={() => change({ op: "deploy-cancel" })}
                 onLeaveOut={(item) => change({ op: "release-leave-out", item })}
+                onAdd={(item) => change({ op: "release-add", item })}
                 onPutBack={(item) => change({ op: "release-put-back", item })}
                 onMoveToNext={(batch) =>
                   change({ op: "release-withdraw", batch, reason: "moved to the next release" })

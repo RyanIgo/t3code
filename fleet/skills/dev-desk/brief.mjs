@@ -261,6 +261,11 @@ export function nextReleaseLines(next) {
   return [
     `Next: Release ${next.number}: ${next.items.length ? list(next.items) : "nothing has passed yet"} · ships when Rigo presses Deploy`,
     ...(next.out?.length ? [`  Rigo left out: ${list(next.out)}`] : []),
+    ...(next.earlier?.length
+      ? [
+          `  Passed earlier, not in it: ${list(next.earlier)} (items release add <#n>, or items flag <#n> live <build> if it is live)`,
+        ]
+      : []),
     ...(next.blocked ?? []).map((entry) => `  Blocked: #${entry.item} ${entry.why}`),
   ];
 }
