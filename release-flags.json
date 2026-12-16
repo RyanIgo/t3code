@@ -52,22 +52,22 @@
       "item": "#174 Hub: a banner when the hub's database can't be reached"
     },
     "b0763925e9f4": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Hub screens and the Work Items panel update from each save's change event: only the chat and screens it touches re-read, no 4 s polling while connected",
       "item": "#175 Screens update in real time as work happens in T3"
     },
     "cd745301b865": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Chat cards and lists show when the chat last really did something (its newest message, run or Work Item change), and every 'ago' time keeps ticking",
       "item": "#176 Times on chat cards show the right age"
     },
     "07bb6bd00737": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Hub screens make fewer calls: no re-read of everything when the live feed first connects, Work Items re-reads answer 'unchanged' (304) instead of 1 MB, and screens don't re-read on revisit while the feed is live",
       "item": "#178 Hub screens make the fewest calls to the server"
     },
     "e726e2500674": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Work Items saves move kilobytes: the list sends finished items without their history (an opened item loads it), re-reads after a save carry only what changed, and the hub status check stops polling while the live connection is up",
       "item": "#179 A save on the hub moves kilobytes, not megabytes"
     }
