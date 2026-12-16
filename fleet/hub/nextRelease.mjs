@@ -12,6 +12,7 @@ import {
 import { propositionRiders } from "./handoffs.mjs";
 import {
   deployGate,
+  leftOutItems,
   MAX_ITEMS,
   makeBatch,
   passedWaiting,
@@ -49,6 +50,16 @@ const olderReleases = (state) =>
           deploy.requestBatch === batch.id,
       ),
   );
+
+/** What holds a release from before the flag: items no longer passed (those he approved unpassed
+ * aside) and unflagged work. Checked again at the press, approved or not. */
+export function olderWaits(state, batch) {
+  const known = new Set(batch.status === "approved" ? (batch.notPassed ?? []) : []);
+  return {
+    unpassed: brokenItems(state, batch).filter((n) => !known.has(n)),
+    blockers: deployGate(state, batch.id).blockers,
+  };
+}
 
 /** Unflagged work that would ship with the Next release unlisted, each with why, in plain words. */
 function blockedBy(state, items) {
@@ -98,7 +109,7 @@ export function nextRelease(state) {
   if (!nextReleaseOn()) return null;
   const waiting = passedWaiting(state);
   const items = waiting.slice(0, MAX_ITEMS);
-  const out = new Set(state?.nextRelease?.out ?? []);
+  const out = new Set(leftOutItems(state));
   return {
     number: nextNumber(state),
     items,
@@ -107,13 +118,7 @@ export function nextRelease(state) {
     out: passedWaiting(state, { leftOut: true }).filter((n) => out.has(n)),
     blocked: blockedBy(state ?? {}, items),
     older: olderReleases(state).map((batch) => {
-      const gate = deployGate(state, batch.id);
-      return {
-        id: batch.id,
-        number: batch.number,
-        unpassed: gate.unpassed,
-        blockers: gate.blockers,
-      };
+      return { id: batch.id, number: batch.number, ...olderWaits(state, batch) };
     }),
   };
 }
@@ -141,14 +146,16 @@ export function checkPress(state, body) {
   if (older) {
     if (!same(seen, older.items))
       return { error: `Release ${number} changed. Check it and press Deploy again.` };
-    const { unpassed, blockers } = deployGate(state, older.id);
+    const { unpassed, blockers } = olderWaits(state, older);
     const waits = [...new Set([...unpassed, ...blockers])];
     if (waits.length) return { error: `${list(waits)} hasn't passed, so release ${number} waits.` };
     return { older };
   }
   const pressed = (state.batches ?? []).find((batch) => batch.number === number);
   if (pressed) {
-    const deploy = (state.deploys ?? []).findLast((entry) => entry.requestBatch === pressed.id);
+    const deploy = (state.deploys ?? []).findLast(
+      (entry) => entry.requestBatch === pressed.id || entry.batch === pressed.id,
+    );
     const going = deploy && !["failed", "cancelled"].includes(deploy.status);
     if (going && same([...new Set([...seen, ...carry])], pressed.items)) return { again: deploy };
     return {
@@ -251,8 +258,11 @@ export function changeNext(state, body, { rigo }) {
   );
   if (!item) return { error: `No work item ${body.item ?? ""} in this chat.` };
   const out = new Set(state.nextRelease.out ?? []);
-  if (body.op === "release-put-back") out.delete(item.number);
-  else {
+  if (body.op === "release-put-back") {
+    // Its flag's other items come back with it, as they were left out with it.
+    const flag = (entry) => entry.flag?.name ?? entry.id;
+    for (const entry of state.items) if (flag(entry) === flag(item)) out.delete(entry.number);
+  } else {
     if (!passedWaiting(state).includes(item.number))
       return { error: `#${item.number} isn't in the next release.` };
     if (shipsUnflagged(item) || item.flagged !== true)
@@ -268,7 +278,8 @@ export function changeNext(state, body, { rigo }) {
 /** `items release propose` from any desk tool: nothing to propose; say where each item stands. */
 function explainNext(state, body, { rigo }) {
   if (rigo) return { error: "Nothing to propose: press Deploy on the next release." };
-  const numbers = numbersOf((body.items ?? []).map((n) => String(n).replace(/^#/, ""))) ?? [];
+  const numbers =
+    numbersOf([body.items ?? []].flat().map((n) => String(n).replace(/^#/, ""))) ?? [];
   const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
   const unknown = numbers.filter((n) => !byNumber.has(n));
   if (unknown.length) return { error: `No work item ${list(unknown)} in this chat.` };

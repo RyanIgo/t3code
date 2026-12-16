@@ -7,6 +7,7 @@ const MAX_LOG = 20;
 export const MAX_ITEMS = 40;
 const MAX_TEXT = 500;
 
+import { propositionRiders } from "./handoffs.mjs";
 import {
   deployNextOn,
   nextNumber,
@@ -492,7 +493,7 @@ export const passedWaiting = (state, { leftOut = false } = {}) => {
     for (const batch of state.batches ?? [])
       if (["proposed", "approved"].includes(batch.status) && !supersededBy(state, batch))
         for (const n of batch.items ?? []) taken.add(n);
-    if (!leftOut) for (const n of state.nextRelease?.out ?? []) taken.add(n);
+    if (!leftOut) for (const n of leftOutItems(state)) taken.add(n);
   }
   return (state.items ?? [])
     .filter(
@@ -500,6 +501,15 @@ export const passedWaiting = (state, { leftOut = false } = {}) => {
     )
     .map((item) => item.number);
 };
+
+/** What Rigo left out, with every item on the same flag: the flag is what turns the work on. */
+export function leftOutItems(state) {
+  const out = new Set(state?.nextRelease?.out ?? []);
+  const behind = (state?.items ?? []).filter((item) => item.flagged === true && !item.unflaggable);
+  const flag = (item) => item.flag?.name ?? item.id;
+  const flags = new Set(behind.filter((item) => out.has(item.number)).map(flag));
+  return behind.filter((item) => flags.has(flag(item))).map((item) => item.number);
+}
 
 /** Passed, checked, and its merge still on the dev branch. */
 export const stillPassed = (item) =>
@@ -650,6 +660,17 @@ export function bindBatch(state, deploy, batchId, { at, who, mergeChecks = [] } 
     blockers = [];
   }
   if (blockers.length) return { error: blockerError(blockers) };
+  // Passed work with no flag that his press didn't list: the cut refuses it, and so does the hub.
+  if (batch && nextReleaseOn()) {
+    const unseen = propositionRiders(state.items, batch.items)
+      .filter((item) => !(batch.bypass?.carried ?? []).includes(item.number))
+      .map((item) => ({ item, verdict: releaseVerdict(item, batch, mergeChecks) }))
+      .filter(({ verdict }) => !verdict.outside);
+    if (unseen.length)
+      return {
+        error: `${unseen.map(({ item, verdict }) => `#${item.number} ${item.title} (${verdict.why})`).join("; ")}: has no release flag and isn't in batch #${batch.number}, so it would ship live without Rigo seeing it. Start from a checkout of the repo with the current desk tool, so git can show its merge is outside the release.`,
+      };
+  }
   if (!batch)
     return {
       error: batchId

@@ -2725,7 +2725,8 @@ function changeDeploys(
     // #89: "Deploy anyway" is the same one press past the must-pass gate: the override's bypass
     // approves the batch (logged with his reason), then the deploy is asked for on it.
     let bypassed = null;
-    if (!press?.next && body.anyway && typeof body.anyway === "object") {
+    // With one rolling release the press itself carries "anyway", for that release only.
+    if (!press && body.anyway && typeof body.anyway === "object") {
       bypassed = changeBatches(
         state,
         {

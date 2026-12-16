@@ -105,6 +105,15 @@ describe("what is in the next release", () => {
     expect(nextRelease(ok(out, { op: "release-put-back", item: "wi_2" })).items).toEqual([1, 2]);
   });
 
+  it("leaves out everything on the same flag: the flag is what turns the work on", () => {
+    const shared = { flag: { name: "one-flag" } };
+    const state = start({ items: [passed(1, shared), passed(2, shared), passed(5)] });
+    const out = ok(state, { op: "release-leave-out", item: "wi_2" });
+    expect(nextRelease(out)).toMatchObject({ items: [5], out: [1, 2] });
+    const back = ok(out, { op: "release-put-back", item: "wi_1" });
+    expect(nextRelease(back).items).toEqual([1, 2, 5]);
+  });
+
   it("won't leave out an item with no flag: it would ship anyway", () => {
     const state = start({
       items: [passed(1), passed(2, { flagged: false, unflaggable: "schema" })],
@@ -212,6 +221,28 @@ describe("the press", () => {
   });
 });
 
+describe("work he never saw", () => {
+  const commit = "c".repeat(40);
+  const cut = (verdict) => {
+    let state = ok(start(), press(72, [1, 2]));
+    state.batches.at(-1).release = { branch: "release/b72-x", commit };
+    // Merged, passed and unflagged only after the press.
+    state.items.push(passed(4, { flagged: false, merges: [{ sha: "d".repeat(40) }] }));
+    const items = verdict ? [{ item: 4, shas: ["d".repeat(40)], verdict }] : [];
+    return change(
+      state,
+      { op: "deploy-start", batch: "72", mergeChecks: [{ commit, items }] },
+      "agent",
+    );
+  };
+  it.each(["inside", "unknown", null])("can't start a release that holds it (%s)", (verdict) => {
+    expect(cut(verdict).error).toContain("#4");
+  });
+  it("doesn't hold back a release cut before it merged", () => {
+    expect(cut("outside").error).toBeUndefined();
+  });
+});
+
 describe("what came before the flag", () => {
   const proposed = () =>
     start({
@@ -245,6 +276,24 @@ describe("what came before the flag", () => {
     expect(change(proposed(), { op: "release-decline", batch: need.batch }).error).toBeTruthy();
     const later = ok(proposed(), needSnoozeBody(need, "2026-12-20T12:00:00.000Z"));
     expect(later.batches.at(-1).snoozedUntil).toBeTruthy();
+  });
+
+  it("is checked again at the press, even once approved", () => {
+    const state = proposed();
+    Object.assign(state.batches.at(-1), { status: "approved", items: [1, 3] });
+    expect(nextRelease(state).older[0].unpassed).toEqual([3]);
+    expect(change(state, press(53, [1, 3])).error).toContain("#3 hasn't passed");
+  });
+
+  it("a press on one never approves another", () => {
+    const state = proposed();
+    state.batches.push({ ...state.batches.at(-1), id: "b54", number: 54, items: [3] });
+    const after = ok(state, press(53, [1], { anyway: { batch: "b54", carry: [] } }));
+    expect(after.batches.at(-1).status).toBe("proposed");
+  });
+
+  it("a proposal that isn't a list gets an answer, not a crash", () => {
+    expect(change(start(), { op: "release-propose", items: "1" }, "agent").message).toContain("#1");
   });
 
   it("an old desk tool's proposal makes nothing and says where each item stands", () => {

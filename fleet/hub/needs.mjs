@@ -6,9 +6,9 @@
 import { projectApp } from "./chatSummary.mjs";
 import { needsYouCount, testCardsWaiting } from "./oneAsk.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
-import { nextReleaseOn } from "./deployPick.mjs";
+import { nextReleaseOn, releaseOfDeploy } from "./deployPick.mjs";
 import { entryView } from "./entryHistory.mjs";
-import { nextKey, nextReady, olderKey, releaseWords } from "./nextRelease.mjs";
+import { nextKey, nextReady, olderKey, olderWaits } from "./nextRelease.mjs";
 import { byNeedOrder, itemLive, sameQuestion, typeOf } from "./needTypes.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
@@ -302,6 +302,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
     for (const batch of state?.batches ?? []) {
       if (batch.status !== "proposed") continue;
       if (nextReleaseOn() && !batch.notPassed?.length) {
+        const waits = olderWaits(state, batch);
+        if (waits.unpassed.length || waits.blockers.length) continue;
         put(
           withType(
             {
@@ -357,7 +359,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             kind: "issue",
             urgent: false,
             where: "computer",
-            text: `${releaseWords(state, `Deploy #${deploy.number}`)} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
+            text: `${nextReleaseOn() && releaseOfDeploy(state, deploy) !== null ? `Release ${releaseOfDeploy(state, deploy)}` : `Deploy #${deploy.number}`} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
             options: [],
             at: deploy.finishedAt ?? deploy.requestedAt,
           },
