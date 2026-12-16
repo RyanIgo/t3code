@@ -4,7 +4,6 @@ import { useState } from "react";
 import { MenuItem } from "~/components/ui/menu";
 import { useSidebar } from "~/components/ui/sidebar";
 import { observeResize } from "~/lib/observeResize";
-import { useNowMinute } from "~/hooks/useNowMinute";
 
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { type ChatTicket, chatTicketOf, type RepoLineParts, repoLineParts } from "./chatTicket";
@@ -21,6 +20,7 @@ import { useFleetChat } from "../sidebar/fleetSidebarData";
 import { useRepoLinks } from "../useRepoLinks";
 import { chatItemCounts } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
+import { useScreenNow } from "../useScreenNow";
 
 /**
  * Fleet fork (#59): the line under a repo chat's top bar, in place of T3's chat list: the repo
@@ -55,7 +55,7 @@ function RepoLine(props: {
 }) {
   const openItem = useOpenItem();
   const itemLink = useItemHref();
-  const now = new Date(useNowMinute());
+  const now = useScreenNow();
   const { items, loaded } = useWorkItems(props.threadId);
   const counts = chatItemCounts(items);
   const raised = needsOfChat(useNeeds(), props.threadId);

@@ -3109,6 +3109,7 @@ async function handleProjects(pathname, req, res, login) {
       200,
       itemsHome(doc.workItems, reportedChats(), now, crew, {
         clean: true,
+        about: HUB_FLAGS.phoneFixes,
         apps: projectAppsNow(),
       }),
     );

@@ -50,6 +50,11 @@
       "stage": "dev",
       "what": "Phone chat: an attach button in the closed message box, the box opens to show what was picked, and a failed upload says why with Try again",
       "item": "#184 Attaching photos and screenshots works in the phone chat"
+    },
+    "84b0fde3a377": {
+      "stage": "dev",
+      "what": "Phone fixes: the chat's name is readable in its top bar, 'ago' times are right in every time zone, crisp titles under the status bar, a chat without a title shows its Work Item, a machine's dot goes grey when it is not connected, New ticket hides while typing, no empty band under the message box",
+      "item": "#186 See photos that go with the chat around mobile interface quitks"
     }
   }
 }

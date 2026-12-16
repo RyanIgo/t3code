@@ -5,7 +5,6 @@ import { createContext, type ReactNode, useContext, useRef, useState } from "rea
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup } from "~/components/ui/sheet";
 import { toastManager } from "~/components/ui/toast";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import type { FleetHubSearch } from "../FleetHubPage";
@@ -26,6 +25,7 @@ import {
   useTicketArchive,
 } from "./phoneReposData";
 import { TICKET_STATE } from "../quickTicket/quickTicket";
+import { useScreenNow } from "../useScreenNow";
 
 /** "all": the panel shows the repo's ticket list instead of one ticket. */
 export const ALL_TICKETS = "all";
@@ -146,7 +146,7 @@ function ArchivedTicket(props: {
 
 function TicketView(props: { readonly ticket: RepoTicket; readonly allButton: ReactNode }) {
   const { ticket } = props;
-  const now = new Date(useNowMinute());
+  const now = useScreenNow();
   const [busy, setBusy] = useState(false);
   const closed = ticket.state === "closed";
   const after = (change: Promise<unknown>, title: string) => {
@@ -273,7 +273,7 @@ function TicketList(props: {
   readonly empty: string;
   readonly onTicket: (ticket: string | null) => void;
 }) {
-  const now = new Date(useNowMinute());
+  const now = useScreenNow();
   return (
     <section className="flex flex-col gap-1.5">
       <h3 className="text-xs font-medium text-muted-foreground">

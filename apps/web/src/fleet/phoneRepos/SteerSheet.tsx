@@ -15,7 +15,6 @@ import { Input } from "~/components/ui/input";
 import { Sheet, SheetPopup } from "~/components/ui/sheet";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { SheetFrame } from "../phoneNow/NeedSheet";
@@ -46,6 +45,7 @@ import { type SteerMode, sendSteer } from "./steerSend";
 import { Tip } from "../TipButton";
 import { settle } from "../settle";
 import { Field } from "../formParts";
+import { useScreenNow } from "../useScreenNow";
 
 /** What Steer steers: a whole repo, or one of its chats. */
 export interface SteerTarget {
@@ -220,7 +220,7 @@ export function SteerBody({
     setEdited(null);
   });
 
-  const nowMs = Date.parse(useNowMinute());
+  const nowMs = useScreenNow().getTime();
   const context: SteerContext = steerContext(props.app, {
     roster: page?.roster ?? [],
     backlog: allBacklog(page),

@@ -47,7 +47,10 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { useOnHub } from "../../fleet/onHub";
+import { PHONE_FIXES_FLAG } from "../../fleet/phoneFixes";
 import { PhoneItemsButton } from "../../fleet/phoneItems/PhoneItemsButton";
+import { useReleaseFlag } from "../../fleet/releaseFlags";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -96,6 +99,10 @@ export const ChatHeader = memo(function ChatHeader({
   namedAbove = false,
 }: ChatHeaderProps) {
   const gt = useGT();
+  // Fleet fork: on a phone the chat's name gets the bar; the machine, repo and origin step aside.
+  const onHub = useOnHub();
+  const nameFirst = useReleaseFlag(PHONE_FIXES_FLAG) && onHub;
+  const asideOnPhone = nameFirst ? "max-md:hidden" : "";
   // The breadcrumb above already names the repo, so the header stops repeating it.
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
@@ -272,6 +279,7 @@ export const ChatHeader = memo(function ChatHeader({
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
         rightPanelOpen ? "pr-10" : "pr-24",
+        nameFirst && !rightPanelOpen && "max-md:pr-29",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -281,7 +289,7 @@ export const ChatHeader = memo(function ChatHeader({
       >
         {machineLabel !== null && !namedAbove ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem className={cn("shrink", asideOnPhone)}>
               <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
                 <EnvironmentMachineIcon
                   aria-hidden
@@ -293,14 +301,14 @@ export const ChatHeader = memo(function ChatHeader({
                 </WorkspaceBreadcrumbText>
               </span>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbSeparator className={asideOnPhone}>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
         {activeProject && !namedAbove ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem className={cn("shrink", asideOnPhone)}>
               <SharedTooltipTrigger
                 render={
                   <button
@@ -327,7 +335,7 @@ export const ChatHeader = memo(function ChatHeader({
                 />
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbSeparator className={asideOnPhone}>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
@@ -406,7 +414,15 @@ export const ChatHeader = memo(function ChatHeader({
                 className={cn("min-w-0", namedAbove && "sr-only")}
                 dir={textDirection(activeThreadTitle)}
               >
-                <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+                <WorkspaceBreadcrumbText
+                  className={
+                    nameFirst
+                      ? "max-md:line-clamp-2 max-md:py-0! max-md:[text-box:normal]! max-md:text-xs max-md:leading-tight max-md:whitespace-normal"
+                      : undefined
+                  }
+                >
+                  {activeThreadTitle}
+                </WorkspaceBreadcrumbText>
               </h2>
               <ChevronDownIcon
                 aria-hidden
@@ -433,7 +449,7 @@ export const ChatHeader = memo(function ChatHeader({
           )}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger
-              render={<Badge variant="info" size="sm" />}
+              render={<Badge variant="info" size="sm" className={asideOnPhone} />}
               label={
                 <>
                   <T>

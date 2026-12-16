@@ -7,7 +7,6 @@ import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { Input } from "~/components/ui/input";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { LOOK_DOT, useOpenItem } from "../desktopHome/desktopParts";
@@ -32,6 +31,7 @@ import {
   titlesLine,
   titleSetter,
 } from "./repoAgentCards.logic";
+import { useScreenNow } from "../useScreenNow";
 
 const TITLE_MAX = 60;
 
@@ -79,7 +79,7 @@ export function RepoAgentPanel(props: {
     null,
     Picked,
   );
-  const now = new Date(useNowMinute());
+  const now = useScreenNow();
   // On a repo page the picker starts on that repo; a pick made on the page holds until it changes.
   const pathname = useLocation({ select: (location) => location.pathname });
   const [pickedHere, setPickedHere] = useState<{

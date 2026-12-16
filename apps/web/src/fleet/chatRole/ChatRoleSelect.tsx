@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
@@ -13,6 +12,7 @@ import {
 import { type ChatRole, ROLE_CHOICES, chatRoleOf, plainLabel, roleHint } from "./chatRole";
 import { chatHref, linkClick } from "../fleetLinks";
 import { Tip } from "../TipButton";
+import { useScreenNow } from "../useScreenNow";
 
 const PLAIN = "plain";
 
@@ -170,7 +170,7 @@ const openFor = (since: string | null | undefined, nowMs: number) => {
 export function SupportChatsList(props: { readonly page: RepoPage; readonly phone?: boolean }) {
   const openChat = useOpenChat();
   const chats = props.page.support ?? [];
-  const nowMs = Date.parse(useNowMinute());
+  const nowMs = useScreenNow().getTime();
   if (chats.length === 0)
     return <p className="text-sm text-muted-foreground">No Support chats open.</p>;
   return (

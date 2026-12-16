@@ -2,7 +2,6 @@ import { ChevronRightIcon, FolderGit2Icon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useSidebar } from "~/components/ui/sidebar";
-import { useNowMinute } from "~/hooks/useNowMinute";
 
 import type { FleetHubSearch } from "../FleetHubPage";
 import { useHomeWalk } from "../desktopHome/DesktopHome";
@@ -16,6 +15,10 @@ import { PhoneTopBar } from "../phoneNow/phoneParts";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { PhoneNeedsList } from "../phoneNeeds/PhoneNeedsList";
+import { PHONE_FIXES_FLAG } from "../phoneFixes";
+import { usePhoneTyping } from "../phoneTabs/usePhoneTyping";
+import { useReleaseFlag } from "../releaseFlags";
+import { useScreenNow } from "../useScreenNow";
 
 /** Opens the left panel on its repos, which stands in for the retired Repos board (#95). */
 export function useOpenReposPanel() {
@@ -35,8 +38,10 @@ export function useOpenReposPanel() {
 export function PhoneHome(props: { readonly search: FleetHubSearch }) {
   const { chats, listed, openKey, show } = useHomeWalk(props.search);
   const openRepos = useOpenReposPanel();
-  const now = new Date(useNowMinute());
+  const now = useScreenNow();
   const [newTicket, setNewTicket] = useState(false);
+  const phoneFixes = useReleaseFlag(PHONE_FIXES_FLAG);
+  const typing = usePhoneTyping();
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
   const openRow = openKey === null ? null : (listed.find((row) => rowKey(row) === openKey) ?? null);
 
@@ -65,7 +70,10 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
         </button>
       </div>
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--fleet-tabbar-height)+0.75rem)] z-30 flex justify-center px-4">
+      <div
+        hidden={phoneFixes && typing}
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--fleet-tabbar-height)+0.75rem)] z-30 flex justify-center px-4 [&[hidden]]:hidden"
+      >
         <button
           type="button"
           onClick={() => setNewTicket(true)}

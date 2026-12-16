@@ -11,6 +11,8 @@ export const HUB_FLAG_IDS = {
   smallerDataFile: "62a611c263e0",
   // marks waiting on Rigo make an item his ("Waiting on you") on every screen.
   oneStatus: "38a264c971a0",
+  // A chat no machine reports is named by its Work Item (the phone fixes).
+  phoneFixes: "84b0fde3a377",
 };
 
 /**

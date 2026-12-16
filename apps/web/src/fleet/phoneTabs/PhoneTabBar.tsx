@@ -1,10 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { CircleHelpIcon, FolderGit2Icon, HouseIcon, MessageSquareIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import { useSidebar } from "~/components/ui/sidebar";
-import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -14,32 +13,17 @@ import { showHomeChats } from "../desktopHome/homeSidebar";
 import { useOneList } from "../needs/OneList";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
+import { PHONE_FIXES_FLAG } from "../phoneFixes";
 import { usePhoneNow } from "../phoneNow/phoneNowData";
+import { useReleaseFlag } from "../releaseFlags";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { phoneTab } from "./phoneTabs";
+import { usePhoneTyping } from "./usePhoneTyping";
 
 /** Set on <html> while the bar shows, so full-height screens leave room for it (index.css). */
 const ROOM_ATTRIBUTE = "data-fleet-tabbar";
-
-/** Typing hides the bar: on a phone the keyboard already takes the space. */
-function useTyping(): boolean {
-  const [typing, setTyping] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows focus in text fields to hide the bar while the phone keyboard is up
-  useEffect(() => {
-    const isField = (target: EventTarget | null) =>
-      target instanceof HTMLElement &&
-      (target.isContentEditable || target.matches("input, textarea, select"));
-    const onIn = (event: FocusEvent) => setTyping(isField(event.target));
-    const onOut = () => setTyping(false);
-    document.addEventListener("focusin", onIn);
-    document.addEventListener("focusout", onOut);
-    return () => {
-      document.removeEventListener("focusin", onIn);
-      document.removeEventListener("focusout", onOut);
-    };
-  }, []);
-  return typing;
-}
+/** The bar already covers the home-indicator area, so the composer above it adds no room for it. */
+const SNUG_ATTRIBUTE = "data-fleet-tabbar-snug";
 
 /**
  * Fleet fork: on a phone, a bottom bar with Now · Answer · Repos · Chat, so pages and chats are one
@@ -57,18 +41,22 @@ export function PhoneTabBar() {
   const openRepos = useOpenReposPanel();
   // The badge is the one list's number, the same as Me.
   const badge = useOneList().total;
-  const typing = useTyping();
-  // Focus inside a hub page's frame never reaches this document; the keyboard itself does (#5).
-  const keyboardOpen = useSoftwareKeyboardOpen();
-  const shown = isMobile && onHub && !typing && !keyboardOpen;
+  const typing = usePhoneTyping();
+  const phoneFixes = useReleaseFlag(PHONE_FIXES_FLAG);
+  const shown = isMobile && onHub && !typing;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the page CSS to leave room for the bar while it shows
   useEffect(() => {
     if (!shown) return;
     // "svh" also shortens the phone chat column (h-svh), so its send row clears the bar.
-    document.documentElement.setAttribute(ROOM_ATTRIBUTE, "svh");
-    return () => document.documentElement.removeAttribute(ROOM_ATTRIBUTE);
-  }, [shown]);
+    const root = document.documentElement;
+    root.setAttribute(ROOM_ATTRIBUTE, "svh");
+    root.toggleAttribute(SNUG_ATTRIBUTE, phoneFixes);
+    return () => {
+      root.removeAttribute(ROOM_ATTRIBUTE);
+      root.removeAttribute(SNUG_ATTRIBUTE);
+    };
+  }, [shown, phoneFixes]);
 
   if (!shown) return null;
   const active = phoneTab(pathname);

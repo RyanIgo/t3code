@@ -13,7 +13,6 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { RepoBadge, useOpenItem } from "../desktopHome/desktopParts";
@@ -38,6 +37,7 @@ import {
   waitingLabel,
   whereCounts,
 } from "./reviewQueueData";
+import { useScreenNow } from "../useScreenNow";
 
 const KIND_ICON = { test: FlaskConicalIcon, mockup: PencilRulerIcon, sheet: SheetIcon } as const;
 const KIND_TONE: Record<ReviewKind, string> = {
@@ -57,7 +57,7 @@ const PHONE_FIRST = 3;
 export function ReviewQueue(props: { readonly phone?: boolean; readonly app?: string }) {
   const everyRow = useReviewRows();
   const rows = props.app ? everyRow.filter((row) => row.app === props.app) : everyRow;
-  const nowMs = Date.parse(useNowMinute());
+  const nowMs = useScreenNow().getTime();
   const counts = whereCounts(rows);
   // The phone starts on what can be done on the phone, when there is any.
   const [filter, setFilter] = useState<ReviewFilter>(() => ({ kind: null, where: null }));

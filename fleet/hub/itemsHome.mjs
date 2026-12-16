@@ -107,6 +107,8 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
     }
     counts.toDeploy = waitingToDeploy(state ?? {}).length;
     counts.ready = passedWaiting(state ?? {}).length;
+    const about =
+      options.about && !chat?.title ? aboutItem(items, passedWaiting(state ?? {})) : null;
     const deploys = state?.deploys ?? [];
     const open = deploys.find((d) => OPEN_DEPLOY.has(d.status)) ?? null;
     const last = deploys.findLast((d) => d.status === "done" || d.status === "failed") ?? null;
@@ -115,6 +117,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
       threadId,
       environmentId: chat?.environmentId ?? null,
       chat: chat?.title ?? null,
+      ...(about ? { about } : {}),
       app: (clean ? itemsApp(state, options.apps) : state?.app) || null,
       counts,
       needsYou,
@@ -162,6 +165,19 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
     totals.ready += row.counts.ready;
   }
   return { repos, totals };
+}
+
+/**
+ * What names a chat whose title no machine reports any more (archived, deleted or old): its item
+ * waiting for a release, else its newest open one, else its newest.
+ */
+function aboutItem(items, ready) {
+  const newest = items.toSorted((a, b) => b.number - a.number);
+  const item =
+    newest.find((entry) => ready.includes(entry.number)) ??
+    newest.find((entry) => entry.status !== "done") ??
+    newest[0];
+  return item ? { number: item.number, title: short(item.title) } : null;
 }
 
 // Building first (a helper on it), then the rest with the agent; newest first within each.
