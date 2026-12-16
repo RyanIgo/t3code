@@ -60,7 +60,7 @@ import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
-import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS } from "../releaseFlags";
+import { FLAG_STAGES, type FlagStage, RELEASE_FLAGS, useReleaseFlag } from "../releaseFlags";
 import { useScreenNow } from "../useScreenNow";
 import {
   FLEET_GROUP_NAMES,
@@ -87,7 +87,14 @@ import { CreateItemForm } from "./CreateItemForm";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
 import { Linked, RichText } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
-import { liveGroups, liveTags, nothingForYouLive, type LiveTag } from "./liveState";
+import {
+  liveGroups,
+  liveTags,
+  nothingForYouLive,
+  ONE_STATUS_FLAG,
+  shownStatus,
+  type LiveTag,
+} from "./liveState";
 import { ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
@@ -296,6 +303,8 @@ function WorkItemsOnHub(props: {
   const [now, setNow] = useState(() => new Date());
   const tags = liveTags(items, meta.runs ?? null, now);
   const groups = liveGroups(items, tags);
+  // the open card's pill follows the same rule as its row in the list.
+  const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
   const calmLine = nothingForYouLive(items, tags);
   // The one chat page: where the chat belongs, on its own line above the bar.
   const placeLine = useIsReview();
@@ -604,6 +613,7 @@ function WorkItemsOnHub(props: {
                   key={active.id}
                   threadRef={props.threadRef}
                   item={active}
+                  tag={oneStatus ? tags.get(active.id) : null}
                   activity={itemActivityRows(meta, active.number)}
                   helperTitle={
                     active.helper ? (meta.activityChats[active.helper.thread]?.title ?? null) : null
@@ -1364,6 +1374,8 @@ function useItemCardWiring(
 interface ItemCardProps {
   readonly threadRef: ScopedThreadRef;
   readonly item: WorkItem;
+  /** what is really happening on it (the list row's tag), shown on its pill. */
+  readonly tag?: LiveTag | null | undefined;
   /** #67: who did what on the item, newest first. */
   readonly activity: ReadonlyArray<ActivityRow>;
   /** #85: the title of the helper chat building it, when a machine reports it. */
@@ -1626,6 +1638,7 @@ function SlimItemCard(props: ItemCardProps) {
             hold: item.summary.hold,
             wontDo: item.summary.wontDo,
             toTest: item.summary.toTest,
+            shown: shownStatus(props.tag),
           }}
           onChanged={props.onKeep}
           trail={<StepTrail item={item} mode={props.mode} />}

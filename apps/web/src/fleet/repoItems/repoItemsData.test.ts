@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { repoWorkItems } from "../desktopHome/desktopRepoData";
-import { parseWorkItems } from "../workItems/workItems";
+import { parseWorkItems, type LiveRuns } from "../workItems/workItems";
 import {
   chatSettled,
   filterRepoItems,
@@ -308,5 +308,27 @@ describe("justTested", () => {
     expect(justTested(before, before)).toBe(false);
     expect(justTested(before, item({ id: "b" }))).toBe(false);
     expect(justTested(null, after)).toBe(false);
+  });
+});
+
+// the repo page tags each row by the chat list's rule, only when asked (the flag).
+describe("repoWorkItems live tags", () => {
+  const chat = (runs: LiveRuns | null) => ({
+    threadId: "dev",
+    environmentId: "e1",
+    chat: "Developer",
+    runs,
+    items: parseWorkItems({
+      items: [raw({ id: "a", number: 1, status: "agent", summary: { move: "agent" } })],
+    }),
+  });
+  it("leaves rows untagged with the flag off", () => {
+    expect(repoWorkItems([chat({ chat: null, threads: {} })])[0]?.tag).toBeNull();
+  });
+  it("tags an item whose chat sits idle as Agent idle, in the agent group", () => {
+    const now = new Date("2026-12-15T18:00:00Z");
+    const idle = repoWorkItems([chat({ chat: { run: "idle", at: null }, threads: {} })], true, now);
+    expect(idle[0]?.tag?.label).toBe("Agent idle");
+    expect(groupRepoItems(idle).map((group) => group.id)).toEqual(["agent"]);
   });
 });

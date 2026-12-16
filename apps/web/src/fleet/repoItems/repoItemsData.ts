@@ -99,7 +99,8 @@ const GROUPS: ReadonlyArray<Omit<RepoItemsGroup, "rows">> = [
 function groupOf(row: RepoItemRow): RepoItemsGroupId {
   const { item } = row;
   if (waitsForTest(item)) return "test";
-  if (item.summary.needsYou || item.summary.move === "you") return "you";
+  if (item.summary.needsYou || item.summary.move === "you" || row.tag?.group === "you")
+    return "you";
   if (item.summary.move === "new") return "new";
   if (item.summary.move === "waiting" || item.summary.move === "parked") return "held";
   return "agent";

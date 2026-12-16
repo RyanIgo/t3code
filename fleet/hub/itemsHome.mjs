@@ -19,6 +19,9 @@ function why(summary) {
   if (summary.toTest > 0) return `${summary.toTest} to test`;
   if (summary.questions > 0)
     return `${summary.questions} question${summary.questions > 1 ? "s" : ""}`;
+  // marks to give (only needsYou with the flag on reaches here with these alone).
+  if (summary.reviews > 0)
+    return summary.reviews === 1 ? "a page to mark" : `${summary.reviews} pages to mark`;
   return "needs you";
 }
 

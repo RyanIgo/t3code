@@ -37,6 +37,8 @@ import { type WorkItem } from "../workItems/workItems";
 import { useVisibleThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { useReleaseFlag } from "../releaseFlags";
+import { ONE_STATUS_FLAG } from "../workItems/liveState";
 import { WithRepoItems } from "./WithRepoItems";
 import {
   filterRepoItems,
@@ -111,9 +113,12 @@ function RepoItemsPage(props: {
 }) {
   const home = useItemsHome();
   const chats = home?.repos.find((repo) => repo.app === props.app)?.chats ?? [];
+  // pills and groups by the chat list's rule (what is really happening).
+  const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
   return (
     <WithRepoItems
       chats={chats}
+      live={oneStatus}
       render={(rows, loaded) => (
         <ItemsBody {...props} chats={chats} rows={rows} loaded={home !== null && loaded} />
       )}
@@ -484,7 +489,8 @@ function ItemsList(props: {
                         </span>
                       </span>
                       <StatusPill
-                        move={row.item.summary.move}
+                        move={row.tag?.move ?? row.item.summary.move}
+                        label={row.tag?.label}
                         wontDo={row.item.summary.wontDo}
                         toTest={row.item.summary.toTest}
                         changeable={false}

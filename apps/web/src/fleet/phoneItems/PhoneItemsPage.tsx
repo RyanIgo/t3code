@@ -73,6 +73,14 @@ import {
 import { Tip } from "../TipButton";
 import { settle } from "../settle";
 import { upFromWorkItems } from "../navRules";
+import { useReleaseFlag } from "../releaseFlags";
+import {
+  liveGroups,
+  liveTags,
+  ONE_STATUS_FLAG,
+  shownStatus,
+  type LiveTag,
+} from "../workItems/liveState";
 
 const MODES: ReadonlyArray<{
   readonly id: WorkMode;
@@ -92,7 +100,7 @@ const MODES: ReadonlyArray<{
   { id: "later", label: "Later", hint: "Your notes wait until you send them or the daily pickup." },
 ];
 
-const statusTarget = (threadId: string, item: WorkItem): StatusTarget => ({
+const statusTarget = (threadId: string, item: WorkItem, tag?: LiveTag | null): StatusTarget => ({
   threadId,
   item,
   status: item.status,
@@ -100,6 +108,7 @@ const statusTarget = (threadId: string, item: WorkItem): StatusTarget => ({
   hold: item.summary.hold,
   wontDo: item.summary.wontDo,
   toTest: item.summary.toTest,
+  shown: shownStatus(tag),
 });
 
 /** Where the row's move happens: phone, computer, or both. */
@@ -119,11 +128,14 @@ function MoveWhere(props: { readonly where: MovePlace }) {
  */
 function ItemRow(props: {
   readonly item: WorkItem;
+  /** what is really happening on it, as the computer's list shows it. */
+  readonly tag?: LiveTag | null | undefined;
   /** #10: the agent's item, greyed like disabled; still opens. */
   readonly muted?: boolean;
   readonly onOpen: () => void;
 }) {
   const move = rowMove(props.item);
+  const shown = shownStatus(props.tag);
   return (
     <button
       type="button"
@@ -139,7 +151,8 @@ function ItemRow(props: {
           <span className="text-muted-foreground">#{props.item.number}</span> {props.item.title}
         </span>
         <StatusPill
-          move={props.item.summary.move}
+          move={shown?.move ?? props.item.summary.move}
+          label={shown?.label}
           wontDo={props.item.summary.wontDo}
           toTest={props.item.summary.toTest}
           changeable={false}
@@ -377,6 +390,8 @@ function CheckCard(props: {
 function ItemView(props: {
   readonly threadId: string;
   readonly item: WorkItem;
+  /** what is really happening on it, shown on its status pill. */
+  readonly tag?: LiveTag | null | undefined;
   readonly app: string | null;
   readonly onStatus: (closing: boolean) => void;
   readonly onBack: () => void;
@@ -414,7 +429,8 @@ function ItemView(props: {
             className="flex min-h-11 cursor-pointer items-center gap-0.5 rounded-full"
           >
             <StatusPill
-              move={item.summary.move}
+              move={shownStatus(props.tag)?.move ?? item.summary.move}
+              label={shownStatus(props.tag)?.label}
               wontDo={item.summary.wontDo}
               toTest={item.summary.toTest}
               size="touch"
@@ -626,6 +642,11 @@ export function PhoneItemsPage(props: {
     setOwnOpenId(id);
   };
   const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
+  // the same status rule as the computer's list: pills and groups by what is happening.
+  const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
+  const [now] = useState(() => new Date());
+  const tags = oneStatus ? liveTags(items, meta.runs ?? null, now) : new Map<string, LiveTag>();
+  const groups = oneStatus ? liveGroups(items, tags) : groupItems(items);
 
   const back = (
     <Tip tip={open || asksOpen ? "All items" : "Back"}>
@@ -707,9 +728,12 @@ export function PhoneItemsPage(props: {
             key={open.id}
             threadId={threadId}
             item={open}
+            tag={tags.get(open.id)}
             app={app}
             onBack={() => setOpenId(null)}
-            onStatus={(closing) => setStatus({ target: statusTarget(threadId, open), closing })}
+            onStatus={(closing) =>
+              setStatus({ target: statusTarget(threadId, open, tags.get(open.id)), closing })
+            }
           />
         ) : (
           <>
@@ -781,7 +805,7 @@ export function PhoneItemsPage(props: {
             {loaded && nothingForYou(items) ? (
               <p className="text-sm text-muted-foreground">{nothingForYou(items)}</p>
             ) : null}
-            {groupItems(items).map((group) =>
+            {groups.map((group) =>
               group.items.length === 0 ? null : (
                 <Group
                   key={group.id}
@@ -794,6 +818,7 @@ export function PhoneItemsPage(props: {
                     <li key={item.id}>
                       <ItemRow
                         item={item}
+                        tag={tags.get(item.id)}
                         muted={MUTED_GROUPS.has(group.id)}
                         onOpen={() => setOpenId(item.id)}
                       />

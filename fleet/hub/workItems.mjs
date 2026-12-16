@@ -490,24 +490,46 @@ function unhold(item, status) {
   delete item.hold;
 }
 
-/** A short view of an item for lists: counts that say whether it needs Rigo. */
+// With flag 38a264c971a0, a mockup or sheet waiting for Rigo's marks makes the item his, so the
+// card, list, Home, repo page and phone all read "Waiting on you". The hub turns it on at start
+// (setStatusRule from hubFlags); off, marks don't count, as before.
+let marksWaitOnRigo = false;
+
+/** Whether open marks make an item Rigo's (the hub's flag, set once at start). */
+export function setStatusRule({ marks }) {
+  marksWaitOnRigo = marks === true;
+}
+
+/** Mockups and sheets on the item still waiting for Rigo's marks. */
+export const openReviews = (item) =>
+  (item.comments ?? []).filter((c) => c.kind === "review" && !c.doneAt && !c.withdrawnAt).length;
+
+/**
+ * A short view of an item for lists: counts that say whether it needs Rigo. needsYou (and move)
+ * is the one rule every screen reads for "Waiting on you": an open check, question, raised block,
+ * his own "Your move", or marks to give.
+ */
 export function itemSummary(item) {
   const results = [...testResults(item).values()];
   const toTest = pendingTests(item).length;
   const questions = openQuestions(item);
   const blocked = raisedToRigo(item) ? item.blocked.kind : null;
+  const reviews = openReviews(item);
   // #7: Rigo put it on his own plate ("Your move", or Reopen) — his until he moves it on.
   const mine = item.status === "test" && Boolean(item.yourMoveAt);
+  const marks = marksWaitOnRigo && reviews > 0;
   const needsYou =
     item.status !== "done" &&
     !isHeld(item) &&
-    (toTest > 0 || questions > 0 || Boolean(blocked) || mine);
+    (toTest > 0 || questions > 0 || Boolean(blocked) || mine || marks);
   return {
     tests: results.length,
     toTest,
     failed: results.filter((r) => r === "fail").length,
     questions,
     blocked,
+    // pages waiting for his marks (counted whether or not the flag makes them his).
+    reviews,
     // #74: helper questions the dev thread answers or escalates; never Rigo's until escalated.
     withDev: devQuestions(item),
     needsYou,
@@ -2905,8 +2927,7 @@ function viewItem(current, item, agentSeen) {
     // Its newest check passed (a passed test card or the auditor's confirmation).
     passed: checkPassed(item),
     // Mockups and sheets still waiting for Rigo's marks (reviewQueue's openReview).
-    reviews: (item.comments ?? []).filter((c) => c.kind === "review" && !c.doneAt && !c.withdrawnAt)
-      .length,
+    reviews: openReviews(item),
     summary: itemSummary(item),
     forYou: forYouView(item),
     unread: unreadChanges(item, item.agentSeen ?? agentSeen).map((change) => change.what),

@@ -9,6 +9,8 @@ export const HUB_FLAG_IDS = {
   // A smaller data file: old Work Items snapshots kept 1 hour, not 2 days; nightly backups are
   // compacted copies taken in a child process, fewer kept when the disk is low.
   smallerDataFile: "62a611c263e0",
+  // marks waiting on Rigo make an item his ("Waiting on you") on every screen.
+  oneStatus: "38a264c971a0",
 };
 
 /**

@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
 import { needsView } from "./phoneNow.mjs";
-import { changeItems, emptyItems, itemMove, itemSummary } from "./workItems.mjs";
+import { changeItems, emptyItems, itemMove, itemSummary, setStatusRule } from "./workItems.mjs";
 
 // #7: whose move an item is, and Rigo (or the agent) moving it by hand.
 let n = 0;
@@ -305,5 +305,64 @@ describe("closing (#7 round 2)", () => {
     expect(
       itemSummary(step(reopened, { op: "status", item: 1, status: "test" }, "agent").items[0]).move,
     ).toBe("agent");
+  });
+});
+
+// An item waiting for marks: the agent's item waits for Rigo's round 2 marks on its mockup, and must
+// read "Waiting on you" everywhere (card, list, Home, repo page, phone), not "Agent working".
+describe("marks waiting on Rigo (flag 38a264c971a0)", () => {
+  const waitingForMarks = () => {
+    const picked = step(created(), { op: "status", item: 1, status: "agent" }, "agent");
+    return step(
+      picked,
+      {
+        op: "comment",
+        item: 1,
+        kind: "review",
+        review: "mockup",
+        link: "https://hub.example/a/abcdef123",
+        text: "Round 2: mark the ticket screen",
+      },
+      "agent",
+    );
+  };
+  afterEach(() => setStatusRule({ marks: false }));
+
+  it("makes the item Rigo's move on every count with the flag on", () => {
+    setStatusRule({ marks: true });
+    const state = waitingForMarks();
+    expect(state.items[0].status).toBe("agent");
+    expect(itemSummary(state.items[0])).toMatchObject({ reviews: 1, needsYou: true, move: "you" });
+    const home = itemsHome({ a: state }, chats, now);
+    expect(home.totals.needsYou).toBe(1);
+    expect(home.repos[0].chats[0].needsYou[0]).toMatchObject({ number: 1, why: "a page to mark" });
+  });
+
+  it("stops being his once the marks are sent", () => {
+    setStatusRule({ marks: true });
+    const state = waitingForMarks();
+    state.items[0].comments.find((c) => c.kind === "review").doneAt = "2026-12-07T11:30:00Z";
+    expect(itemSummary(state.items[0])).toMatchObject({
+      reviews: 0,
+      needsYou: false,
+      move: "agent",
+    });
+  });
+
+  it("leaves a held item held, and keeps the old rule with the flag off", () => {
+    setStatusRule({ marks: true });
+    const held = step(waitingForMarks(), {
+      op: "status",
+      item: 1,
+      status: "parked",
+      reason: "after the release",
+    });
+    expect(itemSummary(held.items[0])).toMatchObject({ needsYou: false, move: "parked" });
+    setStatusRule({ marks: false });
+    expect(itemSummary(waitingForMarks().items[0])).toMatchObject({
+      reviews: 1,
+      needsYou: false,
+      move: "agent",
+    });
   });
 });
