@@ -3,7 +3,21 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Need } from "../needs/needsData";
 import { parseWorkItems, type WorkItem } from "../workItems/workItems";
 import { type ChatWords, conversation, latestTalk, ticketLines } from "./ticketScreen.logic";
-import { answerBody, lastAnswer, splitAsk, waitingAsks, waitingKicker } from "./waiting.logic";
+import {
+  answerBody,
+  answerText,
+  draftState,
+  FAIL,
+  FEEDBACK_SHORTS,
+  feedbackChange,
+  lastAnswer,
+  NO_DRAFT,
+  PASS,
+  SKIP,
+  splitAsk,
+  waitingAsks,
+  waitingKicker,
+} from "./waiting.logic";
 
 const NOW = new Date("2026-12-16T15:00:00.000Z");
 const item = (over: Record<string, unknown> = {}): WorkItem =>
@@ -243,5 +257,61 @@ describe("a ticket whose question was answered", () => {
   it("still waits when only something else was decided", () => {
     const other = { ...decided, at: "2026-12-16T14:00:00.000Z", text: "Runs at 2am" };
     expect(waits([other])).toMatchObject([{ kind: "note", ask }]);
+  });
+});
+
+describe("a drafted answer", () => {
+  const [asked, tried] = [question, test].map(
+    (card) => asksOf({ items: [item({ comments: [card] })] })[0]!,
+  );
+  const draft = (choice: string | null, text = "") => ({ ...NO_DRAFT, choice, text });
+
+  it("keeps his pick first and whole, with his words after it", () => {
+    expect(answerText(draft("Flag them", " Both of them "))).toBe("Flag them. Both of them");
+    expect(answerText(draft("Ship?", "Yes"))).toBe("Ship? Yes");
+    expect(answerText(draft(null, "Neither"))).toBe("Neither");
+    expect(answerText(draft(SKIP, "Later this week"))).toBe(SKIP);
+  });
+
+  it("needs what he saw before a Fail goes, and a pick before a test's note does", () => {
+    expect(draftState(asked!, undefined)).toBe("empty");
+    expect(draftState(asked!, draft(null, "Neither"))).toBe("ready");
+    expect(draftState(tried!, draft(PASS))).toBe("ready");
+    expect(draftState(tried!, draft(FAIL))).toMatch(/what you saw/);
+    expect(draftState(tried!, draft(FAIL, "One file"))).toBe("ready");
+    expect(draftState(tried!, draft(null, "One file"))).toMatch(/Pass or Fail/);
+  });
+});
+
+describe("feedbackChange", () => {
+  const short = FEEDBACK_SHORTS[0]!;
+  const [asked, tried] = [question, test].map(
+    (card) => asksOf({ items: [item({ comments: [card] })] })[0]!,
+  );
+
+  it("goes on the question's own history, in words the agent can act on", () => {
+    const change = feedbackChange(asked!, short, " Say which files. ", true);
+    expect(change).toMatchObject({ op: "entry-feedback", entry: "q-q1", kind: "respond" });
+    expect(change?.text).toBe(`${short.label}. ${short.means} Say which files.`);
+  });
+
+  it("is a feedback reply on the item for a test card, or while question history is off", () => {
+    for (const change of [
+      feedbackChange(tried!, null, "Too many steps", true),
+      feedbackChange(asked!, null, "Too many steps", false),
+    ]) {
+      expect(change).toMatchObject({
+        op: "comment",
+        item: "i1",
+        reply: "feedback",
+        keepRaised: true,
+      });
+      expect(change?.text).toMatch(/^About ".+": Too many steps$/);
+    }
+  });
+
+  it("never turns feedback into the answer to something raised", () => {
+    const [raised] = asksOf({ needs: [need({})] });
+    expect(feedbackChange(raised!, short, "", false)).toBeNull();
   });
 });

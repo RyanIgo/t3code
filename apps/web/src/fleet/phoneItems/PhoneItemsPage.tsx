@@ -5,6 +5,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CircleCheckBigIcon,
+  EllipsisIcon,
   MessageSquareIcon,
   MicIcon,
   SendIcon,
@@ -15,6 +16,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "~/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
@@ -72,7 +74,10 @@ import {
   rowMove,
 } from "./phoneItemsData";
 import { Tip } from "../TipButton";
+import { ItemScreen } from "../itemView/ItemScreen";
+import { ITEM_SCREEN_FLAG } from "../itemView/itemScreen.logic";
 import { settle } from "../settle";
+import { WriteBox } from "../ticketView/WriteBox";
 import { upFromWorkItems } from "../navRules";
 import { useReleaseFlag } from "../releaseFlags";
 import {
@@ -401,6 +406,129 @@ function CheckCard(props: {
   );
 }
 
+/** The item as a short brief on the phone: the same screen as the computer's. */
+function BriefItemView(props: Parameters<typeof ItemView>[0]) {
+  const { item, threadId, environmentId } = props;
+  const history = useWholeItem(threadId, item);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the agent's replies read when the item opens
+  useEffect(() => {
+    void changeWorkItems(threadId, { op: "seen", item: item.id }).catch(() => undefined);
+  }, [threadId, item.id]);
+  const shown = shownStatus(props.tag);
+  const handBack = () =>
+    void changeWorkItems(threadId, { op: "handback", item: item.id })
+      .then(() => {
+        toastManager.add({ type: "success", title: `#${item.number} is back with the agent` });
+        props.onBack();
+      })
+      .catch(failToast);
+  return (
+    <ItemScreen
+      item={item}
+      threadId={threadId}
+      environmentId={environmentId}
+      app={props.app}
+      phone
+      history={history}
+      onResult={(test, outcome) =>
+        void sendFromPhone(threadId, item.id, {
+          op: "result",
+          item: item.id,
+          test,
+          outcome,
+        }).catch(failToast)
+      }
+      onSaved={() =>
+        changeWorkItems(threadId, { op: "handover", item: item.id }).catch(() => undefined)
+      }
+      renderUnderAsk={(ask) =>
+        ask.card?.kind === "test" && ask.where === "computer" ? (
+          <div className="mt-2">
+            <RemindAtComputer
+              reminder={{
+                key: reminderKey.check(threadId, item.id, ask.card.id),
+                kind: "check",
+                threadId,
+                itemId: item.id,
+                testId: ask.card.id,
+                number: item.number,
+                title: item.title,
+                text: ask.card.text,
+                app: props.app,
+                chat: null,
+                environmentId: null,
+              }}
+            />
+          </div>
+        ) : null
+      }
+      status={
+        <button
+          type="button"
+          aria-label="Change its status"
+          onClick={() => props.onStatus(false)}
+          className="flex min-h-9 shrink-0 cursor-pointer items-center gap-0.5 rounded-full"
+        >
+          <StatusPill
+            move={shown?.move ?? item.summary.move}
+            label={shown?.label}
+            wontDo={item.summary.wontDo}
+            toTest={item.summary.toTest}
+          />
+          <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
+        </button>
+      }
+      menu={
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button size="icon-sm" variant="ghost" aria-label={`More on #${item.number}`} />
+            }
+          >
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={handBack}>Send back to the agent</MenuItem>
+            {item.status === "done" ? (
+              <MenuItem
+                onClick={() =>
+                  void sendItemStatus(
+                    { threadId, item },
+                    { status: "test" },
+                    `#${item.number} reopened`,
+                  )
+                }
+              >
+                Reopen
+              </MenuItem>
+            ) : (
+              <MenuItem onClick={() => props.onStatus(true)}>Close</MenuItem>
+            )}
+          </MenuPopup>
+        </Menu>
+      }
+      box={
+        <WriteBox
+          label="Message the agent"
+          placeholder="Message the agent, or add a screenshot…"
+          sendLabel="Send"
+          onSend={async (text, images) => {
+            await sendFromPhone(threadId, item.id, {
+              op: "comment",
+              item: item.id,
+              kind: images.length > 0 ? "shot" : "note",
+              text,
+              images,
+              keepRaised: true,
+            });
+            toastManager.add({ type: "success", title: "Sent to the agent" });
+          }}
+        />
+      }
+    />
+  );
+}
+
 function ItemView(props: {
   readonly threadId: string;
   readonly item: WorkItem;
@@ -665,6 +793,7 @@ export function PhoneItemsPage(props: {
   const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
   const [now] = useState(() => new Date());
   const tags = oneStatus ? liveTags(items, meta.runs ?? null, now) : new Map<string, LiveTag>();
+  const brief = useReleaseFlag(ITEM_SCREEN_FLAG);
   const groups = oneStatus ? liveGroups(items, tags) : groupItems(items);
 
   const back = (
@@ -727,131 +856,146 @@ export function PhoneItemsPage(props: {
         end={chatButton}
         bordered
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-24">
-        {asksOpen ? (
-          <AgentAsksView
-            phone
-            asks={meta.asks}
-            onAnswer={(question, answer) =>
-              changeWorkItems(threadId, {
-                op: "answer",
-                item: AGENT_ASKS_ID,
-                question,
-                answer,
-              }).then(
-                () => undefined,
-                (error: unknown) => void failToast(error),
-              )
-            }
-          />
-        ) : open ? (
-          <ItemView
-            key={open.id}
-            threadId={threadId}
-            item={open}
-            tag={tags.get(open.id)}
-            app={app}
-            environmentId={props.environmentId ?? thread?.environmentId ?? null}
-            onBack={() => setOpenId(null)}
-            onStatus={(closing) =>
-              setStatus({ target: statusTarget(threadId, open, tags.get(open.id)), closing })
-            }
-          />
-        ) : (
-          <>
-            {/* #16: this chat's role on its repo, changeable here. */}
-            {app ? (
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="truncate text-xs text-muted-foreground">This chat on {app}</span>
-                <ChatRoleLine
-                  app={app}
-                  threadId={threadId}
-                  className="text-xs"
-                  selectClassName="h-9 max-w-44 rounded-lg px-2 text-sm"
-                />
-              </div>
-            ) : null}
-            <div className="flex flex-col gap-1">
-              <div
-                role="radiogroup"
-                aria-label="How the agent works this list"
-                className="grid grid-cols-3 overflow-hidden rounded-xl border text-sm"
-              >
-                {MODES.map((entry) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={meta.mode === entry.id}
-                    onClick={() =>
-                      meta.mode !== entry.id &&
-                      void changeWorkItems(threadId, { op: "mode", mode: entry.id }).catch(
-                        failToast,
-                      )
-                    }
-                    className={cn(
-                      "min-h-11 cursor-pointer border-r font-medium last:border-r-0",
-                      meta.mode === entry.id
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-card text-muted-foreground",
-                    )}
-                  >
-                    {entry.label}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">{mode.hint}</p>
-            </div>
-            <Button
-              size="xl"
-              onClick={() => setMessage({ app: app ?? "", name: title, threadId })}
-              disabled={!app}
-            >
-              <SendIcon /> Message the agent
-            </Button>
-            {loaded ? (
-              <AgentAsksRow
-                phone
-                asks={meta.asks}
-                active={false}
-                onSelect={() => setOpenId(AGENT_ASKS_ID)}
-              />
-            ) : null}
-            {loaded && items.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No Work Items on this chat yet.</p>
-            ) : null}
-            <HubLoadState
-              status={itemsLoadStatus({ loaded, error, lastOkAt, misses })}
-              onRetry={() => void retryWorkItems(threadId)}
+      {open && brief ? (
+        <BriefItemView
+          key={open.id}
+          threadId={threadId}
+          item={open}
+          tag={tags.get(open.id)}
+          app={app}
+          environmentId={props.environmentId ?? thread?.environmentId ?? null}
+          onBack={() => setOpenId(null)}
+          onStatus={(closing) =>
+            setStatus({ target: statusTarget(threadId, open, tags.get(open.id)), closing })
+          }
+        />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-24">
+          {asksOpen ? (
+            <AgentAsksView
+              phone
+              asks={meta.asks}
+              onAnswer={(question, answer) =>
+                changeWorkItems(threadId, {
+                  op: "answer",
+                  item: AGENT_ASKS_ID,
+                  question,
+                  answer,
+                }).then(
+                  () => undefined,
+                  (error: unknown) => void failToast(error),
+                )
+              }
             />
-            {loaded && nothingForYou(items) ? (
-              <p className="text-sm text-muted-foreground">{nothingForYou(items)}</p>
-            ) : null}
-            {groups.map((group) =>
-              group.items.length === 0 ? null : (
-                <Group
-                  key={group.id}
-                  label={group.label}
-                  count={group.items.length}
-                  folded={FOLDED_GROUPS.has(group.id)}
-                  muted={MUTED_GROUPS.has(group.id)}
+          ) : open ? (
+            <ItemView
+              key={open.id}
+              threadId={threadId}
+              item={open}
+              tag={tags.get(open.id)}
+              app={app}
+              environmentId={props.environmentId ?? thread?.environmentId ?? null}
+              onBack={() => setOpenId(null)}
+              onStatus={(closing) =>
+                setStatus({ target: statusTarget(threadId, open, tags.get(open.id)), closing })
+              }
+            />
+          ) : (
+            <>
+              {/* #16: this chat's role on its repo, changeable here. */}
+              {app ? (
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="truncate text-xs text-muted-foreground">This chat on {app}</span>
+                  <ChatRoleLine
+                    app={app}
+                    threadId={threadId}
+                    className="text-xs"
+                    selectClassName="h-9 max-w-44 rounded-lg px-2 text-sm"
+                  />
+                </div>
+              ) : null}
+              <div className="flex flex-col gap-1">
+                <div
+                  role="radiogroup"
+                  aria-label="How the agent works this list"
+                  className="grid grid-cols-3 overflow-hidden rounded-xl border text-sm"
                 >
-                  {group.items.map((item) => (
-                    <li key={item.id}>
-                      <ItemRow
-                        item={item}
-                        tag={tags.get(item.id)}
-                        muted={MUTED_GROUPS.has(group.id)}
-                        onOpen={() => setOpenId(item.id)}
-                      />
-                    </li>
+                  {MODES.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={meta.mode === entry.id}
+                      onClick={() =>
+                        meta.mode !== entry.id &&
+                        void changeWorkItems(threadId, { op: "mode", mode: entry.id }).catch(
+                          failToast,
+                        )
+                      }
+                      className={cn(
+                        "min-h-11 cursor-pointer border-r font-medium last:border-r-0",
+                        meta.mode === entry.id
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-card text-muted-foreground",
+                      )}
+                    >
+                      {entry.label}
+                    </button>
                   ))}
-                </Group>
-              ),
-            )}
-          </>
-        )}
-      </div>
+                </div>
+                <p className="text-xs text-muted-foreground">{mode.hint}</p>
+              </div>
+              <Button
+                size="xl"
+                onClick={() => setMessage({ app: app ?? "", name: title, threadId })}
+                disabled={!app}
+              >
+                <SendIcon /> Message the agent
+              </Button>
+              {loaded ? (
+                <AgentAsksRow
+                  phone
+                  asks={meta.asks}
+                  active={false}
+                  onSelect={() => setOpenId(AGENT_ASKS_ID)}
+                />
+              ) : null}
+              {loaded && items.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No Work Items on this chat yet.</p>
+              ) : null}
+              <HubLoadState
+                status={itemsLoadStatus({ loaded, error, lastOkAt, misses })}
+                onRetry={() => void retryWorkItems(threadId)}
+              />
+              {loaded && nothingForYou(items) ? (
+                <p className="text-sm text-muted-foreground">{nothingForYou(items)}</p>
+              ) : null}
+              {groups.map((group) =>
+                group.items.length === 0 ? null : (
+                  <Group
+                    key={group.id}
+                    label={group.label}
+                    count={group.items.length}
+                    folded={FOLDED_GROUPS.has(group.id)}
+                    muted={MUTED_GROUPS.has(group.id)}
+                  >
+                    {group.items.map((item) => (
+                      <li key={item.id}>
+                        <ItemRow
+                          item={item}
+                          tag={tags.get(item.id)}
+                          muted={MUTED_GROUPS.has(group.id)}
+                          onOpen={() => setOpenId(item.id)}
+                        />
+                      </li>
+                    ))}
+                  </Group>
+                ),
+              )}
+            </>
+          )}
+        </div>
+      )}
       <ItemStatusSheet
         target={status?.target ?? null}
         closing={status?.closing ?? false}

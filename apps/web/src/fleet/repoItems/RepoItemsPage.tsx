@@ -35,7 +35,7 @@ import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { ItemsBrowserPane, type PreviewSize } from "../workItems/ItemsBrowserPane";
 import { EXACT_SCREEN_FLAG } from "../workItems/CardScreen";
 import { turnCard, type WorkItem } from "../workItems/workItems";
-import { CardTurnContext } from "../workItems/WorkItemsPanel";
+import { CardTurnContext } from "../workItems/cardTurn";
 import { useVisibleThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";

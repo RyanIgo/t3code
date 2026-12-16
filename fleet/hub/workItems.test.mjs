@@ -1466,9 +1466,27 @@ describe("the For you box (#9)", () => {
       stale: false,
       missing: false,
     });
+    // The item's three lines: what was asked is kept; where it stands is said again or gone.
+    state = step(
+      state,
+      { op: "foryou", item: 1, next: "Pass it", asked: "A header", stands: "Built" },
+      "agent",
+      4,
+    );
+    expect(view(state)).toMatchObject({ asked: "A header", stands: "Built" });
+    state = step(state, { op: "foryou", item: 1, next: "Nothing" }, "agent", 5);
+    expect(view(state)).toMatchObject({ asked: "A header", stands: null });
+    // A check-in can carry the lines too, and keeps the next step it doesn't name.
+    const checkIn = { op: "progress", item: 1, stage: "building", text: "", stands: "In review" };
+    expect(view(step(state, checkIn, "agent", 6))).toMatchObject({
+      asked: "A header",
+      stands: "In review",
+      next: "Nothing",
+      at: at(6),
+    });
     // Setting it is not history: no comment, and nothing for the agent to read back.
     expect(state.items[0].comments).toEqual([]);
-    state = step(state, { op: "foryou", item: 1, clear: true }, "agent", 4);
+    state = step(state, { op: "foryou", item: 1, clear: true }, "agent", 6);
     expect(view(state).missing).toBe(true);
   });
 
@@ -1492,6 +1510,21 @@ describe("the For you box (#9)", () => {
       answerFrom: "note",
       next: "Check it is grey now",
     });
+  });
+
+  it("leaves what is raised open when he writes about something else", () => {
+    let state = step(null, { op: "create", title: "Header" }, rigo, 1);
+    state = step(
+      state,
+      { op: "block", item: 1, kind: "stuck", type: "blocking", text: "Which key?" },
+      "agent",
+      2,
+    );
+    const write = { op: "comment", item: 1, text: "Too long", reply: "feedback" };
+    const kept = step(state, { ...write, keepRaised: true }, rigo, 3);
+    expect(kept.items[0].blocked.answeredAt).toBeNull();
+    expect(kept.items[0].comments.at(-1)).toMatchObject({ reply: "feedback" });
+    expect(step(state, write, rigo, 3).items[0].blocked.answeredAt).toBe(at(3));
   });
 
   it("a pass or fail makes it stale too", () => {

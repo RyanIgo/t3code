@@ -253,6 +253,13 @@ const backgroundLines = (text) =>
     .map((entry) => entry.trim())
     .filter(Boolean);
 
+/** The item's three lines; "a | b" in the first two shows as bullets. */
+const briefLines = (options) => ({
+  next: options.next,
+  asked: options.asked && backgroundLines(options.asked).join("\n"),
+  stands: options.stands && backgroundLines(options.stands).join("\n"),
+});
+
 // The old Desk's today, planner and work roles are retired (#68, #96).
 const ROLES = [
   "helper",
@@ -981,8 +988,8 @@ async function items(sub, allArgs) {
   items answer <#n> <question id> "<answer>"     # dev thread (#74): answer a helper's question that is yours to decide; never Rigo's
   items escalate <#n> <question id>|block        # dev thread (#74): pass a helper's question on to Rigo (his call: scope, security, cost, anything users see)
   items decided <#n> "<decision>" [--source "<where Rigo said it>"]   # #75: record a decision Rigo made anywhere, before anyone acts on it
-  items progress <#n> planned|helper|building|merged "<one line: what's happening>"   # merged: "<sha>: <what changed, how to check it>" (#98: the hub writes the merge note); helper on a shared item: "<helper chat id>: <its part>"
-  items foryou <#n> --next "<one or two plain lines: what Rigo does next>" [--answer "<short answer to his latest note>"]   |   items foryou <#n> --clear
+  items progress <#n> planned|helper|building|merged "<one line: what's happening>" [--stands "<where it stands> | <more>"] [--next "<what Rigo does next>"] [--asked "<what was asked> | <more>"]   # the options keep the item's three lines current (foryou); merged: "<sha>: <what changed, how to check it>" (#98: the hub writes the merge note); helper on a shared item: "<helper chat id>: <its part>"
+  items foryou <#n> --next "<one or two plain lines: what Rigo does next>" [--asked "<what was asked> | <more>"] [--stands "<where it stands now> | <more>"] [--answer "<short answer to his latest note>"]   |   items foryou <#n> --clear
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer] [--type blocking|question|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<what you recommend>"] [--changes "<what the answer changes>"]   |   items unblock <#n>
     # #107 Needs you types: blocking (you can't go on), question (a choice), pre-release (approve or acknowledge before it ships), post-release (test once live: stays hidden until the item's deploy is live). Defaults: block = blocking, ask = question.
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
@@ -1717,6 +1724,7 @@ async function items(sub, allArgs) {
       item: ref,
       stage: positional[1],
       text: positional.slice(2).join(" "),
+      ...briefLines(options),
     }),
     block: () => ({
       op: "block",
@@ -1739,7 +1747,12 @@ async function items(sub, allArgs) {
     foryou: () =>
       "clear" in options
         ? { op: "foryou", item: ref, clear: true }
-        : { op: "foryou", item: ref, next: options.next, answer: options.answer },
+        : {
+            op: "foryou",
+            item: ref,
+            answer: options.answer,
+            ...briefLines(options),
+          },
     remove: () => ({ op: "remove", item: ref }),
   };
   if (sub === "chat-ask-clear") {

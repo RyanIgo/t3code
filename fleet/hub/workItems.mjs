@@ -896,11 +896,22 @@ function viewGate(state) {
 export function changeItems(current, body, context) {
   const result = changeItemsOnce(current, body, context);
   if (result.error || !result.state) return result;
+  if (body.keepRaised === true && !isAgent(context?.by)) keepRaised(current, result.item, body.op);
   // Allow asks: a question let through because the hub links its commits carries those links.
   if (isAgent(context?.by)) addBuiltLinks(result.state, body, context);
   if (context?.hubFlags?.entryHistory !== true) return result;
   recordHistory(current, result.state, body, context);
   return result;
+}
+
+/**
+ * Anything Rigo writes on an item counts as his answer to what is raised on it. The Work Item
+ * screen answers each ask by itself, so it says when a write is about something else.
+ */
+function keepRaised(before, item, op) {
+  if (!item || !["comment", "answer", "result"].includes(op)) return;
+  const raised = before?.items?.find((entry) => entry.id === item.id)?.blocked;
+  if (raised) item.blocked = structuredClone(raised);
 }
 
 function changeItemsOnce(current, body, context) {
@@ -1618,6 +1629,13 @@ function changeItemsOnce(current, body, context) {
         error:
           'A merge names its commit: items progress <#n> merged "<sha>: <what changed, how to check it>".',
       };
+    // A check-in can bring the item's three lines up to date in the same write.
+    if ([body.asked, body.stands, body.next].some((line) => optional(line, MAX.field))) {
+      const known = { next: item.forYou?.next, answer: item.forYou?.answer };
+      const brief = briefOf(item, { ...known, ...withoutEmpty(body) }, { at, by });
+      if (!brief) return { error: "Say what Rigo does next (--next)." };
+      item.forYou = brief;
+    }
     // #98 gap 6: the dev thread names each sharing helper's part ("<helper chat>: <part>").
     const part = handoffs && body.stage === "helper" && !helper ? helperPart(text) : null;
     if (part) {
@@ -1885,9 +1903,9 @@ function changeItemsOnce(current, body, context) {
       touch(state, item, at, by);
       return { state, item };
     }
-    const next = clip(body.next, MAX.field);
-    if (!next) return { error: "Say what Rigo does next (--next)." };
-    item.forYou = { answer: optional(body.answer, MAX.field), next, at, by };
+    const brief = briefOf(item, body, { at, by });
+    if (!brief) return { error: "Say what Rigo does next (--next)." };
+    item.forYou = brief;
     touch(state, item, at, by);
     return { state, item };
   }
@@ -2942,6 +2960,26 @@ function lastRigoAt(item) {
 const PROGRESS_NOTE = new RegExp(`^(${PROGRESS_STAGES.join("|")}): `);
 const MAX_UNOPENED = 6;
 
+const withoutEmpty = (body) =>
+  Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined));
+
+/** An item's "For you" record as the agent sets it, or null without what Rigo does next. */
+function briefOf(item, body, { at, by }) {
+  const next = clip(body.next, MAX.field);
+  if (!next) return null;
+  // What was asked lasts; where it stands is only true when it is said again.
+  const asked = optional(body.asked, MAX.field) ?? item.forYou?.asked ?? null;
+  const stands = optional(body.stands, MAX.field);
+  return {
+    answer: optional(body.answer, MAX.field),
+    next,
+    at,
+    by,
+    ...(asked ? { asked } : {}),
+    ...(stands ? { stands } : {}),
+  };
+}
+
 /**
  * #9: the "For you" box at the top of an item card. `answer` is what the agent set, or else its
  * latest note after Rigo's latest note; `stale` when Rigo has written since the agent set it;
@@ -2974,6 +3012,8 @@ export function forYouView(item) {
     answer: own ?? (reply ? reply.text : null),
     answerFrom: own ? "agent" : reply ? "note" : null,
     next: set?.next ?? null,
+    asked: set?.asked ?? null,
+    stands: set?.stands ?? null,
     at: set?.at ?? null,
     stale,
     missing: !set && item.status !== "done",

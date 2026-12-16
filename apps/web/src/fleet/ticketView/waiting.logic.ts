@@ -379,6 +379,109 @@ export function waitingKicker(ask: WaitingAsk): string {
     .join(" · ");
 }
 
+export interface FeedbackShort {
+  readonly label: string;
+  /** What it asks of the agent, so the label alone is a clear message. */
+  readonly means: string;
+}
+export const FEEDBACK_SHORTS: ReadonlyArray<FeedbackShort> = [
+  {
+    label: "Not enough context",
+    means: "Say what this is, why it's needed and what each choice does, then ask again.",
+  },
+  { label: "Wrong direction", means: "Stop and rethink this before going on." },
+  { label: "Too long", means: "Say it again in a few short bullets." },
+];
+
+/**
+ * Rigo's feedback on an ask as the change that records it: on a question or something raised, its
+ * own feedback (it stays open); on a test or a plain line, a feedback reply on the item. Null when
+ * this ask can't take any. `entries` is whether the hub takes feedback on an entry.
+ */
+export function feedbackChange(
+  ask: WaitingAsk,
+  short: FeedbackShort | null,
+  note: string,
+  entries: boolean,
+): Record<string, unknown> | null {
+  const text = feedbackText(short, note);
+  const entry =
+    ask.need?.entryId ?? (ask.card?.kind === "question" ? `q-${ask.card.id}` : undefined);
+  if (entries && entry) return { op: "entry-feedback", entry, kind: "respond", text };
+  // Something raised has no card of its own to name, and only its own history keeps it open.
+  if (ask.need || !ask.item || ask.item.general) return null;
+  return feedbackOn(ask.item, ask.card ? ask.ask : null, text);
+}
+
+export const feedbackText = (short: FeedbackShort | null, note: string): string =>
+  [short ? `${short.label}. ${short.means}` : "", note.trim()].filter(Boolean).join(" ");
+
+/** Feedback on something the agent wrote on an item, as a reply that answers nothing. */
+export const feedbackOn = (
+  item: WorkItem,
+  about: string | null,
+  text: string,
+): Record<string, unknown> => ({
+  op: "comment",
+  item: item.id,
+  kind: "note",
+  text: `${about ? `About "${clipWords(about, 100)}": ` : ""}${text}`,
+  images: [],
+  reply: "feedback",
+  keepRaised: true,
+});
+
+/** What he picked or wrote for one ask, kept until he presses Send. */
+export interface Draft {
+  readonly choice: string | null;
+  readonly text: string;
+  readonly images: ReadonlyArray<string>;
+}
+export const NO_DRAFT: Draft = { choice: null, text: "", images: [] };
+export const SKIP = "Skip / decide later";
+export const PASS = "Pass";
+export const FAIL = "Fail";
+
+/** What he can pick for an ask, as the form lists it. */
+export function draftChoices(ask: WaitingAsk): ReadonlyArray<WaitingChoice> {
+  const plain = (label: string) => ({ label, does: null, rec: false });
+  if (ask.kind === "test") return [plain(PASS), plain(FAIL)];
+  if (ask.choices.length > 0) return ask.choices;
+  return ask.kind === "note" && ask.need ? [plain("Got it")] : [];
+}
+
+/**
+ * Whether an answer can carry his own words: not where the hub acts on the exact choice (a release
+ * batch, a machine's key, an auditor's finding) or only notes that he saw it.
+ */
+export const takesWords = ({ need }: WaitingAsk): boolean =>
+  !need ||
+  [
+    need.machineKey,
+    need.finding,
+    need.batch,
+    need.deploy,
+    need.deployed,
+    need.stalled || undefined,
+  ].every((only) => only === undefined);
+
+/** Whether a draft is ready to send, or what is still missing from it. */
+export function draftState(ask: WaitingAsk, draft: Draft | undefined): "empty" | "ready" | string {
+  if (!draft) return "empty";
+  const said = draft.text.trim() !== "" || draft.images.length > 0;
+  if (ask.kind !== "test") return draft.choice || said ? "ready" : "empty";
+  if (draft.choice === FAIL && !said) return "Say what you saw, so the agent can fix it.";
+  if (draft.choice) return "ready";
+  return said ? "Pick Pass or Fail." : "empty";
+}
+
+/** His pick and his words as one answer: the pick stays first and whole. */
+export const answerText = ({ choice, text }: Draft): string => {
+  const said = text.trim();
+  if (!choice || choice === SKIP || !said) return choice ?? said;
+  return `${choice}${/[.?!]$/.test(choice) ? "" : "."} ${said}`;
+};
+
 /** Where Rigo's answer to an ask goes, as the Work Items change that records it. */
 export function answerBody(ask: WaitingAsk, answer: string): Record<string, unknown> {
   return {

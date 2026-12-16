@@ -75,6 +75,11 @@
       "stage": "everyone",
       "what": "One ticket screen on its chat's page: what's waiting on you first with its context, then the ticket in three lines, the conversation and the full record folded; the Work Items list folds to a button and the right panel holds only the app",
       "item": "#163 Ticket view: one usable screen for a ticket"
+    },
+    "c19be8b7a4a1": {
+      "stage": "dev",
+      "what": "A Work Item reads like a short brief: asked, where it stands and next on top, one chat-style thread, and the open question with its answer buttons and one-tap feedback at the bottom",
+      "item": "#183 Work Item screen reads like a short brief, with questions answered in a form"
     }
   }
 }

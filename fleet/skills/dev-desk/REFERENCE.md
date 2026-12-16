@@ -42,7 +42,7 @@ desk items show                                   # grouped by status, with rece
 desk items add bug|fix|feature "<title>" [--details "…"] [--status sorted|added]
 desk items status <#n> agent|test                 # added → sorted → agent → test → done (Done is Rigo's)
 desk items status <#n> waiting|parked "<reason>"   # refused while a question to Rigo is open on it (#115): unask/unblock it first, or leave the item where he sees it
-desk items progress <#n> planned|helper|building|merged "<one line>"   # merged: "<sha>: <what>"; helper part: "<chat id>: <part>"
+desk items progress <#n> planned|helper|building|merged "<one line>" [--stands "<line> | <line>"] [--next "<what Rigo does next>"] [--asked "<line> | <line>"]   # merged: "<sha>: <what>"; helper part: "<chat id>: <part>"
 desk items note <#n> "Fixed in <sha>: <what to look at, link>"
 desk items test <#n> "<what to check>" --build <sha> --preview <url> --pass "<what passing looks like>" [--where phone|computer] [--replace <card id>]
 desk items withdraw <#n> <card id> "<why>"
@@ -122,7 +122,7 @@ desk audit list | audit summary [--since <iso>]
 
 **Notes and the card's top box**
 
-- **For you box (#9):** whenever you stop on an item, `items foryou <#n> --answer "<short answer to his latest note>" --next "<what he does next>"`, plain words, no links. When he writes after it, `items show` says STALE: set it again.
+- **For you box (#9):** whenever you stop on an item, `items foryou <#n> --answer "<short answer to his latest note>" --next "<what he does next>"`, plain words, no links. Add `--asked "<what was asked>"` once and `--stands "<where it stands now>"` each time: with `--next` they are the three lines at the top of the item, and "a | b" shows as bullets. Keep them current at every check-in: `items progress` takes the same three options. No chat ids, commits or flags in them. When he writes after it, `items show` says STALE: set it again.
 - Messages from his phone (#8) arrive as "Rigo, from his phone: do this next…" or "…stop at the next safe point…"; treat any new item with them like one he added.
 - "Back to agent" means he is done with the item for now: act on his results; untested checks are parked.
 - Your comments are notes, cards and questions; his are notes, screenshots and voice. Leave stashed items alone; never rewrite his titles or details unless he asks.
