@@ -58,6 +58,8 @@ import { deployDoneServerGap, hubServerCommit } from "./releaseChanges.mjs";
 
 // The hub runs one rolling release: say "Release 72", never "batch #72" (set by call()).
 let oneRelease = false;
+/** The hub's one line about a chat whose items moved, shown once. */
+let noticeShown = false;
 /** Prints about releases, in the hub's own words for them. */
 const say = (message) => console.log(releaseWords(oneRelease, message));
 
@@ -123,6 +125,11 @@ async function call(path, init = {}) {
     });
   } catch (error) {
     fail(`Couldn't reach the fleet hub (${error.cause?.code ?? error.message}).`);
+  }
+  const notice = response.headers.get("x-hub-notice");
+  if (notice && !noticeShown) {
+    noticeShown = true;
+    console.error(decodeURIComponent(notice));
   }
   const text = await response.text();
   // An older hub answers a route it lacks with plain text (405 "Method not allowed").
@@ -640,6 +647,46 @@ async function agentTitle(sub, more) {
   );
 }
 
+/** `items move <new chat> [--yes]` | `items move --undo`: preview, move or undo (hub itemsMove.mjs). */
+async function moveToChat(from, to, { yes, undo }) {
+  if (undo ? Boolean(to) || yes : !to || !THREAD_ID.test(to))
+    fail("Usage: node desk.mjs items move <new chat's thread id> [--yes] | items move --undo");
+  const action = undo ? "undo" : yes ? "move" : "preview";
+  const answer = await call("/fleet/items-move", {
+    method: "POST",
+    body: JSON.stringify({ action, from, to }),
+  });
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  const result = answer.body;
+  if (result.nothing) return console.log("Nothing to undo: no move brought items into this chat.");
+  if (result.already)
+    return console.log(`Already moved: chat ${to} has these Work Items. Nothing changed.`);
+  if (undo)
+    return console.log(
+      `Undone: ${result.app}'s Work Items are back in chat ${result.to}, as they were before the move.`,
+    );
+  const c = result.counts;
+  console.log(
+    [
+      `${yes ? "Moved" : "Would move"} ${result.app}'s Work Items`,
+      `  from chat ${result.from} on ${result.machine.from ?? "?"}`,
+      `  to chat ${result.to} on ${result.machine.to ?? "?"}`,
+      `- ${c.items} Work Items (${c.openItems} open) with ${c.comments} comments and cards; ${c.waitingOnRigo} waiting on Rigo`,
+      `- ${c.releases} releases, ${c.deploys} deploys, ${c.history} history lines; the next item is still #${result.nextNumber}`,
+      `- ${c.agentAsks} Agent asks entries, ${c.replyQuestions} questions from replies, ${c.messagesWaiting} messages not yet delivered`,
+      `- ${c.helpers} helpers, ${c.backlog} backlog items, ${c.tickets} tickets, ${c.findings} findings, ${c.snoozesAndReminders} snoozes and reminders point at the new chat`,
+      ...(result.testAddress
+        ? [
+            `The record's test address is still ${result.testAddress}: if that is the old machine's, set it with records set.`,
+          ]
+        : []),
+      yes
+        ? `${result.changes} entries changed, backed up as move ${result.move}. Undo from the new chat, until something new is written there: items move --undo`
+        : `Nothing changed yet. To move: items move ${to} --yes`,
+    ].join("\n"),
+  );
+}
+
 /**
  * `records [show] [--app X]` | `records set <frontend|developer|maintenance> [--repo o/n]
  * [--also o/n,o/n] [--dev <branch>] [--prod <branch>] [--machine <name>] [--chat <thread>|this]
@@ -1017,12 +1064,21 @@ async function items(sub, allArgs) {
   items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--later <machine>]... [--pr <url>] [--server-skip "<why>"] | failed "<why>"   # fleet: done refuses while the hub's server build lacks the release's apps/server or packages changes
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
-  items remove <#n>`;
+  items remove <#n>
+  items move <new chat's thread id> [--yes]   |   items move --undo   # this repo's items, releases and history to its new chat on any machine. Without --yes it only shows what would move. Run it from the chat that has the items; undo from the new chat, until something new is written there`;
   // `--fix` (#85, items brief) and `--signin` (items test) take no value: drop them before the
   // --name value pairs are read.
   const fix = (allArgs ?? []).includes("--fix");
   const signin = (allArgs ?? []).includes("--signin");
-  allArgs = (allArgs ?? []).filter((arg) => arg !== "--fix" && arg !== "--signin");
+  // `--yes` and `--undo` (items move) take no value either.
+  const yes = sub === "move" && (allArgs ?? []).includes("--yes");
+  const undo = sub === "move" && (allArgs ?? []).includes("--undo");
+  allArgs = (allArgs ?? []).filter(
+    (arg) =>
+      arg !== "--fix" &&
+      arg !== "--signin" &&
+      !(sub === "move" && (arg === "--yes" || arg === "--undo")),
+  );
   const options = flags(allArgs ?? []);
   const positional = [];
   for (let index = 0; index < (allArgs ?? []).length; index += 1) {
@@ -1800,6 +1856,7 @@ async function items(sub, allArgs) {
     return console.log("chat-ask-clear done.");
   }
   if (sub === "recheck") return recheckCards(path);
+  if (sub === "move") return moveToChat(chat, positional[0], { yes, undo });
   if (!bodies[sub]) fail(usage);
   if (sub === "add" && !["bug", "fix", "feature"].includes(positional[0])) fail(usage);
   // #93: only Rigo marks an item Done; an agent never adds one already done.

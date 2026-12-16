@@ -546,6 +546,8 @@ export interface ItemsMeta extends ActivityLog {
   readonly releaseReady?: ReadonlyArray<number> | null;
   /** What is really running for the items now; null from an older hub. */
   readonly runs?: LiveRuns | null;
+  /** The hub's one line when this chat's items moved to another chat, whose items these are. */
+  readonly notice?: string | null;
 }
 
 /** A chat's run as the machines report it. */
@@ -871,6 +873,7 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
       ? entry.releaseReady.filter((n): n is number => typeof n === "number")
       : null,
     runs: parseRuns(entry.runs),
+    notice: strOrNull(entry.notice),
     ...parseActivity(body),
   };
 }
