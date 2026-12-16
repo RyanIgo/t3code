@@ -388,26 +388,36 @@ function TicketSheetBody({
  * desktop ticket view and the repo pages: next action, the three summaries with Copy, what they
  * said, what the agent did, then its branch, PR and agent chat with the machine it runs on.
  */
-export function TicketDetails(props: { readonly ticket: Hotfix; readonly now: Date }) {
-  const { ticket } = props;
+export function TicketDetails(props: {
+  readonly ticket: Hotfix;
+  readonly now: Date;
+  /** The ticket screen's full record: it says the next action itself, and leaves out empty summaries. */
+  readonly record?: boolean;
+}) {
+  const { ticket, record = false } = props;
   const view = ticketNext(ticket);
+  const summaries = record ? view.summaries.filter((part) => part.text) : view.summaries;
   return (
     <>
-      <div
-        className={
-          view.onYou
-            ? "flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/8 p-3"
-            : "flex flex-col gap-2 rounded-lg border bg-muted/40 p-3"
-        }
-      >
-        <span className="text-xs font-medium text-muted-foreground">Your next action</span>
-        <p className="text-sm font-semibold">{view.next}</p>
-      </div>
-      <TicketSection title="Summaries">
-        {view.summaries.map((part) => (
-          <SummaryPart key={part.key} label={part.label} text={part.text} />
-        ))}
-      </TicketSection>
+      {record ? null : (
+        <div
+          className={
+            view.onYou
+              ? "flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/8 p-3"
+              : "flex flex-col gap-2 rounded-lg border bg-muted/40 p-3"
+          }
+        >
+          <span className="text-xs font-medium text-muted-foreground">Your next action</span>
+          <p className="text-sm font-semibold">{view.next}</p>
+        </div>
+      )}
+      {summaries.length > 0 ? (
+        <TicketSection title="Summaries">
+          {summaries.map((part) => (
+            <SummaryPart key={part.key} label={part.label} text={part.text} />
+          ))}
+        </TicketSection>
+      ) : null}
       <TicketSection title={ticket.who ? `What ${ticket.who} said` : "What they said"}>
         {view.said.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing written down yet.</p>
