@@ -203,7 +203,7 @@ import {
   ROLE_NAMES,
   ensure as ensureSections,
 } from "./projects.mjs";
-import { ticketOnYou } from "./ticketAsk.mjs";
+import { settleTickets, ticketOnYou } from "./ticketAsk.mjs";
 import { feedbackCounts } from "./entryHistory.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
@@ -3487,6 +3487,14 @@ notes = await openHubStore({
     : undefined,
 });
 log("notes store", { mode: STORE_MODE });
+if (HUB_FLAGS.ticketSettles) {
+  const changeNotes = notes.change;
+  notes.change = (edit, by) =>
+    changeNotes((doc, at) => {
+      edit(doc, at);
+      settleTickets(doc, at);
+    }, by);
+}
 if (STORE_MODE === "pg")
   // A background save refused while the database is out of reach (503) is logged, not fatal;
   // anything else still stops the hub as before.
@@ -3517,6 +3525,13 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
   )
     log("work items resettled", { resettled });
 }
+if (
+  HUB_FLAGS.ticketSettles &&
+  settleTickets(structuredClone(notesDocument()), new Date().toISOString()) > 0 &&
+  // The save itself settles them.
+  (await tidyAtStart("answered tickets", () => {}))
+)
+  log("answered tickets went back to their agents");
 // #95: decide cards still open and chats' "waiting on you" lines move to Agent asks, once.
 {
   const moved = moveRetiredAsks(structuredClone(notesDocument()), new Date().toISOString());

@@ -75,6 +75,7 @@ beforeAll(async () => {
         HUB_OWNERS: "rigo@example.com",
         HUB_GITHUB_TOKEN: "",
         HUB_WHO_MAY: "on",
+        HUB_FLAG_4abcd79b80d9: "on",
         // Not a chat-token test: tokens are off here (chatTokensServer covers them).
         HUB_CHAT_TOKENS: "off",
       },
@@ -153,5 +154,35 @@ describe("entry rules on the running hub", () => {
       const card = view.asks.comments.find((c) => c.kind === "question");
       expect(card.answer).toMatchObject({ text: "Yes" });
     }
+  });
+
+  it("a ticket waiting on his answer goes back to its agent the moment he gives it", async () => {
+    const tickets = "/fleet/projects/Warehouse/tickets";
+    const TICKET_CHAT = "thread:ticket-chat-0003";
+    const post = (path, body, headers = fromChat(TICKET_CHAT)) =>
+      hubCall(path, { method: "POST", headers, body });
+    const made = await post(tickets, { type: "request", title: "Go-live sign-off" });
+    const { id } = made.body.ticket;
+    await post(`${tickets}/${id}`, { agent: TICKET_CHAT });
+    const raised = await post(`${tickets}/${id}`, {
+      state: "you",
+      ask: {
+        text: "Close the go-live ticket now?",
+        options: ["Close it: it leaves the list", "Keep open: it stays until Friday"],
+        rec: "Close it",
+        changes: "Whether the ticket stays on the list",
+      },
+    });
+    expect(raised.body.ticket.state).toBe("you");
+    const { needs } = (await hubCall("/fleet/needs")).body;
+    const need = needs.find((entry) => entry.threadId === TICKET_CHAT);
+    const answered = await items(
+      TICKET_CHAT,
+      { op: "answer", item: need.item.id, question: need.question, answer: "Keep open" },
+      PAGE,
+    );
+    expect(answered.status).toBe(200);
+    const listed = (await hubCall(tickets)).body.tickets.find((ticket) => ticket.id === id);
+    expect(listed).toMatchObject({ state: "working", waitingFor: null });
   });
 });

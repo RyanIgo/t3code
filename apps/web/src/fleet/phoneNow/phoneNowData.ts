@@ -85,6 +85,13 @@ export const closeTicket = (ticket: { app: string; id: string }, outcome: string
     { close: outcome },
   );
 
+/** The ticket's move goes back to its agent: Rigo said what it waited for. */
+export const handBackTicket = (ticket: { app: string; id: string }) =>
+  postHub(
+    `/fleet/projects/${encodeURIComponent(ticket.app)}/tickets/${encodeURIComponent(ticket.id)}`,
+    { state: "working" },
+  );
+
 export interface AskChat {
   readonly threadId: string;
   readonly chat: string | null;

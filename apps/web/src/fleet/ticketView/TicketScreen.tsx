@@ -12,7 +12,7 @@ import { cn } from "~/lib/utils";
 import { chatHref, itemAddressFor, itemHref, linkClick } from "../fleetLinks";
 import { snooze } from "../needs/needsData";
 import { SnoozeButtons, TicketClose, TicketDetails } from "../phoneNow/NeedSheet";
-import { closeTicket, ticketNext } from "../phoneNow/phoneNowData";
+import { closeTicket, handBackTicket, ticketNext } from "../phoneNow/phoneNowData";
 import { failToast } from "../phoneNow/phoneParts";
 import { refreshRepoPage, type RepoTicket, repoTicketView } from "../phoneRepos/phoneReposData";
 import { useScreenNow } from "../useScreenNow";
@@ -22,7 +22,14 @@ import { pillLabel, timeAgo, type WorkItem } from "../workItems/workItems";
 import { ResponseArea } from "./ResponseArea";
 import { latestTalk, type TalkEntry, ticketLines } from "./ticketScreen.logic";
 import { useTicketTalk, useTicketWaiting } from "./useTicketChat";
-import { dayLabel, itemName, type WaitingAsk, webLinkLabel } from "./waiting.logic";
+import {
+  dayLabel,
+  itemName,
+  type LastAnswer,
+  lastAnswer,
+  type WaitingAsk,
+  webLinkLabel,
+} from "./waiting.logic";
 import { WaitingBlock } from "./WaitingBlock";
 import { WriteBox } from "./WriteBox";
 
@@ -66,7 +73,18 @@ export function TicketScreen(props: {
 function WithChat(props: Parameters<typeof TicketScreen>[0] & { readonly threadId: string }) {
   const { ticket, threadId, threadRef, phone, beside } = props;
   const { asks, items, general, loaded, now } = useTicketWaiting(threadId, ticket);
-  const talk = useTicketTalk(threadId, threadRef, general ? [...items, general] : items);
+  const all = general ? [...items, general] : items;
+  const talk = useTicketTalk(threadId, threadRef, all);
+  const { send } = talk;
+  const answerTicket = send
+    ? async (text: string, images: ReadonlyArray<string>) => {
+        await send(ask ? `Re: ${ask.ask}\n${text}` : text, images);
+        // The answer is with the agent already: a failed save here must not have him send it twice.
+        await handBackTicket(ticket)
+          .then(() => refreshRepoPage(ticket.app))
+          .catch(failToast);
+      }
+    : undefined;
   const [picked, setPicked] = useState<string | null>(null);
   const turn = Math.max(
     0,
@@ -82,10 +100,20 @@ function WithChat(props: Parameters<typeof TicketScreen>[0] & { readonly threadI
   useEffect(() => {
     if (beside && loaded) cardInBrowser(threadId, cardKey, cardUrl, false);
   }, [beside, loaded, threadId, cardKey, cardUrl]);
+  const asking = ask?.item && !ask.item.general ? ask.item : null;
   return (
     <>
       {ask ? (
         <WaitingBlock
+          from={
+            asking ? (
+              <PlaceLink
+                href={itemAddressFor(itemHref(threadId, environmentId, asking.number), phone)}
+              >
+                From Work Item #{asking.number}: {asking.title}
+              </PlaceLink>
+            ) : null
+          }
           ask={ask}
           turn={turn}
           count={asks.length}
@@ -109,10 +137,16 @@ function WithChat(props: Parameters<typeof TicketScreen>[0] & { readonly threadI
             </>
           }
         >
-          <ResponseArea key={ask.key} ask={ask} threadId={threadId} onMessage={talk.send} />
+          <ResponseArea
+            key={ask.key}
+            ask={ask}
+            threadId={threadId}
+            onMessage={talk.send}
+            onAnswer={answerTicket}
+          />
         </WaitingBlock>
       ) : loaded ? (
-        <NothingWaiting ticket={ticket} />
+        <NothingWaiting ticket={ticket} settled answered={lastAnswer(all)} now={now} />
       ) : (
         <p className="text-sm text-muted-foreground">Loading what's waiting on you…</p>
       )}
@@ -161,17 +195,37 @@ function ChatLink(props: { readonly ticket: RepoTicket; readonly environmentId: 
 }
 
 /** One line when nothing waits on Rigo, with whose move it is. */
-function NothingWaiting(props: { readonly ticket: RepoTicket }) {
-  const { ticket } = props;
+function NothingWaiting(props: {
+  readonly ticket: RepoTicket;
+  /** Its chat was read and asks nothing, whatever the ticket still says. */
+  readonly settled?: boolean;
+  readonly answered?: LastAnswer | null;
+  readonly now?: Date;
+}) {
+  const { ticket, answered, now } = props;
+  const state = props.settled && ticket.state === "you" ? "working" : ticket.state;
+  if (state === "working" && answered && now)
+    return (
+      <div className="flex flex-col gap-0.5 rounded-xl border bg-muted/40 px-3.5 py-2.5 text-sm">
+        <p>
+          <span className="font-semibold">
+            {answered.question ? "You answered" : "You decided"}: {answered.answer}
+          </span>{" "}
+          <span className="text-muted-foreground">· {dayLabel(answered.at, now)}</span>
+        </p>
+        {answered.question ? <p className="text-muted-foreground">{answered.question}</p> : null}
+        <p>Nothing is waiting on you. It's the agent's move now.</p>
+      </div>
+    );
   const line =
-    ticket.state === "closed"
+    state === "closed"
       ? `This ticket is closed: ${ticket.outcome ?? "done"}.`
-      : ticket.state === "you"
+      : state === "you"
         ? `Waiting on you: ${ticketNext(repoTicketView(ticket)).next}`
         : `Nothing is waiting on you. ${
-            ticket.state === "them"
+            state === "them"
               ? `The agent is waiting to hear back from ${ticket.who ?? "them"}.`
-              : ticket.state === "working"
+              : state === "working"
                 ? "The agent is on it."
                 : "No agent has started on it yet."
           }`;

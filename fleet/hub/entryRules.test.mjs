@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { needsList, twinAnswers } from "./needs.mjs";
 import { sameQuestion } from "./needTypes.mjs";
 import { addTicket, updateTicket } from "./projects.mjs";
-import { ticketOnYou } from "./ticketAsk.mjs";
+import { settleTickets, ticketOnYou } from "./ticketAsk.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
@@ -382,6 +382,100 @@ describe("entry rules: tickets on Rigo count through a real question", () => {
     ).state;
     const result = ticketOnYou(doc, "t1", { state: "you", waitingFor: "branch" }, at, "s1");
     expect(result.ticket.state).toBe("you");
+  });
+
+  const CLOSE = "Close the go-live ticket now?";
+  const later = "2026-12-15T16:00:00.000Z";
+  /** The ticket waiting on him for one question on its chat. */
+  function onYou() {
+    const doc = withTicket();
+    ticketOnYou(
+      doc,
+      "t1",
+      {
+        state: "you",
+        ask: {
+          text: CLOSE,
+          options: ["Close it: it leaves the list", "Keep open: it stays until Friday"],
+          rec: "Close it",
+          changes: "Whether the ticket stays on the list",
+        },
+      },
+      at,
+      "a1",
+    );
+    return doc;
+  }
+  const change = (doc, body, by, id = "x1") => {
+    const result = changeItems(doc.workItems["ticket-chat"], body, {
+      at: later,
+      by,
+      id,
+      actor: "ticket-chat",
+      owner: "ticket-chat",
+    });
+    expect(result.error).toBeUndefined();
+    doc.workItems["ticket-chat"] = result.state;
+  };
+  const questionOf = (doc) => doc.workItems["ticket-chat"].generalAsks.comments[0].id;
+
+  it("goes back to its agent once he answers, and not before or on a skip", () => {
+    const doc = onYou();
+    expect(settleTickets(doc, later)).toBe(0);
+    const answer = (text) =>
+      change(doc, { op: "answer", item: "asks", question: questionOf(doc), answer: text }, "Rigo");
+    answer("Skip / decide later");
+    expect(settleTickets(doc, later)).toBe(0);
+    expect(doc.tickets.t1).toMatchObject({ state: "you", waitingFor: CLOSE });
+    answer("Keep open");
+    expect(settleTickets(doc, later)).toBe(1);
+    expect(doc.tickets.t1).toMatchObject({ state: "working", waitingFor: null, updatedAt: later });
+  });
+
+  it("goes back to its agent when the agent takes the question back", () => {
+    const doc = onYou();
+    change(doc, { op: "withdraw-question", item: "asks", question: questionOf(doc) }, "agent");
+    expect(settleTickets(doc, later)).toBe(1);
+  });
+
+  it("repairs a ticket answered before this rule, though steps were logged since", () => {
+    const doc = onYou();
+    change(
+      doc,
+      { op: "answer", item: "asks", question: questionOf(doc), answer: "Keep open" },
+      "Rigo",
+    );
+    updateTicket(doc, "t1", { step: "Checked the share again" }, "2026-12-16T09:00:00.000Z", null);
+    expect(settleTickets(doc, "2026-12-16T10:00:00.000Z")).toBe(1);
+  });
+
+  it("stays on him while another question is open, or when nothing asked was answered", () => {
+    const doc = onYou();
+    const first = questionOf(doc);
+    change(
+      doc,
+      {
+        op: "ask-general",
+        text: "Who signs off?",
+        options: ["Rigo: signs today", "The team: signs on Friday"],
+        type: "question",
+        rec: "Rigo",
+        changes: "Who signs the go-live",
+      },
+      "agent",
+      "q2",
+    );
+    change(doc, { op: "answer", item: "asks", question: first, answer: "Keep open" }, "Rigo");
+    expect(settleTickets(doc, later)).toBe(0);
+
+    const told = withTicket();
+    told.workItems["ticket-chat"] = emptyItems();
+    updateTicket(told, "t1", { state: "you", waitingFor: "Call the vendor" }, at, null);
+    expect(settleTickets(told, later)).toBe(0);
+    // A decision on something else, made since, doesn't speak for it.
+    change(told, { op: "create", title: "Nightly run" }, "Rigo", "i1");
+    change(told, { op: "decided", item: "#1", text: "Runs at 2am" }, "Rigo", "d1");
+    expect(settleTickets(told, later)).toBe(0);
   });
 });
 

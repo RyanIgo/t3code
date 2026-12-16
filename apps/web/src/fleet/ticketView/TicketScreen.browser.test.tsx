@@ -5,7 +5,10 @@ import "../../index.css";
 
 import { render } from "../../../test/render";
 import type { RepoTicket } from "../phoneRepos/phoneReposData";
+import { TicketChips } from "./TicketBar";
+import { ResponseArea } from "./ResponseArea";
 import { TicketScreen } from "./TicketScreen";
+import { waitingAsks } from "./waiting.logic";
 
 const test = {
   id: "t1",
@@ -53,14 +56,15 @@ function hubWith(comments: ReadonlyArray<Record<string, unknown>>) {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/fleet/whoami")) return json({ login: "x", owner: true });
     if (!url.includes("/fleet/workitems/")) return new Response("no", { status: 404 });
+    const open = comments.some((card) => card.kind !== "decided");
     const item = {
       id: "i1",
       number: 1,
       type: "fix",
       title: "Flag unreadable files",
-      status: "test",
+      status: open ? "test" : "agent",
       comments,
-      summary: { needsYou: comments.length > 0, toTest: 1, move: "you" },
+      summary: { needsYou: open, toTest: open ? 1 : 0, move: open ? "you" : "agent" },
     };
     if (init?.method === "POST") {
       posted.push(JSON.parse(String(init.body)));
@@ -171,4 +175,70 @@ it("tells the phone a test needs the computer, with the conversation folded", as
   await expect.element(screen.getByText("Flag the files for the team")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Conversation · 1" }).click();
   await expect.element(screen.getByText("Flag the files for the team")).toBeVisible();
+});
+
+it("says what he answered, not that it waits on him, when the ticket still says so", async () => {
+  const ask = "Close the go-live ticket now?";
+  using _hub = hubWith([{ ...decided, text: `${ask} → Keep open` }]);
+  await page.viewport(720, 900);
+  const stale = { state: "you", waitingFor: ask } as const;
+  await using screen = await show(stale);
+  await expect.element(screen.getByText("You answered: Keep open")).toBeVisible();
+  await expect
+    .element(screen.getByText("Nothing is waiting on you. It's the agent's move now."))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("region", { name: "Waiting on you" }))
+    .not.toBeInTheDocument();
+  await using chips = await render(<TicketChips ticket={ticket(stale)} waiting={false} />);
+  await expect.element(chips.getByText("Agent working")).toBeVisible();
+});
+
+it("gives an ask with no choices its own box to answer in", async () => {
+  await page.viewport(390, 844);
+  const [ask] = waitingAsks({
+    items: [],
+    asks: null,
+    needs: [],
+    ticket: { state: "you", waitingFor: "Who should sign this off?" },
+    now: new Date("2026-12-16T15:00:00.000Z"),
+  });
+  const answered = vi.fn(async () => {});
+  const asked = vi.fn(async () => {});
+  await using screen = await render(
+    <ResponseArea ask={ask!} threadId="t" onMessage={asked} onAnswer={answered} />,
+  );
+  await userEvent.type(screen.getByLabelText("Your answer"), "The estimating lead");
+  await screen.getByRole("button", { name: "Send the answer" }).click();
+  await vi.waitFor(() => expect(answered).toHaveBeenCalledWith("The estimating lead", []));
+  expect(asked).not.toHaveBeenCalled();
+});
+
+it("answers a question card with no choices from its box", async () => {
+  using hub = hubWith([{ ...question, options: [], choices: [], rec: null }]);
+  await page.viewport(720, 900);
+  await using screen = await show();
+  await userEvent.type(screen.getByLabelText("Your answer"), "Flag both");
+  await screen.getByRole("button", { name: "Send the answer" }).click();
+  await vi.waitFor(() =>
+    expect(hub.posted.at(-1)).toMatchObject({ op: "answer", question: "q1", answer: "Flag both" }),
+  );
+});
+
+it("names the Work Item that asks, and nothing when the ticket itself does", async () => {
+  await page.viewport(720, 900);
+  {
+    using _hub = hubWith([test]);
+    await using screen = await show();
+    const from = screen
+      .getByRole("region", { name: "Waiting on you" })
+      .getByRole("link", { name: "From Work Item #1: Flag unreadable files" });
+    await expect.element(from).toBeVisible();
+    await expect.element(from).toHaveAttribute("href", expect.stringContaining("item=1"));
+  }
+  using _hub = hubWith([]);
+  await using screen = await show({ state: "you", waitingFor: "Who should sign this off?" });
+  const waiting = screen.getByRole("region", { name: "Waiting on you" });
+  await expect.element(waiting.getByText("Who should sign this off?")).toBeVisible();
+  await expect.element(waiting.getByText(/^From Work Item/)).not.toBeInTheDocument();
 });

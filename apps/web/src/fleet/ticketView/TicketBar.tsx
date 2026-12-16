@@ -27,11 +27,14 @@ import { itemName } from "./waiting.logic";
 /** A ticket's type and whose move it is, the same chips on its chat page and its own page. */
 export function TicketChips(props: {
   readonly ticket: Pick<RepoTicket, "type" | "state">;
-  readonly waiting: boolean;
+  /** Whether its chat waits on Rigo; null while that isn't known, and the ticket's word stands. */
+  readonly waiting: boolean | null;
 }) {
   const { ticket } = props;
   const type = TICKET_TYPES.find((entry) => entry.id === ticket.type)?.label ?? ticket.type;
-  const you = props.waiting || ticket.state === "you";
+  const you = props.waiting ?? ticket.state === "you";
+  // Answered, and the ticket hasn't caught up: the move is its agent's.
+  const state = ticket.state === "you" ? "working" : ticket.state;
   return (
     <>
       <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
@@ -46,12 +49,10 @@ export function TicketChips(props: {
         <span
           className={cn(
             "size-1.5 shrink-0 rounded-full",
-            you ? "bg-warning" : ticket.state === "working" ? "bg-info" : "bg-muted-foreground/60",
+            you ? "bg-warning" : state === "working" ? "bg-info" : "bg-muted-foreground/60",
           )}
         />
-        <span className="truncate">
-          {you ? "Waiting on you" : (TICKET_STATE[ticket.state] ?? ticket.state)}
-        </span>
+        <span className="truncate">{you ? "Waiting on you" : (TICKET_STATE[state] ?? state)}</span>
       </span>
     </>
   );
@@ -72,7 +73,7 @@ export function TicketBar(props: {
   const router = useRouter();
   const links = useRepoLinks();
   const [quickLook, setQuickLook] = useState(false);
-  const { items, asks } = useTicketWaiting(threadRef.threadId, ticket);
+  const { items, asks, loaded } = useTicketWaiting(threadRef.threadId, ticket);
   const open = items.filter((item) => !item.stashed && item.status !== "done");
   const go = (item?: number) =>
     router.history.push(itemHref(threadRef.threadId, threadRef.environmentId, item, true));
@@ -98,7 +99,7 @@ export function TicketBar(props: {
           <MenuItem onClick={() => go()}>All Work Items</MenuItem>
         </MenuPopup>
       </Menu>
-      <TicketChips ticket={ticket} waiting={asks.length > 0} />
+      <TicketChips ticket={ticket} waiting={loaded ? asks.length > 0 : null} />
       <span className="min-w-0 flex-1" />
       <Button size="xs" variant="outline" className="shrink-0" onClick={() => props.onView(other)}>
         {other === "chat" ? <MessageSquareIcon /> : <TicketIcon />}

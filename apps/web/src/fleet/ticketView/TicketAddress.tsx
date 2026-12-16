@@ -122,7 +122,7 @@ function TicketShell(props: {
             {ticket.agent ? (
               <ChipsOfChat ticket={ticket} threadId={ticket.agent} />
             ) : (
-              <TicketChips ticket={ticket} waiting={false} />
+              <TicketChips ticket={ticket} waiting={null} />
             )}
             <span className="flex-1" />
             {phone ? null : (
@@ -147,6 +147,6 @@ function TicketShell(props: {
 
 /** The chips say whose move it is by the same list the screen under them shows. */
 function ChipsOfChat(props: { readonly ticket: RepoTicket; readonly threadId: string }) {
-  const { asks } = useTicketWaiting(props.threadId, props.ticket);
-  return <TicketChips ticket={props.ticket} waiting={asks.length > 0} />;
+  const { asks, loaded } = useTicketWaiting(props.threadId, props.ticket);
+  return <TicketChips ticket={props.ticket} waiting={loaded ? asks.length > 0 : null} />;
 }

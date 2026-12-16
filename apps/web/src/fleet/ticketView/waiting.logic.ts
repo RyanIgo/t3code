@@ -148,6 +148,49 @@ export interface TicketFacts {
   readonly state: string;
   readonly waitingFor: string | null;
   readonly steps?: ReadonlyArray<{ readonly text: string; readonly at: string }> | undefined;
+  readonly updatedAt?: string;
+}
+
+export interface LastAnswer {
+  readonly question: string | null;
+  readonly answer: string;
+  readonly at: string;
+}
+
+/** Rigo's latest decision on a chat's items, as its question and what he answered. */
+export function lastAnswer(items: ReadonlyArray<WorkItem>): LastAnswer | null {
+  const decided = items
+    .flatMap((item) => item.comments)
+    .filter((comment) => comment.kind === "decided")
+    .toSorted((a, b) => a.at.localeCompare(b.at))
+    .at(-1);
+  if (!decided) return null;
+  // The hub writes an answer down as "<question> → <answer>".
+  const split = decided.text.indexOf(" → ");
+  return split < 0
+    ? { question: null, answer: decided.text, at: decided.at }
+    : {
+        question: decided.text.slice(0, split),
+        answer: decided.text.slice(split + 3),
+        at: decided.at,
+      };
+}
+
+/**
+ * Whether what a ticket says it waits for was answered already, so it isn't his move any more: the
+ * question it names, or one that was open when the ticket last moved (the hub's own rule).
+ */
+function alreadyAnswered(ticket: TicketFacts, items: ReadonlyArray<WorkItem>): boolean {
+  const waited = ticket.waitingFor?.trim();
+  const moved = ticket.updatedAt;
+  return items
+    .flatMap((item) => item.comments)
+    .some((comment) => {
+      if (waited && comment.kind === "decided" && comment.text.startsWith(`${waited} → `))
+        return true;
+      const at = comment.kind === "question" ? comment.answer?.at : undefined;
+      return Boolean(at && moved && comment.at <= moved && at >= moved);
+    });
 }
 
 /**
@@ -316,6 +359,7 @@ export function waitingAsks(input: {
     ...cards.filter((ask) => ask.kind === "question" && ask.skipped),
   ];
   if (open.length > 0 || ticket?.state !== "you") return open;
+  if (alreadyAnswered(ticket, general ? [...input.items, general] : input.items)) return open;
   return [
     noteAsk("ticket", ticket.waitingFor ?? "Read where the ticket stands and close it.", null, [
       ...recordedBackground(null, ticket, now),

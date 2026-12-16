@@ -239,7 +239,7 @@ export interface ItemComment {
   readonly why?: string | null;
   readonly background?: ReadonlyArray<string>;
   readonly minutes?: number | null;
-  readonly answer: { readonly text: string; readonly by: string } | null;
+  readonly answer: { readonly text: string; readonly by: string; readonly at?: string } | null;
   /** result: which test, and how it went */
   readonly testId: string | null;
   readonly outcome: "pass" | "fail" | null;
@@ -467,7 +467,9 @@ function parseComment(raw: unknown): ItemComment | null {
     background: strings(entry.background),
     minutes: typeof entry.minutes === "number" ? entry.minutes : null,
     answer:
-      answer && typeof answer.text === "string" ? { text: answer.text, by: str(answer.by) } : null,
+      answer && typeof answer.text === "string"
+        ? { text: answer.text, by: str(answer.by), at: str(answer.at) }
+        : null,
     testId: strOrNull(entry.testId),
     outcome: entry.outcome === "pass" || entry.outcome === "fail" ? entry.outcome : null,
     withdrawnAt: strOrNull(entry.withdrawnAt),
