@@ -7,7 +7,7 @@
       "item": "#180 Releases, test screens and approvals take less of Rigo's effort"
     },
     "7d8fb1a9be75": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Deploys: while a deploy runs the button reads Deploy next and queues the batch (undo any time); a release is done once the hub is live, busy machines install after it; every gray button says why",
       "item": "#188 Deploy is never grayed out by a release that is already live"
     },
