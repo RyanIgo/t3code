@@ -500,6 +500,12 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
     "/no-sheet": `${FULL}<p>No sheet called Sheet J-100</p>`,
     "/deleted": `${FULL}<p><b>Sheet J-100</b> is unavailable or was deleted</p>`,
     "/not-allowed": "<h1>Sheet J-100</h1><p>You don't have permission to view this sheet</p>",
+    "/need-access": "<h1>Sheet J-100</h1><p>You need access to open this. Ask an admin.</p>",
+    "/loading": "<h1>Sheet J-100</h1><p>Loading…</p>",
+    "/loads":
+      "<h1>Sheet J-100</h1><p>Loading…</p><script>setTimeout(() => (document.querySelector('p').textContent = 'Notes'), 3500)</script>",
+    "/other-tab": `<h1>Sheets</h1>${FULL}<button role="tab" aria-selected="false">Sheet J-100</button>`,
+    "/open-tab": `<h1>Sheets</h1>${FULL}<button role="tab" aria-selected="true">Sheet J-100</button>`,
     "/stretched": `<div style="position:relative"><h1>Sheet J-100</h1><a href="/" style="position:absolute;inset:0"></a></div>${FULL}`,
     "/veil": `<h1>Sheet J-100</h1>${FULL}<div style="position:fixed;inset:0;pointer-events:none"></div>`,
     "/framed": `${FULL}<iframe srcdoc="<h1>Sheet J-100</h1>"></iframe>`,
@@ -634,6 +640,7 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
     "/faded",
     "/framed-covered",
     "/task-rows",
+    "/other-tab",
   ])("refuses words that can't be read: %s", async (path) => {
     const base = await site();
     expect(await look(`${base}${path}`, ...J)).toMatchObject({
@@ -643,15 +650,27 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
     });
   });
 
-  it.each(["/no-sheet", "/deleted", "/not-allowed"])("refuses a page saying %s", async (path) => {
+  it.each(["/no-sheet", "/deleted", "/not-allowed", "/need-access"])(
+    "refuses a page saying %s",
+    async (path) => {
+      const base = await site();
+      expect(await look(`${base}${path}`, ...J)).toMatchObject({
+        ok: false,
+        error: expect.stringMatching(/not-found, error or sign-in page/),
+      });
+    },
+  );
+
+  it("refuses a page that never finishes loading", async () => {
     const base = await site();
-    expect(await look(`${base}${path}`, ...J)).toMatchObject({
+    expect(await look(`${base}/loading`, ...J)).toMatchObject({
       ok: false,
-      error: expect.stringMatching(/not-found, error or sign-in page/),
+      picture: false,
+      error: expect.stringMatching(/still loading/),
     });
   });
 
-  it.each(["/stretched", "/veil", "/framed", "/vendors", "/task"])(
+  it.each(["/stretched", "/veil", "/framed", "/vendors", "/task", "/loads", "/open-tab"])(
     "takes words that can be read on a full page: %s",
     async (path) => {
       const base = await site();

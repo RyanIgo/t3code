@@ -95,6 +95,8 @@ function pageTools() {
       "a, button, li, tr, [role=link], [role=button], [role=row], [role=listitem], [role=option], [role=menuitem], [role=treeitem], [role=tab]";
     let inRow = false;
     for (let at = element; at; at = up(at)) {
+      // A tab that isn't the open one only names its screen.
+      if (at.matches("[role=tab]:not([aria-selected=true])")) return true;
       // Breadcrumbs name the open screen.
       if (
         at.matches("nav, [role=navigation], [data-side-list]") &&
@@ -259,10 +261,20 @@ async function showsText(page, text, scroll = true) {
 
 // How a page says its subject isn't there, or that he may not see it.
 const MISSING =
-  /\bnot found\b|\bcould(?:n['’]t| not) (?:be found|find)\b|\b(?:does(?:n['’]t| not)|no longer) exists?\b|\bsomething went wrong\b|\b(?:application|server) error\b|\baccess denied\b|\bisn['’]t (?:in this chat['’]s list|open in)\b|\bno [\w-]+(?: [\w-]+)? (?:called|named)\b|\b(?:is|are|currently|temporarily) (?:unavailable|not available)\b|\bno longer available\b|\b(?:was|were|has been|have been) (?:deleted|removed)\b|\b(?:do(?:n['’]t| not)|no) (?:have )?(?:permission|access)\b|\bnot (?:authori[sz]ed|allowed) to\b|\bsession (?:has |is )?expired\b|\b(?:sign|log) in to (?:continue|view|see)\b|\bplease (?:sign|log) in\b/i;
+  /\bnot found\b|\bcould(?:n['’]t| not) (?:be found|find)\b|\b(?:does(?:n['’]t| not)|no longer) exists?\b|\bsomething went wrong\b|\b(?:application|server) error\b|\baccess denied\b|\bisn['’]t (?:in this chat['’]s list|open in)\b|\bno [\w-]+(?: [\w-]+)? (?:called|named)\b|\b(?:is|are|currently|temporarily) (?:unavailable|not available)\b|\bno longer available\b|\b(?:was|were|has been|have been) (?:deleted|removed)\b|\b(?:do(?:n['’]t| not)|no) (?:have )?(?:permission|access)\b|\bneed (?:access|permission)\b|\brequest access\b|\bnot (?:authori[sz]ed|allowed) to\b|\bsession (?:has |is )?expired\b|\b(?:sign|log) in to (?:continue|view|see)\b|\bplease (?:sign|log) in\b/i;
 // A title or heading that is nothing but the error. A code counts only alone ("404 Main St" is a job).
 const ERROR_TITLE =
   /^\s*(?:(?:error\s*)?(?:40[0134]|410|50[0234])(?:\s*error)?|(?:40[0134]|410|50[0234])?[\s:–-]*(?:page )?not found|something went wrong|access denied|session expired)[.!]?\s*(?:$|[|·–-])/i;
+
+/** Whether a page with little on it still says it is loading: its name came before its content. */
+async function stillLoading(page) {
+  for (const frame of page.frames()) {
+    const said = await frame.evaluate(() => window.t3Card.message()).catch(() => null);
+    if (/\bloading\b/i.test(said?.all ?? "") && !see.some((text) => /\bloading\b/i.test(text)))
+      return true;
+  }
+  return false;
+}
 
 /**
  * The words that make this a not-found, error or sign-in page, or null. They must be its main
@@ -379,6 +391,12 @@ async function checkCard(page) {
       ok: false,
       error: `Not readable on the page itself (menus, side lists and covered text don't count): ${missing.map((text) => `"${text}"`).join(", ")}. ${page.url()} ("${await page.title()}") shows: ${shown.slice(0, 700) || "nothing"}`,
     };
+  }
+  const until = Date.now() + waitMs;
+  while (await stillLoading(page)) {
+    if (Date.now() > until)
+      return { ok: false, error: `${page.url()} was still loading. Try again.` };
+    await page.waitForTimeout(400);
   }
   const shown = (await Promise.all(see.map((text) => showsText(page, text)))).filter(Boolean);
   const gone = await missingPage(page, shown);
