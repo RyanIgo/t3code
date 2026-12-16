@@ -163,6 +163,9 @@ import { useOnePage } from "../fleet/onePage/useOnePage";
 import { useOnePageFit } from "../fleet/onePage/useOnePageFit";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { ChatPlaceLine } from "../fleet/chatPage/PlaceCrumbs";
+import { useReleaseFlag } from "../fleet/releaseFlags";
+import { TicketBars, TicketPane, useTicketPage } from "../fleet/ticketView/TicketPane";
+import { TICKET_SCREEN_FLAG } from "../fleet/ticketView/ticketScreen.logic";
 import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
 import { ChatTicketPanel, useTicketChatShown } from "../fleet/chatPage/ChatTicketPanel";
 import { chatTicketPlacement } from "../fleet/chatPage/chatTicket";
@@ -2127,19 +2130,34 @@ export default function ChatView(props: ChatViewProps) {
   const linkedItemKey = useLinkedItemOpensItems(isReview);
   // On a phone a Review item address opens the phone's Work Items screen instead.
   usePhoneItemsInstead();
+  // Fleet fork (#62): a ticket chat keeps its ticket in the details card's place when it is closed.
+  const isTicketChat = useTicketChatShown(
+    activeThreadRef?.environmentId ?? "",
+    activeThreadRef?.threadId ?? "",
+  );
+  const ticketScreen = useReleaseFlag(TICKET_SCREEN_FLAG) && isTicketChat;
   // The one Work Items page: list | Work Item ⇄ Chat | right panel at one width.
   const onePage = useOnePage({
     threadId:
       isReview && !embedded && isServerThread && activeThreadId !== null ? activeThreadId : null,
-    linked: linkedItemKey !== undefined,
+    // A ticket's chat opens on its ticket, even with no Work Items yet.
+    linked: linkedItemKey !== undefined || ticketScreen,
   });
   const shownView = onePage.on ? onePage.view : reviewView;
   // The middle column keeps its minimum: the right panel gets only what's left, and on a narrow
   // window the list folds first.
   const onePageFit = useOnePageFit(onePage.on ? workspaceLayoutElement : null);
-  const onePageList =
-    onePage.list && ((rightPanelOpen ? onePageFit.open : onePageFit.closed) ?? true);
   const itemsView = isReview && shownView === "items";
+  const ticketPage = useTicketPage({
+    on: ticketScreen && onePage.on,
+    itemsView,
+    threadRef: activeThreadRef,
+    setView: onePage.setView,
+  });
+  const onePageList =
+    !ticketPage.listFolded &&
+    onePage.list &&
+    ((rightPanelOpen ? onePageFit.open : onePageFit.closed) ?? true);
   const reviewSenderKey =
     isServerThread && activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds a registry entry (this chat's sender) for review pages until unmount
@@ -2207,11 +2225,6 @@ export default function ChatView(props: ChatViewProps) {
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, activeThreadRef, "inline"),
   );
-  // Fleet fork (#62): a ticket chat keeps its ticket in the details card's place when it is closed.
-  const isTicketChat = useTicketChatShown(
-    activeThreadRef?.environmentId ?? "",
-    activeThreadRef?.threadId ?? "",
-  );
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
   const resolvedThreadPanelPresentation = useStore(
@@ -2235,7 +2248,10 @@ export default function ChatView(props: ChatViewProps) {
     detailsMode: threadPanelPresentation,
     detailsOpen: threadPanelInlineOpen,
   });
-  const ticketPlacement = onePageTicketPlacement(onePage.on, resolvedTicketPlacement);
+  // The ticket has its own screen: the right panel and the details box never repeat it.
+  const ticketPlacement = ticketPage.on
+    ? "none"
+    : onePageTicketPlacement(onePage.on, resolvedTicketPlacement);
   const ticketOfChat = activeThreadRef ? (
     <ChatTicketPanel
       environmentId={activeThreadRef.environmentId}
@@ -3717,7 +3733,14 @@ export default function ChatView(props: ChatViewProps) {
       >
         {isReview && isServerThread && activeThreadRef ? (
           <>
-            {onePage.on ? (
+            {ticketPage.on ? (
+              <TicketBars
+                threadRef={activeThreadRef}
+                title={activeThread?.title ?? ""}
+                view="chat"
+                onView={ticketPage.setView}
+              />
+            ) : onePage.on ? (
               // The one Work Items page: the very bars the item shows, so flipping moves nothing.
               <OnePageBars
                 threadRef={activeThreadRef}
@@ -4464,7 +4487,16 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
       </div>
+      {ticketPage.shown && activeThreadRef ? (
+        <TicketPane
+          key={activeThreadKey}
+          threadRef={activeThreadRef}
+          title={activeThread?.title ?? ""}
+          onView={ticketPage.setView}
+        />
+      ) : null}
       {isReview &&
+      !ticketPage.shown &&
       (itemsView || (onePage.on && onePageList)) &&
       isServerThread &&
       activeThreadRef ? (

@@ -246,6 +246,13 @@ function flags(list) {
   return out;
 }
 
+/** `--background "a | b | c"` as its lines. */
+const backgroundLines = (text) =>
+  text
+    .split("|")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
 // The old Desk's today, planner and work roles are retired (#68, #96).
 const ROLES = [
   "helper",
@@ -728,7 +735,7 @@ async function backlog(sub, rest) {
 
 const TICKET_TYPES = ["hotfix", "question", "issue", "request", "reconcile"];
 const TICKET_USAGE =
-  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request|reconcile> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" | summary <id> [--issue "<what happened>"] [--resolution "<what was done>"] [--procore "<ready to paste into Procore>"] | heard <id> "<more from them>" | waiting <id> you|them "<what for>" | waiting <id> you "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>" [--why "…"] (entry rules: a question on the list for Rigo; without one the line goes on the ticket History) | waiting <id> working (no longer on Rigo) | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
+  'Usage: node desk.mjs ticket list [--all] | show <id> | new <hotfix|question|issue|request|reconcile> "<title>" [--who "<name>"] [--channel teams|email|app|phone] [--said "<their words>"] | take <id> | step <id> "<what I did>" [--stands "<where it stands now>"] [--next "<what comes next>"] | lines <id> [--asked "<what was asked>"] [--stands "<where it stands>"] [--next "<what comes next>"] (the three lines on top of the ticket, one plain sentence each) | summary <id> [--issue "<what happened>"] [--resolution "<what was done>"] [--procore "<ready to paste into Procore>"] | heard <id> "<more from them>" | waiting <id> you|them "<what for>" | waiting <id> you "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>" [--why "…"] [--background "<line> | <line>"] (entry rules: a question on the list for Rigo; without one the line goes on the ticket History) | waiting <id> working (no longer on Rigo) | branch <id> <branch> | link <id> <url> | close <id> "<how it ended>"';
 
 const ticketLine = (t) =>
   `- [${t.id}] ${t.type} · ${t.app} · ${t.title} — ${t.state}${t.waitingFor ? ` (${t.waitingFor})` : ""}${t.who ? ` · from ${t.who}` : ""}`;
@@ -786,6 +793,12 @@ async function ticket(sub, rest) {
     );
     const summary = found.summary ?? {};
     out.push(
+      "\nThe three lines:",
+      `- What was asked: ${summary.asked ?? "(not written yet)"}`,
+      `- Where it stands: ${summary.stands ?? "(not written yet)"}`,
+      `- Next: ${summary.next ?? "(not written yet)"}`,
+    );
+    out.push(
       "\nSummaries:",
       `- Issue: ${summary.issue ?? "(not written yet)"}`,
       `- Resolution: ${summary.resolution ?? "(not written yet)"}`,
@@ -799,9 +812,9 @@ async function ticket(sub, rest) {
     fail(
       `Drafted replies are retired: nobody emails from a ticket. Write the summaries instead: node desk.mjs ticket summary ${id} --issue "<what happened>" --resolution "<what was done>" --procore "<ready to paste into Procore>"`,
     );
-  const summaryOf = () => {
+  const summaryOf = (fields) => {
     const parts = Object.fromEntries(
-      ["issue", "resolution", "procore"]
+      fields
         .filter((field) => typeof given[field] === "string" && given[field].trim())
         .map((field) => [field, given[field]]),
     );
@@ -809,8 +822,9 @@ async function ticket(sub, rest) {
   };
   const bodies = {
     take: () => ({ agent: thisThread() }),
-    step: () => text && { step: text },
-    summary: summaryOf,
+    step: () => text && { step: text, ...summaryOf(["asked", "stands", "next"]) },
+    lines: () => summaryOf(["asked", "stands", "next"]),
+    summary: () => summaryOf(["issue", "resolution", "procore"]),
     heard: () => text && { heard: text },
     branch: () => text && { branch: text },
     link: () => text && { link: text },
@@ -829,6 +843,7 @@ async function ticket(sub, rest) {
                 rec: given.rec,
                 changes: given.changes,
                 ...(given.why ? { why: given.why } : {}),
+                ...(given.background ? { background: backgroundLines(given.background) } : {}),
               },
             }
           : ["you", "them"].includes(words[0]) && words[1]
@@ -843,6 +858,11 @@ async function ticket(sub, rest) {
       `No question, so it went on the ticket's History, not Rigo's list. To ask him: ticket waiting ${id} you "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" --changes "<what it changes>"`,
     );
   console.log(ticketLine(result.ticket));
+  const behind = sub === "step" && !body.summary;
+  if (behind || (sub === "take" && !found.summary?.asked))
+    console.log(
+      `The top of the ticket shows Rigo three lines: what was asked, where it stands, what's next. ${behind ? "If this step changed them" : "Write them"}: node desk.mjs ticket lines ${id} --asked "…" --stands "…" --next "…"`,
+    );
 }
 
 /** `chats [--app X]`: the repo's older chats. `chats done <thread id> "<where its work went>"`. */
@@ -947,14 +967,14 @@ async function items(sub, allArgs) {
   items status <#n> waiting|parked "<reason>"   # Waiting: on whom/what. Parked: when to pick it up.
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
   items note <#n> "<text>"                      # what you did, with the link to look at
-  items test <#n> "<what to check>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--lands "<where the link ends>"] [--pass "<what passing looks like>"] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
+  items test <#n> "<what to check>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--lands "<where the link ends>"] [--pass "<what passing looks like>"] [--why "<what a Pass unblocks>"] [--background "<line> | <line> | <line>"] [--minutes <about how long>] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
     # --lands: only when the app uses up or rewrites the link's values (?open=7 goes away); same host, never a general page
     # can't be opened from here (another app's login, Excel): --unchecked "<why>" instead of --see. A home or list page that is itself the thing tested: --screen "<why>". --signin adds the sign-in step
   items recheck                                  # opens every open card's link again and looks for its text; run it after a preview refresh. Failures are yours to fix, never Rigo's
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--where phone|computer]   # #109: waits in Rigo's review queue (not Needs you); never raise a markup as a question. Marks sent on the page close it
   items review-done <#n> <card id> ["<why>"]     # #109: take a mockup or sheet out of the review queue (replaced, or marked another way)
-  items ask <#n> "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<the label you recommend>"] [--changes "<what the answer changes>"]   # entry rules: info = a status, onto the item's History
+  items ask <#n> "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<the label you recommend>"] [--changes "<what the answer changes>"] [--background "<line> | <line> | <line>"]   # entry rules: info = a status, onto the item's History
   items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release] [--why "…"] [--rec "<label>"] [--changes "…"]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
   items reask <#n> <entry key> "<question>" "<label>: <what it does>" "<label>: <what it does>" [--rec "<label>"] [--changes "…"] [--why "…"]   # rewrite a question Rigo sent back (Fix this option); the key is in the hub's message
@@ -1564,6 +1584,12 @@ async function items(sub, allArgs) {
     ...(options.why ? { why: options.why } : {}),
     ...(options.rec ? { rec: options.rec } : {}),
     ...(options.changes ? { changes: options.changes } : {}),
+    ...context(),
+  });
+  // What the waiting block says around the ask: up to three lines of background, and the minutes.
+  const context = () => ({
+    ...(options.background ? { background: backgroundLines(options.background) } : {}),
+    ...(options.minutes ? { minutes: options.minutes } : {}),
   });
   const bodies = {
     add: () => ({
@@ -1606,6 +1632,7 @@ async function items(sub, allArgs) {
             ...(options.where ? { where: options.where } : {}),
             ...(options.build ? { build: options.build } : {}),
             ...(options.preview ? { preview: options.preview } : {}),
+            ...context(),
           }
         : {
             op: "comment",
@@ -1616,6 +1643,7 @@ async function items(sub, allArgs) {
             build: options.build,
             preview: options.preview,
             ...(options.where ? { where: options.where } : {}),
+            ...context(),
           },
     // a mockup or sheet for Rigo to mark waits in his review queue, not Needs you.
     review: () => ({

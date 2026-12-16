@@ -49,6 +49,8 @@ const EntryRuleFields = {
   choices: Schema.optional(Schema.Array(Choice)),
   /** What Rigo's answer changes. */
   changes: Schema.optional(Schema.String),
+  /** What led to it, in up to three lines. */
+  background: Schema.optional(Schema.Array(Schema.String)),
   alsoFrom: Schema.optional(Schema.Array(Twin)),
   /** Allow asks: links to what the entry names (a commit, a page). */
   links: Schema.optional(Schema.Array(Schema.Struct({ label: Schema.String, url: Schema.String }))),
@@ -194,6 +196,10 @@ const TicketSummary = Schema.Struct({
   issue: Schema.NullOr(Schema.String),
   resolution: Schema.NullOr(Schema.String),
   procore: Schema.NullOr(Schema.String),
+  /** The ticket screen's three lines; tickets from before them have none. */
+  asked: Schema.optional(Schema.NullOr(Schema.String)),
+  stands: Schema.optional(Schema.NullOr(Schema.String)),
+  next: Schema.optional(Schema.NullOr(Schema.String)),
   at: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type TicketSummary = typeof TicketSummary.Type;

@@ -1,6 +1,7 @@
 // Work Items: a chat's bugs, fixes and features, each with its own comments; beside the Page.
 // Stored as doc.workItems[threadId]. Pure (state, op, context) -> result, so the hub previews
 // a change before saving it.
+import { cardContext } from "./cardContext.mjs";
 import {
   approveForDeploy,
   bindBatch,
@@ -326,6 +327,7 @@ function askGeneral(state, body, { at, by, id, actor, helper }) {
       answer: null,
       ...typed,
       ...(ruled ? { choices: ruled.choices, rec: ruled.rec, changes: ruled.changes } : {}),
+      ...(fromChat ? {} : cardContext(body)),
     };
     if (fromChat) comment.fromChat = true;
     // #74: a helper's question goes to its dev thread first.
@@ -1255,6 +1257,7 @@ function changeItemsOnce(current, body, context) {
       const typed = isAgent(by) ? needFields(body, { item: !item.general }) : {};
       if (typed.error) return { error: typed.error };
       Object.assign(comment, typed);
+      if (isAgent(by)) Object.assign(comment, cardContext(body));
       if (ruled) comment.rec = ruled.rec;
       // #74: a helper's question goes to its dev thread first (the helper names its chat).
       // #93: Rigo changed that: with the rules on, a helper asks him directly.
@@ -1281,6 +1284,7 @@ function changeItemsOnce(current, body, context) {
       comment.build = target.build;
       comment.preview = target.preview;
       comment.pass = optional(body.pass, MAX.field);
+      Object.assign(comment, cardContext(body));
       const checked = cardCheck(body, {
         preview: target.preview,
         where: body.where,
@@ -1665,7 +1669,15 @@ function changeItemsOnce(current, body, context) {
     // What was raised says its type, and can say why and what the agent recommends.
     const typed = needFields(body);
     if (typed.error) return { error: typed.error };
-    item.blocked = { kind: body.kind, text, at, answeredAt: null, options, ...typed };
+    item.blocked = {
+      kind: body.kind,
+      text,
+      at,
+      answeredAt: null,
+      options,
+      ...typed,
+      ...cardContext(body),
+    };
     if (ruled)
       Object.assign(item.blocked, {
         choices: ruled.choices,
@@ -1834,6 +1846,7 @@ function changeItemsOnce(current, body, context) {
       test.preview = target.preview;
       setPostRelease(test, productionHosts);
       if ("pass" in body) test.pass = optional(body.pass, MAX.field);
+      Object.assign(test, cardContext(body));
       test.editedAt = at;
     }
     settleStatus(item);

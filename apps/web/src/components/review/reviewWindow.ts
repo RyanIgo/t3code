@@ -80,8 +80,11 @@ export function useIsReview(): boolean {
 export function useLinkedItemOpensItems(isReview: boolean): string | undefined {
   const searchStr = useLocation({ select: (location) => location.searchStr });
   const params = new URLSearchParams(searchStr);
-  const linked = isReview && (params.has("item") || params.has("items"));
-  const itemKey = linked ? (params.get("item") ?? "items") : undefined;
+  // `?ticket` (a ticket's own address, forwarded to its chat) shows the ticket in the Items' place.
+  const linked = isReview && (params.has("item") || params.has("items") || params.has("ticket"));
+  const itemKey = linked
+    ? (params.get("item") ?? (params.has("items") ? "items" : "ticket"))
+    : undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the address picks the view once per link; the switch still flips it after
   useEffect(() => {
     if (itemKey !== undefined) setReviewView("items");

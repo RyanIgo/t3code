@@ -12,9 +12,12 @@ import { SidebarInset, useSidebar } from "../components/ui/sidebar";
 import { DesktopRepoPage } from "./desktopHome/DesktopRepoPage";
 import { refreshHubHome, useHubHome, useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { PhoneRepoPage } from "./phoneRepos/PhoneReposPage";
-import { RepoTicketAddress, type RepoTicketState } from "./phoneRepos/RepoTicketPanel";
+import { ALL_TICKETS, RepoTicketAddress, type RepoTicketState } from "./phoneRepos/RepoTicketPanel";
+import { useReleaseFlag } from "./releaseFlags";
 import { appForName, repoAddressOf } from "./repoAddress";
 import { moveTicket } from "./navRules";
+import { TicketAddress } from "./ticketView/TicketAddress";
+import { TICKET_SCREEN_FLAG } from "./ticketView/ticketScreen.logic";
 import { useOpenReposPanel } from "./phoneHome/PhoneHome";
 
 /**
@@ -24,6 +27,7 @@ import { useOpenReposPanel } from "./phoneHome/PhoneHome";
  */
 export function RepoAddressPage(props: { readonly name: string; readonly ticket: string | null }) {
   const { isMobile } = useSidebar();
+  const ticketScreen = useReleaseFlag(TICKET_SCREEN_FLAG);
   const repos = useHubHome().repos;
   const { loaded, error } = useHubHomeStatus();
   const router = useRouter();
@@ -46,7 +50,13 @@ export function RepoAddressPage(props: { readonly name: string; readonly ticket:
   const body =
     app && !forward ? (
       <RepoTicketAddress.Provider value={ticket}>
-        {isMobile ? <PhoneRepoPage key={app} app={app} /> : <DesktopRepoPage key={app} app={app} />}
+        {ticketScreen && props.ticket && props.ticket !== ALL_TICKETS ? (
+          <TicketAddress key={props.ticket} app={app} id={props.ticket} phone={isMobile} />
+        ) : isMobile ? (
+          <PhoneRepoPage key={app} app={app} />
+        ) : (
+          <DesktopRepoPage key={app} app={app} />
+        )}
       </RepoTicketAddress.Provider>
     ) : loaded && !forward ? (
       <RepoProblem message={`No repo page is called “${props.name}”.`} />

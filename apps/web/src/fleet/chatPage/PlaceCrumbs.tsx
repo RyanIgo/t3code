@@ -13,7 +13,9 @@ import { cn } from "~/lib/utils";
 
 import { chatHref, itemHref, linkClick } from "../fleetLinks";
 import { useRepoPage } from "../phoneRepos/phoneReposData";
+import { useReleaseFlag } from "../releaseFlags";
 import { useFleetChat } from "../sidebar/fleetSidebarData";
+import { TICKET_SCREEN_FLAG } from "../ticketView/ticketScreen.logic";
 import { useRepoLinks } from "../useRepoLinks";
 import { chatTicketOf } from "./chatTicket";
 
@@ -44,6 +46,8 @@ export function chatCrumbs(input: {
   readonly ticket: { readonly id: string; readonly title: string; readonly href: string } | null;
   readonly chat: { readonly title: string; readonly href: string | null };
   readonly item: { readonly number: number; readonly title: string; readonly href: string } | null;
+  /** The ticket screen: the ticket goes by its name and stands for its chat. */
+  readonly ticketNamed?: boolean;
 }): ReadonlyArray<PlaceCrumb> {
   const crumbs: PlaceCrumb[] = [HOME_CRUMB];
   crumbs.push(
@@ -51,14 +55,17 @@ export function chatCrumbs(input: {
       ? { label: input.repo.name, href: input.repo.href, fit: "first" }
       : { label: "Chats", fit: "keep" },
   );
-  if (input.ticket)
+  if (input.ticket && input.ticketNamed)
+    crumbs.push({ label: input.ticket.title, href: input.ticket.href, fit: "last" });
+  else if (input.ticket)
     crumbs.push({
       label: `Ticket ${input.ticket.id}`,
       href: input.ticket.href,
       title: input.ticket.title,
       fit: "keep",
     });
-  crumbs.push({ label: input.chat.title || "This chat", href: input.chat.href, fit: "last" });
+  if (!input.ticket || !input.ticketNamed)
+    crumbs.push({ label: input.chat.title || "This chat", href: input.chat.href, fit: "last" });
   if (input.item)
     crumbs.push({
       label: `#${input.item.number} ${input.item.title}`,
@@ -223,6 +230,7 @@ function ChatCrumbsOf(
   },
 ) {
   const links = useRepoLinks();
+  const ticketNamed = useReleaseFlag(TICKET_SCREEN_FLAG);
   const machine =
     useEnvironmentIdentities().find(
       (environment) => environment.environmentId === props.environmentId,
@@ -230,6 +238,7 @@ function ChatCrumbsOf(
   const crumbs = chatCrumbs({
     repo: props.app ? { name: props.app, href: links.href(props.app) } : null,
     ticket: props.ticket ?? null,
+    ticketNamed,
     chat: { title: props.title, href: chatHref(props.threadId, props.environmentId) ?? null },
     item: props.item
       ? {

@@ -48,6 +48,7 @@ export function ticketOnYou(doc, id, change, at, newId) {
         rec: ask.rec,
         changes: ask.changes,
         ...(ask.why ? { why: ask.why } : {}),
+        ...(ask.background ? { background: ask.background } : {}),
       },
       { at, by: "agent", id: newId, actor: chat, owner: chat },
     );

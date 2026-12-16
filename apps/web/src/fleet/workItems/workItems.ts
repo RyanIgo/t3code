@@ -231,6 +231,14 @@ export interface ItemComment {
   readonly where: "phone" | "computer" | null;
   /** question: the choices, and the answer once given */
   readonly options: ReadonlyArray<string>;
+  /** question: what each choice does, the agent's pick, and what the answer changes */
+  readonly choices?: ReadonlyArray<{ readonly label: string; readonly does: string | null }>;
+  readonly rec?: string | null;
+  readonly changes?: string | null;
+  /** test, question: why it's needed, its background in a few lines, and about how many minutes */
+  readonly why?: string | null;
+  readonly background?: ReadonlyArray<string>;
+  readonly minutes?: number | null;
   readonly answer: { readonly text: string; readonly by: string } | null;
   /** result: which test, and how it went */
   readonly testId: string | null;
@@ -445,6 +453,19 @@ function parseComment(raw: unknown): ItemComment | null {
     live: entry.kind === "test" && entry.type === "post-release",
     where: entry.where === "phone" || entry.where === "computer" ? entry.where : null,
     options: strings(entry.options),
+    choices: Array.isArray(entry.choices)
+      ? entry.choices.flatMap((raw: unknown) => {
+          const choice = raw as Record<string, unknown> | null;
+          return choice && typeof choice.label === "string"
+            ? [{ label: choice.label, does: strOrNull(choice.does) }]
+            : [];
+        })
+      : [],
+    rec: strOrNull(entry.rec),
+    changes: strOrNull(entry.changes),
+    why: strOrNull(entry.why),
+    background: strings(entry.background),
+    minutes: typeof entry.minutes === "number" ? entry.minutes : null,
     answer:
       answer && typeof answer.text === "string" ? { text: answer.text, by: str(answer.by) } : null,
     testId: strOrNull(entry.testId),
