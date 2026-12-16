@@ -29,6 +29,8 @@ export function WaitingBlock(props: {
   readonly turn: number;
   readonly count: number;
   readonly onNext: () => void;
+  /** The choices are picked in `children`, so they aren't listed here as well. */
+  readonly choicesBelow?: boolean;
   readonly environmentId: string | null;
   readonly phone?: boolean;
   /** Which Work Item asks, under the kicker; left out when the screen's own subject does. */
@@ -110,7 +112,7 @@ export function WaitingBlock(props: {
             large={props.phone === true}
           />
         ) : null}
-        {ask.choices.some((choice) => choice.does || choice.rec) ? (
+        {!props.choicesBelow && ask.choices.some((choice) => choice.does || choice.rec) ? (
           <Part title="Choices">
             <ul className="flex flex-col gap-1.5">
               {ask.choices.map((choice) => (
@@ -138,13 +140,15 @@ export function WaitingBlock(props: {
       <div className="sticky bottom-0 border-y border-warning/40 bg-background px-3.5 py-2.5">
         {props.children}
       </div>
-      <p className="flex flex-wrap gap-x-3 gap-y-1 px-3.5 py-2.5 text-xs text-muted-foreground">
-        Links:
-        {ask.links.map((link) => (
-          <WebLink key={link.url} link={link} />
-        ))}
-        {props.places}
-      </p>
+      {ask.links.length > 0 || props.places ? (
+        <p className="flex flex-wrap gap-x-3 gap-y-1 px-3.5 py-2.5 text-xs text-muted-foreground">
+          Links:
+          {ask.links.map((link) => (
+            <WebLink key={link.url} link={link} />
+          ))}
+          {props.places}
+        </p>
+      ) : null}
     </section>
   );
 }

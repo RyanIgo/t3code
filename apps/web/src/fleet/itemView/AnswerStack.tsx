@@ -1,0 +1,340 @@
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { Button } from "~/components/ui/button";
+import { toastManager } from "~/components/ui/toast";
+import { cn } from "~/lib/utils";
+
+import { ENTRY_HISTORY_FLAG } from "../needs/entryFeedback.logic";
+import { failToast } from "../phoneNow/phoneParts";
+import { useReleaseFlag } from "../releaseFlags";
+import { FeedbackForm } from "../ticketView/FeedbackForm";
+import { recordDraft } from "../ticketView/recordDraft";
+import { ResponseArea } from "../ticketView/ResponseArea";
+import {
+  type Draft,
+  draftChoices,
+  draftState,
+  FAIL,
+  FEEDBACK_SHORTS,
+  feedbackChange,
+  NO_DRAFT,
+  SKIP,
+  takesWords,
+  type WaitingAsk,
+} from "../ticketView/waiting.logic";
+import { WaitingBlock } from "../ticketView/WaitingBlock";
+import { WriteBox } from "../ticketView/WriteBox";
+import { changeWorkItems } from "../workItems/workItemsStore";
+
+/** An ask he can answer here; a chat stopped on a prompt of its own is answered in that chat. */
+const answerable = (ask: WaitingAsk) => ask.need?.chatWaiting === undefined;
+
+/**
+ * Fleet fork: everything an item waits on Rigo for, in one place above where he answers: the one
+ * in focus in full, the rest a line each. He picks on as many as he likes and one Send records
+ * them; what he left alone stays open.
+ */
+export function AnswerStack(props: {
+  readonly asks: ReadonlyArray<WaitingAsk>;
+  readonly turn: number;
+  readonly onFocus: (key: string | null) => void;
+  readonly threadId: string;
+  readonly environmentId: string | null;
+  readonly phone: boolean;
+  /** The plain message box, for when he wants to say something else first. */
+  readonly box: ReactNode;
+  readonly onOpenScreen?: ((url: string) => void) | undefined;
+  readonly onScreenshot?: (() => Promise<string | null>) | undefined;
+  readonly onSaved?: (() => Promise<unknown>) | undefined;
+  readonly renderUnderAsk?: ((ask: WaitingAsk) => ReactNode) | undefined;
+}) {
+  const { asks, turn, threadId, phone } = props;
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
+  const [busy, setBusy] = useState(false);
+  const [messaging, setMessaging] = useState(false);
+  const ask = asks[turn]!;
+  const states = asks.map((entry) => ({ entry, state: draftState(entry, drafts.get(entry.key)) }));
+  const ready = states.filter(({ state }) => state === "ready").map(({ entry }) => entry);
+  const unfinished = states.find(({ state }) => state !== "ready" && state !== "empty");
+  const put = (key: string, change: (draft: Draft) => Draft) =>
+    setDrafts((all) => new Map(all).set(key, change(all.get(key) ?? NO_DRAFT)));
+  const send = async () => {
+    let sent = 0;
+    try {
+      for (const entry of ready) {
+        // One at a time: each write changes the item the next one is read against.
+        await recordDraft(threadId, entry, drafts.get(entry.key)!);
+        sent += 1;
+        setDrafts((all) => new Map([...all].filter(([key]) => key !== entry.key)));
+      }
+      props.onFocus(null);
+    } finally {
+      if (sent > 0) {
+        await props.onSaved?.();
+        toastManager.add({
+          type: "success",
+          title: sent === 1 ? "Sent. The agent has it." : `${sent} answers sent.`,
+        });
+      }
+    }
+  };
+  const press = () => {
+    if (busy || ready.length === 0 || unfinished) return;
+    setBusy(true);
+    void send()
+      .catch(failToast)
+      .finally(() => setBusy(false));
+  };
+  const others = asks.filter((entry) => entry !== ask);
+  return (
+    <div
+      className={cn(
+        "flex max-h-[60%] shrink-0 flex-col border-t bg-background",
+        phone && "group-has-[textarea:focus]/item:max-h-[75%]",
+      )}
+    >
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5">
+        <WaitingBlock
+          key={ask.key}
+          ask={ask}
+          turn={turn}
+          count={asks.length}
+          onNext={() => props.onFocus(asks[(turn + 1) % asks.length]?.key ?? null)}
+          choicesBelow={answerable(ask)}
+          environmentId={props.environmentId}
+          phone={phone}
+          onOpenScreen={props.onOpenScreen}
+        >
+          {answerable(ask) ? (
+            <AskForm
+              key={ask.key}
+              ask={ask}
+              threadId={threadId}
+              draft={drafts.get(ask.key) ?? NO_DRAFT}
+              onDraft={(change) => put(ask.key, change)}
+              onSend={press}
+              onScreenshot={props.onScreenshot}
+              onSaved={props.onSaved}
+            />
+          ) : (
+            <ResponseArea ask={ask} threadId={threadId} />
+          )}
+          {props.renderUnderAsk?.(ask)}
+        </WaitingBlock>
+        {others.length > 0 ? (
+          <section aria-label="Also waiting" className="flex flex-col">
+            <p className="px-1 py-1 text-xs font-semibold text-muted-foreground">
+              {others.length} more waiting
+            </p>
+            {others.map((entry) => (
+              <OtherAsk
+                key={entry.key}
+                ask={entry}
+                draft={drafts.get(entry.key)}
+                onOpen={() => props.onFocus(entry.key)}
+              />
+            ))}
+          </section>
+        ) : null}
+      </div>
+      <footer className="flex shrink-0 flex-col gap-2 border-t px-3 py-2">
+        {messaging ? (
+          <>
+            {props.box}
+            <Button
+              size="xs"
+              variant="ghost"
+              className="self-start"
+              onClick={() => setMessaging(false)}
+            >
+              Back to the question
+            </Button>
+          </>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setMessaging(true)}>
+              Message the agent
+            </Button>
+            <span className="min-w-0 flex-1 text-end text-xs text-muted-foreground">
+              {unfinished?.state}
+            </span>
+            <Button
+              size="sm"
+              disabled={busy || ready.length === 0 || unfinished !== undefined}
+              onClick={press}
+            >
+              {ready.length > 1 ? `Send ${ready.length} answers` : "Send"}
+            </Button>
+          </div>
+        )}
+      </footer>
+    </div>
+  );
+}
+
+/** One ask waiting its turn, in a line, with what he picked for it. */
+function OtherAsk(props: {
+  readonly ask: WaitingAsk;
+  readonly draft: Draft | undefined;
+  readonly onOpen: () => void;
+}) {
+  const { ask, draft } = props;
+  const picked = draftState(ask, draft) === "ready";
+  return (
+    <button
+      type="button"
+      onClick={props.onOpen}
+      className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-1 text-start hover:bg-muted/60"
+    >
+      {picked ? (
+        <CheckIcon aria-hidden className="size-4 shrink-0 text-success-foreground" />
+      ) : (
+        <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      )}
+      <span className="min-w-0 flex-1 truncate">{ask.ask}</span>
+      <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">
+        {picked
+          ? (draft?.choice ?? draft?.text)
+          : ask.skipped
+            ? "put off"
+            : ask.kind === "test"
+              ? "a test"
+              : ask.kind === "question"
+                ? "a question"
+                : null}
+      </span>
+    </button>
+  );
+}
+
+/** His answer to the ask in focus: a pick, his own words, or both; or feedback on how it's asked. */
+function AskForm(props: {
+  readonly ask: WaitingAsk;
+  readonly threadId: string;
+  readonly draft: Draft;
+  readonly onDraft: (change: (draft: Draft) => Draft) => void;
+  readonly onSend: () => void;
+  readonly onScreenshot?: (() => Promise<string | null>) | undefined;
+  readonly onSaved?: (() => Promise<unknown>) | undefined;
+}) {
+  const { ask, draft, onDraft } = props;
+  const [feedback, setFeedback] = useState(false);
+  const entries = useReleaseFlag(ENTRY_HISTORY_FLAG);
+  const canFeedback = feedbackChange(ask, FEEDBACK_SHORTS[0]!, "", entries) !== null;
+  if (feedback)
+    return (
+      <FeedbackForm
+        onCancel={() => setFeedback(false)}
+        onSend={async (short, note) => {
+          const change = feedbackChange(ask, short, note, entries);
+          if (!change) return;
+          await changeWorkItems(props.threadId, change);
+          await props.onSaved?.();
+          toastManager.add({ type: "success", title: "Feedback sent. This stays open." });
+          setFeedback(false);
+        }}
+      />
+    );
+  const choices = draftChoices(ask);
+  const test = ask.kind === "test";
+  const pick = (label: string) =>
+    onDraft((was) => ({ ...was, choice: was.choice === label ? null : label }));
+  const canSkip = ask.kind === "question" && ask.card !== null && !ask.skipped;
+  const more = (
+    <>
+      {canSkip ? (
+        <Button
+          type="button"
+          size="sm"
+          variant={draft.choice === SKIP ? "secondary" : "ghost"}
+          aria-pressed={draft.choice === SKIP}
+          onClick={() => pick(SKIP)}
+        >
+          {SKIP}
+        </Button>
+      ) : null}
+      {canFeedback ? (
+        <Button type="button" size="sm" variant="ghost" onClick={() => setFeedback(true)}>
+          Feedback
+        </Button>
+      ) : null}
+    </>
+  );
+  return (
+    <div className="flex flex-col gap-2">
+      {choices.length > 0 ? (
+        <div
+          role="group"
+          aria-label="Your answer"
+          className={cn("flex gap-1.5", test ? "flex-row" : "flex-col")}
+        >
+          {choices.map((choice) => {
+            const on = draft.choice === choice.label;
+            return (
+              <button
+                key={choice.label}
+                type="button"
+                aria-pressed={on}
+                onClick={() => pick(choice.label)}
+                className={cn(
+                  "flex min-h-9 min-w-0 cursor-pointer items-start gap-2 rounded-md border bg-background px-2.5 py-1.5 text-start hover:bg-muted/50",
+                  test && "flex-1 items-center",
+                  on && "border-primary bg-primary/8 hover:bg-primary/8",
+                )}
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border",
+                    test && "mt-0",
+                    on && "border-primary bg-primary text-primary-foreground",
+                  )}
+                >
+                  {on ? <CheckIcon className="size-3" /> : null}
+                </span>
+                <span className="min-w-0">
+                  <span className="font-semibold">{choice.label}</span>
+                  {choice.rec ? (
+                    <span className="ms-2 rounded-full bg-primary/10 px-1.5 py-px text-2xs font-semibold whitespace-nowrap text-primary">
+                      Agent's pick
+                    </span>
+                  ) : null}
+                  {choice.does ? (
+                    <span className="block text-xs text-muted-foreground">{choice.does}</span>
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      {takesWords(ask) ? (
+        <WriteBox
+          rows={1}
+          pictures={test || (ask.card === null && ask.need === null)}
+          label={test ? "What you saw" : choices.length > 0 ? "Add a comment" : "Your answer"}
+          placeholder={
+            draft.choice === FAIL
+              ? "What did you see? A pasted screenshot helps."
+              : choices.length > 0
+                ? test
+                  ? "Say what you saw (needed for a Fail)"
+                  : "Add a comment, or answer in your own words"
+                : "Your answer, in your own words"
+          }
+          draft={{
+            value: draft,
+            update: (change) => onDraft((was) => ({ ...was, ...change(was) })),
+          }}
+          onSend={async () => props.onSend()}
+          onScreenshot={props.onScreenshot}
+        >
+          {more}
+        </WriteBox>
+      ) : (
+        <div className="flex justify-end gap-1.5">{more}</div>
+      )}
+    </div>
+  );
+}

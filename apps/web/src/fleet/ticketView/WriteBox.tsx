@@ -1,5 +1,5 @@
-import { ImageIcon, MicIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { CameraIcon, ImageIcon, MicIcon, XIcon } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
@@ -11,6 +11,12 @@ import { useDictation } from "../workItems/dictation";
 import { picturesFrom } from "../workItems/pictures";
 import { imageUrl } from "../workItems/workItems";
 
+export interface Written {
+  readonly text: string;
+  readonly images: ReadonlyArray<string>;
+}
+const NOTHING_WRITTEN: Written = { text: "", images: [] };
+
 /**
  * Fleet fork: a box to write to the agent in: type, dictate, or paste or add pictures. What was
  * typed stays until the send worked.
@@ -18,15 +24,31 @@ import { imageUrl } from "../workItems/workItems";
 export function WriteBox(props: {
   readonly label: string;
   readonly placeholder: string;
-  readonly sendLabel: string;
+  /** Left out where the screen sends it itself. */
+  readonly sendLabel?: string;
   readonly onSend: (text: string, images: ReadonlyArray<string>) => Promise<void>;
   readonly onCancel?: () => void;
   readonly pictures?: boolean;
+  /** Takes a picture of the app beside the screen; its picture id, or null when none is open. */
+  readonly onScreenshot?: (() => Promise<string | null>) | undefined;
   readonly autoFocus?: boolean;
   readonly disabled?: boolean;
+  readonly rows?: number;
+  /** What is written so far, when the screen keeps it. */
+  readonly draft?: {
+    readonly value: Written;
+    readonly update: (change: (written: Written) => Written) => void;
+  };
+  /** More buttons beside its own. */
+  readonly children?: ReactNode;
 }) {
-  const [text, setText] = useState("");
-  const [images, setImages] = useState<ReadonlyArray<string>>([]);
+  const [own, setOwn] = useState(NOTHING_WRITTEN);
+  const { text, images } = props.draft?.value ?? own;
+  const update = props.draft?.update ?? setOwn;
+  const setText = (change: (text: string) => string) =>
+    update((written) => ({ ...written, text: change(written.text) }));
+  const setImages = (change: (images: ReadonlyArray<string>) => ReadonlyArray<string>) =>
+    update((written) => ({ ...written, images: change(written.images) }));
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const dictation = useDictation((heard) =>
@@ -48,8 +70,7 @@ export function WriteBox(props: {
     void props
       .onSend(text.trim(), images)
       .then(() => {
-        setText("");
-        setImages([]);
+        if (!props.draft) setOwn(NOTHING_WRITTEN);
       })
       .catch(failToast)
       .finally(() => setBusy(false));
@@ -65,11 +86,14 @@ export function WriteBox(props: {
       <Textarea
         aria-label={props.label}
         value={text}
-        rows={2}
+        rows={props.rows ?? 2}
         autoFocus={props.autoFocus}
         disabled={props.disabled}
         placeholder={dictation.listening ? "Listening…" : props.placeholder}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          const typed = event.target.value;
+          setText(() => typed);
+        }}
         onPaste={(event) => {
           if (withPictures && event.clipboardData.files.length > 0) add(picturesFrom(event));
         }}
@@ -111,6 +135,29 @@ export function WriteBox(props: {
             </Button>
           </Tip>
         ) : null}
+        {withPictures && props.onScreenshot ? (
+          <Tip tip="Screenshot the app beside this">
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Screenshot the app"
+              disabled={busy || props.disabled}
+              onClick={() => {
+                const taken = props.onScreenshot?.();
+                if (!taken) return;
+                add(
+                  taken.then((id) => {
+                    if (!id) throw new Error("Open a page in the browser on the right first.");
+                    return [id];
+                  }),
+                );
+              }}
+            >
+              <CameraIcon />
+            </Button>
+          </Tip>
+        ) : null}
         {dictation.supported ? (
           <Tip tip={dictation.listening ? "Stop dictating" : "Dictate"}>
             <Button
@@ -131,9 +178,12 @@ export function WriteBox(props: {
             Cancel
           </Button>
         ) : null}
-        <Button type="submit" size="sm" disabled={!ready}>
-          {props.sendLabel}
-        </Button>
+        {props.children}
+        {props.sendLabel ? (
+          <Button type="submit" size="sm" disabled={!ready}>
+            {props.sendLabel}
+          </Button>
+        ) : null}
       </div>
       {withPictures ? (
         <input

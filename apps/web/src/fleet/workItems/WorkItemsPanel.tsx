@@ -99,6 +99,7 @@ import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./Deploy
 import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { cardInBrowser, openInBrowser, openLinksBeside } from "./browserBeside";
+import { CardTurnContext } from "./cardTurn";
 import { useDictation } from "./dictation";
 import { markUpBrowser, picturesFrom, screenshotBrowser, takePendingMarkup } from "./pictures";
 import {
@@ -139,6 +140,8 @@ import {
 import { CardScreen, EXACT_SCREEN_FLAG } from "./CardScreen";
 import { useItemsNotifier } from "./useItemsNotifier";
 import { useRepoHref } from "../useRepoLinks";
+import { ItemScreen } from "../itemView/ItemScreen";
+import { ITEM_SCREEN_FLAG } from "../itemView/itemScreen.logic";
 import { settle } from "../settle";
 import { Tip } from "../TipButton";
 
@@ -161,15 +164,6 @@ function TypeTag(props: { readonly type: ItemType }) {
 
 /** Where this view opens a link beside the item: the chat's browser, or the hub home's own pane. */
 const OpenLinkContext = createContext<(url: string) => void>(openInBrowser);
-
-/**
- * Which of an item's open cards is on screen, when the page around the card follows it (the repo's
- * Work Items page shows that card's preview); null where the card keeps its own place.
- */
-export const CardTurnContext = createContext<{
-  readonly turn: number;
-  readonly onTurn: (turn: number) => void;
-} | null>(null);
 
 /** The browser's starting width in the Items view: everything but the list and one card. */
 export function itemsBrowserWidth(): number {
@@ -1432,7 +1426,72 @@ interface ItemCardProps {
 
 /** One item as a contained card. */
 function ItemCard(props: ItemCardProps) {
-  return <SlimItemCard {...props} />;
+  const brief = useReleaseFlag(ITEM_SCREEN_FLAG);
+  return brief ? <BriefItemCard {...props} /> : <SlimItemCard {...props} />;
+}
+
+/** The item as a short brief, with this panel's own status picker, menu and message box. */
+function BriefItemCard(props: ItemCardProps) {
+  const openLink = use(OpenLinkContext);
+  const { item, threadRef } = props;
+  const { threadId } = threadRef;
+  const { app } = useWorkItems(threadId);
+  const whole = useItemCardWiring(threadId, item);
+  const change = (body: Record<string, unknown>) =>
+    void changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
+  const disputed = item.summary.audit === "disputed" ? auditLine(item) : null;
+  return (
+    <div
+      onClick={(event) => openLinksBeside(event, openLink)}
+      className={cn(
+        "flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-t-4 bg-background shadow-sm",
+        TYPE_STYLE[item.type].edge,
+      )}
+    >
+      {disputed ? (
+        <p className="shrink-0 border-b px-3.5 py-1 text-2xs text-destructive">{disputed}</p>
+      ) : null}
+      <ItemScreen
+        item={item}
+        threadId={threadId}
+        environmentId={threadRef.environmentId}
+        app={app}
+        phone={false}
+        history={whole}
+        onResult={(test, outcome) => change({ op: "result", test, outcome })}
+        onOpenScreen={openLink}
+        onScreenshot={() => screenshotBrowser(threadRef)}
+        status={
+          <ItemStatusPopover
+            target={{
+              threadId,
+              item,
+              status: item.status,
+              move: item.summary.move,
+              hold: item.summary.hold,
+              wontDo: item.summary.wontDo,
+              toTest: item.summary.toTest,
+              shown: shownStatus(props.tag),
+            }}
+            onChanged={props.onKeep}
+            trail={<StepTrail item={item} mode={props.mode} />}
+          />
+        }
+        menu={
+          <ItemMoreMenu
+            threadId={threadId}
+            item={item}
+            activity={props.activity}
+            helperTitle={props.helperTitle}
+            onKeep={props.onKeep}
+            onDeleted={props.onDeleted}
+            change={change}
+          />
+        }
+        box={<FeedbackBox threadRef={threadRef} item={item} next={null} onNext={() => {}} plain />}
+      />
+    </div>
+  );
 }
 
 /** The step trail behind the slim card's status chip: where the item is, with times. */
@@ -2381,6 +2440,8 @@ function FeedbackBox(props: {
   readonly item: WorkItem;
   readonly next: WorkItem | null;
   readonly onNext: () => void;
+  /** Only writes and sends: no reply types, and no moving on to the next item. */
+  readonly plain?: boolean;
   /** The slim card's one reply box: the reply's type, and what an Answer answers. */
   readonly typed?: {
     readonly type: ReplyType;
@@ -2505,8 +2566,12 @@ function FeedbackBox(props: {
   const tool =
     "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground";
   return (
-    <div ref={boxRef} data-reply-box className="shrink-0 border-t bg-muted/20 px-3 py-2">
-      {typed ? (
+    <div
+      ref={boxRef}
+      data-reply-box
+      className={props.plain ? "shrink-0" : "shrink-0 border-t bg-muted/20 px-3 py-2"}
+    >
+      {props.plain ? null : typed ? (
         <div role="radiogroup" aria-label="Reply type" className="mb-1 flex items-center gap-1">
           {REPLY_TYPES.map((entry) => (
             <Tip key={entry.id} tip={REPLY_TIP[entry.id]}>
@@ -2567,7 +2632,7 @@ function FeedbackBox(props: {
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
-            void send(undefined, event.shiftKey);
+            void send(undefined, event.shiftKey && !props.plain);
           }
           // Alt+V dictates; without T3's voice input here, the browser's does.
           if (
@@ -2591,9 +2656,11 @@ function FeedbackBox(props: {
                 ? typed.type === "answer" && typed.question
                   ? "Your answer to the agent's question… (Ctrl+Enter sends)"
                   : "Message the agent, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
-                : "Note, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
+                : props.plain
+                  ? "Message the agent, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
+                  : "Note, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
         }
-        rows={typed ? 2 : 5}
+        rows={typed || props.plain ? 2 : 5}
         className="mt-1"
       />
       {askMarkup ? (
@@ -2604,7 +2671,7 @@ function FeedbackBox(props: {
         />
       ) : null}
       <div className="mt-1.5 flex flex-wrap items-center gap-0.5">
-        {typed ? null : (
+        {typed || props.plain ? null : (
           <>
             <Tip tip="Bold: wraps the selection in **">
               <button
@@ -2685,7 +2752,7 @@ function FeedbackBox(props: {
         <Tip tip={`Send to #${props.item.number} (Ctrl+Enter)`}>
           <Button
             size="sm"
-            variant="outline"
+            variant={props.plain ? "default" : "outline"}
             className="ml-auto"
             onClick={() => void send(undefined, false)}
             disabled={busy || (!text.trim() && pictures.length === 0)}
@@ -2693,17 +2760,19 @@ function FeedbackBox(props: {
             <SendIcon /> Send <Kbd className="ms-1">{MOD}↵</Kbd>
           </Button>
         </Tip>
-        <Tip
-          tip={`${text.trim() || pictures.length > 0 ? "Send this, then" : "Nothing to add:"} ${
-            props.item.summary.needsYou ? `hand #${props.item.number} back to the agent and ` : ""
-          }${props.next ? `open #${props.next.number} ${props.next.title}` : "close it (nothing else is waiting)"} (Ctrl+Shift+Enter)`}
-        >
-          <Button size="sm" onClick={() => void send(undefined, true)} disabled={busy}>
-            {text.trim() || pictures.length > 0 ? "Send & next" : "Done · next"}
-            <ChevronRightIcon />
-            <Kbd>{MOD}⇧↵</Kbd>
-          </Button>
-        </Tip>
+        {props.plain ? null : (
+          <Tip
+            tip={`${text.trim() || pictures.length > 0 ? "Send this, then" : "Nothing to add:"} ${
+              props.item.summary.needsYou ? `hand #${props.item.number} back to the agent and ` : ""
+            }${props.next ? `open #${props.next.number} ${props.next.title}` : "close it (nothing else is waiting)"} (Ctrl+Shift+Enter)`}
+          >
+            <Button size="sm" onClick={() => void send(undefined, true)} disabled={busy}>
+              {text.trim() || pictures.length > 0 ? "Send & next" : "Done · next"}
+              <ChevronRightIcon />
+              <Kbd>{MOD}⇧↵</Kbd>
+            </Button>
+          </Tip>
+        )}
       </div>
     </div>
   );

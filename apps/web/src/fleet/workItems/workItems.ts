@@ -341,6 +341,9 @@ export interface ForYou {
   readonly answer: string | null;
   readonly answerFrom: "agent" | "note" | null;
   readonly next: string | null;
+  /** What was asked and where it stands, in the agent's plain words; null until it writes them. */
+  readonly asked?: string | null;
+  readonly stands?: string | null;
   readonly at: string | null;
   readonly stale: boolean;
   readonly missing: boolean;
@@ -396,6 +399,8 @@ export interface WorkItem {
   readonly status: ItemStatus;
   readonly updatedAt: string;
   readonly comments: ReadonlyArray<ItemComment>;
+  /** Rigo's Feedback on what it asked, from each question's own history. */
+  readonly feedback?: ReadonlyArray<{ readonly at: string; readonly text: string }>;
   /**
    * A finished item read from the lean list comes without its history; this many comments
    * were left out (it loads them when opened). Absent when the item came whole.
@@ -906,6 +911,8 @@ function parseForYou(raw: unknown, status: ItemStatus): ForYou {
     answerFrom:
       entry.answerFrom === "agent" || entry.answerFrom === "note" ? entry.answerFrom : null,
     next: strOrNull(entry.next),
+    asked: strOrNull(entry.asked),
+    stands: strOrNull(entry.stands),
     at: strOrNull(entry.at),
     stale: entry.stale === true,
     missing: typeof entry.missing === "boolean" ? entry.missing : !entry.next && status !== "done",
@@ -1067,6 +1074,16 @@ function helperThreadsOf(entry: Record<string, unknown>): ReadonlyArray<string> 
   return [...new Set(ids)];
 }
 
+function feedbackIn(log: unknown): ReadonlyArray<{ readonly at: string; readonly text: string }> {
+  if (!Array.isArray(log)) return [];
+  return log.flatMap((raw: unknown) => {
+    const event = raw as Record<string, unknown> | null;
+    return event?.what === "feedback" && typeof event.text === "string"
+      ? [{ at: str(event.at), text: event.text }]
+      : [];
+  });
+}
+
 export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
   const items = (body as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return [];
@@ -1112,6 +1129,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
         comments: Array.isArray(entry.comments)
           ? entry.comments.flatMap((comment) => parseComment(comment) ?? [])
           : [],
+        feedback: feedbackIn(entry.entryLog),
         passed: entry.passed === true,
         ...(num(entry.hiddenComments) > 0 ? { hiddenComments: num(entry.hiddenComments) } : {}),
         ...(num(entry.hiddenReplies) > 0 ? { hiddenReplies: num(entry.hiddenReplies) } : {}),
