@@ -99,6 +99,13 @@ const hub = () => ({
   rowSnoozes: { [`chat:${OLD}`]: { until: LATER, at: AT } },
   accountability: { findings: [{ id: "f1", chat: OLD, stamp: { chat: "thread:auditor-01" } }] },
 });
+/** A message's id before any move gave it a new one. */
+const firstId = (wake) => wake.id.split("~")[0];
+/** The document with every message under its first id. */
+const firstIds = (doc) =>
+  JSON.parse(JSON.stringify(doc), (key, value) =>
+    key === "phoneWakes" ? value.map((wake) => ({ ...wake, id: firstId(wake) })) : value,
+  );
 const move = (doc, options = {}) =>
   moveItems(
     doc,
@@ -133,7 +140,7 @@ describe("moving a chat's Work Items", () => {
     expect(state.activity).toEqual(before.activity);
     expect(state.nextNumber).toBe(190);
     // The undelivered message goes to the new chat, and an Allow still runs as the dev thread.
-    expect(state.phoneWakes.map((wake) => wake.id)).toContain("w1");
+    expect(state.phoneWakes.map(firstId)).toContain("w1");
     expect(state.chatAsks[0].pending.actor).toBe(NEW);
     expect(doc.records[RECORD]).toMatchObject({
       machine: "zbook",
@@ -207,7 +214,7 @@ describe("moving a chat's Work Items", () => {
       const state = doc.workItems[NEW];
       for (let index = 0; index < MAX_PHONE_WAKES + 5; index += 1)
         tellAgent(state, `Later ${index}`, "next", { at: LATER, id: `later-${index}` });
-      const ids = state.phoneWakes.map((wake) => wake.id);
+      const ids = state.phoneWakes.map(firstId);
       expect(ids).toEqual(
         expect.arrayContaining([...waiting("old", count), ...waiting("new", 3)].map((w) => w.id)),
       );
@@ -317,7 +324,7 @@ describe("undo", () => {
     expect(lastMoveTo(doc, NEW).id).toBe(backup.id);
     expect(undoMove(doc, JSON.parse(JSON.stringify(backup)), LATER)).toMatchObject({ to: OLD });
     doc.records[RECORD].updatedAt = undefined;
-    expect(JSON.parse(JSON.stringify(doc))).toEqual(JSON.parse(JSON.stringify(hub())));
+    expect(firstIds(doc)).toEqual(firstIds(hub()));
     expect(lastMoveTo(doc, NEW)).toBeNull();
     expect(lastMoveTo(doc, OLD)).toBeNull();
   });
@@ -332,7 +339,7 @@ describe("undo", () => {
     state.items[0].pickedUpAt = LATER;
     state.activity.push({ at: LATER, by: "hub", op: "wake" });
     expect(undoMove(doc, backup, LATER).error).toBeUndefined();
-    expect(doc.workItems[OLD]).toEqual(hub().workItems[OLD]);
+    expect(firstIds(doc.workItems[OLD])).toEqual(hub().workItems[OLD]);
   });
 
   it.each([
@@ -382,8 +389,8 @@ describe("undo", () => {
     state.phoneWakes = [{ id: "w2", text: "New message", at: LATER, mode: "queue" }];
     state.wake = { id: "w3", kind: "changes", at: LATER };
     expect(undoMove(doc, backup, LATER).error).toBeUndefined();
-    expect(doc.workItems[OLD].phoneWakes.map((wake) => wake.id)).toEqual(["w1", "w2"]);
-    expect(doc.workItems[OLD].wake.id).toBe("w3");
+    expect(doc.workItems[OLD].phoneWakes.map(firstId)).toEqual(["w1", "w2"]);
+    expect(firstId(doc.workItems[OLD].wake)).toBe("w3");
   });
 
   it("gives the new chat back only its own messages it hasn't collected", () => {
@@ -397,14 +404,43 @@ describe("undo", () => {
     };
     const { backup } = move(doc);
     const state = doc.workItems[NEW];
-    expect(state.phoneWakes.map((entry) => entry.id)).toEqual(
-      expect.arrayContaining(["w1", "n1", "n2", "n3"]),
-    );
+    expect(state.phoneWakes.map(firstId)).toEqual(expect.arrayContaining(["w1", "n1", "n2", "n3"]));
     state.phoneWakes = state.phoneWakes.filter((entry) => !["n1", "n3"].includes(entry.id));
     expect(undoMove(doc, backup, LATER).error).toBeUndefined();
     expect(doc.workItems[NEW].phoneWakes).toEqual([wake("n2")]);
     expect(doc.workItems[NEW].wake).toBeUndefined();
-    expect(doc.workItems[OLD].phoneWakes.map((entry) => entry.id)).toEqual(["w1"]);
+    expect(doc.workItems[OLD].phoneWakes.map(firstId)).toEqual(["w1"]);
+  });
+
+  it("a change wake not collected yet survives the next one, in both directions", () => {
+    const changes = (id) => ({ id, text: id, at: AT, kind: "changes" });
+    const doc = hub();
+    doc.workItems[OLD].wake = changes("before");
+    const { backup } = move(doc);
+    const state = doc.workItems[NEW];
+    expect(state.wake).toBeUndefined();
+    expect(state.phoneWakes.map(firstId)).toContain("before");
+    state.wake = changes("after");
+    expect(undoMove(doc, backup, LATER).error).toBeUndefined();
+    const back = doc.workItems[OLD];
+    expect([...back.phoneWakes, back.wake].map(firstId).toSorted()).toEqual([
+      "after",
+      "before",
+      "w1",
+    ]);
+  });
+
+  it("a late acknowledgment from one machine never removes the other chat's copy", () => {
+    const ids = (chat) => (chat?.phoneWakes ?? []).map((wake) => wake.id);
+    const doc = hub();
+    const first = ids(doc.workItems[OLD]);
+    const { backup } = move(doc);
+    const second = ids(doc.workItems[NEW]);
+    expect(second.filter((id) => first.includes(id))).toEqual([]);
+    undoMove(doc, backup, LATER);
+    const third = ids(doc.workItems[OLD]);
+    expect(third.map((id) => id.split("~")[0])).toEqual(["w1"]);
+    expect(third.filter((id) => first.includes(id) || second.includes(id))).toEqual([]);
   });
 
   it("brings back rows as they are now, and what was handed to the new chat since", () => {

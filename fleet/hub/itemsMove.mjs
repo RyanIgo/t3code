@@ -6,7 +6,7 @@ import * as NodeUtil from "node:util";
 
 import { currentChat, recordOfChat, updateRecord } from "./records.mjs";
 import { itemAsks } from "./staleAsks.mjs";
-import { keepWakes } from "./workItems.mjs";
+import { keepWakes, sendOn } from "./workItems.mjs";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const copy = (value) => (value === undefined ? undefined : structuredClone(value));
@@ -351,12 +351,18 @@ function takeBack(now, before, after) {
 }
 
 /** The items as they were, plus the messages that reached the new chat since and still wait. */
-function itemsBack(now, before, after) {
+function itemsBack(now, before, after, at) {
   const state = copy(before);
   const known = new Set((after?.phoneWakes ?? []).map((wake) => wake.id));
   const since = (now?.phoneWakes ?? []).filter((wake) => !known.has(wake.id));
-  if (since.length > 0) state.phoneWakes = keepWakes([...(state.phoneWakes ?? []), ...copy(since)]);
-  if (now?.wake && now.wake.id !== after?.wake?.id) state.wake = copy(now.wake);
+  if (state.phoneWakes || since.length > 0)
+    state.phoneWakes = sendOn([...(state.phoneWakes ?? []), ...copy(since)], at);
+  // A change wake planned since takes the single slot; the one from before waits in the list.
+  if (now?.wake && state.wake)
+    state.phoneWakes = [...(state.phoneWakes ?? []), ...sendOn([state.wake], at)];
+  const wake = now?.wake ?? state.wake;
+  if (wake) [state.wake] = sendOn([copy(wake)], at);
+  if (since.length > 0 || now?.wake) state.phoneWakes = keepWakes(state.phoneWakes);
   return state;
 }
 
@@ -400,7 +406,7 @@ export function undoMove(doc, backup, at) {
       error:
         "Something new was written in the new chat since the move, so undoing would lose it. To go back, move the items to the old chat with items move.",
     };
-  doc.workItems[from] = itemsBack(state, original.before, moved.after);
+  doc.workItems[from] = itemsBack(state, original.before, moved.after, at);
   if (moved.before === null) delete doc.workItems[to];
   else doc.workItems[to] = stillWaiting(moved.before, state);
   for (const { section, key, before, after } of backup.entries) {

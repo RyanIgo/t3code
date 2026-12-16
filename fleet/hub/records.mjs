@@ -2,7 +2,7 @@
 // stay keyed by the chat that owns them (doc.workItems[threadId]) and name their record; moving a
 // record's chat moves them, and requests to a chat it left resolve to the current one.
 
-import { keepWakes, tellAgent } from "./workItems.mjs";
+import { keepWakes, sendOn, tellAgent } from "./workItems.mjs";
 
 export const AGENT_MODES = ["frontend", "developer", "maintenance"];
 const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/;
@@ -253,9 +253,12 @@ export function moveChat(doc, record, from, to, at, { keepWaiting = false } = {}
     const notice = () =>
       tellAgent(state, movedMessage(record, from, state), "next", { at, id: `moved-${at}` });
     if (keepWaiting) {
-      // Neither the notice nor a later message may push out one nobody has read.
+      // Neither the notice nor a later message may push out one nobody has read, and the next
+      // change wake must not replace the pending one.
+      const { wake = null } = state;
+      delete state.wake;
       state.phoneWakes = keepWakes([
-        ...(state.phoneWakes ?? []),
+        ...sendOn([...(state.phoneWakes ?? []), ...(wake ? [wake] : [])], at),
         ...(target?.phoneWakes ?? []),
         ...(target?.wake ? [target.wake] : []),
       ]);

@@ -121,6 +121,13 @@ export function queueWake(state, wake) {
 
 /** The wakes waiting when a chat's work moves, marked so no later wake pushes them out. */
 export const keepWakes = (wakes) => (wakes ?? []).map((wake) => ({ ...wake, kept: true }));
+
+/**
+ * Wakes sent on to another chat, under ids of their own: the first chat's machine may still be
+ * acknowledging one it just collected, and that must not remove the other chat's copy.
+ */
+export const sendOn = (wakes, at) =>
+  (wakes ?? []).map((wake) => ({ ...wake, id: `${wake.id}~${at}` }));
 export const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
 const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
