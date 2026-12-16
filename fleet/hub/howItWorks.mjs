@@ -243,6 +243,7 @@ export function releasesOf(state) {
       startedAt: deploy.startedAt ?? null,
       finishedAt: deploy.finishedAt ?? null,
       summary: deploy.summary ?? null,
+      ...(deploy.followUps?.length ? { followUps: deploy.followUps } : {}),
       lastStep: deploy.steps?.at(-1)?.text ?? null,
       prs: deploy.prs ?? [],
     }))

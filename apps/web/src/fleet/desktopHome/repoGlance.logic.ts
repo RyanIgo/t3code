@@ -225,7 +225,7 @@ export function deployGlance(
   return {
     open: openDeploy(deploys),
     recent: deploys
-      .filter((deploy) => deploy.status !== "requested" && deploy.status !== "running")
+      .filter((deploy) => !["requested", "queued", "running"].includes(deploy.status))
       .toReversed()
       .slice(0, shown),
     toApprove: batches.filter((batch) => batch.status === "proposed"),

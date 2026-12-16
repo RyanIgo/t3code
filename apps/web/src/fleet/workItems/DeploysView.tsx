@@ -3,6 +3,7 @@ import {
   PackageCheckIcon,
   RocketIcon,
   ShieldAlertIcon,
+  Undo2Icon,
   XIcon,
   ZapIcon,
 } from "lucide-react";
@@ -22,14 +23,20 @@ import {
   timeAgo,
   type WorkItem,
 } from "./workItems";
+import { useReleaseFlag } from "../releaseFlags";
 import { Tip } from "../TipButton";
+import { deployButtons, type DeployButtons } from "./deployButton";
 import { readyToRelease } from "./liveState";
 
 /** The list's id for the Deploys entry, so it can be selected like an item. */
 export const DEPLOYS_ID = "deploys";
 
+/** Deploy next while a deploy runs, the reason beside a gray button, installs after done. */
+const DEPLOY_NEXT_FLAG = "7d8fb1a9be75";
+
 const STATUS_LABEL: Record<DeployStatus, string> = {
   requested: "asked for",
+  queued: "goes next",
   running: "deploying",
   done: "live",
   failed: "failed",
@@ -37,6 +44,7 @@ const STATUS_LABEL: Record<DeployStatus, string> = {
 };
 const STATUS_TONE: Record<DeployStatus, string> = {
   requested: "bg-warning/15 text-warning",
+  queued: "bg-info/10 text-info",
   running: "bg-info/10 text-info",
   done: "bg-success/15 text-success",
   failed: "bg-destructive/15 text-destructive",
@@ -242,6 +250,81 @@ function DeployAnywayPanel(props: {
   );
 }
 
+/** What goes next while a deploy runs, with its Undo; or the button, and why it's gray. */
+function DeployNextButtons(props: {
+  readonly buttons: DeployButtons;
+  readonly nextBatch: number | null;
+  readonly busy: boolean;
+  readonly onPress: (urgency: "wait" | "now") => void;
+  readonly onUndo: () => void;
+}) {
+  const { buttons, busy } = props;
+  const { open } = buttons;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+      {buttons.reason ? (
+        <span id="deploy-reason" className="text-xs text-muted-foreground">
+          {buttons.reason}
+        </span>
+      ) : null}
+      {buttons.kind === "queued" ? (
+        <>
+          <span className="text-sm" role="status">
+            {props.nextBatch === null ? "Your batch" : `Batch #${props.nextBatch}`} goes next
+            {open ? `, when deploy #${open.number} ends` : ""}
+          </span>
+          <Button size="sm" variant="outline" disabled={busy} onClick={props.onUndo}>
+            <Undo2Icon /> Undo
+          </Button>
+        </>
+      ) : buttons.kind === "next" ? (
+        <Tip tip="Approves the batch waiting below (or your passed items); it starts by itself when the running deploy ends">
+          <Button
+            size="sm"
+            disabled={busy || !buttons.canPress}
+            aria-describedby={buttons.reason ? "deploy-reason" : undefined}
+            onClick={() => props.onPress("wait")}
+          >
+            <RocketIcon /> Deploy next
+          </Button>
+        </Tip>
+      ) : buttons.kind === "asked" ? (
+        buttons.canExpedite ? (
+          <Tip tip="Hurry the deploy already asked for: the agent pauses at the next safe point">
+            <Button size="sm" disabled={busy} onClick={() => props.onPress("now")}>
+              <ZapIcon /> Expedite
+            </Button>
+          </Tip>
+        ) : null
+      ) : (
+        <>
+          <Tip tip="Approves the batch waiting below (or your passed items); the agent finishes what it's doing, then deploys it">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !buttons.canPress}
+              aria-describedby={buttons.reason ? "deploy-reason" : undefined}
+              onClick={() => props.onPress("wait")}
+            >
+              <RocketIcon /> Deploy when free
+            </Button>
+          </Tip>
+          <Tip tip="Approves the batch waiting below (or your passed items); the agent pauses at the next safe point and deploys it">
+            <Button
+              size="sm"
+              disabled={busy || !buttons.canPress}
+              aria-describedby={buttons.reason ? "deploy-reason" : undefined}
+              onClick={() => props.onPress("now")}
+            >
+              <ZapIcon /> Deploy now
+            </Button>
+          </Tip>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Pinned at the top of the list: time since the last deploy, one in progress, items waiting. */
 export function DeploysRow(props: {
   readonly deploys: ReadonlyArray<Deploy>;
@@ -298,6 +381,8 @@ export function DeploysView(props: {
   readonly now: Date;
   /** #89: what holds Deploy back; with anything in it, Deploy opens Deploy anyway instead. */
   readonly gate: DeployGate;
+  /** The hub queues a press made while a deploy runs. */
+  readonly deployNext: boolean;
   readonly onRequest: (
     urgency: "wait" | "now",
     anyway?: DeployAnyway,
@@ -313,14 +398,22 @@ export function DeploysView(props: {
   const [anywayFor, setAnywayFor] = useState<"wait" | "now" | null>(null);
   const open = openDeploy(props.deploys);
   const waiting = readyToRelease(props.items, { releaseReady: props.releaseReady ?? null });
-  const past = props.deploys.filter((d) => d !== open).toReversed();
+  // The hub's own flag too: a hub without it refuses a press while a deploy runs.
+  const nextOn = useReleaseFlag(DEPLOY_NEXT_FLAG) && props.deployNext;
+  const buttons = deployButtons({
+    deploys: props.deploys,
+    gate: props.gate,
+    waiting: waiting.length,
+  });
+  const { queued } = buttons;
+  const past = props.deploys.filter((d) => d !== open && d !== queued).toReversed();
   const byNumber = new Map(props.items.map((item) => [item.number, item]));
   const run = (action: () => Promise<void>) => {
     setBusy(true);
     void action().finally(() => setBusy(false));
   };
   const canExpedite = open?.status === "requested" && open.urgency === "wait";
-  const heldBack = open === null && deployHeldBack(props.gate);
+  const heldBack = (nextOn ? buttons.canPress : open === null) && deployHeldBack(props.gate);
   // Held back: Deploy lists what hasn't passed and offers Deploy anyway (#89).
   // The press names the batch the hub's gate picked, so it can't land on an older one.
   const pressFor = pressBatch(props.gate, canExpedite);
@@ -355,31 +448,43 @@ export function DeploysView(props: {
       <div className="flex flex-wrap items-center gap-2">
         <RocketIcon className="size-5 text-primary" />
         <h2 className="flex-1 text-base font-semibold">Deploys</h2>
-        <Tip tip="Approves the batch waiting below (or your passed items); the agent finishes what it's doing, then deploys it">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy || open !== null}
-            onClick={() => press("wait")}
-          >
-            <RocketIcon /> Deploy when free
-          </Button>
-        </Tip>
-        <Tip
-          tip={
-            canExpedite
-              ? "Hurry the deploy already asked for: the agent pauses at the next safe point"
-              : "Approves the batch waiting below (or your passed items); the agent pauses at the next safe point and deploys it"
-          }
-        >
-          <Button
-            size="sm"
-            disabled={busy || (open !== null && !canExpedite)}
-            onClick={() => press("now")}
-          >
-            <ZapIcon /> {canExpedite ? "Expedite" : "Deploy now"}
-          </Button>
-        </Tip>
+        {nextOn ? (
+          <DeployNextButtons
+            buttons={buttons}
+            nextBatch={props.batches.find((b) => b.id === queued?.requestBatch)?.number ?? null}
+            busy={busy}
+            onPress={press}
+            onUndo={() => run(props.onCancel)}
+          />
+        ) : (
+          <>
+            <Tip tip="Approves the batch waiting below (or your passed items); the agent finishes what it's doing, then deploys it">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || open !== null}
+                onClick={() => press("wait")}
+              >
+                <RocketIcon /> Deploy when free
+              </Button>
+            </Tip>
+            <Tip
+              tip={
+                canExpedite
+                  ? "Hurry the deploy already asked for: the agent pauses at the next safe point"
+                  : "Approves the batch waiting below (or your passed items); the agent pauses at the next safe point and deploys it"
+              }
+            >
+              <Button
+                size="sm"
+                disabled={busy || (open !== null && !canExpedite)}
+                onClick={() => press("now")}
+              >
+                <ZapIcon /> {canExpedite ? "Expedite" : "Deploy now"}
+              </Button>
+            </Tip>
+          </>
+        )}
       </div>
 
       {anywayFor !== null && heldBack ? (
@@ -401,10 +506,18 @@ export function DeploysView(props: {
             <PackageCheckIcon className="size-3.5" /> Release batches
           </h3>
           <Tip tip="For when the batch step can't run (the dev thread can't propose): approves your passed items, logged as an override">
-            <Button size="xs" variant="ghost" disabled={busy || open !== null} onClick={override}>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={busy || (nextOn ? waiting.length === 0 : open !== null)}
+              onClick={override}
+            >
               Override…
             </Button>
           </Tip>
+          {nextOn && waiting.length === 0 ? (
+            <span className="text-2xs text-muted-foreground">No passed items to override with</span>
+          ) : null}
         </div>
         {pending.length === 0 ? (
           <p className="text-xs text-muted-foreground">
@@ -523,6 +636,15 @@ export function DeploysView(props: {
                   </span>
                 </div>
                 {deploy.summary ? <p className="mt-1">{deploy.summary}</p> : null}
+                {nextOn
+                  ? deploy.followUps.map(({ machine, installedAt }) => (
+                      <p key={machine} className="mt-0.5 text-muted-foreground">
+                        {installedAt
+                          ? `${machine} installed ${clock(installedAt)}`
+                          : `${machine} installs when its chat is idle`}
+                      </p>
+                    ))
+                  : null}
                 {deploy.items.length > 0 ? (
                   <p className="mt-1 text-muted-foreground">
                     {deploy.items

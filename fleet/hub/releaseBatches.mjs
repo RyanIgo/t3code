@@ -7,7 +7,14 @@ const MAX_LOG = 20;
 const MAX_ITEMS = 40;
 const MAX_TEXT = 500;
 
-import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
+import {
+  deployNextOn,
+  mayReleaseNow,
+  namedBatch,
+  runningDeploy,
+  supersededBy,
+  supersedeStale,
+} from "./deployPick.mjs";
 import { sameBuild } from "./handoffs.mjs";
 
 const HELPER_THREAD = /^[\w:%.-]{8,200}$/;
@@ -94,6 +101,8 @@ export function usableBatch(state, batchId, { fresh = false } = {}) {
         batch.status === "approved" &&
         (batchId ? batch.id === batchId || String(batch.number) === String(batchId) : true) &&
         (!batch.deploy || batch.deploy === open?.id) &&
+        // the running deploy's own batch isn't waiting for a press.
+        !(fresh && batch.deploy && batch.deploy === runningDeploy(state)?.id) &&
         // one whose items all went out in a later batch is stale, never deployed again.
         !(fresh && supersededBy(state, batch)),
     ) ?? null
@@ -464,12 +473,16 @@ function deployAnyway(state, body, { at, id, who, by }) {
 /**
  * Passed items no deploy has shipped yet: what a batch may carry. Only items a check actually
  * passed (a passed test card, or the auditor's confirmation) that aren't live already or
- * reverted: a Done set by hand with nothing tested, or one marked live, stays out.
+ * reverted: a Done set by hand with nothing tested, or one marked live, stays out. So does what
+ * the running deploy is shipping (it comes back if that deploy fails).
  */
-export const passedWaiting = (state) =>
-  (state.items ?? [])
+export const passedWaiting = (state) => {
+  const running = deployNextOn() ? runningDeploy(state) : null;
+  const shipping = new Set(running ? (namedBatch(state, running.batch)?.items ?? []) : []);
+  return (state.items ?? [])
     .filter(
       (item) =>
+        !shipping.has(item.number) &&
         itemPassed(item) &&
         !item.deployedAt &&
         !item.stashed &&
@@ -478,6 +491,7 @@ export const passedWaiting = (state) =>
         checkPassed(item),
     )
     .map((item) => item.number);
+};
 
 /**
  * Whether the item's latest check passed: the auditor confirmed its check, or its newest test
@@ -497,10 +511,11 @@ export function checkPassed(item) {
   return result?.outcome === "pass" && (!newest.editedAt || result.at >= newest.editedAt);
 }
 
-/** Ends each Deploy press that hasn't started and was for `batch`; logged on the batch. */
+/** Ends each Deploy press (queued ones too) that hasn't started and was for `batch`; logged on the batch. */
 function endPressesFor(state, batch, { at, who }) {
   for (const deploy of state.deploys ?? []) {
-    if (deploy.status !== "requested" || deploy.requestBatch !== batch.id) continue;
+    if (deploy.status !== "requested" && deploy.status !== "queued") continue;
+    if (deploy.requestBatch !== batch.id) continue;
     deploy.status = "cancelled";
     deploy.finishedAt = at;
     deploy.cancelReason = `batch #${batch.number} was withdrawn`;
@@ -653,14 +668,14 @@ export function finishBatch(state, deploy, { at, who, done }) {
 
 /**
  * The script gate (deploy-hub.sh, build-server.sh, update-machines.sh): whether batch `batchId`
- * may release now. Approved and either unused, or bound to the deploy that's running.
+ * may release now. Approved and either unused with no deploy running, or bound to the running one.
  */
 export function batchClearance(workItems, batchId) {
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const batch = (state?.batches ?? []).find((entry) => entry.id === batchId);
     if (!batch) continue;
-    const running = (state.deploys ?? []).find((deploy) => deploy.status === "running");
-    const ok = batch.status === "approved" && (!batch.deploy || batch.deploy === running?.id);
+    const running = runningDeploy(state);
+    const ok = mayReleaseNow(state, batch);
     return {
       ok,
       threadId,
@@ -677,7 +692,10 @@ export function batchClearance(workItems, batchId) {
       ...(ok
         ? {}
         : {
-            error: `Batch #${batch.number} is ${batch.status === "approved" ? "bound to a deploy that isn't running" : batch.status}.`,
+            error:
+              batch.status === "approved" && running
+                ? `Deploy #${running.number} is still running; batch #${batch.number} waits until it ends.`
+                : `Batch #${batch.number} is ${batch.status === "approved" ? "bound to a deploy that isn't running" : batch.status}.`,
           }),
     };
   }
@@ -697,15 +715,12 @@ export function handedBatch(state, actor) {
 /**
  * #84: for the release guard, the batches across every chat handed to release helper `thread`:
  * each with its dev thread, release branch and whether it may release now (approved and either
- * unused or bound to the deploy that's running).
+ * unused with no deploy running, or bound to the running one).
  */
 export function releaseHandoffs(workItems, thread) {
   const out = [];
   if (!thread) return out;
   for (const [devThread, state] of Object.entries(workItems ?? {})) {
-    const running = (state?.deploys ?? []).find(
-      (deploy) => deploy.status === "requested" || deploy.status === "running",
-    );
     for (const batch of state?.batches ?? []) {
       if (batch.releaseHelper?.thread !== thread) continue;
       out.push({
@@ -714,7 +729,7 @@ export function releaseHandoffs(workItems, thread) {
         number: batch.number,
         status: batch.status,
         release: batch.release ?? null,
-        usable: batch.status === "approved" && (!batch.deploy || batch.deploy === running?.id),
+        usable: mayReleaseNow(state, batch),
       });
     }
   }
