@@ -43,7 +43,14 @@ import {
   resolveCutBase,
 } from "./releaseCut.mjs";
 import { flagBody } from "./flagArgs.mjs";
-import { cardProblem, openAndSee, openCards, optionValues, withSignIn } from "./cardCheck.mjs";
+import {
+  cardProblem,
+  landsAddress,
+  openAndSee,
+  openCards,
+  optionValues,
+  withSignIn,
+} from "./cardCheck.mjs";
 import { deployDoneServerGap, hubServerCommit } from "./releaseChanges.mjs";
 
 function fail(message) {
@@ -940,7 +947,8 @@ async function items(sub, allArgs) {
   items status <#n> waiting|parked "<reason>"   # Waiting: on whom/what. Parked: when to pick it up.
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
   items note <#n> "<text>"                      # what you did, with the link to look at
-  items test <#n> "<what to check>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--pass "<what passing looks like>"] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
+  items test <#n> "<what to check>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--lands "<where the link ends>"] [--pass "<what passing looks like>"] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
+    # --lands: only when the app uses up or rewrites the link's values (?open=7 goes away); same host, never a general page
     # can't be opened from here (another app's login, Excel): --unchecked "<why>" instead of --see. A home or list page that is itself the thing tested: --screen "<why>". --signin adds the sign-in step
   items recheck                                  # opens every open card's link again and looks for its text; run it after a preview refresh. Failures are yours to fix, never Rigo's
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
@@ -1810,6 +1818,11 @@ async function checkedCard(body, { path, options, args, signin }) {
     fail("A test card needs the preview it runs on (--preview <the exact screen's url>).");
   if (!(options.build ?? old?.build))
     fail("A test card needs the build it checks (--build <commit sha>).");
+  // Where the old link ended says nothing about a new one.
+  const landsGiven = options.lands ?? (options.preview ? undefined : old?.check?.lands);
+  const lands =
+    landsGiven === undefined || "unchecked" in options ? null : landsAddress(landsGiven, preview);
+  if (lands?.error) fail(lands.error);
   if (old || !("unchecked" in options)) await requireCardChecks();
   const card = {
     ...body,
@@ -1819,9 +1832,23 @@ async function checkedCard(body, { path, options, args, signin }) {
   if ("unchecked" in options) return { ...card, unchecked: options.unchecked };
   const out = NodePath.join(tempFolder(), "card.png");
   const phone = where === "phone";
-  const seen = openAndSee({ url: preview, see, phone, out, screen: Boolean(screen) });
+  const seen = openAndSee({
+    url: preview,
+    see,
+    phone,
+    out,
+    lands: lands?.url ?? null,
+    screen: Boolean(screen),
+  });
   if (!seen.ok) fail(`Not posted. ${seen.error}`);
-  return { ...card, check: { url: preview, see, phone }, images: [await uploadPicture(out)] };
+  const images = [];
+  for (const picture of seen.pictures) images.push(await uploadPicture(picture));
+  return {
+    ...card,
+    check: { url: preview, see, phone, ...(lands ? { lands: lands.url } : {}) },
+    // The same picture twice is one file on the hub.
+    images: [...new Set(images)],
+  };
 }
 
 /** A folder for pictures, gone when this run ends, also when it ends in `fail`. */
@@ -1847,6 +1874,7 @@ async function confirmCard(sent, comment, post) {
   if (
     same(comment?.check?.see, sent.check.see) &&
     same(comment.images, sent.images) &&
+    comment.check.lands === sent.check.lands &&
     comment.preview === sent.check.url
   )
     return;
@@ -1882,10 +1910,12 @@ async function recheckCards(path) {
         see: card.check.see,
         phone: card.check.phone === true,
         out,
+        lands: card.check.lands ?? null,
         compareHome: false,
       });
       if (!seen.ok) failed += 1;
-      console.log(seen.ok ? `OK ${name}` : `FAILED ${name}: ${seen.error}`);
+      const ends = card.check.lands ? ` (lands on ${card.check.lands})` : "";
+      console.log(seen.ok ? `OK ${name}${ends}` : `FAILED ${name}${ends}: ${seen.error}`);
     }
   console.log(`${checked} checked, ${failed} failed.`);
   if (failed > 0)

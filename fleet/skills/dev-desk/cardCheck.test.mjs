@@ -10,7 +10,14 @@ import * as NodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { cardProblem, landedElsewhere, openCards, optionValues, withSignIn } from "./cardCheck.mjs";
+import {
+  cardProblem,
+  landedElsewhere,
+  landsAddress,
+  openCards,
+  optionValues,
+  withSignIn,
+} from "./cardCheck.mjs";
 
 const DESK = new URL("./desk.mjs", import.meta.url).pathname;
 const REPO = new URL("../../../", import.meta.url).pathname;
@@ -142,9 +149,29 @@ describe("where a link ended", () => {
       `${FLEET}/repos/t3code/items/3?chat=t2`,
       `${FLEET}/e1/t1?item=3`,
     ],
+    ["the link's own address when it should end elsewhere", SCREEN, `${SCREEN}/b`, `${SCREEN}/c`],
     ["nowhere it says", SCREEN, undefined],
-  ])("refuses %s", (_, link, landed) => {
-    expect(landedElsewhere(link, landed)).toContain(landed ?? "didn't say");
+  ])("refuses %s", (_, link, landed, lands) => {
+    expect(landedElsewhere(link, landed, lands)).toContain(landed ?? "didn't say");
+  });
+});
+
+describe("--lands, for a link whose values the app uses up", () => {
+  it.each([
+    [`${SCREEN}?open=7`, SCREEN],
+    [`${SCREEN}?tab=Overview`, `${SCREEN}?tab=overview`],
+  ])("%s may end on %s once the card says so, and the error says how", (link, landed) => {
+    expect(landedElsewhere(link, landed)).toContain(`add --lands "${landed}"`);
+    expect(landedElsewhere(link, landed)).not.toMatch(/link it directly;/);
+    expect(landedElsewhere(link, landed, landed)).toBeNull();
+    expect(landedElsewhere(link, "http://localhost:5293/sheets", landed)).toContain("to land on");
+  });
+  it("takes a path or a full address on the link's own host only", () => {
+    expect(landsAddress("/sheets?x=1", SCREEN)).toEqual({
+      url: "http://localhost:5293/sheets?x=1",
+    });
+    expect(landsAddress("https://example.com/", SCREEN).error).toMatch(/own host/);
+    expect(landsAddress("", SCREEN).error).toMatch(/--lands is the address/);
   });
 });
 
@@ -191,8 +218,10 @@ describe("items test", () => {
         const body = raw ? JSON.parse(raw) : null;
         requests.push({ method: req.method, url: req.url, body });
         res.writeHead(200, { "content-type": "application/json" });
+        const sent = body?.data ? Buffer.from(body.data, "base64").toString() : "";
+        const id = /^png(.)$/.exec(sent) ? `${sent.at(-1).repeat(24)}.png` : PICTURE;
         if (req.url === "/fleet/whoami") res.end(JSON.stringify(hubAnswers.whoami));
-        else if (req.url === "/fleet/workpages/images") res.end(JSON.stringify({ id: PICTURE }));
+        else if (req.url === "/fleet/workpages/images") res.end(JSON.stringify({ id }));
         else if (req.method === "GET") res.end(JSON.stringify({ items }));
         else {
           const item = { number: 1, title: "Sheets" };
@@ -210,6 +239,10 @@ describe("items test", () => {
 appendFileSync(${JSON.stringify(NodePath.join(dir, "looks"))}, JSON.stringify(process.argv.slice(2)) + "\\n");
 const answer = ${JSON.stringify(answer)};
 if (answer.ok) writeFileSync(process.argv[3], "png");
+if (answer.more) {
+  answer.pictures = [process.argv[3], process.argv[3] + ".2.png"];
+  writeFileSync(answer.pictures[1], "png" + answer.more);
+}
 const said = { url: process.argv[2], ...answer };
 console.log("SEEN " + (typeof answer === "string" ? answer : JSON.stringify(said)));`,
     );
@@ -265,6 +298,39 @@ console.log("SEEN " + (typeof answer === "string" ? answer : JSON.stringify(said
     expect(code).toBe(1);
     expect(stderr).toMatch(/Not posted\..*shows: Sign in/);
     expect(requests.map((request) => request.url)).toEqual(["/fleet/whoami"]);
+  });
+
+  it("puts every picture the check took on the card", async () => {
+    const { code } = await desk([...base, "--see", "Sheet A-101"], { ok: true, more: "d" });
+    expect(code).toBe(0);
+    expect(posts()[0].body.images).toEqual([PICTURE, `${"d".repeat(24)}.png`]);
+  });
+
+  it("--lands goes to the check, the card and a recheck; a new link drops it", async () => {
+    const link = `${SCREEN}?open=7`;
+    const ended = { ok: true, url: SCREEN };
+    const first = ["test", "1", good.text, "--build", "a1b2c3d", "--preview", link];
+    const see = ["--see", "Sheet A-101"];
+    const { code } = await desk([...first, ...see, "--lands", "/sheets/A-101"], ended);
+    expect(code).toBe(0);
+    expect(looks()[0]).toEqual(expect.arrayContaining(["--lands", SCREEN]));
+    expect(posts()[0].body.check).toMatchObject({ url: link, lands: SCREEN });
+    server.close();
+
+    const check = { see: ["Sheet A-101"], lands: SCREEN };
+    items = [
+      { id: "i1", number: 1, status: "test", comments: [savedCard({ preview: link, check })] },
+    ];
+    const again = await desk(["recheck"], ended);
+    expect(again.stdout).toContain(`(lands on ${SCREEN})`);
+    expect(again.code).toBe(0);
+    server.close();
+    await desk(["test", "1", "--replace", "card0", "--build", "b2c3d4e"], ended);
+    expect(posts()[1].body.check.lands).toBe(SCREEN);
+    server.close();
+    const moved = ["test", "1", "--replace", "card0", "--preview", `${SCREEN}/b`];
+    await desk(moved);
+    expect(posts()[2].body.check.lands).toBeUndefined();
   });
 
   it("posts nothing when the link ended on another address", async () => {
@@ -421,14 +487,40 @@ const chromium = (() => {
 
 // Needs Playwright's Chromium, which not every machine has.
 describe.skipIf(chromium === null)("the browser check itself", () => {
+  // What a busy page has besides the thing tested.
+  const FULL = `<p>${"Other words. ".repeat(40)}</p>`;
+  const cover = (style, words = "") =>
+    `<h1>Sheet J-100</h1>${FULL}<div style="position:fixed;inset:0;${style}">${words}</div>`;
+  const PAGES = {
+    "/covered": cover("background:#fff", "<h2>Session expired</h2>Sign in"),
+    "/covered-unclickable": cover("background:#fff;pointer-events:none"),
+    "/covered-dim": cover("background:rgba(0,0,0,.5)"),
+    "/dialog": `<h1>Sheet J-100</h1>${FULL}<dialog>Sign in</dialog><script>document.querySelector("dialog").showModal()</script>`,
+    "/faded": `<div style="opacity:0"><h1>Sheet J-100</h1></div>${FULL}`,
+    "/no-sheet": `${FULL}<p>No sheet called Sheet J-100</p>`,
+    "/deleted": `${FULL}<p><b>Sheet J-100</b> is unavailable or was deleted</p>`,
+    "/not-allowed": "<h1>Sheet J-100</h1><p>You don't have permission to view this sheet</p>",
+    "/stretched": `<div style="position:relative"><h1>Sheet J-100</h1><a href="/" style="position:absolute;inset:0"></a></div>${FULL}`,
+    "/veil": `<h1>Sheet J-100</h1>${FULL}<div style="position:fixed;inset:0;pointer-events:none"></div>`,
+    "/framed": `${FULL}<iframe srcdoc="<h1>Sheet J-100</h1>"></iframe>`,
+    "/framed-covered": cover("background:#fff").replace(
+      "<h1>Sheet J-100</h1>",
+      `<iframe srcdoc="<h1>Sheet J-100</h1>"></iframe>`,
+    ),
+    "/vendors": `<h2>Vendors not found in Spectrum (2)</h2><h1>Sheet J-100</h1>${FULL}`,
+    "/task": `<h1>Sheets</h1>${FULL}<aside><h2>Sheet J-100</h2></aside>`,
+    "/task-rows": `<h1>Sheets</h1>${FULL}<aside><button>Sheet J-100</button><a href="/">Sheet J-100</a></aside>`,
+    "/far": `<body style="background:#fff"><h1>Sheet J-100</h1><h2>Right below</h2><div style="height:3000px"></div><h2>Far down</h2>`,
+  };
   const site = () =>
     serve((req, res) => {
       const pages = {
+        ...PAGES,
         "/": "<nav>Drawings</nav><script>setTimeout(() => document.body.append('Pinned: Sheet B-200'), 900)</script>",
         "/sheets/A-101": "<nav>Drawings</nav><h1>Sheet <b>A-101</b></h1><p hidden>Secret note</p>",
         "/sheets/B-200": "<nav>Drawings</nav><h1>Sheet B-200</h1>",
         "/listed":
-          "<nav>Sheet D-400</nav><aside>Sheet D-400</aside><div data-side-list>Sheet D-400</div><h1>Sheets</h1>",
+          "<nav>Sheet D-400</nav><aside><ul><li>Sheet D-400</li></ul></aside><div data-side-list>Sheet D-400</div><h1>Sheets</h1>",
         "/late-list":
           "<h1>Sheet E-500</h1><script>history.replaceState(null, '', '/sheets')</script>",
         "/crumbs": "<nav aria-label='Breadcrumb'>Sheets › Sheet H-800</nav>",
@@ -514,7 +606,7 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
     expect(await look(`${base}/listed`, "--see", "Sheet D-400")).toMatchObject({
       ok: false,
       picture: false,
-      error: expect.stringMatching(/side lists don't count/),
+      error: expect.stringMatching(/side lists and covered text don't count/),
     });
     // Breadcrumbs say which screen is open.
     expect(await look(`${base}/crumbs`, "--see", "Sheet H-800")).toMatchObject({ ok: true });
@@ -526,21 +618,62 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
       expect(await look(`${base}${path}`, "--see", "Sheet F-600")).toMatchObject({
         ok: false,
         picture: false,
-        error: expect.stringMatching(/not-found or error page/),
+        error: expect.stringMatching(/not-found, error or sign-in page/),
       });
     expect(await look(`${base}/gone`, "--see", "Sheet F-600 not found")).toMatchObject({
       ok: true,
     });
   });
 
-  it("outlines what it saw in the picture", async () => {
+  const J = ["--see", "Sheet J-100"];
+  it.each([
+    "/covered",
+    "/covered-unclickable",
+    "/covered-dim",
+    "/dialog",
+    "/faded",
+    "/framed-covered",
+    "/task-rows",
+  ])("refuses words that can't be read: %s", async (path) => {
     const base = await site();
-    const shot = await look(`${base}/outlined`, "--see", "Sheet G-700");
+    expect(await look(`${base}${path}`, ...J)).toMatchObject({
+      ok: false,
+      picture: false,
+      error: expect.stringMatching(/Not readable/),
+    });
+  });
+
+  it.each(["/no-sheet", "/deleted", "/not-allowed"])("refuses a page saying %s", async (path) => {
+    const base = await site();
+    expect(await look(`${base}${path}`, ...J)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/not-found, error or sign-in page/),
+    });
+  });
+
+  it.each(["/stretched", "/veil", "/framed", "/vendors", "/task"])(
+    "takes words that can be read on a full page: %s",
+    async (path) => {
+      const base = await site();
+      expect(await look(`${base}${path}`, ...J)).toMatchObject({ ok: true });
+    },
+  );
+
+  it("takes another picture for a text out of view, one for those seen together", async () => {
+    const base = await site();
+    const shot = await look(`${base}/far`, ...J, "--see", "Right below", "--see", "Far down");
+    expect(shot).toMatchObject({ ok: true, url: `${base}/far` });
+    expect(shot.pictures).toEqual([shot.file, shot.file.replace(/png$/, "2.png")]);
+    for (const file of shot.pictures) expect(await outlined(file)).toBeGreaterThan(500);
+  });
+
+  /** How many dots of a picture have the outline's colour. */
+  async function outlined(file) {
     const require = NodeModule.createRequire(NodePath.join(REPO, "apps/web/package.json"));
     const browser = await require("playwright").chromium.launch();
     try {
       const page = await browser.newPage();
-      const red = await page.evaluate(async (data) => {
+      return await page.evaluate(async (data) => {
         const image = new Image();
         image.src = `data:image/png;base64,${data}`;
         await image.decode();
@@ -552,10 +685,16 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
         for (let at = 0; at < dots.length; at += 4)
           if (dots[at] === 225 && dots[at + 1] === 29 && dots[at + 2] === 72) count += 1;
         return count;
-      }, NodeFS.readFileSync(shot.file).toString("base64"));
-      expect(red).toBeGreaterThan(500);
+      }, NodeFS.readFileSync(file).toString("base64"));
     } finally {
       await browser.close();
     }
+  }
+
+  it("outlines what it saw in the picture", async () => {
+    const base = await site();
+    const shot = await look(`${base}/outlined`, "--see", "Sheet G-700");
+    expect(shot.pictures).toEqual([shot.file]);
+    expect(await outlined(shot.file)).toBeGreaterThan(500);
   });
 });

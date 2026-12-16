@@ -87,6 +87,17 @@ export function cardCheck(body, { preview, where, pictures, at, repo = null, rul
     if (pictures.length === 0)
       return { error: "A checked card carries the picture of what was seen." };
     check = { at, see, phone: body.check.phone === true };
+    // Where the link ends, when the app uses up or rewrites its values: still a screen of that app.
+    if (body.check.lands) {
+      const lands = line(body.check.lands);
+      const to = URL.canParse(lands) ? new URL(lands) : null;
+      if (!to || to.host !== new URL(preview).host)
+        return { error: "--lands is a full address on the card's own host." };
+      const general = generalLink(lands, { repo });
+      if (general && !screen)
+        return { error: `--lands names the exact screen the link ends on: ${general}.` };
+      check.lands = lands;
+    }
   }
   if (check && unchecked)
     return { error: "A card is either checked (--see) or not (--unchecked), never both." };

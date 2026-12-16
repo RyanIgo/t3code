@@ -132,10 +132,11 @@ function sameFleetItem(from, to) {
 /**
  * Why the address a link ended on isn't the screen it names, or null when it is: another host,
  * path or #/route, or a value of the link changed or gone. Values the page added are fine.
+ * `lands` is where the card says its link ends, for an app that uses up or rewrites its values.
  */
-export function landedElsewhere(link, landed) {
+export function landedElsewhere(link, landed, lands = null) {
   if (!landed) return `${link} didn't say which address it ended on.`;
-  const [from, to] = [new URL(link), new URL(landed)];
+  const [from, to] = [new URL(lands ?? link, link), new URL(landed)];
   const [asked, got] = [hashRoute(from), hashRoute(to)];
   // An anchor the page adds to a link without one is the same screen; a #/route isn't.
   const sameRoute = asked.path === got.path || (!asked.path && !to.hash.startsWith("#/"));
@@ -148,7 +149,28 @@ export function landedElsewhere(link, landed) {
     (samePlace || sameFleetItem(from, to))
   )
     return null;
-  return `The link moved on to another address: ${landed} (asked for ${link}). If that is the screen to test, link it directly; otherwise fix the link or the preview's data.`;
+  const moved = `The link moved on to another address: ${landed} (asked for ${link}${lands ? `, to land on ${lands}` : ""}).`;
+  // Only its values differ: linking where it ended would open the page without them.
+  if (from.host === to.host && trimmed(from) === trimmed(to) && asked.path === got.path)
+    return `${moved} If the app uses up or rewrites the link's values and this is still the screen to test, keep the link and add --lands "${landed}"; otherwise fix the link or the preview's data.`;
+  return `${moved} If that is the screen to test, link it directly (or, when only this link opens it, add --lands "<that address>" on the same host); otherwise fix the link or the preview's data.`;
+}
+
+/** Where `--lands` says the link ends, in full, or `{ error }`: an address on the link's own host. */
+export function landsAddress(lands, preview) {
+  let to;
+  try {
+    to = new URL(lands, preview);
+  } catch {
+    to = null;
+  }
+  if (!String(lands).trim() || !to || !/^https?:$/.test(to.protocol))
+    return { error: '--lands is the address the link ends on (--lands "<address>").' };
+  if (to.host !== new URL(preview).host)
+    return {
+      error: `--lands stays on the link's own host (${new URL(preview).host}), not ${to.host}.`,
+    };
+  return { url: to.href };
 }
 
 /** The t3code checkout's browser script: beside this file in the repo, else ~/t3code. */
@@ -167,7 +189,7 @@ function lookScript() {
 }
 
 /** The browser script's answer about `url`; one that can't be read is a failed check. */
-function readAnswer(raw, url) {
+function readAnswer(raw, url, lands) {
   let answer = null;
   try {
     answer = JSON.parse(raw);
@@ -180,7 +202,7 @@ function readAnswer(raw, url) {
   // Looked at here too: an older checkout's script passes a link that moved on.
   let moved;
   try {
-    moved = landedElsewhere(url, answer.url);
+    moved = landedElsewhere(url, answer.url, lands);
   } catch {
     moved = `The browser check ended on an address that can't be read: ${String(answer.url)}`;
   }
@@ -188,11 +210,20 @@ function readAnswer(raw, url) {
 }
 
 /**
- * Opens `url` and looks for every `see` text: `{ ok: true }` with the picture written to `out`, or
- * `{ ok: false, error }` saying what the page showed or where else the link led. `compareHome` also refuses text the site's
- * home page shows; `screen` lets the home page itself be the thing tested.
+ * Opens `url` and looks for every `see` text: `{ ok: true, pictures }` (files, the first is `out`),
+ * or `{ ok: false, error }` saying what the page showed or where else the link led. `lands` is where
+ * the link may end; `compareHome` also refuses text the site's home page shows; `screen` lets the
+ * home page itself be the thing tested.
  */
-export function openAndSee({ url, see, phone, out, compareHome = true, screen = false }) {
+export function openAndSee({
+  url,
+  see,
+  phone,
+  out,
+  lands = null,
+  compareHome = true,
+  screen = false,
+}) {
   const script = lookScript();
   if (!script)
     return {
@@ -207,6 +238,7 @@ export function openAndSee({ url, see, phone, out, compareHome = true, screen = 
       url,
       out,
       ...see.flatMap((text) => ["--see", text]),
+      ...(lands ? ["--lands", lands] : []),
       ...(phone ? ["--phone"] : []),
       ...(compareHome ? ["--not-home"] : []),
       ...(screen ? ["--home-is-it"] : []),
@@ -214,7 +246,7 @@ export function openAndSee({ url, see, phone, out, compareHome = true, screen = 
     { encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 8 * 1024 * 1024 },
   );
   const answer = /^SEEN (.+)$/m.exec(run.stdout ?? "")?.[1];
-  if (answer) return readAnswer(answer, url);
+  if (answer) return { pictures: [out], ...readAnswer(answer, url, lands) };
   return {
     ok: false,
     error: `The browser check didn't run: ${(run.stderr || run.error?.message || "no answer (an older fleet/dev-look.mjs? pull the t3code checkout)").trim().slice(0, 600)}`,

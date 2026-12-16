@@ -168,8 +168,11 @@ function openInBrowser(url: string): void {
  * Tells this chat's browser which card is on screen (usePageLinks): `open` shows its screen there;
  * otherwise a card's screen already there moves to this card's, or closes when it has none.
  */
-function cardInBrowser(card: string | null, url: string | null, open: boolean): void {
-  window.postMessage({ type: "t3-fleet:card-screen", card, url, open }, window.location.origin);
+function cardInBrowser(chat: string, card: string | null, url: string | null, open: boolean): void {
+  window.postMessage(
+    { type: "t3-fleet:card-screen", chat, card, url, open },
+    window.location.origin,
+  );
 }
 
 /** Where this view opens a link beside the item: the chat's browser, or the hub home's own pane. */
@@ -360,12 +363,12 @@ function WorkItemsOnHub(props: {
       ? setPaneUrl
       : (url: string) =>
           cardKey !== null && url === cardUrl
-            ? cardInBrowser(cardKey, url, true)
+            ? cardInBrowser(threadId, cardKey, url, true)
             : openInBrowser(url));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the chat's browser is another part of the window: it is told which card is on screen
   useEffect(() => {
-    if (exactScreen && inBrowser && loaded) cardInBrowser(cardKey, cardUrl, false);
-  }, [exactScreen, inBrowser, loaded, cardKey, cardUrl]);
+    if (exactScreen && inBrowser && loaded) cardInBrowser(threadId, cardKey, cardUrl, false);
+  }, [threadId, exactScreen, inBrowser, loaded, cardKey, cardUrl]);
   // Where "next" goes: the next item that needs Rigo, else the next open item in the list.
   const others = groups
     .filter((group) => !FOLDED_GROUPS.has(group.id) && !MUTED_GROUPS.has(group.id))

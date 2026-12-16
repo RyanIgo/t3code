@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 
@@ -29,6 +30,8 @@ export function pageLinkFrom(data: unknown): { url: string; split: boolean } | n
 }
 
 interface CardScreenMessage {
+  /** The chat whose Work Items say it. */
+  readonly chat: string;
   /** The card on screen in Work Items (null: none), and its screen. */
   readonly card: string | null;
   readonly url: string | null;
@@ -39,15 +42,48 @@ interface CardScreenMessage {
 /** Work Items' word on the card on screen, or null for any other message. */
 export function cardScreenFrom(data: unknown): CardScreenMessage | null {
   if (typeof data !== "object" || data === null) return null;
-  const { type, card, url, open } = data as Record<string, unknown>;
-  if (type !== "t3-fleet:card-screen") return null;
+  const { type, chat, card, url, open } = data as Record<string, unknown>;
+  if (type !== "t3-fleet:card-screen" || typeof chat !== "string") return null;
   const link = pageLinkFrom({ type: "t3-fleet:open-link", url });
   return {
+    chat,
     card: typeof card === "string" ? card : null,
     url: link?.url ?? null,
     open: open === true,
   };
 }
+
+interface CardTab {
+  readonly id: string;
+  readonly card: string | null;
+}
+
+/** A chat's card tab, kept for this window so a reload or another chat doesn't lose it. */
+export function cardTabMemory(chat: string, storage: Pick<Storage, "getItem" | "setItem">) {
+  const key = `t3-fleet:card-tab:${chat}`;
+  return {
+    load: (): CardTab | null => {
+      try {
+        const saved = JSON.parse(storage.getItem(key) ?? "null") as Partial<CardTab> | null;
+        if (typeof saved?.id !== "string") return null;
+        return { id: saved.id, card: typeof saved.card === "string" ? saved.card : null };
+      } catch {
+        return null;
+      }
+    },
+    save: (tab: CardTab | null): void => {
+      try {
+        storage.setItem(key, JSON.stringify(tab));
+      } catch {
+        // Full or blocked storage: the tab is only followed until the next reload.
+      }
+    },
+  };
+}
+
+/** How long a reloaded window may take to get its browser tabs back from the chat's machine. */
+const TABS_BACK_MS = 15_000;
+const TABS_LOOK_MS = 100;
 
 /**
  * The one browser tab that shows a test card's screen: opened by the card's button, then moved
@@ -58,19 +94,36 @@ export function createCardTab(browser: {
   readonly open: (url: string) => Promise<string | null>;
   readonly close: (tabId: string) => Promise<void>;
   readonly has: (tabId: string) => boolean;
-}): (message: CardScreenMessage) => Promise<void> {
-  let tab: { readonly id: string; readonly card: string | null } | null = null;
-  const follow = async ({ card, url, open }: CardScreenMessage) => {
-    const shown = tab !== null && browser.has(tab.id) ? tab : null;
-    if (!open && (shown === null || shown.card === card)) return;
-    tab = null;
+  readonly memory: ReturnType<typeof cardTabMemory>;
+  readonly tabsBackMs?: number;
+}): (message: Omit<CardScreenMessage, "chat">) => Promise<void> {
+  let tab = browser.memory.load();
+  const keep = (next: CardTab | null) => {
+    tab = next;
+    browser.memory.save(next);
+  };
+  // After a reload the tab it remembers may come back a little later.
+  const until = Date.now() + (browser.tabsBackMs ?? TABS_BACK_MS);
+  const isBack = async (id: string) => {
+    while (!browser.has(id)) {
+      if (Date.now() >= until) return false;
+      await new Promise((resolve) => setTimeout(resolve, TABS_LOOK_MS));
+    }
+    return true;
+  };
+  const follow = async ({ card, url, open }: Omit<CardScreenMessage, "chat">) => {
+    const last = tab;
+    if (!open && (last === null || last.card === card || !(await isBack(last.id)))) return;
     const id = url === null ? null : await browser.open(url);
-    if (id !== null) tab = { id, card };
-    if (shown !== null && shown.id !== id) await browser.close(shown.id);
+    keep(id === null ? null : { id, card });
+    if (last === null || last.id === id) return;
+    if (browser.has(last.id)) await browser.close(last.id);
+    // His own press doesn't wait for the old tab; it closes when it comes back.
+    else void isBack(last.id).then((back) => (back ? browser.close(last.id) : undefined));
   };
   // One at a time: a card that changes while a tab opens must find that tab.
-  let last = Promise.resolve();
-  return (message) => (last = last.then(() => follow(message)).catch(() => undefined));
+  let queue = Promise.resolve();
+  return (message) => (queue = queue.then(() => follow(message)).catch(() => undefined));
 }
 
 /** Fleet fork: a link clicked or "Open"ed on the Page opens a PR in T3's PR panel, anything else in this chat's embedded browser. */
@@ -81,7 +134,8 @@ export function usePageLinks(
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const closePreview = useAtomCommand(previewEnvironment.close, { reportFailure: false });
   const openChangeRequest = useOpenChangeRequestLink(threadRef);
-  const open = useEffectEvent(async (url: string): Promise<string | null> => {
+  // A card's tab belongs to the chat it was asked in, also when he moves to another meanwhile.
+  const open = useEffectEvent(async (url: string, chat = threadRef): Promise<string | null> => {
     // A pull request link opens T3's own pull request panel, as it does from the chat.
     const asClick = { preventDefault() {}, stopPropagation() {}, metaKey: false, ctrlKey: false };
     if (openChangeRequest(asClick, url)) return null;
@@ -91,38 +145,49 @@ export function usePageLinks(
       window.open(url, "_blank", "noopener");
       return null;
     }
-    const result = await openUrlInPreview({ threadRef, url, openPreview }).catch(() => null);
+    const result = await openUrlInPreview({ threadRef: chat, url, openPreview }).catch(() => null);
     if (result?._tag === "Success") {
-      recordVisitForThread(threadRef, url);
-      return readThreadPreviewState(rightPanelHostRef(threadRef)).activeTabId;
+      recordVisitForThread(chat, url);
+      return readThreadPreviewState(rightPanelHostRef(chat)).activeTabId;
     }
     // No browser for this chat (or it failed): a normal tab still gets him there.
     window.open(url, "_blank", "noopener");
     return null;
   });
-  const close = useEffectEvent(async (tabId: string) => {
-    const host = rightPanelHostRef(threadRef);
+  const close = useEffectEvent(async (tabId: string, chat: ScopedThreadRef) => {
+    const host = rightPanelHostRef(chat);
     const snapshot = readThreadPreviewState(host).sessions[tabId] ?? null;
     const result = await closePreviewSession({ closePreview, snapshot, tabId, threadRef: host });
     if (result._tag === "Success")
       useRightPanelStore.getState().closeSurface(host, `browser:${tabId}`);
   });
-  const has = useEffectEvent(
-    (tabId: string) => readThreadPreviewState(rightPanelHostRef(threadRef)).sessions[tabId] != null,
+  const cardTabOf = useEffectEvent(
+    (tabs: Map<string, ReturnType<typeof createCardTab>>, from: string) => {
+      const chat = threadRef;
+      // Said just before he moved to another chat: not about this one's tab.
+      if (from !== chat.threadId) return null;
+      const key = scopedThreadKey(chat);
+      const known = tabs.get(key);
+      if (known) return known;
+      const made = createCardTab({
+        open: (url) => open(url, chat),
+        close: (tabId) => close(tabId, chat),
+        has: (tabId) => readThreadPreviewState(rightPanelHostRef(chat)).sessions[tabId] != null,
+        memory: cardTabMemory(key, window.sessionStorage),
+      });
+      tabs.set(key, made);
+      return made;
+    },
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the Page editor (an iframe) asking to open a link
   useEffect(() => {
     if (!enabled) return;
-    const cardTab = createCardTab({
-      open: (url) => open(url),
-      close: (tabId) => close(tabId),
-      has: (tabId) => has(tabId),
-    });
+    const cardTabs = new Map<string, ReturnType<typeof createCardTab>>();
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       const shown = cardScreenFrom(event.data);
-      if (shown) return void cardTab(shown);
+      if (shown) return void cardTabOf(cardTabs, shown.chat)?.(shown);
       const link = pageLinkFrom(event.data);
       // Shift+Open on the Page: split screen beside this window, for a site the embedded browser can't show.
       if (link?.split) openSplitWindow(link.url);

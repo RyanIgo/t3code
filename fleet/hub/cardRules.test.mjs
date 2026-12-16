@@ -129,6 +129,19 @@ describe("the check record", () => {
     expect(comment.unchecked).toBe("Excel add-in");
     expect(comment.check).toBeUndefined();
   });
+  it("keeps where the link ends, on the card's own host and never a general page", () => {
+    const link = `${OTHER_APP}/jobs?open=7`;
+    const at = (lands, more = {}) => {
+      const sent = checked(link);
+      return post({ preview: link, ...sent, check: { ...sent.check, lands }, ...more }, false);
+    };
+    expect(at(`${OTHER_APP}/jobs`).comment.check.lands).toBe(`${OTHER_APP}/jobs`);
+    expect(post(checked()).comment.check.lands).toBeUndefined();
+    expect(at(`${HOST}/jobs`).error).toMatch(/own host/);
+    expect(at("/jobs").error).toMatch(/full address/);
+    expect(at(`${OTHER_APP}/`).error).toMatch(/front page/);
+    expect(at(`${OTHER_APP}/`, { screen: "Home changed" }).error).toBeUndefined();
+  });
   it.each([false, true])("refuses a false claim of a check (rules on: %s)", (rules) => {
     expect(post({ check: { url: SCREEN, see: ["Rotate"] } }, rules).error).toMatch(/picture/);
     expect(post(checked(SCREEN, []), rules).error).toMatch(/1 to 10 texts/);

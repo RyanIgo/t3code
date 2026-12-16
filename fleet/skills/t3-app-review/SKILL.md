@@ -30,7 +30,7 @@ retired). Each check is one card on the item it tests, with Pass / Fail and a no
      machine, with the folder, the secret provider and the port, e.g.
      `cd ~/code/app/.t3/worktrees/fix-42 && doppler run -- npm run dev -- --port 5190`.
 2. **Post one test card per check** with dev-desk, only what this change touched:
-   `items test <#n> "<what to do>" --build <sha> --preview <the exact screen> --see "<text only that screen shows>" --pass "<what passing looks like>" --where computer|phone`.
+   `items test <#n> "<what to do>" --build <sha> --preview <the exact screen> --see "<text only the open record shows>" --pass "<what passing looks like>" --where computer|phone`.
    - Layout: a short title line, then one numbered step per line ("do this → you see that"),
      at most 6; `--pass` as one or two `-` bullets. No run-on sentences (dev-desk REFERENCE.md,
      Cards).

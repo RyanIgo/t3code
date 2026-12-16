@@ -45,7 +45,8 @@ Check facts yourself (git, the live build, the hub); never take an agent's word 
    Test cards that don't point at the preview, or that no longer open what they say: run
    `desk items recheck --chat <dev thread id>` for each chat with open cards (it only reads); a
    failed card the dev thread left standing after its last refresh is `drift`. An `--unchecked`
-   card whose page opens fine from here is too. A helper that deployed or posted cards, or a
+   card whose page opens fine from here is too, unless its reason is a menu, a side list or a
+   sign-in: the tool can't check those, so that is not drift. A helper that deployed or posted cards, or a
    helper question that reached Rigo without its dev thread escalating it (#74).
    **Deploy anyway is not a break (#89):** a batch with `bypass` (the bundle's `bypasses`) is
    Rigo's logged choice to ship unpassed items, with his reason. Count them in your reply as
