@@ -30,6 +30,27 @@ import { changeWorkItems } from "../workItems/workItemsStore";
 /** An ask he can answer here; a chat stopped on a prompt of its own is answered in that chat. */
 const answerable = (ask: WaitingAsk) => ask.need?.chatWaiting === undefined;
 
+/** Records the drafts in order and stops at the first that fails; what went stays recorded. */
+async function recordAll(
+  threadId: string,
+  asks: ReadonlyArray<WaitingAsk>,
+  drafts: ReadonlyMap<string, Draft>,
+  onRecorded: (key: string) => void,
+): Promise<{ readonly sent: number; readonly error: unknown }> {
+  let sent = 0;
+  try {
+    for (const ask of asks) {
+      // One at a time: each write changes the item the next one is read against.
+      await recordDraft(threadId, ask, drafts.get(ask.key) ?? NO_DRAFT);
+      sent += 1;
+      onRecorded(ask.key);
+    }
+    return { sent, error: null };
+  } catch (error) {
+    return { sent, error };
+  }
+}
+
 /**
  * Fleet fork: everything an item waits on Rigo for, in one place above where he answers: the one
  * in focus in full, the rest a line each. He picks on as many as he likes and one Send records
@@ -60,24 +81,18 @@ export function AnswerStack(props: {
   const put = (key: string, change: (draft: Draft) => Draft) =>
     setDrafts((all) => new Map(all).set(key, change(all.get(key) ?? NO_DRAFT)));
   const send = async () => {
-    let sent = 0;
-    try {
-      for (const entry of ready) {
-        // One at a time: each write changes the item the next one is read against.
-        await recordDraft(threadId, entry, drafts.get(entry.key)!);
-        sent += 1;
-        setDrafts((all) => new Map([...all].filter(([key]) => key !== entry.key)));
-      }
-      props.onFocus(null);
-    } finally {
-      if (sent > 0) {
-        await props.onSaved?.();
-        toastManager.add({
-          type: "success",
-          title: sent === 1 ? "Sent. The agent has it." : `${sent} answers sent.`,
-        });
-      }
+    const { sent, error } = await recordAll(threadId, ready, drafts, (key) =>
+      setDrafts((all) => new Map([...all].filter(([other]) => other !== key))),
+    );
+    if (sent > 0) {
+      await props.onSaved?.();
+      toastManager.add({
+        type: "success",
+        title: sent === 1 ? "Sent. The agent has it." : `${sent} answers sent.`,
+      });
     }
+    if (error) failToast(error);
+    else props.onFocus(null);
   };
   const press = () => {
     if (busy || ready.length === 0 || unfinished) return;
