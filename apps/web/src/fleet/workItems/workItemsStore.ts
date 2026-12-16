@@ -74,8 +74,6 @@ interface Store {
   raw: Record<string, unknown> | null;
   /** Items open here, which the lean list sends whole (with their history). */
   full: Set<string>;
-  /** Flag below: follow the other chats this read shows, and re-read during a release. */
-  follow: boolean;
   /**
    * Other chats whose saves change this read: the chat the hub answered for (a chat its
    * record moved away from reads the new one) and the dev threads that handed this chat a batch.
@@ -95,9 +93,6 @@ export const WRITE_TIMEOUT_MS = 15_000;
 /** #94: what a timed-out change says (the store re-reads, so the screen shows what the hub has). */
 export const WRITE_TIMEOUT_MESSAGE =
   "The hub didn't answer in 15 s. Showing what it has now; try again if your change isn't there.";
-
-/** Release flag: the Deploys view updates live while a release runs. */
-const FOLLOW_RELEASE_FLAG = "b583fd0c9580";
 
 /** How often the poll looks; each case below reads only when its own interval has passed. */
 const REFRESH_MS = 2000;
@@ -139,7 +134,6 @@ function storeOf(threadId: string): Store {
       etag: null,
       raw: null,
       full: new Set(),
-      follow: false,
       alsoThreads: [],
     };
     stores.set(threadId, store);
@@ -304,11 +298,6 @@ export function setQuietRefresh(threadId: string, quiet: boolean) {
   storeOf(threadId).quiet = quiet;
 }
 
-/** Test hook: the follow-release flag on or off for one chat's store (the view sets it from the flag). */
-export function setFollowRelease(threadId: string, follow: boolean) {
-  storeOf(threadId).follow = follow;
-}
-
 /** #94: Retry after a failed read. */
 export const retryWorkItems = (threadId: string): Promise<void> => load(threadId);
 
@@ -323,8 +312,7 @@ async function followBurst(threadId: string, burst: HubBurst): Promise<void> {
   if (before !== null) await before.catch(() => undefined);
   const touched =
     burstTouchesChat(burst, threadId, store.app, store.rev) ||
-    (store.follow &&
-      store.alsoThreads.some((other) => burstTouchesChat(burst, other, null, store.rev)));
+    store.alsoThreads.some((other) => burstTouchesChat(burst, other, null, store.rev));
   if (touched) await load(threadId);
 }
 
@@ -334,7 +322,7 @@ function poll(threadId: string) {
   const since = Date.now() - store.lastReadAt;
   // A release in flight is followed closely even with the stream up (a hub restart mid
   // release can drop its events); an unchanged list answers 304.
-  if (store.follow && openDeploy(store.meta.deploys) !== null) {
+  if (openDeploy(store.meta.deploys) !== null) {
     // One at a time: a slow read isn't stacked with another behind it.
     if (since >= RELEASE_REFRESH_MS && store.inFlight === null) void load(threadId);
     return;
@@ -442,7 +430,6 @@ export function useWorkItems(threadId: string): {
 } {
   // The store lives outside React, so the view hands it the flag before it subscribes.
   storeOf(threadId).quiet = useReleaseFlag(QUIET_REFRESH_FLAG);
-  storeOf(threadId).follow = useReleaseFlag(FOLLOW_RELEASE_FLAG);
   useSyncExternalStore(
     (listener) => subscribe(threadId, listener),
     () => storeOf(threadId).version,

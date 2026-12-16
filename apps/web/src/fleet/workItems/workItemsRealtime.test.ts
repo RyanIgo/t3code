@@ -22,7 +22,7 @@ vi.mock("../hubEvents", () => ({
   },
 }));
 
-const { changeWorkItems, freshWorkItems, setFollowRelease, watchWorkItems, workItemsStatus } =
+const { changeWorkItems, freshWorkItems, watchWorkItems, workItemsStatus } =
   await import("./workItemsStore");
 
 const saveOf = (thread: string, rev: number): readonly HubStreamEvent[] => [
@@ -151,7 +151,6 @@ describe("#181 Deploys follow the release live", () => {
 
   it("a chat its record moved away from re-reads on the new chat's saves", async () => {
     fetchMock.mockImplementation(answer({ threadId: "thread:moved-new" }));
-    setFollowRelease("thread:moved-old", true);
     const stop = watchWorkItems("thread:moved-old", () => undefined);
     await vi.advanceTimersByTimeAsync(0);
     rev = 2;
@@ -165,7 +164,6 @@ describe("#181 Deploys follow the release live", () => {
     fetchMock.mockImplementation(
       answer({ releaseHandoffs: [{ devThread: "thread:rel-dev", id: "b1", number: 1 }] }),
     );
-    setFollowRelease("thread:rel-helper", true);
     const stop = watchWorkItems("thread:rel-helper", () => undefined);
     await vi.advanceTimersByTimeAsync(0);
     rev = 2;
@@ -192,7 +190,6 @@ describe("#181 Deploys follow the release live", () => {
       prs: [],
     };
     fetchMock.mockImplementation(answer({ deploys: [running] }));
-    setFollowRelease("thread:rel-run", true);
     const stop = watchWorkItems("thread:rel-run", () => undefined);
     await vi.advanceTimersByTimeAsync(0);
     expect(reads("thread:rel-run")).toBe(1);
@@ -204,18 +201,6 @@ describe("#181 Deploys follow the release live", () => {
     // Done: back to following the stream only.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(reads("thread:rel-run")).toBe(3);
-    stop();
-  });
-
-  it("with the flag off, none of it", async () => {
-    fetchMock.mockImplementation(answer({ threadId: "thread:off-new" }));
-    setFollowRelease("thread:off-old", false);
-    const stop = watchWorkItems("thread:off-old", () => undefined);
-    await vi.advanceTimersByTimeAsync(0);
-    rev = 2;
-    burst(saveOf("thread:off-new", 2));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(reads("thread:off-old")).toBe(1);
     stop();
   });
 });
