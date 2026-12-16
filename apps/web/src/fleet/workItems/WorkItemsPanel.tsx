@@ -127,6 +127,7 @@ import {
   type WorkItem,
   type WorkMode,
   AGENT_ASKS_ID,
+  turnCard,
 } from "./workItems";
 import {
   changeWorkItems,
@@ -135,6 +136,7 @@ import {
   useWholeItem,
   useWorkItems,
 } from "./workItemsStore";
+import { CardScreen, EXACT_SCREEN_FLAG } from "./CardScreen";
 import { useItemsNotifier } from "./useItemsNotifier";
 import { useRepoHref } from "../useRepoLinks";
 import { settle } from "../settle";
@@ -162,8 +164,28 @@ function openInBrowser(url: string): void {
   window.postMessage({ type: "t3-fleet:open-link", url }, window.location.origin);
 }
 
+/**
+ * Tells this chat's browser which card is on screen (usePageLinks): `open` shows its screen there;
+ * otherwise a card's screen already there moves to this card's, or closes when it has none.
+ */
+function cardInBrowser(chat: string, card: string | null, url: string | null, open: boolean): void {
+  window.postMessage(
+    { type: "t3-fleet:card-screen", chat, card, url, open },
+    window.location.origin,
+  );
+}
+
 /** Where this view opens a link beside the item: the chat's browser, or the hub home's own pane. */
 const OpenLinkContext = createContext<(url: string) => void>(openInBrowser);
+
+/**
+ * Which of an item's open cards is on screen, when the page around the card follows it (the repo's
+ * Work Items page shows that card's preview); null where the card keeps its own place.
+ */
+export const CardTurnContext = createContext<{
+  readonly turn: number;
+  readonly onTurn: (turn: number) => void;
+} | null>(null);
 
 /**
  * A plain click on a web link inside an item opens it in the browser beside the item, not a new
@@ -281,8 +303,6 @@ function WorkItemsOnHub(props: {
   const pickedByKey = useEffectEvent(picked);
   const bare = props.bare === true;
   const offline = props.offline === true;
-  const [paneUrl, setPaneUrl] = useState<string | null>(null);
-  const openLink = props.onOpenLink ?? (props.linksBeside ? setPaneUrl : openInBrowser);
   const { items, loaded, app, meta, error, lastOkAt, misses } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
   // The address says what to open (?item=N, item 0 = Agent asks; ?panel=deploys|create), read
@@ -310,6 +330,45 @@ function WorkItemsOnHub(props: {
   const placeLine = useIsReview();
   const active = shownItem({ items, loaded, selected, linked });
   const missing = missingLinked({ items, loaded, selected, linked });
+  // The card on screen, held here (or by the page around) so what's beside the item follows it.
+  const exactScreen = useReleaseFlag(EXACT_SCREEN_FLAG);
+  const pageTurn = use(CardTurnContext);
+  const [turned, setTurned] = useState<{ readonly item: string; readonly turn: number } | null>(
+    null,
+  );
+  const ownTurn = turned !== null && turned.item === active?.id ? turned.turn : 0;
+  const cardTurn =
+    pageTurn ??
+    (exactScreen && active
+      ? { turn: ownTurn, onTurn: (turn: number) => setTurned({ item: active.id, turn }) }
+      : null);
+  const card = exactScreen && active ? turnCard(active, cardTurn?.turn ?? 0) : null;
+  const cardUrl = card?.kind === "test" ? card.preview : null;
+  // Its link too: a replaced card keeps its id and may name another screen.
+  const cardKey = exactScreen && active ? `${active.id}:${card?.id ?? ""}:${cardUrl ?? ""}` : null;
+  // `opens` counts the opens, so opening a link again goes back to its exact screen.
+  const [pane, setPane] = useState<{
+    readonly card: string | null;
+    readonly url: string | null;
+    readonly opens: number;
+  }>({ card: null, url: null, opens: 0 });
+  // What was opened for another card never stays beside this one: its own screen, or nothing.
+  const paneUrl = pane.url !== null && pane.card !== cardKey ? cardUrl : pane.url;
+  const setPaneUrl = (url: string | null) =>
+    setPane((last) => ({ card: cardKey, url, opens: last.opens + 1 }));
+  const inBrowser = !props.onOpenLink && props.linksBeside !== true;
+  const openLink =
+    props.onOpenLink ??
+    (props.linksBeside
+      ? setPaneUrl
+      : (url: string) =>
+          cardKey !== null && url === cardUrl
+            ? cardInBrowser(threadId, cardKey, url, true)
+            : openInBrowser(url));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the chat's browser is another part of the window: it is told which card is on screen
+  useEffect(() => {
+    if (exactScreen && inBrowser && loaded) cardInBrowser(threadId, cardKey, cardUrl, false);
+  }, [threadId, exactScreen, inBrowser, loaded, cardKey, cardUrl]);
   // Where "next" goes: the next item that needs Rigo, else the next open item in the list.
   const others = groups
     .filter((group) => !FOLDED_GROUPS.has(group.id) && !MUTED_GROUPS.has(group.id))
@@ -427,6 +486,7 @@ function WorkItemsOnHub(props: {
         )}
         <div className={cn("flex min-h-0 flex-1", onePage && "contents")}>
           <div
+            data-side-list=""
             className={cn(
               "flex w-56 shrink-0 flex-col border-r bg-background",
               bare && "hidden",
@@ -609,24 +669,31 @@ function WorkItemsOnHub(props: {
                     }).catch(fail)
                   }
                 />
-                <ItemCard
-                  key={active.id}
-                  threadRef={props.threadRef}
-                  item={active}
-                  tag={oneStatus ? tags.get(active.id) : null}
-                  activity={itemActivityRows(meta, active.number)}
-                  helperTitle={
-                    active.helper ? (meta.activityChats[active.helper.thread]?.title ?? null) : null
-                  }
-                  onKeep={() => setSelected(active.id)}
-                  mode={meta.mode}
-                  next={next}
-                  onNext={goNext}
-                  onDeleted={() => setSelected(next?.id ?? null)}
-                />
+                <CardTurnContext value={cardTurn}>
+                  <ItemCard
+                    key={active.id}
+                    threadRef={props.threadRef}
+                    item={active}
+                    tag={oneStatus ? tags.get(active.id) : null}
+                    activity={itemActivityRows(meta, active.number)}
+                    helperTitle={
+                      active.helper
+                        ? (meta.activityChats[active.helper.thread]?.title ?? null)
+                        : null
+                    }
+                    onKeep={() => setSelected(active.id)}
+                    mode={meta.mode}
+                    next={next}
+                    onNext={goNext}
+                    onDeleted={() => setSelected(next?.id ?? null)}
+                  />
+                </CardTurnContext>
               </div>
             ) : (
-              <div className="m-auto max-w-sm text-center text-sm text-muted-foreground">
+              <div
+                className="m-auto max-w-sm text-center text-sm text-muted-foreground"
+                data-not-found={missing !== null ? "" : undefined}
+              >
                 {missing !== null
                   ? `Work Item #${missing} isn't in this chat's list on this hub. It may belong to another chat, or have been removed. Pick an item, or create one.`
                   : loaded || linked === null
@@ -637,6 +704,7 @@ function WorkItemsOnHub(props: {
           </div>
           {paneUrl !== null && !bare ? (
             <ItemsBrowserPane
+              key={`${pane.opens}:${pane.card === cardKey ? "" : cardKey}`}
               threadRef={props.threadRef}
               url={paneUrl}
               onClose={() => setPaneUrl(null)}
@@ -1598,7 +1666,9 @@ function SlimItemCard(props: ItemCardProps) {
   const change = (body: Record<string, unknown>) =>
     void changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
   const { open, history } = splitHistory(item);
-  const [turn, setTurn] = useState(0);
+  const [ownTurn, setOwnTurn] = useState(0);
+  const { turn, onTurn: setTurn } = use(CardTurnContext) ?? { turn: ownTurn, onTurn: setOwnTurn };
+  const exactScreen = useReleaseFlag(EXACT_SCREEN_FLAG);
   const at = Math.min(turn, Math.max(open.length - 1, 0));
   const current = open[at] ?? null;
   const question = current?.kind === "question" ? current : null;
@@ -1667,7 +1737,7 @@ function SlimItemCard(props: ItemCardProps) {
           {current.kind === "test" ? (
             <>
               <RichText text={current.text} className="[&>p:first-child]:font-semibold" />
-              {current.preview ? (
+              {current.preview && !exactScreen ? (
                 <a
                   href={current.preview}
                   target="_blank"
@@ -1683,7 +1753,21 @@ function SlimItemCard(props: ItemCardProps) {
                   <RichText text={current.pass} />
                 </div>
               ) : null}
-              <Pictures ids={current.images} />
+              {exactScreen ? (
+                <div className="mt-2">
+                  <CardScreen
+                    link={current.preview}
+                    images={current.images}
+                    checkedAt={current.checkedAt ?? null}
+                    unchecked={current.unchecked ?? null}
+                    live={current.live === true}
+                    environmentId={props.threadRef.environmentId}
+                    onOpen={openLink}
+                  />
+                </div>
+              ) : (
+                <Pictures ids={current.images} />
+              )}
             </>
           ) : (
             <Linked text={current.text} />

@@ -47,6 +47,10 @@ export function reviewRows(workItems, chats, apps = new Map()) {
           build: card.build ?? null,
           link: card.preview ?? null,
           pass: card.pass ?? null,
+          images: card.images ?? [],
+          checkedAt: card.check?.at ?? null,
+          unchecked: card.unchecked ?? null,
+          live: card.type === "post-release",
           at: card.at,
         });
       for (const card of (item.comments ?? []).filter(openReview))

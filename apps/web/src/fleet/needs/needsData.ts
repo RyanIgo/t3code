@@ -257,6 +257,11 @@ const ReviewRow = Schema.Struct({
   build: Schema.NullOr(Schema.String),
   link: Schema.NullOr(Schema.String),
   pass: Schema.NullOr(Schema.String),
+  /** A test card's picture and check; older hubs leave them out. */
+  images: Schema.optional(Schema.Array(Schema.String)),
+  checkedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  unchecked: Schema.optional(Schema.NullOr(Schema.String)),
+  live: Schema.optional(Schema.Boolean),
   at: Schema.String,
 });
 /** An item waiting on someone else or parked (#7), with its reason. */

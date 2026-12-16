@@ -81,6 +81,32 @@ afterAll(() => {
   NodeFS.rmSync(data, { recursive: true, force: true });
 });
 
+// What desk.mjs asks before it sends a card's check, and compares after.
+it("says it keeps a test card's check, and answers with the check and picture it kept", async () => {
+  expect((await hubCall("/fleet/whoami")).body.cardChecks).toBe(true);
+  const chat = "thread:card-checks-0003";
+  await items(chat, { op: "create", type: "fix", title: "Sheets", by: "agent" }, fromChat(chat));
+  const preview = "http://localhost:5293/sheets/A-101";
+  const sent = {
+    op: "comment",
+    item: 1,
+    kind: "test",
+    text: "Rotate sheet A-101",
+    build: "a1b2c3d",
+    preview,
+    check: { url: preview, see: ["Sheet A-101"] },
+    images: [`${"a".repeat(24)}.png`],
+    by: "agent",
+  };
+  const posted = await items(chat, sent, fromChat(chat));
+  expect(posted.status).toBe(200);
+  expect(posted.body.comment).toMatchObject({
+    preview,
+    images: sent.images,
+    check: { see: ["Sheet A-101"] },
+  });
+});
+
 describe("entry history on the running hub", () => {
   it("takes Feedback only from Rigo's page and counts it for the agent", async () => {
     expect(

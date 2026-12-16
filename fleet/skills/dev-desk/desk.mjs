@@ -43,6 +43,14 @@ import {
   resolveCutBase,
 } from "./releaseCut.mjs";
 import { flagBody } from "./flagArgs.mjs";
+import {
+  cardProblem,
+  landsAddress,
+  openAndSee,
+  openCards,
+  optionValues,
+  withSignIn,
+} from "./cardCheck.mjs";
 import { deployDoneServerGap, hubServerCommit } from "./releaseChanges.mjs";
 
 function fail(message) {
@@ -939,7 +947,10 @@ async function items(sub, allArgs) {
   items status <#n> waiting|parked "<reason>"   # Waiting: on whom/what. Parked: when to pick it up.
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
   items note <#n> "<text>"                      # what you did, with the link to look at
-  items test <#n> "<what to check>" --build <commit sha> --preview <url> [--pass "<what passing looks like>"] [--where phone|computer] [--replace <card id>]   # layout: a title line, then one numbered step per line (max 6); --pass as "- " bullets
+  items test <#n> "<what to check>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--lands "<where the link ends>"] [--pass "<what passing looks like>"] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
+    # --lands: only when the app uses up or rewrites the link's values (?open=7 goes away); same host, never a general page
+    # can't be opened from here (another app's login, Excel): --unchecked "<why>" instead of --see. A home or list page that is itself the thing tested: --screen "<why>". --signin adds the sign-in step
+  items recheck                                  # opens every open card's link again and looks for its text; run it after a preview refresh. Failures are yours to fix, never Rigo's
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--where phone|computer]   # #109: waits in Rigo's review queue (not Needs you); never raise a markup as a question. Marks sent on the page close it
   items review-done <#n> <card id> ["<why>"]     # #109: take a mockup or sheet out of the review queue (replaced, or marked another way)
@@ -970,9 +981,11 @@ async function items(sub, allArgs) {
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
   items remove <#n>`;
-  // `--fix` (#85, items brief) takes no value: drop it before the --name value pairs are read.
+  // `--fix` (#85, items brief) and `--signin` (items test) take no value: drop them before the
+  // --name value pairs are read.
   const fix = (allArgs ?? []).includes("--fix");
-  allArgs = (allArgs ?? []).filter((arg) => arg !== "--fix");
+  const signin = (allArgs ?? []).includes("--signin");
+  allArgs = (allArgs ?? []).filter((arg) => arg !== "--fix" && arg !== "--signin");
   const options = flags(allArgs ?? []);
   const positional = [];
   for (let index = 0; index < (allArgs ?? []).length; index += 1) {
@@ -1590,6 +1603,7 @@ async function items(sub, allArgs) {
             test: options.replace,
             text: positional[1],
             pass: options.pass,
+            ...(options.where ? { where: options.where } : {}),
             ...(options.build ? { build: options.build } : {}),
             ...(options.preview ? { preview: options.preview } : {}),
           }
@@ -1700,6 +1714,7 @@ async function items(sub, allArgs) {
     if (cleared.status !== 200) fail(cleared.body?.error ?? `The hub answered ${cleared.status}.`);
     return console.log("chat-ask-clear done.");
   }
+  if (sub === "recheck") return recheckCards(path);
   if (!bodies[sub]) fail(usage);
   if (sub === "add" && !["bug", "fix", "feature"].includes(positional[0])) fail(usage);
   // #93: only Rigo marks an item Done; an agent never adds one already done.
@@ -1708,7 +1723,10 @@ async function items(sub, allArgs) {
   const post = (body) =>
     call(path, { method: "POST", body: JSON.stringify({ ...body, by: "agent", actor }) });
   // An op that needs Rigo's OK goes to him as Allow / Decline with the agent's reason and pick.
-  const built = bodies[sub]();
+  const built =
+    sub === "test"
+      ? await checkedCard(bodies.test(), { path, options, args: allArgs, signin })
+      : bodies[sub]();
   const answer = await post({
     ...built,
     ...(options.why && !("why" in built) ? { why: options.why } : {}),
@@ -1721,6 +1739,7 @@ async function items(sub, allArgs) {
     return console.log(
       `Asked Rigo: ${answer.body.pending.text} It runs when he taps Allow; you'll hear either way.`,
     );
+  if (sub === "test") await confirmCard(built, answer.body?.comment, post);
   const item = answer.body.item;
   if (sub === "add" && options.status && options.status !== "added") {
     const moved = await post({ op: "status", item: item.id, status: options.status });
@@ -1737,6 +1756,172 @@ async function items(sub, allArgs) {
   );
   // #98 gap 1: the re-check goes to the standing auditor Rigo allowed, never a new chat.
   if (sub === "verify") console.log(await auditorHint(item.number, options.build));
+}
+
+/** A picture's file on the hub: its id. */
+async function uploadPicture(file) {
+  const data = NodeFS.readFileSync(file).toString("base64");
+  const answer = await call("/fleet/workpages/images", {
+    method: "POST",
+    body: JSON.stringify({ name: NodePath.basename(file), data }),
+  });
+  if (answer.status !== 200 || !answer.body?.id)
+    fail(
+      `The picture didn't upload, so nothing was posted: ${answer.body?.error ?? answer.status}.`,
+    );
+  return answer.body.id;
+}
+
+/** The chat's Work Items, read without marking Rigo's changes as picked up. */
+async function readItems(path) {
+  const answer = await call(path);
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+  return answer.body.items ?? [];
+}
+
+/** The card `--replace` names, with the item it is on. */
+async function cardToReplace(path, { item: ref, test }) {
+  const item = (await readItems(path)).find(
+    (entry) => entry.id === ref || String(entry.number) === String(ref ?? "").replace(/^#/, ""),
+  );
+  const cards = openCards(item ?? { comments: [] }).filter(
+    (card) => card.id === test || (test.length >= 4 && card.id.startsWith(test)),
+  );
+  if (cards.length !== 1) fail(`No one open check ${test} on ${ref} (ids in items show).`);
+  return cards[0];
+}
+
+/**
+ * A test card ready to post: its link opened, every --see text found there and the picture
+ * uploaded, or its --unchecked reason. Anything wrong ends here, with nothing posted.
+ */
+async function checkedCard(body, { path, options, args, signin }) {
+  // What a replacement leaves out stands as it was, and is checked again all the same.
+  const old = options.replace ? await cardToReplace(path, body) : null;
+  const text = body.text ?? old?.text;
+  const given = optionValues(args, "--see");
+  const see = given.length > 0 || "unchecked" in options ? given : (old?.check?.see ?? []);
+  const preview = options.preview ?? old?.preview;
+  const where = options.where ?? old?.where;
+  const screen = options.screen ?? old?.screen;
+  const problem = cardProblem({
+    text,
+    pass: options.pass ?? old?.pass,
+    previews: optionValues(args, "--preview"),
+    see,
+    unchecked: options.unchecked,
+    screen,
+    kept: old !== null && body.text === undefined,
+  });
+  if (problem) fail(problem);
+  if (!/^https?:\/\//i.test(preview ?? ""))
+    fail("A test card needs the preview it runs on (--preview <the exact screen's url>).");
+  if (!(options.build ?? old?.build))
+    fail("A test card needs the build it checks (--build <commit sha>).");
+  // Where the old link ended says nothing about a new one.
+  const landsGiven = options.lands ?? (options.preview ? undefined : old?.check?.lands);
+  const lands =
+    landsGiven === undefined || "unchecked" in options ? null : landsAddress(landsGiven, preview);
+  if (lands?.error) fail(lands.error);
+  if (old || !("unchecked" in options)) await requireCardChecks();
+  const card = {
+    ...body,
+    text: signin ? withSignIn(text, where) : text,
+    ...(screen ? { screen } : {}),
+  };
+  if ("unchecked" in options) return { ...card, unchecked: options.unchecked };
+  const out = NodePath.join(tempFolder(), "card.png");
+  const phone = where === "phone";
+  const seen = openAndSee({
+    url: preview,
+    see,
+    phone,
+    out,
+    lands: lands?.url ?? null,
+    screen: Boolean(screen),
+  });
+  if (!seen.ok) fail(`Not posted. ${seen.error}`);
+  const images = [];
+  for (const picture of seen.pictures) images.push(await uploadPicture(picture));
+  return {
+    ...card,
+    check: { url: preview, see, phone, ...(lands ? { lands: lands.url } : {}) },
+    // The same picture twice is one file on the hub.
+    images: [...new Set(images)],
+  };
+}
+
+/** A folder for pictures, gone when this run ends, also when it ends in `fail`. */
+function tempFolder() {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-card-"));
+  process.once("exit", () => NodeFS.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** Stops before anything is opened on a hub that would drop a card's check or keep an old picture. */
+async function requireCardChecks() {
+  const who = await call("/fleet/whoami");
+  if (who.status === 200 && who.body?.cardChecks === true) return;
+  fail(
+    "Not posted: this hub can't keep a card's check and picture yet (a replaced card would keep the old screen's picture). It needs the hub release with test card checks first. Stop here and say so; don't work around it.",
+  );
+}
+
+/** The hub's answer carries the check and picture just sent; if not, the card comes back off. */
+async function confirmCard(sent, comment, post) {
+  if (!sent.check) return;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (
+    same(comment?.check?.see, sent.check.see) &&
+    same(comment.images, sent.images) &&
+    comment.check.lands === sent.check.lands &&
+    comment.preview === sent.check.url
+  )
+    return;
+  const id = comment?.id ?? sent.test;
+  const back = id
+    ? await post({
+        op: "withdraw-test",
+        item: sent.item,
+        test: id,
+        reason: "The hub didn't keep its check and picture",
+      })
+    : null;
+  fail(
+    `The hub didn't keep the card's check and picture, so it can't be trusted. ${back?.status === 200 ? "It was withdrawn" : `Withdraw it yourself (items withdraw${id ? ` ${sent.item} ${id}` : ""})`}, and tell whoever runs the hub.`,
+  );
+}
+
+/** `items recheck`: every open card's saved link and text again. Writes nothing to the hub. */
+async function recheckCards(path) {
+  const out = NodePath.join(tempFolder(), "card.png");
+  let failed = 0;
+  let checked = 0;
+  for (const item of await readItems(path))
+    for (const card of openCards(item)) {
+      const name = `#${item.number} card ${card.id.slice(0, 8)} "${card.text.split("\n")[0]}"`;
+      if (!card.check) {
+        console.log(`NOT CHECKED ${name}: ${card.unchecked ?? "posted before cards were checked"}`);
+        continue;
+      }
+      checked += 1;
+      const seen = openAndSee({
+        url: card.preview,
+        see: card.check.see,
+        phone: card.check.phone === true,
+        out,
+        lands: card.check.lands ?? null,
+        compareHome: false,
+      });
+      if (!seen.ok) failed += 1;
+      const ends = card.check.lands ? ` (lands on ${card.check.lands})` : "";
+      console.log(seen.ok ? `OK ${name}${ends}` : `FAILED ${name}${ends}: ${seen.error}`);
+    }
+  console.log(`${checked} checked, ${failed} failed.`);
+  if (failed > 0)
+    fail(
+      "Fix these yourself before Rigo opens them: bring the screen back (a preview without the item needs --fresh-data), replace the card (items test … --replace) or withdraw it. Don't ask Rigo.",
+    );
 }
 
 /** #98 gap 1: where a plumbing check's re-check goes: the standing auditor chat Rigo allowed. */

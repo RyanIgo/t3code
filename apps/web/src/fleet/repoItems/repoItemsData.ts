@@ -227,11 +227,11 @@ const firstUrlIn = (text: string): string | null =>
   webUrl(/https?:\/\/[^\s)<>"'\]]+/i.exec(text)?.[0]?.replace(/[.,;:!?]+$/, "") ?? null);
 
 /**
- * The preview beside the item: the first open test card's preview (or a link in its steps), else
- * the item's own link. Null when the item names none.
+ * The preview beside the item: the preview of `card`, the test card on screen (or a link in its
+ * steps), else the first open test card's, else the item's own link. Null when the item names none.
  */
-export function previewFor(item: WorkItem): string | null {
-  const test = openTests(item)[0];
+export function previewFor(item: WorkItem, card: ItemComment | null = null): string | null {
+  const test = card?.kind === "test" ? card : openTests(item)[0];
   if (test) {
     const fromTest = webUrl(test.preview) ?? firstUrlIn(test.text);
     if (fromTest) return fromTest;

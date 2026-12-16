@@ -35,6 +35,7 @@ import { MessageAgentSheet, type MessageTarget } from "../phoneRepos/MessageAgen
 import { SteerButton } from "../phoneRepos/PhoneReposPage";
 import { SteerSheet, type SteerTarget } from "../phoneRepos/SteerSheet";
 import { useDictation } from "../workItems/dictation";
+import { CardScreen, EXACT_SCREEN_FLAG } from "../workItems/CardScreen";
 import { ForYouBox } from "../workItems/ForYouBox";
 import { Linked, RichText } from "../workItems/LinkedText";
 import {
@@ -268,8 +269,10 @@ function CheckCard(props: {
   readonly item: WorkItem;
   readonly app: string | null;
   readonly check: PhoneCheck;
+  readonly environmentId: string | null;
 }) {
   const { check } = props;
+  const exactScreen = useReleaseFlag(EXACT_SCREEN_FLAG);
   const [failing, setFailing] = useState(false);
   const [busy, setBusy] = useState(false);
   const result = async (
@@ -321,6 +324,17 @@ function CheckCard(props: {
         </div>
         {atComputer ? null : <WhereTag where={check.where} short />}
       </div>
+      {exactScreen ? (
+        <CardScreen
+          link={check.test.preview}
+          images={check.test.images}
+          checkedAt={check.test.checkedAt ?? null}
+          unchecked={check.test.unchecked ?? null}
+          live={check.test.live === true}
+          environmentId={props.environmentId}
+          large
+        />
+      ) : null}
       {check.outcome ? (
         <span
           className={cn(
@@ -393,6 +407,8 @@ function ItemView(props: {
   /** what is really happening on it, shown on its status pill. */
   readonly tag?: LiveTag | null | undefined;
   readonly app: string | null;
+  /** The chat's machine, so a card's localhost link opens there. */
+  readonly environmentId: string | null;
   readonly onStatus: (closing: boolean) => void;
   readonly onBack: () => void;
 }) {
@@ -473,6 +489,7 @@ function ItemView(props: {
                 item={item}
                 app={props.app}
                 check={check}
+                environmentId={props.environmentId}
               />
             ))}
           </ul>
@@ -502,6 +519,7 @@ function ItemView(props: {
                       item={item}
                       app={props.app}
                       check={check}
+                      environmentId={props.environmentId}
                     />
                   ))}
                 </ul>
@@ -620,7 +638,8 @@ export function PhoneItemsPage(props: {
   const { threadId } = props;
   const { items, loaded, app, agent, meta, error, lastOkAt, misses } = useWorkItems(threadId);
   const threads = useVisibleThreadShells();
-  const chatTitle = threads.find((thread) => thread.id === threadId)?.title ?? null;
+  const thread = threads.find((entry) => entry.id === threadId);
+  const chatTitle = thread?.title ?? null;
   const title = chatTitle ?? "Work Items";
   const router = useRouter();
   const chatPath = useChatPath();
@@ -682,8 +701,10 @@ export function PhoneItemsPage(props: {
     </span>
   );
 
+  // The link's item isn't here, so its list shows instead: a test card's check must not pass on it.
+  const missing = loaded && linked !== null && open === null && !asksOpen;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" data-not-found={missing ? "" : undefined}>
       <PhoneTopBar
         title={
           open ? (
@@ -730,6 +751,7 @@ export function PhoneItemsPage(props: {
             item={open}
             tag={tags.get(open.id)}
             app={app}
+            environmentId={props.environmentId ?? thread?.environmentId ?? null}
             onBack={() => setOpenId(null)}
             onStatus={(closing) =>
               setStatus({ target: statusTarget(threadId, open, tags.get(open.id)), closing })

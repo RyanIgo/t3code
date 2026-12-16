@@ -148,6 +148,10 @@ if [[ -z "${T3_FLEET_DEV_SCOPED:-}" ]] && command -v systemd-run >/dev/null 2>&1
     env T3_FLEET_DEV_SCOPED=1 "$0" "${original_args[@]}"
 fi
 
+if [[ "$fresh" == 1 ]] && { alive hub || alive vite; }; then
+  echo "The preview is running, so --fresh-data did nothing. Run fleet/dev-review.sh stop, then start --fresh-data (it replaces the preview's test data and its sign-in)." >&2
+  exit 1
+fi
 if alive hub || alive vite; then
   echo "Already running. Review at $(cat "$state/url")/hub/repos (fleet/dev-review.sh stop to end)."
   exit 0
@@ -210,6 +214,9 @@ copy_hub_notes() {
 source "$(dirname "${BASH_SOURCE[0]}")/hub-host.sh"
 from="$(hub_ssh_host "$from")"
 hub_url="${T3_FLEET_HUB_URL:-$(cat "$HOME/.config/t3-fleet/hub-url" 2>/dev/null || echo https://t3-hub.tail0392d7.ts.net)}"
+if [[ "$fresh" == 1 && -d "$state/data" ]]; then
+  echo "--fresh-data replaces the preview's data with a copy of the live hub's: anything saved on the preview (test items, marks, passes) is gone, and so is its sign-in (sign in again there)."
+fi
 if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
   echo "Copying the hub data from $from…"
   mkdir -p "$state/data" && chmod 700 "$state/data"
@@ -256,6 +263,7 @@ echo "Waiting for the dev server…"
 for _ in $(seq 1 90); do
   if curl -sf "$url/fleet/whoami" > /dev/null 2>&1; then
     echo "Review at $url/hub/repos"
+    echo "Open test cards may have moved: run node ~/.claude/skills/dev-desk/desk.mjs items recheck"
     echo "Logs: $state/hub.log, $state/vite.log. Stop: fleet/dev-review.sh stop"
     exit 0
   fi

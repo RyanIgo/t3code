@@ -235,7 +235,10 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
         )}
       >
         {columnInPage ? (
-          <div className="flex w-80 shrink-0 flex-col border-e bg-background pt-(--workspace-topbar-height)">
+          <div
+            data-side-list=""
+            className="flex w-80 shrink-0 flex-col border-e bg-background pt-(--workspace-topbar-height)"
+          >
             <FleetHomeColumn />
           </div>
         ) : null}

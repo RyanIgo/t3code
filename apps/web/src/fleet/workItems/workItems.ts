@@ -222,6 +222,11 @@ export interface ItemComment {
   /** test (#82): the commit it checks and the preview it runs on; null on cards before #82. */
   readonly build: string | null;
   readonly preview: string | null;
+  /** test: when the tool opened the link and saw the expected text, or why it didn't. */
+  readonly checkedAt?: string | null;
+  readonly unchecked?: string | null;
+  /** test: its link is the live app (checked after the deploy), not a preview. */
+  readonly live?: boolean;
   /** test (#8): whether it can be checked on the phone; null when the agent didn't say. */
   readonly where: "phone" | "computer" | null;
   /** question: the choices, and the answer once given */
@@ -435,6 +440,9 @@ function parseComment(raw: unknown): ItemComment | null {
     pass: strOrNull(entry.pass),
     build: strOrNull(entry.build),
     preview: strOrNull(entry.preview),
+    checkedAt: strOrNull((entry.check as Record<string, unknown> | null | undefined)?.at),
+    unchecked: strOrNull(entry.unchecked),
+    live: entry.kind === "test" && entry.type === "post-release",
     where: entry.where === "phone" || entry.where === "computer" ? entry.where : null,
     options: strings(entry.options),
     answer:
@@ -889,6 +897,12 @@ export function splitHistory(item: Pick<WorkItem, "comments">): {
 export function openComments(item: Pick<WorkItem, "comments">): ReadonlyArray<ItemComment> {
   const tested = testedIds(item.comments);
   return item.comments.filter((comment) => isOpenComment(comment, tested));
+}
+
+/** The open card on screen at step `turn` of "Your turn" (past the end: the last one). */
+export function turnCard(item: Pick<WorkItem, "comments">, turn: number): ItemComment | null {
+  const open = openComments(item);
+  return open[Math.min(turn, open.length - 1)] ?? null;
 }
 
 /** The agent's comments Rigo hasn't seen yet (posted after he last opened the item). */
