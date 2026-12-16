@@ -4,6 +4,7 @@ import { activityView } from "./activity.mjs";
 import {
   lastMoveTo,
   movedAway,
+  movedMeanwhile,
   movedNotice,
   movedWriteError,
   moveItems,
@@ -314,6 +315,7 @@ describe("undo", () => {
     ["an answer", (s) => (s.generalAsks.comments[0].answer = "yes")],
     ["a release", (s) => s.batches.push({ id: "b53", number: 53 })],
     ["a mode change", (s) => (s.mode = "later")],
+    ["anything Rigo did", (s) => (s.humanVersion += 1)],
   ])("is refused after %s, and loses nothing", (_name, edit) => {
     const doc = hub();
     const { backup } = move(doc);
@@ -344,6 +346,53 @@ describe("undo", () => {
       chat: { threadId: OLD },
       machine: "envy",
     });
+  });
+
+  it("keeps messages sent since, and sends the old chat those it never saw", () => {
+    const doc = hub();
+    const { backup } = move(doc);
+    const state = doc.workItems[NEW];
+    // The moved message was delivered; another arrived after the move.
+    state.phoneWakes = [{ id: "w2", text: "New message", at: LATER, mode: "queue" }];
+    state.wake = { id: "w3", kind: "changes", at: LATER };
+    expect(undoMove(doc, backup, LATER).error).toBeUndefined();
+    expect(doc.workItems[OLD].phoneWakes.map((wake) => wake.id)).toEqual(["w1", "w2"]);
+    expect(doc.workItems[OLD].wake.id).toBe("w3");
+  });
+
+  it("brings back rows as they are now, and what was handed to the new chat since", () => {
+    const doc = hub();
+    const { backup } = move(doc);
+    delete doc.computerReminders[`${NEW}:wi_188`];
+    doc.rowSnoozes[`chat:${NEW}`].until = "2026-12-20T10:00:00.000Z";
+    doc.backlog.late = { id: "late", queuedFor: { threadId: NEW, at: LATER } };
+    doc.work["thread:late-helper"] = { role: "helper", parent: NEW, updatedAt: LATER };
+    doc.work["thread:early-child"] = {
+      role: "helper",
+      parent: NEW,
+      updatedAt: "2026-12-15T10:00Z",
+    };
+    expect(undoMove(doc, backup, LATER).error).toBeUndefined();
+    expect(doc.computerReminders).toEqual({});
+    expect(doc.rowSnoozes).toEqual({
+      [`chat:${OLD}`]: { until: "2026-12-20T10:00:00.000Z", at: AT },
+    });
+    expect(doc.backlog.late.queuedFor.threadId).toBe(OLD);
+    expect(doc.work["thread:late-helper"].parent).toBe(OLD);
+    expect(doc.work["thread:early-child"].parent).toBe(NEW);
+  });
+
+  it("a write still on its way when the items move or come back is not saved", () => {
+    const doc = hub();
+    const write = (owner) => movedMeanwhile(doc, { owner, recordId: RECORD });
+    expect(write(OLD)).toBeNull();
+    const { backup } = move(doc);
+    expect(write(OLD)).toMatch(/just moved/);
+    expect(movedMeanwhile(doc, { owner: OLD, recordId: null })).toMatch(/just moved/);
+    expect(write(NEW)).toBeNull();
+    undoMove(doc, backup, LATER);
+    expect(write(NEW)).toMatch(/just moved/);
+    expect(write(OLD)).toBeNull();
   });
 
   it("is refused once the items moved on, and moving back by hand works", () => {

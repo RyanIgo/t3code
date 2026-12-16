@@ -36,8 +36,12 @@ const CONTENT = [
   "nextNumber",
   "nextRelease",
   "mode",
+  "laterTime",
+  "humanVersion",
   "activity",
 ];
+/** Sections kept by row, whose keys have the chat's id in them. */
+const ROWS = ["computerReminders", "rowSnoozes", "phoneSnoozes"];
 /** Written by reading the items or by the hub's own reminders, not by anyone's work. */
 const READ_MARKS = new Set(["agentSeen", "pickedUpAt", "handedAt", "stallWokeAt"]);
 
@@ -47,6 +51,17 @@ export function movedAway(doc, threadId) {
   if (!found || found.current) return null;
   const past = found.record.pastChats.find((entry) => entry.threadId === threadId);
   return past?.move ? { ...past, to: found.record.chat.threadId, record: found.record } : null;
+}
+
+/**
+ * Why a write worked out for `owner` can't be saved, or null: its items moved (or a move was
+ * undone) while it was on its way. Saved anyway, it would start a second list nobody sees.
+ */
+export function movedMeanwhile(doc, { owner, recordId }) {
+  const left = recordId && doc.records?.[recordId]?.chat?.threadId !== owner;
+  return left || movedAway(doc, owner)
+    ? "These Work Items just moved to another chat; nothing was saved. Try again."
+    : null;
 }
 
 /** The one line shown to whoever opens or names a chat whose items moved away. */
@@ -178,7 +193,7 @@ function repoint(doc, from, to, environmentId, machines) {
     delete doc.asksReminded[from];
   }
   // These are kept by row: the row's key has the chat's id in it.
-  for (const section of ["computerReminders", "rowSnoozes", "phoneSnoozes"])
+  for (const section of ROWS)
     for (const [key, value] of Object.entries(doc[section] ?? {})) {
       if (!key.includes(from)) continue;
       const next = key.replaceAll(from, to);
@@ -212,9 +227,7 @@ function countsOf(before, from, entries) {
     tickets: changed("tickets"),
     findings: (before.accountability?.findings ?? []).filter((f) => f?.chat === from).length,
     snoozesAndReminders: entries.filter(
-      (entry) =>
-        ["computerReminders", "rowSnoozes", "phoneSnoozes"].includes(entry.section) &&
-        entry.before !== null,
+      (entry) => ROWS.includes(entry.section) && entry.before !== null,
     ).length,
   };
 }
@@ -335,6 +348,26 @@ function takeBack(now, before, after) {
   return next;
 }
 
+/** The items as they were, plus the messages that reached the new chat since and still wait. */
+function itemsBack(now, before, after) {
+  const state = copy(before);
+  const known = new Set((after?.phoneWakes ?? []).map((wake) => wake.id));
+  const since = (now?.phoneWakes ?? []).filter((wake) => !known.has(wake.id));
+  if (since.length > 0) state.phoneWakes = [...(state.phoneWakes ?? []), ...copy(since)];
+  if (now?.wake && now.wake.id !== after?.wake?.id) state.wake = copy(now.wake);
+  return state;
+}
+
+/** Points at the old chat again what was handed to the new one after the move. */
+function repointSince(doc, from, to, since) {
+  const later = (at) => String(at ?? "") >= since;
+  for (const entry of Object.values(doc.work ?? {}))
+    if (entry?.parent === to && later(entry.updatedAt)) entry.parent = from;
+  for (const item of Object.values(doc.backlog ?? {}))
+    for (const field of ["queuedFor", "handedTo"])
+      if (item?.[field]?.threadId === to && later(item[field].at)) item[field].threadId = from;
+}
+
 /**
  * Puts the items back where they were, in place on `doc`: { from, to, ... } or { error } with the
  * doc untouched. Refused once anything new was written in the new chat or the record moved again.
@@ -344,27 +377,43 @@ export function undoMove(doc, backup, at) {
   const record = doc.records?.[backup.record];
   if (record?.move?.id !== backup.id || record.chat?.threadId !== to)
     return { error: "The record has moved again since; there is nothing to undo here." };
-  const items = backup.entries.find((e) => e.section === "workItems" && e.key === to);
+  const saved = (section, key) =>
+    backup.entries.find((entry) => entry.section === section && entry.key === key);
+  const moved = saved("workItems", to);
+  const original = saved("workItems", from);
   if (doc.workItems?.[from]) return { error: "The old chat has Work Items of its own now." };
   const state = doc.workItems?.[to];
   if (releasing(state)) return { error: "A release is under way; the move can't be undone now." };
-  if (contentOf(state) !== contentOf(items?.after))
+  if (!moved || !original || contentOf(state) !== contentOf(moved.after))
     return {
       error:
         "Something new was written in the new chat since the move, so undoing would lose it. To go back, move the items to the old chat with items move.",
     };
+  doc.workItems[from] = itemsBack(state, original.before, moved.after);
+  if (moved.before === null) delete doc.workItems[to];
+  else doc.workItems[to] = copy(moved.before);
   for (const { section, key, before, after } of backup.entries) {
+    if (section === "workItems") continue;
     doc[section] ??= {};
+    // A row goes back under its old key as it is now; one cleared since stays cleared.
+    if (after === null && (ROWS.includes(section) || section === "asksReminded")) {
+      const name = key.replaceAll(from, to);
+      const row = doc[section][name];
+      if (row === undefined) continue;
+      doc[section][key] = takeBack(row, before, saved(section, name)?.after ?? row);
+      delete doc[section][name];
+      continue;
+    }
     const now = doc[section][key];
-    // An entry deleted since (a snooze that ran out) stays deleted.
-    if (now === undefined && after !== null && section !== "workItems") continue;
+    // An entry deleted since stays deleted.
+    if (now === undefined && after !== null) continue;
     // An entry the move made keeps only what was added to it since.
     const base = before === null && isObject(now) ? {} : before;
-    const value =
-      section === "workItems" || now === undefined ? copy(before) : takeBack(now, base, after);
+    const value = now === undefined ? copy(before) : takeBack(now, base, after);
     if (!value || (before === null && Object.keys(value).length === 0)) delete doc[section][key];
     else doc[section][key] = value;
   }
+  repointSince(doc, from, to, backup.at);
   doc.records[backup.record].updatedAt = at;
   return { from: to, to: from, app: record.app, record: record.id, undone: backup.id };
 }

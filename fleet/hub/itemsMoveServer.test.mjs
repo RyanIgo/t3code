@@ -272,6 +272,45 @@ describe("moving a repo's Work Items on the running hub", () => {
     });
   });
 
+  it("doesn't count the old chat's look as the new chat reading", async () => {
+    const before = (await items(NEW)).agentSeen;
+    await call(`/fleet/workitems/${OLD}?reader=agent`, { headers: as(OLD) });
+    await call(`/fleet/workitems/${NEW}?reader=agent`, { headers: as(OLD) });
+    expect((await items(NEW)).agentSeen).toBe(before);
+  });
+
+  it("drops a change that was still arriving when the items moved", async () => {
+    // The hub picks the chat when the request starts; the rest of it arrives after the undo.
+    let finish;
+    const late = new Promise((resolve, reject) => {
+      const req = NodeHttp.request(
+        {
+          host: "127.0.0.1",
+          port,
+          path: `/fleet/workitems/${NEW}`,
+          method: "POST",
+          headers: { "content-type": "application/json", ...LOGIN, ...as(NEW) },
+        },
+        (answer) => {
+          let text = "";
+          answer.on("data", (chunk) => (text += chunk));
+          answer.on("end", () => resolve({ status: answer.statusCode, text }));
+        },
+      );
+      req.on("error", reject);
+      req.write('{"op":"create",');
+      finish = () => req.end('"title":"Too late"}');
+    });
+    // A read answered after the first half was sent means the hub has started on it.
+    await items(NEW);
+    expect(await desk(NEW, "items", "move", "--undo")).toContain("Undone");
+    finish();
+    expect(await late).toMatchObject({ status: 400, text: expect.stringContaining("just moved") });
+    expect((await items(NEW)).items).toEqual([]);
+    expect((await items(OLD)).items).toHaveLength(2);
+    expect(await desk(OLD, "items", "move", NEW, "--yes")).toContain("Moved TestApp");
+  });
+
   it("delivers the hub's messages to the new chat's machine, none to the old one's", async () => {
     const jobs = async (name) =>
       (await call(`/fleet/wake?environmentId=${MACHINES[name].env}`)).body.jobs;

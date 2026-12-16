@@ -128,6 +128,7 @@ import { moveRetiredAsks, retiredAskError } from "./oneAsk.mjs";
 import {
   lastMoveTo,
   movedAway,
+  movedMeanwhile,
   movedNotice,
   movedWriteError,
   moveItems,
@@ -1453,6 +1454,8 @@ async function planWakes() {
       if (handed.length > 0) log("handed over queued backlog items", { handed });
     }
     for (const [threadId] of due) {
+      // Its items moved to another chat since this was worked out.
+      if (!doc.workItems?.[threadId]) continue;
       const next = planWake(doc.workItems?.[threadId], threadId, at);
       if (next) doc.workItems[threadId] = next;
       const settle = planSettleWake(
@@ -1991,14 +1994,14 @@ const RIGO_PAGE_OPS = new Set([
 ]);
 
 /** #68: another chat on the same repo with a deploy running (one release per repo at a time). */
-function repoDeploying(doc, threadId) {
+function repoDeploying(doc, threadId, statuses = ["running"]) {
   const apps = projectAppsNow();
   const appOf = (id) => chatAppFor(doc, id) ?? itemsApp(doc.workItems?.[id], apps);
   const app = appOf(threadId);
   if (!app) return null;
   for (const [other, state] of Object.entries(doc.workItems ?? {})) {
     if (other === threadId) continue;
-    if (!(state?.deploys ?? []).some((deploy) => deploy.status === "running")) continue;
+    if (!(state?.deploys ?? []).some((deploy) => statuses.includes(deploy.status))) continue;
     if (appOf(other) === app) return other;
   }
   return null;
@@ -2232,7 +2235,9 @@ async function handleWorkItems(pathname, req, res, login) {
     if (url.searchParams.has("lean") || url.searchParams.has("since"))
       sendPageRead(threadId, body, req, res, url);
     else send(res, 200, body);
-    if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId]) {
+    // A chat whose items moved only looks: what it reads isn't read by the chat that has them.
+    const lookingOnly = notice || movedError(senderOf(req.headers), threadId);
+    if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId] && !lookingOnly) {
       await notes.change((current) => {
         markAgentRead(current.workItems?.[threadId]);
       }, login);
@@ -2240,6 +2245,7 @@ async function handleWorkItems(pathname, req, res, login) {
     return true;
   }
   if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
+  const home = homeOf(threadId);
   const body = await readJsonBody(req);
   // #99 compat (2026-12-10): older T3 builds snooze here; Rigo's alone, like POST /fleet/snooze.
   // Remove one release batch after #99 ships.
@@ -2249,7 +2255,7 @@ async function handleWorkItems(pathname, req, res, login) {
     const readOnly = movedError(asked, threadId);
     if (readOnly) return (send(res, 403, { error: readOnly }), true);
   }
-  return writeWorkItems(threadId, body, req, res, login);
+  return writeWorkItems(threadId, body, req, res, login, home);
 }
 
 const pageReads = createReadMemory();
@@ -2514,6 +2520,12 @@ function handleWorkRead(pathname, req, res) {
   return (send(res, 200, workReadView(notesDocument(), thread)), true);
 }
 
+/** The record whose chat this is now, so a write can tell if the items moved while it waited. */
+function homeOf(threadId) {
+  const found = recordOfChat(notesDocument(), threadId);
+  return found?.current ? found.record.id : null;
+}
+
 /** Why a chat whose items moved to `owner` can't change them (off with the flag), or null. */
 const movedError = (from, owner) =>
   HUB_FLAGS.itemsMove ? movedWriteError(notesDocument(), { from, owner }) : null;
@@ -2610,7 +2622,11 @@ async function handleItemsMove(req, res, login) {
         from,
         to,
         target: moveTarget(to),
-        busyElsewhere: repoDeploying(doc, currentChat(doc, from)),
+        busyElsewhere: repoDeploying(doc, currentChat(doc, from), [
+          "requested",
+          "queued",
+          "running",
+        ]),
         auditor: hubAuditor(doc),
         id,
         by: rigo ? "Rigo" : sender,
@@ -2650,7 +2666,7 @@ async function handleItemsMove(req, res, login) {
 }
 
 /** A change to one chat's Work Items, from Rigo's page, a chat's desk command or a snooze. */
-async function writeWorkItems(threadId, rawBody, req, res, login) {
+async function writeWorkItems(threadId, rawBody, req, res, login, home = homeOf(threadId)) {
   // The logins' expiry entry belongs to no chat; it clears once they are re-paired.
   if (threadId === LOGIN_EXPIRY_THREAD)
     return (send(res, 400, { error: "This clears once the machine logins are re-paired." }), true);
@@ -2731,6 +2747,10 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
   const machines =
     body?.op === "deploy-done" && body.later ? Object.keys((await readUpdates()).machines) : [];
   const apply = (doc, at) => {
+    const gone = HUB_FLAGS.itemsMove
+      ? movedMeanwhile(doc, { owner: threadId, recordId: home })
+      : null;
+    if (gone) return { error: gone };
     const result = changeItems(doc.workItems?.[threadId], body, {
       machines,
       at,
