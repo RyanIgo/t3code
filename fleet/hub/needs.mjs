@@ -32,6 +32,7 @@ function withType(need, type, raised) {
   // Entry rules: what each choice does, and what the answer changes.
   if (Array.isArray(raised?.choices)) need.choices = raised.choices;
   if (raised?.changes) need.changes = raised.changes;
+  if (Array.isArray(raised?.background)) need.background = raised.background;
   // Allow asks: the links to what it names (a commit, a page).
   const links = [...(Array.isArray(raised?.links) ? raised.links : []), ...itemLinks(need, raised)];
   if (links.length) need.links = links;

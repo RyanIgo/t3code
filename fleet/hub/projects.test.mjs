@@ -600,3 +600,25 @@ it("#71: Project and Monitoring threads are typed chats off the roster, with no 
   expect(otherChats(doc, "Precon", open)).toEqual([]);
   expect(setAgentRole(doc, "Precon", "thread-x", "watcher", at).error).toMatch(/type must be/);
 });
+
+it("keeps the ticket screen's three lines in the summary, off the backlog item it files", () => {
+  const doc = {};
+  const at = "2026-12-16T10:00:00.000Z";
+  addTicket(doc, { app: "Precon", type: "issue", title: "Export drops alternates" }, at, "k9");
+  updateTicket(doc, "k9", { step: "Found it", summary: { stands: "Found.", next: "A fix" } }, at);
+  const { ticket } = updateTicket(
+    doc,
+    "k9",
+    { summary: { asked: "Fix the export.", stands: "Fixed.", issue: "Dropped rows." } },
+    at,
+  );
+  expect(ticket.summary).toMatchObject({
+    asked: "Fix the export.",
+    stands: "Fixed.",
+    next: "A fix",
+    issue: "Dropped rows.",
+    linesAt: at,
+  });
+  updateTicket(doc, "k9", { close: "Fixed" }, at, "b9");
+  expect(doc.backlog.b9.summary).toEqual({ issue: "Dropped rows.", at });
+});

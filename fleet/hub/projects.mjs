@@ -636,16 +636,23 @@ export function addTicket(doc, input, at, newId) {
 /** The three short summaries a ticket's agent writes (#13): what happened, how it was resolved,
  * and one ready to paste into Procore. Drafted replies are retired: nobody emails from a ticket. */
 export const SUMMARY_FIELDS = ["issue", "resolution", "procore"];
+/** The ticket screen's three lines, kept current by its agent: what was asked, where it stands and
+ * what's next. They live in the summary and stay off the backlog item a closed ticket files. */
+export const LINE_FIELDS = ["asked", "stands", "next"];
+const LINE_MAX = 400;
 const SUMMARY_MAX = 1200;
 
-/** Merges a `summary` change ({ issue?, resolution?, procore? }) into the ticket's summary. */
+/** Merges a `summary` change (any of the summaries and lines above) into the ticket's summary. */
 function mergeSummary(existing, change, at) {
   if (!change || typeof change !== "object" || Array.isArray(change))
-    return { error: "summary is { issue, resolution, procore }" };
-  const given = SUMMARY_FIELDS.filter((field) => change[field] !== undefined);
-  if (!given.length) return { error: "summary needs issue, resolution or procore" };
+    return { error: "summary is { issue, resolution, procore, asked, stands, next }" };
+  const given = [...SUMMARY_FIELDS, ...LINE_FIELDS].filter((field) => change[field] !== undefined);
+  if (!given.length)
+    return { error: "summary needs issue, resolution, procore, asked, stands or next" };
   const summary = { issue: null, resolution: null, procore: null, ...existing };
-  for (const field of given) summary[field] = line(change[field], SUMMARY_MAX);
+  for (const field of given)
+    summary[field] = line(change[field], LINE_FIELDS.includes(field) ? LINE_MAX : SUMMARY_MAX);
+  if (LINE_FIELDS.some((field) => given.includes(field))) summary.linesAt = at;
   summary.at = at;
   return { summary };
 }
