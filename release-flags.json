@@ -67,7 +67,7 @@
       "item": "#187 Hub rule: turn on after every machine is updated"
     },
     "4abcd79b80d9": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "One ticket screen on its chat's page: what's waiting on you first with its context, then the ticket in three lines, the conversation and the full record folded; the Work Items list folds to a button and the right panel holds only the app",
       "item": "#163 Ticket view: one usable screen for a ticket"
     }
