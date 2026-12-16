@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { ExternalLinkIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
 
 import { machineAppUrl } from "../review/appLinks";
 import { useMachineStatus } from "../review/useMachineStatus";
@@ -77,7 +78,10 @@ export function CardScreen(props: {
           <img
             src={imageUrl(id)}
             alt="What you should see on the screen"
-            className="max-h-56 max-w-full rounded-md border object-contain"
+            className={cn(
+              "max-w-full rounded-md border object-contain",
+              props.large ? "max-h-56" : "max-h-32",
+            )}
           />
         </a>
       ))}
