@@ -22,7 +22,6 @@ vi.mock("../hubEvents", () => ({
   },
 }));
 
-const { forceHubFewerCalls, forceHubRealtime, forceHubSmallSaves } = await import("../hubRealtime");
 const { changeWorkItems, freshWorkItems, watchWorkItems, workItemsStatus } =
   await import("./workItemsStore");
 
@@ -47,13 +46,11 @@ const fetchMock = vi.fn(okRead);
 const reads = (thread: string) =>
   fetchMock.mock.calls.filter(
     ([path, init]) =>
-      path === `/fleet/workitems/${encodeURIComponent(thread)}` && init?.method !== "POST",
+      path.split("?")[0] === `/fleet/workitems/${encodeURIComponent(thread)}` &&
+      init?.method !== "POST",
   ).length;
 
 beforeEach(() => {
-  forceHubRealtime(true);
-  // The lean reads change the address; its own tests are in workItemsSmallSaves.test.ts.
-  forceHubSmallSaves(false);
   stream.open = true;
   rev = 1;
   fetchMock.mockClear();
@@ -64,9 +61,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  forceHubRealtime(null);
-  forceHubSmallSaves(null);
-  forceHubFewerCalls(null);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -122,7 +116,6 @@ describe("#175 Work Items in real time", () => {
   });
 
   it("#178 a re-read sends the list's ETag and keeps the items on a 304", async () => {
-    forceHubFewerCalls(true);
     const item = { id: "i1", number: 1, type: "bug", title: "Kept", status: "added", comments: [] };
     fetchMock.mockImplementation((_path: string, init?: RequestInit) =>
       Promise.resolve(
@@ -143,18 +136,6 @@ describe("#175 Work Items in real time", () => {
     expect(sent).toEqual([null, '"1.abc"']);
     expect(items.map((entry) => entry.title)).toEqual(["Kept"]);
     expect(workItemsStatus("thread:etag-a")).toMatchObject({ loaded: true, error: null });
-    stop();
-  });
-
-  it("#178 with the flag off a re-read sends no ETag", async () => {
-    forceHubFewerCalls(false);
-    const stop = watchWorkItems("thread:etag-b", () => undefined);
-    await vi.advanceTimersByTimeAsync(0);
-    await freshWorkItems("thread:etag-b");
-    const sent = fetchMock.mock.calls.map(([, init]) =>
-      new Headers(init?.headers).get("If-None-Match"),
-    );
-    expect(sent).toEqual([null, null]);
     stop();
   });
 });

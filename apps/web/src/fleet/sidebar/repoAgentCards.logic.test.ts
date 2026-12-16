@@ -109,7 +109,8 @@ describe("side panel agent cards", () => {
       state: "working",
       on: "bid grid",
       threadId: "fe",
-      lastAt: "2026-12-15T11:59:00.000Z",
+      // Its Work Items' last change, not the machine's last heartbeat (seenAt).
+      lastAt: "2026-12-15T10:00:00.000Z",
     });
     expect(stagesLine(cards[0]!.stages)).toBe("3 building · 1 to test · 2 to release");
     expect(cards[1]).toMatchObject({ state: "none", threadId: null, question: null });
@@ -512,21 +513,14 @@ describe("card times (#176)", () => {
     }),
   ]);
 
-  it("with the flag, show when the chat last did something", () => {
-    const cards = repoAgentCards(repo, items, NOW, null, false, true);
+  it("shows when the chat last did something", () => {
+    const cards = repoAgentCards(repo, items, NOW);
     expect(cards.find((card) => card.key === "agent:frontend")?.lastAt).toBe(
       "2026-12-15T11:56:00.000Z",
     );
     expect(cards.find((card) => card.threadId === "dev")?.lastAt).toBe("2026-12-15T11:59:00Z");
     expect(cards.find((card) => card.key === "ticket:T-1")?.lastAt).toBe(
       "2026-12-15T11:50:00.000Z",
-    );
-  });
-
-  it("without the flag, keep the old times", () => {
-    const cards = repoAgentCards(repo, items, NOW);
-    expect(cards.find((card) => card.key === "agent:frontend")?.lastAt).toBe(
-      "2026-12-15T07:00:00.000Z",
     );
   });
 });

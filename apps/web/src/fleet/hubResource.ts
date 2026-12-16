@@ -4,7 +4,6 @@ import { useSyncExternalStore } from "react";
 import { hubHelloSeen, hubStreamOpen, noteHubRead, onHubChange } from "./hubEvents";
 import { keyForPath } from "./hubKeys";
 import { attachHubBridge, hubQueryClient } from "./hubQueryClient";
-import { hubFewerCallsOn } from "./hubRealtime";
 
 const QUICK_RETRIES = 3;
 const QUICK_RETRY_MS = 3000;
@@ -182,7 +181,7 @@ function createLegacyStore<T>(
         stopLive = null;
       }
       // With no one reading, the poll stops too; the next reader starts it again with a read.
-      if (listeners.size === 0 && timer !== null && hubFewerCallsOn()) {
+      if (listeners.size === 0 && timer !== null) {
         clearInterval(timer);
         timer = null;
         document.removeEventListener("visibilitychange", onVisible);
@@ -267,7 +266,7 @@ function createQueryStore<T>(
   // A read served before the stream's first hello, older than it, reads once more.
   // Only a read that started before the hello asks, so the re-read never asks again.
   function checkRev(rev: number | null, startedBeforeHello: boolean) {
-    if (hubFewerCallsOn() && noteHubRead(rev, startedBeforeHello)) {
+    if (noteHubRead(rev, startedBeforeHello)) {
       setTimeout(() => void refresh(), 0);
     }
   }
@@ -307,7 +306,7 @@ function createQueryStore<T>(
     queryFn,
     // While the stream is up it marks a live view stale, so revisiting or focusing the
     // screen doesn't re-read it; otherwise every mount and focus re-reads (a 304 when unchanged).
-    staleTime: () => (live && hubFewerCallsOn() && hubStreamOpen() ? Number.POSITIVE_INFINITY : 0),
+    staleTime: () => (live && hubStreamOpen() ? Number.POSITIVE_INFINITY : 0),
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
     notifyOnChangeProps: ["data"],

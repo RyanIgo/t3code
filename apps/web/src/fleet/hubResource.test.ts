@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { hubQueryClient } from "./hubQueryClient";
 import { createHubResource } from "./hubResource";
-import { forceHubFewerCalls } from "./hubRealtime";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -109,7 +108,6 @@ describe.each(PATHS)("createHubResource on the $name", ({ legacy }) => {
 
 describe("the hand-written store's poll", () => {
   it("stops when the last reader leaves, and starts again with a read", async () => {
-    forceHubFewerCalls(true);
     vi.useFakeTimers();
     vi.stubGlobal("document", {
       visibilityState: "visible",
@@ -131,6 +129,5 @@ describe("the hand-written store's poll", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchMock).toHaveBeenCalledTimes(4);
     again();
-    forceHubFewerCalls(null);
   });
 });

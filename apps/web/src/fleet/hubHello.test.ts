@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { noteHubRead, onHubEvent, resetHubHello, type HubStreamEvent } from "./hubEvents";
 import { hubQueryClient } from "./hubQueryClient";
 import { createHubResource } from "./hubResource";
-import { forceHubFewerCalls } from "./hubRealtime";
 
 /** The one stream the module opens, driven by hand. */
 class FakeStream {
@@ -47,42 +46,30 @@ afterEach(() => {
   stop();
   vi.useRealTimers();
   hubQueryClient.clear();
-  forceHubFewerCalls(null);
   vi.unstubAllGlobals();
 });
 
 // the stream's first hello used to re-read every screen the page had just read.
 describe("#178 the page's first hello", () => {
   it("re-reads nothing when the page's reads are at the hello's version", () => {
-    forceHubFewerCalls(true);
     noteHubRead(12, true);
     connect().send("hello", { version: 12 });
     expect(seen).toEqual([]);
   });
 
   it("re-reads everything when a read landed before a newer save", () => {
-    forceHubFewerCalls(true);
     noteHubRead(12, true);
     noteHubRead(11, true);
     connect().send("hello", { version: 12 });
     expect(seen).toEqual([{ topic: "hello" }]);
   });
 
-  it("re-reads everything from a hub that names no version, or with the flag off", () => {
-    forceHubFewerCalls(true);
+  it("re-reads everything from a hub that names no version", () => {
     connect().send("hello", {});
-    expect(seen).toEqual([{ topic: "hello" }]);
-    stop();
-    resetHubHello();
-    seen = [];
-    forceHubFewerCalls(false);
-    noteHubRead(12, true);
-    connect().send("hello", { version: 12 });
     expect(seen).toEqual([{ topic: "hello" }]);
   });
 
   it("re-reads everything on a reconnect", () => {
-    forceHubFewerCalls(true);
     const stream = connect();
     stream.send("hello", { version: 12 });
     stream.send("hello", { version: 12 });
@@ -90,7 +77,6 @@ describe("#178 the page's first hello", () => {
   });
 
   it("asks a read that lands after the hello, older than it, to read again", () => {
-    forceHubFewerCalls(true);
     connect().send("hello", { version: 12 });
     expect(noteHubRead(11, true)).toBe(true);
     expect(noteHubRead(12, true)).toBe(false);
@@ -99,7 +85,6 @@ describe("#178 the page's first hello", () => {
   });
 
   it("reads once more, not in a loop, when the hub's version went backwards", async () => {
-    forceHubFewerCalls(true);
     vi.useFakeTimers();
     vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => undefined });
     let answer: (response: Response) => void = () => undefined;
@@ -134,7 +119,6 @@ describe("#178 the page's first hello", () => {
 
 describe("a silent stream", () => {
   it("reconnects (and re-reads) after a minute without the hub's beat", async () => {
-    forceHubFewerCalls(true);
     vi.useFakeTimers();
     const stream = connect();
     stream.send("hello", { version: 12 });
@@ -151,7 +135,6 @@ describe("a silent stream", () => {
   });
 
   it("times out a reconnected stream that dies after its hello, before its first beat", async () => {
-    forceHubFewerCalls(true);
     vi.useFakeTimers();
     const first = connect();
     first.send("hello", { version: 12 });
@@ -165,7 +148,6 @@ describe("a silent stream", () => {
   });
 
   it("times out from the interval the hub's hello names, before any beat", async () => {
-    forceHubFewerCalls(true);
     vi.useFakeTimers();
     connect().send("hello", { version: 12, beatMs: 5_000 });
     await vi.advanceTimersByTimeAsync(19_000);
@@ -175,7 +157,6 @@ describe("a silent stream", () => {
   });
 
   it("is never timed out by a hub that doesn't beat", async () => {
-    forceHubFewerCalls(true);
     vi.useFakeTimers();
     connect().send("hello", { version: 12 });
     await vi.advanceTimersByTimeAsync(10 * 60_000);

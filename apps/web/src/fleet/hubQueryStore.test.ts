@@ -25,7 +25,6 @@ vi.mock("./hubEvents", () => ({
 
 const { hubQueryClient } = await import("./hubQueryClient");
 const { createHubResource } = await import("./hubResource");
-const { forceHubFewerCalls, forceHubRealtime } = await import("./hubRealtime");
 
 const json = (body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -49,8 +48,6 @@ const SAVE_OF_T: readonly HubStreamEvent[] = [
 
 beforeEach(() => {
   stream.open = false;
-  forceHubRealtime(false);
-  forceHubFewerCalls(false);
   vi.useFakeTimers();
   vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => undefined });
 });
@@ -95,29 +92,7 @@ describe("the shared cache store", () => {
     stop();
   });
 
-  it("re-reads a view once per burst of changes that touch its key, and not for others", async () => {
-    const fetchMock = vi.fn(() => Promise.resolve(json({ n: 1 })));
-    vi.stubGlobal("fetch", fetchMock);
-    stream.open = true;
-    const resource = createHubResource("/fleet/needs", (body) => body, null, 10_000, {
-      live: true,
-    });
-    const stop = resource.subscribe(() => undefined);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    send({ topic: "changes", data: { resource: "entry", id: "backlog/precon", app: "precon" } });
-    await vi.advanceTimersByTimeAsync(200);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    send({ topic: "changes", data: { resource: "item", id: "i1", thread: "T" } });
-    send({ topic: "changes", data: { resource: "comment", id: "c1", thread: "T" } });
-    send({ topic: "desknotes", data: {} });
-    await vi.advanceTimersByTimeAsync(200);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    stop();
-  });
-
   it("#175 real time: a save re-reads the screens its row touches, not every chat", async () => {
-    forceHubRealtime(true);
     stream.open = true;
     const fetchMock = vi.fn((path: string) => Promise.resolve(json({ path })));
     vi.stubGlobal("fetch", fetchMock);
@@ -144,7 +119,6 @@ describe("the shared cache store", () => {
   });
 
   it("#175 real time: a save whose rows never came re-reads everything (an older hub)", async () => {
-    forceHubRealtime(true);
     stream.open = true;
     const fetchMock = vi.fn((path: string) => Promise.resolve(json({ path })));
     vi.stubGlobal("fetch", fetchMock);
@@ -178,14 +152,10 @@ describe("the shared cache store", () => {
       stop();
       return fetchMock.mock.calls.length;
     };
-    // Before: leaving the screen and coming back read it again.
-    expect(await revisits()).toBe(2);
-    forceHubFewerCalls(true);
     expect(await revisits()).toBe(1);
   });
 
   it("#178 a live view is still re-read on revisit while the stream is down", async () => {
-    forceHubFewerCalls(true);
     const fetchMock = vi.fn(() => Promise.resolve(json({ n: 1 })));
     vi.stubGlobal("fetch", fetchMock);
     const resource = createHubResource("/fleet/home", (body) => body, null, 10_000, {

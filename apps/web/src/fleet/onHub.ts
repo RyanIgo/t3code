@@ -1,7 +1,6 @@
 import { Option, Schema } from "effect";
 
 import { createHubResource } from "./hubResource";
-import { noteHubOwner } from "./hubRealtime";
 
 /**
  * Fleet fork (#99): who this browser is on the hub (GET /fleet/whoami), the one check for
@@ -17,11 +16,7 @@ const whoami = createHubResource(
   (body) =>
     Option.match(decodeWhoami(body), {
       onNone: () => OFF,
-      onSome: (me) => {
-        // The shared cache reads its release flags outside React, so it learns the viewer here.
-        noteHubOwner(me.owner === true);
-        return { onHub: true, owner: me.owner === true };
-      },
+      onSome: (me) => ({ onHub: true, owner: me.owner === true }),
     }),
   OFF,
   WHOAMI_REFRESH_MS,

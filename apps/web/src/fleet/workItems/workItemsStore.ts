@@ -7,11 +7,9 @@ import {
   hubStreamOpen,
   noteHubRead,
   onHubBurst,
-  onHubChange,
   signalHubChange,
 } from "../hubEvents";
 import { burstOf, burstTouchesChat, type HubBurst } from "../hubKeys";
-import { hubFewerCallsOn, hubRealtimeOn, hubSmallSavesOn } from "../hubRealtime";
 import { useReleaseFlag } from "../releaseFlags";
 import {
   optimisticItems,
@@ -152,14 +150,13 @@ function failed(store: Store, error: string) {
 }
 
 /**
- * Reads this chat's items. With quiet refresh, polls, hub events and changes all join the read
- * on its way instead of stacking up 1 MB reads that time out behind each other; a caller arriving
- * while one is out gets one more read after it, so it still sees an answer from after it asked.
- * Changes-only reads (small saves) always go one at a time: each builds on the one before.
+ * Reads this chat's items. Polls, hub events and changes all join the read on its way instead of
+ * stacking up reads that time out behind each other; a caller arriving while one is out gets one
+ * more read after it, so it still sees an answer from after it asked. Changes-only reads go one at
+ * a time: each builds on the one before.
  */
 function load(threadId: string): Promise<void> {
   const store = storeOf(threadId);
-  if (!store.quiet && !hubSmallSavesOn()) return readOnce(threadId);
   if (store.inFlight) {
     store.queued ??= store.inFlight.then(() => {
       store.queued = null;
@@ -189,27 +186,23 @@ async function readFromHub(threadId: string): Promise<void> {
   const generation = store.generation;
   let response: Response | null = null;
   try {
-    const small = hubSmallSavesOn();
-    const fewer = hubFewerCallsOn() || small;
     const beforeHello = !hubHelloSeen();
     // Lean, and only what changed since the read this tab holds. The base and its ETag are taken
     // together, so the answer only merges onto the read it was asked against.
     const base = store.raw;
     const sent = store.etag !== null && store.loaded ? store.etag : null;
-    const since = small && base !== null ? sent : null;
-    const path = small
-      ? pathOf(threadId) + pageReadQuery({ full: store.full, since })
-      : pathOf(threadId);
+    const since = base !== null ? sent : null;
+    const path = pathOf(threadId) + pageReadQuery({ full: store.full, since });
     response = await fetch(path, {
       cache: "no-store",
       credentials: "same-origin",
-      headers: fewer && sent !== null ? { "If-None-Match": sent } : {},
+      headers: sent !== null ? { "If-None-Match": sent } : {},
       signal: AbortSignal.timeout(store.quiet ? QUIET_READ_TIMEOUT_MS : 8000),
     });
     if (response.status === 304) {
       // What is shown is still what the hub has. A change sent meanwhile reads again.
       if (store.pending > 0 || generation !== store.generation) return;
-      if (small && store.etag !== sent) return readWhole(threadId, store);
+      if (store.etag !== sent) return readWhole(threadId, store);
       store.rev = revOf(response) ?? store.rev;
       readWorked(store);
       if (noteHubRead(store.rev, beforeHello)) setTimeout(() => void load(threadId), 0);
@@ -223,19 +216,19 @@ async function readFromHub(threadId: string): Promise<void> {
     if (store.pending > 0 || generation !== store.generation) return;
     // Changes against a read this tab no longer holds (another read landed meanwhile) or that
     // don't fit it: read whole again.
-    if (small && isDelta(answer) && (store.raw !== base || store.etag !== since))
+    if (isDelta(answer) && (store.raw !== base || store.etag !== since))
       return readWhole(threadId, store);
-    const body = !small ? answer : isDelta(answer) ? mergeItemsDelta(base ?? {}, answer) : answer;
+    const body = isDelta(answer) ? mergeItemsDelta(base ?? {}, answer) : answer;
     if (body === null) return readWhole(threadId, store);
-    store.raw = small ? body : null;
+    store.raw = body;
     store.items = parseWorkItems(body);
     store.meta = parseItemsMeta(body);
     store.app = typeof body.app === "string" && body.app ? body.app : null;
     store.agent = typeof body.agent === "string" && body.agent ? body.agent : null;
     store.rev = revOf(response);
-    store.etag = fewer ? response.headers.get("etag") : null;
+    store.etag = response.headers.get("etag");
     readWorked(store);
-    if (fewer && noteHubRead(store.rev, beforeHello)) setTimeout(() => void load(threadId), 0);
+    if (noteHubRead(store.rev, beforeHello)) setTimeout(() => void load(threadId), 0);
   } catch (error) {
     // Not on a hub, or it can't be reached: keep what we had, and say so (#94).
     const timedOut = error instanceof DOMException && error.name === "TimeoutError";
@@ -299,11 +292,9 @@ async function followBurst(threadId: string, burst: HubBurst): Promise<void> {
 
 function poll(threadId: string) {
   if (document.visibilityState !== "visible") return;
-  if (hubRealtimeOn()) {
-    // The event stream carries every change; polling only stands in while it is down.
-    if (hubStreamOpen()) return;
-    if (Date.now() - storeOf(threadId).lastReadAt < STREAM_DOWN_REFRESH_MS) return;
-  }
+  // The event stream carries every change; polling only stands in while it is down.
+  if (hubStreamOpen()) return;
+  if (Date.now() - storeOf(threadId).lastReadAt < STREAM_DOWN_REFRESH_MS) return;
   void load(threadId);
 }
 
@@ -313,16 +304,9 @@ function subscribe(threadId: string, listener: () => void) {
   if (store.timer === null) {
     void load(threadId);
     store.timer = setInterval(() => poll(threadId), REFRESH_MS);
-    const stopChange = onHubChange(() => {
-      if (!hubRealtimeOn()) void load(threadId);
+    store.stopLive = onHubBurst((events) => {
+      void followBurst(threadId, burstOf(events));
     });
-    const stopBurst = onHubBurst((events) => {
-      if (hubRealtimeOn()) void followBurst(threadId, burstOf(events));
-    });
-    store.stopLive = () => {
-      stopChange();
-      stopBurst();
-    };
   }
   return () => {
     store.listeners.delete(listener);
@@ -371,7 +355,7 @@ export function useWholeItem(
     );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening a finished item loads the history the lean list left out
   useEffect(() => {
-    if (!lean || !hubSmallSavesOn()) return;
+    if (!lean) return;
     void openWholeItem(threadId, item.id).then((ok) =>
       setFailedId((current) => (ok ? (current === item.id ? null : current) : item.id)),
     );

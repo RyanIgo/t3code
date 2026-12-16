@@ -5,7 +5,6 @@
  */
 
 import { versionOf } from "./hubKeys";
-import { hubFewerCallsOn } from "./hubRealtime";
 
 /** The topics that re-read the views. */
 const CHANGE_TOPICS = ["desknotes", "status", "changes"] as const;
@@ -157,7 +156,7 @@ function open() {
   // silence means reconnect (which re-reads, as any reconnect does). Armed from the hello on, so
   // a stream that dies before its first beat is caught too. A hub that doesn't beat never is.
   const heard = () => {
-    if (beatMs === null || !hubFewerCallsOn() || source !== stream) return;
+    if (beatMs === null || source !== stream) return;
     if (silentTimer !== null) clearTimeout(silentTimer);
     silentTimer = setTimeout(() => {
       silentTimer = null;
@@ -179,7 +178,7 @@ function open() {
     retryMs = RETRY_MIN_MS;
     const first = !helloSeen;
     helloSeen = true;
-    if (first && hubFewerCallsOn()) {
+    if (first) {
       // The first connect follows the page's own first reads; re-read only if one is older.
       firstHelloVersion = versionOf(hello);
       if (firstHelloCurrent(firstHelloVersion, lowestReadBeforeHello)) return;

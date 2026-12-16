@@ -2,7 +2,6 @@ import { Option, Schema } from "effect";
 import { useSyncExternalStore } from "react";
 
 import { hubStreamOpen } from "./hubEvents";
-import { hubSmallSavesOn } from "./hubRealtime";
 import { createHubResource } from "./hubResource";
 
 /**
@@ -50,18 +49,16 @@ const statusResource = createHubResource("/fleet/status", parseHubStore, null, S
  */
 export function statusPollDue(
   input: {
-    readonly small: boolean;
     readonly streamOpen: boolean;
     readonly refused: boolean;
     readonly readOnly: boolean;
   } = {
-    small: hubSmallSavesOn(),
     streamOpen: hubStreamOpen(),
     refused: refusedAt !== null,
     readOnly: statusResource.current()?.readOnly === true,
   },
 ): boolean {
-  return !input.small || !input.streamOpen || input.refused || input.readOnly;
+  return !input.streamOpen || input.refused || input.readOnly;
 }
 
 let refusedAt: string | null = null;

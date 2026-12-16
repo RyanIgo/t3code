@@ -361,13 +361,12 @@ function handleEvents(req, res) {
   });
   // The notes version now, so a screen whose reads are at least this new needn't re-read, and the
   // beat interval, from which the page times out a silent stream (hubEvents.ts silentMs).
-  const hello = HUB_FLAGS.fewerCalls ? { version: notes.read().version, beatMs: BEAT_MS } : {};
+  const hello = { version: notes.read().version, beatMs: BEAT_MS };
   res.write(`retry: 5000\nevent: hello\ndata: ${JSON.stringify(hello)}\n\n`);
   listeners.add(res);
-  // Every beat keeps proxies from closing an idle stream. With the flag on it is a named event
-  // (older pages ignore the name), so a page can tell a silent dead stream from a quiet one;
-  // off, a comment, which pages never see.
-  const beatLine = HUB_FLAGS.fewerCalls ? "event: beat\ndata: {}\n\n" : ": beat\n\n";
+  // Every beat keeps proxies from closing an idle stream. It is a named event (older pages ignore
+  // the name), so a page can tell a silent dead stream from a quiet one.
+  const beatLine = "event: beat\ndata: {}\n\n";
   const beat = setInterval(() => res.write(beatLine), BEAT_MS);
   req.on("close", () => {
     clearInterval(beat);

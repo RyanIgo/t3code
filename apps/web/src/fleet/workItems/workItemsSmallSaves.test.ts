@@ -23,7 +23,6 @@ vi.mock("../hubEvents", () => ({
   },
 }));
 
-const { forceHubRealtime, forceHubSmallSaves } = await import("../hubRealtime");
 const { changeWorkItems, freshWorkItems, openWholeItem, watchWorkItems } =
   await import("./workItemsStore");
 const { statusPollDue } = await import("../hubStoreState");
@@ -57,7 +56,6 @@ const gets = () =>
   fetchMock.mock.calls.filter(([, init]) => init?.method !== "POST").map(([path]) => path);
 
 beforeEach(() => {
-  forceHubRealtime(true);
   stream.open = true;
   answers = [];
   fetchMock.mockClear();
@@ -67,15 +65,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  forceHubRealtime(null);
-  forceHubSmallSaves(null);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe("#179 lean list and changes-only re-reads", () => {
   it("reads lean, then a save's re-read asks only for the changes and merges them", async () => {
-    forceHubSmallSaves(true);
     const thread = "thread:small-a";
     const path = `/fleet/workitems/${encodeURIComponent(thread)}`;
     answers.push({
@@ -119,7 +114,6 @@ describe("#179 lean list and changes-only re-reads", () => {
   });
 
   it("opening a finished item read lean reads it whole", async () => {
-    forceHubSmallSaves(true);
     const thread = "thread:small-b";
     answers.push({
       status: 200,
@@ -158,7 +152,6 @@ describe("#179 lean list and changes-only re-reads", () => {
   });
 
   it("overlapping reads go one at a time, each against the read before it", async () => {
-    forceHubSmallSaves(true);
     const thread = "thread:small-overlap";
     const since = (etag: string) => `since=${encodeURIComponent(etag)}`;
     answers.push({ status: 200, etag: '"0.a"', body: { items: [item("a", { title: "A0" })] } });
@@ -188,7 +181,6 @@ describe("#179 lean list and changes-only re-reads", () => {
   });
 
   it("a finished item whose history couldn't load can be asked for again", async () => {
-    forceHubSmallSaves(true);
     const thread = "thread:small-failed";
     answers.push({
       status: 200,
@@ -219,7 +211,6 @@ describe("#179 lean list and changes-only re-reads", () => {
   });
 
   it("a changes-only answer that doesn't fit reads whole again", async () => {
-    forceHubSmallSaves(true);
     const thread = "thread:small-c";
     answers.push({ status: 200, etag: '"1.a"', body: { items: [item("a")] } });
     const stop = watchWorkItems(thread, () => undefined);
@@ -235,16 +226,6 @@ describe("#179 lean list and changes-only re-reads", () => {
     expect(gets().at(-1)).toBe(`/fleet/workitems/${encodeURIComponent(thread)}?lean=1`);
     answers.push({ status: 304, etag: '"2.b"' });
     expect((await freshWorkItems(thread)).items.map((i) => i.id)).toEqual(["a", "missing"]);
-    stop();
-  });
-
-  it("with the flag off the list reads whole, as before", async () => {
-    forceHubSmallSaves(false);
-    const thread = "thread:small-d";
-    answers.push({ status: 200, etag: '"1.a"', body: { items: [item("a")] } });
-    const stop = watchWorkItems(thread, () => undefined);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(gets()).toEqual([`/fleet/workitems/${encodeURIComponent(thread)}`]);
     stop();
   });
 });
@@ -334,11 +315,10 @@ describe("workItemsDelta", () => {
 
 describe("#179 hub status check", () => {
   it("doesn't poll while the live connection is up, unless a refusal or read-only shows", () => {
-    const base = { small: true, streamOpen: true, refused: false, readOnly: false };
+    const base = { streamOpen: true, refused: false, readOnly: false };
     expect(statusPollDue(base)).toBe(false);
     expect(statusPollDue({ ...base, streamOpen: false })).toBe(true);
     expect(statusPollDue({ ...base, refused: true })).toBe(true);
     expect(statusPollDue({ ...base, readOnly: true })).toBe(true);
-    expect(statusPollDue({ ...base, small: false })).toBe(true);
   });
 });
