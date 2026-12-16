@@ -69,6 +69,7 @@ import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useSidebarContent } from "../fleet/desktopHome/homeSidebar";
 import { FleetPanel } from "../fleet/panel/FleetPanel";
+import { PhoneStatusBar } from "../fleet/phoneTabs/PhoneStatusBar";
 import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
 import { SignInOfferHost } from "../fleet/signIn/PhoneSignIn";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
@@ -535,6 +536,7 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <PhoneTabBar />
+        <PhoneStatusBar />
         <SignInOfferHost />
         <BackgroundThreadAnnouncer />
         <SidebarControl showSidebar={showSidebar} />

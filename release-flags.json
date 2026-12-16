@@ -45,6 +45,11 @@
       "stage": "dev",
       "what": "Hub data drills: previews copy the live hub's notes into their own SQLite and never open Postgres, outage and restore drills, store runbook",
       "item": "#172 Hub data: previews, backups and outage drill"
+    },
+    "84b0fde3a377": {
+      "stage": "dev",
+      "what": "Phone fixes: the chat's name is readable in its top bar, 'ago' times are right in every time zone, crisp titles under the status bar, a chat without a title shows its Work Item, a machine's dot goes grey when it is not connected, New ticket hides while typing, no empty band under the message box",
+      "item": "#186 See photos that go with the chat around mobile interface quitks"
     }
   }
 }

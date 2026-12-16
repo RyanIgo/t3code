@@ -110,6 +110,10 @@ function crewOf(
 
 const NO_STAGES: PanelStages = { building: 0, test: 0, release: 0, added: 0 };
 
+/** A chat's title, else the Work Item it is about (the hub sends it when no machine has it). */
+const chatName = (chat: HomeChat): string =>
+  chat.chat ?? (chat.about ? `#${chat.about.number} ${chat.about.title}` : "A chat");
+
 const stagesOf = (chat: HomeChat | undefined): PanelStages =>
   chat
     ? {
@@ -274,7 +278,7 @@ export function repoAgentCards(
       key,
       kind: "chat",
       agent: null,
-      title: chat.chat ?? "A chat",
+      title: chatName(chat),
       threadId: chat.threadId,
       environmentId: chat.environmentId,
       state: asked.first ? "you" : working ? "working" : "idle",

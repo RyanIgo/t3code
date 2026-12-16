@@ -14,7 +14,6 @@ import { type ReactNode, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { toastManager } from "~/components/ui/toast";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
@@ -49,6 +48,7 @@ import {
 import { Folded } from "../formParts";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
+import { useScreenNow } from "../useScreenNow";
 
 const LOOK_DOT = {
   waiting: "bg-warning",
@@ -247,7 +247,7 @@ const TICKET_STATE: Record<string, string> = {
  */
 export function PhoneRepoPage(props: { readonly app: string }) {
   const page = useRepoPage(props.app);
-  const now = new Date(useNowMinute());
+  const now = useScreenNow();
   const nowMs = now.getTime();
   const [message, setMessage] = useState<MessageTarget | null>(null);
   const [steer, setSteer] = useState<SteerTarget | null>(null);

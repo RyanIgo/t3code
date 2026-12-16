@@ -35,7 +35,6 @@ import {
 import { toastManager } from "~/components/ui/toast";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
@@ -76,6 +75,7 @@ import { useRepoLinks } from "../useRepoLinks";
 import { RepoGlance } from "./RepoGlance";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { Folded } from "../formParts";
+import { useScreenNow } from "../useScreenNow";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -385,7 +385,7 @@ function BacklogColumn(props: {
 }) {
   const { page } = props;
   const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
-  const nowMs = Date.parse(useNowMinute());
+  const nowMs = useScreenNow().getTime();
   const targets = page.roster.flatMap((agent) => {
     const chat = agentChat(agent, nowMs);
     return chat ? [{ name: agent.name, threadId: chat.threadId }] : [];
@@ -871,7 +871,7 @@ function SourceText(props: { readonly source: string | null }) {
 /** About and objectives, the other lanes, where it lives and older chats: read-only, folded. */
 function More(props: { readonly page: RepoPage }) {
   const { page } = props;
-  const nowMs = Date.parse(useNowMinute());
+  const nowMs = useScreenNow().getTime();
   const openChat = useOpenChat();
   const list = (items: ReadonlyArray<BacklogItem>) =>
     items.length === 0 ? (

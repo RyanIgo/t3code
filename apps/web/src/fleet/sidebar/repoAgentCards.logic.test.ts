@@ -523,3 +523,18 @@ describe("card times (#176)", () => {
     );
   });
 });
+
+describe("a chat with no title (#186)", () => {
+  it("is named by the Work Item it is about", () => {
+    const named = homeChat({
+      threadId: "gone",
+      chat: null,
+      about: { number: 12, title: "Phone layout" },
+      counts: counts({ agent: 1 }),
+    });
+    const unnamed = homeChat({ threadId: "old", chat: null, counts: counts({ agent: 1 }) });
+    const cards = repoAgentCards(repoOf({}), itemsOf([named, unnamed]), NOW);
+    expect(cards.find((card) => card.threadId === "gone")?.title).toBe("#12 Phone layout");
+    expect(cards.find((card) => card.threadId === "old")?.title).toBe("A chat");
+  });
+});

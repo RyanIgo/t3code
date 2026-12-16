@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import type { FleetHubSearch } from "../FleetHubPage";
@@ -87,6 +86,7 @@ import {
   SidebarViewSwitch,
   useSidebarView,
 } from "../sidebar/SidebarViews";
+import { useScreenNow } from "../useScreenNow";
 
 const CHIP_TONE = {
   red: "bg-destructive/12 text-destructive",
@@ -167,7 +167,7 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   const { chats, chatOf, open, openKey, groups, listed, keys, show, list } = walk;
   const home = useHubHome();
   const machines = useMachines();
-  const now = new Date(useNowMinute());
+  const now = useScreenNow();
   const nowMs = now.getTime();
   // What was typed in the summary's Steer box; the address only says Steer is open.
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
@@ -261,7 +261,7 @@ export function FleetHomeColumn() {
   // New ticket opens beside the page you are on, not on the home.
   const [filing, setFiling] = useState(false);
   const machines = useMachines();
-  const now = new Date(useNowMinute());
+  const now = useScreenNow();
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
   return (
     <AtComputerProvider>

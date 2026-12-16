@@ -3,7 +3,6 @@ import { useState } from "react";
 
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { useSidebar } from "~/components/ui/sidebar";
-import { useNowMinute } from "~/hooks/useNowMinute";
 
 import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
@@ -13,6 +12,7 @@ import { useFleetChat, useIsTicketChat } from "../sidebar/fleetSidebarData";
 import { useRepoLinks } from "../useRepoLinks";
 import { timeAgo } from "../workItems/workItems";
 import { type ChatTicket, chatTicketOf } from "./chatTicket";
+import { useScreenNow } from "../useScreenNow";
 
 const COLLAPSED_KEY = "fleet-chat-ticket-collapsed";
 
@@ -84,7 +84,7 @@ export function ChatTicketChip(props: { readonly ticket: ChatTicket }) {
 function TicketPanel(props: { readonly ticket: ChatTicket; readonly foldable?: boolean }) {
   const { ticket } = props;
   const foldable = props.foldable !== false;
-  const now = new Date(useNowMinute());
+  const now = useScreenNow();
   const [storedCollapsed, setCollapsed] = useState(readCollapsed);
   const collapsed = foldable && storedCollapsed;
   const toggle = () => {

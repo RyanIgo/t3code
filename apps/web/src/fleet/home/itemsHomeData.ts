@@ -30,6 +30,8 @@ const HomeChat = Schema.Struct({
   threadId: Schema.String,
   environmentId: Schema.NullOr(Schema.String),
   chat: Schema.NullOr(Schema.String),
+  /** With no title (no machine reports the chat any more): the Work Item that names it. */
+  about: Schema.optional(ItemTitle),
   app: Schema.NullOr(Schema.String),
   counts: Counts,
   needsYou: Schema.Array(

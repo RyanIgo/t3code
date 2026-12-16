@@ -9,7 +9,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { OtherChatsList, SupportChatsList } from "../chatRole/ChatRoleSelect";
@@ -29,6 +28,7 @@ import {
   type MachineState,
   machineStates,
 } from "./repoGlance.logic";
+import { useScreenNow } from "../useScreenNow";
 
 /**
  * Fleet fork: the agents-first repo page, behind its release flag. Row 1: the tickets, then
@@ -37,7 +37,7 @@ import {
  * Backlog and Work Items sit behind buttons in the page header (DesktopRepoPage), unchanged.
  */
 export function RepoGlance(props: { readonly page: RepoPage; readonly more: ReactNode }) {
-  const nowMs = Date.parse(useNowMinute());
+  const nowMs = useScreenNow().getTime();
   // The cards also read each open ticket's chat.
   const threadIds = cardThreadIds(props.page, nowMs);
   return (

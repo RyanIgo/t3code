@@ -10,6 +10,8 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useNowAfter } from "../../hooks/useDeadline";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
 import { useEnvironmentSessionState } from "../../state/session";
+import { PHONE_FIXES_FLAG } from "../phoneFixes";
+import { useReleaseFlag } from "../releaseFlags";
 import { useFleetNav } from "../fleetNavData";
 import { postHub } from "../hubPost";
 import { type AccountHealth, type HealthLevel, machineHealth } from "./machineHealthData";
@@ -55,6 +57,7 @@ export function useMachines() {
     .map((environment) => ({
       environmentId: environment.environmentId,
       label: environment.label,
+      connected: environment.connection.phase === "connected",
       providers: providers.get(environment.environmentId) ?? NO_PROVIDERS,
     }))
     .toSorted((a, b) => a.label.localeCompare(b.label));
@@ -85,11 +88,15 @@ function SidebarMachine(props: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly providers: ReadonlyArray<ServerProvider>;
+  /** Whether this device is connected to the machine now; its health is the last heard if not. */
+  readonly connected: boolean;
   readonly onOpen: () => void;
 }) {
   const { health } = useHealth(props.environmentId, props.label, props.providers);
+  const stale = useReleaseFlag(PHONE_FIXES_FLAG) && !props.connected;
   const title = [
     props.label,
+    ...(stale ? ["Not connected right now; last heard:"] : []),
     ...health.accounts.map(
       (a) =>
         `${a.name}${a.email ? ` (${a.email})` : ""}: ${a.signedIn === false ? "signed out" : `session ${a.session ?? "?"}%, weekly ${a.weekly ?? "?"}%`}`,
@@ -103,13 +110,15 @@ function SidebarMachine(props: {
       render={
         <button
           type="button"
-          aria-label={`${props.label}: ${health.problems.join(", ") || "fine"}`}
+          aria-label={`${props.label}: ${stale ? "not connected right now" : health.problems.join(", ") || "fine"}`}
           onClick={props.onOpen}
           className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-0.5 text-left text-sidebar-foreground/70 text-xs hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
         />
       }
     >
-      <span className={`size-1.5 shrink-0 rounded-full ${DOT[health.level]}`} />
+      <span
+        className={`size-1.5 shrink-0 rounded-full ${stale ? "bg-muted-foreground/40" : DOT[health.level]}`}
+      />
       <span className="min-w-0 flex-1 truncate">{props.label}</span>
       {health.peak !== null ? (
         <span className="flex w-16 shrink-0 items-center gap-1">
