@@ -47,7 +47,7 @@
       "item": "#172 Hub data: previews, backups and outage drill"
     },
     "b583fd0c9580": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Deploys view follows a release live: re-reads every 2 s while a deploy runs, and a moved chat or a release helper also follows its dev chat's saves",
       "item": "#181 Deploys view updates live while a release runs"
     }
