@@ -666,7 +666,9 @@ it.each(["new", "existing"] as const)(
     using _uploads = acceptAttachmentUploads();
     const editor = page.getByTestId("composer-editor");
     await expect.element(editor).toBeVisible();
-    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    // The sidebar does not name an existing thread's project, so wait for the thread itself.
+    const loaded = kind === "new" ? "render" : `Answer 0 for upload-wait-${kind}.`;
+    await expect.element(page.getByText(loaded, { exact: true }).first()).toBeVisible();
 
     await userEvent.click(editor);
     const clipboardData = new DataTransfer();
