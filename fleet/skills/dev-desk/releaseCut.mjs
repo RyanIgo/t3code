@@ -401,8 +401,10 @@ const ITEM_PASSED = (item) => item?.status === "done" && !item.wontDo;
 export function releaseMergeChecks(state, isAncestor) {
   const items = (state?.items ?? []).filter(
     (item) =>
-      !itemBehindFlag(item) &&
-      !ITEM_PASSED(item) &&
+      // As the hub reads it: only `flagged: true` is behind a flag.
+      (item.flagged !== true || item.unflaggable) &&
+      // Passed ones too, until they're live: one the release doesn't list can't ride along unseen.
+      !(ITEM_PASSED(item) && (item.deployedAt || item.live)) &&
       !item.reverted &&
       (item.merges ?? []).some((entry) => entry?.sha),
   );

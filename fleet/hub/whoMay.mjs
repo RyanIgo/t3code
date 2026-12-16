@@ -3,6 +3,7 @@
 // and the auditor Rigo set. Pure; the hub works out the role from the request, never the body.
 // Shipped in release batch #4; HUB_WHO_MAY=off turns it off (tests only).
 
+import { nextReleaseOn } from "./deployPick.mjs";
 import { isItemHelper } from "./handoffs.mjs";
 import { handedBatch } from "./releaseBatches.mjs";
 
@@ -47,6 +48,8 @@ export const WHO_MAY = {
   "release-snooze": RIGO_ONLY,
   "deploy-snooze": RIGO_ONLY,
   "release-decline": RIGO_ONLY,
+  "release-leave-out": RIGO_ONLY,
+  "release-put-back": RIGO_ONLY,
   "release-override": RIGO_ONLY,
   "deploy-ack": RIGO_ONLY,
   "deploy-cancel": RIGO_ONLY,
@@ -114,6 +117,8 @@ function cellFor(op, body, item, { actor = null, handoffs = false } = {}) {
     return row(YES, YES);
   }
   if (op === "flag") return flagCell(body);
+  // An "Allow? Deploy" ask wouldn't show him what ships: he presses Deploy himself.
+  if (nextReleaseOn() && (op === "deploy-request" || op === "release-approve")) return RIGO_ONLY;
   return WHO_MAY[op] ?? row(YES);
 }
 

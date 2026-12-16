@@ -96,6 +96,7 @@ import {
 } from "./liveState";
 import { ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
+import { NEXT_RELEASE_FLAG, NextReleaseView } from "./NextRelease";
 import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { cardInBrowser, openInBrowser, openLinksBeside } from "./browserBeside";
@@ -348,23 +349,31 @@ function WorkItemsOnHub(props: {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const requestDeploy = async (urgency: "wait" | "now", anyway?: DeployAnyway, batch?: string) => {
+  const oneRelease = useReleaseFlag(NEXT_RELEASE_FLAG);
+  const nextRelease = oneRelease ? (meta.nextRelease ?? null) : null;
+  const change = (body: Record<string, unknown>) =>
+    changeWorkItems(threadId, body).then(
+      () => undefined,
+      (error: unknown) => void fail(error),
+    );
+  const requestDeploy = (urgency: "wait" | "now", anyway?: DeployAnyway, batch?: string) =>
+    sendDeploy({
+      urgency,
+      // the batch the press is for, so it can't land on an older approved one.
+      ...(batch ? { batch } : {}),
+      ...(anyway
+        ? {
+            anyway: {
+              batch: anyway.batch,
+              reason: anyway.reason || null,
+              carry: anyway.carry,
+            },
+          }
+        : {}),
+    });
+  const sendDeploy = async (body: Record<string, unknown>) => {
     try {
-      const { message } = await changeWorkItems(threadId, {
-        op: "deploy-request",
-        urgency,
-        // the batch the press is for, so it can't land on an older approved one.
-        ...(batch ? { batch } : {}),
-        ...(anyway
-          ? {
-              anyway: {
-                batch: anyway.batch,
-                reason: anyway.reason || null,
-                carry: anyway.carry,
-              },
-            }
-          : {}),
-      });
+      const { message } = await changeWorkItems(threadId, { op: "deploy-request", ...body });
       // The hub tells the agent when the chat's machine collects wakes; otherwise this window does.
       if (message !== null && !meta.hubWakes && notifier.canSend) {
         await notifier.ask(message);
@@ -508,6 +517,7 @@ function WorkItemsOnHub(props: {
                   batches={meta.batches}
                   items={items}
                   releaseReady={meta.releaseReady ?? null}
+                  oneRelease={nextRelease !== null}
                   now={now}
                   active={!creating && selected === DEPLOYS_ID}
                   onSelect={() => {
@@ -579,6 +589,22 @@ function WorkItemsOnHub(props: {
                     (error: unknown) => void fail(error),
                   )
                 }
+              />
+            ) : selected === DEPLOYS_ID && nextRelease ? (
+              <NextReleaseView
+                next={nextRelease}
+                deploys={meta.deploys}
+                batches={meta.batches}
+                items={items}
+                now={now}
+                onPress={(press) => sendDeploy({ urgency: "now", ...press })}
+                onUndo={() => change({ op: "deploy-cancel" })}
+                onLeaveOut={(item) => change({ op: "release-leave-out", item })}
+                onPutBack={(item) => change({ op: "release-put-back", item })}
+                onMoveToNext={(batch) =>
+                  change({ op: "release-withdraw", batch, reason: "moved to the next release" })
+                }
+                onOpenItem={(id) => setSelected(id)}
               />
             ) : selected === DEPLOYS_ID ? (
               <DeploysView
@@ -2003,8 +2029,8 @@ function Release(props: {
     <Tip
       tip={
         item.flagged
-          ? "Flag on (the default): the agent builds this behind its release flag. The preview shows it; live keeps it dark until a release batch with it goes out. Click to ship it without one."
-          : "Flag off: it ships as is, so it holds every release batch back until it passes. Click to put it behind its release flag."
+          ? "Flag on (the default): the agent builds this behind its release flag. The preview shows it; live keeps it dark until a release with it goes out. Click to ship it without one."
+          : "Flag off: it ships as is, so it holds every release back until it passes. Click to put it behind its release flag."
       }
     >
       <button
@@ -2049,7 +2075,7 @@ function Release(props: {
               : "No release flag (made before flags existed). "}
           {item.reverted
             ? "Its merge was reverted from the dev branch, so it doesn't hold a release back."
-            : "It ships as is, so every release batch waits until it passes or is reverted."}
+            : "It ships as is, so every release waits until it passes or is reverted."}
         </p>
       </Section>
     );

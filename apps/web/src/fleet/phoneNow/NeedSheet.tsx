@@ -29,7 +29,7 @@ import {
 } from "../needs/needsData";
 import { useSeenOnScreen } from "../needs/seenOnScreen";
 import { NeedLinks } from "../needs/NeedLinks";
-import { NeedChoices, NeedTypeBadge, NeedWhyRec } from "../needs/NeedTypeBadge";
+import { NeedChoices, NeedTypeBadge, NeedWhyRec, NeedRelease } from "../needs/NeedTypeBadge";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { CloseItemForm } from "../workItems/ItemStatusPicker";
@@ -606,6 +606,7 @@ function NeedSheetBody({
       <PanelTitle>{need.item?.title ?? need.chat ?? "Needs you"}</PanelTitle>
       {need.type ? <NeedTypeBadge type={need.type} className="self-start" /> : null}
       <p className="text-sm whitespace-pre-wrap">{need.text}</p>
+      <NeedRelease release={need.release} />
       <NeedWhyRec why={need.why} rec={need.rec} />
       <NeedChoices choices={need.choices} changes={need.changes} alsoFrom={need.alsoFrom} />
       <NeedLinks links={need.links} />

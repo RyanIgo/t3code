@@ -1,6 +1,11 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
+    "3849e441fd42": {
+      "stage": "dev",
+      "what": "One rolling Next release: passed items join by themselves, one Deploy press ships exactly the items on screen, one number per release from open to history",
+      "item": "#180 Releases, test screens and approvals take less of Rigo's effort"
+    },
     "7d8fb1a9be75": {
       "stage": "everyone",
       "what": "Deploys: while a deploy runs the button reads Deploy next and queues the batch (undo any time); a release is done once the hub is live, busy machines install after it; every gray button says why",

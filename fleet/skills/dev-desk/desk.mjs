@@ -26,6 +26,8 @@ import {
   MODE_BANNERS,
   releaseBrief,
   releaseStepsFrom,
+  nextReleaseLines,
+  releaseWords,
 } from "./brief.mjs";
 import {
   batchFlags,
@@ -53,8 +55,13 @@ import {
 } from "./cardCheck.mjs";
 import { deployDoneServerGap, hubServerCommit } from "./releaseChanges.mjs";
 
+// The hub runs one rolling release: say "Release 72", never "batch #72" (set by call()).
+let oneRelease = false;
+/** Prints about releases, in the hub's own words for them. */
+const say = (message) => console.log(releaseWords(oneRelease, message));
+
 function fail(message) {
-  console.error(message);
+  console.error(releaseWords(oneRelease, message));
   process.exit(1);
 }
 
@@ -124,6 +131,7 @@ async function call(path, init = {}) {
   } catch {
     body = { error: text.trim() };
   }
+  if (body?.hubFlags) oneRelease = body.hubFlags.nextRelease === true;
   return { status: response.status, body };
 }
 
@@ -995,7 +1003,7 @@ async function items(sub, allArgs) {
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
   items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>] [--fix]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards; --fix (#85): after a failed card, for the helper that built it (the failure, the card, what passing looks like)
   items brief release <batch #> [--worktree <path>]   # #84: the release helper's brief: deploy exactly this approved, cut batch, nothing else
-  items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view)
+  items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view). With the rolling release (release show prints "Next: Release <#>"): nothing to propose, it says where each item stands
   items release show | withdraw <batch #> ["<why>"]
   items release hand <batch #> --helper <thread id>   # #84: hand the approved, cut batch to its release helper (a background child); only it may deploy it
   items release cut <batch #> [--at <dev commit, default HEAD>] [--push no] [--stage <item #>=dev|me|everyone,...]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
@@ -1157,8 +1165,9 @@ async function items(sub, allArgs) {
       const answer = await call(`${path}?reader=agent`);
       if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
       const batches = answer.body.batches ?? [];
-      if (batches.length === 0) return console.log("No release batches in this chat yet.");
-      for (const batch of batches.slice(-8)) console.log(batchLine(batch));
+      for (const line of nextReleaseLines(answer.body.nextRelease)) console.log(line);
+      if (batches.length === 0) return say("No release batches in this chat yet.");
+      for (const batch of batches.slice(-8)) say(batchLine(batch));
       return;
     }
     if (action === "fix") {
@@ -1210,7 +1219,7 @@ async function items(sub, allArgs) {
       });
       if (recordedFix.status !== 200)
         fail(`The hub didn't record the fix: ${recordedFix.body?.error ?? recordedFix.status}`);
-      console.log(
+      say(
         `Batch #${batch.number}: ${branch} now releases ${commit.slice(0, 10)} (was ${recorded.slice(0, 10)}); logged on the batch. Merge the fix back into the dev branch too.`,
       );
       return;
@@ -1236,16 +1245,16 @@ async function items(sub, allArgs) {
           ([, stage]) => stage !== "everyone",
         );
         if (kept.length)
-          console.log(
+          say(
             `Kept (shipped at a staged rollout, not released): ${kept.map(([name, stage]) => `${name} at ${stage}`).join(", ")}. A later batch turns them on.`,
           );
         if (left.length === 0)
-          return console.log(`Batch #${batch.number}: no shipped flags left to remove here.`);
-        console.log(
+          return say(`Batch #${batch.number}: no shipped flags left to remove here.`);
+        say(
           `Batch #${batch.number} shipped these flags; remove them on the dev branch in ONE cleanup commit ("Remove flags shipped in batch #${batch.number}"):`,
         );
         for (const name of left) {
-          console.log(
+          say(
             `  ${name}: its ${FLAGS_FILE} entry, and every gate on it (the code keeps the on path):`,
           );
           let hits = "";
@@ -1256,9 +1265,9 @@ async function items(sub, allArgs) {
               { cwd, encoding: "utf8" },
             );
           } catch {}
-          for (const line of hits.split("\n").filter(Boolean)) console.log(`    ${line}`);
+          for (const line of hits.split("\n").filter(Boolean)) say(`    ${line}`);
         }
-        console.log(
+        say(
           "First merge the release branch back into the dev branch (with any fix made on it), so the two don't drift.",
         );
         return;
@@ -1288,7 +1297,7 @@ async function items(sub, allArgs) {
       }
       if (riders.length)
         await bounce(
-          `Not cut: the dev branch carries work with no release flag that isn't in batch #${batch.number}, so it would ship live without Rigo's approval: ${riders.map((item) => `#${item.number} ${item.title}`).join("; ")}. Propose a batch that includes it (items release propose), or revert its merge from the dev branch (then: items flag <n> reverted <revert commit sha>).`,
+          `Not cut: the dev branch carries work with no release flag that isn't in batch #${batch.number}, so it would ship live without Rigo's approval: ${riders.map((item) => `#${item.number} ${item.title}`).join("; ")}. ${batch.rolling ? "Cut at the commit before it merged (--at <commit>)" : "Propose a batch that includes it (items release propose)"}, or revert its merge from the dev branch (then: items flag <n> reverted <revert commit sha>).`,
         );
       const blocked = (answer.body.items ?? []).filter(
         (item) => batch.items.includes(item.number) && (item.flagged === false || item.unflaggable),
@@ -1331,7 +1340,7 @@ async function items(sub, allArgs) {
           base,
           branch,
           names,
-          message: `Release batch #${batch.number}: flags on for ${batch.items.map((n) => `#${n}`).join(", ")}\n\n${batch.summary}\n${
+          message: `${releaseWords(oneRelease, `Release batch #${batch.number}`)}: flags on for ${batch.items.map((n) => `#${n}`).join(", ")}\n\n${batch.summary}\n${
             Object.entries(stages).some(([, stage]) => stage !== "everyone")
               ? `\nStaged: ${Object.entries(stages)
                   .filter(([, stage]) => stage !== "everyone")
@@ -1376,17 +1385,17 @@ async function items(sub, allArgs) {
         fail(
           `Cut ${branch} at ${cut.commit}, but the hub didn't record it: ${recorded.body?.error ?? recorded.status}`,
         );
-      console.log(`Cut ${branch} at ${cut.commit} from the dev branch at ${cut.from}.`);
+      say(`Cut ${branch} at ${cut.commit} from the dev branch at ${cut.from}.`);
       if (cut.noFile)
-        console.log(
+        say(
           `This repo has no ${FLAGS_FILE}: nothing was switched; gate its flags the repo's own way.`,
         );
       else
-        console.log(
+        say(
           `Flags on: ${cut.on.join(", ") || "none changed"}${cut.missing.length ? ` · NOT IN ${FLAGS_FILE} (ungated in the code?): ${cut.missing.join(", ")}` : ""}`,
         );
       for (const conflict of plan.conflicts)
-        console.log(
+        say(
           `Items sharing flag ${conflict.name} disagree (${[
             ...conflict.items.map((entry) => `#${entry.number} ${entry.stage}`),
             ...(conflict.leftOut ?? []).map(
@@ -1398,12 +1407,12 @@ async function items(sub, allArgs) {
         );
       const held = Object.entries(stages).filter(([, stage]) => stage !== "everyone");
       if (held.length)
-        console.log(
+        say(
           `Ships at a staged rollout (not on for everyone): ${held.map(([name, stage]) => `${name} at ${stage}${stage === "dev" ? " (dark on live)" : " (the hub owner only)"}`).join(", ")}`,
         );
       if (blocked.length)
-        console.log(`Ship as is (no flag): ${blocked.map((item) => `#${item.number}`).join(", ")}`);
-      console.log(
+        say(`Ship as is (no flag): ${blocked.map((item) => `#${item.number}`).join(", ")}`);
+      say(
         `Deploy from a checkout of it (git worktree add <path> ${branch}), with --batch ${batch.id}; the release scripts refuse any other commit. A fix found during the release goes on ${branch} and is merged back into the dev branch.`,
       );
       return;
@@ -1436,14 +1445,16 @@ async function items(sub, allArgs) {
     });
     if (answer.status !== 200)
       fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
-    if (action === "withdraw") return console.log("Batch withdrawn.");
+    if (action === "withdraw") return say("Batch withdrawn.");
     if (action === "hand")
-      return console.log(
+      return say(
         `Batch handed to release helper ${options.helper}. Brief it with: node ~/.claude/skills/dev-desk/desk.mjs items brief release ${positional[1]} --chat ${chat}, and start it as a background child; the hub tells you when it's live.`,
       );
+    // One rolling release: nothing to propose; the hub says where each item stands.
+    if (answer.body?.message) return console.log(answer.body.message);
     const after = await call(path);
     const batch = (after.body?.batches ?? []).findLast((b) => b.status === "proposed");
-    console.log(
+    say(
       batch
         ? `Proposed ${batchLine(batch)}\nTell Rigo it's waiting for his Approve on the chat's Deploys view. Don't start the deploy until it's approved.`
         : "Proposed.",
@@ -1544,7 +1555,7 @@ async function items(sub, allArgs) {
     });
     if (answer.status !== 200)
       fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
-    return console.log(`deploy ${action} recorded.`);
+    return say(`deploy ${action} recorded.`);
   }
   if (sub === "brief") {
     const answer = await call(`${path}?reader=agent`);
@@ -1572,9 +1583,9 @@ async function items(sub, allArgs) {
           );
         } catch {}
       }
-      console.log(releaseBrief(batch, { chat, steps, worktree: options.worktree }));
+      say(releaseBrief(batch, { chat, steps, worktree: options.worktree }));
       if (!batch.releaseHelper)
-        console.log(
+        say(
           `\n(Not handed over yet: once the helper's chat exists, run items release hand ${batch.number} --helper <its thread id>; the guard lets only that chat release this batch.)`,
         );
       return;
@@ -1583,7 +1594,7 @@ async function items(sub, allArgs) {
       (entry) => entry.id === ref || `#${entry.number}` === ref || String(entry.number) === ref,
     );
     if (!item) fail(`No item ${ref} in this chat.\n${usage}`);
-    console.log(
+    say(
       helperBrief(item, {
         chat,
         worktree: options.worktree,
@@ -1593,7 +1604,7 @@ async function items(sub, allArgs) {
       }),
     );
     if (fix && !item.comments.some((c) => c.kind === "result" && c.outcome === "fail"))
-      console.log("\n(No failed check on this item: this is the usual brief.)");
+      say("\n(No failed check on this item: this is the usual brief.)");
     return;
   }
   // A Needs you ask's type (the hub's default when --type is left out), why and recommendation.

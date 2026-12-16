@@ -3,6 +3,7 @@
 // #76: a merge wakes once, waits while the dev thread is busy, is dropped once the dev thread
 // acted on the item; stall checks stop at the merge note. Pure.
 
+import { nextReleaseOn } from "./deployPick.mjs";
 import { needsList } from "./needs.mjs";
 import { shortQuestionId } from "./questionIds.mjs";
 import { itemLive, typeOf } from "./needTypes.mjs";
@@ -231,7 +232,7 @@ export function planHelperWake(state, body, item, { at, id, actor, owner, commen
     !item.blocked.answeredAt;
   const text =
     event === "merged"
-      ? `[Hub] Helper finished #${item.number}: ${relayText(body.text)}\nNext: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.`
+      ? `[Hub] Helper finished #${item.number}: ${relayText(body.text)}\nNext: git pull, refresh the preview, post the test cards on it${nextReleaseOn() ? ". Passed items join the next release by themselves" : ", then propose a batch if items have passed"}.`
       : event === "asked"
         ? askedWake(state, item, { owner, at, comment, body })
         : routedBlock || rigosBlock

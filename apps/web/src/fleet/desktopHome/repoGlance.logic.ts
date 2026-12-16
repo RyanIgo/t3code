@@ -4,7 +4,9 @@ import {
   type ItemsMeta,
   openAgentAsks,
   openComments,
+  type NextRelease,
   openDeploy,
+  releaseLabel,
   type ReleaseBatch,
   stalledMinutes,
   type WorkItem,
@@ -80,8 +82,10 @@ export function needReason(item: WorkItem): string {
 
 export function agentGlance(
   items: ReadonlyArray<WorkItem>,
-  meta: Pick<ItemsMeta, "asks" | "deploys" | "deployGate">,
+  meta: Pick<ItemsMeta, "asks" | "deploys" | "deployGate"> & Partial<Pick<ItemsMeta, "batches">>,
   now: Date,
+  /** One number per release, so a deploy goes by its release's. */
+  oneRelease = false,
 ): AgentGlance {
   const live = items.filter((item) => !item.stashed && !item.general);
   const open = live.filter((item) => item.status !== "done");
@@ -137,8 +141,8 @@ export function agentGlance(
       key: "alert:blockers",
       kind: "alert",
       number: null,
-      title: `${blockers.map((n) => `#${n}`).join(", ")} ${blockers.length === 1 ? "holds" : "hold"} back every release batch`,
-      detail: "No release flag: each holds every batch until it passes or is reverted",
+      title: `${blockers.map((n) => `#${n}`).join(", ")} ${blockers.length === 1 ? "holds" : "hold"} back every ${oneRelease ? "release" : "release batch"}`,
+      detail: `No release flag: each holds every ${oneRelease ? "release" : "batch"} until it passes or is reverted`,
       at: null,
       item: null,
       question: null,
@@ -149,7 +153,7 @@ export function agentGlance(
       key: `alert:deploy:${lastDeploy.id}`,
       kind: "alert",
       number: null,
-      title: `Deploy #${lastDeploy.number} failed`,
+      title: `${oneRelease ? releaseLabel(lastDeploy, meta.batches ?? []).name : `Deploy #${lastDeploy.number}`} failed`,
       detail: lastDeploy.steps.at(-1)?.text ?? lastDeploy.summary,
       at: lastDeploy.finishedAt,
       item: null,
@@ -211,11 +215,14 @@ export interface DeployGlance {
   /** Items with no release flag that hold every batch (#69). */
   readonly blockers: ReadonlyArray<number>;
   readonly batchOf: (deploy: Deploy) => ReleaseBatch | null;
+  readonly nameOf: (deploy: Deploy) => string;
+  /** The rolling releases with something in them. */
+  readonly next: ReadonlyArray<NextRelease>;
 }
 
 /** The deploys and batches of the repo's agent chats, together (a chat keeps its own). */
 export function deployGlance(
-  metas: ReadonlyArray<Pick<ItemsMeta, "deploys" | "batches" | "deployGate">>,
+  metas: ReadonlyArray<Pick<ItemsMeta, "deploys" | "batches" | "deployGate" | "nextRelease">>,
   shown = 4,
 ): DeployGlance {
   const deploys = metas
@@ -234,6 +241,10 @@ export function deployGlance(
       (a, b) => a - b,
     ),
     batchOf: (deploy) => batches.find((batch) => batch.deploy === deploy.id) ?? null,
+    nameOf: (deploy) => releaseLabel(deploy, batches).name,
+    next: metas.flatMap((meta) =>
+      meta.nextRelease && meta.nextRelease.items.length > 0 ? [meta.nextRelease] : [],
+    ),
   };
 }
 

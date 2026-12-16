@@ -1,4 +1,5 @@
 import { AlarmClockIcon, CheckIcon, ChevronDownIcon, MessageSquareIcon, XIcon } from "lucide-react";
+import { NeedRelease } from "../needs/NeedTypeBadge";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -377,6 +378,7 @@ function EntryCard(props: {
         ) : null}
         {ask.what}
       </p>
+      <NeedRelease release={need?.release} />
       {ask.why ? (
         <p className="text-xs leading-snug text-muted-foreground">
           <span className="font-semibold text-foreground">Why:</span> {ask.why}

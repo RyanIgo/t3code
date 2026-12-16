@@ -332,6 +332,8 @@ export function DeploysRow(props: {
   readonly items: ReadonlyArray<WorkItem>;
   /** Passed items no release carried, from the hub (null from an older hub). */
   readonly releaseReady?: ReadonlyArray<number> | null;
+  /** One rolling release: passing is enough, so nothing here waits for an approval. */
+  readonly oneRelease?: boolean;
   readonly active: boolean;
   readonly now: Date;
   readonly onSelect: () => void;
@@ -356,7 +358,7 @@ export function DeploysRow(props: {
           {deployLine(props.deploys, props.now)}
         </span>
       </span>
-      {toApprove > 0 ? (
+      {toApprove > 0 && !props.oneRelease ? (
         <span className="rounded-full bg-destructive/15 px-1.5 text-2xs text-destructive">
           approve
         </span>

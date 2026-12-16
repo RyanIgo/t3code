@@ -17,6 +17,8 @@ export const HUB_FLAG_IDS = {
   ticketSettles: "4abcd79b80d9",
   // Deploy next: a press while a deploy runs queues, and a release is done once the hub is live.
   deployNext: "7d8fb1a9be75",
+  // One rolling Next release: one press ships it, under one number.
+  nextRelease: "3849e441fd42",
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",

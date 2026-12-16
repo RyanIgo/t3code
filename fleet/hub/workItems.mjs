@@ -30,11 +30,24 @@ import {
   deployNextOn,
   followUpsFrom,
   namedBatch,
+  nextNumber,
+  nextReleaseOn,
   queuedDeploy,
+  releaseOfDeploy,
   startQueued,
   supersededBy,
   supersedeStale,
 } from "./deployPick.mjs";
+import {
+  brokenItems,
+  changeNext,
+  checkPress,
+  endBrokenPresses,
+  nextKey,
+  nextRelease,
+  releaseWords,
+  takeNext,
+} from "./nextRelease.mjs";
 import { entryFields, INFO_TYPE, needFields } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { checkOp } from "./whoMay.mjs";
@@ -751,12 +764,15 @@ function holdFields(state, deploy, why) {
     deployHold: deploy.id,
     options: ["Approve", "Decline"],
     choices: [
-      { label: "Approve", does: "the deploy goes on and the batch goes live" },
+      { label: "Approve", does: releaseWords(state, "the deploy goes on and the batch goes live") },
       { label: "Decline", does: "the deploy stays stopped; nothing more goes live" },
     ],
     why,
     changes: clip(
-      `Goes live${batch ? ` with batch #${batch.number}` : ""}: ${[what, titled.join(", ")].filter(Boolean).join(" — ") || "this deploy"}`,
+      releaseWords(
+        state,
+        `Goes live${batch ? ` with batch #${batch.number}` : ""}: ${[what, titled.join(", ")].filter(Boolean).join(" — ") || "this deploy"}`,
+      ),
       300,
     ),
   };
@@ -895,6 +911,10 @@ function viewGate(state) {
  */
 export function changeItems(current, body, context) {
   const result = changeItemsOnce(current, body, context);
+  if (nextReleaseOn()) {
+    if (result.error) return { ...result, error: releaseWords(current, result.error) };
+    if (result.state) endBrokenPresses(result.state, { at: context.at });
+  }
   if (result.error || !result.state) return result;
   if (body.keepRaised === true && !isAgent(context?.by)) keepRaised(current, result.item, body.op);
   // Allow asks: a question let through because the hub links its commits carries those links.
@@ -1083,7 +1103,21 @@ function changeItemsOnce(current, body, context) {
       rules: Boolean(role),
       machines: context.machines ?? [],
     });
+  if (
+    nextReleaseOn() &&
+    (["release-propose", "release-override", "release-leave-out", "release-put-back"].includes(
+      op,
+    ) ||
+      (op === "release-snooze" && body.batch === nextKey(nextNumber(state))))
+  ) {
+    if (helper) return { error: "A helper never changes a release; the dev thread does." };
+    const result = changeNext(state, body, { rigo: !isAgent(by) });
+    if (!result.error && op !== "release-propose") touch(state, null, at, by);
+    return result;
+  }
   if (op.startsWith("release-")) {
+    const key = /^older-(.+)$/.exec(String(body.batch ?? ""));
+    if (op === "release-snooze" && key) body = { ...body, batch: key[1] };
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
     if (handoffs && op === "release-propose" && Array.isArray(body.items)) {
       // Exactly the list the hub would save (changeBatches refuses one it would cut short).
@@ -2025,7 +2059,7 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
       at,
       mode: "queue",
       kind: "audit-confirmed",
-      text: `[Hub] The auditor confirmed the agent check on #${item.number} ${item.title}: it passed. Propose it in a release batch with the other passed items when it suits.`,
+      text: `[Hub] The auditor confirmed the agent check on #${item.number} ${item.title}: it passed. ${nextReleaseOn() ? "It joins the next release by itself." : "Propose it in a release batch with the other passed items when it suits."}`,
     });
   state.version = (state.version ?? 0) + 1;
   item.updatedAt = at;
@@ -2249,7 +2283,8 @@ export function phoneMessage(tell, text, item) {
 }
 
 /** The dev thread's wake when Rigo approves or declines one of its release batches. */
-export function batchDecisionMessage(batch) {
+export const batchDecisionMessage = (batch) => releaseWords(null, decisionText(batch));
+function decisionText(batch) {
   const items = (batch.items ?? []).map((number) => `#${number}`).join(", ");
   const what = `batch #${batch.number}${items ? ` (${items})` : ""}`;
   const why = batch.reason ? ` His reason: ${relayText(batch.reason)}` : "";
@@ -2346,7 +2381,7 @@ export function deployMessage(state, deploy) {
   const waiting = deploy.items.map((n) => byNumber.get(n)).filter(Boolean);
   const batch = (state.batches ?? []).find((entry) => entry.id === deploy.requestBatch);
   const desk = "node ~/.claude/skills/dev-desk/desk.mjs items deploy";
-  return [
+  const message = [
     deploy.urgency === "now"
       ? "Rigo pressed Deploy now: pause what you're doing at the next safe point (don't leave a half-done edit), deploy, then pick your work back up."
       : "Rigo pressed Deploy when free: finish what you're doing now, then deploy before starting anything new.",
@@ -2366,7 +2401,13 @@ export function deployMessage(state, deploy) {
     "Pressing Deploy is Rigo's go-ahead for this batch: go live without asking again. " +
       `Only a critical change (a migration or production data; login, permissions or security; secrets, hosting or cost; a failing or skipped check) waits: \`${desk} wait "<why>" --item <#n>\`. ` +
       `If the app doesn't come up, put the last good release back, then \`${desk} rollback "<what happened>"\`.`,
+    ...(batch?.rolling
+      ? [
+          "A release you record as failed or rolled back ends there: its items wait for Rigo's next press. So put the last good release back before you record it, and fix a build break on the release branch (items release fix) while the deploy is still running.",
+        ]
+      : []),
   ].join("\n");
+  return releaseWords(state, message);
 }
 
 const MAX_CHAT_ASKS = 20;
@@ -2596,17 +2637,20 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
     at,
     mode: "queue",
     kind: "deployed",
-    text: [
-      `[Hub] Deployed: release helper ${actor} reports deploy #${deploy.number} live${batch ? ` (batch #${batch.number})` : ""}: ${deploy.summary ?? "no summary"}`,
-      `Release: ${release}`,
-      ...lines,
-      `Next: check it from the system (the live build), merge the release branch back into the dev branch, then remove the shipped flags in one cleanup commit (${desk} release cleanup ${batch?.number ?? "<batch #>"}).`,
-      ...(later.length
-        ? [
-            `Still to install, each once its chat is idle: ${later.join(", ")}. Ask the Board's Install for them with batch ${batch?.id ?? "<id>"}; the deploy is done, and its line turns to "installed" by itself.`,
-          ]
-        : []),
-    ].join("\n"),
+    text: releaseWords(
+      state,
+      [
+        `[Hub] Deployed: release helper ${actor} reports deploy #${deploy.number} live${batch ? ` (batch #${batch.number})` : ""}: ${deploy.summary ?? "no summary"}`,
+        `Release: ${release}`,
+        ...lines,
+        `Next: check it from the system (the live build), merge the release branch back into the dev branch, then remove the shipped flags in one cleanup commit (${desk} release cleanup ${batch?.number ?? "<batch #>"}).`,
+        ...(later.length
+          ? [
+              `Still to install, each once its chat is idle: ${later.join(", ")}. Ask the Board's Install for them with batch ${batch?.id ?? "<id>"}; the deploy is done, and its line turns to "installed" by itself.`,
+            ]
+          : []),
+      ].join("\n"),
+    ),
   });
 }
 
@@ -2621,6 +2665,10 @@ function changeDeploys(
   const current = openDeploy(state);
   if (op === "deploy-request") {
     if (isAgent(by)) return { error: "Only Rigo asks for a deploy." };
+    // One rolling release: the press is for exactly the number and items his screen showed.
+    const press = nextReleaseOn() ? checkPress(state, body) : null;
+    if (press?.error) return { error: press.error };
+    if (press?.again) return { state, deploy: press.again, message: null };
     if (!DEPLOY_URGENCIES.includes(body.urgency)) return { error: "urgency is wait or now" };
     // A refused press still closes the stale batches it found (`keep`), so a reload doesn't
     // offer the same one again.
@@ -2639,6 +2687,10 @@ function changeDeploys(
       return refused({
         error: `Batch #${namedBatch(state, queued.requestBatch)?.number ?? "?"} already goes next; undo it first to queue another.`,
       });
+    if (press?.next && current && !queue)
+      return {
+        error: `Release ${releaseOfDeploy(state, current) ?? current.number} starts first; press again once it is running.`,
+      };
     if (current && !queue) {
       // a press naming another batch than the one asked for isn't an expedite.
       if (body.batch) {
@@ -2673,7 +2725,8 @@ function changeDeploys(
     // #89: "Deploy anyway" is the same one press past the must-pass gate: the override's bypass
     // approves the batch (logged with his reason), then the deploy is asked for on it.
     let bypassed = null;
-    if (body.anyway && typeof body.anyway === "object") {
+    // With one rolling release the press itself carries "anyway", for that release only.
+    if (!press && body.anyway && typeof body.anyway === "object") {
       bypassed = changeBatches(
         state,
         {
@@ -2689,13 +2742,17 @@ function changeDeploys(
     }
     // #68, G6: pressing Deploy is Rigo's one tap: it approves the proposed batch, nothing else.
     // Exactly the batch the press names (Deploy anyway: the one it approved).
-    const approved = approveForDeploy(state, {
-      at,
-      id: `${id}-b`,
-      batch: bypassed?.batch?.id ?? body.batch ?? null,
-    });
+    const approved = press?.next
+      ? { batch: takeNext(state, press, { at, id: `${id}-b`, by }) }
+      : approveForDeploy(state, {
+          at,
+          id: `${id}-b`,
+          batch: press?.older?.id ?? bypassed?.batch?.id ?? body.batch ?? null,
+        });
     if (approved.error) return refused(approved);
     deploy.requestBatch = approved.batch.id;
+    if (nextReleaseOn()) deploy.number = approved.batch.number;
+    if (press?.next && press.carry.length) deploy.bypass = true;
     if (approved.fromProposal) deploy.approvedProposal = true;
     if (approved.reused) deploy.reusedBatch = true;
     if (bypassed) {
@@ -2829,6 +2886,12 @@ function changeDeploys(
       }
       // The desk's git check of which merges the batch's release commit holds (releaseBatches.mjs).
       const scope = { mergeChecks: body.mergeChecks ?? [] };
+      const pressed = namedBatch(state, deploy.requestBatch);
+      const broken = pressed?.rolling ? brokenItems(state, pressed) : [];
+      if (broken.length)
+        return {
+          error: `${broken.map((n) => `#${n}`).join(", ")} no longer counts as passed, so release ${pressed.number} can't start.`,
+        };
       let bound = bindBatch(state, deploy, handed?.id ?? body.batch ?? deploy.requestBatch, {
         at,
         who,
@@ -2839,6 +2902,7 @@ function changeDeploys(
         bound = bindBatch(state, deploy, undefined, { at, who, ...scope });
       if (bound.error) return bound;
       deploy.items = [...bound.batch.items];
+      if (!current && nextReleaseOn()) deploy.number = bound.batch.number;
     }
     if (!current) state.deploys = [...state.deploys, deploy].slice(-MAX_DEPLOYS);
     deploy.status = "running";
@@ -3039,6 +3103,7 @@ export function itemsView(state) {
       const by = supersededBy(current, batch);
       return by ? { ...batch, status: "superseded", supersededBy: by.id } : batch;
     }),
+    ...(nextReleaseOn() ? { nextRelease: nextRelease(current) } : {}),
     // #89: what Deploy would be held back by, so the Deploys view lists it and offers Deploy anyway.
     deployGate: viewGate(current),
     // Passed items no release carried yet: what the Deploys card counts as ready.

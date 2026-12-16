@@ -114,7 +114,13 @@ import {
   modeOf,
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
-import { followUpInstallOk, markInstalled, setDeployNext, waitsForInstall } from "./deployPick.mjs";
+import {
+  followUpInstallOk,
+  markInstalled,
+  setDeployNext,
+  setNextRelease,
+  waitsForInstall,
+} from "./deployPick.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
 import { moveRetiredAsks, retiredAskError } from "./oneAsk.mjs";
@@ -245,6 +251,8 @@ const HUB_FLAGS = hubFlags({
 setStatusRule({ marks: HUB_FLAGS.oneStatus });
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
+// One rolling Next release, one press, one number, with its flag on (nextRelease.mjs).
+setNextRelease(HUB_FLAGS.nextRelease);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({
   environment: HUB_ENVIRONMENT,
@@ -1956,6 +1964,8 @@ const RIGO_PAGE_OPS = new Set([
   "release-approve",
   "release-decline",
   "release-override",
+  "release-leave-out",
+  "release-put-back",
   "deploy-request",
 ]);
 

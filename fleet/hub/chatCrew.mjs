@@ -2,6 +2,7 @@
 // background tasks), what each is on and its state. Only records the hub already holds plus the
 // machines' thread reports, never the activity log, and capped: every panel polls this. Pure.
 
+import { releaseWords } from "./nextRelease.mjs";
 import { needsYou, working } from "./chatSummary.mjs";
 
 /** The most helpers a chat lists; the rest are a count. */
@@ -94,7 +95,7 @@ export function chatCrew({ threadId, state, threads, children, work, auditor, no
     put(id, {
       kind: "release",
       item: null,
-      on: `Release batch #${batch.number}`,
+      on: releaseWords(state, `Release batch #${batch.number}`),
       state: run === "working" ? "working" : open && run !== "done" ? "waiting" : "done",
     });
   }
