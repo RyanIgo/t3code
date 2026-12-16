@@ -85,6 +85,11 @@
       "stage": "dev",
       "what": "A Work Item reads like a short brief: asked, where it stands and next on top, one chat-style thread, and the open question with its answer buttons and one-tap feedback at the bottom",
       "item": "#183 Work Item screen reads like a short brief, with questions answered in a form"
+    },
+    "25243564ff5e": {
+      "stage": "dev",
+      "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
+      "item": "#189 A project's Work Items move to its new chat, on any machine"
     }
   }
 }

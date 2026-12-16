@@ -632,6 +632,8 @@ async function chatView() {
   if (!hub) return null;
   try {
     const answer = await getJson(`${hub}/fleet/workitems/${encodeURIComponent(chat)}`);
+    // A chat whose items moved away holds none of their releases: the new chat does.
+    if (answer.status === 200 && answer.body?.notice) return { batches: [], deploys: [] };
     return answer.status === 200 ? answer.body : null;
   } catch {
     return null;

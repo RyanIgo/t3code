@@ -50,6 +50,7 @@ import {
   chatPlaces,
   chatPresence,
   chatSummary,
+  projectApp,
   needsYou as needsYouInChat,
   rosterWithPresence,
 } from "./chatSummary.mjs";
@@ -124,6 +125,17 @@ import {
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
 import { moveRetiredAsks, retiredAskError } from "./oneAsk.mjs";
+import {
+  lastMoveTo,
+  movedAway,
+  movedMeanwhile,
+  movedNotice,
+  movedWriteError,
+  moveItems,
+  moveSenderError,
+  undoMove,
+  withMovedParents,
+} from "./itemsMove.mjs";
 import { handoffsOn } from "./handoffs.mjs";
 import { checkFlagProof, githubReader, needsProof } from "./flagProof.mjs";
 import {
@@ -1243,6 +1255,12 @@ function catalogMachines() {
     return new Set();
   }
 }
+/** The machines' reports; a moved chat's helpers count as the new chat's, with the flag on. */
+function reportsNow() {
+  return HUB_FLAGS.itemsMove
+    ? withMovedParents(chatReports.values(), notesDocument())
+    : [...chatReports.values()];
+}
 function machineKnown(environmentId) {
   return chatReports.has(environmentId) || catalogMachines().has(environmentId);
 }
@@ -1379,8 +1397,14 @@ async function pageWakeJobs(hasThread) {
       queuedPages.delete(id);
       continue;
     }
+    // A page sent from a chat whose items moved delivers to the new chat.
+    const doc = notesDocument();
+    const now = (threadId) =>
+      HUB_FLAGS.itemsMove ? (movedAway(doc, threadId)?.to ?? threadId) : threadId;
     jobs.push(
-      ...deliveryJobs(artifact, hasThread, Date.now(), null).map(({ at: _at, ...job }) => job),
+      ...deliveryJobs(artifact, (threadId) => hasThread(now(threadId)), Date.now(), null).map(
+        ({ at: _at, ...job }) => ({ ...job, threadId: now(job.threadId) }),
+      ),
     );
   }
   return jobs;
@@ -1430,6 +1454,8 @@ async function planWakes() {
       if (handed.length > 0) log("handed over queued backlog items", { handed });
     }
     for (const [threadId] of due) {
+      // Its items moved to another chat since this was worked out.
+      if (!doc.workItems?.[threadId]) continue;
       const next = planWake(doc.workItems?.[threadId], threadId, at);
       if (next) doc.workItems[threadId] = next;
       const settle = planSettleWake(
@@ -1968,14 +1994,14 @@ const RIGO_PAGE_OPS = new Set([
 ]);
 
 /** #68: another chat on the same repo with a deploy running (one release per repo at a time). */
-function repoDeploying(doc, threadId) {
+function repoDeploying(doc, threadId, statuses = ["running"]) {
   const apps = projectAppsNow();
   const appOf = (id) => chatAppFor(doc, id) ?? itemsApp(doc.workItems?.[id], apps);
   const app = appOf(threadId);
   if (!app) return null;
   for (const [other, state] of Object.entries(doc.workItems ?? {})) {
     if (other === threadId) continue;
-    if (!(state?.deploys ?? []).some((deploy) => deploy.status === "running")) continue;
+    if (!(state?.deploys ?? []).some((deploy) => statuses.includes(deploy.status))) continue;
     if (appOf(other) === app) return other;
   }
   return null;
@@ -2182,11 +2208,15 @@ async function handleWorkItems(pathname, req, res, login) {
   // A chat its record moved away from reads and writes the record's current chat (contract step 2).
   const threadId = currentChat(notesDocument(), asked);
   const url = new URL(req.url, "http://hub");
+  // Every answer about a chat whose items moved says so in one line; the desk tool prints it.
+  const notice = HUB_FLAGS.itemsMove ? movedNotice(notesDocument(), asked) : null;
+  if (notice) res.setHeader("x-hub-notice", encodeURIComponent(notice));
   if (req.method === "GET") {
     const doc = notesDocument();
     const body = {
       threadId,
       ...(threadId !== asked ? { movedFrom: asked } : {}),
+      ...(notice ? { notice } : {}),
       record: recordOfChat(doc, threadId)?.record.id ?? null,
       // The repo the chat's Work Items were saved with, when no machine reports the chat (#16),
       // as its repo page names it (#61: not the raw T3 project name).
@@ -2194,11 +2224,7 @@ async function handleWorkItems(pathname, req, res, login) {
       agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
       ...itemsView(doc.workItems?.[threadId]),
       // What is really running for the items now (the chat, each item's helpers).
-      runs: itemRuns(
-        threadId,
-        doc.workItems?.[threadId],
-        threadIndex(chatReports.values(), Date.now()),
-      ),
+      runs: itemRuns(threadId, doc.workItems?.[threadId], threadIndex(reportsNow(), Date.now())),
       ...activityWithChats(doc.workItems?.[threadId], threadId),
       hubFlags: HUB_FLAGS,
       hubWakes: hubWakes(threadId),
@@ -2209,7 +2235,9 @@ async function handleWorkItems(pathname, req, res, login) {
     if (url.searchParams.has("lean") || url.searchParams.has("since"))
       sendPageRead(threadId, body, req, res, url);
     else send(res, 200, body);
-    if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId]) {
+    // A chat whose items moved only looks: what it reads isn't read by the chat that has them.
+    const lookingOnly = notice || movedError(senderOf(req.headers), threadId);
+    if (url.searchParams.get("reader") === "agent" && doc.workItems?.[threadId] && !lookingOnly) {
       await notes.change((current) => {
         markAgentRead(current.workItems?.[threadId]);
       }, login);
@@ -2217,11 +2245,17 @@ async function handleWorkItems(pathname, req, res, login) {
     return true;
   }
   if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
+  const home = homeOf(threadId);
   const body = await readJsonBody(req);
   // #99 compat (2026-12-10): older T3 builds snooze here; Rigo's alone, like POST /fleet/snooze.
   // Remove one release batch after #99 ships.
   if (isSnoozeWrite(body) && snoozeRefused(req, body, res)) return true;
-  return writeWorkItems(threadId, body, req, res, login);
+  // A write to the moved chat that names no one is the moved chat's own.
+  if (asked !== threadId && !rigoFrom(req) && !senderOf(req.headers) && !actorOf(body)) {
+    const readOnly = movedError(asked, threadId);
+    if (readOnly) return (send(res, 403, { error: readOnly }), true);
+  }
+  return writeWorkItems(threadId, body, req, res, login, home);
 }
 
 const pageReads = createReadMemory();
@@ -2262,7 +2296,7 @@ function snoozeRefused(req, body, res) {
  * ticket) and each helper's dev thread.
  */
 function needsOptions(doc) {
-  const threads = threadIndex(chatReports.values(), Date.now());
+  const threads = threadIndex(reportsNow(), Date.now());
   return {
     // Entry rules: batch entries built from the batch, twin questions merged, and chats blocked on
     // a prompt in T3.
@@ -2280,7 +2314,7 @@ function needsOptions(doc) {
 /** Entry rules: chats whose machine reports them blocked on Rigo in T3 (an approval, a question). */
 function waitingChats(doc) {
   const waiting = [];
-  for (const [threadId, place] of threadIndex(chatReports.values(), Date.now())) {
+  for (const [threadId, place] of threadIndex(reportsNow(), Date.now())) {
     const thread = place.thread;
     if (!place.online || thread.archivedAt || thread.deletedAt || !needsYouInChat(thread)) continue;
     const request = thread.pendingRuntimeRequest;
@@ -2381,6 +2415,14 @@ async function handleWorkAction(pathname, req, res, login) {
   const untrusted = chatTrustError(req, "work");
   if (untrusted) return (send(res, 403, { error: untrusted }), true);
   const sender = senderOf(req.headers);
+  if (HUB_FLAGS.itemsMove && parsed.action.op === "role") {
+    const doc = notesDocument();
+    const { role, parent } = parsed.action;
+    // A helper told to report to the moved chat reports to the new one.
+    if (parent) parsed.action.parent = movedAway(doc, parent)?.to ?? parent;
+    const moved = AGENT_MODES.includes(role) && !rigoFrom(req) ? movedAway(doc, thread) : null;
+    if (moved) return (send(res, 403, { error: movedRoleError(moved) }), true);
+  }
   const refused = workActionError(parsed.action, {
     thread,
     sender,
@@ -2478,8 +2520,153 @@ function handleWorkRead(pathname, req, res) {
   return (send(res, 200, workReadView(notesDocument(), thread)), true);
 }
 
+/** The record whose chat this is now, so a write can tell if the items moved while it waited. */
+function homeOf(threadId) {
+  const found = recordOfChat(notesDocument(), threadId);
+  return found?.current ? found.record.id : null;
+}
+
+/** Why a chat whose items moved to `owner` can't change them (off with the flag), or null. */
+const movedError = (from, owner) =>
+  HUB_FLAGS.itemsMove ? movedWriteError(notesDocument(), { from, owner }) : null;
+
+const movedRoleError = (moved) =>
+  `Refused: that chat's work moved to chat ${moved.to}, which is the ${moved.record.mode} agent now.`;
+
+/** A move's backup file: data/backups/items-move-<id>.json.gz, readable by the hub's user only. */
+const moveBackupPath = (id) => NodePath.join(BACKUP_DIR, `items-move-${id}.json.gz`);
+
+/** Writes the backup to disk in full, before the save it protects goes through. */
+function keepMoveBackup(backup) {
+  NodeFS.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 });
+  const target = moveBackupPath(backup.id);
+  const file = NodeFS.openSync(`${target}.tmp`, "w", 0o600);
+  try {
+    NodeFS.writeSync(file, NodeZlib.gzipSync(JSON.stringify(backup)));
+    NodeFS.fsyncSync(file);
+  } finally {
+    NodeFS.closeSync(file);
+  }
+  NodeFS.renameSync(`${target}.tmp`, target);
+}
+
+function readMoveBackup(id) {
+  if (!/^[0-9a-f]{12}$/.test(String(id))) return null;
+  try {
+    return JSON.parse(NodeZlib.gunzipSync(NodeFS.readFileSync(moveBackupPath(id))).toString());
+  } catch {
+    return null;
+  }
+}
+
+/** The new chat as its machine reports it, with the repo its T3 project belongs to, or null. */
+function moveTarget(threadId) {
+  const seen = chatPresence(chatReports.values()).get(threadId);
+  if (!seen) return null;
+  const report = chatReports.get(seen.environmentId);
+  const thread = report?.threads.find((entry) => entry?.id === threadId);
+  const project = report?.projects.find((entry) => entry?.id === thread?.projectId);
+  return {
+    environmentId: seen.environmentId,
+    machine: seen.machine,
+    archived: seen.archived,
+    delegated: Boolean(thread?.delegatedFrom),
+    app: projectApp(projectAppsNow(), project?.title),
+  };
+}
+
+/**
+ * POST /fleet/items-move { action: "preview" | "move" | "undo", from, to }: a repo's Work Items to
+ * its new chat (itemsMove.mjs). The backup is written inside the one save: if it can't be, or the
+ * save fails, nothing moved.
+ */
+async function handleItemsMove(req, res, login) {
+  if (!HUB_FLAGS.itemsMove)
+    return send(res, 404, { error: "Moving Work Items isn't switched on yet." });
+  if (req.method !== "POST") return send(res, 405, { error: "method-not-allowed" });
+  const body = await readJsonBody(req);
+  const { action } = body ?? {};
+  const from = text(body?.from, 300);
+  const to = text(body?.to, 300);
+  if (!["preview", "move", "undo"].includes(action) || !from || (action !== "undo" && !to))
+    return send(res, 400, { error: "expected { action: preview | move | undo, from, to }" });
+  const untrusted = chatTrustError(req, "items-move");
+  if (untrusted) return send(res, 403, { error: untrusted });
+  const rigo = rigoFrom(req);
+  const sender = senderOf(req.headers);
+  const refusedFor = (doc) => {
+    const owner = currentChat(doc, from);
+    // The chat the items left may ask again: the answer is only that they already moved.
+    if (action !== "undo" && owner === to && sender === from) return null;
+    return moveSenderError({ rigo, sender, owner });
+  };
+  const refused = refusedFor(notesDocument());
+  if (refused) {
+    log("refused items move", { sender, from, to, action });
+    return send(res, 403, { error: refused });
+  }
+  const id = NodeCrypto.randomBytes(6).toString("hex");
+  const apply = (doc, at) => {
+    const late = refusedFor(doc);
+    if (late) return { error: late };
+    if (action === "undo") {
+      const move = lastMoveTo(doc, from);
+      if (!move) return { nothing: true };
+      const backup = readMoveBackup(move.id);
+      if (!backup) return { error: "The move's backup file can't be read; nothing was changed." };
+      return undoMove(doc, backup, at);
+    }
+    return moveItems(
+      doc,
+      {
+        from,
+        to,
+        target: moveTarget(to),
+        busyElsewhere: repoDeploying(doc, currentChat(doc, from), [
+          "requested",
+          "queued",
+          "running",
+        ]),
+        auditor: hubAuditor(doc),
+        id,
+        by: rigo ? "Rigo" : sender,
+      },
+      at,
+    );
+  };
+  const answerOf = ({ backup, ...result }) => ({
+    ...result,
+    ...(backup ? { changes: backup.entries.length, move: backup.id } : {}),
+  });
+  try {
+    const preview = apply(notesCopy(), new Date().toISOString());
+    if (preview.error) return send(res, 409, { error: preview.error });
+    if (action === "preview" || preview.already || preview.nothing)
+      return send(res, 200, { ...answerOf(preview), ...(preview.backup ? { preview: true } : {}) });
+    let outcome = preview;
+    await notes.change((doc, at) => {
+      outcome = apply(doc, at);
+      if (outcome.backup) keepMoveBackup(outcome.backup);
+    }, login);
+    if (outcome.error) return send(res, 409, { error: outcome.error });
+    log(action === "undo" ? "items move undone" : "items moved", {
+      from: outcome.from,
+      to: outcome.to,
+      record: outcome.record,
+      ...(outcome.counts ? { items: outcome.counts.items } : {}),
+    });
+    statusChanged();
+    return send(res, 200, answerOf(outcome));
+  } catch (error) {
+    log("items move failed", { action, error: String(error?.message ?? error) });
+    return send(res, error?.status ?? 500, {
+      error: `Nothing was moved: ${String(error?.message ?? error)}`,
+    });
+  }
+}
+
 /** A change to one chat's Work Items, from Rigo's page, a chat's desk command or a snooze. */
-async function writeWorkItems(threadId, rawBody, req, res, login) {
+async function writeWorkItems(threadId, rawBody, req, res, login, home = homeOf(threadId)) {
   // The logins' expiry entry belongs to no chat; it clears once they are re-paired.
   if (threadId === LOGIN_EXPIRY_THREAD)
     return (send(res, 400, { error: "This clears once the machine logins are re-paired." }), true);
@@ -2509,6 +2696,8 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
     log("refused sender", { owner: threadId, sender, actor: actorOf(body), op: body?.op });
     return (send(res, 403, { error: refused }), true);
   }
+  const readOnly = rigoFrom(req) ? null : movedError(sender ?? actorOf(body), threadId);
+  if (readOnly) return (send(res, 403, { error: readOnly }), true);
   // #80: the auditor is read-only; it never changes a chat's Work Items.
   if (!RULES_ON && notesDocument().work?.[actorOf(body)]?.role === "auditor")
     return (send(res, 403, { error: "The auditor only files findings." }), true);
@@ -2558,6 +2747,10 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
   const machines =
     body?.op === "deploy-done" && body.later ? Object.keys((await readUpdates()).machines) : [];
   const apply = (doc, at) => {
+    const gone = HUB_FLAGS.itemsMove
+      ? movedMeanwhile(doc, { owner: threadId, recordId: home })
+      : null;
+    if (gone) return { error: gone };
     const result = changeItems(doc.workItems?.[threadId], body, {
       machines,
       at,
@@ -2839,7 +3032,11 @@ async function handleAccountability(pathname, req, res, login) {
     const id = NodeCrypto.randomBytes(6).toString("hex");
     const op = body?.outcome === "dispute" ? "audit-dispute" : "audit-confirm";
     const apply = (doc, at) => {
-      const target = auditTarget(doc, { chat: body?.chat ?? null, number: body?.item });
+      const named = body?.chat ?? null;
+      const target = auditTarget(doc, {
+        chat: HUB_FLAGS.itemsMove && named ? (movedAway(doc, named)?.to ?? named) : named,
+        number: body?.item,
+      });
       if (target.error) return target;
       const result = auditCheck(doc.workItems[target.threadId], body, {
         at,
@@ -2916,7 +3113,12 @@ async function handleAccountability(pathname, req, res, login) {
 
 /** #67: a chat's Work Items log, and the title and machine of each other chat that acted in it. */
 function activityWithChats(state, threadId) {
-  const activity = activityView(state, threadId);
+  const activity = activityView(
+    state,
+    threadId,
+    undefined,
+    HUB_FLAGS.itemsMove ? (state?.movedFrom ?? []).map((past) => past.threadId) : [],
+  );
   const places = reportedChats();
   const chats = {};
   for (const entry of activity)
@@ -2948,7 +3150,7 @@ function recordWithChat(record) {
 /** Thread id → the thread as its machine last reported it (online or not). */
 function reportedThreads() {
   const threads = new Map();
-  for (const report of chatReports.values())
+  for (const report of reportsNow())
     for (const thread of report.threads) if (thread?.id) threads.set(thread.id, thread);
   return threads;
 }
@@ -2977,6 +3179,7 @@ function reportedChats() {
 // Repo pages and tickets: pages /fleet/repos and /fleet/project?app=<app>; data GET /fleet/home,
 // /fleet/projects, /fleet/tickets; GET|POST /fleet/projects/<app>[/backlog|/tickets|/chats[/<id>]].
 async function handleProjects(pathname, req, res, login) {
+  if (pathname === "/fleet/items-move") return (await handleItemsMove(req, res, login), true);
   if (pathname.startsWith("/fleet/workpages/images")) return handlePageImages(pathname, req, res);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
   if (pathname.startsWith("/fleet/work/")) return handleWorkAction(pathname, req, res, login);
@@ -3034,7 +3237,13 @@ async function handleProjects(pathname, req, res, login) {
   if (asksMatch && req.method === "GET") {
     // #6: what this chat has in Rigo's court, for its agent's end-of-turn hook.
     const doc = notesDocument();
-    const threadId = currentChat(doc, decodeURIComponent(asksMatch[1]));
+    const asked = decodeURIComponent(asksMatch[1]);
+    const threadId = currentChat(doc, asked);
+    // The items moved: what waits on Rigo is the new chat's to keep up, not this one's.
+    if (HUB_FLAGS.itemsMove && movedAway(doc, asked))
+      return (
+        send(res, 200, { threadId, asks: [], rigoSpokeAt: null, waiting: [], cards: [] }), true
+      );
     const reminded = doc.asksReminded?.[threadId] ?? {};
     const thread = reportedThreads().get(threadId);
     const spoke = rigoSpokeAt(thread);
@@ -3090,7 +3299,7 @@ async function handleProjects(pathname, req, res, login) {
     // #66: what the system says about a chat, so Rigo can check it without asking the agent.
     const doc = notesDocument();
     const asked = new URL(req.url, "http://hub").searchParams.get("chat");
-    const reports = [...chatReports.values()];
+    const reports = reportsNow();
     if (!asked) {
       send(res, 200, {
         chats: howItWorksIndex({
@@ -3128,7 +3337,7 @@ async function handleProjects(pathname, req, res, login) {
     const now = Date.now();
     // Who works for each chat comes with it (the side panel's agent cards), capped per chat.
     const crew = {
-      threads: threadIndex(chatReports.values(), now),
+      threads: threadIndex(reportsNow(), now),
       work: doc.work,
       auditor: hubAuditor(doc),
     };
@@ -3236,6 +3445,22 @@ async function handleProjects(pathname, req, res, login) {
     // The chat's machine, when the caller named only the thread.
     if (body?.chat && typeof body.chat === "object" && !body.chat.environmentId)
       body.chat.environmentId = reportedChats().get(body.chat.threadId)?.environmentId ?? null;
+    // With items in it, a record's chat changes only through the checked move (items move).
+    const held = getRecord(notesDocument(), app, mode)?.chat?.threadId ?? null;
+    const named = typeof body?.chat === "string" ? body.chat : (body?.chat?.threadId ?? null);
+    if (
+      HUB_FLAGS.itemsMove &&
+      body?.chat !== undefined &&
+      held &&
+      named !== held &&
+      notesDocument().workItems?.[held]
+    )
+      return (
+        send(res, 409, {
+          error: `Chat ${held} has this record's Work Items. Move them from that chat: desk.mjs items move <new chat's thread id>.`,
+        }),
+        true
+      );
     const result = await changeProjects(login, (doc, at) => updateRecord(doc, app, mode, body, at));
     if (result?.error) return (send(res, 400, result), true);
     if (result.moved) log("record moved its chat", { record: result.record.id, ...result.moved });
@@ -3254,6 +3479,11 @@ async function handleProjects(pathname, req, res, login) {
     const threadId = decodeURIComponent(agentMatch[2]);
     const body = JSON.parse((await readBody(req, 16 * 1024)) || "{}");
     const role = body?.role ?? null;
+    const moved =
+      HUB_FLAGS.itemsMove && role !== null && !rigoFrom(req)
+        ? movedAway(notesDocument(), threadId)
+        : null;
+    if (moved) return (send(res, 403, { error: movedRoleError(moved) }), true);
     const result = await changeProjects(login, (doc, at) =>
       setAgentRole(doc, app, threadId, role, at, body?.feature ?? null),
     );
@@ -3398,6 +3628,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/snooze" ||
         pathname === "/fleet/reminders" ||
         pathname === "/fleet/items-home" ||
+        pathname === "/fleet/items-move" ||
         pathname === "/fleet/how-it-works" ||
         pathname === "/fleet/hub-load" ||
         pathname.startsWith("/fleet/asks/") ||

@@ -219,10 +219,16 @@ export function actorKind(entry, ownerThread) {
 }
 
 /** The chat's latest log lines, each with its actor kind: what the Work Items view sends. */
-export function activityView(state, ownerThread, limit = VIEW_ACTIVITY) {
+export function activityView(state, ownerThread, limit = VIEW_ACTIVITY, pastOwners = []) {
+  // What the dev thread did before its items moved here is still the dev thread's.
+  const past = new Set(pastOwners);
+  const kindOf = (entry) =>
+    past.has(entry.stamp?.chat ?? entry.actor) && actorKind(entry, ownerThread) === "helper"
+      ? "dev"
+      : actorKind(entry, ownerThread);
   return (state?.activity ?? []).slice(-limit).map((entry) => ({
     ...entry,
-    kind: actorKind(entry, ownerThread),
+    kind: kindOf(entry),
     filter: stampFilter(entry.stamp),
   }));
 }

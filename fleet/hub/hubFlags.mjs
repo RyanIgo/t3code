@@ -19,6 +19,8 @@ export const HUB_FLAG_IDS = {
   deployNext: "7d8fb1a9be75",
   // One rolling Next release: one press ships it, under one number.
   nextRelease: "3849e441fd42",
+  // A repo's Work Items move to its new chat: preview, move, undo, and the old chat read-only.
+  itemsMove: "25243564ff5e",
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",

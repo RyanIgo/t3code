@@ -511,6 +511,9 @@ function WorkItemsOnHub(props: {
                 status={itemsLoadStatus({ loaded, error, lastOkAt, misses })}
                 onRetry={() => void retryWorkItems(threadId)}
               />
+              {meta.notice ? (
+                <p className="px-1 py-2 text-xs text-muted-foreground">{meta.notice}</p>
+              ) : null}
               {loaded ? (
                 <DeploysRow
                   deploys={meta.deploys}
