@@ -92,6 +92,7 @@ it("moves the screen beside the item to the next card's when one passes", async 
   const beside = screen.getByRole("region", { name: "App" });
   await expect.element(beside).toHaveTextContent(FIRST);
   await screen.getByRole("button", { name: "Pass" }).click();
+  await screen.getByRole("button", { name: "Send", exact: true }).click();
   await expect.element(screen.getByText("Rotate B-200").first()).toBeVisible();
   await expect.element(beside).toHaveTextContent(SECOND);
   await expect.element(beside).not.toHaveTextContent(FIRST);
@@ -101,10 +102,15 @@ it("closes it when what comes next has no screen", async () => {
   using _hub = hubWith([card("c1", "Rotate A-101", FIRST), question]);
   await page.viewport(1440, 900);
   await using screen = await render(panel(true));
+  await screen
+    .getByRole("region", { name: "Also waiting" })
+    .getByRole("button", { name: /^Rotate A-101/ })
+    .click();
   await screen.getByText("Open the screen").click();
   const beside = screen.getByRole("region", { name: "App" });
   await expect.element(beside).toHaveTextContent(FIRST);
   await screen.getByRole("button", { name: "Pass" }).click();
+  await screen.getByRole("button", { name: "Send", exact: true }).click();
   await expect.element(screen.getByText("Keep the old button?").first()).toBeVisible();
   await expect.element(beside).not.toBeInTheDocument();
 });
@@ -122,6 +128,7 @@ it("tells the chat's browser which card is on screen, so its tab follows too", a
     await screen.getByText("Open the screen").click();
     await expect.poll(() => told.at(-1)).toEqual({ url: FIRST, open: true });
     await screen.getByRole("button", { name: "Pass" }).click();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
     await expect.poll(() => told.at(-1)).toEqual({ url: SECOND, open: false });
   } finally {
     window.removeEventListener("message", listen);
