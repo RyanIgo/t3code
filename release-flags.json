@@ -37,7 +37,7 @@
       "item": "#148 Hub: compact its 2.5 GB data file once in a release window"
     },
     "15c6f099b24a": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Work Items tags and groups items by what is really happening: Agent working only while a helper or the chat runs, Agent idle with its last update otherwise, Waiting on you for pages to mark, passed and live items out of the active groups; the Deploys card counts only passed items not yet released",
       "item": "#164 Work Items says 'Agent working' when no agent is working"
     },
@@ -47,7 +47,7 @@
       "item": "#172 Hub data: previews, backups and outage drill"
     },
     "9fc092eaec38": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "A banner across fleet screens when the hub's database can't be reached and saves are refused",
       "item": "#174 Hub: a banner when the hub's database can't be reached"
     }
