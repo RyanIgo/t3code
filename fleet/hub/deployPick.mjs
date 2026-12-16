@@ -35,3 +35,121 @@ export function namedBatch(state, batchId) {
   const key = String(batchId).replace(/^#/, "");
   return (state?.batches ?? []).find((b) => b.id === key || String(b.number) === key) ?? null;
 }
+
+// With flag 7d8fb1a9be75 (set once at the hub's start): a Deploy press while a deploy runs queues,
+// the running batch's items no longer count as waiting, and done may leave machine installs open.
+let deployNext = false;
+/** The hub's flag, from hubFlags. */
+export function setDeployNext(on) {
+  deployNext = on === true;
+}
+export const deployNextOn = () => deployNext;
+
+export const runningDeploy = (state) =>
+  (state?.deploys ?? []).find((deploy) => deploy.status === "running") ?? null;
+/** The press waiting for the running deploy to end, if any (one at most). */
+export const queuedDeploy = (state) =>
+  (state?.deploys ?? []).find((deploy) => deploy.status === "queued") ?? null;
+
+/**
+ * Two releases never run at once: an approved batch may release while it is bound to the running
+ * deploy, or unused with none running.
+ */
+export const mayReleaseNow = (state, batch) => {
+  const running = runningDeploy(state);
+  return batch.status === "approved" && (running ? batch.deploy === running.id : !batch.deploy);
+};
+
+/**
+ * The running deploy `ended`: the queued press becomes the deploy asked for, so the dev thread is
+ * woken to ship exactly that batch. One whose batch is gone by now ends instead.
+ */
+export function startQueued(state, ended, { at }) {
+  const next = queuedDeploy(state);
+  if (!next) return null;
+  const batch = namedBatch(state, next.requestBatch);
+  if (batch?.status !== "approved" || batch.deploy) {
+    next.status = "cancelled";
+    next.finishedAt = at;
+    next.cancelReason = `batch #${batch?.number ?? "?"} is ${batch?.status ?? "gone"}`;
+    return null;
+  }
+  next.status = "requested";
+  next.toldAt = null;
+  next.after = { number: ended.number, status: ended.status };
+  next.version = state.version;
+  return next;
+}
+
+const MAX_FOLLOW_UPS = 20;
+const machineKey = (name) =>
+  String(name ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.local$/, "");
+
+/**
+ * The machines `items deploy done --later` names: their T3 app installs after the release is done,
+ * once their chat is idle. `known` is the machines the hub hears from; another name is refused.
+ */
+export function followUpsFrom(raw, known = []) {
+  const names = (Array.isArray(raw) ? raw : []).map((name) => String(name).trim()).filter(Boolean);
+  if (names.length === 0) return { followUps: [] };
+  if (!deployNext)
+    return {
+      error:
+        "This hub doesn't take --later yet: record the deploy done once every machine has installed.",
+    };
+  const followUps = [];
+  for (const name of names.slice(0, MAX_FOLLOW_UPS)) {
+    const machine = known.find((entry) => machineKey(entry) === machineKey(name));
+    if (!machine)
+      return { error: `No machine ${name}; the hub hears from ${known.join(", ") || "none"}.` };
+    if (!followUps.some((entry) => entry.machine === machine))
+      followUps.push({ machine, installedAt: null });
+  }
+  return { followUps };
+}
+
+const openFollowUps = (deploy) =>
+  deploy.status === "done" ? (deploy.followUps ?? []).filter((entry) => !entry.installedAt) : [];
+
+/** Whether a chat's finished deploy still waits for `machine`'s install. */
+export const waitsForInstall = (workItems, machine) =>
+  Object.values(workItems ?? {}).some((state) =>
+    (state?.deploys ?? []).some((deploy) =>
+      openFollowUps(deploy).some((entry) => entry.machine === machine),
+    ),
+  );
+
+/** `machine` runs the released app now: its waiting follow-up lines read "installed". */
+export function markInstalled(workItems, machine, at) {
+  for (const state of Object.values(workItems ?? {})) {
+    let changed = false;
+    for (const deploy of state?.deploys ?? [])
+      for (const entry of openFollowUps(deploy)) {
+        if (entry.machine !== machine) continue;
+        entry.installedAt = at;
+        changed = true;
+      }
+    if (changed) state.version = (state.version ?? 0) + 1;
+  }
+}
+
+/**
+ * The install gate after a deploy is done: its batch is used up, but the machines its deploy still
+ * waits for may install under it (Rigo approved that release); no other machine, nobody else.
+ */
+export function followUpInstallOk(workItems, { batchId, machines, sender }) {
+  if (!deployNext || !sender || machines.length === 0) return false;
+  for (const [threadId, state] of Object.entries(workItems ?? {})) {
+    const batch = (state?.batches ?? []).find((entry) => entry.id === batchId);
+    if (!batch) continue;
+    if (batch.status !== "used" || runningDeploy(state)) return false;
+    if (sender !== threadId && sender !== batch.releaseHelper?.thread) return false;
+    const deploy = (state.deploys ?? []).find((entry) => entry.id === batch.deploy);
+    const open = deploy ? openFollowUps(deploy).map((entry) => entry.machine) : [];
+    return machines.every((machine) => open.includes(machine));
+  }
+  return false;
+}

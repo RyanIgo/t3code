@@ -997,7 +997,7 @@ async function items(sub, allArgs) {
   items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
   items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check; the auditor confirms or disputes it
   items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted <revert commit sha> | merged-again [--why "<why>" --rec Allow|Decline]   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
-  items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--pr <url>] [--server-skip "<why>"] | failed "<why>"   # fleet: done refuses while the hub's server build lacks the release's apps/server or packages changes
+  items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--later <machine>]... [--pr <url>] [--server-skip "<why>"] | failed "<why>"   # fleet: done refuses while the hub's server build lacks the release's apps/server or packages changes
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
   items deploy rollback "<what didn't come up; what you put back>"   # app didn't come up: ends the deploy, tells Rigo
   items remove <#n>`;
@@ -1033,7 +1033,9 @@ async function items(sub, allArgs) {
     if (list.length === 0 && !general) return console.log("No Work Items in this chat yet.");
     console.log(MODE_BANNERS[answer.body.mode] ?? MODE_BANNERS.handson);
     for (const line of agentAsksLines(general)) console.log(line);
-    const deploy = (answer.body.deploys ?? []).at(-1);
+    const deploys = answer.body.deploys ?? [];
+    const queued = deploys.find((entry) => entry.status === "queued");
+    const deploy = deploys.filter((entry) => entry !== queued).at(-1);
     if (deploy?.status === "requested")
       console.log(
         `DEPLOY ASKED FOR (${deploy.urgency === "now" ? "now: pause at a safe point" : "when free"}): run \`items deploy start\`, the release steps with \`items deploy step\`, then \`items deploy done\`.`,
@@ -1042,6 +1044,10 @@ async function items(sub, allArgs) {
       console.log(`Deploy #${deploy.number} running: ${deploy.steps.at(-1)?.text ?? "started"}`);
     else if (deploy)
       console.log(`Last deploy #${deploy.number}: ${deploy.status} ${deploy.finishedAt ?? ""}`);
+    if (queued)
+      console.log(
+        `Deploy #${queued.number} goes next: Rigo queued it. Don't start it; the hub tells you when the running one ends.`,
+      );
     for (const batch of (answer.body.batches ?? []).filter((b) =>
       ["proposed", "approved"].includes(b.status),
     ))
@@ -1491,6 +1497,10 @@ async function items(sub, allArgs) {
     const prs = (allArgs ?? []).flatMap((arg, index) =>
       allArgs[index - 1] === "--pr" ? [arg] : [],
     );
+    // Machines whose chat is busy: they install after the release is done.
+    const later = (allArgs ?? []).flatMap((arg, index) =>
+      allArgs[index - 1] === "--later" ? [arg] : [],
+    );
     const item = options.item ? Number(options.item.replace(/^#/, "")) : undefined;
     // Which unflagged merges each cut batch's release commit holds, checked in git here: the hub
     // can't see git, and blocks the start on any it can't tell.
@@ -1518,6 +1528,7 @@ async function items(sub, allArgs) {
         op: ops[action],
         text: text && serverNote ? text + serverNote : text,
         prs,
+        ...(later.length ? { later } : {}),
         item,
         batch: options.batch?.replace(/^#/, ""),
         by: "agent",

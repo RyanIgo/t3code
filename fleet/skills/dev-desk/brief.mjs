@@ -215,10 +215,11 @@ export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}
     "Report as you go (the Deploys view shows it to Rigo):",
     `1. ${desk} deploy start "<first step>" --batch ${batch.id} ${at}`,
     `2. After each step: ${desk} deploy step "<what just happened>" ${at}`,
-    `3. Live and verified from the system (the hub answers, the machines report the new commit): ${desk} deploy done "<one line: what went out>" ${at}. The hub tells Rigo and the dev thread.`,
+    `3. Live and verified from the system (the hub answers, the idle machines report the new commit): ${desk} deploy done "<one line: what went out>" ${at}. The hub tells Rigo and the dev thread.`,
+    "   Don't wait for a busy machine: add --later <machine> for each one whose install waits for an idle chat. It installs after the release, as its own line on the deploy.",
     "   In the fleet repo, deploy done (run from the release checkout) refuses while the hub's server build is older than the release's apps/server or packages changes: run fleet/build-server.sh with the batch before the machines' Install.",
     `   It failed: ${desk} deploy failed "<why>" ${at}. The app didn't come up: put the last good release back, then ${desk} deploy rollback "<what happened>" ${at}.`,
-    "4. Then end with: what went out (each item and its commit), what you verified and how, and anything left (a machine still to install).",
+    "4. Then end with: what went out (each item and its commit), what you verified and how, and anything left (each machine still to install; the dev thread asks for it once its chat is idle).",
     "",
     "Never: deploy anything but this batch, change code (a fix found during the release goes back to the dev thread), merge anything (the dev thread merges the release branch back and cleans up the flags), ask Rigo to approve anything (you were handed an approved batch; a critical change that needs his go-ahead: record it with deploy step, stop, and report to the dev thread), mark items done or post test cards.",
   ]

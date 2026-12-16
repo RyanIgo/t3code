@@ -26,7 +26,15 @@ import {
   ridersError,
   verdictBuildError,
 } from "./handoffs.mjs";
-import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
+import {
+  deployNextOn,
+  followUpsFrom,
+  namedBatch,
+  queuedDeploy,
+  startQueued,
+  supersededBy,
+  supersedeStale,
+} from "./deployPick.mjs";
 import { entryFields, INFO_TYPE, needFields } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { checkOp } from "./whoMay.mjs";
@@ -1062,6 +1070,7 @@ function changeItemsOnce(current, body, context) {
       helper,
       repoBusy,
       rules: Boolean(role),
+      machines: context.machines ?? [],
     });
   if (op.startsWith("release-")) {
     // #98 gap 3: a proposal the cut would refuse is refused now, naming what rides along.
@@ -2323,6 +2332,11 @@ export function deployMessage(state, deploy) {
     deploy.urgency === "now"
       ? "Rigo pressed Deploy now: pause what you're doing at the next safe point (don't leave a half-done edit), deploy, then pick your work back up."
       : "Rigo pressed Deploy when free: finish what you're doing now, then deploy before starting anything new.",
+    ...(deploy.after
+      ? [
+          `He queued it while deploy #${deploy.after.number} ran. That one ${deploy.after.status === "done" ? "is live" : "failed: check the live app is healthy before you start this one"}; merge its release branch back into the dev branch first, so this batch is cut on top of what's live.`,
+        ]
+      : []),
     `Rigo's press approved release batch #${batch?.number ?? "?"}${batch ? ` (id ${batch.id})` : ""}: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ") || "no items"}. Deploy exactly that batch from its release branch: \`node ~/.claude/skills/dev-desk/desk.mjs items release cut ${batch?.number ?? "<batch #>"}\` cuts it from the dev branch at one commit with only this batch's flags on; run the release from a checkout of that branch, so the dev branch keeps taking merges.`,
     `To stay free, hand it to a release helper (#84): after the cut, start a background child with exactly \`node ~/.claude/skills/dev-desk/desk.mjs items brief release ${batch?.number ?? "<batch #>"}\`, then \`node ~/.claude/skills/dev-desk/desk.mjs items release hand ${batch?.number ?? "<batch #>"} --helper <its thread id>\`; it runs steps 1-3 and the hub tells you when it's live. Or run them yourself:`,
     "",
@@ -2547,6 +2561,7 @@ function changeChatAsks(state, body, context) {
  * item with the commit it merged at, and the dev thread's follow-up (merge back, flag cleanup).
  */
 export function deployedWake(state, deploy, batch, { at, id, actor }) {
+  const later = (deploy.followUps ?? []).map((entry) => entry.machine);
   const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
   const numbers = batch?.items ?? deploy.items ?? [];
   const lines = numbers.map((n) => {
@@ -2568,6 +2583,11 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
       `Release: ${release}`,
       ...lines,
       `Next: check it from the system (the live build), merge the release branch back into the dev branch, then remove the shipped flags in one cleanup commit (${desk} release cleanup ${batch?.number ?? "<batch #>"}).`,
+      ...(later.length
+        ? [
+            `Still to install, each once its chat is idle: ${later.join(", ")}. Ask the Board's Install for them with batch ${batch?.id ?? "<id>"}; the deploy is done, and its line turns to "installed" by itself.`,
+          ]
+        : []),
     ].join("\n"),
   });
 }
@@ -2575,7 +2595,7 @@ export function deployedWake(state, deploy, batch, { at, id, actor }) {
 function changeDeploys(
   state,
   body,
-  { at, by, id, actor, helper = false, repoBusy = null, rules = false },
+  { at, by, id, actor, helper = false, repoBusy = null, rules = false, machines = [] },
 ) {
   const who = isAgent(by) ? (actor ?? "agent") : "rigo";
   const op = body.op;
@@ -2594,7 +2614,14 @@ function changeDeploys(
       touch(keep, null, at, by);
       return { error: result.error, keep };
     };
-    if (current) {
+    // While a deploy runs, the press queues: its batch is approved now and starts when that ends.
+    const queue = deployNextOn() && current?.status === "running";
+    const queued = queue ? queuedDeploy(state) : null;
+    if (queued)
+      return refused({
+        error: `Batch #${namedBatch(state, queued.requestBatch)?.number ?? "?"} already goes next; undo it first to queue another.`,
+      });
+    if (current && !queue) {
       // a press naming another batch than the one asked for isn't an expedite.
       if (body.batch) {
         const named = namedBatch(state, body.batch);
@@ -2614,7 +2641,7 @@ function changeDeploys(
       id,
       number: (state.deploys.at(-1)?.number ?? 0) + 1,
       urgency: body.urgency,
-      status: "requested",
+      status: queue ? "queued" : "requested",
       requestedAt: at,
       requestedBy: by,
       startedAt: null,
@@ -2664,7 +2691,8 @@ function changeDeploys(
     touch(state, null, at, by);
     deploy.version = state.version;
     state.deploys = [...state.deploys, deploy].slice(-MAX_DEPLOYS);
-    return { state, deploy, message: deployMessage(state, deploy) };
+    // A queued one is told to the agent when it starts, not now.
+    return { state, deploy, message: queue ? null : deployMessage(state, deploy) };
   }
   if (op === "deploy-ack") {
     // Rigo saw a failed deploy on the Needs you list, or (#84) the deployed notice.
@@ -2692,27 +2720,28 @@ function changeDeploys(
   }
   if (op === "deploy-cancel") {
     if (isAgent(by)) return { error: "Only Rigo cancels a deploy." };
-    if (!current || current.status !== "requested")
+    const target = queuedDeploy(state) ?? current;
+    if (!target || target.status === "running")
       return { error: "Only a deploy that hasn't started can be cancelled." };
-    current.status = "cancelled";
-    current.finishedAt = at;
-    const asked = (state.batches ?? []).find((batch) => batch.id === current.requestBatch);
+    target.status = "cancelled";
+    target.finishedAt = at;
+    const asked = (state.batches ?? []).find((batch) => batch.id === target.requestBatch);
     // The press approved the dev thread's proposal: cancelling hands it back to wait for Rigo.
-    if (asked?.status === "approved" && !asked.deploy && current.approvedProposal) {
+    if (asked?.status === "approved" && !asked.deploy && target.approvedProposal) {
       asked.status = "proposed";
       asked.decidedAt = null;
       asked.decidedBy = null;
       // #89: a cancelled Deploy anyway takes its bypass back too (the log keeps it).
-      if (current.bypass) delete asked.bypass;
+      if (target.bypass) delete asked.bypass;
       asked.log = [...(asked.log ?? []), { at, by: who, what: "deploy cancelled; waiting again" }];
-    } else if (asked?.status === "approved" && !asked.deploy && !current.reusedBatch)
+    } else if (asked?.status === "approved" && !asked.deploy && !target.reusedBatch)
       changeBatches(
         state,
         { op: "release-withdraw", batch: asked.id },
         { at, id, who, rigo: true },
       );
     touch(state, null, at, by);
-    return { state, deploy: current };
+    return { state, deploy: target };
   }
   if (!isAgent(by)) return { error: "The agent reports a deploy's progress." };
   // #84: a helper deploys only the approved batch its dev thread handed it (items release hand).
@@ -2758,6 +2787,12 @@ function changeDeploys(
       summary: null,
       version: state.version,
     };
+    // Two releases never run at once: another batch's start waits for the running one to end.
+    const asked = handed ?? namedBatch(state, body.batch);
+    if (deploy.status === "running" && deploy.batch && asked && asked.id !== deploy.batch)
+      return {
+        error: `Deploy #${deploy.number} is still running; batch #${asked.number} waits until it ends.`,
+      };
     // #65: only under a batch Rigo approved (or the one his Deploy press recorded).
     if (deploy.status !== "running") {
       // One release per repo at a time: a later batch is rebuilt on the live commit first.
@@ -2852,6 +2887,7 @@ function changeDeploys(
     delete current.waitingFor;
     finishBatch(state, current, { at, who, done: false });
     touch(state, null, at, by);
+    startQueued(state, current, { at });
     return { state, deploy: current };
   }
   if (op === "deploy-done" || op === "deploy-failed") {
@@ -2861,6 +2897,10 @@ function changeDeploys(
         error:
           'Nothing changed, so the deploy didn\'t fail: record it with items deploy done "No change: <why>".',
       };
+    // Live and verified is done; a machine whose chat is busy installs after it (--later).
+    const later = op === "deploy-done" ? followUpsFrom(body.later, machines) : { followUps: [] };
+    if (later.error) return later;
+    if (later.followUps.length) current.followUps = later.followUps;
     current.status = op === "deploy-done" ? "done" : "failed";
     current.finishedAt = at;
     current.summary = text;
@@ -2879,6 +2919,7 @@ function changeDeploys(
       if (handed) deployedWake(state, current, batch, { at, id, actor });
     }
     touch(state, null, at, by);
+    startQueued(state, current, { at });
     return { state, deploy: current };
   }
   return {

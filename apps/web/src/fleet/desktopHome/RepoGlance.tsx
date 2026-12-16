@@ -369,6 +369,7 @@ function DeployBox(props: {
 
 const STATUS_WORD: Record<Deploy["status"], string> = {
   requested: "asked for",
+  queued: "goes next",
   running: "running",
   done: "done",
   failed: "failed",

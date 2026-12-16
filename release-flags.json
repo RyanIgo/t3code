@@ -1,6 +1,11 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
+    "7d8fb1a9be75": {
+      "stage": "dev",
+      "what": "Deploys: while a deploy runs the button reads Deploy next and queues the batch (undo any time); a release is done once the hub is live, busy machines install after it; every gray button says why",
+      "item": "#188 Deploy is never grayed out by a release that is already live"
+    },
     "38a264c971a0": {
       "stage": "everyone",
       "what": "One status everywhere: an item waiting for Rigo's marks reads Waiting on you on its card, the list, Home, repo page and phone; Agent working only when an agent really is",

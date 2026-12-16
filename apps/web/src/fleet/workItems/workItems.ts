@@ -531,6 +531,8 @@ export interface ItemsMeta extends ActivityLog {
   readonly batches: ReadonlyArray<ReleaseBatch>;
   /** #89: what holds Deploy back, from the hub; non-empty lists offer "Deploy anyway". */
   readonly deployGate: DeployGate;
+  /** The hub queues a Deploy press made while a deploy runs (its flag is on). */
+  readonly deployNext: boolean;
   /** #90: the pinned Agent asks entry, once an agent has filed a question there. */
   readonly asks: WorkItem | null;
   /** Passed items no release carried yet, from the hub; null from an older hub. */
@@ -671,7 +673,14 @@ function parseBypass(raw: unknown): BatchBypass | null {
   };
 }
 
-export type DeployStatus = "requested" | "running" | "done" | "failed" | "cancelled";
+export type DeployStatus =
+  | "requested"
+  // pressed while another deploy ran: starts by itself when that one ends.
+  | "queued"
+  | "running"
+  | "done"
+  | "failed"
+  | "cancelled";
 export interface Deploy {
   readonly id: string;
   readonly number: number;
@@ -687,6 +696,13 @@ export interface Deploy {
   readonly items: ReadonlyArray<number>;
   readonly prs: ReadonlyArray<string>;
   readonly summary: string | null;
+  /** The batch the press was for. */
+  readonly requestBatch: string | null;
+  /** Machines that install after the release is done; `installedAt` once they have. */
+  readonly followUps: ReadonlyArray<{
+    readonly machine: string;
+    readonly installedAt: string | null;
+  }>;
 }
 
 function parseDeploy(raw: unknown): Deploy | null {
@@ -698,7 +714,7 @@ function parseDeploy(raw: unknown): Deploy | null {
     urgency: entry.urgency === "now" ? "now" : "wait",
     status: oneOf<DeployStatus>(
       entry.status,
-      ["requested", "running", "done", "failed", "cancelled"],
+      ["requested", "queued", "running", "done", "failed", "cancelled"],
       "requested",
     ),
     requestedAt: str(entry.requestedAt),
@@ -716,10 +732,18 @@ function parseDeploy(raw: unknown): Deploy | null {
       : [],
     prs: strings(entry.prs),
     summary: strOrNull(entry.summary),
+    requestBatch: strOrNull(entry.requestBatch),
+    followUps: Array.isArray(entry.followUps)
+      ? entry.followUps.flatMap((followUp: unknown) => {
+          const f = followUp as Record<string, unknown> | null;
+          return f && typeof f.machine === "string"
+            ? [{ machine: f.machine, installedAt: strOrNull(f.installedAt) }]
+            : [];
+        })
+      : [],
   };
 }
 
-/** The deploy asked for or running, if any. */
 /**
  * The batch a Deploy press names: exactly the one the hub's gate picked (the newest waiting,
  * stale ones skipped), or none when expediting the deploy already asked for.
@@ -727,6 +751,7 @@ function parseDeploy(raw: unknown): Deploy | null {
 export const pressBatch = (gate: DeployGate, expediting: boolean): string | null =>
   expediting ? null : gate.batch;
 
+/** The deploy asked for or running, if any (not one queued behind it). */
 export const openDeploy = (deploys: ReadonlyArray<Deploy>): Deploy | null =>
   deploys.findLast((d) => d.status === "requested" || d.status === "running") ?? null;
 
@@ -763,6 +788,7 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
       ? entry.batches.flatMap((batch: unknown) => parseBatch(batch) ?? [])
       : [],
     deployGate: parseDeployGate(entry.deployGate),
+    deployNext: (entry.hubFlags as Record<string, unknown> | undefined)?.deployNext === true,
     asks: entry.asks ? (parseWorkItems({ items: [entry.asks] })[0] ?? null) : null,
     releaseReady: Array.isArray(entry.releaseReady)
       ? entry.releaseReady.filter((n): n is number => typeof n === "number")

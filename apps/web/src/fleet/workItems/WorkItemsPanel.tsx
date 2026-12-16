@@ -591,6 +591,7 @@ function WorkItemsOnHub(props: {
                 deploys={meta.deploys}
                 batches={meta.batches}
                 gate={meta.deployGate}
+                deployNext={meta.deployNext}
                 onDecide={(batch, decision) =>
                   changeWorkItems(threadId, { op: `release-${decision}`, batch }).then(
                     () => undefined,

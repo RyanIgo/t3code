@@ -114,6 +114,7 @@ import {
   modeOf,
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
+import { followUpInstallOk, markInstalled, setDeployNext, waitsForInstall } from "./deployPick.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
 import { notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
 import { moveRetiredAsks, retiredAskError } from "./oneAsk.mjs";
@@ -242,6 +243,8 @@ const HUB_FLAGS = hubFlags({
 });
 // marks waiting on Rigo count as his move on every screen, with the flag on.
 setStatusRule({ marks: HUB_FLAGS.oneStatus });
+// A Deploy press while one runs queues, with the flag on (deployPick.mjs).
+setDeployNext(HUB_FLAGS.deployNext);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({
   environment: HUB_ENVIRONMENT,
@@ -1690,13 +1693,13 @@ async function handleUpdates(pathname, req, res, login) {
   }
   // Rigo asks named machines (ones the Board saw idle) to install the new T3 app: it restarts T3.
   if (pathname === "/fleet/updates/install" && req.method === "POST") {
-    const refused = updateBatchError(req, new URL(req.url, "http://hub"));
-    if (refused) return (send(res, 403, { error: refused }), true);
     const body = await readJsonBody(req);
     const machines = (Array.isArray(body?.machines) ? body.machines : [])
       .map((machine) => text(machine, 80))
       .filter(Boolean)
       .slice(0, 20);
+    const refused = updateBatchError(req, new URL(req.url, "http://hub"), machines);
+    if (refused) return (send(res, 403, { error: refused }), true);
     if (machines.length === 0) return (send(res, 400, { error: "machines required" }), true);
     const state = await changeUpdates((next, at) => {
       // Machines read one shared install id, so a new ask joins the machines still waiting
@@ -1748,6 +1751,16 @@ async function handleUpdates(pathname, req, res, login) {
         claudeLoginEndsAt: text(body.claudeLoginEndsAt, 40),
       };
     });
+    // Up to date with its branch and nothing left to install: a release waiting for it is complete.
+    const now = state.machines[machine];
+    if (
+      now.ok &&
+      !now.clientBehind &&
+      now.behind === 0 &&
+      now.phase === null &&
+      waitsForInstall(notesDocument().workItems, machine)
+    )
+      await notes.change((doc, at) => markInstalled(doc.workItems, machine, at), login);
     send(res, 200, { request: state.request, install: state.install ?? null });
     return true;
   }
@@ -2101,7 +2114,7 @@ function chatTrustError(req, where) {
 /** #93: the auditor chat Rigo set on the hub, or null. */
 const hubAuditor = (doc) => doc.hubSettings?.auditor?.thread ?? null;
 /** #93: an agent's batch for a machine update: approved, usable, and this chat's or handed to it. */
-function updateBatchError(req, url) {
+function updateBatchError(req, url, machines = []) {
   if (rigoFrom(req)) return null;
   const untrusted = chatTrustError(req, "updates");
   if (untrusted) return untrusted;
@@ -2109,9 +2122,12 @@ function updateBatchError(req, url) {
   const batchId = url.searchParams.get("batch") ?? req.headers["x-t3-release-batch"] ?? "";
   if (!batchId)
     return "Refused: machine updates need a release batch Rigo approved (--batch <id>).";
+  const sender = senderOf(req.headers);
+  // A finished deploy's machines that were busy (items deploy done --later) install after it.
+  if (followUpInstallOk(notesDocument().workItems, { batchId: String(batchId), machines, sender }))
+    return null;
   const clearance = batchClearance(notesDocument().workItems, String(batchId));
   if (!clearance.ok) return `Refused: ${clearance.error}`;
-  const sender = senderOf(req.headers);
   const state = notesDocument().workItems?.[clearance.threadId];
   const handed = sender ? handedBatch(state, sender) : null;
   if (sender !== clearance.threadId && handed?.id !== clearance.batch.id)
@@ -2530,8 +2546,12 @@ async function writeWorkItems(threadId, rawBody, req, res, login) {
     environment: HUB_ENVIRONMENT,
     build: HUB_BUILD,
   });
+  // The machines the hub hears from: a deploy's later installs name one of them.
+  const machines =
+    body?.op === "deploy-done" && body.later ? Object.keys((await readUpdates()).machines) : [];
   const apply = (doc, at) => {
     const result = changeItems(doc.workItems?.[threadId], body, {
+      machines,
       at,
       by,
       id,

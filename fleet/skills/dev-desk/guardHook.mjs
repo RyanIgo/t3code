@@ -518,9 +518,7 @@ const REASONS = {
 
 /** The approved release batch this chat can deploy under, from its Work Items (GET view). */
 export function batchCleared(view, batchId) {
-  const running = (view?.deploys ?? []).find(
-    (deploy) => deploy.status === "requested" || deploy.status === "running",
-  );
+  const running = (view?.deploys ?? []).find((deploy) => deploy.status === "running");
   return (
     (view?.batches ?? []).find(
       (batch) =>
@@ -528,7 +526,8 @@ export function batchCleared(view, batchId) {
         (!batchId ||
           batch.id === batchId ||
           String(batch.number) === String(batchId).replace(/^#/, "")) &&
-        (!batch.deploy || batch.deploy === running?.id),
+        // Two releases never run at once: while one runs, only its own batch is cleared.
+        (running ? batch.deploy === running.id : !batch.deploy),
     ) ?? null
   );
 }
