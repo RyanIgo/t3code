@@ -253,7 +253,10 @@ export function moveChat(doc, record, from, to, at) {
       state.phoneWakes = [...(state.phoneWakes ?? []), ...target.phoneWakes];
     state.record = record.id;
     state.movedFrom = [...(state.movedFrom ?? []), { threadId: from, at }].slice(-MAX_PAST_CHATS);
-    tellAgent(state, movedMessage(record, from, state), "next", { at, id: `moved-${at}` });
+    // Past the usual cap on purpose: the notice must not push out a message nobody has read.
+    const told = {};
+    tellAgent(told, movedMessage(record, from, state), "next", { at, id: `moved-${at}` });
+    state.phoneWakes = [...(state.phoneWakes ?? []), ...told.phoneWakes];
     doc.workItems[to] = state;
     delete doc.workItems[from];
     items = state.items.filter((item) => item.status !== "done").length;

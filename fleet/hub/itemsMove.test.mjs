@@ -13,6 +13,7 @@ import {
   withMovedParents,
 } from "./itemsMove.mjs";
 import { currentChat } from "./records.mjs";
+import { MAX_PHONE_WAKES } from "./workItems.mjs";
 
 const AT = "2026-12-16T10:00:00.000Z";
 const LATER = "2026-12-16T11:00:00.000Z";
@@ -188,6 +189,21 @@ describe("moving a chat's Work Items", () => {
       "doc.workItems.NEW.items.0.comments.0.text",
       "doc.workItems.NEW.movedFrom.0.threadId",
     ]);
+  });
+
+  it("a full queue of waiting messages all reach the new chat, with the notice after them", () => {
+    const doc = hub();
+    const waiting = Array.from({ length: MAX_PHONE_WAKES }, (_, index) => ({
+      id: `full-${index}`,
+      text: `Waiting ${index}`,
+      at: AT,
+      mode: "queue",
+    }));
+    doc.workItems[OLD].phoneWakes = structuredClone(waiting);
+    move(doc);
+    const wakes = doc.workItems[NEW].phoneWakes;
+    expect(wakes.slice(0, MAX_PHONE_WAKES)).toEqual(waiting);
+    expect(wakes).toHaveLength(MAX_PHONE_WAKES + 1);
   });
 
   it("a second run changes nothing", () => {
