@@ -13,6 +13,9 @@ export const HUB_FLAG_IDS = {
   oneStatus: "38a264c971a0",
   // A chat no machine reports is named by its Work Item (the phone fixes).
   phoneFixes: "84b0fde3a377",
+  // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
+  // goes on only once every machine has the desk.mjs that checks cards.
+  cardRules: "aa01bc03123c_rules",
 };
 
 /**

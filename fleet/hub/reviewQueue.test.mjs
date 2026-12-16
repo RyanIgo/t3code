@@ -82,6 +82,8 @@ describe("review cards (#109)", () => {
       build: "abcdef1234",
       link: PREVIEW,
       pass: "It shows",
+      images: [],
+      checkedAt: null,
     });
     expect(
       needsView({ a: state }, chats, [], Date.parse("2026-12-14T12:00:00Z")).review,

@@ -29,6 +29,7 @@ import { namedBatch, supersededBy, supersedeStale } from "./deployPick.mjs";
 import { entryFields, INFO_TYPE, needFields } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { checkOp } from "./whoMay.mjs";
+import { cardCheck, isLoopback } from "./cardRules.mjs";
 import { allowFields, linkGap, namedLinks } from "./allowAsk.mjs";
 import { ambiguousQuestion, shortQuestionId } from "./questionIds.mjs";
 
@@ -146,8 +147,7 @@ export function isProductionUrl(raw, productionHosts = []) {
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   const named = [...DEFAULT_PRODUCTION_HOSTS, ...productionHosts].map((h) => h.toLowerCase());
   if (named.some((name) => host === name || host.startsWith(`${name}.`))) return true;
-  if (host === "localhost" || host.endsWith(".localhost") || host === "::1") return false;
-  if (/^127\./.test(host) || host === "0.0.0.0") return false;
+  if (isLoopback(host)) return false;
   if (host.endsWith(".ts.net")) return false;
   const v4 = TAILNET_V4.exec(host);
   if (v4 && Number(v4[1]) >= 64 && Number(v4[1]) <= 127) return false;
@@ -187,6 +187,13 @@ function testTarget(state, item, body, previous, productionHosts) {
       error: `${url.host} is production, and #${item.number} isn't in a deployed release batch. Point the card at the preview (the dev branch's test build) instead.`,
     };
   return { build: build.toLowerCase(), preview };
+}
+
+/** Puts a card's check fields on it (cardRules.mjs), dropping what an earlier version had. */
+function setCardCheck(card, { check, unchecked, screen }) {
+  for (const [key, value] of Object.entries({ check, unchecked, screen }))
+    if (value) card[key] = value;
+    else delete card[key];
 }
 
 export function emptyItems() {
@@ -1268,6 +1275,16 @@ function changeItemsOnce(current, body, context) {
       comment.build = target.build;
       comment.preview = target.preview;
       comment.pass = optional(body.pass, MAX.field);
+      const checked = cardCheck(body, {
+        preview: target.preview,
+        where: body.where,
+        pictures,
+        at,
+        repo: repo ?? state.app,
+        rules: hubFlags.cardRules === true,
+      });
+      if (checked.error) return { error: checked.error };
+      setCardCheck(comment, checked);
       // A card on the live app is post-release (it's already live: the hub refuses one
       // before the deploy); a preview card stays as it was.
       if (isProductionUrl(target.preview, productionHosts)) comment.type = "post-release";
@@ -1778,6 +1795,18 @@ function changeItemsOnce(current, body, context) {
       if (!text) return { error: "A test card needs what to check." };
       const target = testTarget(state, item, body, test, productionHosts);
       if (target.error) return { error: target.error };
+      const where = BLOCK_WHERE.includes(body.where) ? body.where : test.where;
+      // An older check says nothing about the new version: its record and picture go to history.
+      const pictures = "images" in body || test.check ? images(body.images) : (test.images ?? []);
+      const checked = cardCheck(body, {
+        preview: target.preview,
+        where,
+        pictures,
+        at,
+        repo: repo ?? state.app,
+        rules: hubFlags.cardRules === true,
+      });
+      if (checked.error) return { error: checked.error };
       test.history = [
         ...(test.history ?? []),
         {
@@ -1786,9 +1815,14 @@ function changeItemsOnce(current, body, context) {
           pass: test.pass ?? null,
           build: test.build ?? null,
           preview: test.preview ?? null,
+          ...(test.images?.length ? { images: test.images } : {}),
+          ...(test.check ? { check: test.check } : {}),
         },
       ].slice(-10);
       test.text = text;
+      test.images = pictures;
+      if (where) test.where = where;
+      setCardCheck(test, checked);
       test.build = target.build;
       test.preview = target.preview;
       if ("pass" in body) test.pass = optional(body.pass, MAX.field);
