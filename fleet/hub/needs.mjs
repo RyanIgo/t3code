@@ -6,7 +6,9 @@
 import { projectApp } from "./chatSummary.mjs";
 import { needsYouCount, testCardsWaiting } from "./oneAsk.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
+import { nextReleaseOn } from "./deployPick.mjs";
 import { entryView } from "./entryHistory.mjs";
+import { nextKey, nextReady, releaseWords } from "./nextRelease.mjs";
 import { byNeedOrder, itemLive, sameQuestion, typeOf } from "./needTypes.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
@@ -281,8 +283,41 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       );
     }
     // #68: a release batch the dev thread proposed waits on Rigo's Approve, on the phone too.
+    const next = nextReleaseOn() ? nextReady(state ?? {}) : null;
+    if (next)
+      put(
+        withType(
+          {
+            id: `${threadId}:release-${next.number}`,
+            ...where,
+            item: null,
+            batch: nextKey(next.number),
+            ...releaseEntry(state, next.number, next.items),
+            at: next.items.map((n) => passedAt(state, n)).reduce((a, b) => (a > b ? a : b), ""),
+          },
+          "pre-release",
+        ),
+        state.nextRelease?.snoozedUntil,
+      );
     for (const batch of state?.batches ?? []) {
       if (batch.status !== "proposed") continue;
+      if (nextReleaseOn() && !batch.notPassed?.length) {
+        put(
+          withType(
+            {
+              id: `${threadId}:batch-${batch.id}`,
+              ...where,
+              item: null,
+              batch: batch.id,
+              ...releaseEntry(state, batch.number, batch.items),
+              at: batch.proposedAt,
+            },
+            "pre-release",
+          ),
+          batch.snoozedUntil,
+        );
+        continue;
+      }
       const unpassed = batch.notPassed?.length
         ? ` ${batch.notPassed.map((n) => `#${n}`).join(", ")} hasn't passed.`
         : "";
@@ -296,7 +331,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             kind: "approval",
             urgent: true,
             where: "phone",
-            text: `Release batch #${batch.number} waiting for your approval: ${batch.summary} (${batch.items.map((n) => `#${n}`).join(", ")}).${unpassed}`,
+            text: `${nextReleaseOn() ? `Release ${batch.number}` : `Release batch #${batch.number}`} waiting for your approval: ${batch.summary} (${batch.items.map((n) => `#${n}`).join(", ")}).${unpassed}`,
             options: ["Approve", "Decline"],
             at: batch.proposedAt,
           },
@@ -321,7 +356,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             kind: "issue",
             urgent: false,
             where: "computer",
-            text: `Deploy #${deploy.number} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
+            text: `${releaseWords(state, `Deploy #${deploy.number}`)} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
             options: [],
             at: deploy.finishedAt ?? deploy.requestedAt,
           },
@@ -393,6 +428,26 @@ export function withHistory(entries, workItems) {
     if (view) Object.assign(entry, view);
   }
   return entries;
+}
+
+/** One press ships it: every item listed, sent back with the press (checkPress refuses a change). */
+function releaseEntry(state, number, items) {
+  const title = (n) => (state?.items ?? []).find((item) => item.number === n)?.title ?? "";
+  return {
+    release: { number, items: items.map((n) => ({ number: n, title: title(n) })) },
+    kind: "approval",
+    urgent: false,
+    where: "phone",
+    text: `Release ${number} is ready to deploy`,
+    options: ["Deploy"],
+  };
+}
+
+/** When the item passed (its latest result, or the auditor's confirmation). */
+function passedAt(state, n) {
+  const item = (state?.items ?? []).find((entry) => entry.number === n);
+  const result = (item?.comments ?? []).findLast((comment) => comment.kind === "result");
+  return result?.at ?? item?.check?.audit?.at ?? item?.updatedAt ?? "";
 }
 
 /** Entry rules: a release batch's entry, built from the batch: what each answer does and ships. */

@@ -4,11 +4,13 @@
 
 const MAX_BATCHES = 30;
 const MAX_LOG = 20;
-const MAX_ITEMS = 40;
+export const MAX_ITEMS = 40;
 const MAX_TEXT = 500;
 
 import {
   deployNextOn,
+  nextNumber,
+  nextReleaseOn,
   mayReleaseNow,
   namedBatch,
   runningDeploy,
@@ -120,11 +122,11 @@ export function newestWaiting(state) {
   return proposed.number > usable.number ? proposed : usable;
 }
 
-function newBatch(state, { at, id, by, items, summary }) {
+export function makeBatch(state, { at, id, by, items, summary }) {
   const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
   const batch = {
     id,
-    number: (state.batches?.at(-1)?.number ?? 0) + 1,
+    number: nextReleaseOn() ? nextNumber(state) : (state.batches?.at(-1)?.number ?? 0) + 1,
     status: "proposed",
     summary,
     items,
@@ -170,7 +172,7 @@ export function changeBatches(
     const items = (Array.isArray(body.items) ? body.items : passedWaiting(state))
       .map((n) => Number(String(n).replace(/^#/, "")))
       .filter((n) => byNumber.has(n));
-    const batch = newBatch(state, { at, id, by: who, items, summary: `Override: ${reason}` });
+    const batch = makeBatch(state, { at, id, by: who, items, summary: `Override: ${reason}` });
     batch.status = "approved";
     batch.override = true;
     batch.decidedAt = at;
@@ -201,7 +203,7 @@ export function changeBatches(
       old.status = "withdrawn";
       log(old, at, who, "replaced");
     }
-    return { state, batch: newBatch(state, { at, id, by: who, items, summary }) };
+    return { state, batch: makeBatch(state, { at, id, by: who, items, summary }) };
   }
   const batch = state.batches.find(
     (entry) => entry.id === body.batch || String(entry.number) === String(body.batch),
@@ -417,7 +419,7 @@ function deployAnyway(state, body, { at, id, who, by }) {
   const reason = text(body.reason);
   let batch = gate.batch;
   if (!batch) {
-    batch = newBatch(state, {
+    batch = makeBatch(state, {
       at,
       id,
       by: who,
@@ -428,18 +430,28 @@ function deployAnyway(state, body, { at, id, who, by }) {
   const fromProposal = batch.status === "proposed";
   batch.items = [...new Set([...batch.items, ...gate.blockers])];
   batch.notPassed = batch.items.filter((n) => !itemPassed(byNumber.get(n)));
-  batch.bypass = {
+  recordBypass(state, batch, {
     at,
-    by: who,
+    id,
+    who,
+    by,
     reason,
     unpassed: [...new Set([...gate.unpassed, ...gate.blockers])],
     carried: gate.blockers,
-  };
+  });
   if (batch.status === "proposed" || !batch.decidedAt) {
     batch.status = "approved";
     batch.decidedAt = at;
     batch.decidedBy = who;
   }
+  return { state, batch, fromProposal };
+}
+
+/** The bypass on the batch, its log and each bypassed item's History. */
+export function recordBypass(state, batch, { at, id, who, by, reason: why, unpassed, carried }) {
+  const reason = text(why);
+  const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
+  batch.bypass = { at, by: who, reason, unpassed, carried };
   batch.reason = reason ?? batch.reason ?? null;
   const named = batch.bypass.unpassed.map((n) => `#${n}`).join(", ");
   log(
@@ -447,7 +459,7 @@ function deployAnyway(state, body, { at, id, who, by }) {
     at,
     who,
     "deploy anyway",
-    `${named} not passed${gate.blockers.length ? `; carries unflaggable ${gate.blockers.map((n) => `#${n}`).join(", ")}` : ""}${reason ? `: ${reason}` : ""}`,
+    `${named} not passed${carried.length ? `; carries unflaggable ${carried.map((n) => `#${n}`).join(", ")}` : ""}${reason ? `: ${reason}` : ""}`,
   );
   // The item's History: a record of the press (via), not feedback that reopens it (#83).
   for (const n of batch.bypass.unpassed) {
@@ -460,38 +472,42 @@ function deployAnyway(state, body, { at, id, who, by }) {
         kind: "note",
         by,
         at,
-        text: `Deployed anyway before passing (bypass, batch #${batch.number})${gate.blockers.includes(n) ? ", carried live with no flag" : ""}: ${reason ?? "no reason given"}`,
+        text: `Deployed anyway before passing (bypass, batch #${batch.number})${carried.includes(n) ? ", carried live with no flag" : ""}: ${reason ?? "no reason given"}`,
         images: [],
         via: "bypass",
       },
     ];
     item.updatedAt = at;
   }
-  return { state, batch, fromProposal };
 }
 
 /**
  * Passed items no deploy has shipped yet: what a batch may carry. Only items a check actually
  * passed (a passed test card, or the auditor's confirmation) that aren't live already or
  * reverted: a Done set by hand with nothing tested, or one marked live, stays out. So does what
- * the running deploy is shipping (it comes back if that deploy fails).
+ * the running deploy is shipping (it comes back if that deploy fails). With one rolling release,
+ * so does what any open release carries and what Rigo left out (`leftOut` keeps those in).
  */
-export const passedWaiting = (state) => {
+export const passedWaiting = (state, { leftOut = false } = {}) => {
   const running = deployNextOn() ? runningDeploy(state) : null;
-  const shipping = new Set(running ? (namedBatch(state, running.batch)?.items ?? []) : []);
+  const taken = new Set(running ? (namedBatch(state, running.batch)?.items ?? []) : []);
+  if (nextReleaseOn()) {
+    for (const batch of state.batches ?? [])
+      if (["proposed", "approved"].includes(batch.status) && !supersededBy(state, batch))
+        for (const n of batch.items ?? []) taken.add(n);
+    if (!leftOut) for (const n of state.nextRelease?.out ?? []) taken.add(n);
+  }
   return (state.items ?? [])
     .filter(
       (item) =>
-        !shipping.has(item.number) &&
-        itemPassed(item) &&
-        !item.deployedAt &&
-        !item.stashed &&
-        !item.live &&
-        !item.reverted &&
-        checkPassed(item),
+        !taken.has(item.number) && stillPassed(item) && !item.deployedAt && !item.live,
     )
     .map((item) => item.number);
 };
+
+/** Passed, checked, and its merge still on the dev branch. */
+export const stillPassed = (item) =>
+  itemPassed(item) && !item.stashed && !item.reverted && checkPassed(item);
 
 /**
  * Whether the item's latest check passed: the auditor confirmed its check, or its newest test
@@ -577,7 +593,7 @@ function pickForDeploy(state, { at, id, batchId }) {
   const items = passedWaiting(state);
   if (items.length === 0)
     return { error: "Nothing to deploy: no item has passed your checks since the last release." };
-  const batch = newBatch(state, { at, id, by: "rigo", items, summary: "Rigo pressed Deploy" });
+  const batch = makeBatch(state, { at, id, by: "rigo", items, summary: "Rigo pressed Deploy" });
   batch.status = "approved";
   batch.decidedAt = at;
   batch.decidedBy = "rigo";
@@ -661,7 +677,9 @@ export function finishBatch(state, deploy, { at, who, done }) {
     // an older approved batch whose items all just went out is closed, not left waiting.
     supersedeStale(state, { at, who });
   } else {
-    batch.deploy = null;
+    // A rolling release ends with its failure: its items are in Next again, for a new press.
+    if (batch.rolling) batch.status = "withdrawn";
+    else batch.deploy = null;
     log(batch, at, who, `deploy #${deploy.number} failed`);
   }
 }

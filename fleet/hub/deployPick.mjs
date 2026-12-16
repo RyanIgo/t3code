@@ -43,7 +43,26 @@ let deployNext = false;
 export function setDeployNext(on) {
   deployNext = on === true;
 }
-export const deployNextOn = () => deployNext;
+export const deployNextOn = () => deployNext || oneRelease;
+
+// With flag 3849e441fd42: one rolling Next release, shipped by one press under one number.
+let oneRelease = false;
+/** The hub's flag, from hubFlags. The queue (Deploy next) comes with it. */
+export function setNextRelease(on) {
+  oneRelease = on === true;
+}
+export const nextReleaseOn = () => oneRelease;
+
+/** One above every batch and deploy number so far, so a new release never reuses an old one. */
+export const nextNumber = (state) =>
+  Math.max(
+    0,
+    ...[...(state?.batches ?? []), ...(state?.deploys ?? [])].map((entry) => entry.number ?? 0),
+  ) + 1;
+
+/** The release number of a deploy: its batch's; null for one from before batches. */
+export const releaseOfDeploy = (state, deploy) =>
+  namedBatch(state, deploy.batch ?? deploy.requestBatch)?.number ?? null;
 
 export const runningDeploy = (state) =>
   (state?.deploys ?? []).find((deploy) => deploy.status === "running") ?? null;
@@ -68,10 +87,27 @@ export function startQueued(state, ended, { at }) {
   const next = queuedDeploy(state);
   if (!next) return null;
   const batch = namedBatch(state, next.requestBatch);
-  if (batch?.status !== "approved" || batch.deploy) {
+  // What failed had no flag: cut now, this release would carry it unlisted.
+  const left =
+    batch?.rolling && ended.status === "failed"
+      ? (namedBatch(state, ended.batch)?.items ?? []).filter((n) => {
+          const item = (state.items ?? []).find((entry) => entry.number === n);
+          return (
+            item &&
+            (item.flagged !== true || item.unflaggable) &&
+            !batch.items.includes(n) &&
+            !item.deployedAt &&
+            !item.reverted
+          );
+        })
+      : [];
+  if (batch?.status !== "approved" || batch.deploy || left.length) {
     next.status = "cancelled";
     next.finishedAt = at;
-    next.cancelReason = `batch #${batch?.number ?? "?"} is ${batch?.status ?? "gone"}`;
+    next.cancelReason = left.length
+      ? `${left.map((n) => `#${n}`).join(", ")} from the failed release has no flag and would ship with it`
+      : `batch #${batch?.number ?? "?"} is ${batch?.status ?? "gone"}`;
+    if (left.length) batch.status = "withdrawn";
     return null;
   }
   next.status = "requested";
@@ -95,7 +131,7 @@ const machineKey = (name) =>
 export function followUpsFrom(raw, known = []) {
   const names = (Array.isArray(raw) ? raw : []).map((name) => String(name).trim()).filter(Boolean);
   if (names.length === 0) return { followUps: [] };
-  if (!deployNext)
+  if (!deployNextOn())
     return {
       error:
         "This hub doesn't take --later yet: record the deploy done once every machine has installed.",
@@ -141,7 +177,7 @@ export function markInstalled(workItems, machine, at) {
  * waits for may install under it (Rigo approved that release); no other machine, nobody else.
  */
 export function followUpInstallOk(workItems, { batchId, machines, sender }) {
-  if (!deployNext || !sender || machines.length === 0) return false;
+  if (!deployNextOn() || !sender || machines.length === 0) return false;
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const batch = (state?.batches ?? []).find((entry) => entry.id === batchId);
     if (!batch) continue;
