@@ -22,7 +22,7 @@ vi.mock("../hubEvents", () => ({
   },
 }));
 
-const { changeWorkItems, freshWorkItems, watchWorkItems, workItemsStatus } =
+const { changeWorkItems, freshWorkItems, setFollowRelease, watchWorkItems, workItemsStatus } =
   await import("./workItemsStore");
 
 const saveOf = (thread: string, rev: number): readonly HubStreamEvent[] => [
@@ -136,6 +136,86 @@ describe("#175 Work Items in real time", () => {
     expect(sent).toEqual([null, '"1.abc"']);
     expect(items.map((entry) => entry.title)).toEqual(["Kept"]);
     expect(workItemsStatus("thread:etag-a")).toMatchObject({ loaded: true, error: null });
+    stop();
+  });
+});
+
+describe("#181 Deploys follow the release live", () => {
+  const answer = (body: Record<string, unknown>) => (_path: string, init?: RequestInit) =>
+    Promise.resolve(
+      new Response(JSON.stringify(init?.method === "POST" ? {} : { items: [], ...body }), {
+        status: 200,
+        headers: { "content-type": "application/json", "x-hub-rev": String(rev) },
+      }),
+    );
+
+  it("a chat its record moved away from re-reads on the new chat's saves", async () => {
+    fetchMock.mockImplementation(answer({ threadId: "thread:moved-new" }));
+    setFollowRelease("thread:moved-old", true);
+    const stop = watchWorkItems("thread:moved-old", () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    rev = 2;
+    burst(saveOf("thread:moved-new", 2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads("thread:moved-old")).toBe(2);
+    stop();
+  });
+
+  it("a release helper re-reads on its dev thread's saves (the batch it was handed)", async () => {
+    fetchMock.mockImplementation(
+      answer({ releaseHandoffs: [{ devThread: "thread:rel-dev", id: "b1", number: 1 }] }),
+    );
+    setFollowRelease("thread:rel-helper", true);
+    const stop = watchWorkItems("thread:rel-helper", () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    rev = 2;
+    burst(saveOf("thread:rel-dev", 2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads("thread:rel-helper")).toBe(2);
+    // Another chat's save still doesn't.
+    rev = 3;
+    burst(saveOf("thread:rel-else", 3));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads("thread:rel-helper")).toBe(2);
+    stop();
+  });
+
+  it("re-reads every 2 s while a deploy runs, even with the stream up, and stops after", async () => {
+    const running = {
+      id: "d1",
+      number: 1,
+      status: "running",
+      urgency: "now",
+      requestedAt: "2026-12-16T10:00:00.000Z",
+      steps: [],
+      items: [],
+      prs: [],
+    };
+    fetchMock.mockImplementation(answer({ deploys: [running] }));
+    setFollowRelease("thread:rel-run", true);
+    const stop = watchWorkItems("thread:rel-run", () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads("thread:rel-run")).toBe(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(reads("thread:rel-run")).toBe(2);
+    fetchMock.mockImplementation(answer({ deploys: [{ ...running, status: "done" }] }));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(reads("thread:rel-run")).toBe(3);
+    // Done: back to following the stream only.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reads("thread:rel-run")).toBe(3);
+    stop();
+  });
+
+  it("with the flag off, none of it", async () => {
+    fetchMock.mockImplementation(answer({ threadId: "thread:off-new" }));
+    setFollowRelease("thread:off-old", false);
+    const stop = watchWorkItems("thread:off-old", () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    rev = 2;
+    burst(saveOf("thread:off-new", 2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads("thread:off-old")).toBe(1);
     stop();
   });
 });

@@ -12,6 +12,7 @@ import {
 import { burstOf, burstTouchesChat, type HubBurst } from "../hubKeys";
 import { useReleaseFlag } from "../releaseFlags";
 import {
+  openDeploy,
   optimisticItems,
   parseItemsMeta,
   parseWorkItems,
@@ -73,6 +74,13 @@ interface Store {
   raw: Record<string, unknown> | null;
   /** Items open here, which the lean list sends whole (with their history). */
   full: Set<string>;
+  /** Flag below: follow the other chats this read shows, and re-read during a release. */
+  follow: boolean;
+  /**
+   * Other chats whose saves change this read: the chat the hub answered for (a chat its
+   * record moved away from reads the new one) and the dev threads that handed this chat a batch.
+   */
+  alsoThreads: ReadonlyArray<string>;
 }
 
 /** Release flag: quiet refresh for the Work Items list. */
@@ -88,7 +96,13 @@ export const WRITE_TIMEOUT_MS = 15_000;
 export const WRITE_TIMEOUT_MESSAGE =
   "The hub didn't answer in 15 s. Showing what it has now; try again if your change isn't there.";
 
-const REFRESH_MS = 4000;
+/** Release flag: the Deploys view updates live while a release runs. */
+const FOLLOW_RELEASE_FLAG = "b583fd0c9580";
+
+/** How often the poll looks; each case below reads only when its own interval has passed. */
+const REFRESH_MS = 2000;
+/** While a deploy is asked for or running, re-read this often even with the stream up. */
+const RELEASE_REFRESH_MS = 2000;
 /** With real time on, polling runs only while the event stream is down, this often. */
 const STREAM_DOWN_REFRESH_MS = 15_000;
 const stores = new Map<string, Store>();
@@ -125,6 +139,8 @@ function storeOf(threadId: string): Store {
       etag: null,
       raw: null,
       full: new Set(),
+      follow: false,
+      alsoThreads: [],
     };
     stores.set(threadId, store);
   }
@@ -225,6 +241,7 @@ async function readFromHub(threadId: string): Promise<void> {
     store.meta = parseItemsMeta(body);
     store.app = typeof body.app === "string" && body.app ? body.app : null;
     store.agent = typeof body.agent === "string" && body.agent ? body.agent : null;
+    store.alsoThreads = otherThreads(threadId, body);
     store.rev = revOf(response);
     store.etag = response.headers.get("etag");
     readWorked(store);
@@ -241,6 +258,18 @@ async function readFromHub(threadId: string): Promise<void> {
           : readErrorOf(null),
     );
   }
+}
+
+/** The other chats a read's data comes from (see Store.alsoThreads). */
+function otherThreads(threadId: string, body: Record<string, unknown>): string[] {
+  const threads = new Set<string>();
+  if (typeof body.threadId === "string" && body.threadId) threads.add(body.threadId);
+  for (const handoff of Array.isArray(body.releaseHandoffs) ? body.releaseHandoffs : []) {
+    const dev = (handoff as { devThread?: unknown } | null)?.devThread;
+    if (typeof dev === "string" && dev) threads.add(dev);
+  }
+  threads.delete(threadId);
+  return [...threads];
 }
 
 /** Forgets the read this tab holds, so the next read is whole, and starts it. */
@@ -275,6 +304,11 @@ export function setQuietRefresh(threadId: string, quiet: boolean) {
   storeOf(threadId).quiet = quiet;
 }
 
+/** Test hook: the follow-release flag on or off for one chat's store (the view sets it from the flag). */
+export function setFollowRelease(threadId: string, follow: boolean) {
+  storeOf(threadId).follow = follow;
+}
+
 /** #94: Retry after a failed read. */
 export const retryWorkItems = (threadId: string): Promise<void> => load(threadId);
 
@@ -287,14 +321,27 @@ async function followBurst(threadId: string, burst: HubBurst): Promise<void> {
   const store = storeOf(threadId);
   const before = store.changing ?? store.reading;
   if (before !== null) await before.catch(() => undefined);
-  if (burstTouchesChat(burst, threadId, store.app, store.rev)) await load(threadId);
+  const touched =
+    burstTouchesChat(burst, threadId, store.app, store.rev) ||
+    (store.follow &&
+      store.alsoThreads.some((other) => burstTouchesChat(burst, other, null, store.rev)));
+  if (touched) await load(threadId);
 }
 
 function poll(threadId: string) {
   if (document.visibilityState !== "visible") return;
+  const store = storeOf(threadId);
+  const since = Date.now() - store.lastReadAt;
+  // A release in flight is followed closely even with the stream up (a hub restart mid
+  // release can drop its events); an unchanged list answers 304.
+  if (store.follow && openDeploy(store.meta.deploys) !== null) {
+    // One at a time: a slow read isn't stacked with another behind it.
+    if (since >= RELEASE_REFRESH_MS && store.inFlight === null) void load(threadId);
+    return;
+  }
   // The event stream carries every change; polling only stands in while it is down.
   if (hubStreamOpen()) return;
-  if (Date.now() - storeOf(threadId).lastReadAt < STREAM_DOWN_REFRESH_MS) return;
+  if (since < STREAM_DOWN_REFRESH_MS) return;
   void load(threadId);
 }
 
@@ -395,6 +442,7 @@ export function useWorkItems(threadId: string): {
 } {
   // The store lives outside React, so the view hands it the flag before it subscribes.
   storeOf(threadId).quiet = useReleaseFlag(QUIET_REFRESH_FLAG);
+  storeOf(threadId).follow = useReleaseFlag(FOLLOW_RELEASE_FLAG);
   useSyncExternalStore(
     (listener) => subscribe(threadId, listener),
     () => storeOf(threadId).version,
