@@ -7,7 +7,7 @@
       "item": "#188 Deploy is never grayed out by a release that is already live"
     },
     "38a264c971a0": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "One status everywhere: an item waiting for Rigo's marks reads Waiting on you on its card, the list, Home, repo page and phone; Agent working only when an agent really is",
       "item": "#182 An item's status matches what Needs you says"
     },
@@ -52,7 +52,7 @@
       "item": "#172 Hub data: previews, backups and outage drill"
     },
     "b708cd98811b": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Phone chat: an attach button in the closed message box, the box opens to show what was picked, and a failed upload says why with Try again",
       "item": "#184 Attaching photos and screenshots works in the phone chat"
     },
@@ -62,7 +62,7 @@
       "item": "#186 See photos that go with the chat around mobile interface quitks"
     },
     "aa01bc03123c": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Test cards: one Open the screen button with the picture of what to look for, and whether the page was checked, on the item, the phone and the review queue; the pane beside an item follows the card on screen",
       "item": "#187 Test cards open the exact screen, checked before they reach you"
     },
