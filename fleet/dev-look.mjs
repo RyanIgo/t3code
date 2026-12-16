@@ -48,8 +48,8 @@ const size = phone
  */
 async function profileLock(profile) {
   let hash = 0;
-  for (const char of profile) hash = (hash * 31 + char.charCodeAt(0)) % 10_000;
-  const port = 20_000 + hash;
+  for (const char of profile) hash = (hash * 31 + char.charCodeAt(0)) % 5_000;
+  const port = 26_000 + hash;
   for (let waited = 0; waited < 600; waited += 1) {
     const lock = NodeNet.createServer();
     const held = await new Promise((resolve, reject) => {

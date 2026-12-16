@@ -95,16 +95,19 @@ desk audit list | audit summary [--since <iso>]
 
 - **Card layout (Rigo 2026-12-10: no run-on sentences).** One short title line, then the steps one per line, numbered, each "do this → you see that", at most 6. Split a bigger check into more cards; group phone and computer into separate cards (`--where`). `--pass` is one or two short bullets. Write real line breaks in the argument:
   ```
-  items test 104 "Top line leads back
-  1. Open a chat → top line reads Home › repo › chat
+  items test 104 "Materials › Developer: its top line leads back
+  1. Look at the top line → it reads Home › repo › chat
   2. Click the repo step → the repo page
-  3. Press Back → the same chat, same item open" --pass "- Every step opens its page" --build <sha> --preview <url> --where computer
+  3. Press Back → the same chat, same item open" --pass "- Every step opens its page" --build <sha> --preview "<preview>/<the chat's address>" --see "Materials › Developer" --where computer
   ```
   The card shows numbered lines and `-` bullets as lists.
-- A card's link opens the exact screen (Rigo 2026-12-10): for a Work Item, `<preview>/hub/items?thread=<url-encoded chat id>&item=<n>`, never the front page. The preview runs on a copy of hub data: before a card for an item created after that copy, restart it with `--fresh-data`, open the link yourself and see the item.
+- **One card, one screen (#187).** The card has one button, Open the screen, which opens `--preview`: the changed screen itself with the example open (the sheet you rotated, the job with the new column), never the Work Item's own page, a home page or a list to look through. No links in the steps; a check that spans screens is a card each. The title or step 1 names the example, in the words of one of the `--see` texts. A home or list page that is itself the thing tested: `--screen "<why>"`.
+- **Checked before it is posted (#187).** `--see "<text>"` (repeatable) is what Rigo should see there: the tool opens the link (at phone size with `--where phone`), requires every text to be visible, and puts the picture on the card, which reads "Checked on the preview <time>". Text under 4 characters, or that the site's home page also shows, is refused: it would pass on a wrong page. If it isn't there, nothing is posted and the error says what the page showed. `--unchecked "<why>"` posts without opening (another app's login, Excel), and the card says so. `--signin` adds the sign-in as the first step.
+- The browser runs from this machine's t3code checkout (`fleet/dev-look.mjs`), one run at a time; a second one waits.
+- **`items recheck`** opens every open card of the chat again (after each preview refresh, and in the auditor's pass). A failure is yours: bring the screen back, `--replace` or withdraw the card; never tell Rigo to work around it. The preview runs on a copy of hub data: a card for something created after that copy needs `fleet/dev-review.sh stop`, then `start --fresh-data`, which replaces the preview's test data and its sign-in.
 - Every card names its build and preview (#82). The hub refuses a card without either, and a production link (live hub, an app's live site, any public host) unless the item went out in a deployed batch.
 - Say where a check can be done: `--where computer` (running app, Review window, Excel, dev build) or `--where phone` (a screenshot or the live site settles it). His phone marks each 📱 or 💻 and greys out the 💻 ones.
-- Fix a card, don't repost it: `items test … --replace <card id>` updates it in place; `items withdraw` strikes one that no longer applies. Both only until Rigo passes or fails it.
+- Fix a card, don't repost it: `items test … --replace <card id>` updates it in place and checks it again (what you leave out stays as it was; the old picture is kept in its history); `items withdraw` strikes one that no longer applies. Both only until Rigo passes or fails it.
 - If an unasked change touches a screen he didn't ask for, ask once on Agent asks whether he wants a card, and default to your own check. When you add items he didn't ask for, say so in one line.
 
 **Asks and Needs you**
@@ -151,7 +154,7 @@ desk audit list | audit summary [--since <iso>]
 The steps are in `SKILL.md` (Release life cycle). What each one involves:
 
 - **Who:** the dev thread merges and releases on its own (decided 2026-12-10). Rigo's touchpoints are the cards on the preview and the one Approve or Deploy tap. A ticket chat is its own dev thread, with its own dev branch, preview and batch.
-- **Preview:** the repo's app from the dev branch on its home machine, linked as `localhost` there; over Tailscale only when Rigo asks (the `t3-app-review` skill). Refresh it after each merge.
+- **Preview:** the repo's app from the dev branch on its home machine, linked on cards by its shared address (`https://<machine>.ts.net:<port>`) where it has one, so the card opens from his phone and any computer. A `localhost` link is for `--where computer` only: the card opens it at that machine's address, which works once the port is shared; the hub refuses one for the phone. Share a port that isn't yet only when Rigo asks (the `t3-app-review` skill). Refresh the preview after each merge, then `items recheck`.
 - **Propose / approve:** a batch carries at most 40 items; the hub refuses a longer list rather than cut it short (#98). The hub flags unpassed items. Pressing Deploy approves the proposed batch and nothing else; with none proposed it makes a batch of his passed items only. A proposal carrying an unpassed item waits for his Approve. An auditor-confirmed plumbing item counts as passed; one awaiting audit or disputed does not. `items release show` lists batches; `items release withdraw <#>` takes one back.
 - **Cut:** `--at <commit>` cuts at another commit than HEAD; `--push no` skips the push. Nothing is checked out. Run the release from `git worktree add <path> <branch>`; the release scripts (`fleet/deploy-hub.sh`, `build-server.sh`, `update-machines.sh`) need `--batch <id>` (or `T3_RELEASE_BATCH`) and refuse any other commit. A fix found during the release is committed on the release branch. The cut refuses (auditor contract break 0fecf16fd5b6) while the dev branch carries merged work with no flag that the batch doesn't name: propose a batch that includes it, or revert its merge. Only such work the cut commit holds counts (checked in git: one merged after `--at` doesn't); no merge recorded, or git can't tell, still refuses, naming the item.
 - **Staged cut:** each batch item's flag goes to the stage Rigo approved on its card (dev, me or everyone; everyone when he picked none). `--stage 88=dev,90=me` sets it from his decision on the item. The cut prints what ships staged, the batch records it, the release brief names it, and `cleanup` keeps those flags (a later batch turns them on).
@@ -185,7 +188,7 @@ When Rigo pastes a screenshot on a Work Item, `items show` lists its id. Save it
 
 Rigo leads the front-end developer in the **Review window** (two-panel icon in the chat header): what to review and the app's status on top, the chat in the middle, the running app on the right. At the start of every session:
 
-1. Start the app the `t3-app-review` way and post its `http://localhost:<port>/<path>` link (the side browser runs on this machine). Re-post the deepest link when you change screens. A Tailscale link only when he asks for his phone or to share it.
+1. Start the app the `t3-app-review` way and post its `http://localhost:<port>/<path>` link in this chat (the side browser runs on this machine). Re-post the deepest link when you change screens. A Tailscale link only when he asks for his phone or to share it; once there is one, use it on the test cards, which open elsewhere too.
 2. Keep the repo page true: the item you're on in Now (`backlog take <id>`), `page set next "<step>"` when the next step changes.
 3. When he asks you to park the work, move it to Parked, write the next step and say where it's saved. When he asks you to pick up, read `page show` and say in two lines what you'll do first.
 4. If he asks you to start or stop the app, do it and say whether it is up.

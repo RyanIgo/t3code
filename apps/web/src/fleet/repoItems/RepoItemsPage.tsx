@@ -33,7 +33,9 @@ import { appForName } from "../repoAddress";
 import { useRepoHref } from "../useRepoLinks";
 import { AgentDot, StatusPill } from "../workItems/ItemStatusPicker";
 import { ItemsBrowserPane, type PreviewSize } from "../workItems/ItemsBrowserPane";
-import { type WorkItem } from "../workItems/workItems";
+import { EXACT_SCREEN_FLAG } from "../workItems/CardScreen";
+import { turnCard, type WorkItem } from "../workItems/workItems";
+import { CardTurnContext } from "../workItems/WorkItemsPanel";
 import { useVisibleThreadShells } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
@@ -153,8 +155,19 @@ function ItemsBody(props: {
   const [picked, setPicked] = useState<{
     readonly key: string;
     readonly url: string | null;
+    /** Counts the opens, so opening a link again goes back to its exact screen. */
+    readonly opens?: number;
   } | null>(null);
-  const preview = open ? (picked?.key === openKey ? picked.url : previewFor(open.item)) : null;
+  // The preview follows the card on screen: Next, or a result, moves it on with the card.
+  const exactScreen = useReleaseFlag(EXACT_SCREEN_FLAG);
+  const [turned, setTurned] = useState<{ readonly key: string; readonly turn: number } | null>(
+    null,
+  );
+  const turn = turned !== null && turned.key === openKey ? turned.turn : 0;
+  const card = open && exactScreen ? turnCard(open.item, turn) : null;
+  const pickKey = card ? `${openKey}:${card.id}` : openKey;
+  const own = open ? previewFor(open.item, card) : null;
+  const preview = open ? (picked?.key === pickKey ? picked.url : own) : null;
 
   const href = (row: RepoItemRow | null, nextShow: RepoItemsShow = show) =>
     repoItemsAddressOf(repos, props.app, row?.item.number ?? null, {
@@ -316,49 +329,57 @@ function ItemsBody(props: {
                 testsOpen={openTests(open.item).length}
               />
             ) : null}
-            <HomeItems
-              key={openKey}
-              open={{
-                kind: "items",
-                threadId: open.threadId,
-                environmentId: open.environmentId,
-                item: open.item.number,
-              }}
-              title={open.chat ?? props.app}
-              working={false}
-              bare
-              quietOffline
-              onOpenLink={(url) => {
-                setPicked({ key: openKey!, url });
-                if (!besideWide) setSide("preview");
-              }}
-              renderBeside={(threadRef) =>
-                besideWide || side === "preview" ? (
-                  <div className="flex min-h-0 min-w-0 flex-[1.15] flex-col">
-                    {preview ? (
-                      <ItemsBrowserPane
-                        key={preview}
-                        threadRef={threadRef}
-                        url={preview}
-                        {...(isMobile ? {} : { size: previewSize, onSize: setPreviewSize })}
-                        onClose={() =>
-                          besideWide ? setPicked({ key: openKey!, url: null }) : setSide("card")
-                        }
-                      />
-                    ) : (
-                      <NoPreview
-                        onBack={besideWide ? null : () => setSide("card")}
-                        restore={
-                          picked?.key === openKey && picked.url === null && previewFor(open.item)
-                            ? () => setPicked(null)
-                            : null
-                        }
-                      />
-                    )}
-                  </div>
-                ) : null
+            <CardTurnContext
+              value={
+                exactScreen
+                  ? { turn, onTurn: (next) => setTurned({ key: openKey!, turn: next }) }
+                  : null
               }
-            />
+            >
+              <HomeItems
+                key={openKey}
+                open={{
+                  kind: "items",
+                  threadId: open.threadId,
+                  environmentId: open.environmentId,
+                  item: open.item.number,
+                }}
+                title={open.chat ?? props.app}
+                working={false}
+                bare
+                quietOffline
+                onOpenLink={(url) => {
+                  setPicked((last) => ({ key: pickKey!, url, opens: (last?.opens ?? 0) + 1 }));
+                  if (!besideWide) setSide("preview");
+                }}
+                renderBeside={(threadRef) =>
+                  besideWide || side === "preview" ? (
+                    <div className="flex min-h-0 min-w-0 flex-[1.15] flex-col">
+                      {preview ? (
+                        <ItemsBrowserPane
+                          key={`${exactScreen ? (picked?.opens ?? 0) : 0}:${preview}`}
+                          threadRef={threadRef}
+                          url={preview}
+                          {...(isMobile ? {} : { size: previewSize, onSize: setPreviewSize })}
+                          onClose={() =>
+                            besideWide ? setPicked({ key: pickKey!, url: null }) : setSide("card")
+                          }
+                        />
+                      ) : (
+                        <NoPreview
+                          onBack={besideWide ? null : () => setSide("card")}
+                          restore={
+                            picked?.key === pickKey && picked.url === null && own
+                              ? () => setPicked(null)
+                              : null
+                          }
+                        />
+                      )}
+                    </div>
+                  ) : null
+                }
+              />
+            </CardTurnContext>
           </div>
         ) : !isMobile ? (
           <div className="m-auto max-w-sm p-6 text-center text-sm text-muted-foreground">

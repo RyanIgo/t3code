@@ -135,6 +135,7 @@ import {
   useWholeItem,
   useWorkItems,
 } from "./workItemsStore";
+import { CardScreen, EXACT_SCREEN_FLAG } from "./CardScreen";
 import { useItemsNotifier } from "./useItemsNotifier";
 import { useRepoHref } from "../useRepoLinks";
 import { settle } from "../settle";
@@ -164,6 +165,15 @@ function openInBrowser(url: string): void {
 
 /** Where this view opens a link beside the item: the chat's browser, or the hub home's own pane. */
 const OpenLinkContext = createContext<(url: string) => void>(openInBrowser);
+
+/**
+ * Which of an item's open cards is on screen, when the page around the card follows it (the repo's
+ * Work Items page shows that card's preview); null where the card keeps its own place.
+ */
+export const CardTurnContext = createContext<{
+  readonly turn: number;
+  readonly onTurn: (turn: number) => void;
+} | null>(null);
 
 /**
  * A plain click on a web link inside an item opens it in the browser beside the item, not a new
@@ -281,7 +291,13 @@ function WorkItemsOnHub(props: {
   const pickedByKey = useEffectEvent(picked);
   const bare = props.bare === true;
   const offline = props.offline === true;
-  const [paneUrl, setPaneUrl] = useState<string | null>(null);
+  // `opens` counts the opens, so opening a link again goes back to its exact screen.
+  const [pane, setPane] = useState<{ readonly url: string | null; readonly opens: number }>({
+    url: null,
+    opens: 0,
+  });
+  const paneUrl = pane.url;
+  const setPaneUrl = (url: string | null) => setPane((last) => ({ url, opens: last.opens + 1 }));
   const openLink = props.onOpenLink ?? (props.linksBeside ? setPaneUrl : openInBrowser);
   const { items, loaded, app, meta, error, lastOkAt, misses } = useWorkItems(threadId);
   const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
@@ -637,6 +653,7 @@ function WorkItemsOnHub(props: {
           </div>
           {paneUrl !== null && !bare ? (
             <ItemsBrowserPane
+              key={pane.opens}
               threadRef={props.threadRef}
               url={paneUrl}
               onClose={() => setPaneUrl(null)}
@@ -1598,7 +1615,9 @@ function SlimItemCard(props: ItemCardProps) {
   const change = (body: Record<string, unknown>) =>
     void changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
   const { open, history } = splitHistory(item);
-  const [turn, setTurn] = useState(0);
+  const [ownTurn, setOwnTurn] = useState(0);
+  const { turn, onTurn: setTurn } = use(CardTurnContext) ?? { turn: ownTurn, onTurn: setOwnTurn };
+  const exactScreen = useReleaseFlag(EXACT_SCREEN_FLAG);
   const at = Math.min(turn, Math.max(open.length - 1, 0));
   const current = open[at] ?? null;
   const question = current?.kind === "question" ? current : null;
@@ -1667,7 +1686,7 @@ function SlimItemCard(props: ItemCardProps) {
           {current.kind === "test" ? (
             <>
               <RichText text={current.text} className="[&>p:first-child]:font-semibold" />
-              {current.preview ? (
+              {current.preview && !exactScreen ? (
                 <a
                   href={current.preview}
                   target="_blank"
@@ -1683,7 +1702,20 @@ function SlimItemCard(props: ItemCardProps) {
                   <RichText text={current.pass} />
                 </div>
               ) : null}
-              <Pictures ids={current.images} />
+              {exactScreen ? (
+                <div className="mt-2">
+                  <CardScreen
+                    link={current.preview}
+                    images={current.images}
+                    checkedAt={current.checkedAt ?? null}
+                    unchecked={current.unchecked ?? null}
+                    environmentId={props.threadRef.environmentId}
+                    onOpen={openLink}
+                  />
+                </div>
+              ) : (
+                <Pictures ids={current.images} />
+              )}
             </>
           ) : (
             <Linked text={current.text} />

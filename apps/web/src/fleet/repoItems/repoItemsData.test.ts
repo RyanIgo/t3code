@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { repoWorkItems } from "../desktopHome/desktopRepoData";
-import { parseWorkItems, type LiveRuns } from "../workItems/workItems";
+import { parseWorkItems, turnCard, type LiveRuns } from "../workItems/workItems";
 import {
   chatSettled,
   filterRepoItems,
@@ -291,6 +291,36 @@ describe("previewFor", () => {
     ).toBe("https://preview.example/repos/t3code/items");
     expect(previewFor(item({ link: "https://app.example/item" }))).toBe("https://app.example/item");
     expect(previewFor(item({ link: "javascript:alert(1)" }))).toBeNull();
+  });
+});
+
+describe("previewFor with two open cards (#187)", () => {
+  const first = "https://preview.example:8740/sheets/A-101";
+  const second = "https://preview.example:8740/sheets/B-200";
+  const item = (comments: ReadonlyArray<unknown>) =>
+    parseWorkItems({ items: [raw({ comments })] })[0]!;
+  const cards = [
+    test("t1", { preview: first }),
+    test("t2", { preview: second, at: "2026-12-14T12:00:00Z" }),
+  ];
+  it("shows the screen of the card on screen, not the oldest one's", () => {
+    const open = item(cards);
+    expect(previewFor(open, turnCard(open, 0))).toBe(first);
+    expect(previewFor(open, turnCard(open, 1))).toBe(second);
+  });
+  it("moves on with the card once the first is passed", () => {
+    const open = item([...cards, result("t1", "pass")]);
+    expect(previewFor(open, turnCard(open, 0))).toBe(second);
+    // A step past the end is the last card, as on the card itself.
+    expect(previewFor(open, turnCard(open, 1))).toBe(second);
+  });
+  it("keeps the open card's preview while a question is on screen", () => {
+    const open = item([
+      { id: "q1", kind: "question", by: "agent", at: "2026-12-14T09:00:00Z", text: "Which?" },
+      ...cards,
+    ]);
+    expect(turnCard(open, 0)?.kind).toBe("question");
+    expect(previewFor(open, turnCard(open, 0))).toBe(first);
   });
 });
 

@@ -18,7 +18,9 @@ import { cn } from "~/lib/utils";
 import { RepoBadge, useOpenItem } from "../desktopHome/desktopParts";
 import type { ReviewRow } from "../needs/needsData";
 import { failToast } from "../phoneNow/phoneParts";
+import { useReleaseFlag } from "../releaseFlags";
 import { TipButton } from "../TipButton";
+import { CardScreen, EXACT_SCREEN_FLAG } from "../workItems/CardScreen";
 import { RichText } from "../workItems/LinkedText";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import {
@@ -346,6 +348,7 @@ function TestCardBody(props: { readonly row: ReviewRow; readonly onFinished: () 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const { title, steps } = cardLines(row.text);
+  const exactScreen = useReleaseFlag(EXACT_SCREEN_FLAG);
   const send = (outcome: "pass" | "fail") => {
     if (outcome === "fail" && !note.trim()) {
       toastManager.add({ type: "warning", title: "Say what went wrong in the note first." });
@@ -384,7 +387,16 @@ function TestCardBody(props: { readonly row: ReviewRow; readonly onFinished: () 
             <RichText text={row.pass} />
           </div>
         ) : null}
-        {row.link ? (
+        {exactScreen ? (
+          <CardScreen
+            link={row.link}
+            images={row.images ?? []}
+            checkedAt={row.checkedAt ?? null}
+            unchecked={row.unchecked ?? null}
+            environmentId={row.environmentId}
+            large
+          />
+        ) : row.link ? (
           <a
             href={row.link}
             target="_blank"
