@@ -13,6 +13,7 @@ import {
   stampFilter,
   writeStamp,
 } from "./activity.mjs";
+import { proposed } from "./fixtures/releases.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
 const OWNER = "mcp:launch:owner-thread";
@@ -72,7 +73,7 @@ describe("work item activity (#67)", () => {
   it("ties a deploy step to the items it carries", () => {
     let state = run(emptyItems(), { op: "create", title: "A" }, "rigo");
     // #65: a deploy starts only under a release batch Rigo approved.
-    state = run(state, { op: "release-propose", items: [1], summary: "A", actor: OWNER });
+    state = proposed(state, [1], "2026-12-10T10:00:00.000Z", { summary: "A" });
     state = run(state, { op: "release-approve", batch: 1 }, "rigo");
     state = run(state, { op: "deploy-start", text: "building", actor: OWNER });
     expect(state.activity.at(-1)).toMatchObject({
@@ -186,17 +187,14 @@ describe("who/where stamps (#70)", () => {
   });
 });
 
-describe("Rigo's override in the log (#68)", () => {
-  it("logs the override with his reason", () => {
+describe("Deploy anyway in the log (#89)", () => {
+  it("logs the bypass with his reason", () => {
     // #89: Deploy anyway reads as a bypass in the log, with Rigo's reason.
     expect(
       activityWhat({ op: "deploy-request", urgency: "now", anyway: { reason: "demo at 3" } }, {}),
     ).toBe("asked for a deploy anyway (bypass): demo at 3");
     expect(activityWhat({ op: "deploy-request", urgency: "now", anyway: {} }, {})).toBe(
       "asked for a deploy anyway (bypass)",
-    );
-    expect(activityWhat({ op: "release-override", reason: "hub was down" }, {})).toBe(
-      "overrode the batch step: hub was down",
     );
   });
 });

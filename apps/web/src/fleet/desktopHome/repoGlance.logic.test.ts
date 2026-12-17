@@ -77,7 +77,7 @@ describe("agentGlance", () => {
     const alerts = agentGlance(items, meta, NOW).alerts;
     expect(alerts.map((row) => row.number)).toEqual([110, 105, null]);
     expect(alerts[1]!.detail).toBe("Quiet for 150 min after the hub woke it");
-    expect(alerts[2]!.title).toBe("#31, #46 hold back every release batch");
+    expect(alerts[2]!.title).toBe("#31, #46 hold back every release");
   });
 
   it("lists helpers by their latest check-in and finished merges from the last day", () => {

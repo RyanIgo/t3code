@@ -105,7 +105,7 @@ describe("a waiting release batch on Needs you (#68)", () => {
       options: ["Approve", "Decline"],
     });
     expect(needs[0].text).toContain(
-      "Release batch #2 waiting for your approval: Header fixes (#5, #6). #6 hasn't passed.",
+      "Release 2 waiting for your approval: Header fixes (#5, #6). #6 hasn't passed.",
     );
   });
 });
@@ -135,7 +135,7 @@ describe("helper wakes (#72)", () => {
         id: `fleet-wake:helper-${OWNER}-c1`,
         at: at("14:07"),
         mode: "queue",
-        text: "[Hub] Helper finished #5: Merged into the dev branch at 8e8cc57: contract gates / more detail\nNext: git pull, refresh the preview, post the test cards on it, then propose a batch if items have passed.",
+        text: "[Hub] Helper finished #5: Merged into the dev branch at 8e8cc57: contract gates / more detail\nNext: git pull, refresh the preview, post the test cards on it. Passed items join the next release by themselves.",
         kind: "helper-merged",
         item: 5,
       },

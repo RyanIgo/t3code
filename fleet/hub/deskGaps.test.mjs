@@ -1,6 +1,7 @@
 // Gaps between what the desk says and what the hub does: flag, helper questions, holds, release fixes.
 import { describe, expect, it } from "vite-plus/test";
 
+import { proposed } from "./fixtures/releases.mjs";
 import { needsList } from "./needs.mjs";
 import { planHelperWake } from "./stalls.mjs";
 import { changeItems, emptyItems, flagOffReason, itemsView } from "./workItems.mjs";
@@ -293,7 +294,7 @@ describe("#117: a fix on the release branch moves the batch's release commit", (
   function approvedCut() {
     let { state } = step(emptyItems(), { op: "create", title: "Repo glance" }, 0, asRigo);
     state = step(state, { op: "status", item: 1, status: "done" }, 1, asRigo).state;
-    state = step(state, { op: "release-propose", items: [1], summary: "Glance" }, 2, asDev).state;
+    state = proposed(state, [1], at(2), { summary: "Glance" });
     state = step(state, { op: "release-approve", batch: 1 }, 3, asRigo).state;
     return step(
       state,

@@ -52,7 +52,7 @@ describe("test cards name their build and preview (#82)", () => {
         card({ build: "a1b2c3d", preview: url }),
         ctx({ productionHosts: ["precon.cfevans.com"] }),
       );
-      expect(error).toMatch(/is production, and #1 isn't in a deployed release batch/);
+      expect(error).toMatch(/is production, and #1 isn't in a deployed release/);
     }
     // Approved but not yet deployed: still refused.
     const approved = { ...item(), batches: [{ id: "b1", status: "approved", items: [1] }] };

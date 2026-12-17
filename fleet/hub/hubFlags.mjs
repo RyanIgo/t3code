@@ -17,14 +17,15 @@ export const HUB_FLAG_IDS = {
   ticketSettles: "4abcd79b80d9",
   // Deploy next: a press while a deploy runs queues, and a release is done once the hub is live.
   deployNext: "7d8fb1a9be75",
-  // One rolling Next release: one press ships it, under one number.
-  nextRelease: "3849e441fd42",
   // A repo's Work Items move to its new chat: preview, move, undo, and the old chat read-only.
   itemsMove: "25243564ff5e",
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
 };
+
+/** Flags everyone has, still sent: desk tools on machines not updated yet read them. */
+export const SHIPPED_FLAGS = { nextRelease: true };
 
 /**
  * Whether flag `id` is on for this hub.
@@ -44,10 +45,13 @@ export function hubFlagOn(id, { environment, flags, override } = {}) {
  * @param {{ environment?: string, flags?: any, env?: Record<string, string | undefined> }} [options]
  */
 export function hubFlags({ environment, flags, env = {} } = {}) {
-  return Object.fromEntries(
-    Object.entries(HUB_FLAG_IDS).map(([key, id]) => [
-      key,
-      hubFlagOn(id, { environment, flags, override: env[`HUB_FLAG_${id}`] }),
-    ]),
-  );
+  return {
+    ...SHIPPED_FLAGS,
+    ...Object.fromEntries(
+      Object.entries(HUB_FLAG_IDS).map(([key, id]) => [
+        key,
+        hubFlagOn(id, { environment, flags, override: env[`HUB_FLAG_${id}`] }),
+      ]),
+    ),
+  };
 }

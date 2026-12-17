@@ -3,6 +3,7 @@
 // reverted, no carrying on past an unanswered risky-change wait, the auditor set by Rigo only.
 import { describe, expect, it } from "vite-plus/test";
 
+import { proposed } from "./fixtures/releases.mjs";
 import { checkFlagProof, needsProof } from "./flagProof.mjs";
 import { needsList } from "./needs.mjs";
 import { checkOp, notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
@@ -78,10 +79,10 @@ describe("#93: the table", () => {
     ["helper", { op: "flag", none: "schema change" }, null, "go"],
     ["dev", { op: "flag", stage: "me" }, null, "refused"],
     ["dev", { op: "create", title: "x", flagged: false }, null, "ask"],
-    ["dev", { op: "release-approve", batch: 1 }, null, "ask"],
-    ["release", { op: "release-approve", batch: 1 }, null, "ask"],
+    ["dev", { op: "release-approve", batch: 1 }, null, "refused"],
+    ["release", { op: "release-approve", batch: 1 }, null, "refused"],
     ["helper", { op: "release-approve", batch: 1 }, null, "refused"],
-    ["dev", { op: "deploy-request", urgency: "now" }, null, "ask"],
+    ["dev", { op: "deploy-request", urgency: "now" }, null, "refused"],
     ["dev", { op: "release-decline", batch: 1 }, null, "refused"],
     ["dev", { op: "release-override" }, null, "refused"],
     ["dev", { op: "result", outcome: "pass" }, null, "refused"],
@@ -181,35 +182,10 @@ describe("#93: changes the table refuses", () => {
     expect(state.mode).not.toBe("later");
   });
 
-  it("approves a batch for the dev thread only once Rigo allows it", () => {
-    let state = twoItems();
-    state = step(state, { op: "status", item: 1, status: "done" }, "09:30:00", "rigo");
-    state = step(
-      state,
-      { op: "release-propose", items: [1], summary: "Header" },
-      "10:00:00",
-      "dev",
-    );
-    const asked = run(
-      state,
-      { op: "release-approve", batch: 1, why: "Its cards passed." },
-      "10:01:00",
-      "dev",
-    );
-    expect(asked.state.batches[0].status).toBe("proposed");
-    state = step(
-      asked.state,
-      { op: "chat-ask-answer", chatAsk: asked.pending.id, answer: "Allow" },
-      "10:02:00",
-      "rigo",
-    );
-    expect(state.batches[0].status).toBe("approved");
-  });
-
   it("refuses a deploy step or done while Rigo's go-ahead on a risky change is unanswered", () => {
     let state = twoItems();
     state = step(state, { op: "status", item: 1, status: "done" }, "09:30:00", "rigo");
-    state = step(state, { op: "release-propose", items: [1], summary: "H" }, "10:00:00", "dev");
+    state = proposed(state, [1], at("10:00:00"), { summary: "H" });
     state = step(state, { op: "release-approve", batch: 1 }, "10:01:00", "rigo");
     state = step(state, { op: "deploy-start", batch: 1 }, "10:02:00", "dev");
     state = step(state, { op: "deploy-wait", item: 1, text: "drops a column" }, "10:03:00", "dev");

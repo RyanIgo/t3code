@@ -204,11 +204,6 @@ export type CommentKind =
 
 /** What Rigo meant a reply as. Feedback is a training note for the agent; older entries have none. */
 export type ReplyType = "answer" | "feedback" | "other";
-export const REPLY_TYPES: ReadonlyArray<{ readonly id: ReplyType; readonly label: string }> = [
-  { id: "answer", label: "Answer" },
-  { id: "feedback", label: "Feedback" },
-  { id: "other", label: "Other" },
-];
 
 export interface ItemComment {
   readonly id: string;
@@ -992,33 +987,6 @@ function parseForYou(raw: unknown, status: ItemStatus): ForYou {
     stale: entry.stale === true,
     missing: typeof entry.missing === "boolean" ? entry.missing : !entry.next && status !== "done",
   };
-}
-
-/**
- * The agent's posts since `since` (when Rigo last opened the item, kept from when the card
- * opened so the list doesn't vanish once opening marks them read), newest first (#9).
- */
-export function unopenedPosts(
-  item: Pick<WorkItem, "comments">,
-  since: string | null,
-): ReadonlyArray<ItemComment> {
-  return item.comments
-    .filter(
-      (comment) => comment.by === "agent" && comment.at > (since ?? "") && !comment.withdrawnAt,
-    )
-    .toReversed();
-}
-
-/**
- * The card's history fold (#9): everything except what's still open for Rigo (untested checks
- * and unanswered questions), which stays above it.
- */
-export function splitHistory(item: Pick<WorkItem, "comments">): {
-  readonly open: ReadonlyArray<ItemComment>;
-  readonly history: ReadonlyArray<ItemComment>;
-} {
-  const open = openComments(item);
-  return { open, history: item.comments.filter((comment) => !open.includes(comment)) };
 }
 
 /**

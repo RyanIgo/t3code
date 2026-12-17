@@ -172,7 +172,7 @@ describe("entry rules: batches and deploy holds are built from the batch", () =>
       options: ["Approve", "Decline"],
       type: "pre-release",
       why: "it changes who can close a PO",
-      changes: "Goes live with batch #6: SoE crash fix — #1 PO close",
+      changes: "Goes live with release 6: SoE crash fix — #1 PO close",
     });
   });
 });

@@ -20,12 +20,11 @@ import {
   optimisticItems,
   pickupLabel,
   nextFallback,
+  openComments,
   pillLabel,
   parseShorthand,
   parseWorkItems,
-  splitHistory,
   testOutcomes,
-  unopenedPosts,
 } from "./workItems";
 
 const raw = (over: Record<string, unknown>) => ({
@@ -584,32 +583,7 @@ describe("the For you box (#9)", () => {
     expect(done!.forYou.missing).toBe(false);
   });
 
-  it("lists the agent's posts since a time, newest first, without withdrawn ones", () => {
-    const [item] = parseWorkItems({
-      items: [
-        raw({
-          comments: [
-            { id: "o", kind: "note", by: "agent", at: "2026-12-08T09:00:00Z", text: "old" },
-            { id: "r", kind: "note", by: "rigo", at: "2026-12-08T10:00:00Z", text: "mine" },
-            { id: "n", kind: "note", by: "agent", at: "2026-12-08T10:01:00Z", text: "new" },
-            { id: "t", kind: "test", by: "agent", at: "2026-12-08T10:02:00Z", text: "check" },
-            {
-              id: "w",
-              kind: "test",
-              by: "agent",
-              at: "2026-12-08T10:03:00Z",
-              text: "gone",
-              withdrawnAt: "2026-12-08T10:04:00Z",
-            },
-          ],
-        }),
-      ],
-    });
-    expect(unopenedPosts(item!, "2026-12-08T09:30:00Z").map((c) => c.id)).toEqual(["t", "n"]);
-    expect(unopenedPosts(item!, null).map((c) => c.id)).toEqual(["t", "n", "o"]);
-  });
-
-  it("keeps untested checks and open questions out of the history fold", () => {
+  it("keeps only untested checks and unanswered questions open", () => {
     const [item] = parseWorkItems({
       items: [
         raw({
@@ -631,9 +605,7 @@ describe("the For you box (#9)", () => {
         }),
       ],
     });
-    const { open, history } = splitHistory(item!);
-    expect(open.map((c) => c.id)).toEqual(["t2", "q1"]);
-    expect(history.map((c) => c.id)).toEqual(["t1", "r1", "q2", "n1"]);
+    expect(openComments(item!).map((c) => c.id)).toEqual(["t2", "q1"]);
   });
 });
 

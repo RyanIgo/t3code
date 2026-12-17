@@ -120,7 +120,7 @@ import {
   followUpInstallOk,
   markInstalled,
   setDeployNext,
-  setNextRelease,
+  setRollingSince,
   waitsForInstall,
 } from "./deployPick.mjs";
 import { batchClearance, handedBatch, releaseHandoffs } from "./releaseBatches.mjs";
@@ -3708,11 +3708,11 @@ await NodeFSP.mkdir(DATA_ROOT, { recursive: true, mode: 0o700 });
 const sqliteNotes = openNotesDb(NodePath.join(DATA_ROOT, "hub.sqlite"));
 if (sqliteNotes.importOnce(await readDocument("desknotes")))
   log("desknotes imported into hub.sqlite");
-// One rolling Next release, one press, one number, with its flag on (nextRelease.mjs). The moment
-// it first ran is kept once: what passed before it never turns into a ready release.
-if (HUB_FLAGS.nextRelease && !sqliteNotes.mark("rolling-since"))
+// One rolling Next release, one press, one number (nextRelease.mjs). The moment it first
+// ran is kept once: what passed before it never turns into a ready release.
+if (!sqliteNotes.mark("rolling-since"))
   sqliteNotes.setMark("rolling-since", new Date().toISOString());
-setNextRelease(HUB_FLAGS.nextRelease, { since: sqliteNotes.mark("rolling-since") });
+setRollingSince(sqliteNotes.mark("rolling-since"));
 // Which store holds the notes (hubStore.mjs): HUB_STORE=sqlite|shadow|pg; unset, shadow when
 // HUB_DATABASE_URL is set and SQLite when it isn't; always SQLite on a preview. Postgres's settings are parsed here, once, and a bad one stops the start.
 const STORE_MODE = storeMode({

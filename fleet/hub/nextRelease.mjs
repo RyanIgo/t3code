@@ -1,14 +1,8 @@
-// The rolling Next release (flag 3849e441fd42): every passed item not live, not in another open
+// The rolling Next release: every passed item not live, not in another open
 // release and not left out. Worked out on each read, so items join and leave by themselves; only
 // Rigo's press makes a release of it, of exactly the number and items his screen showed.
 
-import {
-  namedBatch,
-  nextNumber,
-  nextReleaseOn,
-  releaseOfDeploy,
-  supersededBy,
-} from "./deployPick.mjs";
+import { namedBatch, nextNumber, releaseOfDeploy, supersededBy } from "./deployPick.mjs";
 import { propositionRiders } from "./handoffs.mjs";
 import {
   deployGate,
@@ -34,10 +28,10 @@ const numbersOf = (raw) =>
 
 /** The name old clients and snoozes know the Next release by, in a batch's place. */
 export const nextKey = (number) => `next-${number}`;
-/** The same for a release from before the flag. */
+/** The same for a release from before the rolling one. */
 export const olderKey = (id) => `older-${id}`;
 
-/** Releases made before the flag that Rigo hasn't shipped yet: proposed, or approved and unused. */
+/** Releases made before the rolling one that Rigo hasn't shipped yet: proposed, or approved and unused. */
 const olderReleases = (state) =>
   (state?.batches ?? []).filter(
     (batch) =>
@@ -51,7 +45,7 @@ const olderReleases = (state) =>
       ),
   );
 
-/** What holds a release from before the flag: items no longer passed (those he approved unpassed
+/** What holds a release from before the rolling one: items no longer passed (those he approved unpassed
  * aside) and unflagged work. Checked again at the press, approved or not. */
 export function olderWaits(state, batch) {
   const known = new Set(batch.status === "approved" ? (batch.notPassed ?? []) : []);
@@ -105,10 +99,9 @@ function blockedBy(state, items) {
 
 /**
  * What the Deploys view and Needs you show: the number, the exact items a press ships, what Rigo
- * left out, what blocks it, and the releases from before the flag with what holds each back.
+ * left out, what blocks it, and the releases from before the rolling one with what holds each back.
  */
 export function nextRelease(state) {
-  if (!nextReleaseOn()) return null;
   const waiting = passedWaiting(state);
   const items = waiting.slice(0, MAX_ITEMS);
   const out = new Set(leftOutItems(state));
@@ -130,14 +123,14 @@ export function nextRelease(state) {
 /** Whether Deploy can be pressed on the Next release now (Needs you offers it only then). */
 export function nextReady(state) {
   const next = nextRelease(state);
-  if (!next || next.items.length === 0 || next.blocked.length > 0) return null;
+  if (next.items.length === 0 || next.blocked.length > 0) return null;
   const busy = (state.deploys ?? []).some((d) => d.status === "requested" || d.status === "queued");
   return busy ? null : next;
 }
 
 /**
  * Rigo's press, checked against the number and items his screen showed; a press that names
- * neither is refused. Returns { older } (a release from before the flag), { again: deploy } (this exact press was already taken, from
+ * neither is refused. Returns { older } (a release from before the rolling one), { again: deploy } (this exact press was already taken, from
  * another screen), { next, carry, reason } or { error }. Changes nothing.
  */
 export function checkPress(state, body) {
@@ -333,7 +326,7 @@ function explainNext(state, body, { rigo }) {
  * carried it both read "release 52". Commands (--batch) and ids stay.
  */
 export function releaseWords(state, text) {
-  if (!nextReleaseOn() || typeof text !== "string") return text;
+  if (typeof text !== "string") return text;
   const cased = (word, rest) => (/^[A-Z]/.test(word) ? `Release${rest}` : `release${rest}`);
   return text
     .replace(/\bdeploy #(\d+)/gi, (whole, n) => {

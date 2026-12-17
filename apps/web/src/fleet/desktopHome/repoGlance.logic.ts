@@ -84,8 +84,6 @@ export function agentGlance(
   items: ReadonlyArray<WorkItem>,
   meta: Pick<ItemsMeta, "asks" | "deploys" | "deployGate"> & Partial<Pick<ItemsMeta, "batches">>,
   now: Date,
-  /** One number per release, so a deploy goes by its release's. */
-  oneRelease = false,
 ): AgentGlance {
   const live = items.filter((item) => !item.stashed && !item.general);
   const open = live.filter((item) => item.status !== "done");
@@ -141,8 +139,8 @@ export function agentGlance(
       key: "alert:blockers",
       kind: "alert",
       number: null,
-      title: `${blockers.map((n) => `#${n}`).join(", ")} ${blockers.length === 1 ? "holds" : "hold"} back every ${oneRelease ? "release" : "release batch"}`,
-      detail: `No release flag: each holds every ${oneRelease ? "release" : "batch"} until it passes or is reverted`,
+      title: `${blockers.map((n) => `#${n}`).join(", ")} ${blockers.length === 1 ? "holds" : "hold"} back every release`,
+      detail: `No release flag: each holds every release until it passes or is reverted`,
       at: null,
       item: null,
       question: null,
@@ -153,7 +151,7 @@ export function agentGlance(
       key: `alert:deploy:${lastDeploy.id}`,
       kind: "alert",
       number: null,
-      title: `${oneRelease ? releaseLabel(lastDeploy, meta.batches ?? []).name : `Deploy #${lastDeploy.number}`} failed`,
+      title: `${releaseLabel(lastDeploy, meta.batches ?? []).name} failed`,
       detail: lastDeploy.steps.at(-1)?.text ?? lastDeploy.summary,
       at: lastDeploy.finishedAt,
       item: null,

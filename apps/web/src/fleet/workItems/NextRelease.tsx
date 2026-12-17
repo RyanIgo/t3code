@@ -22,9 +22,6 @@ import {
   type WorkItem,
 } from "./workItems";
 
-/** One rolling Next release: one press ships what the screen lists, under one number. */
-export const NEXT_RELEASE_FLAG = "3849e441fd42";
-
 /** What a press sends: the number and items on screen, so the hub can refuse a list that changed. */
 export interface ReleasePress {
   readonly release: number;

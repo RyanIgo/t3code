@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { supersedeStale, supersededBy } from "./deployPick.mjs";
+import { setRollingSince, supersedeStale, supersededBy } from "./deployPick.mjs";
+import { pressNext, pressRelease } from "./fixtures/releases.mjs";
+import { nextRelease } from "./nextRelease.mjs";
 import { approveForDeploy, deployGate } from "./releaseBatches.mjs";
 import { changeItems, deployMessage, emptyItems, itemsView } from "./workItems.mjs";
 
@@ -18,13 +20,21 @@ const batch = (number, status, items, over = {}) => ({
   log: [],
   ...over,
 });
+const card = (n, outcome) => [
+  { id: `t${n}`, kind: "test", by: "agent", at, text: "check" },
+  ...(outcome ? [{ id: `r${n}`, kind: "result", testId: `t${n}`, outcome, by: "Rigo", at }] : []),
+];
 const item = (number) => ({
   id: `wi_${number}`,
   number,
   title: `Item ${number}`,
   status: "done",
-  comments: [],
+  flagged: true,
+  comments: card(number, "pass"),
 });
+
+beforeAll(() => setRollingSince("2026-01-01T00:00:00.000Z"));
+afterAll(() => setRollingSince(null));
 // The chat the moment Rigo pressed: #5 approved and left behind, #6 shipped #95, #11 still a proposal.
 const incident = () => ({
   version: 1,
@@ -39,40 +49,24 @@ const incident = () => ({
 });
 
 describe("#110: Deploy names the batch it was pressed for", () => {
-  it("the 2026-12-14 press deploys #11, not the stale #5", () => {
-    const state = incident();
-    const picked = approveForDeploy(state, { at, id: "x" });
-    expect(picked.batch.number).toBe(11);
-    expect(picked.fromProposal).toBe(true);
-  });
-
   it("a press naming its batch deploys exactly that one", () => {
     const state = incident();
     state.batches.push(batch(12, "approved", [96]));
-    expect(approveForDeploy(state, { at, id: "x", batch: "b11" }).batch.number).toBe(11);
-    const other = incident();
-    other.batches.push(batch(12, "approved", [96]));
-    expect(approveForDeploy(other, { at, id: "x" }).batch.number).toBe(12);
+    expect(approveForDeploy(state, { at, batch: "b11" }).batch.number).toBe(11);
   });
 
   it("refuses a press naming a batch that isn't waiting, instead of picking another", () => {
     const state = incident();
-    const result = approveForDeploy(state, { at, id: "x", batch: "b6" });
+    const result = approveForDeploy(state, { at, batch: "b6" });
     expect(result.error).toMatch(/#6 is used/);
-    expect(approveForDeploy(incident(), { at, id: "x", batch: "zz" }).error).toMatch(
-      /No release batch zz/,
-    );
+    expect(approveForDeploy(incident(), { at, batch: "zz" }).error).toMatch(/No release batch zz/);
   });
 
   it("the deploy message Rigo's press sends names #11, not #5", () => {
     const state = incident();
-    const result = changeItems(
-      state,
-      { op: "deploy-request", urgency: "now", batch: "b11" },
-      { at, by: "Rigo", id: "d1" },
-    );
+    const result = changeItems(state, pressRelease(state, 11), { at, by: "Rigo", id: "d1" });
     expect(result.error).toBeUndefined();
-    expect(result.message).toContain("release batch #11 (id b11)");
+    expect(result.message).toContain("release 11 (id b11)");
     expect(result.message).not.toContain("#5");
     expect(deployMessage(result.state, result.deploy)).toContain("#106 Item 106");
   });
@@ -97,7 +91,7 @@ describe("#110: an approved batch whose items went out later closes as supersede
 
   it("a press closes the stale batch on the way", () => {
     const state = incident();
-    approveForDeploy(state, { at, id: "x" });
+    approveForDeploy(state, { at, batch: "b11" });
     expect(state.batches[0].status).toBe("superseded");
   });
 
@@ -134,11 +128,7 @@ describe("the auditor's reproductions at b1191619c8", () => {
       batches: [batch(4, "approved", [4]), batch(11, "proposed", [106])],
       deploys: [],
     };
-    const press = changeItems(
-      state,
-      { op: "deploy-request", urgency: "now", batch: "b11" },
-      ctx("Rigo", "d1"),
-    );
+    const press = changeItems(state, pressRelease(state, 11), ctx("Rigo", "d1"));
     expect(press.deploy.requestBatch).toBe("b11");
     state = changeItems(
       press.state,
@@ -150,7 +140,7 @@ describe("the auditor's reproductions at b1191619c8", () => {
     expect(state.batches[0].status).toBe("approved");
   });
 
-  it("#4 approved, #5 stale, #6 used: gate, view and press agree on #4; a refused #5 is kept closed", () => {
+  it("#4 approved, #5 stale, #6 used: gate, view and press agree on #4; #5 is refused", () => {
     const state = {
       version: 1,
       humanVersion: 1,
@@ -165,22 +155,11 @@ describe("the auditor's reproductions at b1191619c8", () => {
     const view = itemsView(state);
     expect(view.deployGate.batch).toBe("b4");
     expect(view.batches.find((b) => b.number === 5).status).toBe("superseded");
-    // An old page still naming #5: refused, but the hub keeps #5 closed so a reload won't offer it.
-    const stale = changeItems(
-      state,
-      { op: "deploy-request", urgency: "now", batch: "b5" },
-      ctx("Rigo", "d1"),
-    );
-    expect(stale.error).toMatch(/#5 is superseded/);
-    expect(stale.keep.batches[1].status).toBe("superseded");
-    expect(stale.keep.deploys).toEqual([]);
-    expect(itemsView(stale.keep).deployGate.batch).toBe("b4");
-    const press = changeItems(
-      stale.keep,
-      { op: "deploy-request", urgency: "now", batch: "b4" },
-      ctx("Rigo", "d2"),
-    );
-    expect(press.message).toContain("release batch #4 (id b4)");
+    // Naming #5 is refused, and starts nothing.
+    const stale = changeItems(state, pressRelease(state, 5), ctx("Rigo", "d1"));
+    expect(stale.error).toMatch(/Release 5 was stopped/);
+    const press = changeItems(state, pressRelease(state, 4), ctx("Rigo", "d2"));
+    expect(press.message).toContain("release 4 (id b4)");
   });
 });
 
@@ -194,20 +173,16 @@ describe("the auditor's reproduction at 630ad5ce7f", () => {
       batches: [batch(4, "approved", [4]), batch(11, "proposed", [106])],
       deploys: [],
     };
-    return changeItems(
-      state,
-      { op: "deploy-request", urgency: "now", batch: "b11" },
-      ctx("Rigo", "d1"),
-    ).state;
+    return changeItems(state, pressRelease(state, 11), ctx("Rigo", "d1")).state;
   };
 
   it("a start naming #4 can't override Rigo's Deploy now for #11; naming #11 starts it", () => {
     const state = asked();
     const other = changeItems(state, { op: "deploy-start", batch: "b4" }, ctx("agent", "s1"));
-    expect(other.error).toMatch(/batch #11 \(id b11\)/);
+    expect(other.error).toMatch(/release 11 \(id b11\)/);
     expect(
       changeItems(state, { op: "deploy-start", batch: "4" }, ctx("agent", "s2")).error,
-    ).toMatch(/#11/);
+    ).toMatch(/release 11/);
     const own = changeItems(state, { op: "deploy-start", batch: "b11" }, ctx("agent", "s3"));
     expect(own.state.deploys.at(-1)).toMatchObject({ status: "running", batch: "b11" });
     expect(
@@ -228,7 +203,7 @@ describe("the auditor's reproduction at 630ad5ce7f", () => {
         owner: "thread:dev-thread-0001",
       },
     );
-    expect(start.error).toMatch(/batch #11 \(id b11\)/);
+    expect(start.error).toMatch(/release 11 \(id b11\)/);
   });
 
   it("once Rigo cancels the request, a start may name another approved batch", () => {
@@ -243,15 +218,11 @@ describe("the auditor's reproduction at 630ad5ce7f", () => {
 // the press (deploy #44) bound to it, so the next approved batch's deploy start was refused.
 describe("Deploy now takes only passed, unreleased items", () => {
   const ctx = (by, id) => ({ at, by, id });
-  const card = (n, outcome) => [
-    { id: `t${n}`, kind: "test", by: "agent", at, text: "check" },
-    ...(outcome ? [{ id: `r${n}`, kind: "result", testId: `t${n}`, outcome, by: "Rigo", at }] : []),
-  ];
   const sweep = () => ({
     version: 1,
     humanVersion: 1,
     items: [
-      { ...item(28), flagged: true },
+      { ...item(28), comments: [] },
       { ...item(61), comments: card(61, "fail") },
       { ...item(63), comments: card(63, null) },
       { ...item(40), live: { build: "abc1234", at, by: "agent" }, comments: card(40, "pass") },
@@ -259,6 +230,7 @@ describe("Deploy now takes only passed, unreleased items", () => {
       { ...item(70), comments: card(70, "pass") },
       {
         ...item(71),
+        comments: [],
         kind: "plumbing",
         check: { build: "x", what: "tests", audit: { outcome: "confirmed", at } },
       },
@@ -268,19 +240,18 @@ describe("Deploy now takes only passed, unreleased items", () => {
   });
 
   it("only items a check passed, not live, not reverted", () => {
-    const press = approveForDeploy(sweep(), { at, id: "x" });
-    expect(press.batch.items).toEqual([70, 71]);
+    expect(nextRelease(sweep()).items).toEqual([70, 71]);
   });
 
-  it("with nothing passed and unreleased, the press says there is nothing to deploy", () => {
+  it("with nothing passed and unreleased, the press says so", () => {
     const state = sweep();
     state.items = state.items.filter((i) => ![70, 71].includes(i.number));
-    const press = changeItems(state, { op: "deploy-request", urgency: "now" }, ctx("Rigo", "p1"));
-    expect(press.error).toMatch(/^Nothing to deploy/);
+    const press = changeItems(state, pressNext(state), ctx("Rigo", "p1"));
+    expect(press.error).toMatch(/^Nothing has passed yet/);
   });
 
   it("a Deploy now press through the hub makes a batch of the passed items only", () => {
-    const press = changeItems(sweep(), { op: "deploy-request", urgency: "now" }, ctx("Rigo", "p1"));
+    const press = changeItems(sweep(), pressNext(sweep()), ctx("Rigo", "p1"));
     expect(press.error).toBeUndefined();
     expect(press.deploy.items).toEqual([70, 71]);
   });
@@ -369,32 +340,28 @@ describe("Deploy now: an older pass doesn't count after a later failed card", ()
     return step(state, { op: "status", item: 1, status: "done" }).state;
   };
 
-  it("the failed newer card keeps it out: Nothing to deploy", () => {
+  it("the failed newer card keeps it out: nothing to deploy", () => {
     const state = replay();
     expect(state.items[0].status).toBe("done");
-    const press = changeItems(
-      state,
-      { op: "deploy-request", urgency: "now" },
-      {
-        at: "2026-12-14T23:01:00.000Z",
-        by: "Rigo",
-        id: "p1",
-      },
-    );
-    expect(press.error).toMatch(/^Nothing to deploy/);
+    const press = changeItems(state, pressNext(state), {
+      at: "2026-12-14T23:01:00.000Z",
+      by: "Rigo",
+      id: "p1",
+    });
+    expect(press.error).toMatch(/^Nothing has passed yet/);
   });
 
   it("a newer untested card keeps it out too; a pass on the newest card lets it in", () => {
     let state = replay();
     const third = card(state, "ccc3333");
-    expect(approveForDeploy(third.state, { at, id: "x" }).error).toMatch(/^Nothing to deploy/);
+    expect(nextRelease(third.state).items).toEqual([]);
     state = step(third.state, {
       op: "result",
       item: 1,
       test: third.comment.id,
       outcome: "pass",
     }).state;
-    expect(approveForDeploy(state, { at, id: "x" }).batch.items).toEqual([1]);
+    expect(nextRelease(state).items).toEqual([1]);
   });
 });
 
@@ -420,7 +387,7 @@ describe("Deploy now: only the newest card decides, not when results were record
   const result = (state, test, outcome) =>
     step(state, { op: "result", item: 1, test: test.id, outcome }).state;
   const done = (state) => step(state, { op: "status", item: 1, status: "done" }).state;
-  const eligible = (state) => !approveForDeploy(structuredClone(state), { at, id: "x" }).error;
+  const eligible = (state) => nextRelease(state).items.includes(1);
   // Two cards posted: older on build aaa1111, newer on build bbb2222.
   const twoCards = () => {
     const created = step(emptyItems(), { op: "create", title: "Fix" }).state;
@@ -433,16 +400,12 @@ describe("Deploy now: only the newest card decides, not when results were record
     const { state, older, newer } = twoCards();
     const s = done(result(result(state, newer, "fail"), older, "pass"));
     expect(eligible(s)).toBe(false);
-    const press = changeItems(
-      s,
-      { op: "deploy-request", urgency: "now" },
-      {
-        at: "2026-12-15T01:00:00.000Z",
-        by: "Rigo",
-        id: "p1",
-      },
-    );
-    expect(press.error).toMatch(/^Nothing to deploy/);
+    const press = changeItems(s, pressNext(s), {
+      at: "2026-12-15T01:00:00.000Z",
+      by: "Rigo",
+      id: "p1",
+    });
+    expect(press.error).toMatch(/^Nothing has passed yet/);
   });
 
   it("newer card untested, then a pass on the older card: still out (the auditor's case 2)", () => {

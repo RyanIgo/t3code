@@ -234,7 +234,15 @@ describe("#107 Needs you types", () => {
     dev = ask(dev, 1, "question", 2);
     dev = ask(dev, 2, "pre-release", 3);
     dev.batches = [
-      { id: "p", number: 1, status: "proposed", items: [2], summary: "s", proposedAt: T(4) },
+      {
+        id: "p",
+        number: 1,
+        status: "proposed",
+        items: [2],
+        notPassed: [2],
+        summary: "s",
+        proposedAt: T(4),
+      },
     ];
     const { needs } = needsList({ front, dev }, chats, NOW);
     expect(needs.map((need) => [need.type, need.threadId])).toEqual([

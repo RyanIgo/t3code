@@ -1,6 +1,6 @@
-// Release batches (#65, #68): the dev thread proposes, Rigo approves (pressing Deploy approves the
-// proposal), `deploy-start` binds an approved unused one and `deploy-done` uses it up. A batch is
-// the dev thread's own; a helper can't propose or deploy one. Each step logs who and when.
+// Release batches (#65, #68): Rigo's press makes one of the Next release (nextRelease.mjs), or
+// approves one proposed before it; `deploy-start` binds an approved unused one and `deploy-done`
+// uses it up. A batch is the dev thread's own; a helper can't propose or deploy one. Each step logs who and when.
 
 const MAX_BATCHES = 30;
 const MAX_LOG = 20;
@@ -11,7 +11,6 @@ import { propositionRiders } from "./handoffs.mjs";
 import {
   deployNextOn,
   nextNumber,
-  nextReleaseOn,
   nextReleaseSince,
   mayReleaseNow,
   namedBatch,
@@ -41,24 +40,6 @@ const onDevBranch = (item) =>
   item.status === "test" ||
   item.status === "done";
 
-/**
- * #98: the item numbers a proposal carries, exactly as the hub saves them (numbers, "#n", once
- * each), and how many it would drop past the limit.
- */
-export function proposalItems(raw) {
-  const all = [
-    ...new Set(
-      (Array.isArray(raw) ? raw : [])
-        .map((n) => Number(String(n).replace(/^#/, "")))
-        .filter((n) => Number.isInteger(n) && n > 0),
-    ),
-  ];
-  return {
-    items: all.slice(0, MAX_ITEMS),
-    over: Math.max(0, all.length - MAX_ITEMS),
-    max: MAX_ITEMS,
-  };
-}
 export const unflaggedBlockers = (state, batch = null) =>
   (state?.items ?? []).filter(
     (item) =>
@@ -128,7 +109,7 @@ export function makeBatch(state, { at, id, by, items, summary }) {
   const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
   const batch = {
     id,
-    number: nextReleaseOn() ? nextNumber(state) : (state.batches?.at(-1)?.number ?? 0) + 1,
+    number: nextNumber(state),
     status: "proposed",
     summary,
     items,
@@ -151,62 +132,11 @@ export function makeBatch(state, { at, id, by, items, summary }) {
  * The batch ops. `who` is the actor for the audit: the chat's thread id for the agent, "rigo"
  * for Rigo. `rigo` says whether the request is Rigo's (the hub's owner check).
  */
-export function changeBatches(
-  state,
-  body,
-  { at, id, who, rigo, helper = false, by = "Rigo", handoffs = false },
-) {
+export function changeBatches(state, body, { at, who, rigo, helper = false }) {
   state.batches ??= [];
   const op = body.op;
   if (helper && op !== "release-withdraw")
     return { error: "A helper never proposes or deploys a release batch; the dev thread does." };
-  if (op === "release-override" && body.bypass === true) {
-    if (!rigo) return { error: "Only Rigo deploys anyway." };
-    return deployAnyway(state, body, { at, id, who, by });
-  }
-  if (op === "release-override") {
-    // #68: Rigo's logged way past the proposal step (the dev thread can't propose, the hub was
-    // down). Taken only from the hub's own page, like an approval.
-    if (!rigo) return { error: "Only Rigo overrides." };
-    const reason = text(body.reason);
-    if (!reason) return { error: "Say why you're overriding the batch step." };
-    const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
-    const items = (Array.isArray(body.items) ? body.items : passedWaiting(state))
-      .map((n) => Number(String(n).replace(/^#/, "")))
-      .filter((n) => byNumber.has(n));
-    const batch = makeBatch(state, { at, id, by: who, items, summary: `Override: ${reason}` });
-    batch.status = "approved";
-    batch.override = true;
-    batch.decidedAt = at;
-    batch.decidedBy = who;
-    batch.reason = reason;
-    log(batch, at, who, "override", reason);
-    return { state, batch };
-  }
-  if (op === "release-propose") {
-    if (rigo) return { error: "The dev thread proposes a batch; Rigo approves it." };
-    const { items, over } = proposalItems(body.items);
-    // #98: never save a shorter batch than the one proposed (the guard checked the whole list).
-    if (handoffs && over > 0)
-      return {
-        error: `A batch carries at most ${MAX_ITEMS} items; this names ${MAX_ITEMS + over}. Split it into two batches.`,
-      };
-    const known = new Set((state.items ?? []).map((item) => item.number));
-    const unknown = items.filter((n) => !known.has(n));
-    if (unknown.length)
-      return { error: `No work item ${unknown.map((n) => `#${n}`).join(", ")} in this chat.` };
-    const summary = text(body.summary);
-    if (!summary) return { error: "Say in one line what the batch carries." };
-    if (items.length === 0) return { error: "Name the items the batch carries (--items 61,62)." };
-    const blockers = unflaggedBlockers(state);
-    if (blockers.length) return { error: blockerError(blockers) };
-    // A new proposal replaces one still waiting for Rigo.
-    for (const old of state.batches.filter((batch) => batch.status === "proposed")) {
-      old.status = "withdrawn";
-      log(old, at, who, "replaced");
-    }
-    return { state, batch: makeBatch(state, { at, id, by: who, items, summary }) };
-  }
   const batch = state.batches.find(
     (entry) => entry.id === body.batch || String(entry.number) === String(body.batch),
   );
@@ -396,59 +326,6 @@ export function deployGate(state, batchId = null) {
   return { batch, unpassed, blockers };
 }
 
-/**
- * #89: "Deploy anyway", `release-override`'s bypass: approves the batch Deploy would, unpassed
- * items and all. An unflaggable item (#69) still blocks unless his second confirm named it
- * (`carry`). Logged on the batch and in each bypassed item's History.
- */
-function deployAnyway(state, body, { at, id, who, by }) {
-  supersedeStale(state, { at, who });
-  const gate = deployGate(state, body.batch ?? null);
-  if (body.batch && !gate.batch)
-    return { error: `Batch ${body.batch} isn't waiting for you or approved and unused.` };
-  const carry = new Set(
-    (Array.isArray(body.carry) ? body.carry : []).map((n) => Number(String(n).replace(/^#/, ""))),
-  );
-  const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
-  const unconfirmed = gate.blockers.filter((n) => !carry.has(n));
-  if (unconfirmed.length)
-    return {
-      error: `${unconfirmed.map((n) => `#${n} ${byNumber.get(n)?.title ?? ""}`.trim()).join("; ")} can't sit behind a flag and hasn't passed, so it ships live. Tick the confirm naming it to carry it anyway.`,
-      blockers: unconfirmed,
-    };
-  if (gate.unpassed.length === 0 && gate.blockers.length === 0)
-    return { error: "Nothing here is held back: press Deploy." };
-  const reason = text(body.reason);
-  let batch = gate.batch;
-  if (!batch) {
-    batch = makeBatch(state, {
-      at,
-      id,
-      by: who,
-      items: passedWaiting(state),
-      summary: "Rigo pressed Deploy anyway",
-    });
-  }
-  const fromProposal = batch.status === "proposed";
-  batch.items = [...new Set([...batch.items, ...gate.blockers])];
-  batch.notPassed = batch.items.filter((n) => !itemPassed(byNumber.get(n)));
-  recordBypass(state, batch, {
-    at,
-    id,
-    who,
-    by,
-    reason,
-    unpassed: [...new Set([...gate.unpassed, ...gate.blockers])],
-    carried: gate.blockers,
-  });
-  if (batch.status === "proposed" || !batch.decidedAt) {
-    batch.status = "approved";
-    batch.decidedAt = at;
-    batch.decidedBy = who;
-  }
-  return { state, batch, fromProposal };
-}
-
 /** The bypass on the batch, its log and each bypassed item's History. */
 export function recordBypass(state, batch, { at, id, who, by, reason: why, unpassed, carried }) {
   const reason = text(why);
@@ -484,19 +361,17 @@ export function recordBypass(state, batch, { at, id, who, by, reason: why, unpas
 }
 
 /**
- * Passed items waiting for a release. What the running deploy ships is out of it until that fails.
- * With one rolling release, so is what an open release carries, what Rigo left out, and what
- * passed before the flow was on (`earlier` gives exactly those instead).
+ * Passed items waiting for a release. What the running deploy ships is out of it until that fails,
+ * and so is what an open release carries, what Rigo left out, and what passed before the flow was
+ * on (`earlier` gives exactly those instead).
  */
 export const passedWaiting = (state, { leftOut = false, earlier = false } = {}) => {
   const running = deployNextOn() ? runningDeploy(state) : null;
   const taken = new Set(running ? (namedBatch(state, running.batch)?.items ?? []) : []);
-  if (nextReleaseOn()) {
-    for (const batch of state.batches ?? [])
-      if (["proposed", "approved"].includes(batch.status) && !supersededBy(state, batch))
-        for (const n of batch.items ?? []) taken.add(n);
-    if (!leftOut) for (const n of leftOutItems(state)) taken.add(n);
-  }
+  for (const batch of state.batches ?? [])
+    if (["proposed", "approved"].includes(batch.status) && !supersededBy(state, batch))
+      for (const n of batch.items ?? []) taken.add(n);
+  if (!leftOut) for (const n of leftOutItems(state)) taken.add(n);
   return (state.items ?? [])
     .filter(
       (item) =>
@@ -504,7 +379,7 @@ export const passedWaiting = (state, { leftOut = false, earlier = false } = {}) 
         stillPassed(item) &&
         !item.deployedAt &&
         !item.live &&
-        (!nextReleaseOn() || joinsByItself(state, item) !== earlier),
+        joinsByItself(state, item) !== earlier,
     )
     .map((item) => item.number);
 };
@@ -574,17 +449,6 @@ function endPressesFor(state, batch, { at, who }) {
   }
 }
 
-/**
- * #68, G6: Rigo pressed Deploy, his one tap. It approves the batch the dev thread proposed and
- * nothing else; an approved unused batch is used as is; with neither, it makes a batch of the
- * passed items only. Refused when the proposal carries an item that hasn't passed, or nothing
- * has passed.
- */
-export function approveForDeploy(state, { at, id, batch: batchId = null }) {
-  state.batches ??= [];
-  return pickForDeploy(state, { at, id, batchId });
-}
-
 /** Approve a proposal the press is for (#68), once none of its items is unpassed. */
 function approveProposal(state, proposed, at) {
   const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
@@ -601,15 +465,14 @@ function approveProposal(state, proposed, at) {
 }
 
 /**
- * the press is for exactly the batch it names (the one the Deploys view showed), or, naming
- * none, the newest waiting batch. Stale approved batches (their items went out later) close first.
+ * Rigo pressed Deploy on a release made before the rolling one: it approves that proposal, or uses
+ * that approved release as is. Stale approved batches (their items went out later) close first.
  */
-function pickForDeploy(state, { at, id, batchId }) {
+export function approveForDeploy(state, { at, batch: batchId }) {
   supersedeStale(state, { at, who: "rigo" });
-  const named = namedBatch(state, batchId);
-  if (batchId && !named) return { error: `No release batch ${batchId} in this chat.` };
-  const target = named ?? newestWaiting(state);
-  if (target?.status === "approved") {
+  const target = namedBatch(state, batchId);
+  if (!target) return { error: `No release batch ${batchId} in this chat.` };
+  if (target.status === "approved") {
     if (usableBatch(state, target.id, { fresh: true }) !== target)
       return {
         error: `Batch #${target.number} is already bound to a deploy; reload Deploys and press again.`,
@@ -620,20 +483,10 @@ function pickForDeploy(state, { at, id, batchId }) {
   }
   const blockers = unflaggedBlockers(state, null);
   if (blockers.length) return { error: blockerError(blockers) };
-  if (target?.status === "proposed") return approveProposal(state, target, at);
-  if (target)
-    return {
-      error: `Batch #${target.number} is ${target.status}, so there's nothing to deploy from it. Reload Deploys and press again.`,
-    };
-  const items = passedWaiting(state);
-  if (items.length === 0)
-    return { error: "Nothing to deploy: no item has passed your checks since the last release." };
-  const batch = makeBatch(state, { at, id, by: "rigo", items, summary: "Rigo pressed Deploy" });
-  batch.status = "approved";
-  batch.decidedAt = at;
-  batch.decidedBy = "rigo";
-  log(batch, at, "rigo", "approved");
-  return { batch };
+  if (target.status === "proposed") return approveProposal(state, target, at);
+  return {
+    error: `Batch #${target.number} is ${target.status}, so there's nothing to deploy from it. Reload Deploys and press again.`,
+  };
 }
 
 /**
@@ -696,7 +549,7 @@ export function bindBatch(state, deploy, batchId, { at, who, mergeChecks = [] } 
   }
   if (blockers.length) return { error: blockerError(blockers) };
   // Passed work with no flag that his press didn't list: the cut refuses it, and so does the hub.
-  if (batch && nextReleaseOn()) {
+  if (batch) {
     const earlier = new Set(passedWaiting(state, { earlier: true }));
     const unseen = propositionRiders(state.items, batch.items)
       .filter((item) => !(batch.bypass?.carried ?? []).includes(item.number))

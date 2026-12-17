@@ -48,8 +48,8 @@ describe("release batch clearance (#65, the script gate)", () => {
 
 describe("#69: unpassed work ships dark; unflaggable work blocks the batch", () => {
   const at = "2026-12-10T10:00:00Z";
-  const agent = { at, id: "b-new", who: "chat-1", rigo: false };
-  const rigo = { at, id: "b-new", who: "rigo", rigo: true };
+  const agent = { at, who: "chat-1", rigo: false };
+  const rigo = { at, who: "rigo", rigo: true };
   const stateWith = (...items) => ({
     items: items.map((over, index) => ({
       id: `wi_${index + 1}`,
@@ -66,20 +66,16 @@ describe("#69: unpassed work ships dark; unflaggable work blocks the batch", () 
   it("an item behind its flag never blocks, passed or not", () => {
     const state = stateWith({ status: "done" }, { status: "test" });
     expect(unflaggedBlockers(state)).toEqual([]);
-    expect(
-      changeBatches(state, { op: "release-propose", items: [1], summary: "A" }, agent).error,
-    ).toBeUndefined();
   });
 
-  it("an unflaggable or flag-off item on the dev branch blocks propose, approve, Deploy and start", () => {
+  it("an unflaggable or flag-off item on the dev branch blocks approve, Deploy and start", () => {
     for (const over of [{ unflaggable: { reason: "schema" } }, { flagged: false }]) {
       const state = stateWith({ status: "done" }, { status: "test", ...over });
       expect(shipsUnflagged(state.items[1])).toBe(true);
-      expect(
-        changeBatches(state, { op: "release-propose", items: [1], summary: "A" }, agent).error,
-      ).toMatch(/#2 Item 2 can't sit behind a flag.*passes, or its merge is reverted/);
-      expect(approveForDeploy(state, { at, id: "x" }).error).toMatch(/#2 Item 2/);
       state.batches = [{ id: "b1", number: 1, status: "proposed", items: [1], log: [] }];
+      expect(approveForDeploy(state, { at, batch: "b1" }).error).toMatch(
+        /#2 Item 2 can't sit behind a flag.*passes, or its merge is reverted/,
+      );
       expect(changeBatches(state, { op: "release-approve", batch: 1 }, rigo).error).toMatch(/#2/);
       state.batches[0].status = "approved";
       expect(bindBatch(state, { id: "d1" }, undefined, { at, who: "chat-1" }).error).toMatch(/#2/);
@@ -140,7 +136,7 @@ describe("staged release cut on the hub", () => {
     flags: [],
     stages: { wi_88: "dev", bad: "off" },
   };
-  const opts = { at: "2026-12-14T20:00:00.000Z", id: "c1", who: "dev", rigo: false };
+  const opts = { at: "2026-12-14T20:00:00.000Z", who: "dev", rigo: false };
 
   it("the batch records each flag's stage and logs what is staged", () => {
     const { batch } = changeBatches(approved(), cut, opts);

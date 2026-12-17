@@ -2,6 +2,7 @@
 // when it's live. #85: a failed card goes back to the helper that built the item.
 import { describe, expect, it } from "vite-plus/test";
 
+import { proposed } from "./fixtures/releases.mjs";
 import { needsList } from "./needs.mjs";
 import { releaseHandoffs } from "./releaseBatches.mjs";
 import { planFailedCardWake } from "./stalls.mjs";
@@ -27,12 +28,7 @@ function approvedCut() {
   state = step(state, { op: "create", title: "Footer" }, "09:00:01");
   state.items[0].mergeWakes = [{ at: at("09:00:02"), sha: "abc1234def" }];
   state = step(state, { op: "status", item: 1, status: "done" }, "09:00:03");
-  state = step(
-    state,
-    { op: "release-propose", items: [1], summary: "Header" },
-    "10:00:00",
-    "agent",
-  );
+  state = proposed(state, [1], at("10:00:00"), { summary: "Header", by: DEV });
   state = step(state, { op: "release-approve", batch: 1 }, "10:01:00");
   return step(
     state,
@@ -77,18 +73,13 @@ describe("#84: the dev thread hands an approved batch to a release helper", () =
   });
 
   it("refuses a batch that isn't approved, or isn't cut yet", () => {
-    let proposed = emptyItems();
-    proposed = step(proposed, { op: "create", title: "Header" }, "09:00:00");
-    proposed = step(
-      proposed,
-      { op: "release-propose", items: [1], summary: "H" },
-      "10:00:00",
-      "agent",
-    );
+    let waiting = emptyItems();
+    waiting = step(waiting, { op: "create", title: "Header" }, "09:00:00");
+    waiting = proposed(waiting, [1], at("10:00:00"), { summary: "H", by: DEV });
     expect(
-      run(proposed, { op: "release-hand", batch: 1, helper: HELPER }, "10:01:00", "agent").error,
+      run(waiting, { op: "release-hand", batch: 1, helper: HELPER }, "10:01:00", "agent").error,
     ).toMatch(/proposed/);
-    const uncut = step(proposed, { op: "release-approve", batch: 1 }, "10:01:00");
+    const uncut = step(waiting, { op: "release-approve", batch: 1 }, "10:01:00");
     expect(
       run(uncut, { op: "release-hand", batch: 1, helper: HELPER }, "10:02:00", "agent").error,
     ).toMatch(/release cut 1/);
@@ -106,7 +97,7 @@ describe("#84: the dev thread hands an approved batch to a release helper", () =
     );
     expect(
       run(state, { op: "deploy-start", batch: "zz" }, "10:04:00", "agent", HELPER).error,
-    ).toMatch(/the batch you were handed/);
+    ).toMatch(/the release you were handed/);
     state = step(
       state,
       { op: "deploy-start", batch: batchId, text: "cut" },
@@ -176,7 +167,7 @@ describe("#84: once live, Rigo and the dev thread get a deployed notice", () => 
 
   it("the dev thread is woken with each item and its commit, and what to do next", () => {
     const wake = live().phoneWakes.find((entry) => entry.kind === "deployed");
-    expect(wake.text).toContain(`release helper ${HELPER} reports deploy #1 live (batch #1)`);
+    expect(wake.text).toContain(`release helper ${HELPER} reports release 1 live (release 1)`);
     expect(wake.text).toContain("Release: release/b1-x at feed1234be");
     expect(wake.text).toContain("- #1 Header: merged at abc1234def");
     expect(wake.text).toContain("items release cleanup 1");

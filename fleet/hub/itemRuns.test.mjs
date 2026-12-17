@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { setRollingSince } from "./deployPick.mjs";
 import { threadIndex } from "./howItWorks.mjs";
 import { helperThreads, itemRuns } from "./itemRuns.mjs";
 import { passedWaiting } from "./releaseBatches.mjs";
@@ -57,6 +58,8 @@ describe("itemRuns", () => {
 });
 
 describe("items view: passed and ready to release", () => {
+  beforeAll(() => setRollingSince("2026-01-01T00:00:00.000Z"));
+  afterAll(() => setRollingSince(null));
   const test = { id: "t1", kind: "test", at: at(60), by: "agent", text: "check" };
   const pass = { id: "r1", kind: "result", testId: "t1", outcome: "pass", at: at(50), by: "rigo" };
   const state = {

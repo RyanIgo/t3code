@@ -3,7 +3,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { batchCleared } from "../skills/dev-desk/guardHook.mjs";
-import { followUpInstallOk, markInstalled, setDeployNext, waitsForInstall } from "./deployPick.mjs";
+import {
+  followUpInstallOk,
+  markInstalled,
+  setDeployNext,
+  setRollingSince,
+  waitsForInstall,
+} from "./deployPick.mjs";
+import { pressNext, pressRelease } from "./fixtures/releases.mjs";
 import { batchClearance, releaseHandoffs } from "./releaseBatches.mjs";
 import { changeItems, itemsView, planWake, wakeDue } from "./workItems.mjs";
 
@@ -44,7 +51,7 @@ const running = (over = {}) => ({
   toldVersion: 10,
   agentSeen: 10,
   items: [passed(187), passed(190)],
-  batches: [batch(48, "approved", [187], { deploy: "d48" })],
+  batches: [batch(48, "approved", [187], { deploy: "d48", rolling: true })],
   deploys: [
     {
       id: "d48",
@@ -81,18 +88,22 @@ const ok = (...args) => {
   if (result.error) throw new Error(result.error);
   return result.state;
 };
-const press = { op: "deploy-request", urgency: "wait" };
+const press = (state = running()) => change(state, pressNext(state));
 const deploys = (state) => state.deploys.map((d) => [d.number, d.status]);
 
 beforeEach(() => {
   next = 0;
   setDeployNext(true);
+  setRollingSince(at(0));
 });
-afterEach(() => setDeployNext(false));
+afterEach(() => {
+  setDeployNext(false);
+  setRollingSince(null);
+});
 
 describe("Deploy next", () => {
   it("queues the press while a deploy runs, and tells the agent nothing yet", () => {
-    const result = change(running(), press);
+    const result = press();
     expect(result.error).toBeUndefined();
     expect(result.message).toBeNull();
     expect(deploys(result.state)).toEqual([
@@ -109,18 +120,18 @@ describe("Deploy next", () => {
     ["deploy-failed", "failed"],
     ["deploy-rollback", "failed"],
   ])("starts by itself after %s, waking the dev thread with exactly its batch", (op, said) => {
-    const ended = ok(ok(running(), press), { op, text: "ended" }, "agent");
+    const ended = ok(press().state, { op, text: "ended" }, "agent");
     expect(ended.deploys.at(-1).status).toBe("requested");
     expect(wakeDue(ended, Date.parse(at(59)))).toBe("deploy");
     const { wake } = planWake(ended, DEV, at(59));
-    expect(wake.text).toContain("release batch #49");
-    expect(wake.text).toContain(`deploy #48 ran. That one ${said}`);
+    expect(wake.text).toContain("release 49");
+    expect(wake.text).toContain(`release 48 ran. That one ${said}`);
     const started = ok(ended, { op: "deploy-start", batch: "49" }, "agent");
     expect(started.deploys.at(-1)).toMatchObject({ status: "running", items: [190] });
   });
 
   it("undo takes the press back: his own batch is withdrawn, a proposal waits for him again", () => {
-    const own = ok(ok(running(), press), { op: "deploy-cancel" });
+    const own = ok(press().state, { op: "deploy-cancel" });
     expect(deploys(own)).toEqual([
       [48, "running"],
       [49, "cancelled"],
@@ -128,7 +139,7 @@ describe("Deploy next", () => {
     expect(own.batches.at(-1).status).toBe("withdrawn");
     const state = running();
     state.batches.push(batch(49, "proposed", [190]));
-    const back = ok(ok(state, { ...press, batch: "b49" }), { op: "deploy-cancel" });
+    const back = ok(ok(state, pressRelease(state, 49)), { op: "deploy-cancel" });
     expect(back.batches.at(-1).status).toBe("proposed");
     expect(ok(back, { op: "deploy-done", text: "live" }, "agent").deploys.at(-1).status).toBe(
       "cancelled",
@@ -136,27 +147,29 @@ describe("Deploy next", () => {
   });
 
   it("never queues a second one, and a running deploy can't be undone", () => {
-    expect(change(ok(running(), press), press).error).toMatch(/#49 already goes next/);
+    const state = press().state;
+    state.items.push(passed(191));
+    expect(press(state).error).toMatch(/Release 49 already goes next/);
     expect(change(running(), { op: "deploy-cancel" }).error).toMatch(/hasn't started/);
   });
 
   it("a withdrawn batch takes its queued press with it", () => {
-    const gone = ok(ok(running(), press), { op: "release-withdraw", batch: "49" }, "agent");
+    const gone = ok(press().state, { op: "release-withdraw", batch: "49" }, "agent");
     expect(gone.deploys.at(-1).status).toBe("cancelled");
   });
 
-  it("flag off: a press while a deploy runs is refused, as before", () => {
+  it("flag off: a press while a deploy runs is refused", () => {
     setDeployNext(false);
-    expect(change(running(), press).error).toBe("A deploy is already asked for or running.");
+    expect(press().error).toMatch(/Release 48 starts first/);
   });
 });
 
 describe("what must stay", () => {
   it("two releases never run at once: no start, script, helper or guard clears the queued batch", () => {
-    const state = ok(running(), press);
+    const state = press().state;
     state.batches.at(-1).releaseHelper = { thread: "release-helper-1" };
     expect(change(state, { op: "deploy-start", batch: "49" }, "agent").error).toMatch(
-      /#48 is still running/,
+      /Release 48 is still running/,
     );
     expect(batchClearance({ [DEV]: state }, "b48").ok).toBe(true);
     expect(batchClearance({ [DEV]: state }, state.batches.at(-1).id)).toMatchObject({
@@ -172,25 +185,19 @@ describe("what must stay", () => {
   });
 
   it("only Rigo queues or undoes, and never unpassed work", () => {
-    expect(change(running(), press, "agent").error).toMatch(/Only Rigo/);
-    expect(change(ok(running(), press), { op: "deploy-cancel" }, "agent").error).toMatch(
-      /Only Rigo/,
-    );
+    expect(change(running(), pressNext(running()), "agent").error).toMatch(/Only Rigo/);
+    expect(change(press().state, { op: "deploy-cancel" }, "agent").error).toMatch(/Only Rigo/);
     const unpassed = running();
     unpassed.items.push({ ...passed(163), status: "test", comments: [] });
     unpassed.batches.push(batch(49, "proposed", [163]));
-    expect(change(unpassed, { ...press, batch: "b49" }).error).toMatch(/#163, which hasn't passed/);
+    expect(change(unpassed, pressRelease(unpassed, 49)).error).toMatch(/#163 hasn't passed/);
     const nothing = running({ items: [passed(187)] });
-    expect(change(nothing, press).error).toMatch(/Nothing to deploy/);
+    expect(press(nothing).error).toMatch(/Nothing has passed yet/);
   });
 
   it("a critical change still waits for his go-ahead, with a batch queued behind it", () => {
     const rules = { role: "dev" };
-    const held = ok(
-      ok(running(), press),
-      { op: "deploy-wait", text: "a migration", item: 187 },
-      "agent",
-    );
+    const held = ok(press().state, { op: "deploy-wait", text: "a migration", item: 187 }, "agent");
     const refused = change(held, { op: "deploy-done", text: "live" }, "agent", rules);
     expect(refused.error).toMatch(/go-ahead/);
     expect(held.deploys.at(-1).status).toBe("queued");

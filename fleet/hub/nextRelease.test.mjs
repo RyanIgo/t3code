@@ -2,7 +2,7 @@
 // what Rigo's screen showed, and a release keeps one number that is never used again.
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { setDeployNext, setNextRelease } from "./deployPick.mjs";
+import { setDeployNext, setRollingSince } from "./deployPick.mjs";
 import { needSnoozeBody, needsList } from "./needs.mjs";
 import { nextRelease, releaseWords } from "./nextRelease.mjs";
 import { changeItems, itemsView, planWake } from "./workItems.mjs";
@@ -72,10 +72,11 @@ const last = (state) => state.deploys.at(-1);
 
 beforeEach(() => {
   count = 0;
-  setNextRelease(true, { since: "2026-12-16T17:00:00.000Z" });
+  setRollingSince("2026-12-16T17:00:00.000Z");
+  setDeployNext(true);
 });
 afterEach(() => {
-  setNextRelease(false);
+  setRollingSince(null);
   setDeployNext(false);
 });
 
@@ -312,7 +313,7 @@ describe("work he never saw", () => {
   });
 });
 
-describe("what came before the flag", () => {
+describe("a release made before the rolling one", () => {
   const proposed = () =>
     start({
       batches: [
@@ -404,9 +405,9 @@ describe("words", () => {
     ).toBe("Release 52 (release 52): run --batch 52 for the release");
   });
 
-  it("stay as they were with the flag off", () => {
-    setNextRelease(false);
-    expect(releaseWords(start(), "Deploy #71")).toBe("Deploy #71");
-    expect(itemsView(start()).nextRelease).toBeUndefined();
+  it("only Rigo has a way past a release, and there is no batch step to override", () => {
+    const override = { op: "release-override", reason: "hub was down" };
+    expect(change(start(), override, "agent").error).toMatch(/Only Rigo/);
+    expect(change(start(), override).error).toMatch(/no batch step to override/);
   });
 });

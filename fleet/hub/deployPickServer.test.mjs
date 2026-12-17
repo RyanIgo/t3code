@@ -90,8 +90,8 @@ async function notesDoc() {
   return { record, doc: record.document ? JSON.parse(record.document) : {} };
 }
 
-describe("a refused Deploy press keeps the stale batch closed, through the hub", () => {
-  it("#4 approved, #5 stale, #6 used: a press naming #5 is refused and #5 stays superseded", async () => {
+describe("a refused Deploy press on a stale batch starts nothing, through the hub", () => {
+  it("#4 approved, #5 stale, #6 used: a press naming #5 is refused and #5 reads as superseded", async () => {
     const { record, doc } = await notesDoc();
     doc.schemaVersion = 1;
     doc.apps ??= {};
@@ -117,16 +117,21 @@ describe("a refused Deploy press keeps the stale batch closed, through the hub",
     const press = await fetch(`http://127.0.0.1:${port}/fleet/workitems/${DEV}`, {
       method: "POST",
       headers: PAGE,
-      body: JSON.stringify({ by: "Rigo", op: "deploy-request", urgency: "now", batch: "b5" }),
+      body: JSON.stringify({
+        by: "Rigo",
+        op: "deploy-request",
+        urgency: "now",
+        release: 5,
+        items: [95],
+      }),
     });
     expect(press.status).toBe(400);
-    expect((await press.json()).error).toMatch(/#5 is superseded/);
-    const after = (await notesDoc()).doc.workItems[DEV];
-    expect(after.batches[1]).toMatchObject({ status: "superseded", supersededBy: "b6" });
-    expect(after.deploys).toEqual([]);
+    expect((await press.json()).error).toMatch(/Release 5 was stopped/);
     const view = await (
       await fetch(`http://127.0.0.1:${port}/fleet/workitems/${DEV}`, { headers: HEADERS })
     ).json();
+    expect(view.batches[1]).toMatchObject({ status: "superseded", supersededBy: "b6" });
+    expect(view.deploys).toEqual([]);
     expect(view.deployGate.batch).toBe("b4");
   });
 });

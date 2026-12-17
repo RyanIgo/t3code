@@ -117,7 +117,7 @@ describe("a chat's crew for the side panel cards", () => {
     };
     const { crew } = crewOf(state, [running("rel"), idle("aud")], { auditor: "aud" });
     expect(crew.map((entry) => [entry.kind, entry.on, entry.state])).toEqual([
-      ["release", "Release batch #14", "working"],
+      ["release", "Release 14", "working"],
       ["auditor", "Checking #8 Nightly sync", "waiting"],
     ]);
   });

@@ -1,9 +1,6 @@
 import { clipWords, type WaitingAsk } from "../ticketView/waiting.logic";
 import { type ItemComment, openComments, type WorkItem } from "../workItems/workItems";
 
-/** The release flag for a Work Item that reads like a short brief. */
-export const ITEM_SCREEN_FLAG = "c19be8b7a4a1";
-
 const CHAT_ID = /\b(?:thread|mcp:launch|delegated-task):[\w:%.-]*[\w%]/g;
 const CODE_ID =
   /(?:\b(?:at|commit|sha|flag|build)\s+)?\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b/g;

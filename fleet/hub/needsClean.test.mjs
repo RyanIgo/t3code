@@ -96,7 +96,15 @@ describe("#152 the one list's rules", () => {
       "ticket-chat": {
         items: [item(5, { blocked: approval("Approve deploy batch #6: SoE crash fix") })],
         batches: [
-          { id: "b6", number: 6, status: "proposed", items: [5], summary: "SoE", proposedAt: at },
+          {
+            id: "b6",
+            number: 6,
+            status: "proposed",
+            items: [5],
+            notPassed: [5],
+            summary: "SoE",
+            proposedAt: at,
+          },
         ],
       },
     };

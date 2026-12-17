@@ -1,7 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import {
-  BoldIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowRightIcon,
@@ -9,14 +8,12 @@ import {
   CheckIcon,
   ChevronRightIcon,
   ClockIcon,
-  CodeIcon,
   CopyIcon,
   EllipsisIcon,
   FlagIcon,
   ExternalLinkIcon,
   EyeIcon,
   LinkIcon,
-  ListIcon,
   MicIcon,
   PencilIcon,
   PenToolIcon,
@@ -39,7 +36,6 @@ import {
   useState,
 } from "react";
 
-import ChatMarkdown from "../../components/ChatMarkdown";
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import { linkClick } from "../fleetLinks";
 import { type ReviewView, useIsReview } from "../../components/review/reviewWindow";
@@ -84,7 +80,7 @@ import { ActivityList } from "./ActivityList";
 import { itemActivityRows, type ActivityRow } from "./activity";
 import { CreateItemForm } from "./CreateItemForm";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
-import { Linked, RichText } from "./LinkedText";
+import { RichText } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
 import {
   liveGroups,
@@ -96,7 +92,7 @@ import {
 } from "./liveState";
 import { ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
-import { NEXT_RELEASE_FLAG, NextReleaseView } from "./NextRelease";
+import { NextReleaseView } from "./NextRelease";
 import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { cardInBrowser, openInBrowser, openLinksBeside } from "./browserBeside";
@@ -111,19 +107,13 @@ import {
   MUTED_GROUPS,
   imageUrl,
   ITEM_TYPES,
-  type ItemComment,
-  nextFallback,
   type ItemType,
   type BlockKind,
   itemTrack,
   newAgentReplies,
-  splitHistory,
   openWork,
   pickupLabel,
-  REPLY_TYPES,
-  type ReplyType,
   stalledMinutes,
-  testOutcomes,
   timeAgo,
   type LiveRuns,
   type WorkItem,
@@ -138,11 +128,10 @@ import {
   useWholeItem,
   useWorkItems,
 } from "./workItemsStore";
-import { CardScreen, EXACT_SCREEN_FLAG } from "./CardScreen";
+import { EXACT_SCREEN_FLAG } from "./CardScreen";
 import { useItemsNotifier } from "./useItemsNotifier";
 import { useRepoHref } from "../useRepoLinks";
 import { ItemScreen } from "../itemView/ItemScreen";
-import { ITEM_SCREEN_FLAG } from "../itemView/itemScreen.logic";
 import { settle } from "../settle";
 import { Tip } from "../TipButton";
 
@@ -334,7 +323,7 @@ function WorkItemsOnHub(props: {
   useEffect(() => {
     if (exactScreen && inBrowser && loaded) cardInBrowser(threadId, cardKey, cardUrl, false);
   }, [threadId, exactScreen, inBrowser, loaded, cardKey, cardUrl]);
-  // Where "next" goes: the next item that needs Rigo, else the next open item in the list.
+  // What opens after a delete: the next item that needs Rigo, else the next open item in the list.
   const others = groups
     .filter((group) => !FOLDED_GROUPS.has(group.id) && !MUTED_GROUPS.has(group.id))
     .flatMap((group) => group.items)
@@ -343,14 +332,12 @@ function WorkItemsOnHub(props: {
     others.find((item) => item.summary.needsYou || tags.get(item.id)?.group === "you") ??
     others[0] ??
     null;
-  const goNext = () => setSelected(next?.id ?? null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a minute clock for "last deploy 5 min ago"
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const oneRelease = useReleaseFlag(NEXT_RELEASE_FLAG);
-  const nextRelease = oneRelease ? (meta.nextRelease ?? null) : null;
+  const nextRelease = meta.nextRelease ?? null;
   const change = (body: Record<string, unknown>) =>
     changeWorkItems(threadId, body).then(
       () => undefined,
@@ -678,8 +665,6 @@ function WorkItemsOnHub(props: {
                     }
                     onKeep={() => setSelected(active.id)}
                     mode={meta.mode}
-                    next={next}
-                    onNext={goNext}
                     onDeleted={() => setSelected(next?.id ?? null)}
                   />
                 </CardTurnContext>
@@ -1394,7 +1379,7 @@ function Pictures(props: {
 }
 
 /**
- * What opening an item does on either card: the agent's new replies count as read after a moment,
+ * What opening an item does: the agent's new replies count as read after a moment,
  * and Mark up's "Add to #n" files the picture on this item.
  */
 function useItemCardWiring(
@@ -1445,23 +1430,14 @@ interface ItemCardProps {
   readonly helperTitle?: string | null;
   /** Keeps this card open when pinning or stashing moves it in the list. */
   readonly onKeep: () => void;
-  /** The item "Send & next" opens after this one, if any. */
-  readonly next: WorkItem | null;
-  readonly onNext: () => void;
   /** After Delete (#29): the card closes. */
   readonly onDeleted: () => void;
-  /** The chat's mode, for the step trail behind the slim card's status chip. */
+  /** The chat's mode, for the step trail behind the card's status chip. */
   readonly mode: WorkMode;
 }
 
-/** One item as a contained card. */
-function ItemCard(props: ItemCardProps) {
-  const brief = useReleaseFlag(ITEM_SCREEN_FLAG);
-  return brief ? <BriefItemCard {...props} /> : <SlimItemCard {...props} />;
-}
-
 /** The item as a short brief, with this panel's own status picker, menu and message box. */
-function BriefItemCard(props: ItemCardProps) {
+function ItemCard(props: ItemCardProps) {
   const openLink = use(OpenLinkContext);
   const { item, threadRef } = props;
   const { threadId } = threadRef;
@@ -1518,13 +1494,13 @@ function BriefItemCard(props: ItemCardProps) {
             change={change}
           />
         }
-        box={<FeedbackBox threadRef={threadRef} item={item} next={null} onNext={() => {}} plain />}
+        box={<FeedbackBox threadRef={threadRef} item={item} />}
       />
     </div>
   );
 }
 
-/** The step trail behind the slim card's status chip: where the item is, with times. */
+/** The step trail behind the card's status chip: where the item is, with times. */
 function StepTrail(props: { readonly item: WorkItem; readonly mode: WorkMode }) {
   const { item } = props;
   const reason = item.summary.hold
@@ -1692,7 +1668,11 @@ function ItemMoreMenu(props: {
               <p className="mb-2 text-xs text-muted-foreground">{auditLine(item)}</p>
             ) : null}
             <Section label="Details">
-              {item.details ? <RichText text={item.details} /> : <Muted>None</Muted>}
+              {item.details ? (
+                <RichText text={item.details} />
+              ) : (
+                <p className="text-muted-foreground">None</p>
+              )}
               {item.right ? (
                 <p className="mt-1.5">
                   <span className="text-muted-foreground">Right looks like: </span>
@@ -1707,253 +1687,6 @@ function ItemMoreMenu(props: {
         ) : null}
       </PopoverPopup>
     </Popover>
-  );
-}
-
-const firstLine = (text: string) => text.split("\n")[0] ?? "";
-
-/**
- * The item card slimmed down. One status chip (tap it for the step trail, or to change the
- * status), one Your turn block for what Rigo does now, the conversation in the rest of the height,
- * the details in the ⋯ menu, and one reply box typed Answer / Feedback / Other.
- */
-function SlimItemCard(props: ItemCardProps) {
-  const openLink = use(OpenLinkContext);
-  const { item } = props;
-  const threadId = props.threadRef.threadId;
-  const outcomes = testOutcomes(item);
-  const tests = new Map(item.comments.filter((c) => c.kind === "test").map((c) => [c.id, c]));
-  const change = (body: Record<string, unknown>) =>
-    void changeWorkItems(threadId, { item: item.id, ...body }).catch(fail);
-  const { open, history } = splitHistory(item);
-  const [ownTurn, setOwnTurn] = useState(0);
-  const { turn, onTurn: setTurn } = use(CardTurnContext) ?? { turn: ownTurn, onTurn: setOwnTurn };
-  const exactScreen = useReleaseFlag(EXACT_SCREEN_FLAG);
-  const at = Math.min(turn, Math.max(open.length - 1, 0));
-  const current = open[at] ?? null;
-  const question = current?.kind === "question" ? current : null;
-  const [picked, setPicked] = useState<ReplyType | null>(null);
-  const replyType: ReplyType = picked ?? (question ? "answer" : "other");
-  // After Fail…: the reply box asks what failed (the fail itself is recorded at once, as before).
-  const [hint, setHint] = useState<string | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const focusReply = () =>
-    cardRef.current?.querySelector<HTMLTextAreaElement>("[data-reply-box] textarea")?.focus();
-  const whole = useItemCardWiring(threadId, item);
-  const next = item.forYou.next ?? (item.summary.needsYou ? nextFallback(item) : null);
-  const kicker = "text-2xs font-semibold tracking-wide uppercase";
-  return (
-    <div
-      ref={cardRef}
-      onClick={(event) => openLinksBeside(event, openLink)}
-      className={cn(
-        "flex min-h-0 w-full flex-col overflow-hidden rounded-xl border border-t-4 bg-background shadow-sm",
-        TYPE_STYLE[item.type].edge,
-      )}
-    >
-      <div className="flex shrink-0 items-start gap-2 border-b px-3.5 py-2">
-        <div className="min-w-0 flex-1 text-base leading-snug font-semibold">
-          <span className="font-normal text-muted-foreground">#{item.number}</span> {item.title}
-          {item.urgent ? (
-            <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
-          ) : null}
-        </div>
-        <ItemStatusPopover
-          target={{
-            threadId,
-            item,
-            status: item.status,
-            move: item.summary.move,
-            hold: item.summary.hold,
-            wontDo: item.summary.wontDo,
-            toTest: item.summary.toTest,
-            shown: shownStatus(props.tag),
-          }}
-          onChanged={props.onKeep}
-          trail={<StepTrail item={item} mode={props.mode} />}
-        />
-        <ItemMoreMenu
-          threadId={threadId}
-          item={item}
-          activity={props.activity}
-          helperTitle={props.helperTitle}
-          onKeep={props.onKeep}
-          onDeleted={props.onDeleted}
-          change={change}
-        />
-      </div>
-      {item.summary.audit === "disputed" && auditLine(item) ? (
-        <p className="shrink-0 border-b px-3.5 py-1 text-2xs text-destructive">{auditLine(item)}</p>
-      ) : null}
-      {current ? (
-        <section
-          aria-label="Your turn"
-          className="max-h-[45%] shrink-0 overflow-y-auto border-b bg-info/5 px-3.5 py-2.5 text-sm"
-        >
-          <div className={cn(kicker, "mb-1 text-info")}>
-            Your turn · {current.kind === "test" ? "check" : "question"} {at + 1} of {open.length}
-          </div>
-          {current.kind === "test" ? (
-            <>
-              <RichText text={current.text} className="[&>p:first-child]:font-semibold" />
-              {current.preview && !exactScreen ? (
-                <a
-                  href={current.preview}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-1 inline-flex items-center gap-1 text-xs text-info underline-offset-2 hover:underline"
-                >
-                  Open preview <ExternalLinkIcon className="size-3" />
-                </a>
-              ) : null}
-              {current.pass ? (
-                <div className="mt-1 text-xs text-muted-foreground">
-                  <span className="font-medium">Passing:</span>
-                  <RichText text={current.pass} />
-                </div>
-              ) : null}
-              {exactScreen ? (
-                <div className="mt-2">
-                  <CardScreen
-                    link={current.preview}
-                    images={current.images}
-                    checkedAt={current.checkedAt ?? null}
-                    unchecked={current.unchecked ?? null}
-                    live={current.live === true}
-                    environmentId={props.threadRef.environmentId}
-                    onOpen={openLink}
-                  />
-                </div>
-              ) : (
-                <Pictures ids={current.images} />
-              )}
-            </>
-          ) : (
-            <Linked text={current.text} />
-          )}
-          {/* With a card's picture the block scrolls; Pass and Fail stay in view. */}
-          <div
-            className={cn(
-              "mt-2 flex flex-wrap items-center gap-1.5",
-              exactScreen &&
-                "sticky -bottom-2.5 -mx-3.5 -mb-2.5 border-t bg-background px-3.5 py-2",
-            )}
-          >
-            {current.kind === "test" ? (
-              <>
-                <Tip tip="Records the fail now (it goes back to the agent), then asks what failed">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      change({ op: "result", test: current.id, outcome: "fail" });
-                      setHint(`What failed in “${firstLine(current.text)}”?`);
-                      focusReply();
-                    }}
-                  >
-                    Fail…
-                  </Button>
-                </Tip>
-                <Button
-                  size="xs"
-                  onClick={() => change({ op: "result", test: current.id, outcome: "pass" })}
-                >
-                  Pass
-                </Button>
-              </>
-            ) : (
-              current.options.map((option) => (
-                <Button
-                  key={option}
-                  size="xs"
-                  variant="outline"
-                  onClick={() => change({ op: "answer", question: current.id, answer: option })}
-                >
-                  {option}
-                </Button>
-              ))
-            )}
-            {open.length > 1 ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                className="ms-auto"
-                onClick={() => setTurn((at + 1) % open.length)}
-              >
-                Next <ChevronRightIcon />
-              </Button>
-            ) : null}
-          </div>
-        </section>
-      ) : next ? (
-        <section aria-label="Your turn" className="shrink-0 border-b bg-info/5 px-3.5 py-2 text-sm">
-          <span className={cn(kicker, "me-2 text-info")}>Your turn</span>
-          <Linked text={next} />
-        </section>
-      ) : null}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-sm">
-        <div className={cn(kicker, "mb-1.5 text-muted-foreground")}>Conversation</div>
-        {item.details ? (
-          <div className="mb-2 rounded-lg border border-dashed px-3 py-2 text-muted-foreground">
-            <div className={detailsOpen ? undefined : "line-clamp-2"}>
-              <RichText text={item.details} />
-            </div>
-            <button
-              type="button"
-              aria-expanded={detailsOpen}
-              onClick={() => setDetailsOpen((value) => !value)}
-              className="mt-0.5 cursor-pointer text-2xs font-medium hover:text-foreground"
-            >
-              {detailsOpen ? "Less" : "What was asked: show all"}
-            </button>
-          </div>
-        ) : null}
-        {whole.failed ? (
-          <p className="text-muted-foreground">
-            Couldn't load the history.{" "}
-            <button
-              type="button"
-              onClick={whole.retry}
-              className="cursor-pointer font-medium underline hover:text-foreground"
-            >
-              Retry
-            </button>
-          </p>
-        ) : (item.hiddenComments ?? 0) > 0 ? (
-          <Muted>Loading the history…</Muted>
-        ) : history.length === 0 ? (
-          <Muted>Nothing yet. The agent's replies and yours show here.</Muted>
-        ) : (
-          history.map((comment) => (
-            <CommentCard
-              key={comment.id}
-              comment={comment}
-              outcome={outcomes.get(comment.id) ?? null}
-              testTitle={comment.testId ? (tests.get(comment.testId)?.text ?? null) : null}
-              onResult={(outcome) => change({ op: "result", test: comment.id, outcome })}
-              onAnswer={(answer) => change({ op: "answer", question: comment.id, answer })}
-            />
-          ))
-        )}
-      </div>
-      <FeedbackBox
-        threadRef={props.threadRef}
-        item={item}
-        next={props.next}
-        onNext={props.onNext}
-        typed={{
-          type: replyType,
-          onType: setPicked,
-          question,
-          hint,
-          onSent: () => {
-            setHint(null);
-            setPicked(null);
-          },
-        }}
-      />
-    </div>
   );
 }
 
@@ -2255,239 +1988,14 @@ function Section(props: { readonly label: string; readonly children: React.React
 /** The shortcut key shown on the buttons: Cmd on a Mac, Ctrl elsewhere. */
 const MOD = typeof navigator !== "undefined" && isMacPlatform(navigator.platform) ? "⌘" : "Ctrl ";
 
-const Muted = (props: { readonly children: React.ReactNode }) => (
-  <p className="text-muted-foreground">{props.children}</p>
-);
-
-const fromAgent = (comment: ItemComment) => comment.by === "agent";
-
-/** The chip on a typed reply in the history. */
-const REPLY_TONE: Record<ReplyType, string> = {
-  answer: "bg-info/10 text-info",
-  feedback: "bg-primary/10 text-primary",
-  other: "bg-muted text-muted-foreground",
-};
-const REPLY_TIP: Record<ReplyType, string> = {
-  answer: "Answer: to the agent's question",
-  feedback:
-    "Feedback: how the agent should work or respond. Kept as a training note for it; the review agent checks it in its audit",
-  other: "Other: anything else about this item",
-};
-
-function CommentCard(props: {
-  readonly comment: ItemComment;
-  readonly outcome: "pass" | "fail" | null;
-  readonly testTitle: string | null;
-  readonly onResult: (outcome: "pass" | "fail") => void;
-  readonly onAnswer: (answer: string) => void;
-}) {
-  const { comment } = props;
-  if ((comment.kind === "test" || comment.kind === "question") && comment.withdrawnAt) {
-    return (
-      <div className="mb-2 rounded-lg border border-dashed px-3 py-2 text-muted-foreground">
-        <Kicker>Withdrawn by the agent</Kicker>
-        <div className="line-through">{comment.text}</div>
-        {comment.withdrawReason ? <div className="text-xs">{comment.withdrawReason}</div> : null}
-      </div>
-    );
-  }
-  if (comment.kind === "test") {
-    return (
-      <div className="mb-2 rounded-lg border border-l-4 border-l-success px-3 py-2">
-        <Kicker>
-          To test
-          {comment.history.length > 0 ? (
-            <Tip
-              tip={`Updated by the agent. Before: ${comment.history
-                .map((old) => old.text)
-                .join(" → ")}`}
-            >
-              <span className="ms-1.5 normal-case">· updated</span>
-            </Tip>
-          ) : null}
-        </Kicker>
-        <RichText text={comment.text} className="[&>p:first-child]:font-semibold" />
-        {comment.pass ? (
-          <div className="mt-1 text-xs text-muted-foreground">
-            <span className="font-medium">Pass:</span>
-            <RichText text={comment.pass} />
-          </div>
-        ) : null}
-        {comment.build || comment.preview ? (
-          <div className="text-xs text-muted-foreground">
-            {comment.build ? `Build ${comment.build.slice(0, 7)}` : null}
-            {comment.build && comment.preview ? " · " : null}
-            {comment.preview ? (
-              <a
-                href={comment.preview}
-                target="_blank"
-                rel="noreferrer"
-                className="text-info underline-offset-2 hover:underline"
-              >
-                Open preview
-              </a>
-            ) : null}
-          </div>
-        ) : null}
-        <Pictures ids={comment.images} />
-        <div className="mt-1.5 flex gap-1.5">
-          <Button
-            size="xs"
-            variant={props.outcome === "pass" ? "default" : "outline"}
-            aria-pressed={props.outcome === "pass"}
-            onClick={() => props.onResult("pass")}
-          >
-            Pass
-          </Button>
-          <Button
-            size="xs"
-            variant={props.outcome === "fail" ? "destructive" : "outline"}
-            aria-pressed={props.outcome === "fail"}
-            onClick={() => props.onResult("fail")}
-          >
-            Fail
-          </Button>
-        </div>
-      </div>
-    );
-  }
-  if (comment.kind === "decided") {
-    // #75: a decision Rigo made, wherever he made it; the item is the record.
-    return (
-      <div className="mb-2 rounded-lg border border-l-4 border-success/30 border-l-success bg-success/5 px-3 py-2">
-        <Kicker tone="text-success">Decided</Kicker>
-        <RichText text={comment.text} />
-        {comment.source ? (
-          <div className="mt-1 text-xs text-muted-foreground">Where: {comment.source}</div>
-        ) : null}
-      </div>
-    );
-  }
-  if (comment.kind === "question") {
-    return (
-      <div className="mb-2 rounded-lg border border-l-4 border-l-warning px-3 py-2">
-        <Kicker>{comment.withDev ? "Helper question · with the dev thread" : "Question"}</Kicker>
-        <div>
-          <Linked text={comment.text} />
-        </div>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {comment.options.map((option) => (
-            <Button
-              key={option}
-              size="xs"
-              variant={comment.answer?.text === option ? "default" : "outline"}
-              onClick={() => props.onAnswer(option)}
-            >
-              {option}
-            </Button>
-          ))}
-        </div>
-        {comment.answer && !comment.options.includes(comment.answer.text) ? (
-          <div className="mt-1 text-xs text-muted-foreground">You: {comment.answer.text}</div>
-        ) : null}
-      </div>
-    );
-  }
-  if (comment.kind === "interpretation") {
-    return (
-      <div className="mb-2 rounded-lg border border-l-4 border-primary/30 border-l-primary bg-primary/5 px-3 py-2">
-        <Kicker tone="text-primary">What I took from your review</Kicker>
-        <RichText text={comment.text} />
-      </div>
-    );
-  }
-  if (fromAgent(comment)) {
-    return (
-      <div className="mb-2 rounded-lg border px-3 py-2">
-        <Kicker>Agent</Kicker>
-        <Note text={comment.text} />
-        <Pictures ids={comment.images} />
-      </div>
-    );
-  }
-  // Rigo's raw input: small and grey, it's data for the agent.
-  const chip =
-    comment.kind === "result"
-      ? comment.outcome === "pass"
-        ? { text: "PASS", tone: "bg-success/10 text-success" }
-        : { text: "FAIL", tone: "bg-destructive/10 text-destructive" }
-      : comment.reply
-        ? { text: comment.reply.toUpperCase(), tone: REPLY_TONE[comment.reply] }
-        : { text: comment.kind.toUpperCase(), tone: "bg-muted text-muted-foreground" };
-  return (
-    <div className="mb-1.5 rounded-lg border border-dashed bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground">
-      <span className={cn("mr-1.5 rounded px-1 font-semibold", chip.tone)}>{chip.text}</span>
-      {props.testTitle ? <span className="text-foreground">{props.testTitle}</span> : null}
-      {comment.text && props.testTitle ? <span>: {comment.text}</span> : null}
-      {comment.text && !props.testTitle ? <Note text={comment.text} /> : null}
-      <Pictures ids={comment.images} />
-    </div>
-  );
-}
-
-function Kicker(props: { readonly children: React.ReactNode; readonly tone?: string }) {
-  return (
-    <div
-      className={cn(
-        "mb-0.5 text-2xs font-semibold tracking-wide uppercase",
-        props.tone ?? "text-muted-foreground",
-      )}
-    >
-      {props.children}
-    </div>
-  );
-}
-
-/** A note as light markdown (bold, lists, code), the same renderer as the chat. */
-function Note(props: { readonly text: string }) {
-  return <ChatMarkdown text={props.text} cwd={undefined} className="text-sm text-foreground" />;
-}
-
-/** Wraps the selection in `mark`, or prefixes each selected line with `line`. */
-function format(box: HTMLTextAreaElement, how: { wrap: string } | { line: string }): string {
-  const { selectionStart: from, selectionEnd: to, value } = box;
-  if ("wrap" in how) {
-    return value.slice(0, from) + how.wrap + value.slice(from, to) + how.wrap + value.slice(to);
-  }
-  const lineStart = value.lastIndexOf("\n", from - 1) + 1;
-  const block = value
-    .slice(lineStart, to)
-    .split("\n")
-    .map((line) => (line.startsWith(how.line) ? line : how.line + line))
-    .join("\n");
-  return value.slice(0, lineStart) + block + value.slice(to);
-}
-
-/** The hub's limit on an answer's length; a longer Answer goes in as a typed note. */
-const ANSWER_MAX = 1000;
-
 /**
- * The feedback box pinned to the card: a note (light markdown, or dictated), pasted pictures, a
+ * The message box pinned to the card: a note (light markdown, or dictated), pasted pictures, a
  * screenshot of the browser, or Mark up on it; everything goes to this item.
  */
-function FeedbackBox(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly item: WorkItem;
-  readonly next: WorkItem | null;
-  readonly onNext: () => void;
-  /** Only writes and sends: no reply types, and no moving on to the next item. */
-  readonly plain?: boolean;
-  /** The slim card's one reply box: the reply's type, and what an Answer answers. */
-  readonly typed?: {
-    readonly type: ReplyType;
-    readonly onType: (type: ReplyType) => void;
-    /** The open question in Your turn: an Answer to it is recorded as its answer. */
-    readonly question: ItemComment | null;
-    /** After Fail…: what to ask in the box. */
-    readonly hint: string | null;
-    readonly onSent: () => void;
-  };
-}) {
-  const { typed } = props;
+function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item: WorkItem }) {
   const [text, setText] = useState("");
   const [pictures, setPictures] = useState<ReadonlyArray<string>>([]);
   const [busy, setBusy] = useState(false);
-  const boxRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   // T3's own voice input (the chat box's setup, Alt+V) when this machine has it; the browser's
   // speech recognition otherwise.
@@ -2506,17 +2014,6 @@ function FeedbackBox(props: {
   );
   const listening =
     dictation.listening || (speech.state.phase !== "idle" && speech.state.phase !== "error");
-  const textarea = () => boxRef.current?.querySelector("textarea") ?? null;
-  const apply = (how: { wrap: string } | { line: string }) => {
-    const box = textarea();
-    if (!box) return;
-    const caret = box.selectionStart + ("wrap" in how ? how.wrap.length : how.line.length);
-    const empty = box.selectionStart === box.selectionEnd;
-    setText(format(box, how));
-    box.focus();
-    // With nothing selected, type straight into the new markers.
-    if (empty) requestAnimationFrame(() => box.setSelectionRange(caret, caret));
-  };
   const screenshot = () => {
     screenshotBrowser(props.threadRef)
       .then((id) =>
@@ -2532,15 +2029,11 @@ function FeedbackBox(props: {
     );
   };
   const [askMarkup, setAskMarkup] = useState(false);
-  // Whether the send waiting on the mark-up question was "Send & next".
-  const [thenNext, setThenNext] = useState(false);
-  const send = async (markup?: "attach" | "skip", andNext = thenNext) => {
+  const send = async (markup?: "attach" | "skip") => {
     if (markup === undefined && pendingMarkup(props.threadRef)) {
-      setThenNext(andNext);
       setAskMarkup(true);
       return;
     }
-    setThenNext(false);
     setAskMarkup(false);
     dictation.stop();
     if (speech.state.phase === "recording") await speech.stop();
@@ -2551,40 +2044,17 @@ function FeedbackBox(props: {
           const taken = markup === "attach" ? await takePendingMarkup(props.threadRef) : null;
           const images = taken ? [...pictures, taken.id] : pictures;
           const note = [text.trim(), taken?.note ?? ""].filter(Boolean).join("\n\n");
-          if (!note && images.length === 0 && !andNext) return;
-          if (note || images.length > 0) {
-            // An Answer to the open question is its answer (a Decided entry, as a tapped
-            // option is); anything else is a note carrying its type.
-            const answers =
-              typed?.type === "answer" &&
-              typed.question !== null &&
-              images.length === 0 &&
-              note.length <= ANSWER_MAX;
-            await changeWorkItems(
-              props.threadRef.threadId,
-              answers
-                ? { op: "answer", item: props.item.id, question: typed.question?.id, answer: note }
-                : {
-                    op: "comment",
-                    item: props.item.id,
-                    kind: images.length > 0 ? "shot" : "note",
-                    text: note,
-                    images,
-                    ...(typed ? { reply: typed.type } : {}),
-                    ...(props.plain ? { keepRaised: true } : {}),
-                  },
-            );
-            setText("");
-            setPictures([]);
-            typed?.onSent();
-          }
-          // Moving on means he's done here for now: hand it back so it leaves Needs you.
-          if (andNext && props.item.summary.needsYou)
-            await changeWorkItems(props.threadRef.threadId, {
-              op: "handback",
-              item: props.item.id,
-            });
-          if (andNext) props.onNext();
+          if (!note && images.length === 0) return;
+          await changeWorkItems(props.threadRef.threadId, {
+            op: "comment",
+            item: props.item.id,
+            kind: images.length > 0 ? "shot" : "note",
+            text: note,
+            images,
+            keepRaised: true,
+          });
+          setText("");
+          setPictures([]);
         } catch (error) {
           fail(error);
         }
@@ -2597,55 +2067,7 @@ function FeedbackBox(props: {
   const tool =
     "cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground";
   return (
-    <div
-      ref={boxRef}
-      data-reply-box
-      className={props.plain ? "shrink-0" : "shrink-0 border-t bg-muted/20 px-3 py-2"}
-    >
-      {props.plain ? null : typed ? (
-        <div role="radiogroup" aria-label="Reply type" className="mb-1 flex items-center gap-1">
-          {REPLY_TYPES.map((entry) => (
-            <Tip key={entry.id} tip={REPLY_TIP[entry.id]}>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={typed.type === entry.id}
-                onClick={() => typed.onType(entry.id)}
-                className={cn(
-                  "cursor-pointer rounded-full border px-2 py-0.5 text-2xs font-semibold",
-                  typed.type === entry.id
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "bg-background text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {entry.label}
-              </button>
-            </Tip>
-          ))}
-          {listening ? (
-            <span className="ms-auto flex items-center gap-1 text-2xs font-semibold text-destructive">
-              <span className="size-1.5 animate-pulse rounded-full bg-destructive" /> Listening
-            </span>
-          ) : null}
-        </div>
-      ) : (
-        <div
-          className={cn(
-            "mb-1 flex items-center gap-1.5 text-2xs font-semibold",
-            listening ? "text-destructive" : "text-primary",
-          )}
-        >
-          <span
-            className={cn(
-              "size-1.5 rounded-full",
-              listening ? "animate-pulse bg-destructive" : "bg-primary",
-            )}
-          />
-          {listening
-            ? `Listening: your words go into this note for #${props.item.number}`
-            : `Your feedback goes to #${props.item.number}`}
-        </div>
-      )}
+    <div data-reply-box className="shrink-0">
       <Pictures
         ids={pictures}
         onRemove={(id) => setPictures((list) => list.filter((entry) => entry !== id))}
@@ -2663,7 +2085,7 @@ function FeedbackBox(props: {
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
-            void send(undefined, event.shiftKey && !props.plain);
+            void send();
           }
           // Alt+V dictates; without T3's voice input here, the browser's does.
           if (
@@ -2681,17 +2103,9 @@ function FeedbackBox(props: {
         placeholder={
           listening
             ? "Listening… speak, then press the mic (or Alt+V) again"
-            : typed?.hint
-              ? `${typed.hint} (Ctrl+Enter sends)`
-              : typed
-                ? typed.type === "answer" && typed.question
-                  ? "Your answer to the agent's question… (Ctrl+Enter sends)"
-                  : "Message the agent, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
-                : props.plain
-                  ? "Message the agent, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
-                  : "Note, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
+            : "Message the agent, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
         }
-        rows={typed || props.plain ? 2 : 5}
+        rows={2}
         className="mt-1"
       />
       {askMarkup ? (
@@ -2702,41 +2116,6 @@ function FeedbackBox(props: {
         />
       ) : null}
       <div className="mt-1.5 flex flex-wrap items-center gap-0.5">
-        {typed || props.plain ? null : (
-          <>
-            <Tip tip="Bold: wraps the selection in **">
-              <button
-                type="button"
-                aria-label="Bold"
-                onClick={() => apply({ wrap: "**" })}
-                className={tool}
-              >
-                <BoldIcon className="size-3.5" />
-              </button>
-            </Tip>
-            <Tip tip="Bulleted list: starts the line with -">
-              <button
-                type="button"
-                aria-label="Bulleted list"
-                onClick={() => apply({ line: "- " })}
-                className={tool}
-              >
-                <ListIcon className="size-3.5" />
-              </button>
-            </Tip>
-            <Tip tip="Code: wraps the selection in `">
-              <button
-                type="button"
-                aria-label="Code"
-                onClick={() => apply({ wrap: "`" })}
-                className={tool}
-              >
-                <CodeIcon className="size-3.5" />
-              </button>
-            </Tip>
-            <span className="mx-1 h-4 w-px bg-border" />
-          </>
-        )}
         {speech.available ? (
           <TextFieldSpeechControls speech={speech} disabled={busy} />
         ) : dictation.supported ? (
@@ -2783,27 +2162,13 @@ function FeedbackBox(props: {
         <Tip tip={`Send to #${props.item.number} (Ctrl+Enter)`}>
           <Button
             size="sm"
-            variant={props.plain ? "default" : "outline"}
             className="ml-auto"
-            onClick={() => void send(undefined, false)}
+            onClick={() => void send()}
             disabled={busy || (!text.trim() && pictures.length === 0)}
           >
             <SendIcon /> Send <Kbd className="ms-1">{MOD}↵</Kbd>
           </Button>
         </Tip>
-        {props.plain ? null : (
-          <Tip
-            tip={`${text.trim() || pictures.length > 0 ? "Send this, then" : "Nothing to add:"} ${
-              props.item.summary.needsYou ? `hand #${props.item.number} back to the agent and ` : ""
-            }${props.next ? `open #${props.next.number} ${props.next.title}` : "close it (nothing else is waiting)"} (Ctrl+Shift+Enter)`}
-          >
-            <Button size="sm" onClick={() => void send(undefined, true)} disabled={busy}>
-              {text.trim() || pictures.length > 0 ? "Send & next" : "Done · next"}
-              <ChevronRightIcon />
-              <Kbd>{MOD}⇧↵</Kbd>
-            </Button>
-          </Tip>
-        )}
       </div>
     </div>
   );

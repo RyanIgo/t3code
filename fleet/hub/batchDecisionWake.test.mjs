@@ -3,6 +3,7 @@
 // dev thread never heard and the approved batch sat.
 import { describe, expect, it } from "vite-plus/test";
 
+import { proposed } from "./fixtures/releases.mjs";
 import { changeItems, emptyItems, planWake } from "./workItems.mjs";
 
 const DEV = "dev-thread-0001";
@@ -13,13 +14,13 @@ const run = (state, body, minute, by) => {
   return result.state;
 };
 
-function proposed() {
+function waiting() {
   let state = run(emptyItems(), { op: "create", title: "Repo glance" }, 0, "Rigo");
   state = run(state, { op: "status", item: 1, status: "done" }, 1, "Rigo");
   state = planWake(state, DEV, at(2)) ?? state;
   delete state.wake;
   state.phoneWakes = [];
-  return run(state, { op: "release-propose", items: [1], summary: "Glance" }, 3, "agent");
+  return proposed(state, [1], at(3), { summary: "Glance" });
 }
 
 const batchWakes = (state) =>
@@ -27,28 +28,28 @@ const batchWakes = (state) =>
 
 describe("Rigo's batch decision reaches the dev thread (#177)", () => {
   it("wakes the dev thread once when he approves, with the next step", () => {
-    const state = run(proposed(), { op: "release-approve", batch: 1 }, 4, "Rigo");
+    const state = run(waiting(), { op: "release-approve", batch: 1 }, 4, "Rigo");
     const wakes = batchWakes(state);
     expect(wakes).toHaveLength(1);
-    expect(wakes[0].text).toContain("Rigo approved release batch #1 (#1)");
+    expect(wakes[0].text).toContain("Rigo approved release 1 (#1)");
     expect(wakes[0].text).toContain("items release cut 1");
     expect(wakes[0].mode).toBe("queue");
   });
 
   it("wakes it when he declines, with his reason", () => {
     const state = run(
-      proposed(),
+      waiting(),
       { op: "release-decline", batch: 1, reason: "wait for Monday" },
       4,
       "Rigo",
     );
     const wakes = batchWakes(state);
     expect(wakes).toHaveLength(1);
-    expect(wakes[0].text).toContain("Rigo declined release batch #1");
+    expect(wakes[0].text).toContain("Rigo declined release 1");
     expect(wakes[0].text).toContain("wait for Monday");
   });
 
   it("says nothing for the dev thread's own proposal", () => {
-    expect(batchWakes(proposed())).toHaveLength(0);
+    expect(batchWakes(waiting())).toHaveLength(0);
   });
 });

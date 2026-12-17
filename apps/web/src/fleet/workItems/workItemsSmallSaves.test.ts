@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { HubStreamEvent } from "../hubEvents";
-import { openComments, parseWorkItems, splitHistory } from "./workItems";
+import { openComments, parseWorkItems } from "./workItems";
 import { isDelta, mergeItemsDelta, pageReadQuery } from "./workItemsDelta";
 
 // With the flag on, the Work Items list reads lean, a save's re-read asks only for what
@@ -245,7 +245,6 @@ describe("one rule for what's still open", () => {
       ],
     });
     expect(openComments(parsed[0]!).map((c) => c.id)).toEqual(["q", "t"]);
-    expect(splitHistory(parsed[0]!).history.map((c) => c.id)).toEqual(["qd", "m"]);
   });
 });
 

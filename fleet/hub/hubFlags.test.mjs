@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { HUB_FLAG_IDS, hubFlagOn, hubFlags } from "./hubFlags.mjs";
+import { HUB_FLAG_IDS, hubFlagOn, hubFlags, SHIPPED_FLAGS } from "./hubFlags.mjs";
 
 describe("hub release flags", () => {
   const id = "0123456789ab";
@@ -24,11 +24,17 @@ describe("hub release flags", () => {
     const atDev = {
       flags: Object.fromEntries(Object.values(HUB_FLAG_IDS).map((f) => [f, { stage: "dev" }])),
     };
-    expect(hubFlags({ environment: "preview", env: {} })).toEqual(
-      Object.fromEntries(keys.map((key) => [key, true])),
-    );
-    expect(hubFlags({ environment: "live", flags: atDev, env: {} })).toEqual(
-      Object.fromEntries(keys.map((key) => [key, false])),
-    );
+    expect(hubFlags({ environment: "preview", env: {} })).toEqual({
+      ...SHIPPED_FLAGS,
+      ...Object.fromEntries(keys.map((key) => [key, true])),
+    });
+    expect(hubFlags({ environment: "live", flags: atDev, env: {} })).toEqual({
+      ...SHIPPED_FLAGS,
+      ...Object.fromEntries(keys.map((key) => [key, false])),
+    });
+  });
+
+  it("still tells older desk tools the rolling release is on", () => {
+    expect(hubFlags({ environment: "live", flags: null }).nextRelease).toBe(true);
   });
 });

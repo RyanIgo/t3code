@@ -159,7 +159,7 @@ describe("#98 gap 2: a verdict carries the build it re-checked", () => {
   });
 });
 
-describe("#98 gap 3: a proposal the cut would refuse is refused", () => {
+describe("#98 gap 3: unflagged merged work a release leaves out", () => {
   // #1 flagged and passed; #2 unflaggable and merged, not in the batch.
   function twoItems() {
     let state = oneItem();
@@ -174,31 +174,6 @@ describe("#98 gap 3: a proposal the cut would refuse is refused", () => {
     item(state, 2).status = "done";
     return state;
   }
-  it("names the unflagged merged work the batch leaves out", () => {
-    const refused = run(
-      twoItems(),
-      { op: "release-propose", items: [1], summary: "Guard wakes" },
-      "09:04:00",
-    );
-    expect(refused.error).toMatch(/couldn't be cut.*#2 Schema change/);
-  });
-  it("takes a batch that names it", () => {
-    const ok = run(
-      twoItems(),
-      { op: "release-propose", items: [1, 2], summary: "Both" },
-      "09:04:00",
-    );
-    expect(ok.error).toBeUndefined();
-  });
-  it("with the flag off, proposes as before (the cut still refuses later)", () => {
-    const ok = run(
-      twoItems(),
-      { op: "release-propose", items: [1], summary: "Guard wakes" },
-      "09:04:00",
-      { handoffs: false },
-    );
-    expect(ok.error).toBeUndefined();
-  });
   it("agrees with the cut guard on the agent view, item by item", () => {
     const state = twoItems();
     state.items.push(
@@ -372,39 +347,6 @@ describe("#98 auditor dispute: shared helpers keep each other's merges", () => {
     expect(wake).toContain(`(chat ${HELPER})`);
     expect(wake).not.toContain(OTHER_HELPER);
     expect(item(state).check.audit.helper).toBe(HELPER);
-  });
-});
-
-describe("#98 auditor dispute: the propose guard checks the list the hub saves", () => {
-  function manyItems(n) {
-    let state = emptyItems();
-    for (let i = 1; i <= n; i += 1)
-      state = step(state, { op: "create", title: `Item ${i}` }, "09:00:00", { by: "Rigo" });
-    for (const entry of state.items) entry.status = "done";
-    return state;
-  }
-  it("refuses a list it would cut short, so an unflagged merge can't fall off the batch", () => {
-    let state = manyItems(41);
-    state = step(state, { op: "flag", item: 41, none: "schema" }, "09:01:00");
-    const numbers = Array.from({ length: 41 }, (_, i) => i + 1);
-    const refused = run(
-      state,
-      { op: "release-propose", items: numbers, summary: "All" },
-      "09:02:00",
-    );
-    expect(refused.error).toMatch(/at most 40 items; this names 41/);
-    expect((refused.state?.batches ?? []).length).toBe(0);
-  });
-  it("reads '#n' and repeats the way the hub saves them", () => {
-    let state = manyItems(2);
-    state = step(state, { op: "flag", item: 2, none: "schema" }, "09:01:00");
-    const ok = run(
-      state,
-      { op: "release-propose", items: ["#1", "1", "#2"], summary: "Both" },
-      "09:02:00",
-    );
-    expect(ok.error).toBeUndefined();
-    expect(ok.batch.items).toEqual([1, 2]);
   });
 });
 

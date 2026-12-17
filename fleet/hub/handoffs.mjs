@@ -151,6 +151,3 @@ export function propositionRiders(items, numbers) {
       !item.live,
   );
 }
-
-export const ridersError = (riders) =>
-  `Refused: this batch couldn't be cut. The dev branch carries work with no release flag that it doesn't name, so it would ship live without Rigo's approval: ${riders.map((item) => `#${item.number} ${item.title}`).join("; ")}. Add ${riders.length === 1 ? "it" : "them"} to the batch (--items), or revert ${riders.length === 1 ? "its merge" : "their merges"} from the dev branch (then: items flag <n> reverted <revert commit sha>).`;

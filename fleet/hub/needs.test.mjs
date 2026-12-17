@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { proposed } from "./fixtures/releases.mjs";
 import { needsList } from "./needs.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
@@ -71,17 +72,12 @@ describe("the Needs you list", () => {
 
   it("lists a failed deploy until Rigo dismisses it", () => {
     let s = step(emptyItems(), { op: "create", title: "A" }, "2026-12-04T09:59:00Z");
-    s = step(
-      s,
-      { op: "release-propose", items: [1], summary: "A" },
-      "2026-12-04T09:59:01Z",
-      "agent",
-    );
+    s = proposed(s, [1], "2026-12-04T09:59:01Z", { summary: "A" });
     s = step(s, { op: "release-approve", batch: 1 }, "2026-12-04T09:59:02Z");
     s = step(s, { op: "deploy-start" }, "2026-12-04T10:00:00Z", "agent");
     s = step(s, { op: "deploy-failed", text: "build broke" }, "2026-12-04T10:02:00Z", "agent");
     const { needs } = needsList({ t: s }, new Map(), Date.parse("2026-12-04T10:05:00Z"));
-    expect(needs[0]).toMatchObject({ kind: "issue", text: "Deploy #1 failed: build broke" });
+    expect(needs[0]).toMatchObject({ kind: "issue", text: "Release 1 failed: build broke" });
     s = step(s, { op: "deploy-ack", deploy: needs[0].deploy }, "2026-12-04T10:06:00Z");
     expect(needsList({ t: s }, new Map(), Date.parse("2026-12-04T10:07:00Z")).needs).toHaveLength(
       0,

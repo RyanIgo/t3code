@@ -7,7 +7,7 @@ import { projectApp } from "./chatSummary.mjs";
 import { needsYouCount, testCardsWaiting } from "./oneAsk.mjs";
 import { ROLE_NAMES } from "./projects.mjs";
 import { passedAt } from "./releaseBatches.mjs";
-import { nextReleaseOn, releaseOfDeploy } from "./deployPick.mjs";
+import { releaseOfDeploy } from "./deployPick.mjs";
 import { entryView } from "./entryHistory.mjs";
 import { nextKey, nextReady, olderKey, olderWaits } from "./nextRelease.mjs";
 import { byNeedOrder, itemLive, sameQuestion, typeOf } from "./needTypes.mjs";
@@ -284,7 +284,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       );
     }
     // #68: a release batch the dev thread proposed waits on Rigo's Approve, on the phone too.
-    const next = nextReleaseOn() ? nextReady(state ?? {}) : null;
+    const next = nextReady(state ?? {});
     if (next)
       put(
         withType(
@@ -304,7 +304,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       );
     for (const batch of state?.batches ?? []) {
       if (batch.status !== "proposed") continue;
-      if (nextReleaseOn() && !batch.notPassed?.length) {
+      if (!batch.notPassed?.length) {
         const waits = olderWaits(state, batch);
         if (waits.unpassed.length || waits.blockers.length) continue;
         put(
@@ -337,7 +337,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             kind: "approval",
             urgent: true,
             where: "phone",
-            text: `${nextReleaseOn() ? `Release ${batch.number}` : `Release batch #${batch.number}`} waiting for your approval: ${batch.summary} (${batch.items.map((n) => `#${n}`).join(", ")}).${unpassed}`,
+            text: `Release ${batch.number} waiting for your approval: ${batch.summary} (${batch.items.map((n) => `#${n}`).join(", ")}).${unpassed}`,
             options: ["Approve", "Decline"],
             at: batch.proposedAt,
           },
@@ -362,7 +362,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
             kind: "issue",
             urgent: false,
             where: "computer",
-            text: `${nextReleaseOn() && releaseOfDeploy(state, deploy) !== null ? `Release ${releaseOfDeploy(state, deploy)}` : `Deploy #${deploy.number}`} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
+            text: `${releaseOfDeploy(state, deploy) !== null ? `Release ${releaseOfDeploy(state, deploy)}` : `Deploy #${deploy.number}`} failed${deploy.summary ? `: ${deploy.summary}` : ""}`,
             options: [],
             at: deploy.finishedAt ?? deploy.requestedAt,
           },

@@ -2,6 +2,7 @@
 // items keep Rigo's test card. Legacy items with no flag read as made before flags existed.
 import { describe, expect, it } from "vite-plus/test";
 
+import { proposed } from "./fixtures/releases.mjs";
 import { auditContext, auditTarget, awaitingAuditList } from "./accountability.mjs";
 import { activityEntry, recordActivity } from "./activity.mjs";
 import { deployGate, itemPassed } from "./releaseBatches.mjs";
@@ -104,14 +105,10 @@ describe("#91: the auditor confirms or disputes", () => {
 
   it("a release batch takes an auditor-confirmed item as passed: Deploy needs no bypass", () => {
     let state = audit(checked(), { item: 1, outcome: "confirm", text: "ok" }, "09:30:00").state;
-    state = step(state, { op: "release-propose", items: [1], summary: "Guard" }, "10:00:00");
+    state = proposed(state, [1], at("10:00:00"), { summary: "Guard" });
     expect(deployGate(state).unpassed).toEqual([]);
     // Awaiting audit isn't passed: the batch would hold it.
-    let waiting = step(
-      checked(),
-      { op: "release-propose", items: [1], summary: "Guard" },
-      "10:00:00",
-    );
+    let waiting = proposed(checked(), [1], at("10:00:00"), { summary: "Guard" });
     expect(deployGate(waiting).unpassed).toEqual([1]);
   });
 

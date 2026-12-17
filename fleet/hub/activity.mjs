@@ -2,8 +2,6 @@
 // each line carries the hub's own stamp, never the caller's: actor (Rigo only when signed in;
 // else an agent's chat, else unattributed), environment (preview or live) and build. Pure.
 
-import { nextReleaseOn } from "./deployPick.mjs";
-
 export const MAX_ACTIVITY = 400;
 // What the Work Items view sends each read: enough for every open card, light on the wire.
 const VIEW_ACTIVITY = 120;
@@ -54,8 +52,8 @@ export function stampFilter(stamp) {
   return null;
 }
 
-// With one rolling release: the press and its changes, by the release's number.
-const NEXT_WHAT = {
+// The press and its changes, by the release's number.
+const RELEASE_WHAT = {
   "deploy-request": (_body, result) => `pressed Deploy on Release ${result?.deploy?.number ?? "?"}`,
   "deploy-cancel": (_body, result) => `undid Release ${result?.deploy?.number ?? "?"}`,
   "release-approve": (_body, result) => `approved Release ${result?.batch?.number ?? "?"}`,
@@ -64,22 +62,14 @@ const NEXT_WHAT = {
   "release-leave-out": () => "left it out of the next release",
   "release-put-back": () => "put it back in the next release",
   "release-add": () => "added it to the next release",
-  "release-propose": () => null,
 };
 const DEPLOY_WHAT = {
-  "deploy-request": () => "asked for a deploy",
-  "deploy-cancel": () => "cancelled the deploy",
   "deploy-start": (text) => withText("deploy started", text),
   "deploy-step": (text) => withText("deploy", text),
   "deploy-wait": (text) => withText("deploy held for Rigo", text),
   "deploy-rollback": (text) => withText("deploy rolled back", text),
   "deploy-done": (text) => withText("deployed", text),
   "deploy-failed": (text) => withText("deploy failed", text),
-  "release-propose": () => "proposed a release batch",
-  "release-approve": () => "approved a release batch",
-  "release-decline": () => "declined a release batch",
-  "release-withdraw": () => "withdrew a release batch",
-  "release-override": (text) => withText("overrode the batch step", text),
 };
 
 const COMMENT_WHAT = {
@@ -98,9 +88,7 @@ export function activityWhat(body, result) {
   // #89: Deploy anyway, Rigo's logged bypass of the must-pass gate.
   if (op === "deploy-request" && body.anyway)
     return withText("asked for a deploy anyway (bypass)", body.anyway.reason);
-  if (op === "release-override" && body.bypass)
-    return withText("approved a batch anyway (bypass)", body.reason);
-  if (nextReleaseOn() && NEXT_WHAT[op]) return NEXT_WHAT[op](body, result);
+  if (RELEASE_WHAT[op]) return RELEASE_WHAT[op](body, result);
   if (DEPLOY_WHAT[op]) return DEPLOY_WHAT[op](body.text ?? body.reason);
   const item = result?.item;
   switch (op) {

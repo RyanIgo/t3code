@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { proposed } from "./fixtures/releases.mjs";
 import { needSnoozeBody, needsList } from "./needs.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
@@ -48,7 +49,7 @@ function everyKind() {
     3,
   );
   s = agent(s, { op: "chat-asks", questions: ["Merge PR #12?"] }, 4);
-  s = agent(s, { op: "release-propose", items: [1], summary: "Bid split" }, 5);
+  s = proposed(s, [1], at(5), { summary: "Bid split" });
   return s;
 }
 
@@ -89,7 +90,7 @@ describe("#108: Later on every Needs you entry", () => {
 
   it("snoozes a failed deploy, and only Rigo snoozes a batch or a deploy", () => {
     let s = agent(emptyItems(), { op: "create", title: "A" }, 1);
-    s = agent(s, { op: "release-propose", items: [1], summary: "A" }, 2);
+    s = proposed(s, [1], at(2), { summary: "A" });
     expect(apply(s, { op: "release-snooze", batch: 1, until: LATER }, 3, "agent").error).toMatch(
       /Only Rigo/,
     );
@@ -110,7 +111,7 @@ describe("#108: Later on every Needs you entry", () => {
 
   it("refuses to snooze a batch Rigo already decided", () => {
     let s = agent(emptyItems(), { op: "create", title: "A" }, 1);
-    s = agent(s, { op: "release-propose", items: [1], summary: "A" }, 2);
+    s = proposed(s, [1], at(2), { summary: "A" });
     s = rigo(s, { op: "release-decline", batch: 1 }, 3);
     expect(apply(s, { op: "release-snooze", batch: 1, until: LATER }, 4, "Rigo").error).toMatch(
       /declined/,

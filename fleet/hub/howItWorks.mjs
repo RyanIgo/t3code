@@ -3,7 +3,7 @@
 // machines' own thread reports, never from what an agent said), each helper's last check-in, the
 // release batches and deploys, and the merges. So Rigo can verify a chat without asking it. Pure.
 
-import { nextReleaseOn, releaseOfDeploy } from "./deployPick.mjs";
+import { releaseOfDeploy } from "./deployPick.mjs";
 import { needsYou, working } from "./chatSummary.mjs";
 
 const OFFLINE_MS = 5 * 60_000;
@@ -235,7 +235,7 @@ export function releasesOf(state) {
     .slice(0, MAX_BATCHES);
   const deploys = (state?.deploys ?? [])
     .map((deploy) => ({
-      number: nextReleaseOn() ? (releaseOfDeploy(state, deploy) ?? deploy.number) : deploy.number,
+      number: releaseOfDeploy(state, deploy) ?? deploy.number,
       status: deploy.status,
       urgency: deploy.urgency ?? null,
       items: deploy.items ?? [],
@@ -250,7 +250,8 @@ export function releasesOf(state) {
     }))
     .toReversed()
     .slice(0, MAX_DEPLOYS);
-  return { batches, deploys, ...(nextReleaseOn() ? { oneNumber: true } : {}) };
+  // A page opened before the hub updated still reads oneNumber.
+  return { batches, deploys, oneNumber: true };
 }
 
 /** GET /fleet/how-it-works?chat=<id>: the whole page for one chat. */
