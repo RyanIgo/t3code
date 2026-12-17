@@ -139,6 +139,7 @@ import {
 } from "./use-thread-detail";
 import { useThreadSelection } from "./use-thread-selection";
 import { enqueueThreadOutboxMessage } from "./thread-outbox";
+import { markTypedSend } from "./typed-sends";
 import { dispatchingQueuedMessageIdsAtom, useThreadOutboxMessages } from "./use-thread-outbox";
 import { threadEnvironment } from "./threads";
 import { useAtomCommand } from "./use-atom-command";
@@ -895,6 +896,9 @@ export function useThreadComposerState(input: {
       resumeCompactionTokens(modelSelection, text, metadata.createdAt) !== null;
     const messageId = MessageId.make(metadata.messageId);
     onWillEnqueue?.();
+    // A redirect answers the pending tool approval, not anything on the hub.
+    if (beforeDispatch === undefined && !compactBeforeSend && followUpDispatchMode !== "queue")
+      markTypedSend(messageId);
     clearThreadComposerError(threadKey);
     const enqueuePromise = enqueueThreadOutboxMessage({
       environmentId: selectedThreadShell.environmentId,
@@ -913,8 +917,6 @@ export function useThreadComposerState(input: {
           ? {}
           : { dispatchMode: followUpDispatchMode }),
       ...(freshContext ? { freshContext: true } : {}),
-      // A redirect answers the pending tool approval, not anything on the hub.
-      ...(beforeDispatch === undefined ? { typed: true } : {}),
       createdAt: metadata.createdAt,
     });
     clearComposerDraftContent(threadKey, { deferAttachmentCleanup: true });

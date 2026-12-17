@@ -25,17 +25,82 @@ const typed = (extra: Partial<Message> = {}): Message => ({
   attachments: [],
   createdBy: "user",
   creationSource: "web",
-  dispatchMode: { type: "queue_after_active" },
+  dispatchMode: { type: "start_immediately" },
   typedAt: "2026-12-17T10:00:00.000Z",
   ...extra,
 });
 
+/** The events a message leaves when the server takes it this way. */
+const taken = (...intents: ReadonlyArray<string>) =>
+  intents.map((inputIntent) => ({
+    event: {
+      type: "turn-item.updated",
+      payload: { type: "user_message", messageId: "m1", inputIntent },
+    },
+  })) as unknown as Parameters<typeof spokeFrom>[1];
+const started = taken("turn_start");
+
 describe("what a client's message says its owner typed", () => {
   it("is the message with its id, from the web, desktop or mobile app", () => {
     const typedAt = Date.parse("2026-12-17T10:00:00.000Z");
-    const spoke = { kind: "message", threadId: "t1", id: "m1", text: "approved", typedAt };
-    expect(spokeFrom(typed(), [], browser)).toEqual(spoke);
-    expect(spokeFrom(typed({ creationSource: "mobile" }), [], browser)).toEqual(spoke);
+    const spoke = {
+      kind: "message",
+      threadId: "t1",
+      id: "m1",
+      text: "approved",
+      typedAt,
+      sentAs: "turn_start",
+    };
+    expect(spokeFrom(typed(), started, browser)).toEqual(spoke);
+    expect(spokeFrom(typed({ creationSource: "mobile" }), started, browser)).toEqual(spoke);
+    expect(spokeFrom(typed({ deliveryIntent: "auto" }), taken("steer"), browser)).toEqual({
+      ...spoke,
+      sentAs: "steer",
+    });
+  });
+
+  describe.each(["approved", "deploy"])("a queued %s is nothing", (text) => {
+    it.each<[string, Partial<Message>]>([
+      ["asked to queue", { dispatchMode: { type: "queue_after_active" } }],
+      [
+        "queued with an intent",
+        { dispatchMode: { type: "queue_after_active" }, deliveryIntent: "auto" },
+      ],
+      ["held for a worktree", { dispatchMode: { type: "defer_start" } }],
+      ["marked as queued", { explicitQueue: true }],
+      ["a mode this doesn't know", { dispatchMode: { type: "later" } as never }],
+      ["an intent this doesn't know", { deliveryIntent: "later" as never }],
+    ])("%s", (_, extra) => {
+      expect(spokeFrom(typed({ text, ...extra }), started, browser)).toBeNull();
+    });
+
+    it("or one the server queued, whatever was asked", () => {
+      for (const events of [
+        taken("queued_turn"),
+        taken("promoted_queued_to_steer"),
+        taken("turn_start", "queued_turn"),
+        taken("later"),
+        [],
+      ])
+        expect(spokeFrom(typed({ text }), events, browser)).toBeNull();
+    });
+
+    it("or a queued one edited, started or steered later", () => {
+      const base = { commandId: CommandId.make("c9"), threadId: ThreadId.make("t1") };
+      const runId = "r1" as never;
+      for (const command of [
+        { ...base, type: "queued-run.edit", runId, text },
+        { ...base, type: "queued-run.start", runId },
+        { ...base, type: "queue.resume" },
+        {
+          ...base,
+          type: "queued-message.promote-to-steer",
+          queuedRunId: runId,
+          targetRunId: runId,
+        },
+      ] satisfies ReadonlyArray<OrchestrationV2Command>)
+        expect(spokeFrom(command, taken("promoted_queued_to_steer", "steer"), browser)).toBeNull();
+    });
   });
 
   it.each<[string, Partial<Message>]>([
@@ -49,11 +114,11 @@ describe("what a client's message says its owner typed", () => {
     ["an empty one", { text: " " }],
     ["an app's or a page's, which no composer sent", { typedAt: undefined }],
   ])("is nothing for %s", (_, extra) => {
-    expect(spokeFrom(typed(extra), [], browser)).toBeNull();
+    expect(spokeFrom(typed(extra), started, browser)).toBeNull();
   });
 
   it("is nothing from the dev credential agents test with", () => {
-    expect(spokeFrom(typed(), [], { subject: "reusable-dev-token-child" })).toBeNull();
+    expect(spokeFrom(typed(), started, { subject: "reusable-dev-token-child" })).toBeNull();
   });
 });
 

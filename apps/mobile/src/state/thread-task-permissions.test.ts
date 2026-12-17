@@ -249,6 +249,7 @@ import { useSelectedThreadRequests } from "./use-selected-thread-requests";
 import { questionAttachmentDraftKey } from "./question-attachments";
 import { startQuestionImagePreparation } from "./question-attachment-preparation";
 import { abortComposerDraftOperations } from "./composerDraftOperations";
+import { takeTypedSend } from "./typed-sends";
 
 const NO_SIDE_CHATS = { startSideChat: async () => false };
 
@@ -262,6 +263,7 @@ beforeEach(() => {
     modelSelection: undefined,
     runtimeMode: undefined,
   };
+  takeTypedSend(MessageId.make("message"));
   state.freshPending = false;
   state.questionDrafts = {};
   state.compactModel = null;
@@ -344,10 +346,10 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ freshContext: true }),
     );
-    expect(state.enqueue).toHaveBeenLastCalledWith(expect.not.objectContaining({ typed: true }));
+    expect(takeTypedSend(MessageId.make("message"))).toBe(false);
     expect(state.setFreshPending).not.toHaveBeenCalled();
     expect(await composer.onSendMessage()).toBe("message");
-    expect(state.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ typed: true }));
+    expect(takeTypedSend(MessageId.make("message"))).toBe(true);
     expect(state.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ freshContext: true }));
     expect(state.setFreshPending).toHaveBeenCalledWith("secondary:thread", false);
   });
@@ -403,6 +405,7 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ compactBeforeSend: true }),
     );
+    expect(takeTypedSend(MessageId.make("message"))).toBe(true);
     state.draft = { ...state.draft, modelSelection: undefined };
     composer.compactBeforeSend?.toggleKeepFullHistory();
     const kept = useThreadComposerState(NO_SIDE_CHATS);
@@ -414,6 +417,7 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).toHaveBeenLastCalledWith(
       expect.objectContaining({ compactBeforeSend: true }),
     );
+    expect(takeTypedSend(MessageId.make("message"))).toBe(false);
     compactAgain.compactBeforeSend?.toggleKeepFullHistory();
     await useThreadComposerState(NO_SIDE_CHATS).onSendMessage();
     expect(state.enqueue).toHaveBeenLastCalledWith(

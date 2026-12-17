@@ -69,6 +69,7 @@ import {
   updateThreadOutboxMessage,
 } from "./thread-outbox";
 import { removeThreadOutboxMessage } from "./thread-outbox-removal";
+import { forgetTypedSends, takeTypedSend } from "./typed-sends";
 import {
   isQueuedThreadCreationSendable,
   resolveThreadOutboxDeliveryAction,
@@ -867,6 +868,7 @@ export function createThreadOutboxDelivery(): {
     queuedMessage: QueuedThreadMessage,
     thread: EnvironmentThreadShell,
   ) {
+    const typedNow = takeTypedSend(queuedMessage.messageId);
     const hasAccess = () =>
       readEnvironmentScope(queuedMessage.environmentId, AuthOrchestrationOperateScope);
     if (!hasAccess()) return;
@@ -1033,7 +1035,7 @@ export function createThreadOutboxDelivery(): {
         createdAt: queuedMessage.createdAt,
         dispatchMode: queuedMessage.dispatchMode ?? "start",
         ...(queuedMessage.freshContext ? { freshContext: true } : {}),
-        ...(queuedMessage.typed ? { typedAt: queuedMessage.createdAt } : {}),
+        ...(typedNow ? { typedAt: queuedMessage.createdAt } : {}),
         resendAfterSocketLoss: false,
       },
     });
@@ -1463,7 +1465,10 @@ export function createThreadOutboxDelivery(): {
       Effect.gen(function* () {
         yield* wake.close;
         const inputs = appAtomRegistry.get(deliveryInputsAtom);
-        const step = nextStep(threadKey, inputs.queuedMessagesByThreadKey[threadKey] ?? [], inputs);
+        const queue = inputs.queuedMessagesByThreadKey[threadKey] ?? [];
+        const step = nextStep(threadKey, queue, inputs);
+        // Offline, behind another message, or held for an edit: it waits, so it is queued.
+        forgetTypedSends(step._tag === "Dispatch" ? queue.slice(1) : queue);
         if (step._tag === "Backoff") {
           scheduleRetry(step.messageId);
           return;
@@ -1497,6 +1502,10 @@ export function createThreadOutboxDelivery(): {
           ),
           Effect.ensuring(Effect.sync(() => finishDispatchingQueuedMessage(step.messageId))),
           Effect.uninterruptible,
+        );
+        // What was sent while this one went out waited behind it.
+        forgetTypedSends(
+          appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom)[threadKey] ?? [],
         );
         if (sent) clearRetry(step.messageId);
         else scheduleRetry(step.messageId);

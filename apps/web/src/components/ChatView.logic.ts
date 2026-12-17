@@ -1483,6 +1483,14 @@ export function planComposerTurn(input: {
     input.freshContext && (input.dispatchMode === "steer" || input.dispatchMode === "restart")
       ? "queue"
       : input.dispatchMode;
+  const turnDispatchMode =
+    compactBeforeSend || (input.sendQueuesBehindSetup && dispatchMode !== "steer")
+      ? ("queue" as const)
+      : dispatchMode;
+  const shouldQueueBehindActiveRun =
+    compactBeforeSend ||
+    input.sendQueuesBehindSetup ||
+    (input.phase === "running" && dispatchMode === "queue");
   return {
     // In worktree mode, require an explicit base branch so we don't silently
     // fall back to local execution when branch selection is missing.
@@ -1498,14 +1506,10 @@ export function planComposerTurn(input: {
         ? input.activeThreadBranch
         : input.plainProjectBaseBranch || "HEAD",
     compactBeforeSend,
-    turnDispatchMode:
-      compactBeforeSend || (input.sendQueuesBehindSetup && dispatchMode !== "steer")
-        ? ("queue" as const)
-        : dispatchMode,
-    shouldQueueBehindActiveRun:
-      compactBeforeSend ||
-      input.sendQueuesBehindSetup ||
-      (input.phase === "running" && dispatchMode === "queue"),
+    turnDispatchMode,
+    shouldQueueBehindActiveRun,
+    /** The message goes to the agent at once, as far as this client can tell. */
+    sendsNow: turnDispatchMode !== "queue" && !shouldQueueBehindActiveRun,
   };
 }
 

@@ -192,7 +192,13 @@ describe("a deleted chat", () => {
 describe("a typed press", () => {
   beforeEach(() => (setRollingSince("2026-12-17T00:00:00.000Z"), setDeployNext(true)));
   afterEach(() => (setRollingSince(null), setDeployNext(false)));
-  const said = (text, extra = {}) => ({ id: "message:m1", at: t(5), text, ...extra });
+  const said = (text, extra = {}) => ({
+    id: "message:m1",
+    at: t(5),
+    text,
+    sentAs: "turn_start",
+    ...extra,
+  });
   /** As the hub does it: decide, make the button's own write, then record it or say why not. */
   const type = (before, text = "approved", extra) => {
     const report = said(text, extra);
@@ -350,6 +356,18 @@ describe("a typed press", () => {
       nothing({ ...one, nextRelease: { ...one.nextRelease, snoozedUntil: t(50) } }, "deploy");
     });
 
+    it.each(["queued_turn", "promoted_queued_to_steer", "later", undefined])(
+      "neither word counts from a message sent as %s, only from one the agent got at once",
+      (sentAs) => {
+        const one = ok(start(), approval(), 1);
+        expect(type(one, "approved", { sentAs }).state).toBe(one);
+        const release = ready();
+        expect(type(release, "deploy", { sentAs }).state).toBe(release);
+        expect(type(one, "approved", { sentAs: "steer" }).press).toBeDefined();
+        expect(type(release, "deploy", { sentAs: "steer" }).press).toBeDefined();
+      },
+    );
+
     it('"approved" never deploys, and "deploy" never approves', () => {
       nothing(ready(), "approved");
       nothing(ok(start(), approval(), 1), "deploy");
@@ -366,6 +384,7 @@ describe("what a machine reports", () => {
   it("takes the earlier of the two clocks, and refuses a report without its age", () => {
     expect(readSpoke({ ...body, at: t(30), ageMs: 60_000 }, now).at).toBe(t(9));
     expect(readSpoke({ ...body, at: t(3), ageMs: 1_000 }, now).at).toBe(t(3));
+    expect(readSpoke({ ...body, at: t(3), ageMs: 1, sentAs: "steer" }, now).sentAs).toBe("steer");
     expect(readSpoke({ ...body, at: t(3) }, now)).toBeNull();
     expect(readSpoke({ ...body, at: t(3), ageMs: -5 }, now)).toBeNull();
   });

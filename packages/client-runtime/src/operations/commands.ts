@@ -218,7 +218,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
   /** Start a new provider session; needs the server's `freshContext` capability. */
   readonly freshContext?: boolean;
-  /** When the user sent this from the chat's own composer. Leave out for app or page messages. */
+  /** When the user sent this from the chat's own composer; never for app, page or queued sends. */
   readonly typedAt?: string;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
@@ -357,11 +357,11 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
   A,
   E,
   R,
->(attempt: Effect.Effect<A, E, R>) {
+>(first: Effect.Effect<A, E, R>, again: Effect.Effect<A, E, R> = first) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   for (let resends = 0; ; resends += 1) {
     const attemptSession = yield* SubscriptionRef.get(supervisor.session);
-    const exit = yield* Effect.exit(attempt);
+    const exit = yield* Effect.exit(resends === 0 ? first : again);
     if (Exit.isSuccess(exit)) return exit.value;
     // Closing the session interrupts the request, which can beat the protocol error.
     const lostTransport =
@@ -392,23 +392,27 @@ const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(functio
   resend: boolean,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  const attempt = dispatch(command).pipe(
-    Effect.timeoutOrElse({
-      duration: MESSAGE_DISPATCH_TIMEOUT,
-      orElse: () =>
-        Effect.fail(
-          new EnvironmentRpcUnavailableError({
-            environmentId: supervisor.target.environmentId,
-            ...translatableMessage(
-              msg("{host} did not confirm the message within 60 seconds.", {
-                host: supervisor.target.label,
-              }),
-            ),
-          }),
-        ),
-    }),
-  );
-  return yield* resend ? resendAfterSocketLoss(attempt) : attempt;
+  const attempt = (sent: typeof command) =>
+    dispatch(sent).pipe(
+      Effect.timeoutOrElse({
+        duration: MESSAGE_DISPATCH_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            new EnvironmentRpcUnavailableError({
+              environmentId: supervisor.target.environmentId,
+              ...translatableMessage(
+                msg("{host} did not confirm the message within 60 seconds.", {
+                  host: supervisor.target.label,
+                }),
+              ),
+            }),
+          ),
+      }),
+    );
+  if (!resend) return yield* attempt(command);
+  // Sent again after a lost connection, it isn't what the user typed just now.
+  const { typedAt: _, ...again } = command;
+  return yield* resendAfterSocketLoss(attempt(command), attempt(again));
 });
 
 const getProjection = (threadId: ThreadId) =>
@@ -955,7 +959,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         ? {}
         : { sourcePlanRef: input.sourceProposedPlan }),
       ...(input.freshContext ? { freshContext: true } : {}),
-      ...(input.typedAt === undefined ? {} : { typedAt: input.typedAt }),
+      ...(input.typedAt === undefined || requestedMode === "queue"
+        ? {}
+        : { typedAt: input.typedAt }),
       ...(requestedMode !== "queue" ? { deliveryIntent: requestedMode } : {}),
       dispatchMode,
     },

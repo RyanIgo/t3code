@@ -475,6 +475,7 @@ describe.each(["on", "off"])("what Rigo typed, answered or deleted (chat tokens 
         text: "approved",
         at: "2999-01-01T00:00:00.000Z", // the hub takes the earlier of this and its own clock
         ageMs: 0,
+        sentAs: "turn_start",
         ...extra,
       },
     });
@@ -511,6 +512,8 @@ describe.each(["on", "off"])("what Rigo typed, answered or deleted (chat tokens 
     await hub.report(ENV_A, KEY_A, [DEV, "thread:third-thread-0090"]);
     await spoke(A, { threadId: "thread:third-thread-0090" });
     await spoke(A, { ageMs: 3_600_000 });
+    await spoke(A, { sentAs: "queued_turn" });
+    await spoke(A, { sentAs: undefined });
     await spoke(A, { text: "approved, but not yet" });
     expect(await open()).toBe(1);
   });
@@ -571,6 +574,7 @@ describe.each(["on", "off"])("what Rigo typed, answered or deleted (chat tokens 
     await write({ op: "comment", item: "#1", kind: "note", text: "Ready" });
     expect((await spoke(THEIRS, { text: "deploy" })).status).toBe(403);
     expect((await spoke(A, { text: "should we deploy?" })).body.pressed).toBeUndefined();
+    await spoke(A, { text: "deploy", sentAs: "queued_turn" });
     expect(await deploys()).toEqual([]);
     const answer = await spoke(A, { text: "deploy", id: "m-deploy" });
     expect(answer.body.pressed).toMatch(/^Deploy on Release /);

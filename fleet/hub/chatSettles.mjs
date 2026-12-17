@@ -21,6 +21,8 @@ import {
 const MAX_SEEN = 50;
 // A typed word is about what he sees now; one that took longer to get here may not be.
 const TYPED_FRESH_MS = 60_000;
+// How the message reached the agent, as its machine says; a queued one is never among these.
+const SENT_NOW = new Set(["turn_start", "steer"]);
 
 /** A question's words only: case, markdown, punctuation and spacing don't make it another one. */
 export const plainWords = (text) =>
@@ -58,7 +60,7 @@ export function readSpoke(body, nowMs) {
   const base = { environmentId, threadId, id: `${body.kind}:${id}`, at, kind: body.kind };
   // The text stays whole: a cut one could read as a plain approval.
   if (body.kind === "message")
-    return typeof body.text === "string" ? { ...base, text: body.text } : null;
+    return typeof body.text === "string" ? { ...base, text: body.text, sentAs: body.sentAs } : null;
   if (body.kind !== "popup" || !Array.isArray(body.questions)) return null;
   const questions = body.questions
     .slice(0, 10)
@@ -194,7 +196,7 @@ const settledSince = (state, typedAt) =>
  */
 export function typedPress(before, report, { threadId, at }) {
   const word = typedWord(report.text);
-  if (!word || !before) return null;
+  if (!word || !before || !SENT_NOW.has(report.sentAs)) return null;
   const state = structuredClone(before);
   // Remembered even when it presses nothing: a repeat must not land on a later, single ask.
   if (seenBefore(state, report.id)) return null;

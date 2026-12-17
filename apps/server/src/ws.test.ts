@@ -43,6 +43,7 @@ import {
   type AuthAccessStreamEvent,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Command,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadShell,
   type OrchestrationProjectShell,
@@ -3342,6 +3343,20 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
     const told: Array<FleetHubSpoke.Spoke> = [];
     const dispatched: Array<string> = [];
     const done = yield* Queue.unbounded<string>();
+    /** A message that started a turn, or the one the server queued. */
+    const taken = (command: OrchestrationV2Command) =>
+      [
+        {
+          event: {
+            type: "turn-item.updated",
+            payload: {
+              type: "user_message",
+              messageId: command.type === "message.dispatch" ? command.messageId : "",
+              inputIntent: command.commandId === "c5" ? "queued_turn" : "turn_start",
+            },
+          },
+        },
+      ] as unknown as ReadonlyArray<OrchestrationV2StoredEvent>;
     const services = Layer.mergeAll(
       layerUnusedConfigRpcServices,
       Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.succeed(true) }),
@@ -3351,7 +3366,7 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
           Effect.sync(() => {
             const replayed = dispatched.includes(command.commandId);
             dispatched.push(command.commandId);
-            return { sequence: 1, storedEvents: [], ...(replayed ? { replayed } : {}) };
+            return { sequence: 1, storedEvents: taken(command), ...(replayed ? { replayed } : {}) };
           }),
       }),
       Layer.mock(FleetHubSpoke.FleetHubSpoke)({
@@ -3405,7 +3420,7 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
             attachments: [],
             createdBy: "user",
             creationSource: "web",
-            dispatchMode: { type: "queue_after_active" },
+            dispatchMode: { type: "start_immediately" },
             typedAt: "2026-12-17T10:00:00.000Z",
             ...extra,
           },
@@ -3416,6 +3431,9 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
     assert.equal(yield* send("2", "c1"), "Success");
     assert.equal(yield* send("3", "c2", { senderThreadId: ThreadId.make("agent") }), "Success");
     assert.equal(yield* send("4", "c3", { creationSource: "server" }), "Success");
+    const queue = { dispatchMode: { type: "queue_after_active" } };
+    assert.equal(yield* send("5", "c4", { text: "deploy", ...queue }), "Success");
+    assert.equal(yield* send("6", "c5", { text: "deploy" }), "Success");
     assert.deepEqual(told, [
       {
         kind: "message",
@@ -3423,6 +3441,7 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
         id: "c1-message",
         text: "approved",
         typedAt: Date.parse("2026-12-17T10:00:00.000Z"),
+        sentAs: "turn_start",
       },
     ]);
   }).pipe(

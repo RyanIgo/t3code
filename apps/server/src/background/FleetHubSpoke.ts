@@ -26,6 +26,10 @@ import { FLEET_ASK_SETTLES_FLAG, releaseFlagOn } from "./fleetReleaseFlags.ts";
 // The hub reads only a plain "approved"; anything longer can't be one and stays on this machine.
 const MAX_TYPED = 40;
 
+/** How a message that went to the agent at once joined the chat. Anything else waited. */
+const SENT_AS = ["turn_start", "steer"] as const;
+type SentAs = (typeof SENT_AS)[number];
+
 export type Spoke =
   | {
       readonly kind: "message";
@@ -34,6 +38,7 @@ export type Spoke =
       readonly text: string;
       /** When Send was pressed: a phone that was offline delivers it long after. */
       readonly typedAt: number;
+      readonly sentAs: SentAs;
     }
   | {
       readonly kind: "popup";
@@ -57,10 +62,11 @@ const TYPED_FIELDS: ReadonlySet<string> = new Set([
   "modelSelection",
   "dispatchMode",
   "deliveryIntent",
-  "explicitQueue",
   "freshContext",
   "typedAt",
 ]);
+
+const INTENTS: ReadonlySet<string | undefined> = new Set([undefined, "auto", "steer", "restart"]);
 
 const CLIENTS: ReadonlySet<string> = new Set(["web", "mobile"]);
 
@@ -70,6 +76,29 @@ const answerText = (answer: unknown): string =>
     : Array.isArray(answer)
       ? answer.filter((entry) => typeof entry === "string").join(", ")
       : "";
+
+/**
+ * How the message was taken, or null when it waits in the queue. The events say it, not just the
+ * request: "start now" in a busy chat can still queue, and a later promotion or edit is another
+ * command, which never comes through here as a message.
+ */
+function sentAs(
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  storedEvents: ReadonlyArray<Pick<OrchestrationV2StoredEvent, "event">>,
+): SentAs | null {
+  if (command.dispatchMode.type !== "start_immediately" || !INTENTS.has(command.deliveryIntent))
+    return null;
+  const intents = storedEvents.flatMap(({ event }) =>
+    event.type === "turn-item.updated" &&
+    event.payload.type === "user_message" &&
+    event.payload.messageId === command.messageId
+      ? [event.payload.inputIntent]
+      : [],
+  );
+  const [first] = intents;
+  const known = SENT_AS.find((intent) => intent === first);
+  return known !== undefined && intents.every((intent) => intent === known) ? known : null;
+}
 
 /** What a client's accepted command says they did, or null when there is nothing to report. */
 export function spokeFrom(
@@ -86,13 +115,15 @@ export function spokeFrom(
     if (!fields.every(([field]) => TYPED_FIELDS.has(field))) return null;
     // Only a chat's own composer says when it was typed; an app's or a page's message doesn't.
     const typedAt = Date.parse(command.typedAt ?? "");
-    if (Number.isNaN(typedAt)) return null;
+    const sent = sentAs(command, storedEvents);
+    if (Number.isNaN(typedAt) || sent === null) return null;
     return {
       kind: "message",
       threadId: command.threadId,
       id: command.messageId,
       text: command.text,
       typedAt,
+      sentAs: sent,
     };
   }
   if (command.type !== "runtime-request.respond" || command.decision === "cancel") return null;
@@ -119,6 +150,7 @@ const Report = Schema.Struct({
   at: Schema.String,
   ageMs: Schema.Number,
   text: Schema.optional(Schema.String),
+  sentAs: Schema.optional(Schema.Literals(SENT_AS)),
   questions: Schema.optional(
     Schema.Array(Schema.Struct({ question: Schema.String, answer: Schema.String })),
   ),

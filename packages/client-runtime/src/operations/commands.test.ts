@@ -340,10 +340,13 @@ describe("V2 environment commands", () => {
         expect(commands.at(-1)).toMatchObject({
           type: "message.dispatch",
           titleSeed: mode,
-          typedAt: "2026-12-17T10:00:00.000Z",
           dispatchMode: { type: expectedType },
           ...(mode === "queue" || mode === "start" ? {} : { deliveryIntent: mode }),
         });
+        const sent = commands.at(-1);
+        expect(sent?.type === "message.dispatch" && sent.typedAt).toBe(
+          mode === "queue" ? undefined : "2026-12-17T10:00:00.000Z",
+        );
       }
       expect(projectionRequests).toEqual([]);
     }).pipe(Effect.provide(layerTestRandom)),
@@ -693,11 +696,17 @@ describe("V2 environment commands", () => {
     },
   ] as const;
 
+  interface TurnSend {
+    readonly method: (typeof turnSends)[number]["method"];
+    readonly send: (commandId: CommandId) => ReturnType<typeof startThreadTurn>;
+  }
+
   const sendFailingFirstAttempt = Effect.fn("TestEnvironmentCommands.sendFailingFirstAttempt")(
-    function* (turnSend: (typeof turnSends)[number], failure: Effect.Effect<never, Refused>) {
+    function* (turnSend: TurnSend, failure: Effect.Effect<never, Refused>) {
       const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches: [] });
       const healthySession = Option.getOrThrow(yield* SubscriptionRef.get(supervisor.session));
       const attempts: string[] = [];
+      const inputs: Array<{ readonly typedAt?: string }> = [];
       const firstAttemptFailed = yield* Deferred.make<void>();
       const healthyMethod = (
         healthySession.client as unknown as Record<
@@ -707,9 +716,10 @@ describe("V2 environment commands", () => {
       )[turnSend.method]!;
       const failingClient = {
         ...healthySession.client,
-        [turnSend.method]: (input: { readonly commandId: CommandId }) =>
+        [turnSend.method]: (input: { readonly commandId: CommandId; readonly typedAt?: string }) =>
           Effect.gen(function* () {
             attempts.push(input.commandId);
+            inputs.push(input);
             if (attempts.length > 1) return yield* healthyMethod(input);
             yield* SubscriptionRef.set(supervisor.session, Option.none());
             yield* Deferred.succeed(firstAttemptFailed, undefined);
@@ -731,7 +741,7 @@ describe("V2 environment commands", () => {
         supervisor.session,
         Option.some({ ...healthySession, client: failingClient }),
       );
-      return { exit: yield* Fiber.await(sendFiber), attempts };
+      return { exit: yield* Fiber.await(sendFiber), attempts, inputs };
     },
   );
 
@@ -745,6 +755,38 @@ describe("V2 environment commands", () => {
       expect(attempts).toEqual(["command-turn-send", "command-turn-send"]);
       expect(Exit.isSuccess(exit)).toBe(true);
     }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect.each(["approved", "deploy"])(
+    "a typed %s sent again after a lost connection no longer says when it was typed",
+    (text) =>
+      Effect.gen(function* () {
+        const { exit, inputs } = yield* sendFailingFirstAttempt(
+          {
+            method: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+            send: (commandId) =>
+              startThreadTurn({
+                commandId,
+                threadId: v2ThreadId,
+                message: {
+                  messageId: MessageId.make(commandId),
+                  role: "user",
+                  text,
+                  attachments: [],
+                },
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                typedAt: "2026-12-17T10:00:00.000Z",
+              }),
+          },
+          Effect.failCause(Cause.interrupt()),
+        );
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(inputs.map((input) => input.typedAt)).toEqual([
+          "2026-12-17T10:00:00.000Z",
+          undefined,
+        ]);
+      }).pipe(Effect.provide(layerTestRandom)),
   );
 
   it.effect("doesn't resend a new thread's first message the server refused", () =>

@@ -1464,10 +1464,12 @@ describe("planComposerTurn", () => {
       activeMessageCount: 3,
       phase: "running" as const,
     };
-    expect(planComposerTurn({ ...running, dispatchMode: "queue" }).shouldQueueBehindActiveRun).toBe(
-      true,
-    );
+    expect(planComposerTurn({ ...running, dispatchMode: "queue" })).toMatchObject({
+      shouldQueueBehindActiveRun: true,
+      sendsNow: false,
+    });
     expect(planComposerTurn({ ...running, dispatchMode: "steer" })).toMatchObject({
+      sendsNow: true,
       shouldQueueBehindActiveRun: false,
       baseBranchForWorktree: null,
     });
@@ -1476,6 +1478,7 @@ describe("planComposerTurn", () => {
     ).toMatchObject({
       turnDispatchMode: "steer",
       shouldQueueBehindActiveRun: true,
+      sendsNow: false,
     });
     // A fresh session cannot join the running turn, and a stale one is not compacted first.
     expect(

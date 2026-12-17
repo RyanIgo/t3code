@@ -185,6 +185,7 @@ import { dispatchingQueuedMessageIdsAtom, editingQueuedMessageIdsAtom } from "./
 
 const sendingMessageIds = () => Object.keys(appAtomRegistry.get(dispatchingQueuedMessageIdsAtom));
 import { createThreadOutboxDelivery } from "./threadOutboxDelivery";
+import { markTypedSend } from "./typed-sends";
 import { workspaceConnections } from "./workspace";
 
 const message = (overrides: Partial<QueuedThreadMessage> = {}): QueuedThreadMessage => ({
@@ -682,15 +683,46 @@ describe("compaction before a queued send", () => {
   });
 });
 
-it("says when a composer message was typed, however late it is delivered", async () => {
-  setOperateGrant("secondary", true);
-  await state.manager.enqueue(message({ typed: true }));
-  await runDrain();
-  expect(state.start.mock.calls[0]?.[0].input.typedAt).toBe(message({}).createdAt);
-  state.start.mockClear();
-  await state.manager.enqueue(message({}));
-  await runDrain();
-  expect(state.start.mock.calls[0]?.[0].input).not.toHaveProperty("typedAt");
+describe.each(["approved", "deploy"])("a typed %s on the phone", (text) => {
+  const typed = (id = "message") => {
+    const queued = message({ text, messageId: MessageId.make(id), commandId: CommandId.make(id) });
+    markTypedSend(queued.messageId);
+    return queued;
+  };
+  const stamps = () => state.start.mock.calls.map(([call]) => call.input.typedAt);
+
+  it("says when it was typed if it goes out at once, and nothing for another message", async () => {
+    setOperateGrant("secondary", true);
+    await state.manager.enqueue(typed());
+    await runDrain();
+    await state.manager.enqueue(message({ text }));
+    await runDrain();
+    expect(stamps()).toEqual([message().createdAt, undefined]);
+  });
+
+  it("doesn't once it waited offline", async () => {
+    await state.manager.enqueue(typed());
+    startDelivery();
+    expect(state.start).not.toHaveBeenCalled();
+    const drained = runDrain();
+    setOperateGrant("secondary", true);
+    await drained;
+    expect(stamps()).toEqual([undefined]);
+  });
+
+  it("doesn't when sent again after a failure, or behind another message", async () => {
+    setOperateGrant("secondary", true);
+    await state.manager.enqueue(typed());
+    await state.manager.enqueue(typed("behind"));
+    state.start.mockResolvedValueOnce(
+      AsyncResult.failure(Cause.fail(new Error("Socket is not connected"))),
+    );
+    await runDrain();
+    state.cleanups.splice(0).forEach((cleanup) => cleanup());
+    await runDrain();
+    await vi.waitFor(() => expect(remaining()).toEqual([]));
+    expect(stamps()).toEqual([message().createdAt, undefined, undefined]);
+  });
 });
 
 describe("queued delivery timing", () => {

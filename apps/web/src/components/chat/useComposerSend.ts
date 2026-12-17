@@ -455,6 +455,7 @@ export function useComposerSend(input: ComposerSendInput) {
     },
   ) => {
     e?.preventDefault();
+    const pressedAt = new Date().toISOString();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
@@ -1069,6 +1070,7 @@ export function useComposerSend(input: ComposerSendInput) {
       compactBeforeSend,
       turnDispatchMode,
       shouldQueueBehindActiveRun,
+      sendsNow,
     } = planComposerTurn({
       messageText: messageTextForSend,
       sendQueuesBehindSetup,
@@ -1658,8 +1660,10 @@ export function useComposerSend(input: ComposerSendInput) {
           ...(freshArm === undefined ? {} : { freshContext: true }),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
-          // A redirect answers the pending tool approval, not anything on the hub.
-          ...(approvalsToDecline.length > 0 ? {} : { typedAt: messageCreatedAt }),
+          // A redirect answers the pending tool approval, and a detached send goes out after he left.
+          ...(sendsNow && approvalsToDecline.length === 0 && detachedOverride === undefined
+            ? { typedAt: pressedAt }
+            : {}),
         },
       });
       if (backgroundThreadRef) {
