@@ -52,7 +52,7 @@
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
     "2e53cbbe7eea": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Repos in your own order: drag them in the side panel's All repos and every list of repos follows, on the computer and the phone; left and right arrows beside the repo drop-down step through them",
       "item": "#195 Order the repos once, by dragging, and step between them with arrows"
     }
