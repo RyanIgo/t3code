@@ -60,6 +60,9 @@ import { TypeChip } from "../rowTypes/TypeChip";
 import { PanelTitle, useInlinePanel } from "./panelTitle";
 import { RemindAtComputer } from "./RemindAtComputer";
 import { Tip } from "../TipButton";
+import { canSnooze, ME_LIST_FLAG } from "../meList/meList.logic";
+import { StepList } from "../meList/StepList";
+import { useReleaseFlag } from "../releaseFlags";
 import { useRepoLinks } from "../useRepoLinks";
 
 /**
@@ -124,8 +127,8 @@ export function NeedSheetContent({
 }
 
 /** Snooze a row by its own record (a Work Item block, a ticket) or by its row key. */
-function snoozeFor(row: UrgentRow, until: Date): Promise<unknown> {
-  if (row.kind === "need" && (row.need.item || row.need.chatAsk !== undefined))
+function snoozeFor(row: UrgentRow, until: Date, ownRecord = false): Promise<unknown> {
+  if (row.kind === "need" && (ownRecord || row.need.item || row.need.chatAsk !== undefined))
     return snooze({ need: row.need }, until);
   if (row.kind === "hotfix") return snooze({ ticket: row.ticket }, until);
   const key = rowSnoozeKey(row)!;
@@ -570,6 +573,8 @@ function NeedSheetBody({
       .finally(() => setBusy(false));
   };
   const [closing, setClosing] = useState(false);
+  // Every entry is put off by its own record, so the list's number follows; what can't be isn't offered.
+  const meList = useReleaseFlag(ME_LIST_FLAG);
   // #84, #87: the deployed notice is an FYI that clears once Rigo has actually seen it: the
   // page visible and the sheet on screen a few seconds.
   const seenRef = useRef<HTMLSpanElement>(null);
@@ -610,6 +615,9 @@ function NeedSheetBody({
       <NeedWhyRec why={need.why} rec={need.rec} />
       <NeedChoices choices={need.choices} changes={need.changes} alsoFrom={need.alsoFrom} />
       <NeedLinks links={need.links} />
+      {meList && need.steps && need.steps.length > 0 ? (
+        <StepList entry={need.id} steps={need.steps} />
+      ) : null}
       <p className="text-xs text-muted-foreground">{timeAgo(need.at, props.now)}</p>
       {computer ? (
         <div className="flex items-start gap-2 rounded-lg border border-dashed bg-muted/40 p-3 text-sm">
@@ -653,18 +661,20 @@ function NeedSheetBody({
       {(need.item || need.chatAsk !== undefined) && need.stalled !== true ? (
         <ReplyBox busy={busy} onSend={answer} placeholder="Or reply in your own words…" />
       ) : null}
-      <SnoozeButtons
-        now={props.now}
-        busy={busy}
-        onSnooze={(until) => {
-          setBusy(true);
-          void snoozeFor(props.row, until)
-            .then(() => refreshNeeds())
-            .then(props.onClose)
-            .catch(failToast)
-            .finally(() => setBusy(false));
-        }}
-      />
+      {!meList || canSnooze(need) ? (
+        <SnoozeButtons
+          now={props.now}
+          busy={busy}
+          onSnooze={(until) => {
+            setBusy(true);
+            void snoozeFor(props.row, until, meList)
+              .then(() => refreshNeeds())
+              .then(props.onClose)
+              .catch(failToast)
+              .finally(() => setBusy(false));
+          }}
+        />
+      ) : null}
       {!atComputer && !computer && need.item && need.kind === "question" ? (
         <Button
           variant="ghost"
@@ -712,7 +722,7 @@ function NeedSheetBody({
         />
       ) : null}
       <div className="grid grid-cols-2 gap-1.5">
-        {need.batch === undefined ? (
+        {need.batch === undefined && !(meList && need.chatWaiting !== undefined) ? (
           <Button variant="outline" size="lg" className="h-11" disabled={busy} onClick={dismiss}>
             <XIcon /> Dismiss
           </Button>

@@ -442,6 +442,7 @@ export function PhoneItemsPage(props: {
             <AgentAsksView
               phone
               asks={meta.asks}
+              threadId={threadId}
               onAnswer={(question, answer) =>
                 changeWorkItems(threadId, {
                   op: "answer",
@@ -510,6 +511,7 @@ export function PhoneItemsPage(props: {
                 <AgentAsksRow
                   phone
                   asks={meta.asks}
+                  threadId={threadId}
                   active={false}
                   onSelect={() => setOpenId(AGENT_ASKS_ID)}
                 />

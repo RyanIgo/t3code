@@ -24,7 +24,7 @@ export function useOneList(): OneList {
   });
 }
 
-const WORD_TONE: Record<NeedWord, string> = {
+export const WORD_TONE: Record<NeedWord, string> = {
   fix: "bg-destructive/12 text-destructive",
   approve: "bg-warning/15 text-warning-foreground",
   answer: "bg-guest/15 text-guest-foreground",

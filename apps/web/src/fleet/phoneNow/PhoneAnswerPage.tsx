@@ -14,6 +14,8 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import { chatHref, itemHref } from "../fleetLinks";
+import { ME_LIST_FLAG } from "../meList/meList.logic";
+import { StepList } from "../meList/StepList";
 import { NeedLinks } from "../needs/NeedLinks";
 import { EntryFeedback, EntryHistoryList, RewritingTag } from "../needs/EntryFeedback";
 import { ENTRY_HISTORY_FLAG } from "../needs/entryFeedback.logic";
@@ -146,6 +148,7 @@ export function AnswerRun(props: {
   readonly onDone?: () => void;
 }) {
   const leftCard = useReleaseFlag(LEFT_CARD_FLAG);
+  const meList = useReleaseFlag(ME_LIST_FLAG);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [answered, setAnswered] = useState<ReadonlyArray<string>>([]);
   const [choice, setChoice] = useState<string | null>(null);
@@ -328,6 +331,9 @@ export function AnswerRun(props: {
                     </p>
                   ) : null}
                   <NeedLinks links={ask.links} />
+                  {meList && ask.steps && ask.steps.length > 0 ? (
+                    <StepList entry={ask.id} steps={ask.steps} />
+                  ) : null}
                   {ask.options.length > 0 ? (
                     <div className="flex flex-col gap-2">
                       {ask.options.map((option, index) => {

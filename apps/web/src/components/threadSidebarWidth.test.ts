@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  ME_LIST_SIDEBAR_DEFAULT_WIDTH,
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
   resolveThreadSidebarMaximumWidth,
@@ -27,5 +28,10 @@ describe("thread sidebar width", () => {
     const sidebarWidth = resolveInitialThreadSidebarWidth(null);
     expect(renderedWidth(sidebarWidth, 840)).toBe(208);
     expect(renderedWidth(sidebarWidth, 1638)).toBe(256);
+  });
+
+  it("opens the Me list wider, unless a width was chosen", () => {
+    expect(resolveInitialThreadSidebarWidth(null, ME_LIST_SIDEBAR_DEFAULT_WIDTH)).toBe(360);
+    expect(resolveInitialThreadSidebarWidth(300, ME_LIST_SIDEBAR_DEFAULT_WIDTH)).toBe(300);
   });
 });

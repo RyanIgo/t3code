@@ -169,8 +169,11 @@ export function ReplyBox(props: {
   readonly placeholder?: string;
   readonly busy: boolean;
   readonly sendLabel?: string;
+  /** One line that grows, with small buttons: for a narrow column at a computer. */
+  readonly compact?: boolean;
   readonly onSend: (text: string) => void;
 }) {
+  const buttonSize = props.compact ? "icon-sm" : "icon-xl";
   const [text, setText] = useState("");
   const dictation = useDictation((spoken) =>
     setText((current) => (current ? `${current} ${spoken}` : spoken)),
@@ -190,13 +193,14 @@ export function ReplyBox(props: {
         value={text}
         onChange={(event) => setText(event.target.value)}
         placeholder={props.placeholder ?? "Or reply in your own words"}
-        className="min-h-11 flex-1"
+        className={cn("flex-1", !props.compact && "min-h-11")}
+        {...(props.compact ? { size: "sm" as const, rows: 1 } : {})}
       />
       {dictation.supported ? (
         <Tip tip={dictation.listening ? "Stop dictating" : "Dictate"}>
           <Button
             type="button"
-            size="icon-xl"
+            size={buttonSize}
             variant={dictation.listening ? "destructive" : "outline"}
             aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
             onClick={dictation.toggle}
@@ -208,7 +212,7 @@ export function ReplyBox(props: {
       <Tip tip={props.sendLabel ?? "Send"}>
         <Button
           type="submit"
-          size="icon-xl"
+          size={buttonSize}
           aria-label={props.sendLabel ?? "Send"}
           disabled={props.busy || !text.trim()}
         >
