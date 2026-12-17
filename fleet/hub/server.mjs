@@ -28,6 +28,17 @@ import {
   findingsView,
 } from "./accountability.mjs";
 import {
+  findingsDue,
+  findingsOf,
+  findingState,
+  findingChat,
+  planFindings,
+  recheckFinding,
+  replyFinding,
+  stillOpen,
+} from "./findingRoutes.mjs";
+import { idleItemsChats, planIdleItems } from "./idleItems.mjs";
+import {
   activityEntry,
   activityView,
   actorOf,
@@ -493,7 +504,8 @@ const hubNeeds = (doc, chats) => [
   ...hubLoad.needs(),
   ...hubMemory.needs(),
   ...storeNeeds(notes.status(), new Date().toISOString()),
-  ...accountabilityNeeds(doc, chats),
+  // With the flag a finding goes to its agent, never on Rigo's list (findingRoutes.mjs).
+  ...(HUB_FLAGS.findingsToAgents ? [] : accountabilityNeeds(doc, chats)),
   ...loginExpiryNeeds(catalogText, Date.now()),
   ...(CHAT_TOKENS_ON ? machineKeyNeeds(machineKeys) : []),
 ];
@@ -1441,6 +1453,48 @@ async function pagesDelivered(ids) {
     }
   });
 }
+/** How long after a start a chat no machine reports counts as gone, not just unheard from. */
+const CHATS_KNOWN_MS = Number(process.env.HUB_CHATS_KNOWN_MS) || 10 * 60_000;
+const startedAt = Date.now();
+/** Where the chats are, for sending each auditor finding to its agent (findingRoutes.mjs). */
+function findingPlaces(nowMs) {
+  const doc = notesDocument();
+  const index = threadIndex(reportsNow(), nowMs);
+  return {
+    presence: chatPresence(chatReports.values()),
+    settled: nowMs - startedAt >= CHATS_KNOWN_MS,
+    nowMs,
+    apps: projectAppsNow(),
+    appOf: (threadId) => chatAppFor(doc, threadId),
+    developerOf: (current, app) => liveChatNow()(current, app, "developer"),
+    parentOf: (threadId) =>
+      parentChat(threadId, { workItems: doc.workItems, threads: index, work: doc.work }),
+    canWake: hubWakes,
+  };
+}
+/** When each chat's machine last took a hub message, so the next one waits for the turn it starts. */
+const wakeTakenAt = new Map();
+/** Findings to send, and dev threads idle on New items: worked out after the other wakes. */
+async function planAgentNudges() {
+  if (!HUB_FLAGS.findingsToAgents) return;
+  const nowMs = Date.now();
+  const places = findingPlaces(nowMs);
+  const due = findingsDue(notesDocument(), places);
+  const threads = threadIndex(reportsNow(), nowMs);
+  const options = {
+    nowMs,
+    canWake: hubWakes,
+    collectedMs: (threadId) => wakeTakenAt.get(threadId) ?? 0,
+  };
+  const idleChats = idleItemsChats(notesDocument(), threads, options);
+  if (due.routes.length + due.wakes.length + idleChats.length === 0) return;
+  await notes.change((doc, at) => {
+    const sent = planFindings(doc, places, at);
+    if (sent.routes.length + sent.wakes.length > 0) log("auditor findings sent", sent);
+    const told = idleChats.filter((chat) => planIdleItems(doc, chat, threads, options, at));
+    if (told.length > 0) log("idle dev threads told of their New items", { chats: told });
+  }, "hub");
+}
 async function planWakes() {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
@@ -1505,8 +1559,14 @@ async function planWakes() {
     }
   }, "hub");
 }
+let planning = false;
 setInterval(() => {
-  planWakes().catch((error) => log("wake planning failed", { error: String(error) }));
+  if (planning) return;
+  planning = true;
+  planWakes()
+    .then(planAgentNudges)
+    .catch((error) => log("wake planning failed", { error: String(error) }))
+    .finally(() => (planning = false));
 }, 5000);
 
 // Phone alerts (#55): a new entry on the Needs you list pushes to the phones that turned them on.
@@ -1729,7 +1789,9 @@ async function handleDesk(pathname, req, res) {
     );
     await pagesDelivered(ids);
     await notes.change((doc) => {
-      for (const state of Object.values(doc.workItems ?? {})) {
+      for (const [threadId, state] of Object.entries(doc.workItems ?? {})) {
+        if ([state?.wake, ...(state?.phoneWakes ?? [])].some((wake) => wake && ids.has(wake.id)))
+          wakeTakenAt.set(threadId, Date.now());
         if (state?.wake && ids.has(state.wake.id)) delete state.wake;
         if (state?.phoneWakes?.some((wake) => ids.has(wake.id)))
           state.phoneWakes = state.phoneWakes.filter((wake) => !ids.has(wake.id));
@@ -2360,6 +2422,8 @@ async function handleWorkItems(pathname, req, res, login) {
       runs: itemRuns(threadId, doc.workItems?.[threadId], threadIndex(reportsNow(), Date.now())),
       ...activityWithChats(doc.workItems?.[threadId], threadId),
       hubFlags: HUB_FLAGS,
+      // The auditor's open findings this chat has to answer.
+      ...(HUB_FLAGS.findingsToAgents ? { findings: findingsOf(doc, threadId) } : {}),
       hubWakes: hubWakes(threadId),
       // #84: batches other chats' dev threads handed this chat as their release helper (the guard).
       releaseHandoffs: releaseHandoffs(doc.workItems, threadId),
@@ -3114,6 +3178,25 @@ async function handleMachineKeys(pathname, req, res) {
   return true;
 }
 
+/** A chat's write to the Accountability list: its body and the chat it came from, or why not. */
+async function accountabilityWrite(req, where) {
+  const refused = chatTrustError(req, where);
+  if (refused) return { refused };
+  const sender = senderOf(req.headers);
+  const body = withSender(await readJsonBody(req), sender);
+  return {
+    body,
+    actor: actorOf(body),
+    refused: senderError({ sender, body, owner: null, helpers: new Set() }),
+  };
+}
+/** Whether this chat is the auditor Rigo allowed. */
+const isAuditor = (chat) =>
+  Boolean(chat) &&
+  (RULES_ON
+    ? hubAuditor(notesDocument()) === chat
+    : notesDocument().work?.[chat]?.role === "auditor");
+
 // #80: the Accountability list. GET /fleet/accountability/findings (open + recent closed), POST
 // it to file one (the auditor only), POST /findings/<id> to close one (Rigo's page only), GET
 // /summary?since= (counts for the Friday review), GET /context?since= (an auditor run's bundle;
@@ -3127,27 +3210,31 @@ async function handleAccountability(pathname, req, res, login) {
     const doc = notesDocument();
     const chats = reportedChats();
     const view = findingsView(doc);
+    const routed = HUB_FLAGS.findingsToAgents;
+    const agentOf = (finding) => {
+      const chat = findingChat(doc, finding);
+      const place = chat ? chats.get(chat) : null;
+      return {
+        state: findingState(finding),
+        agentChat: chat,
+        agentTitle: place?.title ?? null,
+        agentEnvironmentId: place?.environmentId ?? null,
+      };
+    };
     const named = (finding) => ({
       ...finding,
+      ...(routed ? agentOf(finding) : {}),
       chatTitle: finding.chat ? (chats.get(finding.chat)?.title ?? null) : null,
       chatEnvironmentId: finding.chat ? (chats.get(finding.chat)?.environmentId ?? null) : null,
     });
-    send(res, 200, { open: view.open.map(named), closed: view.closed.map(named) });
+    send(res, 200, { open: view.open.map(named), closed: view.closed.map(named), routed });
     return true;
   }
   if (pathname === "/fleet/accountability/findings" && req.method === "POST") {
-    const untrusted = chatTrustError(req, "findings");
-    if (untrusted) return (send(res, 403, { error: untrusted }), true);
-    const body = withSender(await readJsonBody(req), senderOf(req.headers));
     // #86: the auditor files as itself, never as another chat.
-    const refused = senderError({
-      sender: senderOf(req.headers),
-      body,
-      owner: null,
-      helpers: new Set(),
-    });
+    const { body, actor, refused } = await accountabilityWrite(req, "findings");
     if (refused) return (send(res, 403, { error: refused }), true);
-    const stamp = auditorStamp(actorOf(body), {
+    const stamp = auditorStamp(actor, {
       environment: HUB_ENVIRONMENT,
       build: HUB_BUILD,
     });
@@ -3166,21 +3253,9 @@ async function handleAccountability(pathname, req, res, login) {
   }
   if (pathname === "/fleet/accountability/audit" && req.method === "POST") {
     // #91: the auditor confirms or disputes a plumbing item's agent check (auditor role only).
-    const untrusted = chatTrustError(req, "audit");
-    if (untrusted) return (send(res, 403, { error: untrusted }), true);
-    const body = withSender(await readJsonBody(req), senderOf(req.headers));
-    const refused = senderError({
-      sender: senderOf(req.headers),
-      body,
-      owner: null,
-      helpers: new Set(),
-    });
+    const { body, actor: auditor, refused } = await accountabilityWrite(req, "audit");
     if (refused) return (send(res, 403, { error: refused }), true);
-    const auditor = actorOf(body);
-    const isAuditor = RULES_ON
-      ? hubAuditor(notesDocument()) === auditor
-      : notesDocument().work?.[auditor]?.role === "auditor";
-    if (!auditor || !isAuditor)
+    if (!isAuditor(auditor))
       return (
         send(res, 403, {
           error: "Only the auditor confirms or disputes a check (desk.mjs role auditor first).",
@@ -3221,6 +3296,37 @@ async function handleAccountability(pathname, req, res, login) {
     send(res, outcome.error ? 400 : 200, outcome);
     return true;
   }
+  const answer = /^\/fleet\/accountability\/findings\/([\w-]{1,40})\/(reply|recheck)$/.exec(
+    pathname,
+  );
+  if (answer && req.method === "POST") {
+    // The agent answers its finding; only the auditor Rigo allowed closes it or sends it back.
+    if (!HUB_FLAGS.findingsToAgents)
+      return (
+        send(res, 404, {
+          error: "This hub doesn't take answers to findings yet; Rigo closes them.",
+        }),
+        true
+      );
+    const { body, actor, refused } = await accountabilityWrite(req, "findings");
+    if (refused) return (send(res, 403, { error: refused }), true);
+    if (answer[2] === "recheck" && !isAuditor(actor))
+      return (
+        send(res, 403, {
+          error:
+            "Only the auditor closes a finding or sends it back (desk.mjs role auditor first).",
+        }),
+        true
+      );
+    const write = { ...body, finding: answer[1] };
+    const result = await changeProjects(login, (doc, at) =>
+      answer[2] === "reply"
+        ? replyFinding(doc, write, { at, chat: actor && currentChat(doc, actor) })
+        : recheckFinding(doc, write, { at, auditor: actor }),
+    );
+    send(res, result?.error ? 400 : 200, result);
+    return true;
+  }
   const close = /^\/fleet\/accountability\/findings\/([\w-]{1,40})$/.exec(pathname);
   if (close && req.method === "POST") {
     const body = await readJsonBody(req);
@@ -3241,7 +3347,12 @@ async function handleAccountability(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/accountability/summary" && req.method === "GET") {
-    send(res, 200, findingsSummary(notesDocument(), since, reportedChats()));
+    const doc = notesDocument();
+    const chats = reportedChats();
+    send(res, 200, {
+      ...findingsSummary(doc, since, chats),
+      ...(HUB_FLAGS.findingsToAgents ? { stillOpen: stillOpen(doc, chats) } : {}),
+    });
     return true;
   }
   if (pathname === "/fleet/accountability/context" && req.method === "GET") {

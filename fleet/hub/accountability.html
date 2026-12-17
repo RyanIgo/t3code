@@ -169,7 +169,7 @@
         <h1>Accountability</h1>
         <span class="muted" id="status">Loading…</span>
       </header>
-      <div class="note">
+      <div class="note" id="about">
         The auditor checks what agents said against what happened (merge commits, "it's live", the
         release contract, promises in replies). Contract breaks and false claims are also on your
         Needs you list. Mark each one <b>Resolved</b> when it's handled, or <b>Wrong</b> when the
@@ -206,6 +206,39 @@
         /^https?:\/\//.test(text)
           ? `<a href="${esc(text)}" target="_blank" rel="noopener">${esc(text)}</a>`
           : esc(text);
+      const ABOUT_ROUTED =
+        "The auditor checks what agents said against what happened. Each finding goes to the agent it is about, which fixes or disputes it; the auditor re-checks and closes it. Nothing here waits on you: an agent asks you only when a fix needs your decision. You can still close one yourself.";
+      const STATE = {
+        "no-agent": ["No agent found", "warn", "It stays here until one can take it."],
+        "with-agent": ["With the agent", "info", "Not answered yet."],
+        "sent-back": ["Sent back", "warn", "The auditor wasn't satisfied; the agent has it again."],
+        answered: ["Answered", "ok", "Waiting for the auditor's re-check."],
+      };
+      const lineOf = (name, html) =>
+        `<div class="line"><span>${name}</span><span style="flex:1;min-width:0;overflow-wrap:anywhere">${html}</span></div>`;
+
+      /** Who has it and what was said back, when the hub sends findings to their agents. */
+      function agentLines(f) {
+        if (!data.routed || f.status !== "open") return "";
+        const [word, tone, more] = STATE[f.state] ?? STATE["no-agent"];
+        const name = esc(f.agentTitle || f.agentChat || "");
+        const to = f.agentChat
+          ? f.agentEnvironmentId
+            ? `<a href="/${encodeURIComponent(f.agentEnvironmentId)}/${encodeURIComponent(f.agentChat)}" target="_blank" rel="noopener">${name}</a>`
+            : name
+          : "";
+        return (
+          lineOf("Status", `<b class="${tone}">${word}</b> <span class="muted">${more}</span>`) +
+          (to && f.agentChat !== f.chat ? lineOf("Sent to", to) : "") +
+          (f.sentBack ? lineOf("Auditor said", esc(f.sentBack.text)) : "") +
+          (f.reply
+            ? lineOf(
+                f.reply.outcome === "fixed" ? "Agent fixed it" : "Agent disputes",
+                `${esc(f.reply.text)}${f.reply.evidence ? `<pre>${esc(f.reply.evidence)}</pre>` : ""}`,
+              )
+            : "")
+        );
+      }
       let data = { open: [], closed: [] };
       let tab = "open";
       let busy = false;
@@ -220,7 +253,7 @@
           : "";
         const closed =
           f.status !== "open"
-            ? `<div class="line"><span>${f.status === "wrong" ? "Marked wrong" : "Resolved"}</span><span class="muted">${esc(when(f.closedAt))}${f.note ? ` · ${esc(f.note)}` : ""}</span></div>`
+            ? `<div class="line"><span>${f.status === "wrong" ? "Marked wrong" : "Resolved"}</span><span class="muted">${esc(when(f.closedAt))}${f.closedBy === "auditor" ? " by the auditor" : ""}${f.note ? ` · ${esc(f.note)}` : ""}</span></div>`
             : "";
         const actions =
           f.status === "open"
@@ -231,6 +264,7 @@
           <p style="margin:8px 0 0;font-weight:600">${esc(f.claim)}</p>
           <div class="line"><span>Origin</span><span>${linkOrText(f.origin)}</span></div>
           ${chat ? `<div class="line"><span>Chat</span><span>${chat}</span></div>` : ""}
+          ${agentLines(f)}
           <pre>${esc(f.evidence)}</pre>
           ${closed}${actions}
         </div>`;
@@ -256,7 +290,8 @@
               r.json(),
             ),
           ]);
-          data = { open: list.open ?? [], closed: list.closed ?? [] };
+          data = { open: list.open ?? [], closed: list.closed ?? [], routed: list.routed === true };
+          if (data.routed) $("about").textContent = ABOUT_ROUTED;
           $("summary").textContent = summary.total
             ? `Last 7 days: ${summary.total} found · ${summary.open} open · ${summary.resolved} resolved · ${summary.wrong} marked wrong`
             : "Last 7 days: nothing found.";

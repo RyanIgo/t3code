@@ -10,7 +10,14 @@ import { agentAskCards } from "../meList/meList.logic";
 import { useNeeds } from "../needs/needsData";
 import { useRepoLinks } from "../useRepoLinks";
 import { Linked } from "./LinkedText";
-import { agentAsksLine, type ItemComment, openAgentAsks, type WorkItem } from "./workItems";
+import { AgentFindings, findingsLine, useAgentFindings } from "./AgentFindings";
+import {
+  type AgentFinding,
+  agentAsksLine,
+  type ItemComment,
+  openAgentAsks,
+  type WorkItem,
+} from "./workItems";
 
 /** What "Skip / decide later" sends: the hub keeps the question open, it is not a decision (#75). */
 const SKIP_ANSWER = "Skip / decide later";
@@ -36,6 +43,7 @@ function useChatAsks(asks: WorkItem | null, threadId: string) {
  */
 export function AgentAsksRow(props: {
   readonly asks: WorkItem | null;
+  readonly findings?: ReadonlyArray<AgentFinding> | undefined;
   readonly threadId: string;
   readonly active: boolean;
   readonly onSelect: () => void;
@@ -43,6 +51,7 @@ export function AgentAsksRow(props: {
   readonly phone?: boolean;
 }) {
   const { total: open } = useChatAsks(props.asks, props.threadId);
+  const findings = useAgentFindings(props.findings);
   return (
     <button
       type="button"
@@ -61,6 +70,11 @@ export function AgentAsksRow(props: {
         <span className="block truncate text-2xs text-muted-foreground">
           {open > 0 ? `${open} waiting on you` : agentAsksLine(props.asks)}
         </span>
+        {findings.length > 0 ? (
+          <span className="block truncate text-2xs text-muted-foreground">
+            {findingsLine(findings)}
+          </span>
+        ) : null}
       </span>
       {open > 0 ? (
         <span className="rounded-full bg-warning/15 px-1.5 text-2xs text-warning">answer</span>
@@ -139,11 +153,13 @@ function AskCard(props: {
  */
 export function AgentAsksView(props: {
   readonly asks: WorkItem | null;
+  readonly findings?: ReadonlyArray<AgentFinding> | undefined;
   readonly threadId: string;
   readonly onAnswer: (question: string, answer: string) => Promise<void>;
   readonly phone?: boolean;
 }) {
   const { cards, rest: open, total } = useChatAsks(props.asks, props.threadId);
+  const findings = useAgentFindings(props.findings);
   const links = useRepoLinks();
   // The chat is already here, so its cards don't offer to open it.
   const openers: CardOpeners = {
@@ -202,6 +218,7 @@ export function AgentAsksView(props: {
           </ul>
         )}
       </section>
+      <AgentFindings findings={findings} />
       {withDev.length > 0 ? (
         <section>
           <h3 className="mb-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">

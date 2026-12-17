@@ -513,6 +513,41 @@ const OLD_MODES: Record<string, WorkMode> = {
 };
 
 /** #67: also the chat's log of who did what (`activity`). */
+/** Where an auditor's finding stands with the agent it was sent to. */
+export type FindingState = "with-agent" | "answered" | "sent-back";
+export interface AgentFinding {
+  readonly id: string;
+  readonly severity: string;
+  readonly claim: string;
+  readonly evidence: string;
+  readonly origin: string;
+  readonly at: string;
+  readonly state: FindingState;
+  /** What the agent answered, and why the auditor last sent it back. */
+  readonly reply: { readonly outcome: string; readonly text: string } | null;
+  readonly sentBack: string | null;
+}
+
+const FINDING_STATES = ["with-agent", "answered", "sent-back"] as const;
+
+function parseFinding(value: unknown): AgentFinding | null {
+  const entry = (value ?? {}) as Record<string, unknown>;
+  const reply = (entry.reply ?? null) as Record<string, unknown> | null;
+  const back = (entry.sentBack ?? null) as Record<string, unknown> | null;
+  if (!str(entry.id) || !str(entry.claim)) return null;
+  return {
+    id: str(entry.id),
+    severity: str(entry.severity),
+    claim: str(entry.claim),
+    evidence: str(entry.evidence),
+    origin: str(entry.origin),
+    at: str(entry.at),
+    state: oneOf(entry.state, FINDING_STATES, "with-agent"),
+    reply: reply ? { outcome: str(reply.outcome), text: str(reply.text) } : null,
+    sentBack: back ? strOrNull(back.text) : null,
+  };
+}
+
 export interface ItemsMeta extends ActivityLog {
   readonly mode: WorkMode;
   /** The hub's version of Rigo's latest change, and the latest one the agent has read. */
@@ -537,6 +572,8 @@ export interface ItemsMeta extends ActivityLog {
   readonly nextRelease?: NextRelease | null;
   /** #90: the pinned Agent asks entry, once an agent has filed a question there. */
   readonly asks: WorkItem | null;
+  /** The auditor's open findings this chat's agent has to answer; none from an older hub. */
+  readonly findings?: ReadonlyArray<AgentFinding>;
   /** Passed items no release carried yet, from the hub; null from an older hub. */
   readonly releaseReady?: ReadonlyArray<number> | null;
   /** What is really running for the items now; null from an older hub. */
@@ -863,6 +900,9 @@ export function parseItemsMeta(body: unknown): ItemsMeta {
     deployGate: parseDeployGate(entry.deployGate),
     deployNext: (entry.hubFlags as Record<string, unknown> | undefined)?.deployNext === true,
     asks: entry.asks ? (parseWorkItems({ items: [entry.asks] })[0] ?? null) : null,
+    findings: Array.isArray(entry.findings)
+      ? entry.findings.flatMap((finding: unknown) => parseFinding(finding) ?? [])
+      : [],
     nextRelease: parseNextRelease(entry.nextRelease),
     releaseReady: Array.isArray(entry.releaseReady)
       ? entry.releaseReady.filter((n): n is number => typeof n === "number")

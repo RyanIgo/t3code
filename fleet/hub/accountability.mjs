@@ -1,9 +1,10 @@
-// Fleet hub (#80): the Accountability list. The read-only auditor (role `auditor`, on Codex) files
-// findings with evidence and origin; contract breaks and false claims also go on Rigo's Needs you
-// until he marks them resolved or wrong. Stored as `accountability` in the desk notes. Pure.
+// Fleet hub: the Accountability list. The read-only auditor (role `auditor`, on Codex) files
+// findings with evidence and origin. With findingsToAgents on, each goes to the agent it is about
+// (findingRoutes.mjs); without it, contract breaks and false claims go on Rigo's Needs you until he
+// marks them resolved or wrong. Stored as `accountability` in the desk notes. Pure.
 
 export const SEVERITIES = ["contract-break", "false-claim", "unkept-promise", "drift", "note"];
-/** The severities that raise a Needs you entry (Rigo, 2026-12-10: alerts from day one). */
+/** The severities that can't wait: they wake the agent at once (findingsToAgents off: raise a Needs you). */
 export const ALERTING = new Set(["contract-break", "false-claim"]);
 export const SEVERITY_LABEL = {
   "contract-break": "Contract break",
@@ -105,10 +106,9 @@ function trim(findings) {
 }
 
 /**
- * Files one finding. Body: { severity, claim, evidence, origin, chat?, rule? }. `stamp` is the
- * hub's (auditorStamp); only a chat recorded as the auditor (`role auditor`) may file. The same
- * (origin, claim) again is not added: an open one counts the repeat and takes the newer evidence,
- * a closed one stays closed (Rigo's "wrong" tunes the auditor). Returns { finding, repeated }.
+ * Files one finding; only the auditor's chat (the hub's `stamp`) may. The same origin and claim
+ * again counts the repeat: a closed one stays closed (Rigo's "wrong" tunes the auditor), unless the
+ * auditor closed it as fixed, which reopens it. Returns { finding, repeated }.
  */
 export function fileFinding(doc, body, { at, id, stamp, auditorThread = null }) {
   // #98: the auditor chat Rigo allowed (hubSettings.auditor) files too; since #93 his Allow is
@@ -133,6 +133,11 @@ export function fileFinding(doc, body, { at, id, stamp, auditorThread = null }) 
   if (same) {
     same.seen = (same.seen ?? 1) + 1;
     same.lastSeenAt = at;
+    if (same.status === "resolved" && same.closedBy === "auditor") {
+      same.status = "open";
+      same.sentBack = { at, text: "Found again after it was closed.", reply: same.reply ?? null };
+      for (const field of ["closedAt", "closedBy", "note", "reply"]) delete same[field];
+    }
     if (same.status === "open") same.evidence = evidence;
     return { finding: same, repeated: true };
   }
@@ -169,6 +174,7 @@ export function closeFinding(doc, body, { at, rigo }) {
   if (!finding) return { error: `No finding ${body?.finding ?? ""}.` };
   finding.status = outcome;
   finding.closedAt = at;
+  finding.closedBy = "rigo";
   finding.note = clip(body?.note, 300) || null;
   return { finding };
 }
@@ -344,6 +350,22 @@ export function auditContext(doc, { since = null, nowMs, chats = new Map(), role
       claim,
       origin,
     })),
+    // What an agent answered, each waiting on your re-check: close it or send it back.
+    findingsToRecheck: (doc?.accountability?.findings ?? [])
+      .filter((finding) => finding.status === "open" && finding.reply)
+      .map(({ id, severity, claim, origin, evidence, chat, reply, sentBack }) => ({
+        id,
+        severity,
+        claim,
+        origin,
+        evidence,
+        chat,
+        answer: reply,
+        sentBackBefore: sentBack?.text ?? null,
+        close: `node ~/.claude/skills/dev-desk/desk.mjs audit close ${id} "<what you re-checked>"`,
+        closeAsWrong: `node ~/.claude/skills/dev-desk/desk.mjs audit close ${id} "<what you misread>" --outcome wrong`,
+        sendBack: `node ~/.claude/skills/dev-desk/desk.mjs audit send-back ${id} "<why it isn't settled>"`,
+      })),
     wrongFindings: (doc?.accountability?.findings ?? [])
       .filter((finding) => finding.status === "wrong")
       .slice(-30)

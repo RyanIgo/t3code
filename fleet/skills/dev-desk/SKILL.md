@@ -47,6 +47,7 @@ Who hears what, where and once: `COMMUNICATION.md`. These are the core rules. **
 6. **Every item ships behind its own flag (#69).** Its id is the flag: add it to `release-flags.json` at stage `dev` and gate the change with `useReleaseFlag("<id>")`. Work that can't be flagged is named with `items flag <#n> none "<why>"`; once merged it blocks every batch until it passes or is reverted, so keep it small.
 7. **Keep Rigo's list short.** Work you file yourself (findings, follow-ups, process fixes) stays off his Needs you unless it changes a screen he asked for. Tangents become new items (`items add … --status added`) or backlog lines (`backlog add`), not detours.
 8. **Never ask Rigo to review or merge a PR.** Report from the system, not from memory: before saying something is merged, live or waiting, check git, the hub or the build production runs.
+9. **An auditor finding is yours to settle (#193).** `desk finding` (and the top of `items show`) lists what the auditor found about your chat. Check each one, fix it, and answer: `finding fixed <id> "<what you did>" --evidence "<command and result, commit or link>"`, or `finding dispute <id> "<why it doesn't hold>"`. The auditor closes it or sends it back; you can't close your own. Don't report findings to Rigo. Only when the fix needs his decision, ask that as a normal `items ask`. If the hub says it doesn't send or take these yet, fix it and say so in an `items note`.
 
 ## Working the list
 

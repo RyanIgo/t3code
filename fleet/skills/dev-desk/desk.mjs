@@ -1106,6 +1106,8 @@ async function items(sub, allArgs) {
     if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
     const list = answer.body.items ?? [];
     const general = answer.body.asks ?? null;
+    const findings = answer.body.findings ?? [];
+    for (const line of findingLines(findings)) console.log(line);
     if (list.length === 0 && !general) return console.log("No Work Items in this chat yet.");
     console.log(MODE_BANNERS[answer.body.mode] ?? MODE_BANNERS.handson);
     for (const line of agentAsksLines(general)) console.log(line);
@@ -2084,10 +2086,76 @@ async function auditorHint(number, build) {
   return `Now send the re-check to the standing auditor chat ${who.body.thread}${who.body.title ? ` (${who.body.title})` : ""} with t3_thread_send: "Re-check #${number} at ${build ?? "<build>"}: follow ~/.claude/skills/dev-desk/AUDITOR.md §3b." Don't start a new auditor chat: only the one Rigo allowed may confirm or dispute.`;
 }
 
+const FINDING_STATE = {
+  "with-agent": "answer it",
+  "sent-back": "SENT BACK: answer it again",
+  answered: "answered, waiting for the auditor",
+};
+
+/** The auditor's open findings on this chat, for `items show` and `finding`. */
+function findingLines(findings, { evidence = false } = {}) {
+  if (findings.length === 0) return [];
+  const open = findings.filter((f) => f.state !== "answered").length;
+  return [
+    `AUDITOR FINDINGS: ${open} to answer${findings.length > open ? `, ${findings.length - open} waiting for the auditor` : ""} (evidence and commands: desk.mjs finding)`,
+    ...findings.flatMap((f) => [
+      `  ${f.id} ${f.severity}: ${f.claim}  (${FINDING_STATE[f.state] ?? f.state})`,
+      ...(f.sentBack && f.state !== "answered" ? [`      auditor: ${f.sentBack.text}`] : []),
+      ...(evidence
+        ? [
+            `      origin ${f.origin}`,
+            `      evidence: ${f.evidence.split("\n").join("\n        ")}`,
+            ...(f.reply ? [`      you said (${f.reply.outcome}): ${f.reply.text}`] : []),
+          ]
+        : []),
+    ]),
+  ];
+}
+
+const FINDING_USAGE = `Usage (what the auditor found about this chat, #193):
+  node desk.mjs finding                         # the open ones, with their evidence
+  node desk.mjs finding fixed <id> "<what you did>" --evidence "<command and result, commit or link>"
+  node desk.mjs finding dispute <id> "<why it doesn't hold>" [--evidence "<command and result>"]`;
+
+/** `finding [fixed|dispute]`: the agent answers a finding; the auditor re-checks and closes it. */
+async function finding(sub, args) {
+  if (!sub || sub === "list" || sub === "show") {
+    const answer = await call(`/fleet/workitems/${encodeURIComponent(thisThread())}`);
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    if (!answer.body.findings)
+      return console.log(
+        "This hub doesn't send findings to chats yet: they are on the Accountability page, where Rigo closes them.",
+      );
+    if (answer.body.findings.length === 0) return console.log("No open findings on this chat.");
+    for (const line of findingLines(answer.body.findings, { evidence: true })) console.log(line);
+    return;
+  }
+  const options = flags(args);
+  const [id, ...words] = args.slice(0, args.findIndex((arg) => arg.startsWith("--")) >>> 0);
+  if (!["fixed", "dispute"].includes(sub) || !id || !words.length) fail(FINDING_USAGE);
+  await answerFinding(id, "reply", {
+    outcome: sub === "fixed" ? "fixed" : "disputed",
+    text: words.join(" "),
+    evidence: options.evidence || undefined,
+  });
+  console.log(`Answered ${id}. The auditor re-checks it on its next pass; nothing to tell Rigo.`);
+}
+
+/** Posts an answer to a finding (the agent's reply or the auditor's re-check). */
+async function answerFinding(id, kind, body) {
+  const answer = await call(`/fleet/accountability/findings/${encodeURIComponent(id)}/${kind}`, {
+    method: "POST",
+    body: JSON.stringify({ ...body, actor: thisThread() }),
+  });
+  if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+}
+
 const AUDIT_USAGE = `Usage (the auditor, #80; see AUDITOR.md):
   node desk.mjs audit context [--since <iso>] [--repo <path of the t3code checkout>]
   node desk.mjs audit finding <contract-break|false-claim|unkept-promise|drift|note> "<one line>" --evidence "<command and result, or file:line>" --origin <repo#n or chat id> [--chat <audited chat id>] [--rule "<rule, a few words>"]
   node desk.mjs audit list
+  node desk.mjs audit close <finding id> "<what you re-checked>" [--outcome resolved|wrong]   # #193: the agent's answer holds (wrong: you misread it)
+  node desk.mjs audit send-back <finding id> "<why it isn't settled>"   # #193: back to its agent
   node desk.mjs audit summary [--since <iso>]
   node desk.mjs audit confirm <#n> "<what you re-checked>" --build <sha> [--chat <dev thread id>]   # #91: a plumbing item's agent check holds: it passes (#98: --build is the check's build you re-ran)
   node desk.mjs audit dispute <#n> "<why it doesn't hold>" --build <sha> [--chat <dev thread id>]   # #91: back to the dev thread with the reason
@@ -2116,7 +2184,7 @@ function fleetHeads(repo) {
   return { error: "Couldn't read fleet/dev and fleet/main (pass --repo <t3code checkout>)." };
 }
 
-/** `audit context|finding|list|summary`: the auditor's reads and its one kind of write (#80). */
+/** `audit …`: the auditor's reads, its findings and its verdicts. */
 async function audit(sub, args) {
   const options = flags(args);
   const positional = [];
@@ -2160,9 +2228,18 @@ async function audit(sub, args) {
     if (!open.length) return console.log("No open findings.");
     for (const f of open)
       console.log(
-        `${f.id} · ${f.severity}${f.seen > 1 ? ` ×${f.seen}` : ""} · ${f.claim}\n    origin ${f.origin}${f.chatTitle ? ` · chat ${f.chatTitle}` : ""}`,
+        `${f.id} · ${f.severity}${f.seen > 1 ? ` ×${f.seen}` : ""} · ${f.claim}\n    origin ${f.origin}${f.chatTitle ? ` · chat ${f.chatTitle}` : ""}${f.state ? ` · ${f.state}` : ""}${f.reply ? `\n    agent says ${f.reply.outcome}: ${f.reply.text}` : ""}`,
       );
     return;
+  }
+  if (sub === "close" || sub === "send-back") {
+    const [id, ...words] = positional;
+    const outcome = sub === "send-back" ? "back" : options.outcome || "resolved";
+    if (!id || !words.length) fail(AUDIT_USAGE);
+    await answerFinding(id, "recheck", { outcome, text: words.join(" ") });
+    return console.log(
+      sub === "close" ? `Closed ${id} (${outcome}).` : `Sent ${id} back to its agent.`,
+    );
   }
   if (sub === "confirm" || sub === "dispute") {
     // #91: the auditor's verdict on a plumbing item's agent check (awaitingAudit in the context).
@@ -2230,6 +2307,7 @@ else if (command === "on" || command === "ask" || command === "waiting")
 else if (command === "role") await role(first, rest);
 else if (command === "decide") refuseRetired('"decide"');
 else if (command === "audit") await audit(first, rest);
+else if (command === "finding") await finding(first, rest);
 else if (command === "decisions") refuseRetired('"decisions"');
 // The retired turn-report Stop hook may linger in an old settings.json: do nothing for it.
 else if (command === "report" && first === "--hook") process.exit(0);
@@ -2240,5 +2318,5 @@ else if (command === "asks")
   });
 else
   fail(
-    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting off | role <level> … | audit [context|finding|list|summary|confirm|dispute …]',
+    'Usage: node desk.mjs page [show|set …] | records [show|set <mode> …] | image <id> <file> | items [show|add|status|update|note|test|ask|flag|remove|release|deploy …] | backlog [list|add|move|take|drop …] | ticket [list|show|new|take|step|summary|heard|waiting|close …] | asks [--hook|none] | chats [done <thread> "<where>"] | on "<text>" | ask "<prompt>" | waiting off | role <level> … | finding [fixed|dispute …] | audit [context|finding|list|summary|close|send-back|confirm|dispute …]',
   );
