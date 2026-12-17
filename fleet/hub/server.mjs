@@ -46,7 +46,6 @@ import {
   recordActivity,
   writeStamp,
 } from "./activity.mjs";
-import { setAgentChecksPass } from "./agentCheck.mjs";
 import {
   clearedCookie,
   createLimiter,
@@ -296,8 +295,6 @@ const HUB_FLAGS = hubFlags({
 setStatusRule({ marks: HUB_FLAGS.oneStatus });
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
-// A plumbing item passes on its dev thread's check, with the flag on (agentCheck.mjs).
-setAgentChecksPass(HUB_FLAGS.agentChecksPass);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({
   environment: HUB_ENVIRONMENT,

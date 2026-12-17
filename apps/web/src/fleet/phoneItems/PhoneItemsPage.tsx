@@ -45,12 +45,7 @@ import {
 } from "../workItems/workItemsStore";
 import { HubLoadState, itemsLoadStatus } from "../workItems/HubLoadState";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
-import {
-  AgentAsksRow,
-  AgentAsksView,
-  CHAT_ME_FLAG,
-  useItemsOnMe,
-} from "../workItems/AgentAsksView";
+import { AgentAsksRow, AgentAsksView, useItemsOnMe } from "../workItems/AgentAsksView";
 import { type MovePlace, phoneOpenItem, rowMove } from "./phoneItemsData";
 import { Tip } from "../TipButton";
 import { ItemScreen } from "../itemView/ItemScreen";
@@ -361,7 +356,6 @@ export function PhoneItemsPage(props: {
     setLinked(null);
     setOwnOpenId(id);
   };
-  const chatMe = useReleaseFlag(CHAT_ME_FLAG);
   const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
   // the same status rule as the computer's list: pills and groups by what is happening.
   const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
@@ -422,7 +416,7 @@ export function PhoneItemsPage(props: {
               #{open.number} {open.title}
             </span>
           ) : asksOpen ? (
-            <span className="text-base font-semibold">{chatMe ? "Me" : "Agent asks"}</span>
+            <span className="text-base font-semibold">Me</span>
           ) : (
             title
           )

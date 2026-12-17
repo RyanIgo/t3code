@@ -51,20 +51,10 @@
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
-    "442a5ffbc4dc": {
-      "stage": "everyone",
-      "what": "A chat's Work Items open with Me: the same cards as the Me list for that chat (questions, approvals, fixes and test cards, by item), where Agent asks held only what isn't on an item",
-      "item": "#194 A chat's Work Items have their own Me"
-    },
     "2e53cbbe7eea": {
       "stage": "dev",
       "what": "Repos in your own order: drag them in the side panel's All repos and every list of repos follows, on the computer and the phone; left and right arrows beside the repo drop-down step through them",
       "item": "#195 Order the repos once, by dragging, and step between them with arrows"
-    },
-    "2454a4876a08": {
-      "stage": "everyone",
-      "what": "An item with nothing to see on screen passes on its agent's recorded check and joins the next release; the auditor looks afterwards and can send it back",
-      "item": "#197 The auditor no longer holds up a release"
     }
   }
 }

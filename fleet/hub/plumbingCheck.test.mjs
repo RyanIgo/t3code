@@ -1,4 +1,4 @@
-// #91: plumbing items pass by the dev thread's agent check plus the auditor's confirmation; ui
+// #91: plumbing items pass by the dev thread's agent check, and the auditor looks afterwards; ui
 // items keep Rigo's test card. Legacy items with no flag read as made before flags existed.
 import { describe, expect, it } from "vite-plus/test";
 
@@ -72,10 +72,10 @@ describe("#91: items verify", () => {
     expect(run(state, { ...verifyBody, text: "" }, "09:02:00").error).toMatch(/what was checked/);
   });
 
-  it("moves the item to checked, awaiting audit, with the check in its History", () => {
+  it("passes the item, with the check in its History", () => {
     const view = itemsView(checked()).items[0];
-    expect(view.summary.audit).toBe("awaiting");
-    expect(view.status).toBe("agent");
+    expect(view.summary.audit).toBe("checked");
+    expect(view.status).toBe("done");
     expect(view.check).toMatchObject({ build: "abc1234", audit: null });
     expect(view.comments.at(-1).text).toMatch(/^Agent check at abc1234: guard refuses/);
     // Not on Rigo's plate: no card for him.
@@ -84,7 +84,7 @@ describe("#91: items verify", () => {
 });
 
 describe("#91: the auditor confirms or disputes", () => {
-  it("confirm passes the item: done, stamped auditor-confirmed, check and confirmation in History", () => {
+  it("confirm is recorded on the passed item, check and confirmation in History", () => {
     const result = audit(
       checked(),
       { item: 1, outcome: "confirm", text: "re-ran the guard test on fleet/dev" },
@@ -93,13 +93,11 @@ describe("#91: the auditor confirms or disputes", () => {
     expect(result.error).toBeUndefined();
     const item = result.state.items[0];
     expect(item.status).toBe("done");
-    expect(item.passed).toMatchObject({ by: "auditor-confirmed", build: "abc1234" });
+    expect(item.passed).toMatchObject({ by: "agent-checked", build: "abc1234" });
     expect(itemsView(result.state).items[0].summary.audit).toBe("confirmed");
     const history = item.comments.map((c) => c.text).join("\n");
     expect(history).toContain("Agent check at abc1234");
-    expect(history).toContain(
-      "Auditor confirmed (passed, auditor-confirmed): re-ran the guard test",
-    );
+    expect(history).toContain("re-ran the guard test");
     expect(itemPassed(item)).toBe(true);
   });
 
@@ -107,16 +105,10 @@ describe("#91: the auditor confirms or disputes", () => {
     let state = audit(checked(), { item: 1, outcome: "confirm", text: "ok" }, "09:30:00").state;
     state = proposed(state, [1], at("10:00:00"), { summary: "Guard" });
     expect(deployGate(state).unpassed).toEqual([]);
-    // Awaiting audit isn't passed: the batch would hold it.
-    let waiting = proposed(checked(), [1], at("10:00:00"), { summary: "Guard" });
+    // Sent back by the auditor isn't passed: the batch would hold it.
+    const back = audit(checked(), { item: 1, outcome: "dispute", text: "no" }, "09:30:00").state;
+    const waiting = proposed(back, [1], at("10:00:00"), { summary: "Guard" });
     expect(deployGate(waiting).unpassed).toEqual([1]);
-  });
-
-  it("confirm tells the dev thread once that the item passed (#177)", () => {
-    const result = audit(checked(), { item: 1, outcome: "confirm", text: "ok" }, "09:30:00");
-    const wakes = (result.state.phoneWakes ?? []).filter((w) => w.kind === "audit-confirmed");
-    expect(wakes).toHaveLength(1);
-    expect(wakes[0].text).toContain("confirmed the agent check on #1");
   });
 
   it("dispute sends it back to the dev thread with the reason, as a wake", () => {
@@ -133,9 +125,9 @@ describe("#91: the auditor confirms or disputes", () => {
     expect(wake.text).toContain("abc1234 isn't on fleet/dev");
     expect(wake.text).toContain("items verify 1");
     expect(itemPassed(item)).toBe(false);
-    // A new check after the fix waits on the auditor again.
+    // A new check after the fix passes it again.
     const again = step(result.state, { ...verifyBody, build: "def5678" }, "09:40:00");
-    expect(itemsView(again).items[0].summary.audit).toBe("awaiting");
+    expect(itemsView(again).items[0].summary.audit).toBe("checked");
   });
 
   it("only the auditor, only on a check awaiting audit, with a reason", () => {

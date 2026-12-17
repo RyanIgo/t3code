@@ -1,7 +1,7 @@
 // Work Items: a chat's bugs, fixes and features, each with its own comments; beside the Page.
 // Stored as doc.workItems[threadId]. Pure (state, op, context) -> result, so the hub previews
 // a change before saving it.
-import { agentChecksPass, agentPassed, disputedAfterCut, standingCheck } from "./agentCheck.mjs";
+import { agentPassed, disputedAfterCut, standingCheck } from "./agentCheck.mjs";
 import { cardContext } from "./cardContext.mjs";
 import {
   approveForDeploy,
@@ -715,15 +715,13 @@ export function itemSummary(item) {
 
 /**
  * #91: a plumbing item's check: "checked" (it passed the item; the auditor looks afterwards), "held"
- * (recorded, but something else on the item keeps it open), "awaiting" (the auditor must confirm
- * it, with the flag off), "confirmed", "disputed", "reopened" or null.
+ * (recorded, but something else on the item keeps it open), "confirmed", "disputed", "reopened" or null.
  */
 export function auditState(item) {
   if (kindOf(item) !== "plumbing" || !item.check) return null;
   if (agentPassed(item)) return "checked";
   if (!item.check.audit) {
     if (item.check.reopenedAt) return "reopened";
-    if (!agentChecksPass()) return "awaiting";
     return item.status === "done" ? null : "held";
   }
   if (item.check.audit.outcome === "confirmed")
@@ -778,7 +776,7 @@ function cardHolds(item) {
  */
 function settleAgentCheck(item) {
   const check = standingCheck(item);
-  if (!check || isHeld(item) || !(agentChecksPass() || agentPassed(item))) return false;
+  if (!check || isHeld(item)) return false;
   if (lastFeedbackAt(item) > check.at) {
     if (item.status === "done" && !agentPassed(item)) return false;
     item.check = { ...check, reopenedAt: lastFeedbackAt(item) };
@@ -1474,7 +1472,7 @@ function changeItemsOnce(current, body, context) {
     // Moved off its pass, or by Rigo: the check it has no longer passes it.
     if (
       standingCheck(item) &&
-      (agentPassed(item) ? reopened : agentChecksPass() && !isAgent(by) && body.status !== "done")
+      (agentPassed(item) ? reopened : !isAgent(by) && body.status !== "done")
     ) {
       item.check = { ...item.check, reopenedAt: at };
       delete item.passed;
@@ -2254,7 +2252,7 @@ function changeItemsOnce(current, body, context) {
 
 /**
  * #91: the auditor's confirm or dispute on a plumbing item's agent check. Confirm is only recorded
- * on an item its check already passed; with the flag off it is what passes it. Dispute takes the
+ * on an item its check already passed; otherwise it passes the item. Dispute takes the
  * pass away and sends it back to the dev thread as a wake.
  * Body: { item, outcome: confirm|dispute, text }. Returns { state, item } or { error }.
  */

@@ -126,7 +126,7 @@ describe("#98 gap 2: a verdict carries the build it re-checked", () => {
     const passed = verdict(checked(), "abc1234ffff");
     expect(passed.error).toBeUndefined();
     expect(passed.item.status).toBe("done");
-    expect(passed.item.passed.by).toBe("auditor-confirmed");
+    expect(passed.item.passed.by).toBe("agent-checked");
   });
   it("a dispute on a helper's item tells the dev thread to send the fix back to that helper", () => {
     const built = step(

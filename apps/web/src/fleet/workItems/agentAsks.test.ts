@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { itemLabel, needContext } from "../needs/needsData";
-import { agentAsksLine, openAgentAsks, parseItemsMeta, parseWorkItems } from "./workItems";
+import { openAgentAsks, parseItemsMeta, parseWorkItems } from "./workItems";
 
 const question = (over: Record<string, unknown>) => ({
   id: "q1",
@@ -50,13 +50,6 @@ describe("#90: Agent asks on the web", () => {
     );
     expect(openAgentAsks(asks).map((c) => c.id)).toEqual(["open", "skipped"]);
     expect(openAgentAsks(asks)[1]?.skipped).toBe(true);
-    expect(agentAsksLine(asks)).toBe("2 questions for you");
-  });
-
-  it("the row's line when nothing is open", () => {
-    expect(agentAsksLine(null)).toBe("Questions not about one item");
-    const { asks } = parseItemsMeta(asksBody([question({ routed: "helper-1" })]));
-    expect(agentAsksLine(asks)).toBe("1 with the dev thread");
   });
 
   it("Needs you names it 'Agent asks', not '#0'", () => {

@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { auditContext, auditTarget, awaitingAuditList } from "./accountability.mjs";
-import { setAgentChecksPass } from "./agentCheck.mjs";
 import { chatCrew } from "./chatCrew.mjs";
 import { setRollingSince } from "./deployPick.mjs";
 import { pressNext } from "./fixtures/releases.mjs";
@@ -41,11 +40,11 @@ const plumbing = () => {
   return step(state, { op: "kind", item: 1, kind: "plumbing" }, "09:01:00");
 };
 const checked = () => step(plumbing(), verifyBody, "09:02:00");
-/** #1 checked while the auditor still had to confirm it: what the flag finds when it turns on. */
+/** #1 checked while the auditor still had to confirm it, as such a check is stored. */
 const checkedBefore = () => {
-  setAgentChecksPass(false);
-  const state = checked();
-  setAgentChecksPass(true);
+  const state = structuredClone(checked());
+  state.items[0].status = "agent";
+  delete state.items[0].passed;
   return state;
 };
 const restart = (state) => {
@@ -64,11 +63,9 @@ const started = (state) => step(state, { op: "deploy-start", batch: "1" }, "10:2
 
 beforeEach(() => {
   setRollingSince(at("00:00:00"));
-  setAgentChecksPass(true);
 });
 afterEach(() => {
   setRollingSince(null);
-  setAgentChecksPass(false);
 });
 
 describe("items verify passes a plumbing item", () => {
@@ -91,26 +88,6 @@ describe("items verify passes a plumbing item", () => {
     expect(run(state, { ...verifyBody, build: "" }, "09:02:00").error).toMatch(/--build/);
     const ui = step(emptyItems(), { op: "create", title: "Screen" }, "09:00:00", "Rigo");
     expect(run(ui, verifyBody, "09:02:00").error).toMatch(/ui item/);
-  });
-
-  it("waits for the auditor as before with the flag off", () => {
-    setAgentChecksPass(false);
-    const state = checked();
-    expect(state.items[0].status).toBe("agent");
-    expect(state.items[0].passed).toBeUndefined();
-    expect(viewOf(state).summary.audit).toBe("awaiting");
-    expect(nextRelease(state).items).toEqual([]);
-    expect(restart(state).changed).toBe(0);
-    const confirmed = audit(state, "confirm", "09:30:00");
-    expect(confirmed.items[0].passed.by).toBe("auditor-confirmed");
-    expect(confirmed.phoneWakes.at(-1).kind).toBe("audit-confirmed");
-  });
-
-  it("keeps a passed item passed, and on the auditor's list, if the flag is turned off again", () => {
-    const state = checked();
-    setAgentChecksPass(false);
-    expect(nextRelease(state).items).toEqual([1]);
-    expect(awaitingAuditList({ workItems: { [DEV]: state } })).toHaveLength(1);
   });
 
   it("never passes over what is open for Rigo: it passes once his question is answered", () => {
@@ -169,7 +146,7 @@ describe("items verify passes a plumbing item", () => {
   });
 });
 
-describe("checks recorded before the flag turned on", () => {
+describe("checks recorded while the auditor still had to confirm them", () => {
   it("count as passed at the hub's start, with nobody running verify again", () => {
     // Recorded before the rolling release too: it passes only now, so it still joins.
     setRollingSince(at("09:30:00"));
@@ -186,14 +163,14 @@ describe("checks recorded before the flag turned on", () => {
     expect(disputed.changed).toBe(0);
     expect(viewOf(disputed.state)).toMatchObject({ passed: false, summary: { audit: "disputed" } });
 
-    setAgentChecksPass(false);
-    const commented = step(
-      checked(),
-      { op: "comment", item: 1, kind: "note", text: "still wakes twice" },
-      "09:20:00",
-      "Rigo",
-    );
-    setAgentChecksPass(true);
+    const commented = checkedBefore();
+    commented.items[0].comments.push({
+      id: "c1",
+      kind: "note",
+      by: "Rigo",
+      at: at("09:20:00"),
+      text: "still wakes twice",
+    });
     const after = restart(commented);
     expect(after.changed).toBe(1);
     expect(viewOf(after.state)).toMatchObject({ passed: false, summary: { audit: "reopened" } });

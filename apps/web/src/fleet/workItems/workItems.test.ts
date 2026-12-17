@@ -393,16 +393,6 @@ describe("#91: plumbing items and legacy flags on the card", () => {
     expect(auditLine(plumbing!)).toBe(
       "Passed, auditor-confirmed: re-ran it. Comment to reopen it.",
     );
-    const awaiting = parseWorkItems({
-      items: [
-        raw({
-          kind: "plumbing",
-          check: { what: "wakes once", build: "def5678", audit: null },
-          summary: { audit: "awaiting" },
-        }),
-      ],
-    })[0]!;
-    expect(auditLine(awaiting)).toBe("Checked by the agent at def5678, awaiting audit: wakes once");
     const stands = (audit: string) =>
       auditLine(
         parseWorkItems({

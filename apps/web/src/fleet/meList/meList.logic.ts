@@ -202,17 +202,6 @@ export function meView(
   };
 }
 
-/** What a chat's Agent asks lists: all it waits on Rigo for that isn't on a numbered item. */
-export const agentAskCards = (
-  needs: ReadonlyArray<Need>,
-  threadId: string,
-): ReadonlyArray<MeCard> =>
-  meCards({
-    needs: needs.filter(
-      (need) => need.threadId === threadId && (need.item === null || need.item.number === 0),
-    ),
-  });
-
 /** A chat's own Me: the Me list's cards for that chat, its items' test cards included. */
 export const chatMeCards = (
   list: Parameters<typeof meCards>[0],

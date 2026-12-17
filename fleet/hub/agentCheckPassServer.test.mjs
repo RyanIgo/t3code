@@ -1,5 +1,4 @@
-// On the running hub, a check recorded while the auditor still had to confirm it counts as
-// passed once the flag is on, and a new check passes its item at once.
+// On the running hub, a plumbing item passes on its check and joins the next release at once.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -24,7 +23,7 @@ const freePort = () =>
 const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-197-"));
 let hub = null;
 
-async function startHub(flag) {
+async function startHub() {
   const port = await freePort();
   const child = NodeChildProcess.spawn(
     process.execPath,
@@ -39,7 +38,6 @@ async function startHub(flag) {
         HUB_OWNERS: "rigo@example.com",
         HUB_CHAT_TOKENS: "off",
         HUB_GITHUB_TOKEN: "",
-        HUB_FLAG_2454a4876a08: flag,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -85,31 +83,22 @@ afterEach(async () => {
 });
 
 describe("#197: the auditor no longer holds up a release, through the hub", () => {
-  it("passes a waiting check at the flag's first start, and a new one at once", async () => {
-    const check = (item) => ({
+  it("passes a checked item at once, and the unchecked one waits", async () => {
+    const running = await startHub();
+    for (const item of [1, 2]) {
+      await running.write({ op: "create", title: `Guard ${item}` });
+      await running.write({ op: "kind", item, kind: "plumbing" });
+    }
+    const answer = await running.write({
       op: "verify",
-      item,
+      item: 1,
       text: "guard refuses",
       result: "650 passed",
       build: "abc1234",
     });
-    const before = await startHub("off");
-    for (const item of [1, 2]) {
-      await before.write({ op: "create", title: `Guard ${item}` });
-      await before.write({ op: "kind", item, kind: "plumbing" });
-    }
-    await before.write(check(1));
-    const waiting = await before.view();
-    expect(waiting.items.find((entry) => entry.number === 1).summary.audit).toBe("awaiting");
-    expect(waiting.nextRelease.items).toEqual([]);
-    await stopHub();
-
-    const after = await startHub("on");
-    expect((await after.view()).nextRelease.items).toEqual([1]);
-    const answer = await after.write(check(2));
     expect(answer.item).toMatchObject({ status: "done", passed: { by: "agent-checked" } });
-    const view = await after.view();
-    expect(view.nextRelease.items.toSorted()).toEqual([1, 2]);
-    expect(view.items.map((entry) => entry.summary.audit)).toEqual(["checked", "checked"]);
+    const view = await running.view();
+    expect(view.nextRelease.items).toEqual([1]);
+    expect(view.items.find((entry) => entry.number === 1).summary.audit).toBe("checked");
   });
 });

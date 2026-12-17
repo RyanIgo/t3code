@@ -80,9 +80,6 @@ describe("helperBrief", () => {
       /^flag switched off by Rigo/,
     );
     expect(flagMark({ id: "x", flagged: true })).toBe("flag #x");
-    expect(auditMark({ status: "agent", summary: { audit: "awaiting" } })).toContain(
-      "AWAITING AUDIT",
-    );
     expect(auditMark({ status: "done", summary: { audit: "confirmed" } })).toContain(
       "auditor-confirmed",
     );

@@ -4,7 +4,6 @@ import type { Hotfix, Need, ReviewRow, ToTestRow } from "../needs/needsData";
 import { oneList } from "../needs/oneList.logic";
 import type { WaitingChat } from "../phoneNeeds/phoneNeedsData";
 import {
-  agentAskCards,
   askOfNeed,
   canSnooze,
   chatMeCards,
@@ -154,19 +153,12 @@ describe("the Me list", () => {
     expect(canSnooze(need("wait", { chatWaiting: "r1" }))).toBe(false);
   });
 
-  it("lists under Agent asks what isn't on a numbered item", () => {
-    expect(agentAskCards(NEEDS, "t1").map((card) => card.key)).toEqual([
-      "need:general",
-      "need:batch",
-    ]);
-  });
-
   it("a chat's own Me has every card the Me list has for it, test cards too", () => {
     const all = meCards(LIST);
     const chats = [...new Set(all.map((card) => card.threadId))];
     const own = chatMeCards(LIST, "t1");
     expect(own).toEqual(all.filter((card) => card.threadId === "t1"));
-    expect(own.length).toBeGreaterThan(agentAskCards(NEEDS, "t1").length);
+    expect(own.some((card) => card.word === "test")).toBe(true);
     expect(chats.reduce((n, id) => n + countOf(chatMeCards(LIST, id ?? "")), 0)).toBe(
       countOf(all.filter((card) => card.threadId !== null)),
     );

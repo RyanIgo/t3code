@@ -277,7 +277,7 @@ export interface ItemSummary {
 
 /** #91: ui passes by Rigo's test card; plumbing by an agent check, which the auditor looks at afterwards. */
 export type ItemKind = "ui" | "plumbing";
-export type AuditState = "checked" | "held" | "awaiting" | "confirmed" | "disputed" | "reopened";
+export type AuditState = "checked" | "held" | "confirmed" | "disputed" | "reopened";
 /** #91: why an item has no release flag: named unflaggable, Rigo's switch, or made before flags. */
 export type FlagOff = "unflaggable" | "rigo" | "legacy";
 export interface AgentCheck {
@@ -298,8 +298,6 @@ export function auditLine(item: Pick<WorkItem, "kind" | "check" | "summary">): s
       return `Passed: checked by the agent at ${check?.build ?? "?"}; the auditor looks at it afterwards. Comment to reopen it. The check: ${check?.what ?? ""}`;
     case "held":
       return `Checked by the agent at ${check?.build ?? "?"}. It passes once what is still open on it is settled. The check: ${check?.what ?? ""}`;
-    case "awaiting":
-      return `Checked by the agent at ${check?.build ?? "?"}, awaiting audit: ${check?.what ?? ""}`;
     case "confirmed":
       return `Passed, auditor-confirmed: ${check?.audit?.text ?? ""}. Comment to reopen it.`;
     case "disputed":
@@ -1241,7 +1239,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
           audit:
             oneOf<AuditState | "">(
               summary.audit,
-              ["checked", "held", "awaiting", "confirmed", "disputed", "reopened"],
+              ["checked", "held", "confirmed", "disputed", "reopened"],
               "",
             ) || null,
         },
@@ -1433,15 +1431,4 @@ export function openAgentAsks(asks: WorkItem | null): ReadonlyArray<ItemComment>
   return (asks?.comments ?? []).filter(
     (c) => c.kind === "question" && c.answer === null && c.withdrawnAt === null && !c.withDev,
   );
-}
-
-/** #90: the Agent asks row's second line. */
-export function agentAsksLine(asks: WorkItem | null): string {
-  const open = openAgentAsks(asks).length;
-  if (open > 0) return `${open} question${open === 1 ? "" : "s"} for you`;
-  const helpers = (asks?.comments ?? []).filter(
-    (c) => c.kind === "question" && c.answer === null && c.withdrawnAt === null && c.withDev,
-  ).length;
-  if (helpers > 0) return `${helpers} with the dev thread`;
-  return "Questions not about one item";
 }

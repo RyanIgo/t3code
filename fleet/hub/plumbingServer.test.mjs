@@ -109,7 +109,7 @@ async function makeAuditor() {
 }
 
 describe("#91: the auditor's verdict on a plumbing check, through the hub", () => {
-  it("refuses a non-auditor, then confirm passes the item auditor-confirmed", async () => {
+  it("refuses a non-auditor, then records the confirm on the passed item", async () => {
     expect((await write(DEV, { op: "create", title: "Guard", actor: DEV })).status).toBe(200);
     expect((await write(DEV, { op: "kind", item: 1, kind: "plumbing", actor: DEV })).status).toBe(
       200,
@@ -136,7 +136,7 @@ describe("#91: the auditor's verdict on a plumbing check, through the hub", () =
     });
     expect(confirmed.status).toBe(200);
     expect(confirmed.body).toMatchObject({ chat: DEV, item: { status: "done" } });
-    expect(confirmed.body.item.passed.by).toBe("auditor-confirmed");
+    expect(confirmed.body.item.passed.by).toBe("agent-checked");
     const view = await (
       await fetch(`http://127.0.0.1:${port}/fleet/workitems/${DEV}`, { headers: HEADERS })
     ).json();

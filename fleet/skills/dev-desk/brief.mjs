@@ -48,8 +48,6 @@ export function auditMark(item) {
       return ": passed, checked by the agent (the auditor looks at it afterwards)";
     case "held":
       return ": checked by the agent, NOT PASSED YET: something on it is still open (a question or a test card)";
-    case "awaiting":
-      return ": CHECKED, AWAITING AUDIT";
     case "confirmed":
       return ": passed, auditor-confirmed";
     case "disputed":
