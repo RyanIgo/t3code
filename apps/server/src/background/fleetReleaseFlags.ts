@@ -19,6 +19,7 @@ export function serverFlagOn(
 
 /**
  * Whether the named flag in release-flags.json is on for this server.
+ * @public Kept for the next server-side release flag; none is gated right now.
  */
 export const releaseFlagOn = (name: string, devBuild: boolean) =>
   serverFlagOn(flagsFile, name, { devBuild });

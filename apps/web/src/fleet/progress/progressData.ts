@@ -4,7 +4,7 @@ import { keyForPath } from "../hubKeys";
 import { hubQueryClient } from "../hubQueryClient";
 import { type History, parseHistory, type ProgressRange } from "./progress.logic";
 
-/** `missing`: this hub keeps no history (its flag is off, or it is an older hub). */
+/** `missing`: this hub keeps no history (an older hub). */
 type HistoryAnswer =
   | { readonly kind: "history"; readonly history: History }
   | { readonly kind: "missing" };

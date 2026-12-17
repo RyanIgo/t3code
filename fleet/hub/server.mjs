@@ -436,7 +436,7 @@ function handleEvents(req, res) {
 
 // The Dev Desk notes live in SQLite (notesDb.mjs); opened at start-up, after the data folder.
 let notes = null;
-// The permanent history (historyStore.mjs); null with its flag off.
+// The permanent history (historyStore.mjs); opened at start-up, after the notes.
 let history = null;
 const prices = modelPrices({ file: NodePath.join(DATA_ROOT, "model-prices.json"), log });
 
@@ -3946,12 +3946,7 @@ const server = NodeHttp.createServer(async (req, res) => {
       await handleStore(pathname, req, res);
       return;
     }
-    if (
-      pathname === "/fleet/history" &&
-      history &&
-      owner &&
-      (req.method === "GET" || req.method === "POST")
-    ) {
+    if (pathname === "/fleet/history" && owner && (req.method === "GET" || req.method === "POST")) {
       await handleHistory(req, res);
       return;
     }
@@ -4105,19 +4100,17 @@ notes = await openHubStore({
     : undefined,
 });
 log("notes store", { mode: STORE_MODE });
-if (HUB_FLAGS.history) {
-  history = historyStore(
-    STORE_MODE === "sqlite"
-      ? await sqliteHistory(NodePath.join(DATA_ROOT, "history.sqlite"))
-      : postgresHistory(() => historyPool),
-  );
-  const collector = historyCollector({
-    store: history,
-    chats: () => notesDocument().workItems ?? {},
-    log,
-  });
-  notes.onChange((saved) => collector.changed(saved.changed));
-}
+history = historyStore(
+  STORE_MODE === "sqlite"
+    ? await sqliteHistory(NodePath.join(DATA_ROOT, "history.sqlite"))
+    : postgresHistory(() => historyPool),
+);
+const collector = historyCollector({
+  store: history,
+  chats: () => notesDocument().workItems ?? {},
+  log,
+});
+notes.onChange((saved) => collector.changed(saved.changed));
 if (HUB_FLAGS.ticketSettles) {
   const changeNotes = notes.change;
   notes.change = (edit, by) =>

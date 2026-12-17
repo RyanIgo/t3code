@@ -23,9 +23,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { forkParked } from "../serverActivation.ts";
 import { hubOrigin } from "./FleetHubReporter.ts";
 import { nextHubGap } from "./fleetHubBackoff.ts";
-import { releaseFlagOn } from "./fleetReleaseFlags.ts";
 
-const HISTORY_FLAG = "3dcde989e8f9";
 const POLL_MS = 60_000;
 const BATCH_GAP_MS = 1000;
 const RUNS_PER_BATCH = 100;
@@ -281,7 +279,6 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const { devUrl } = yield* ServerConfig.ServerConfig;
     const devBuild = devUrl !== undefined;
-    if (!releaseFlagOn(HISTORY_FLAG, devBuild)) return;
     // A dev server works on a copy of a real database: its test runs go only to a hub named for it.
     const named = yield* Config.String("T3_FLEET_HUB_URL").pipe(Config.option);
     if (devBuild && Option.isNone(named)) return;
