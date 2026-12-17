@@ -11,6 +11,7 @@ import { needSourceText } from "../needs/needsData";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
+import { NewTicketPanel } from "../quickTicket/QuickTicketButton";
 import { InlinePanelProvider } from "../phoneNow/panelTitle";
 import { onMachine, type UrgentRow } from "../phoneNow/phoneNowData";
 import { AtComputerProvider, useChatOf, useMachineOf, useOpenChat } from "../phoneNow/phoneParts";
@@ -271,7 +272,7 @@ export function FleetHomeColumn() {
         onOpen={(key) => openByKey(key)}
         onShowRepo={(app) => show({ kind: "repo", app })}
       />
-      {filing ? <PhoneNewTicket panel onClose={() => setFiling(false)} /> : null}
+      {filing ? <NewTicketPanel onClose={() => setFiling(false)} /> : null}
     </AtComputerProvider>
   );
 }
@@ -435,7 +436,7 @@ function RightPane(props: {
     return filing ? (
       <>
         {summary}
-        <PhoneNewTicket panel onClose={() => setFiling(false)} />
+        <NewTicketPanel onClose={() => setFiling(false)} />
       </>
     ) : (
       summary

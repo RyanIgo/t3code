@@ -168,7 +168,6 @@ export function useFileTicket() {
 /** Fleet fork: "+ Ticket" in the sidebar's top bar opens the new-ticket panel (#99). */
 export function QuickTicketButton() {
   const repos = hubRepos.useValue();
-  const here = useHereApp(repos);
   const [open, setOpen] = useState(false);
   if (repos.length === 0) return null;
   return (
@@ -187,11 +186,15 @@ export function QuickTicketButton() {
       >
         <TicketPlusIcon />
       </SharedTooltipTrigger>
-      {open ? (
-        <PhoneNewTicket panel {...(here ? { app: here } : {})} onClose={() => setOpen(false)} />
-      ) : null}
+      {open ? <NewTicketPanel onClose={() => setOpen(false)} /> : null}
     </>
   );
+}
+
+/** The new-ticket panel on a computer, starting with the repo of the chat you're in. */
+export function NewTicketPanel({ onClose }: { readonly onClose: () => void }) {
+  const here = useHereApp(hubRepos.useValue());
+  return <PhoneNewTicket panel {...(here ? { app: here } : {})} onClose={onClose} />;
 }
 
 /** The repo of the chat you're in, when it has a page. */

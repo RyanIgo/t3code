@@ -10,7 +10,8 @@ import {
   PencilIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -34,27 +35,41 @@ import { Tip } from "../TipButton";
 import { settle } from "../settle";
 import { Field } from "../formParts";
 
+type PanelMode = boolean | "inline";
+
+/** Full screen on the phone, a panel over the desktop home, or inline in its right-hand area. */
+function Frame({ panel, ...props }: ComponentProps<"div"> & { panel: PanelMode | undefined }) {
+  const frame = (
+    <div
+      data-keyboard-avoid
+      className={
+        panel === "inline"
+          ? "flex min-h-0 flex-1 flex-col bg-background"
+          : cn(
+              "fixed z-60 flex flex-col bg-background",
+              panel ? "inset-y-0 end-0 w-[30rem] max-w-full border-s shadow-xl" : "inset-0",
+            )
+      }
+      {...props}
+    />
+  );
+  // Opened from the side panel, it would stay in the side panel's layer, under the chat's
+  // details box.
+  return panel === true ? createPortal(frame, document.body) : frame;
+}
+
 /**
  * Fleet fork (#2): a new ticket on the phone, full screen. Pick the repo (nothing preselected),
  * who asked and what they said (or say it), add a photo, screenshot, file or mark-up, and one
  * button files it and starts its agent. The title fills in from what they said.
  */
-/** Full screen on the phone, a panel over the desktop home, or inline in its right-hand area. */
-const frameClass = (panel: boolean | "inline" | undefined) =>
-  panel === "inline"
-    ? "flex min-h-0 flex-1 flex-col bg-background"
-    : cn(
-        "fixed z-60 flex flex-col bg-background",
-        panel ? "inset-y-0 end-0 w-[30rem] max-w-full border-s shadow-xl" : "inset-0",
-      );
-
 export function PhoneNewTicket(props: {
   readonly onClose: () => void;
   /**
    * The desktop home (#11): a panel on the right over the page, not the whole screen; "inline"
    * (pass 3) fills the home's right-hand area instead.
    */
-  readonly panel?: boolean | "inline";
+  readonly panel?: PanelMode;
   /** Opened from a repo page (#56): that repo is already chosen. */
   readonly app?: string;
   /** The repo page's own panel: its repo is fixed (no Repo field) and named in the title. */
@@ -143,9 +158,8 @@ export function PhoneNewTicket(props: {
   );
 
   return (
-    <div
-      data-keyboard-avoid
-      className={frameClass(props.panel)}
+    <Frame
+      panel={props.panel}
       onPaste={(event) => {
         // #41: a pasted picture joins Pictures; pasted text still lands where it was pasted.
         const images = clipboardImages(event.clipboardData);
@@ -360,7 +374,7 @@ export function PhoneNewTicket(props: {
         </div>
       </footer>
       {uploads.markup}
-    </div>
+    </Frame>
   );
 }
 
@@ -408,7 +422,7 @@ function AttachButton(props: {
 /** Choose a repo: search, the repos with the latest chats, then all. Nothing picked until a tap. */
 function RepoPicker(props: {
   readonly repos: ReadonlyArray<HubRepo>;
-  readonly panel: boolean | "inline";
+  readonly panel: PanelMode;
   readonly onBack: () => void;
   readonly onPick: (repo: HubRepo) => void;
 }) {
@@ -455,7 +469,7 @@ function RepoPicker(props: {
     </li>
   );
   return (
-    <div data-keyboard-avoid className={frameClass(props.panel)}>
+    <Frame panel={props.panel}>
       <div className="border-b pt-safe">
         <header className="flex items-center gap-2 px-2 py-2">
           <Tip tip="Back">
@@ -494,6 +508,6 @@ function RepoPicker(props: {
           )}
         </section>
       </div>
-    </div>
+    </Frame>
   );
 }
