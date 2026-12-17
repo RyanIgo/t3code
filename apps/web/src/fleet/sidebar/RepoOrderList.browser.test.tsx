@@ -118,8 +118,11 @@ it("steps through the repos with the arrows, round both ends and never to All re
   await next(LONG).click();
   await expect.element(picker(screen)).toHaveValue(LONG);
 
-  const open = screen.getByRole("button", { name: `Open ${LONG}'s repo page` });
-  const right = open.element().getBoundingClientRect().right;
+  // Choosing a repo is enough: nothing to press after the drop-down.
+  await expect
+    .element(screen.getByRole("button", { name: `Open ${LONG}'s repo page` }))
+    .not.toBeInTheDocument();
+  const right = picker(screen).element().getBoundingClientRect().right;
   expect(right).toBeLessThanOrEqual(container.getBoundingClientRect().right + 0.5);
   expect(picker(screen).element().getBoundingClientRect().width).toBeGreaterThan(100);
 });

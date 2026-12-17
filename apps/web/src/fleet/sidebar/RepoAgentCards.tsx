@@ -116,15 +116,15 @@ export function RepoAgentPanel(props: {
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1.5">
         {steps ? (
-          <div className="flex shrink-0 rounded-md border">
+          <div className="flex shrink-0 gap-1">
             <StepButton
               label={`Previous repo: ${steps.previous}`}
               onStep={() => pick(steps.previous)}
             >
-              <ChevronLeftIcon className="size-4" />
+              <ChevronLeftIcon className="size-5" />
             </StepButton>
             <StepButton label={`Next repo: ${steps.next}`} onStep={() => pick(steps.next)}>
-              <ChevronRightIcon className="size-4" />
+              <ChevronRightIcon className="size-5" />
             </StepButton>
           </div>
         ) : null}
@@ -132,7 +132,10 @@ export function RepoAgentPanel(props: {
           aria-label="Repo"
           value={all ? ALL_REPOS : (app ?? "")}
           onChange={(event) => pick(event.target.value || null)}
-          className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm font-medium text-foreground in-data-[fleet-touch]:h-11"
+          className={cn(
+            "min-w-0 flex-1 rounded-md border bg-background px-2 text-sm font-medium text-foreground in-data-[fleet-touch]:h-11",
+            steps ? "h-9" : "h-8",
+          )}
         >
           {props.repos.length === 0 ? <option value="">Loading the repos…</option> : null}
           {props.repos.map((entry) => (
@@ -142,7 +145,7 @@ export function RepoAgentPanel(props: {
           ))}
           <option value={ALL_REPOS}>All repos</option>
         </select>
-        {repo ? (
+        {repo && !steps ? (
           <SharedTooltipTrigger
             side="bottom"
             label={`Open ${repo.app}'s repo page`}
@@ -211,7 +214,7 @@ function StepButton(props: {
           type="button"
           aria-label={props.label}
           onClick={props.onStep}
-          className="flex h-7.5 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground in-data-[fleet-touch]:h-10.5 in-data-[fleet-touch]:w-10"
+          className="flex h-9 w-10 cursor-pointer items-center justify-center rounded-md border bg-background text-foreground hover:bg-muted in-data-[fleet-touch]:h-11 in-data-[fleet-touch]:w-12"
         />
       }
     >
