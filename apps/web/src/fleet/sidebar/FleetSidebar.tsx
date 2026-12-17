@@ -24,6 +24,7 @@ import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { useRepoLinks } from "../useRepoLinks";
 import { useSidebarMobile } from "~/components/ui/sidebar";
 import { RepoAgentPanel } from "./RepoAgentCards";
+import { RepoOrderList } from "./RepoOrderList";
 import { useOneList, WordChips } from "../needs/OneList";
 import { NEED_WORD, type OneList, repoPart } from "../needs/oneList.logic";
 import { PinnedList, type PinnedChatInfo, SidebarViewSwitch, useSidebarView } from "./SidebarViews";
@@ -135,7 +136,7 @@ export function FleetSidebarList({
 }) {
   const { chats, byKey } = useFleetChats(quietKeys);
   const hub = useHubSidebar();
-  const homeRepos = useHubHome().repos;
+  const { repos: homeRepos, ordered } = useHubHome();
   const repoApps = homeRepos.map((repo) => repo.app);
   const { reminders = [] } = useNeeds();
   const list = useOneList();
@@ -239,17 +240,22 @@ export function FleetSidebarList({
     );
   }
 
-  const sections = buildByRepo(chats, hub, repoApps);
+  const sections = buildByRepo(chats, hub, repoApps, ordered);
   const byRepo = (
-    <div className="flex flex-col gap-1" aria-label="Chats by repo">
-      {sections.map((section) => {
+    <RepoOrderList
+      apps={sections.map((section) => section.app)}
+      label="Chats by repo"
+      className="gap-1"
+      renderRow={(app, handle) => {
+        const section = sections.find((entry) => entry.app === app)!;
         const isCollapsed = collapsed.includes(section.app);
         const doneOpen = openDone.includes(section.app);
         const empty = section.groups.length === 0 && section.done.length === 0;
         return (
-          <section key={section.app}>
+          <section>
             {/* The repo's name opens its page; the chevron folds. Nothing is hover-only. */}
             <div className="flex items-center gap-0.5 rounded-md hover:bg-sidebar-row-hover">
+              {handle}
               <button
                 type="button"
                 aria-expanded={!isCollapsed}
@@ -328,8 +334,8 @@ export function FleetSidebarList({
             )}
           </section>
         );
-      })}
-    </div>
+      }}
+    />
   );
   return (
     <div className="px-2">

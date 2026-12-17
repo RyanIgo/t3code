@@ -68,6 +68,7 @@ import {
 } from "./chatSummary.mjs";
 import { sidebarView } from "./sidebarView.mjs";
 import { changePins, pinsOf } from "./pins.mjs";
+import { repoCompare, savedRepoOrder, setRepoOrder } from "./repoOrder.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
 import { artifactResponse } from "./artifactRoute.mjs";
@@ -3623,6 +3624,15 @@ async function handleProjects(pathname, req, res, login) {
     send(res, result?.error ? 400 : 200, result);
     return true;
   }
+  // Rigo's order of the repos: only his signed-in hub page saves it.
+  if (pathname === "/fleet/repo-order" && req.method === "POST" && HUB_FLAGS.repoOrder) {
+    if (!rigoFrom(req))
+      return (send(res, 403, { error: "Only Rigo orders the repos, signed in on the hub." }), true);
+    const body = await readJsonBody(req);
+    const result = await changeProjects(login, (doc, at) => setRepoOrder(doc, body, at));
+    send(res, result?.error ? 400 : 200, result);
+    return true;
+  }
   if (pathname === "/fleet/sidebar" && req.method === "GET") {
     send(res, 200, sidebarView(notesDocument(), workStatus().chats, { clean: true }));
     return true;
@@ -3645,7 +3655,13 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/projects" && req.method === "GET") {
-    send(res, 200, { projects: projectList(notesDocument()) });
+    const doc = notesDocument();
+    const projects = projectList(doc);
+    if (HUB_FLAGS.repoOrder) {
+      const compare = repoCompare(savedRepoOrder(doc));
+      projects.sort((a, b) => compare(a.app, b.app));
+    }
+    send(res, 200, { projects });
     return true;
   }
   if (pathname === "/fleet/home" && req.method === "GET") {
@@ -3658,6 +3674,12 @@ async function handleProjects(pathname, req, res, login) {
       repo.foundOn = check.foundOn.map((row) => row.machine);
       repo.machineWarnings = check.warnings;
       repo.roster = rosterWithPresence(repo.roster, presence);
+    }
+    if (HUB_FLAGS.repoOrder) {
+      const order = savedRepoOrder(notesDocument());
+      const compare = repoCompare(order);
+      home.repos.sort((a, b) => compare(a.app, b.app));
+      home.ordered = order.length > 0;
     }
     send(res, 200, home);
     return true;
@@ -3883,6 +3905,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/nav" ||
         pathname === "/fleet/sidebar" ||
         pathname === "/fleet/pins" ||
+        pathname === "/fleet/repo-order" ||
         pathname === "/fleet/needs" ||
         pathname === "/fleet/feedback" ||
         pathname === "/fleet/phone-now" ||

@@ -150,6 +150,11 @@ describe("buildByRepo", () => {
     expect(sections.map((s) => s.app)).toEqual(["Precon", "BizDev Leads"]);
   });
 
+  it("keeps a saved order as it is, repos with nothing open too", () => {
+    const sections = buildByRepo([chat("ticket", "ready")], hub, apps, true);
+    expect(sections.map((s) => s.app)).toEqual(["BizDev Leads", "Precon"]);
+  });
+
   it("shows nothing until the hub answers", () => {
     expect(buildByRepo([chat("front", "input")], null, apps)).toEqual([]);
   });

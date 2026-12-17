@@ -115,7 +115,7 @@ describe("the one waiting-on-you list", () => {
       [testOf("dp-fe", 126, 2, "Dev platform")],
       context,
     );
-    expect(list.repos.map((repo) => repo.app)).toEqual(["Dev platform", "SharePoint connector"]);
+    expect(list.repos.map((repo) => repo.app)).toEqual(["SharePoint connector", "Dev platform"]);
     const dev = repoPart(list, "Dev platform");
     expect(dev.groups.map((group) => [group.key, group.label, group.total])).toEqual([
       ["agent:frontend", "Front-end developer", 4],
@@ -134,6 +134,25 @@ describe("the one waiting-on-you list", () => {
     ]);
     expect(list.total).toBe(8);
     expect(list.words).toEqual({ fix: 1, approve: 1, answer: 4, test: 2 });
+  });
+
+  it("lists the repos in the home's order, one it doesn't know after them", () => {
+    const apps = (repos: typeof context.repos) =>
+      oneList(
+        [
+          needOf({ id: "a", threadId: "x", app: "Dev platform" }),
+          needOf({ id: "b", threadId: "y", app: "SharePoint connector" }),
+          needOf({ id: "c", threadId: "z", app: "Attic" }),
+        ],
+        [],
+        { ...context, repos },
+      ).repos.map((repo) => repo.app);
+    const named = (app: string) => context.repos.find((repo) => repo.app === app)!;
+    expect(apps([named("SharePoint connector"), named("Dev platform")])).toEqual([
+      "SharePoint connector",
+      "Dev platform",
+      "Attic",
+    ]);
   });
 
   it("adds up the same everywhere: the whole list is the sum of its repos and groups", () => {

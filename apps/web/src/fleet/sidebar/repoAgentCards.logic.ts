@@ -367,6 +367,9 @@ export function stagesLine(stages: PanelStages): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+/** Repos in Rigo's order, and the arrows that step through them. */
+export const REPO_ORDER_FLAG = "2e53cbbe7eea";
+
 /** The picker's "All repos" (the list the view had before). */
 export const ALL_REPOS = "*";
 
@@ -387,6 +390,18 @@ export function pickRepo(
   if (page) return page;
   if (exists(remembered)) return remembered;
   return repos[0]?.app ?? null;
+}
+
+/** The repos before and after `app`, going round at the ends; from "All repos", the last and first. */
+export function repoSteps(
+  repos: ReadonlyArray<Pick<HomeRepo, "app">>,
+  app: string | null,
+): { readonly previous: string; readonly next: string } | null {
+  if (repos.length < 2) return null;
+  const at = repos.findIndex((repo) => repo.app === app);
+  const previous = repos.at(at <= 0 ? -1 : at - 1)!;
+  const next = repos[(at + 1) % repos.length]!;
+  return { previous: previous.app, next: next.app };
 }
 
 /** The repo whose page `pathname` is (/repos/<name>, its items and tickets too); null elsewhere. */

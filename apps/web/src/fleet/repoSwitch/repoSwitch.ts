@@ -3,12 +3,12 @@
  * repo from the hub's home. Picking one opens its page.
  */
 
-/** The repos to pick from, by name; the current one is kept even before the home lists it. */
+/** The repos to pick from, in the home's order; the current one is kept even before it lists it. */
 export function repoChoices(
   repos: ReadonlyArray<{ readonly app: string }>,
   current: string,
 ): ReadonlyArray<string> {
   const apps = new Set(repos.map((repo) => repo.app));
   apps.add(current);
-  return [...apps].toSorted((a, b) => a.localeCompare(b));
+  return [...apps];
 }

@@ -65,6 +65,7 @@ beforeAll(async () => {
         HUB_WHO_MAY: "on",
         // Not a chat-token test: tokens are off here (chatTokensServer covers them).
         HUB_CHAT_TOKENS: "off",
+        HUB_FLAG_2e53cbbe7eea: "on",
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -152,6 +153,34 @@ describe("#99: one of each, on the running hub", () => {
     expect((await pins({ action: "pin", ref })).body.pins).toMatchObject([ref]);
     expect((await hubCall("/fleet/pins")).body.pins).toMatchObject([ref]);
     expect((await pins({ action: "unpin", ref })).body.pins).toEqual([]);
+  });
+
+  it("#195: lists the repos in the order Rigo's page saved, which no chat can change", async () => {
+    for (const app of ["Alpha", "Beta", "Gamma"])
+      await hubCall(`/fleet/projects/${app}`, {
+        method: "POST",
+        headers: PAGE,
+        body: { vision: app },
+      });
+    const order = (apps, headers = PAGE) =>
+      hubCall("/fleet/repo-order", { method: "POST", headers, body: { apps } });
+    const listed = async () => {
+      const home = (await hubCall("/fleet/home")).body;
+      const { projects } = (await hubCall("/fleet/projects")).body;
+      const ours = (rows) =>
+        rows.map((row) => row.app).filter((app) => ["Alpha", "Beta", "Gamma"].includes(app));
+      expect(ours(projects)).toEqual(ours(home.repos));
+      return { apps: ours(home.repos), ordered: home.ordered };
+    };
+    expect(await listed()).toEqual({ apps: ["Alpha", "Beta", "Gamma"], ordered: false });
+    // A chat, with or without the hub page's headers, and a plain request are all refused.
+    for (const headers of [fromChat(DEV), { ...PAGE, ...fromChat(DEV) }, {}])
+      expect((await order(["Gamma"], headers)).status).toBe(403);
+    expect((await listed()).ordered).toBe(false);
+    expect((await order(["Gamma", "Alpha"])).status).toBe(200);
+    expect(await listed()).toEqual({ apps: ["Gamma", "Alpha", "Beta"], ordered: true });
+    expect((await order([])).status).toBe(200);
+    expect(await listed()).toEqual({ apps: ["Alpha", "Beta", "Gamma"], ordered: false });
   });
 
   it("keeps the old phone-now read and the old snooze writes working for older builds", async () => {

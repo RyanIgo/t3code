@@ -1,6 +1,13 @@
 import * as Schema from "effect/Schema";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
-import { ArrowUpRightIcon, ChevronDownIcon, CircleHelpIcon, PencilIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CircleHelpIcon,
+  PencilIcon,
+} from "lucide-react";
 import { useLocation } from "@tanstack/react-router";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 
@@ -16,6 +23,7 @@ import { repoPart } from "../needs/oneList.logic";
 import { postHub } from "../hubPost";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { type HomeRepo, refreshHubHome } from "../phoneRepos/phoneReposData";
+import { useReleaseFlag } from "../releaseFlags";
 import { timeAgo } from "../workItems/workItems";
 import {
   agentHeading,
@@ -26,7 +34,9 @@ import {
   type PanelCard,
   type PanelCardState,
   pickRepo,
+  REPO_ORDER_FLAG,
   repoAgentCards,
+  repoSteps,
   stagesLine,
   titlesLine,
   titleSetter,
@@ -93,17 +103,32 @@ export function RepoAgentPanel(props: {
   const all = choice === ALL_REPOS;
   const app = all ? null : choice;
   const repo = props.repos.find((entry) => entry.app === app) ?? null;
+  const pick = (picked: string | null) => {
+    setRemembered(picked);
+    setPickedHere(picked ? { path: pathname, app: picked } : null);
+  };
+  const arrows = useReleaseFlag(REPO_ORDER_FLAG);
+  const steps = arrows ? repoSteps(props.repos, app) : null;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1.5">
+        {steps ? (
+          <div className="flex shrink-0 rounded-md border">
+            <StepButton
+              label={`Previous repo: ${steps.previous}`}
+              onStep={() => pick(steps.previous)}
+            >
+              <ChevronLeftIcon className="size-4" />
+            </StepButton>
+            <StepButton label={`Next repo: ${steps.next}`} onStep={() => pick(steps.next)}>
+              <ChevronRightIcon className="size-4" />
+            </StepButton>
+          </div>
+        ) : null}
         <select
           aria-label="Repo"
           value={all ? ALL_REPOS : (app ?? "")}
-          onChange={(event) => {
-            const picked = event.target.value || null;
-            setRemembered(picked);
-            setPickedHere(picked ? { path: pathname, app: picked } : null);
-          }}
+          onChange={(event) => pick(event.target.value || null)}
           className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm font-medium text-foreground in-data-[fleet-touch]:h-11"
         >
           {props.repos.length === 0 ? <option value="">Loading the repos…</option> : null}
@@ -145,6 +170,30 @@ export function RepoAgentPanel(props: {
         />
       ) : null}
     </div>
+  );
+}
+
+/** One of the two arrows beside the repo drop-down. */
+function StepButton(props: {
+  readonly label: string;
+  readonly onStep: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <SharedTooltipTrigger
+      side="bottom"
+      label={props.label}
+      render={
+        <button
+          type="button"
+          aria-label={props.label}
+          onClick={props.onStep}
+          className="flex h-7.5 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground in-data-[fleet-touch]:h-10.5 in-data-[fleet-touch]:w-10"
+        />
+      }
+    >
+      {props.children}
+    </SharedTooltipTrigger>
   );
 }
 

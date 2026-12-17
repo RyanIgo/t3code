@@ -46,6 +46,7 @@ import { useSidebar } from "~/components/ui/sidebar";
 import { linkClick } from "../fleetLinks";
 import { type ItemsHomeView, useItemsHome } from "../home/itemsHomeData";
 import { RepoAgentPanel } from "../sidebar/RepoAgentCards";
+import { RepoOrderList } from "../sidebar/RepoOrderList";
 import { useOneList, WordChips } from "../needs/OneList";
 import {
   NEED_WORD,
@@ -793,8 +794,8 @@ function Empty(props: { readonly children: ReactNode }) {
 }
 
 /**
- * Every repo, always, one line each, in one fixed order (A to Z), so a row never moves under the
- * pointer; a repo opens its page on the right.
+ * Every repo, always, one line each, in the hub's one order (A to Z until Rigo drags them), so a
+ * row never moves by itself under the pointer; a repo opens its page on the right.
  */
 function ReposList(props: {
   readonly repos: ReadonlyArray<HomeRepo>;
@@ -803,25 +804,27 @@ function ReposList(props: {
 }) {
   // One number and the four words from the one list, the same as Me and the repo page.
   const list = useOneList();
-  const repos = props.repos.toSorted((a, b) => a.app.localeCompare(b.app));
   return (
     <section className="flex flex-col gap-1.5">
       <h2 className="text-sm font-semibold">Repos</h2>
       {props.repos.length === 0 ? (
         <Empty>Loading the repos…</Empty>
       ) : (
-        <ul className="flex flex-col">
-          {repos.map((repo) => (
-            <li key={repo.app}>
+        <RepoOrderList
+          apps={props.repos.map((repo) => repo.app)}
+          label="Repos"
+          renderRow={(app, handle) => (
+            <div className="flex items-center">
+              {handle}
               <RepoRow
-                repo={repo}
-                part={repoPart(list, repo.app)}
+                repo={props.repos.find((repo) => repo.app === app)!}
+                part={repoPart(list, app)}
                 nowMs={props.nowMs}
-                onOpen={() => props.onOpen(repo.app)}
+                onOpen={() => props.onOpen(app)}
               />
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        />
       )}
     </section>
   );
@@ -841,7 +844,7 @@ function RepoRow(props: {
     <button
       type="button"
       onClick={props.onOpen}
-      className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-muted/60 in-data-[fleet-touch]:min-h-12"
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-muted/60 in-data-[fleet-touch]:min-h-12"
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center gap-2">

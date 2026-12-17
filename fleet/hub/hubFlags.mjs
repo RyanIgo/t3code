@@ -18,6 +18,8 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
+  // The repo lists come in the order Rigo dragged them into, and the hub saves that order.
+  repoOrder: "2e53cbbe7eea",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */

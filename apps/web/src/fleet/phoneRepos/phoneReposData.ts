@@ -1,6 +1,8 @@
 import { Option, Schema } from "effect";
+import { useSyncExternalStore } from "react";
 
 import { createHubResource } from "../hubResource";
+import { repoCompare } from "../../../../../fleet/hub/repoOrder.mjs";
 import { postHub } from "../hubPost";
 import { bestChat, chatWhere } from "./chatPresence";
 import { type Hotfix, TicketSummarySchema } from "../phoneNow/phoneNowData";
@@ -109,7 +111,12 @@ const Waiting = Schema.Struct({
   who: Schema.optional(Schema.NullOr(Schema.String)),
   what: Schema.optional(Schema.NullOr(Schema.String)),
 });
-const Home = Schema.Struct({ repos: Schema.Array(HomeRepo), waiting: Schema.Array(Waiting) });
+const Home = Schema.Struct({
+  repos: Schema.Array(HomeRepo),
+  waiting: Schema.Array(Waiting),
+  /** Whether `repos` comes in an order Rigo saved, not A to Z. */
+  ordered: Schema.optional(Schema.Boolean),
+});
 
 const Lane = Schema.Literals(["now", "next", "later", "parked", "done"]);
 const BacklogItem = Schema.Struct({
@@ -218,7 +225,44 @@ const home = createHubResource(
   20_000,
   { live: true },
 );
-export const useHubHome = home.useValue;
+
+// The order just dropped, shown until the hub's own list comes back in it.
+let droppedOrder: ReadonlyArray<string> | null = null;
+const orderListeners = new Set<() => void>();
+const setDroppedOrder = (apps: ReadonlyArray<string> | null) => {
+  droppedOrder = apps;
+  for (const listener of orderListeners) listener();
+};
+const subscribeOrder = (listener: () => void) => {
+  orderListeners.add(listener);
+  return () => orderListeners.delete(listener);
+};
+const currentOrder = () => droppedOrder;
+
+/** The hub's home; its repos are in the order every list of repos shows. */
+export function useHubHome(): typeof Home.Type {
+  const saved = home.useValue();
+  const order = useSyncExternalStore(subscribeOrder, currentOrder, currentOrder);
+  if (order === null) return saved;
+  const compare = repoCompare(order);
+  return {
+    ...saved,
+    repos: saved.repos.toSorted((a, b) => compare(a.app, b.app)),
+    ordered: order.length > 0,
+  };
+}
+
+/** Saves the repos in this order for every screen; an empty list goes back to A to Z. */
+export async function saveRepoOrder(apps: ReadonlyArray<string>): Promise<void> {
+  setDroppedOrder(apps);
+  try {
+    await postHub("/fleet/repo-order", { apps });
+    await home.refresh();
+  } finally {
+    // A later drop stays on screen until its own save answers.
+    if (droppedOrder === apps) setDroppedOrder(null);
+  }
+}
 /** Reads the repo list again now (a repo page's Retry). */
 export const refreshHubHome = () => home.refresh();
 /** #95: whether the home list has loaded, so a `/repos/<name>` address can wait for it. */

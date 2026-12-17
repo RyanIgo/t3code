@@ -1,3 +1,4 @@
+import { repoCompare } from "../../../../../fleet/hub/repoOrder.mjs";
 import type { HomeChat } from "../home/itemsHomeData";
 import type { HomeRepo } from "../phoneRepos/phoneReposData";
 import type { Need, ToTestRow } from "./needsData";
@@ -225,8 +226,8 @@ function listEntries(
   return entries;
 }
 
-/** The list grouped: repos A to Z (no repo last), then agents, tickets, other chats. */
-function groupList(entries: ReadonlyArray<ListEntry>): OneList {
+/** The list grouped: repos in the home's order (no repo last), then agents, tickets, other chats. */
+function groupList(entries: ReadonlyArray<ListEntry>, apps: ReadonlyArray<string>): OneList {
   const byRepo = new Map<string | null, Map<string, ListEntry[]>>();
   const refs = new Map<string, ListGroupRef>();
   for (const entry of entries) {
@@ -251,8 +252,9 @@ function groupList(entries: ReadonlyArray<ListEntry>): OneList {
     const words = sumWords(ordered.flatMap((group) => group.entries));
     return { app, groups: ordered, words, total: totalOf(words) };
   });
+  const compare = repoCompare(apps);
   const sortedRepos = repos.toSorted((a, b) =>
-    a.app === null ? 1 : b.app === null ? -1 : a.app.localeCompare(b.app),
+    a.app === null ? 1 : b.app === null ? -1 : compare(a.app, b.app),
   );
   const words = sumWords(entries);
   return { repos: sortedRepos, words, total: totalOf(words) };
@@ -263,7 +265,11 @@ export const oneList = (
   needs: ReadonlyArray<Need>,
   toTest: ReadonlyArray<ToTestRow>,
   context: ListContext,
-): OneList => groupList(listEntries(needs, toTest, context));
+): OneList =>
+  groupList(
+    listEntries(needs, toTest, context),
+    context.repos.map((repo) => repo.app),
+  );
 
 const EMPTY_REPO = (app: string): ListRepo => ({ app, groups: [], words: NO_WORDS, total: 0 });
 

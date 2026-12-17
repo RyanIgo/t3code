@@ -110,11 +110,13 @@ const GROUP_ORDER: readonly FleetGroup[] = [
 /**
  * Each repo with its chats in Tickets, the three agents and Other. Repos the hub knows come
  * first in its order; a chat the hub hasn't placed yet (new, or off the hub) isn't listed.
+ * `ordered`: the order is one Rigo saved, so it stands as it is.
  */
 export function buildByRepo(
   chats: readonly FleetChat[],
   hub: HubSidebar | null,
   repoApps: readonly string[],
+  ordered = false,
 ): RepoSection[] {
   if (!hub) return [];
   const byKey = hubThreads(hub);
@@ -158,6 +160,7 @@ export function buildByRepo(
       done: done.toSorted((a, b) => b.at.localeCompare(a.at)),
     };
   });
+  if (ordered) return built;
   // Repos with nothing open sink to the bottom, so the list leads with work.
   const isEmpty = (s: RepoSection) => s.groups.length === 0 && s.done.length === 0;
   return [...built.filter((s) => !isEmpty(s)), ...built.filter(isEmpty)];
