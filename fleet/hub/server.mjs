@@ -10,8 +10,10 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
+import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
+import * as NodeV8 from "node:v8";
 import * as NodeZlib from "node:zlib";
 
 import { tidyChanges } from "./audit.mjs";
@@ -212,7 +214,7 @@ import {
   storeNeeds,
   viewEtag,
 } from "./hubStore.mjs";
-import { HUB_LOAD_THREAD, loadMonitor, notesCache, routeName } from "./hubLoad.mjs";
+import { HUB_LOAD_THREAD, loadMonitor, memoryMonitor, notesCache, routeName } from "./hubLoad.mjs";
 import {
   addBacklogItem,
   addTicket,
@@ -482,6 +484,7 @@ readDocument("catalog").then(
 /** Needs you entries raised outside a chat's Work Items: the auditor's and the logins' expiry. */
 const hubNeeds = (doc, chats) => [
   ...hubLoad.needs(),
+  ...(HUB_FLAGS.hubMemory ? hubMemory.needs() : []),
   ...storeNeeds(notes.status(), new Date().toISOString()),
   ...accountabilityNeeds(doc, chats),
   ...loginExpiryNeeds(catalogText, Date.now()),
@@ -1950,6 +1953,7 @@ const NAV = HUB_PAGES.filter((page) => page.nav).map((page) => ({
 
 // The hub's call times and CPU (hubLoad.mjs), and the notes parsed once per saved version.
 const hubLoad = loadMonitor();
+const hubMemory = memoryMonitor({ limit: NodeV8.getHeapStatistics().heap_size_limit });
 let notesParsed = null;
 /** The notes document, one shared parse per version: read it, never edit it. */
 function notesDocument() {
@@ -3447,7 +3451,7 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   if (pathname === "/fleet/hub-load" && req.method === "GET")
-    return (send(res, 200, hubLoad.view()), true);
+    return (send(res, 200, { ...hubLoad.view(), memory: hubMemory.view() }), true);
   if (pathname === "/fleet/how-it-works" && req.method === "GET") {
     // #66: what the system says about a chat, so Rigo can check it without asking the agent.
     const doc = notesDocument();
@@ -4139,6 +4143,36 @@ setInterval(() => {
   usage = process.cpuUsage();
   sampled = now;
 }, 30_000).unref();
+// The hub's memory: sampled every 15 s, logged every 10 minutes, so an incident has a history.
+new NodePerfHooks.PerformanceObserver((list) => {
+  const major = NodePerfHooks.constants.NODE_PERFORMANCE_GC_MAJOR;
+  if (list.getEntries().some((entry) => entry.detail?.kind === major))
+    hubMemory.collected(process.memoryUsage().heapUsed);
+}).observe({ entryTypes: ["gc"] });
+const memoryLog = () => {
+  const { heapUsed, rss, external } = process.memoryUsage();
+  const { used, limit } = hubMemory.view();
+  const mb = (bytes) => Math.round(bytes / 1024 / 1024);
+  return {
+    inUseMb: mb(used),
+    heapMb: mb(heapUsed),
+    limitMb: mb(limit),
+    rssMb: mb(rss),
+    externalMb: mb(external),
+    streams: listeners.size,
+  };
+};
+let memorySamples = 0;
+setInterval(() => {
+  const full = hubMemory.sample(process.memoryUsage().heapUsed);
+  if (memorySamples++ % 40 === 0) log("hub memory", memoryLog());
+  if (!full || !HUB_FLAGS.hubMemory) return;
+  // Running out aborts the process, and the host's crash reporter then reads all of its memory
+  // (35 minutes on 17 Dec 2026). Leaving first lets systemd start it again in seconds; an
+  // unanswered save is the caller's to retry, and a half-written one rolls back.
+  log("hub memory full: restarting", memoryLog());
+  process.exit(1);
+}, 15_000).unref();
 setInterval(() => void nightly(), 24 * 60 * 60 * 1000);
 await desk.start();
 const connector = createConnector({

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { CALL_HIGH_MS, LOAD_ALERT_MS, loadMonitor, notesCache, routeName } from "./hubLoad.mjs";
+import {
+  CALL_HIGH_MS,
+  HUB_LOAD_THREAD,
+  LOAD_ALERT_MS,
+  loadMonitor,
+  memoryMonitor,
+  notesCache,
+  routeName,
+} from "./hubLoad.mjs";
 
 describe("the notes parsed once per saved version", () => {
   const store = (document, version = 1) => {
@@ -116,5 +124,41 @@ describe("call times and the overload alert", () => {
     expect(load.view(t0 + LOAD_ALERT_MS).calls.routes[0]).toMatchObject({
       route: "GET /fleet/wake",
     });
+  });
+});
+
+describe("the hub's memory", () => {
+  const t0 = Date.parse("2026-12-17T12:00:00.000Z");
+  const sampled = (memory, share, at) => memory.sample(share * 1000, at);
+
+  it("warns once while memory is high, and clears by itself once it has eased", () => {
+    const memory = memoryMonitor({ limit: 1000 });
+    expect(sampled(memory, 0.65, t0)).toBe(false);
+    expect(memory.needs()).toEqual([]);
+    sampled(memory, 0.72, t0 + 1);
+    const [need] = memory.needs();
+    expect(need).toMatchObject({ threadId: HUB_LOAD_THREAD, kind: "stuck", options: [] });
+    expect(need.text).toMatch(/memory is 72% full \(since 12:00Z\).*clears by itself/);
+    // Around the line it stays the same entry, so the phone isn't alerted again.
+    sampled(memory, 0.68, t0 + 60_000);
+    sampled(memory, 0.8, t0 + 120_000);
+    expect(memory.needs().map((entry) => entry.id)).toEqual([need.id]);
+    sampled(memory, 0.5, t0 + 180_000);
+    expect(memory.needs()).toEqual([]);
+  });
+
+  it("doesn't count garbage: what the last major collection left is the most in use", () => {
+    const memory = memoryMonitor({ limit: 1000 });
+    memory.collected(300);
+    expect(sampled(memory, 0.95, t0)).toBe(false);
+    expect(memory.needs()).toEqual([]);
+  });
+
+  it("asks for a restart only when nearly all of it is really in use", () => {
+    const memory = memoryMonitor({ limit: 1000 });
+    memory.collected(840);
+    expect(sampled(memory, 0.97, t0)).toBe(false);
+    memory.collected(860);
+    expect(sampled(memory, 0.97, t0 + 1)).toBe(true);
   });
 });

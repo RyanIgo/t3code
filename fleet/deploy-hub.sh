@@ -119,6 +119,8 @@ done
 cp "$repo_root/fleet/hub/package.json" "$repo_root/fleet/hub/package-lock.json" "$out_dir/"
 mkdir -p "$out_dir/migrations"
 cp "$repo_root"/fleet/hub/migrations/*.sql "$out_dir/migrations/"
+# #192: the service limits, installed below before the restart.
+cp "$repo_root/fleet/hub/service-limits.conf" "$out_dir/service-limits.conf"
 # #93: the release flags, so the hub knows which of its own rules a release turned on.
 cp "$repo_root/release-flags.json" "$out_dir/release-flags.json"
 # Every hub page too (#66: a new page, like accountability.html, was left behind otherwise).
@@ -184,6 +186,12 @@ ssh "$host" "cd $remote_root/releases/$release && npm ci --omit=dev --no-audit -
 echo "Checking the hub database's migrations…"
 ssh "$host" 'cd '"$remote_root/releases/$release"' && if [ -f ~/.config/t3-fleet-hub/doppler.env ]; then set -a && . ~/.config/t3-fleet-hub/doppler.env && set +a; fi; if [ -n "$DOPPLER_TOKEN" ]; then doppler run -- node migrate.mjs up-if-needed; else node migrate.mjs up-if-needed; fi' \
   || { echo "Migrations failed on $host; the running release is unchanged." >&2; exit 1; }
+
+echo "Setting the service's limits…"
+ssh "$host" "mkdir -p ~/.config/systemd/user/t3-fleet-hub.service.d \
+  && cp $remote_root/releases/$release/service-limits.conf ~/.config/systemd/user/t3-fleet-hub.service.d/limits.conf \
+  && systemctl --user daemon-reload" \
+  || { echo "Could not set the service's limits on $host; the running release is unchanged." >&2; exit 1; }
 
 echo "Switching to the new release…"
 ssh "$host" "cd $remote_root && ln -sfn releases/$release current && systemctl --user restart t3-fleet-hub \

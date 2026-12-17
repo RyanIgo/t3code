@@ -225,6 +225,13 @@ systemctl --user restart t3-fleet-hub
 The token needs read/write on issues and pull requests in the project's repos and read/write
 on the organization's projects. It stays on the hub and is never served.
 
+#### Memory and restarts
+
+Every deploy installs `fleet/hub/service-limits.conf` as a systemd drop-in: no core dump on a crash
+and a memory ceiling, so a hub that dies is back in seconds. The hub logs its memory every 10 minutes
+(`journalctl --user -u t3-fleet-hub | grep "hub memory"`; now: `GET /fleet/hub-load`), warns on the
+Me list at 70% of Node's heap limit, and restarts itself at 85%.
+
 #### Secrets: Doppler
 
 The hub's secrets live in the Doppler project `t3-fleet-hub`, config `prd`: `HUB_GITHUB_TOKEN`,

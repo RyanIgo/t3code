@@ -1,12 +1,16 @@
 // The hub's own load: the parsed notes kept per saved version (re-parsing the whole document on
 // every call was most of the hub's CPU), call times per route, and a Needs you entry when the
-// hub's CPU or call times stay high.
+// hub's CPU or call times stay high, or its memory runs high.
 
 export const HUB_LOAD_THREAD = "hub:load";
 /** How long the CPU or call times must stay high before Rigo hears of it. */
 export const LOAD_ALERT_MS = 10 * 60_000;
 export const CPU_HIGH = 0.7;
 export const CALL_HIGH_MS = 3000;
+/** Shares of Node's heap limit in real use: warn, clear the warning, restart before a crash. */
+export const MEMORY_HIGH = 0.7;
+export const MEMORY_EASED = 0.6;
+export const MEMORY_FULL = 0.85;
 const WINDOW_MS = 15 * 60_000;
 const MAX_CALLS = 5000;
 
@@ -64,6 +68,56 @@ const p95 = (values) => {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
 };
+
+/**
+ * The heap in real use against its limit. `heapUsed` alone counts garbage too, so the size right
+ * after the last major collection caps it. `sample` answers true when the hub should restart now.
+ */
+export function memoryMonitor({ limit }) {
+  let afterCollection = Infinity;
+  let used = 0;
+  let highSince = null;
+  return {
+    collected: (heapUsed) => void (afterCollection = heapUsed),
+    sample(heapUsed, at = Date.now()) {
+      used = Math.min(heapUsed, afterCollection);
+      const share = used / limit;
+      if (share >= MEMORY_HIGH) highSince ??= at;
+      else if (share < MEMORY_EASED) highSince = null;
+      return share >= MEMORY_FULL;
+    },
+    view: () => ({ used, limit, highSince: highSince ? new Date(highSince).toISOString() : null }),
+    /** One Needs you entry while memory is high; it clears by itself once it eases. */
+    needs() {
+      if (highSince === null) return [];
+      const since = new Date(highSince).toISOString();
+      return [
+        hubNeed(
+          `${HUB_LOAD_THREAD}:memory:${since}`,
+          `The hub's memory is ${Math.round((used / limit) * 100)}% full (since ${since.slice(11, 16)}Z). If it fills, the hub restarts itself, a few seconds' pause. This clears by itself once memory eases.`,
+          since,
+        ),
+      ];
+    },
+  };
+}
+
+const hubNeed = (id, text, at) => ({
+  id,
+  threadId: HUB_LOAD_THREAD,
+  environmentId: null,
+  chat: null,
+  app: null,
+  agent: "Hub",
+  machine: null,
+  item: null,
+  kind: "stuck",
+  urgent: true,
+  where: "computer",
+  text: text.slice(0, 200),
+  options: [],
+  at,
+});
 
 /**
  * Call times and CPU samples over the last 15 minutes, and since when each has stayed high.
@@ -141,25 +195,11 @@ export function loadMonitor() {
         callsHigh ? `calls taking ${(view.calls.p95Ms / 1000).toFixed(1)} s` : null,
       ].filter(Boolean);
       return [
-        {
-          id: `${HUB_LOAD_THREAD}:${since}`,
-          threadId: HUB_LOAD_THREAD,
-          environmentId: null,
-          chat: null,
-          app: null,
-          agent: "Hub",
-          machine: null,
-          item: null,
-          kind: "stuck",
-          urgent: true,
-          where: "computer",
-          text: `The hub is overloaded since ${since.slice(11, 16)}Z: ${what.join(", ")}. The app feels slow until it eases; this clears by itself.`.slice(
-            0,
-            200,
-          ),
-          options: [],
-          at: since,
-        },
+        hubNeed(
+          `${HUB_LOAD_THREAD}:${since}`,
+          `The hub is overloaded since ${since.slice(11, 16)}Z: ${what.join(", ")}. The app feels slow until it eases; this clears by itself.`,
+          since,
+        ),
       ];
     },
   };

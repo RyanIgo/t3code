@@ -103,6 +103,17 @@ describe("the release step", () => {
     expect(script).toContain('cp "$repo_root"/fleet/hub/migrations/*.sql "$out_dir/migrations/"');
   });
 
+  it("sets the service's limits before the restart: no core dump, no swapping", () => {
+    const limits = at("t3-fleet-hub.service.d/limits.conf");
+    const restart = at("systemctl --user restart t3-fleet-hub");
+    expect(limits).toBeLessThan(restart);
+    expect(script.slice(limits, restart)).toContain("systemctl --user daemon-reload");
+    const conf = NodeFS.readFileSync(new URL("./service-limits.conf", import.meta.url), "utf8");
+    // 0 doesn't stop a core piped to a crash reporter; exactly 1 does.
+    expect(conf).toMatch(/^LimitCORE=1$/m);
+    expect(conf).toMatch(/^MemorySwapMax=0$/m);
+  });
+
   it("the migrations verify TLS against HUB_DATABASE_CA_CERT", async () => {
     const { parseEnv } = await import("./migrate.mjs");
     const ca = "-----BEGIN CERTIFICATE-----\nMIIBmadeup\n-----END CERTIFICATE-----";
