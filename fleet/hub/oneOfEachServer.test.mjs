@@ -65,7 +65,6 @@ beforeAll(async () => {
         HUB_WHO_MAY: "on",
         // Not a chat-token test: tokens are off here (chatTokensServer covers them).
         HUB_CHAT_TOKENS: "off",
-        HUB_FLAG_2e53cbbe7eea: "on",
       },
       stdio: ["ignore", "pipe", "pipe"],
     },

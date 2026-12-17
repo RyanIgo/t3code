@@ -51,11 +51,6 @@
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
-    "2e53cbbe7eea": {
-      "stage": "dev",
-      "what": "Repos in your own order: drag them in the side panel's All repos and every list of repos follows, on the computer and the phone; left and right arrows beside the repo drop-down step through them",
-      "item": "#195 Order the repos once, by dragging, and step between them with arrows"
-    },
     "3dcde989e8f9": {
       "stage": "dev",
       "what": "Keeps a permanent history for progress reports: every machine's agent runs (no message text), releases, finished items, test results and when Rigo acted, with a read-only totals route",
