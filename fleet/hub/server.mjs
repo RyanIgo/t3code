@@ -79,6 +79,8 @@ import {
   markDelivered,
   recordSubmission,
 } from "./pageDelivery.mjs";
+import { historyRange, readHistoryReport } from "./history.mjs";
+import { historyCollector, historyStore, postgresHistory, sqliteHistory } from "./historyStore.mjs";
 import { retiredPageForward } from "./retiredPages.mjs";
 import { parentChat } from "./chatCrew.mjs";
 import { itemRuns } from "./itemRuns.mjs";
@@ -199,6 +201,7 @@ import {
   loadKeys,
   MACHINE_KEY_THREAD,
   machineChatError,
+  machineKeyError,
   machineKeyNeeds,
   machineKeyOf,
   pinChats,
@@ -432,6 +435,8 @@ function handleEvents(req, res) {
 
 // The Dev Desk notes live in SQLite (notesDb.mjs); opened at start-up, after the data folder.
 let notes = null;
+// The permanent history (historyStore.mjs); null with its flag off.
+let history = null;
 
 /** The caller's Tailscale login, or null. Only `tailscale serve` on this machine sets it. */
 function callerLogin(req) {
@@ -1731,6 +1736,40 @@ async function takeSpoke(req, res) {
     log("typed in a chat", { threadId: report.threadId, message: report.id, ...outcome });
   statusChanged();
   return send(res, 200, { ok: true, ...outcome });
+}
+
+/**
+ * POST /fleet/history: a machine's agent runs and when Rigo typed there, under its own key; never
+ * what was said. GET: totals and a row per repo for from..to, whole New York days.
+ */
+async function handleHistory(req, res) {
+  if (req.method === "GET") {
+    const range = historyRange(new URL(req.url, "http://hub").searchParams);
+    if (range.error) return send(res, 400, { error: range.error });
+    const apps = projectAppsNow();
+    return send(
+      res,
+      200,
+      await history.report({ ...range, appOf: (repo) => projectApp(apps, repo) }),
+    );
+  }
+  const report = readHistoryReport(JSON.parse((await readBody(req)) || "{}"));
+  if (!report)
+    return send(res, 400, { error: "expected { environmentId, machine, runs, moments }" });
+  const refused = machineKeyError(machineKeys, {
+    environmentId: report.environmentId,
+    key: machineKeyOf(req.headers),
+  });
+  if (refused) return send(res, 403, { error: refused });
+  try {
+    await history.saveRuns(report.runs);
+    await history.saveEvents(report.moments);
+  } catch (error) {
+    // The machine keeps them and sends them again.
+    log("history report not saved", { error: String(error) });
+    return send(res, 503, { error: "The hub couldn't save its history; try again." });
+  }
+  return send(res, 200, { saved: report.runs.length + report.moments.length });
 }
 
 async function handleDesk(pathname, req, res) {
@@ -3887,6 +3926,15 @@ const server = NodeHttp.createServer(async (req, res) => {
       await handleStore(pathname, req, res);
       return;
     }
+    if (
+      pathname === "/fleet/history" &&
+      history &&
+      owner &&
+      (req.method === "GET" || req.method === "POST")
+    ) {
+      await handleHistory(req, res);
+      return;
+    }
     if (pathname === "/fleet/store-resolve" && req.method === "POST" && owner) {
       await handleStore(pathname, req, res);
       return;
@@ -4007,6 +4055,7 @@ const STORE_MODE = storeMode({
 // Loaded only when Postgres is used, so a SQLite hub runs without its npm packages.
 const pgStore = STORE_MODE === "sqlite" ? null : await import("./pgStore.mjs");
 if (pgStore) pgStore.storeEnv(process.env);
+let historyPool = null;
 notes = await openHubStore({
   mode: STORE_MODE,
   sqlite: sqliteNotes,
@@ -4021,6 +4070,7 @@ notes = await openHubStore({
         try {
           const store = await pgStore.openPgStore({ pool, log });
           const { storeCheck } = await import("./storeCheck.mjs");
+          historyPool = pool;
           return {
             store,
             check: (record) => storeCheck({ pool, sqliteDocument: record.document }),
@@ -4035,6 +4085,19 @@ notes = await openHubStore({
     : undefined,
 });
 log("notes store", { mode: STORE_MODE });
+if (HUB_FLAGS.history) {
+  history = historyStore(
+    STORE_MODE === "sqlite"
+      ? await sqliteHistory(NodePath.join(DATA_ROOT, "history.sqlite"))
+      : postgresHistory(() => historyPool),
+  );
+  const collector = historyCollector({
+    store: history,
+    chats: () => notesDocument().workItems ?? {},
+    log,
+  });
+  notes.onChange((saved) => collector.changed(saved.changed));
+}
 if (HUB_FLAGS.ticketSettles) {
   const changeNotes = notes.change;
   notes.change = (edit, by) =>

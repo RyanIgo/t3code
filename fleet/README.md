@@ -166,6 +166,15 @@ Runbook for the notes store:
 - **Previews** copy the live hub's notes from `/fleet/store-export` into their own SQLite and
   always run `HUB_STORE=sqlite`: a preview never opens the production database.
 
+The permanent history for progress reports (`history.mjs`, `historyStore.mjs`, migration 002) is
+apart from the notes: agent runs each machine sends under its own key, and the releases, finished
+items, test results and moments the owner acted, read from the notes after each save. Never message text.
+It lives in Postgres in `shadow` and `pg` mode, else in `<HUB_DATA>/history.sqlite`; losing that
+file costs nothing the notes and the machines' databases still hold, since both are sent again at
+start. `GET /fleet/history?from=2026-12-01&to=2026-12-17` (owner; New York days, both included)
+gives totals and a row per repo. No machine reports to a preview, so
+`apps/server/scripts/send-fleet-history.ts` sends one a copied database's runs.
+
 A desktop T3 app runs the client installed on its own computer, not the hub's, so a UI
 change reaches it only after `fleet/install-client.sh` on that computer. After every deploy
 that changes the client, reinstall it on the owner's computer (it restarts T3 there for about

@@ -1,7 +1,7 @@
 // @ts-check
 // The hub's Postgres names in one place (POSTGRES-PLAN.md section 1). Code that reads or writes the
 // tables imports them from here, so renaming a table or column is this file plus a new migration.
-// hubSchema.test.mjs checks that migrations/001_core.sql creates exactly these tables and columns.
+// hubSchema.test.mjs checks that the migrations create exactly these tables and columns.
 // DRAFT: the data model is not approved yet (Rigo #1/#2).
 
 /** The one counter for every row and event. */
@@ -80,5 +80,50 @@ export const TABLES = Object.freeze({
   meta: Object.freeze({
     name: "hub_meta",
     columns: Object.freeze(["name", "value"]),
+  }),
+});
+
+/** The permanent history (002_history.sql), apart from the notes: the document codec never sees it. */
+export const HISTORY_TABLES = Object.freeze({
+  runs: Object.freeze({
+    name: "agent_runs",
+    columns: Object.freeze([
+      "run_id",
+      "environment_id",
+      "machine",
+      "repo",
+      "thread_id",
+      "title",
+      "parent_thread",
+      "started_by",
+      "started_at",
+      "ended_at",
+      "status",
+      "provider",
+      "model",
+      "input_tokens",
+      "cached_input_tokens",
+      "cache_creation_tokens",
+      "output_tokens",
+      "reasoning_tokens",
+      "other_input_tokens",
+      "other_output_tokens",
+      "recorded_at",
+    ]),
+  }),
+  events: Object.freeze({
+    name: "history_events",
+    columns: Object.freeze([
+      "id",
+      "kind",
+      "at",
+      "repo",
+      "thread_id",
+      "number",
+      "title",
+      "items",
+      "result",
+      "recorded_at",
+    ]),
   }),
 });

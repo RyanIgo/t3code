@@ -236,14 +236,21 @@ export function machineKeyNeeds(store) {
   }));
 }
 
+/** Why a machine's own report isn't trusted, or null: it needs the key the hub knows it by. */
+export function machineKeyError(store, { environmentId, key }) {
+  const machine = store?.machines?.[environmentId];
+  return machine && key && sameSecret(machine.key, key)
+    ? null
+    : "This machine's hub key isn't accepted.";
+}
+
 /**
  * Why a machine's report of what Rigo did in a chat isn't trusted, or null: it needs the machine's
  * own key (a chat's token never counts) and a chat pinned to that machine. Always enforced.
  */
 export function machineChatError(store, { environmentId, key, threadId }) {
-  const machine = store?.machines?.[environmentId];
-  if (!machine || !key || !sameSecret(machine.key, key))
-    return "This machine's hub key isn't accepted.";
+  const refused = machineKeyError(store, { environmentId, key });
+  if (refused) return refused;
   if (store.chats?.[threadId] !== environmentId) return "That chat isn't this machine's.";
   return null;
 }

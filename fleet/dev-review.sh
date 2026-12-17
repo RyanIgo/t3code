@@ -220,11 +220,13 @@ fi
 if [[ "$fresh" == 1 || ! -d "$state/data" ]]; then
   echo "Copying the hub data from $from…"
   mkdir -p "$state/data" && chmod 700 "$state/data"
+  # The preview's own history (#199) is rebuilt from the fresh notes.
+  rm -f "$state/data/history.sqlite" "$state/data/history.sqlite-wal" "$state/data/history.sqlite-shm"
   # The database is not rsynced: copied while the hub writes, hub.sqlite and its -wal are caught
   # at different moments and the copy is torn ("database disk image is malformed", #146). Nor
   # are the hub's own nightly backups (GBs the preview never reads).
   rsync -rlpt --delete --exclude github-token --exclude push-subscriptions.json --exclude push-vapid.json \
-    --exclude 'hub.sqlite*' --exclude backups/ "$from:t3-fleet-hub/data/" "$state/data/"
+    --exclude 'hub.sqlite*' --exclude 'history.sqlite*' --exclude backups/ "$from:t3-fleet-hub/data/" "$state/data/"
   copy_hub_notes "$state/data" || copy_hub_database "$from" "$state/data"
 elif ! node "$repo_root/fleet/hub/dbCopy.mjs" check "$state/data/hub.sqlite" > /dev/null 2>&1; then
   echo "The preview's copy of the hub database is damaged; taking a fresh one."

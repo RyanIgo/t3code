@@ -55,6 +55,11 @@
       "stage": "dev",
       "what": "Repos in your own order: drag them in the side panel's All repos and every list of repos follows, on the computer and the phone; left and right arrows beside the repo drop-down step through them",
       "item": "#195 Order the repos once, by dragging, and step between them with arrows"
+    },
+    "3dcde989e8f9": {
+      "stage": "dev",
+      "what": "Keeps a permanent history for progress reports: every machine's agent runs (no message text), releases, finished items, test results and when Rigo acted, with a read-only totals route",
+      "item": "#199 Keep the history the progress reports need: agent runs, releases, finished items, tests"
     }
   }
 }

@@ -20,6 +20,8 @@ export const HUB_FLAG_IDS = {
   cardRules: "aa01bc03123c_rules",
   // The repo lists come in the order Rigo dragged them into, and the hub saves that order.
   repoOrder: "2e53cbbe7eea",
+  // The permanent history of agent runs, releases, finished items and tests, and its report route.
+  history: "3dcde989e8f9",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */

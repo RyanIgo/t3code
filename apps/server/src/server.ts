@@ -36,6 +36,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
+import * as FleetHubHistory from "./background/FleetHubHistory.ts";
 import * as FleetHubReporter from "./background/FleetHubReporter.ts";
 import * as FleetHubSpoke from "./background/FleetHubSpoke.ts";
 import * as FleetHubWake from "./background/FleetHubWake.ts";
@@ -757,6 +758,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   FleetHubReporter.layer.pipe(
     Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   ),
+  FleetHubHistory.layer,
   FleetHubWake.layer,
   FleetHubSpoke.layer,
   DelegatedTaskAnalytics.layer,
