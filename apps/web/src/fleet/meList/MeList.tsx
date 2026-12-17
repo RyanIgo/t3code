@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Sheet, SheetPopup } from "~/components/ui/sheet";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
@@ -22,6 +23,16 @@ import { type CardOpeners, EntryCard } from "./EntryCard";
 import { setMeFilter } from "./meFilter";
 import type { MeCard, MeGroup, MeView } from "./meList.logic";
 import { useMeView } from "./useMeView";
+
+/**
+ * A line that stays at the top of the scrolling list while its cards go by. It takes the panel's
+ * own color (each box down from the scroller passes it on), so cards don't show through in any
+ * theme, and reaches past the cards' edges to cover the J / K ring. EntryCard's `scroll-mt`
+ * clears both lines.
+ */
+const PINNED = "sticky -mx-1 bg-inherit px-1";
+const PINNED_CHAT = cn(PINNED, "top-0 z-20");
+const PINNED_ITEM = cn(PINNED, "top-10 z-10");
 
 /**
  * Fleet fork: the Me list. Everything waiting on Rigo as cards he answers in place, by chat and
@@ -80,7 +91,7 @@ export function MeList(props: {
 
   return (
     <section
-      className="flex min-w-0 flex-col gap-2"
+      className="isolate flex min-w-0 flex-col gap-2 bg-inherit"
       aria-label={computer ? "Waiting on you" : "Needs you"}
     >
       <MeHead view={view} computer={computer} snoozedRows={props.snoozedRows} />
@@ -104,14 +115,14 @@ export function MeList(props: {
         </p>
       ) : null}
       {view.open.length > 0 ? (
-        <div className="flex flex-col gap-1.5 pt-2">
+        <div className="flex flex-col gap-1.5 bg-inherit pt-2">
           <h3 className="text-xs font-semibold">
             Also open{" "}
             <span className="font-normal text-muted-foreground">· not in the number above</span>
           </h3>
           {view.open.map((card) => (
-            <div key={card.key} className="flex flex-col gap-1">
-              <span className="truncate text-xs text-muted-foreground">
+            <div key={card.key} className="flex flex-col gap-1 bg-inherit">
+              <span className={cn(PINNED_CHAT, "truncate py-1 text-xs text-muted-foreground")}>
                 {[card.chatName, card.app].filter(Boolean).join(" · ")}
               </span>
               <EntryCard
@@ -306,9 +317,15 @@ function ChatSection(props: {
   const onPopup = group.items.some((item) =>
     item.cards.some((card) => card.source.kind === "need" && card.source.need.chatWaiting),
   );
+  const counts = [
+    group.count > 0 ? `${group.count} for you` : null,
+    group.tests > 0 ? `${group.tests} to test` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 pt-2" data-needs-chat={group.key}>
-      <div className="flex items-center gap-2">
+    <div className="flex min-w-0 flex-col gap-1.5 bg-inherit pt-2" data-needs-chat={group.key}>
+      <div className={cn(PINNED_CHAT, "flex h-10 items-center gap-2")} data-me-pin="chat">
         <span
           aria-hidden
           className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground"
@@ -316,23 +333,21 @@ function ChatSection(props: {
           {repoInitials(group.app ?? group.name)}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm leading-tight font-semibold wrap-anywhere">
+          <SharedTooltipTrigger
+            label={group.name}
+            render={<span className="block truncate text-sm leading-tight font-semibold" />}
+          >
             {group.name}
+          </SharedTooltipTrigger>
+          <span className="flex min-w-0 text-xs whitespace-pre text-muted-foreground">
+            {group.app ? (
+              <span className="shrink-0">
+                {group.app}
+                {counts ? " · " : null}
+              </span>
+            ) : null}
+            <span className="min-w-0 truncate">{counts}</span>
           </span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {[
-              group.app,
-              group.count > 0 ? `${group.count} for you` : null,
-              group.tests > 0 ? `${group.tests} to test` : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-          {props.waiting && !onPopup ? (
-            <span className="block text-xs text-warning-foreground">
-              The chat is also waiting for you on a pop-up
-            </span>
-          ) : null}
         </span>
         {group.threadId && openers.chat ? (
           <Button
@@ -345,21 +360,36 @@ function ChatSection(props: {
           </Button>
         ) : null}
       </div>
+      {props.waiting && !onPopup ? (
+        <span className="text-xs text-warning-foreground">
+          The chat is also waiting for you on a pop-up
+        </span>
+      ) : null}
       {group.items.map((entry) => (
         <div
           key={entry.key}
-          className={cn("flex min-w-0 flex-col gap-1.5", computer ? "ps-2" : "ps-4")}
+          className={cn("flex min-w-0 flex-col gap-1.5 bg-inherit", computer ? "ps-2" : "ps-4")}
         >
-          <div className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
+          <div
+            className={cn(PINNED_ITEM, "flex h-6 items-center text-xs text-muted-foreground")}
+            data-me-pin="item"
+          >
             {entry.item === null ? (
               <span className="font-semibold text-foreground">Not on a work item</span>
             ) : entry.item.number === 0 ? (
-              <span className="font-semibold text-foreground">{entry.item.title}</span>
+              <span className="truncate font-semibold text-foreground">{entry.item.title}</span>
             ) : (
-              <span className="min-w-0 wrap-anywhere">
-                <span className="font-semibold text-foreground">#{entry.item.number}</span>{" "}
-                {entry.item.title}
-              </span>
+              <>
+                <span className="shrink-0 pe-1 font-semibold text-foreground">
+                  #{entry.item.number}
+                </span>
+                <SharedTooltipTrigger
+                  label={entry.item.title}
+                  render={<span className="min-w-0 truncate" />}
+                >
+                  {entry.item.title}
+                </SharedTooltipTrigger>
+              </>
             )}
           </div>
           {entry.cards.map((card) => (

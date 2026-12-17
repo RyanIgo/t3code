@@ -281,3 +281,117 @@ it.each([
     });
   document.documentElement.classList.remove("dark");
 });
+
+const FLEET = { name: "Precon v0: Bluebeam-style takeoff on sheets", app: "Precon" };
+const longChat = [
+  ...Array.from({ length: 5 }, (_, index) =>
+    need(`long-${index}`, {
+      ...CHOICES,
+      id: `long-${index}`,
+      item: { id: "i4", number: 4, title: "Bulk edit for requisitions, with every column kept" },
+      text: `Question ${index + 1}`,
+    }),
+  ),
+  ...Array.from({ length: 4 }, (_, index) =>
+    need(`next-${index}`, {
+      threadId: "t2",
+      chat: FLEET.name,
+      app: FLEET.app,
+      item: { id: "i0", number: 0, title: "Agent asks" },
+      text: `Other ${index + 1}`,
+    }),
+  ),
+];
+
+/** The panel the list scrolls in, with the tint the blue sidebar has. */
+const scroller = (computer: boolean, openKey: string | null = null) => (
+  <SidebarProvider>
+    <div
+      data-fleet-panel=""
+      data-fleet-touch={computer ? undefined : ""}
+      className="flex h-[640px] w-full flex-col bg-background"
+    >
+      <div
+        data-testid="scroller"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-inherit px-3 pb-3 *:first:mt-3"
+      >
+        <MeList computer={computer} rows={[]} snoozedRows={[]} openKey={openKey} />
+      </div>
+    </div>
+  </SidebarProvider>
+);
+
+it.each([
+  ["light", true],
+  ["dark", true],
+  ["light", false],
+  ["dark", false],
+] as const)("keeps the chat and work item in view, %s (computer: %s)", async (theme, computer) => {
+  using _stub = await hub(longChat);
+  using _theme = {
+    [Symbol.dispose]: () => {
+      document.documentElement.classList.remove("dark");
+      document.documentElement.removeAttribute("data-visual-separation");
+    },
+  };
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  document.documentElement.setAttribute("data-visual-separation", "");
+  const container = document.createElement("div");
+  container.style.width = "360px";
+  await using screen = await render(scroller(computer), { container });
+  const box = screen.getByTestId("scroller").element();
+  const top = box.getBoundingClientRect().top;
+  const shown = (title: string, level: string) => {
+    const card = [...box.querySelectorAll("[data-me-card]")].find((entry) =>
+      entry.textContent.includes(title),
+    )!;
+    // The card's middle at the list's top: its own heading has long scrolled by.
+    box.scrollTop += card.getBoundingClientRect().top - top + 40;
+    const chat = card.closest("[data-needs-chat]")!.querySelector('[data-me-pin="chat"]')!;
+    const item = card.parentElement!.querySelector('[data-me-pin="item"]')!;
+    const chatBox = chat.getBoundingClientRect();
+    const itemBox = item.getBoundingClientRect();
+    expect(chatBox.top, level).toBeCloseTo(top, 0);
+    expect(itemBox.top, level).toBeCloseTo(chatBox.bottom, 0);
+    expect(itemBox.bottom - top, level).toBeLessThanOrEqual(66);
+    // On top of the card, and solid: what is at each line's middle is the line itself.
+    for (const [line, at] of [
+      [chat, chatBox],
+      [item, itemBox],
+    ] as const) {
+      const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+      expect(line.contains(hit), level).toBe(true);
+      expect(getComputedStyle(line).backgroundColor, level).toBe(
+        getComputedStyle(box.parentElement!).backgroundColor,
+      );
+    }
+    return `${chat.textContent} | ${item.textContent}`;
+  };
+  const shots = import.meta.env.VITE_SHOTS as string | undefined;
+  const shot = async (name: string) => {
+    if (shots)
+      await page.screenshot({
+        path: `${shots}/pin-${name}-${computer ? "computer" : "phone"}-${theme}.png`,
+        element: container,
+      });
+  };
+  expect(shown("Question 3", "first chat")).toMatch(/Materials: bulk edit.*Materials · 5.*#4/);
+  await shot("item");
+  expect(shown("Other 2", "next chat")).toMatch(/Precon v0.*Precon · 4.*Agent asks/);
+  await shot("asks");
+});
+
+it("brings the card J / K moves to clear of the pinned lines", async () => {
+  using _stub = await hub(longChat);
+  await using screen = await render(scroller(true));
+  const box = screen.getByTestId("scroller").element();
+  box.scrollTop = box.scrollHeight;
+  const key = box.querySelectorAll("[data-me-card]")[2]!.getAttribute("data-me-card");
+  await screen.rerender(scroller(true, key));
+  const card = box.querySelector('[aria-current="true"]')!;
+  const line = card.parentElement!.querySelector('[data-me-pin="item"]')!;
+  await expect
+    .poll(() => card.getBoundingClientRect().top - line.getBoundingClientRect().bottom)
+    .toBeGreaterThanOrEqual(0);
+  expect(line.getBoundingClientRect().top).toBeGreaterThan(box.getBoundingClientRect().top);
+});
