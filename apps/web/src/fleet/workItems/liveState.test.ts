@@ -140,6 +140,16 @@ describe("liveTag: the pill from what is really happening", () => {
 });
 
 describe("liveGroups", () => {
+  it("puts an item under Needs you when only the Me list has its question", () => {
+    const asked = item({ status: "test" });
+    const other = item({ status: "test" });
+    const tags = liveTags([asked, other], runs({}), NOW, new Set([asked.number]));
+    expect(tags.get(asked.id)?.label).toBe("Waiting on you");
+    expect(tags.get(other.id)?.label).toBe("Agent idle");
+    const you = liveGroups([asked, other], tags).find((group) => group.id === "you");
+    expect(you?.items.map((i) => i.id)).toEqual([asked.id]);
+  });
+
   it("sorts the agent's lane: Rigo's to Needs you, passed to Done, running first", () => {
     const idle = item({ helper: { thread: "a", since: ago(9) }, updatedAt: ago(1) });
     const working = item({ helper: { thread: "b", since: ago(9) }, updatedAt: ago(30) });

@@ -50,6 +50,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "442a5ffbc4dc": {
+      "stage": "dev",
+      "what": "A chat's Work Items open with Me: the same cards as the Me list for that chat (questions, approvals, fixes and test cards, by item), where Agent asks held only what isn't on an item",
+      "item": "#194 A chat's Work Items have their own Me"
     }
   }
 }

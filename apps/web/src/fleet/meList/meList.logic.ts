@@ -118,7 +118,9 @@ const matches = (card: MeCard, filter: MeFilter) =>
   (filter.chat === null || card.chatKey === filter.chat) &&
   (filter.word === null || card.word === filter.word);
 
-const sum = (cards: ReadonlyArray<MeCard>) => cards.reduce((n, card) => n + card.count, 0);
+/** How many the cards count for, as the Me number adds them. */
+export const countOf = (cards: ReadonlyArray<MeCard>) =>
+  cards.reduce((n, card) => n + card.count, 0);
 
 /** One chat's cards: `count` to answer here, and its test cards (drawn or not). */
 export interface MeGroup extends ChatGroup<MeCard> {
@@ -148,14 +150,14 @@ export interface MeView {
 function groupMe(cards: ReadonlyArray<MeCard>, drawTests: boolean): ReadonlyArray<MeGroup> {
   return groupCards(cards).flatMap((group) => {
     const flat = group.items.flatMap((item) => item.cards);
-    const tests = sum(flat.filter((card) => card.word === "test"));
+    const tests = countOf(flat.filter((card) => card.word === "test"));
     const items = group.items
       .map((item) => ({
         ...item,
         cards: drawTests ? item.cards : item.cards.filter((card) => card.word !== "test"),
       }))
       .filter((item) => item.cards.length > 0);
-    return items.length === 0 ? [] : [{ ...group, items, tests, count: sum(flat) - tests }];
+    return items.length === 0 ? [] : [{ ...group, items, tests, count: countOf(flat) - tests }];
   });
 }
 
@@ -189,11 +191,11 @@ export function meView(
   return {
     groups,
     open: openShown,
-    total: sum(inChat),
-    words: WORDS.map((word) => ({ word, n: sum(inChat.filter((card) => card.word === word)) })),
+    total: countOf(inChat),
+    words: WORDS.map((word) => ({ word, n: countOf(inChat.filter((card) => card.word === word)) })),
     chats: [...chats.values()],
     filter,
-    testsApart: drawTests ? 0 : sum(shown.filter((card) => card.word === "test")),
+    testsApart: drawTests ? 0 : countOf(shown.filter((card) => card.word === "test")),
     keys: [...groups.flatMap((group) => group.items.flatMap((item) => item.cards)), ...openShown]
       .filter((card) => card.word !== "test")
       .map((card) => card.key),
@@ -210,6 +212,12 @@ export const agentAskCards = (
       (need) => need.threadId === threadId && (need.item === null || need.item.number === 0),
     ),
   });
+
+/** A chat's own Me: the Me list's cards for that chat, its items' test cards included. */
+export const chatMeCards = (
+  list: Parameters<typeof meCards>[0],
+  threadId: string,
+): ReadonlyArray<MeCard> => meCards(list).filter((card) => card.threadId === threadId);
 
 /** The address's card: one that named a chat's questions together opens the first of them. */
 export function openCardKey(key: string | null, cards: ReadonlyArray<MeCard>): string | null {

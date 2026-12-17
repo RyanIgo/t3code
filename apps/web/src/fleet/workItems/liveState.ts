@@ -19,16 +19,24 @@ export interface LiveTag {
   readonly detail: string;
 }
 
+const NONE_WAITING: ReadonlySet<number> = new Set();
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
- * An agent-lane item's tag, or null to keep its pill. Passed/live leave the active groups; marks to
- * give or a helper stopped on a question are Rigo's; a helper (or, with none, the chat) running is
- * "Agent working"; else "Agent idle". Without `runs` (older hub) only the first two apply.
+ * An agent-lane item's tag, or null to keep its pill. Without `runs` (older hub) nothing says idle
+ * or working. `waiting`: items with a Me entry the hub's summary misses (asked in the chat itself).
  */
-export function liveTag(item: WorkItem, runs: LiveRuns | null, now: Date): LiveTag | null {
+export function liveTag(
+  item: WorkItem,
+  runs: LiveRuns | null,
+  now: Date,
+  waiting: ReadonlySet<number> = NONE_WAITING,
+): LiveTag | null {
   if (item.stashed || item.general || item.summary.needsYou) return null;
   if (item.status !== "agent" && item.status !== "test") return null;
+  if (waiting.has(item.number))
+    return { label: "Waiting on you", move: "you", group: "you", detail: "a question for you" };
   if (item.status === "test" && (item.passed || item.deployedAt !== null))
     return item.deployedAt !== null
       ? {
@@ -109,10 +117,11 @@ export function liveTags(
   items: ReadonlyArray<WorkItem>,
   runs: LiveRuns | null,
   now: Date,
+  waiting?: ReadonlySet<number>,
 ): ReadonlyMap<string, LiveTag> {
   const tags = new Map<string, LiveTag>();
   for (const item of items) {
-    const tag = liveTag(item, runs, now);
+    const tag = liveTag(item, runs, now, waiting);
     if (tag) tags.set(item.id, tag);
   }
   return tags;

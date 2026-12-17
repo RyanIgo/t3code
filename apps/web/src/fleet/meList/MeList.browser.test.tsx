@@ -228,13 +228,23 @@ it("puts a card off from a small menu at a computer", async () => {
   await expect.poll(() => stub.posted[0]?.url).toContain("/fleet/snooze");
 });
 
-it("shows the same cards under the chat's Agent asks, without its numbered items", async () => {
-  using _stub = await hub([CHOICES, STEPS, WAITING]);
+it("shows a chat's whole Me on its Work Items, and opens an item from its card", async () => {
+  using _stub = await hub([CHOICES, STEPS, WAITING], TESTS);
+  const onOpenItem = vi.fn();
   await using screen = await render(
-    <AgentAsksView asks={null} threadId="t1" onAnswer={async () => {}} />,
+    <AgentAsksView asks={null} threadId="t1" onAnswer={async () => {}} onOpenItem={onOpenItem} />,
   );
+  await expect.element(screen.getByRole("heading", { name: "Me", exact: true })).toBeVisible();
   await expect.element(screen.getByRole("list", { name: "Steps" })).toBeVisible();
-  expect(screen.getByRole("article").elements()).toHaveLength(1);
+  await expect.element(screen.getByText("Not about one item")).toBeVisible();
+  // The other chat's entry (WAITING) stays out.
+  expect(
+    [...screen.container.querySelectorAll("[data-me-card]")].map((card) =>
+      card.getAttribute("data-me-card"),
+    ),
+  ).not.toContain("need:wait");
+  await screen.getByRole("button", { name: "Open item" }).first().click();
+  expect(onOpenItem).toHaveBeenCalledWith(CHOICES.item?.number);
 });
 
 it.each([

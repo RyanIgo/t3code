@@ -93,7 +93,7 @@ import {
 import { ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { NextReleaseView } from "./NextRelease";
-import { AgentAsksRow, AgentAsksView } from "./AgentAsksView";
+import { AgentAsksRow, AgentAsksView, useItemsOnMe } from "./AgentAsksView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { cardInBrowser, openInBrowser, openLinksBeside } from "./browserBeside";
 import { CardTurnContext } from "./cardTurn";
@@ -275,7 +275,7 @@ function WorkItemsOnHub(props: {
   const linked = visit.item;
   const [creating, setCreating] = useState(() => visit.panel === "create");
   const [now, setNow] = useState(() => new Date());
-  const tags = liveTags(items, meta.runs ?? null, now);
+  const tags = liveTags(items, meta.runs ?? null, now, useItemsOnMe(threadId));
   const groups = liveGroups(items, tags);
   // the open card's pill follows the same rule as its row in the list.
   const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
@@ -283,6 +283,7 @@ function WorkItemsOnHub(props: {
   // The one chat page: where the chat belongs, on its own line above the bar.
   const placeLine = useIsReview();
   const active = shownItem({ items, loaded, selected, linked });
+  const onEntry = selected === DEPLOYS_ID || selected === AGENT_ASKS_ID;
   const missing = missingLinked({ items, loaded, selected, linked });
   // The card on screen, held here (or by the page around) so what's beside the item follows it.
   const exactScreen = useReleaseFlag(EXACT_SCREEN_FLAG);
@@ -542,7 +543,7 @@ function WorkItemsOnHub(props: {
                 items={items}
                 threadId={props.threadRef.threadId}
                 now={now}
-                activeId={creating ? null : (active?.id ?? null)}
+                activeId={creating || onEntry ? null : (active?.id ?? null)}
                 working={props.working}
                 runs={meta.runs ?? null}
                 onSelect={(id) => {
@@ -572,6 +573,12 @@ function WorkItemsOnHub(props: {
                 asks={meta.asks}
                 findings={meta.findings}
                 threadId={threadId}
+                onOpenItem={(number) => {
+                  const item = items.find((entry) => entry.number === number);
+                  if (!item) return;
+                  setSelected(item.id);
+                  picked();
+                }}
                 onAnswer={(question, answer) =>
                   changeWorkItems(threadId, {
                     op: "answer",
@@ -1151,7 +1158,7 @@ export function ItemGroups(props: {
   readonly onSelect: (id: string) => void;
 }) {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-  const tags = liveTags(props.items, props.runs ?? null, props.now);
+  const tags = liveTags(props.items, props.runs ?? null, props.now, useItemsOnMe(props.threadId));
   const groups = liveGroups(props.items, tags);
   return (
     <>

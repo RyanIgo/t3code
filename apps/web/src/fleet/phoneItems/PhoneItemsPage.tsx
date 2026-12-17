@@ -45,7 +45,12 @@ import {
 } from "../workItems/workItemsStore";
 import { HubLoadState, itemsLoadStatus } from "../workItems/HubLoadState";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
-import { AgentAsksRow, AgentAsksView } from "../workItems/AgentAsksView";
+import {
+  AgentAsksRow,
+  AgentAsksView,
+  CHAT_ME_FLAG,
+  useItemsOnMe,
+} from "../workItems/AgentAsksView";
 import { type MovePlace, phoneOpenItem, rowMove } from "./phoneItemsData";
 import { Tip } from "../TipButton";
 import { ItemScreen } from "../itemView/ItemScreen";
@@ -356,11 +361,15 @@ export function PhoneItemsPage(props: {
     setLinked(null);
     setOwnOpenId(id);
   };
+  const chatMe = useReleaseFlag(CHAT_ME_FLAG);
   const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
   // the same status rule as the computer's list: pills and groups by what is happening.
   const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
   const [now] = useState(() => new Date());
-  const tags = oneStatus ? liveTags(items, meta.runs ?? null, now) : new Map<string, LiveTag>();
+  const onMe = useItemsOnMe(threadId);
+  const tags = oneStatus
+    ? liveTags(items, meta.runs ?? null, now, onMe)
+    : new Map<string, LiveTag>();
   const groups = oneStatus ? liveGroups(items, tags) : groupItems(items);
 
   const back = (
@@ -413,7 +422,7 @@ export function PhoneItemsPage(props: {
               #{open.number} {open.title}
             </span>
           ) : asksOpen ? (
-            <span className="text-base font-semibold">Agent asks</span>
+            <span className="text-base font-semibold">{chatMe ? "Me" : "Agent asks"}</span>
           ) : (
             title
           )
@@ -444,6 +453,10 @@ export function PhoneItemsPage(props: {
               asks={meta.asks}
               findings={meta.findings}
               threadId={threadId}
+              onOpenItem={(number) => {
+                const item = items.find((entry) => entry.number === number);
+                if (item) setOpenId(item.id);
+              }}
               onAnswer={(question, answer) =>
                 changeWorkItems(threadId, {
                   op: "answer",
