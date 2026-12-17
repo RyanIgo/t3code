@@ -1,6 +1,11 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
+    "103fa181370f": {
+      "stage": "dev",
+      "what": "The repo counts add up to the Me count: an auditor's finding is listed under the repo of the chat it is about",
+      "item": "#151 One 'waiting on you' model across Me, Repos and Work Items"
+    },
     "a7f5b24db0bb": {
       "stage": "dev",
       "what": "The hub no longer fills its memory on a busy morning; it warns on the Me list when memory runs high and restarts itself cleanly before it would crash",

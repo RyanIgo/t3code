@@ -23,6 +23,8 @@ export const HUB_FLAG_IDS = {
   // The hub's memory: merges keep hashes, not old copies; a warning and a clean restart before the
   // heap fills.
   hubMemory: "a7f5b24db0bb",
+  // An auditor's finding counts under its audited chat's repo, so the repos add up to Me.
+  findingRepo: "103fa181370f",
   // A repo's Work Items move to its new chat: preview, move, undo, and the old chat read-only.
   itemsMove: "25243564ff5e",
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it

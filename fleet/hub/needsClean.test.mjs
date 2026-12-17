@@ -198,6 +198,32 @@ describe("#152 the one list's rules", () => {
     expect(list.count.byRepo.custom).toMatchObject({ answer: 4, total: 4 });
   });
 
+  it("an auditor's finding counts under its audited chat's repo, so the repos add up to Me", () => {
+    const workItems = {
+      dev: { record: "materials|developer", items: [item(1, { blocked: approval("OK?") })] },
+      helper: { record: null, items: [] },
+    };
+    const finding = (id, auditedChat) => ({
+      id,
+      threadId: "accountability",
+      auditedChat,
+      app: null,
+      kind: "issue",
+      text: "Auditor: a claim",
+      options: ["Resolved", "Wrong"],
+      at,
+    });
+    const extra = [finding("f1", "dev"), finding("f2", "helper"), finding("f3", "gone")];
+    const parentOf = (threadId) => (threadId === "helper" ? "dev" : null);
+    const options = { clean: true, parentOf, findingRepo: true };
+    const list = needsList(workItems, chats, now, new Map(), extra, options);
+    const repoOf = Object.fromEntries(list.needs.map((need) => [need.id, need.repo]));
+    expect(repoOf).toMatchObject({ f1: "materials", f2: "materials" });
+    expect(repoOf.f3).toBeUndefined();
+    expect(list.count.total).toBe(4);
+    expect(list.count.byRepo.materials).toMatchObject({ problems: 2, total: 3 });
+  });
+
   it("7. items-home names a chat's repo the way Needs you does", () => {
     const workItems = {
       dev: {

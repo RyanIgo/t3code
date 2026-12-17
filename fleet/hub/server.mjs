@@ -2439,6 +2439,7 @@ function needsOptions(doc) {
     // Entry history: each entry's id, history, and whether it is being rewritten.
     ...(HUB_FLAGS.entryHistory ? { history: true } : {}),
     ...(HUB_FLAGS.askSettles ? { settles: true } : {}),
+    ...(HUB_FLAGS.findingRepo ? { findingRepo: true } : {}),
     clean: true,
     tickets: Object.values(doc.tickets ?? {}),
     parentOf: (threadId) =>

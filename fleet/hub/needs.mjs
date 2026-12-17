@@ -146,7 +146,14 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
     options.settles === true && releasePutAway(state, batch, release);
   // Typed entries, post-release ones held until live, in NEED_ORDER.
   // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
-  const needs = extra.map((need) => withType({ ...need }, typeOf(need, "blocking"), need));
+  // With the option: an auditor's finding counts under its audited chat's repo, as Me counts it.
+  const placed = (need) => {
+    if (!options.findingRepo || !need.auditedChat) return need;
+    const state = workItems?.[need.auditedChat];
+    const place = needPlace(need.auditedChat, state, { ...options, workItems, apps, chats });
+    return place.repo ? { ...need, repo: place.repo, app: place.repo } : need;
+  };
+  const needs = extra.map((need) => withType({ ...placed(need) }, typeOf(need, "blocking"), need));
   // what Rigo put off with Later, each with when it comes back (the phone's snoozed count).
   const later = [];
   /** Lists `need`, or holds it in `later` while its snooze runs. */
