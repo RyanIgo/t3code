@@ -10,7 +10,7 @@ import { agentAskCards } from "../meList/meList.logic";
 import { useNeeds } from "../needs/needsData";
 import { useRepoLinks } from "../useRepoLinks";
 import { Linked } from "./LinkedText";
-import { AgentFindings, findingsLine, useAgentFindings } from "./AgentFindings";
+import { AgentFindings, findingsLine } from "./AgentFindings";
 import {
   type AgentFinding,
   agentAsksLine,
@@ -21,6 +21,7 @@ import {
 
 /** What "Skip / decide later" sends: the hub keeps the question open, it is not a decision (#75). */
 const SKIP_ANSWER = "Skip / decide later";
+const NO_FINDINGS: ReadonlyArray<AgentFinding> = [];
 
 /**
  * What this chat waits on Rigo for that isn't on a numbered item, as the Me list's cards, then
@@ -51,7 +52,7 @@ export function AgentAsksRow(props: {
   readonly phone?: boolean;
 }) {
   const { total: open } = useChatAsks(props.asks, props.threadId);
-  const findings = useAgentFindings(props.findings);
+  const findings = props.findings ?? NO_FINDINGS;
   return (
     <button
       type="button"
@@ -159,7 +160,7 @@ export function AgentAsksView(props: {
   readonly phone?: boolean;
 }) {
   const { cards, rest: open, total } = useChatAsks(props.asks, props.threadId);
-  const findings = useAgentFindings(props.findings);
+  const findings = props.findings ?? NO_FINDINGS;
   const links = useRepoLinks();
   // The chat is already here, so its cards don't offer to open it.
   const openers: CardOpeners = {

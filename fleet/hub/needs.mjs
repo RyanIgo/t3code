@@ -133,7 +133,7 @@ export function whereFor(raised) {
 /**
  * `chats` maps a thread id to what the machines reported about it ({ environmentId, title,
  * machine }); `apps` names each project's repo page (chatSummary's projectApps); `extra` are
- * entries raised outside a chat's Work Items (the auditor's findings, #80).
+ * entries raised outside a chat's Work Items (the hub's own health, logins' expiry).
  * Returns the alerts showing now, how many are snoozed, and (#95) the one Needs you count.
  */
 export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [], options = {}) {
@@ -144,15 +144,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
   // A release ask he put away ("Already answered") stays off until it changes.
   const putAway = (state, batch, release) => releasePutAway(state, batch, release);
   // Typed entries, post-release ones held until live, in NEED_ORDER.
-  // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
-  // An auditor's finding counts under its audited chat's repo, as Me counts it.
-  const placed = (need) => {
-    if (!need.auditedChat) return need;
-    const state = workItems?.[need.auditedChat];
-    const place = needPlace(need.auditedChat, state, { ...options, workItems, apps, chats });
-    return place.repo ? { ...need, repo: place.repo, app: place.repo } : need;
-  };
-  const needs = extra.map((need) => withType({ ...placed(need) }, typeOf(need, "blocking"), need));
+  const needs = extra.map((need) => withType({ ...need }, typeOf(need, "blocking"), need));
   // what Rigo put off with Later, each with when it comes back (the phone's snoozed count).
   const later = [];
   /** Lists `need`, or holds it in `later` while its snooze runs. */

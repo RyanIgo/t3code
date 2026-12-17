@@ -1,10 +1,9 @@
 // Fleet hub: the Accountability list. The read-only auditor (role `auditor`, on Codex) files
-// findings with evidence and origin. With findingsToAgents on, each goes to the agent it is about
-// (findingRoutes.mjs); without it, contract breaks and false claims go on Rigo's Needs you until he
-// marks them resolved or wrong. Stored as `accountability` in the desk notes. Pure.
+// findings with evidence and origin. Each goes to the agent it is about, never on Rigo's Needs you
+// (findingRoutes.mjs). Stored as `accountability` in the desk notes. Pure.
 
 export const SEVERITIES = ["contract-break", "false-claim", "unkept-promise", "drift", "note"];
-/** The severities that can't wait: they wake the agent at once (findingsToAgents off: raise a Needs you). */
+/** The severities that can't wait: they wake the agent at once. */
 export const ALERTING = new Set(["contract-break", "false-claim"]);
 export const SEVERITY_LABEL = {
   "contract-break": "Contract break",
@@ -13,8 +12,6 @@ export const SEVERITY_LABEL = {
   drift: "Rule drift",
   note: "Note",
 };
-/** The thread id of the auditor's Needs you entries; each closes on POST /fleet/accountability/findings/<id>. */
-export const ACCOUNTABILITY_THREAD = "accountability";
 export const MAX_FINDINGS = 500;
 const THREAD_ID = /^[\w:%.-]{8,200}$/;
 
@@ -191,37 +188,6 @@ export function findingsView(doc, { closed = 50 } = {}) {
       .toSorted((a, b) => String(b.closedAt).localeCompare(String(a.closedAt)))
       .slice(0, closed),
   };
-}
-
-/**
- * The Needs you entries: each open contract break or false claim. `chats` maps a thread id to
- * { environmentId, title, machine } for the audited chat's name.
- */
-export function accountabilityNeeds(doc, chats = new Map()) {
-  return (doc?.accountability?.findings ?? [])
-    .filter((finding) => finding.status === "open" && ALERTING.has(finding.severity))
-    .map((finding) => {
-      const audited = finding.chat ? (chats.get(finding.chat) ?? null) : null;
-      return {
-        id: `${ACCOUNTABILITY_THREAD}:${finding.id}`,
-        threadId: ACCOUNTABILITY_THREAD,
-        environmentId: null,
-        chat: audited?.title ?? null,
-        auditedChat: finding.chat,
-        app: null,
-        agent: "Auditor",
-        machine: audited?.machine ?? null,
-        item: null,
-        finding: finding.id,
-        origin: finding.origin,
-        kind: "issue",
-        urgent: true,
-        where: "computer",
-        text: `Auditor · ${SEVERITY_LABEL[finding.severity]}: ${finding.claim}`.slice(0, 200),
-        options: ["Resolved", "Wrong"],
-        at: finding.at,
-      };
-    });
 }
 
 /**

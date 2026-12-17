@@ -1,17 +1,5 @@
-import { useReleaseFlag } from "../releaseFlags";
 import { Linked } from "./LinkedText";
 import type { AgentFinding, FindingState } from "./workItems";
-
-/** Auditor findings go to the agent they're about, shown on its chat, never on Rigo's list. */
-const FINDINGS_FLAG = "72ae20d850af";
-const NONE: ReadonlyArray<AgentFinding> = [];
-
-/** The findings to show here; none while the flag is off. */
-export function useAgentFindings(
-  findings: ReadonlyArray<AgentFinding> | undefined,
-): ReadonlyArray<AgentFinding> {
-  return useReleaseFlag(FINDINGS_FLAG) ? (findings ?? NONE) : NONE;
-}
 
 /** The Agent asks row's line about them. */
 export const findingsLine = (findings: ReadonlyArray<AgentFinding>): string =>

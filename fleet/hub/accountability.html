@@ -170,10 +170,10 @@
         <span class="muted" id="status">Loading…</span>
       </header>
       <div class="note" id="about">
-        The auditor checks what agents said against what happened (merge commits, "it's live", the
-        release contract, promises in replies). Contract breaks and false claims are also on your
-        Needs you list. Mark each one <b>Resolved</b> when it's handled, or <b>Wrong</b> when the
-        auditor misread it (that tunes it).
+        The auditor checks what agents said against what happened. Each finding goes to the agent it
+        is about, which fixes or disputes it; the auditor re-checks and closes it. Nothing here
+        waits on you: an agent asks you only when a fix needs your decision. You can still close one
+        yourself.
       </div>
       <p class="muted" id="summary"></p>
       <div class="tabs actions" style="margin: 0 0 12px">
@@ -206,8 +206,6 @@
         /^https?:\/\//.test(text)
           ? `<a href="${esc(text)}" target="_blank" rel="noopener">${esc(text)}</a>`
           : esc(text);
-      const ABOUT_ROUTED =
-        "The auditor checks what agents said against what happened. Each finding goes to the agent it is about, which fixes or disputes it; the auditor re-checks and closes it. Nothing here waits on you: an agent asks you only when a fix needs your decision. You can still close one yourself.";
       const STATE = {
         "no-agent": ["No agent found", "warn", "It stays here until one can take it."],
         "with-agent": ["With the agent", "info", "Not answered yet."],
@@ -217,9 +215,9 @@
       const lineOf = (name, html) =>
         `<div class="line"><span>${name}</span><span style="flex:1;min-width:0;overflow-wrap:anywhere">${html}</span></div>`;
 
-      /** Who has it and what was said back, when the hub sends findings to their agents. */
+      /** Who has it and what was said back. */
       function agentLines(f) {
-        if (!data.routed || f.status !== "open") return "";
+        if (f.status !== "open") return "";
         const [word, tone, more] = STATE[f.state] ?? STATE["no-agent"];
         const name = esc(f.agentTitle || f.agentChat || "");
         const to = f.agentChat
@@ -290,8 +288,7 @@
               r.json(),
             ),
           ]);
-          data = { open: list.open ?? [], closed: list.closed ?? [], routed: list.routed === true };
-          if (data.routed) $("about").textContent = ABOUT_ROUTED;
+          data = { open: list.open ?? [], closed: list.closed ?? [] };
           $("summary").textContent = summary.total
             ? `Last 7 days: ${summary.total} found · ${summary.open} open · ${summary.resolved} resolved · ${summary.wrong} marked wrong`
             : "Last 7 days: nothing found.";

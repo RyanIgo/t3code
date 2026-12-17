@@ -18,7 +18,6 @@ import * as NodeZlib from "node:zlib";
 
 import { tidyChanges } from "./audit.mjs";
 import {
-  accountabilityNeeds,
   auditContext,
   auditorStamp,
   auditTarget,
@@ -499,13 +498,11 @@ readDocument("catalog").then(
   },
   (error) => log("catalog read failed", { error: String(error) }),
 );
-/** Needs you entries raised outside a chat's Work Items: the auditor's and the logins' expiry. */
-const hubNeeds = (doc, chats) => [
+/** Needs you entries raised outside a chat's Work Items: the hub's own health and the logins' expiry. */
+const hubNeeds = () => [
   ...hubLoad.needs(),
   ...hubMemory.needs(),
   ...storeNeeds(notes.status(), new Date().toISOString()),
-  // With the flag a finding goes to its agent, never on Rigo's list (findingRoutes.mjs).
-  ...(HUB_FLAGS.findingsToAgents ? [] : accountabilityNeeds(doc, chats)),
   ...loginExpiryNeeds(catalogText, Date.now()),
   ...(CHAT_TOKENS_ON ? machineKeyNeeds(machineKeys) : []),
 ];
@@ -1476,7 +1473,6 @@ function findingPlaces(nowMs) {
 const wakeTakenAt = new Map();
 /** Findings to send, and dev threads idle on New items: worked out after the other wakes. */
 async function planAgentNudges() {
-  if (!HUB_FLAGS.findingsToAgents) return;
   const nowMs = Date.now();
   const places = findingPlaces(nowMs);
   const due = findingsDue(notesDocument(), places);
@@ -1586,7 +1582,7 @@ setInterval(() => {
       chats,
       Date.now(),
       projectAppsNow(),
-      hubNeeds(doc, chats),
+      hubNeeds(),
       needsOptions(doc),
     );
     const plan = planAlert(
@@ -2423,7 +2419,7 @@ async function handleWorkItems(pathname, req, res, login) {
       ...activityWithChats(doc.workItems?.[threadId], threadId),
       hubFlags: HUB_FLAGS,
       // The auditor's open findings this chat has to answer.
-      ...(HUB_FLAGS.findingsToAgents ? { findings: findingsOf(doc, threadId) } : {}),
+      findings: findingsOf(doc, threadId),
       hubWakes: hubWakes(threadId),
       // #84: batches other chats' dev threads handed this chat as their release helper (the guard).
       releaseHandoffs: releaseHandoffs(doc.workItems, threadId),
@@ -2537,7 +2533,7 @@ function needsBody() {
     Date.now(),
     rowSnoozesOf(doc),
     projectAppsNow(),
-    hubNeeds(doc, chats),
+    hubNeeds(),
     needsOptions(doc),
   );
   // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
@@ -3210,7 +3206,6 @@ async function handleAccountability(pathname, req, res, login) {
     const doc = notesDocument();
     const chats = reportedChats();
     const view = findingsView(doc);
-    const routed = HUB_FLAGS.findingsToAgents;
     const agentOf = (finding) => {
       const chat = findingChat(doc, finding);
       const place = chat ? chats.get(chat) : null;
@@ -3223,11 +3218,11 @@ async function handleAccountability(pathname, req, res, login) {
     };
     const named = (finding) => ({
       ...finding,
-      ...(routed ? agentOf(finding) : {}),
+      ...agentOf(finding),
       chatTitle: finding.chat ? (chats.get(finding.chat)?.title ?? null) : null,
       chatEnvironmentId: finding.chat ? (chats.get(finding.chat)?.environmentId ?? null) : null,
     });
-    send(res, 200, { open: view.open.map(named), closed: view.closed.map(named), routed });
+    send(res, 200, { open: view.open.map(named), closed: view.closed.map(named) });
     return true;
   }
   if (pathname === "/fleet/accountability/findings" && req.method === "POST") {
@@ -3301,13 +3296,6 @@ async function handleAccountability(pathname, req, res, login) {
   );
   if (answer && req.method === "POST") {
     // The agent answers its finding; only the auditor Rigo allowed closes it or sends it back.
-    if (!HUB_FLAGS.findingsToAgents)
-      return (
-        send(res, 404, {
-          error: "This hub doesn't take answers to findings yet; Rigo closes them.",
-        }),
-        true
-      );
     const { body, actor, refused } = await accountabilityWrite(req, "findings");
     if (refused) return (send(res, 403, { error: refused }), true);
     if (answer[2] === "recheck" && !isAuditor(actor))
@@ -3351,7 +3339,7 @@ async function handleAccountability(pathname, req, res, login) {
     const chats = reportedChats();
     send(res, 200, {
       ...findingsSummary(doc, since, chats),
-      ...(HUB_FLAGS.findingsToAgents ? { stillOpen: stillOpen(doc, chats) } : {}),
+      stillOpen: stillOpen(doc, chats),
     });
     return true;
   }

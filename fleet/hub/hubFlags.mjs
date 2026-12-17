@@ -18,9 +18,6 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
-  // Auditor findings go to the agent they're about, never Rigo's list; an idle dev thread with New
-  // items is told once to start them.
-  findingsToAgents: "72ae20d850af",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */

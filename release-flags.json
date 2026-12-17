@@ -50,11 +50,6 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
-    },
-    "72ae20d850af": {
-      "stage": "everyone",
-      "what": "Auditor findings go to the agent they're about (on its Work Items, with a daily reminder) and the auditor closes them, never on Rigo's Me list; an idle dev thread is told once to start its New items",
-      "item": "#193 Auditor findings go to the agent they're about, not to Rigo"
     }
   }
 }

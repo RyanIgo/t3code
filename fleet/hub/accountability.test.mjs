@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  accountabilityNeeds,
   auditContext,
   auditorStamp,
   closeFinding,
   fileFinding,
   findingsSummary,
-  findingsView,
   MAX_FINDINGS,
 } from "./accountability.mjs";
 import { actorKind, stampFilter } from "./activity.mjs";
-import { needsList } from "./needs.mjs";
 
 const AUDITOR = "thread:auditor-chat-1";
 const DEV = "mcp:launch:dev-thread-1";
@@ -106,36 +103,7 @@ describe("fileFinding", () => {
   });
 });
 
-describe("Needs you", () => {
-  it("raises contract breaks and false claims, not the rest, and clears on resolve", () => {
-    const doc = auditorDoc();
-    const claim = file(doc, {}).finding;
-    file(doc, { severity: "contract-break", claim: "Agent marked #3 done", origin: "t3code#3" });
-    file(doc, { severity: "unkept-promise", claim: "Said it would post a card", origin: "x#1" });
-    file(doc, { severity: "drift", claim: "SKILL differs", origin: "x#2" });
-    const chats = new Map([[DEV, { title: "Hub: front-end", machine: "zbook" }]]);
-    const needs = accountabilityNeeds(doc, chats);
-    expect(needs.map((need) => need.finding).toSorted()).toEqual(
-      [claim.id, doc.accountability.findings[1].id].toSorted(),
-    );
-    expect(needs[0]).toMatchObject({
-      threadId: "accountability",
-      agent: "Auditor",
-      chat: "Hub: front-end",
-      urgent: true,
-      options: ["Resolved", "Wrong"],
-    });
-    expect(needs[0].text).toMatch(/^Auditor · False claim: /);
-    // On the global list (which the phone alerts read), with the chats' own needs.
-    expect(
-      needsList({}, new Map(), Date.parse("2026-12-10T12:00:00Z"), new Map(), needs).needs,
-    ).toHaveLength(2);
-
-    closeFinding(doc, { finding: claim.id, outcome: "resolved" }, { at: "y", rigo: true });
-    expect(accountabilityNeeds(doc, chats).map((need) => need.finding)).not.toContain(claim.id);
-    expect(findingsView(doc).closed[0]).toMatchObject({ id: claim.id, status: "resolved" });
-  });
-
+describe("closing a finding", () => {
   it("only Rigo closes a finding, as resolved or wrong", () => {
     const doc = auditorDoc();
     const { finding } = file(doc, {});

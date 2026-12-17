@@ -1,6 +1,5 @@
 // A running hub and the real desk tool: a finding reaches its chat once, also over a restart, the
-// agent answers it, only the auditor Rigo allowed closes it, and Rigo's list never has it. With the
-// flag off it stays on his list as before.
+// agent answers it, only the auditor Rigo allowed closes it, and Rigo's list never has it.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
@@ -29,8 +28,8 @@ const freePort = async () => {
   return port;
 };
 
-/** Starts a hub on `data` with the flag `flag`; its machine reports the chats and takes messages. */
-async function startHub(data, flag) {
+/** Starts a hub on `data`; its machine reports the chats and takes messages. */
+async function startHub(data) {
   const port = await freePort();
   const child = NodeChildProcess.spawn(
     process.execPath,
@@ -47,7 +46,6 @@ async function startHub(data, flag) {
         HUB_WHO_MAY: "on",
         HUB_CHAT_TOKENS: "on",
         HUB_CHATS_KNOWN_MS: "1",
-        HUB_FLAG_72ae20d850af: flag,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -186,7 +184,7 @@ describe("auditor findings on a running hub", () => {
     using data = dataFolder();
     let id;
     {
-      await using hub = await startHub(data.path, "on");
+      await using hub = await startHub(data.path);
       const filed = await fileIt(hub, "Said it is live", DEV);
       id = /Filed (\w+)/.exec(filed)?.[1];
       expect(id, filed).toBeDefined();
@@ -196,7 +194,7 @@ describe("auditor findings on a running hub", () => {
       expect(needs.needs.filter((need) => need.finding)).toEqual([]);
       expect(needs.count.byRepo).toEqual({});
     }
-    await using hub = await startHub(data.path, "on");
+    await using hub = await startHub(data.path);
     // A third finding is the fence: once it is sent, the restarted hub has been over them all.
     await fileIt(hub, "Third claim", DEV);
     await hub.logged("auditor findings sent");
@@ -223,18 +221,5 @@ describe("auditor findings on a running hub", () => {
     expect(list.closed).toMatchObject([{ id, status: "wrong", closedBy: "auditor" }]);
     const summary = (await hub.call("/fleet/accountability/summary?since=2099-01-01")).body;
     expect(summary.stillOpen.map((finding) => finding.chat)).toEqual([DEV, DEV]);
-  });
-
-  it("stay on Rigo's list with the flag off", async () => {
-    using data = dataFolder();
-    await using hub = await startHub(data.path, "off");
-    const filed = await fileIt(hub, "Said it is live", DEV);
-    const id = /Filed (\w+)/.exec(filed)?.[1];
-    const needs = (await hub.call("/fleet/needs")).body;
-    expect(needs.needs.map((need) => need.finding)).toEqual([id]);
-    expect(needs.count.byRepo.Hub.total).toBe(1);
-    expect((await hub.call(`/fleet/workitems/${DEV}`)).body).not.toHaveProperty("findings");
-    expect(await hub.desk(DEV, "finding")).toContain("Rigo closes them");
-    expect(await hub.desk(DEV, "finding", "dispute", id, "No")).toMatch(/doesn't take answers/);
   });
 });
