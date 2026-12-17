@@ -431,7 +431,8 @@ function ColumnViews(props: {
       />
       <div
         id={FOR_YOU_LIST_ID}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 scrollbar-gutter-both"
+        // Padding at the top would hold the Me list's pinned lines below it, cards showing above.
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-inherit px-3 pb-3 scrollbar-gutter-both *:first:mt-3"
       >
         {view === "needs" ? (
           <>

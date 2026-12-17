@@ -61,7 +61,8 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
           </>
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-2 pb-6 *:shrink-0">
+      {/* No padding at the top: the Me list's pinned lines would stop below it. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto bg-inherit px-4 pb-6 *:shrink-0 *:first:mt-2">
         <PhoneSignInCard />
         <PhoneAlertsCard />
         {me ? (

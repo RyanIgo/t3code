@@ -213,6 +213,8 @@ export function EntryCard(props: {
       aria-current={active ? "true" : undefined}
       data-me-card={card.key}
       className={cn(
+        // Clear of the list's pinned chat and work item lines.
+        "scroll-mt-18 scroll-mb-3 [&_:is(a,button,textarea)]:scroll-mt-18",
         "flex min-w-0 flex-col gap-1.5 rounded-xl border border-l-4 bg-card px-3 py-2.5",
         EDGE[card.word],
         active && "ring-2 ring-primary",
