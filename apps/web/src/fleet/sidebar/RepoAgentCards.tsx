@@ -12,6 +12,7 @@ import { useLocation } from "@tanstack/react-router";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 
 import { Input } from "~/components/ui/input";
+import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
@@ -109,6 +110,8 @@ export function RepoAgentPanel(props: {
   };
   const arrows = useReleaseFlag(REPO_ORDER_FLAG);
   const steps = arrows ? repoSteps(props.repos, app) : null;
+  // The repo to go back to once the order is set.
+  const [orderedFrom, setOrderedFrom] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1.5">
@@ -159,6 +162,26 @@ export function RepoAgentPanel(props: {
           </SharedTooltipTrigger>
         ) : null}
       </div>
+      {steps ? (
+        <div className="-my-1 flex items-center justify-between gap-2 px-0.5 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate">
+            {all
+              ? "Drag the dots to set the order"
+              : `${props.repos.findIndex((entry) => entry.app === app) + 1} of ${props.repos.length}`}
+          </span>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              if (all) return pick(orderedFrom ?? props.repos[0]?.app ?? null);
+              setOrderedFrom(app);
+              pick(ALL_REPOS);
+            }}
+          >
+            {all ? "Done" : "Change order"}
+          </Button>
+        </div>
+      ) : null}
       {all ? (
         props.allRepos
       ) : repo ? (

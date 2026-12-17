@@ -160,3 +160,14 @@ it("New ticket's repos follow a new order at once", async () => {
   await saveRepoOrder(["Precon", "BizDev", LONG]);
   await expect.poll(() => screen.container.textContent).toBe(`PreconBizDev${LONG}`);
 });
+
+it("starts the order from the repo on screen, and goes back to it", async () => {
+  using _hub = await hub();
+  await using screen = await render(<Panel />, { router: "/" });
+  await screen.getByRole("button", { name: `Next repo: ${LONG}` }).click();
+  await expect.element(screen.getByText("2 of 3")).toBeVisible();
+  await screen.getByRole("button", { name: "Change order" }).click();
+  await expect.element(screen.getByRole("button", { name: `Drag ${LONG} to sort` })).toBeVisible();
+  await screen.getByRole("button", { name: "Done" }).click();
+  await expect.element(picker(screen)).toHaveValue(LONG);
+});
