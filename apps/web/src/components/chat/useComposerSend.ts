@@ -1658,6 +1658,8 @@ export function useComposerSend(input: ComposerSendInput) {
           ...(freshArm === undefined ? {} : { freshContext: true }),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
+          // A redirect answers the pending tool approval, not anything on the hub.
+          ...(approvalsToDecline.length > 0 ? {} : { typedAt: messageCreatedAt }),
         },
       });
       if (backgroundThreadRef) {

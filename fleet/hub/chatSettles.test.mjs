@@ -2,10 +2,17 @@
 // a typed "approved" (hub flag askSettles).
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { approvalTyped, chatDeleted, popupAnswered, readSpoke } from "./chatSettles.mjs";
+import {
+  chatDeleted,
+  popupAnswered,
+  readSpoke,
+  typedPress,
+  typedRecorded,
+  typedRefused,
+} from "./chatSettles.mjs";
 import { setDeployNext, setRollingSince } from "./deployPick.mjs";
 import { filedForRigo, tagMaybeSettled } from "./staleAsks.mjs";
-import { changeItems, emptyItems, openAsksOf } from "./workItems.mjs";
+import { changeItems, emptyItems, openAsksOf, planWake } from "./workItems.mjs";
 
 const DEV = "dev-thread-0191";
 const t = (minute) => `2026-12-17T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -141,6 +148,15 @@ describe("a pop-up answered in the chat", () => {
     expect(tag(popupAnswered(twice, popup([same]), context).state)).toBe(true);
   });
 
+  it("answers nothing from a pop-up that left out part of the entry, and never an approval", () => {
+    const text = "Which color for the save button?\nRed also drops the old column.";
+    const partly = popupAnswered(ok(start(), question(text), 1), popup([same]), context);
+    expect(openAsksOf(partly.state)).toHaveLength(1);
+    const yes = [{ question: approval().text, answer: "Approve" }];
+    const raised = popupAnswered(ok(start(), approval(), 1), popup(yes), context);
+    expect(openAsksOf(raised.state)).toHaveLength(1);
+  });
+
   it("a skip is no answer, and a pop-up never runs an Allow ask or approves a release", () => {
     const one = ok(start(), question(), 1);
     const skipped = popup([{ ...same, answer: "Skip / decide later" }]);
@@ -173,70 +189,173 @@ describe("a deleted chat", () => {
   });
 });
 
-describe('a typed "approved"', () => {
+describe("a typed press", () => {
   beforeEach(() => (setRollingSince("2026-12-17T00:00:00.000Z"), setDeployNext(true)));
   afterEach(() => (setRollingSince(null), setDeployNext(false)));
-  const said = (text = "approved", extra = {}) => ({ id: "message:m1", at: t(5), text, ...extra });
-  const type = (state, report = said()) =>
-    approvalTyped(state, report, {
-      at: t(6),
-      by: "Rigo",
-      id: "typed",
-      actor: DEV,
-      owner: DEV,
-      hubFlags: { askSettles: true, entryHistory: true },
-    });
-
-  it("presses Approve on the one open approval, as his, with the message id", () => {
-    const { state, approved } = type(ok(start(), approval(), 1));
-    expect(approved).toBe(`b-${t(1)}`);
-    expect(openAsksOf(state)).toEqual([]);
-    const [entry] = decidedOn(state.items[0]);
-    expect(entry.by).toBe("Rigo");
-    expect(entry.text).toMatch(/Approve$/);
-    expect(entry.source).toContain("typed in the chat (message message:m1)");
-    expect(state.items[0].entryLog.at(-1)).toMatchObject({ by: "Rigo", what: "approved" });
-    expect(type(state)).toBeNull();
-  });
-
-  it("runs the one waiting Allow ask", () => {
-    const allow = ok(start(), { op: "mode", mode: "realtime", why: "Faster", rec: "Allow" }, 1);
-    const { state } = type(allow);
-    expect(state.mode).toBe("realtime");
-    expect(state.chatAsks[0]).toMatchObject({ answer: "Allow", typed: "message:m1" });
-  });
-
-  const nothing = (state, report) => {
-    const result = type(state, report);
-    expect(result?.approved ?? null).toBeNull();
-    const after = result?.state ?? state;
-    expect(openAsksOf(after)).toHaveLength(openAsksOf(state).length);
-    return after;
+  const said = (text, extra = {}) => ({ id: "message:m1", at: t(5), text, ...extra });
+  /** As the hub does it: decide, make the button's own write, then record it or say why not. */
+  const type = (before, text = "approved", extra) => {
+    const report = said(text, extra);
+    const typed = typedPress(before, report, { threadId: DEV, at: t(6) });
+    if (!typed) return { state: before, seen: true };
+    const how = { at: t(6), by: "Rigo", id: "typed" };
+    if (!typed.press) {
+      if (typed.waits) typedRefused(typed.state, report, typed.why, how);
+      return { state: typed.state, why: typed.why };
+    }
+    const result = write(typed.state, typed.press.body, 6, { by: "Rigo", id: "typed" });
+    if (result.error) return { state: typed.state, why: result.error };
+    typedRecorded(result.state, report, typed.press, how);
+    return { state: result.state, press: typed.press.body };
+  };
+  const nothing = (state, ...args) => {
+    const result = type(state, ...args);
+    expect(result.press).toBeUndefined();
+    expect(openAsksOf(result.state)).toHaveLength(openAsksOf(state).length);
+    expect(result.state.deploys ?? []).toEqual(state.deploys ?? []);
+    return result.state;
   };
 
-  it("approves nothing with two open, and a repeat later doesn't either", () => {
-    const two = ok(ok(start(), approval(), 1), approval("#2"), 2);
-    const after = nothing(two);
-    expect(after.phoneWakes.at(-1).text).toMatch(/2 approvals are open.*Point him to the button/s);
-    const one = ok(after, { op: "block", item: "#2", clear: true }, 7);
-    expect(type(one)).toBeNull();
-  });
+  describe('"approved"', () => {
+    it("presses Approve on the one open approval, as his, with the message id", () => {
+      const { state, press } = type(ok(start(), approval(), 1));
+      expect(press).toMatchObject({ op: "block-answer", answer: "Approve" });
+      expect(openAsksOf(state)).toEqual([]);
+      const [entry] = decidedOn(state.items[0]);
+      expect(entry.by).toBe("Rigo");
+      expect(entry.text).toMatch(/Approve$/);
+      expect(entry.source).toContain("typed in the chat (message message:m1)");
+      expect(state.items[0].entryLog.at(-1)).toMatchObject({ by: "Rigo", what: "approved" });
+      expect(state.activity.at(-1)).toMatchObject({ op: "typed-press", by: "Rigo" });
+      expect(type(state).seen).toBe(true);
+    });
 
-  it("approves nothing filed or reworded after he typed it", () => {
-    nothing(ok(start(), approval(), 5));
-    const reworded = ok(
-      ok(start(), approval(), 1),
-      { ...approval(), op: "reask", entry: `b-${t(1)}`, text: "Drop the whole table?" },
-      5,
+    it("runs the one waiting Allow ask", () => {
+      const allow = ok(start(), { op: "mode", mode: "realtime", why: "Faster", rec: "Allow" }, 1);
+      const { state } = type(allow);
+      expect(state.mode).toBe("realtime");
+      expect(state.chatAsks[0]).toMatchObject({ answer: "Allow", typed: "message:m1" });
+    });
+
+    it("approves nothing with two open, and a repeat later doesn't either", () => {
+      const two = ok(ok(start(), approval(), 1), approval("#2"), 2);
+      const after = nothing(two);
+      expect(after.phoneWakes.at(-1).text).toMatch(
+        /2 approvals are open.*Point him to the button/s,
+      );
+      const one = ok(after, { op: "block", item: "#2", clear: true }, 7);
+      expect(type(one).seen).toBe(true);
+    });
+
+    it("approves nothing filed or reworded after he typed it", () => {
+      nothing(ok(start(), approval(), 5));
+      const reworded = ok(
+        ok(start(), approval(), 1),
+        { ...approval(), op: "reask", entry: `b-${t(1)}`, text: "Drop the whole table?" },
+        5,
+      );
+      nothing(reworded);
+    });
+
+    it("only an approval that shows on his list now", () => {
+      const one = ok(start(), approval(), 1);
+      const entry = { op: "snooze", item: "#1", until: "2026-12-18T10:00:00.000Z" };
+      expect(type(ok(one, entry, 2, { by: "Rigo" })).why).toMatch(/isn't on his list/);
+      for (const change of [{ status: "parked" }, { status: "waiting" }, { stashed: true }]) {
+        const held = structuredClone(one);
+        Object.assign(held.items[0], change);
+        expect(nothing(held).phoneWakes.at(-1).text).toMatch(/isn't on his list/);
+      }
+      nothing(ok(start(), approval("#1", { type: "post-release" }), 1));
+      const allow = ok(start(), { op: "mode", mode: "realtime", why: "Faster", rec: "Allow" }, 1);
+      allow.chatAsks[0].snoozedUntil = t(50);
+      nothing(allow);
+    });
+
+    it("nothing when another was settled after he typed, or the word came late", () => {
+      const two = ok(ok(start(), approval(), 1), approval("#2"), 2);
+      const id = two.items[0].id;
+      const answered = ok(two, { op: "block-answer", item: id, answer: "Decline" }, 6, {
+        by: "Rigo",
+      });
+      expect(nothing(answered).phoneWakes.at(-1).text).toMatch(/settled after he typed/);
+      const withdrawn = ok(two, { op: "block", item: "#1", clear: true }, 6);
+      expect(type(withdrawn).why).toMatch(/settled after he typed/);
+      expect(type(ok(start(), approval(), 1), "approved", { at: t(4) }).why).toMatch(
+        /over a minute/,
+      );
+    });
+
+    it.each([
+      { options: ["Approve: goes live tonight", "Decline: keeps it"] },
+      { options: ["Approve and publish: the new page", "Decline: keeps it"] },
+      { text: "Merge to main now?" },
+      { why: "The launch is waiting on it" },
+    ])("never one that reads like a release: %j", (extra) =>
+      nothing(ok(start(), approval("#1", { rec: "Decline", ...extra }), 1)),
     );
-    nothing(reworded);
+
+    it("never a question, a deploy or release, or anything beside one", () => {
+      nothing(ok(start(), question(), 1));
+      nothing(ok(start(), approval("#1", { text: "Deploy it tonight?" }), 1));
+      const one = ok(start(), approval(), 1);
+      nothing({ ...one, batches: [{ id: "b1", number: 7, status: "proposed", items: [1] }] });
+    });
   });
 
-  it("never a question, a deploy or release, or anything beside one", () => {
-    nothing(ok(start(), question(), 1));
-    nothing(ok(start(), approval("#1", { text: "Deploy it tonight?" }), 1));
-    const one = ok(start(), approval(), 1);
-    nothing({ ...one, batches: [{ id: "b1", number: 7, status: "proposed", items: [1] }] });
+  describe('"deploy"', () => {
+    /** Item `number` passed by Rigo at `minute`. */
+    const pass = (state, number, minute) => {
+      const asked = structuredClone(state);
+      const card = { id: `t${number}`, kind: "test", by: "agent", at: t(0), text: "Look" };
+      asked.items[number - 1].comments.push(card);
+      const result = { op: "result", item: `#${number}`, test: card.id, outcome: "pass" };
+      return ok(asked, result, minute, { by: "Rigo" });
+    };
+    const ready = () => pass(start(), 1, 1);
+
+    it("makes the same press as the button, for exactly the release that was on offer", () => {
+      const { state, press } = type(ready(), "Deploy.");
+      const release = state.deploys[0].number;
+      expect(press).toEqual({ op: "deploy-request", urgency: "now", release, items: [1] });
+      const button = ok(ready(), press, 6, { by: "Rigo", id: "typed" });
+      const { typed, ...deploy } = state.deploys[0];
+      expect(typed).toBe("message:m1");
+      expect(deploy).toEqual(button.deploys[0]);
+      expect(state.batches).toEqual(button.batches);
+      expect(planWake(structuredClone(state), DEV, t(7)).wake).toEqual(
+        planWake(structuredClone(button), DEV, t(7)).wake,
+      );
+      expect(type(state, "deploy").seen).toBe(true);
+      nothing(state, "deploy", { id: "message:m2", at: t(7) });
+    });
+
+    it("presses nothing when the release changed after he typed it, or he never saw it", () => {
+      nothing(pass(ready(), 2, 5), "deploy");
+      const { releaseOffered: _, ...unknown } = ready();
+      const noted = nothing(unknown, "deploy");
+      expect(noted.phoneWakes.at(-1).text).toMatch(/typing it again counts/);
+      const again = said("deploy", { id: "message:m2", at: t(7) });
+      expect(typedPress(noted, again, { threadId: DEV, at: t(7) }).press).toBeDefined();
+      nothing(start(), "deploy");
+    });
+
+    it("presses nothing with two releases, a held deploy, or one he put away", () => {
+      const older = { id: "b1", number: 1, status: "proposed", items: [2], log: [] };
+      nothing({ ...ready(), batches: [older] }, "deploy");
+      expect(type({ ...ready(), batches: [older] }, "deploy").why).toMatch(/2 releases/);
+      const held = ok(ready(), approval("#2", { text: "Go-ahead to deploy: the migration?" }), 2);
+      expect(nothing(held, "deploy").phoneWakes.at(-1).text).toMatch(/Point him to the button/);
+      const one = ready();
+      nothing({ ...one, nextRelease: { ...one.nextRelease, snoozedUntil: t(50) } }, "deploy");
+    });
+
+    it('"approved" never deploys, and "deploy" never approves', () => {
+      nothing(ready(), "approved");
+      nothing(ok(start(), approval(), 1), "deploy");
+      nothing(ready(), "should we deploy?");
+      nothing(ready(), "deploy it after lunch");
+    });
   });
 });
 

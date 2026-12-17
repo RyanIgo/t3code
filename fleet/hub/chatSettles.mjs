@@ -1,12 +1,14 @@
 // What Rigo settles in a chat itself, reported by the chat's machine (hub flag askSettles, 191):
-// a pop-up he answered there, a chat he deleted, and a typed "approved". Pure; server.mjs checks
-// who reports (chatTokens.mjs machineChatError).
+// a pop-up he answered there, a chat he deleted, and a typed "approved" or "deploy". Pure;
+// server.mjs checks who reports (chatTokens.mjs machineChatError) and makes the press.
 
+import { recordActivity } from "./activity.mjs";
 import { chatAskKey, cardKey, blockKey, logEvent, recordHistory } from "./entryHistory.mjs";
-import { nextReady } from "./nextRelease.mjs";
-import { plainApproval, typedApprovalError } from "./whoMay.mjs";
+import { needsList } from "./needs.mjs";
+import { nextKey, nextReady, olderKey, olderReleases, releaseOffer } from "./nextRelease.mjs";
+import { releasePutAway } from "./settledAsks.mjs";
+import { typedApprovalError, typedDeployError, typedWord } from "./whoMay.mjs";
 import {
-  changeItems,
   tellAgent,
   isReleaseAsk,
   openAsksOf,
@@ -17,6 +19,8 @@ import {
 } from "./workItems.mjs";
 
 const MAX_SEEN = 50;
+// A typed word is about what he sees now; one that took longer to get here may not be.
+const TYPED_FRESH_MS = 60_000;
 
 /** A question's words only: case, markdown, punctuation and spacing don't make it another one. */
 export const plainWords = (text) =>
@@ -26,14 +30,15 @@ export const plainWords = (text) =>
     .replace(/[^\p{L}\p{N}#]+/gu, " ")
     .trim();
 
-/** Whether a filed entry asks exactly what the pop-up asked (its first line counts as the ask). */
+/** Whether a filed entry asks exactly what the pop-up asked: more text may say what he never saw. */
 const asksSame = (entry, question) => {
   const asked = plainWords(question);
-  if (!asked) return false;
-  return (
-    plainWords(entry.text) === asked || plainWords(String(entry.text).split("\n")[0]) === asked
-  );
+  return Boolean(asked) && plainWords(entry.text) === asked;
 };
+
+/** What only a press decides: an Allow ask, or anything raised that isn't a question. */
+const isPressOnly = ({ entry, kind }) =>
+  Boolean(entry.pending) || (kind === "b" && entry.kind !== "question");
 
 const str = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
@@ -80,7 +85,7 @@ export function seenBefore(state, id) {
 /**
  * A pop-up Rigo answered in the chat: each question with exactly one filed match is answered with
  * his words. Anything less clear closes nothing; the chat's asks read "may be settled" instead
- * (`popupAt`). Never runs an Allow ask and never answers a release or a held deploy.
+ * (`popupAt`). Never runs an Allow ask, and never answers an approval, a release or a held deploy.
  * Returns { state, closed: [keys] } or null when the report was handled before.
  */
 export function popupAnswered(before, report, { at, by, id }) {
@@ -94,7 +99,7 @@ export function popupAnswered(before, report, { at, by, id }) {
       (found) => saidAt(found.entry) <= report.at && asksSame(found.entry, question),
     );
     const [found] = matches;
-    if (matches.length !== 1 || found.entry.pending || isReleaseAsk(found)) {
+    if (matches.length !== 1 || isPressOnly(found) || isReleaseAsk(found)) {
       unclear = true;
       continue;
     }
@@ -123,8 +128,30 @@ export function chatDeleted(before, { at, id }) {
   return { state, gone };
 }
 
-const releaseWaits = (state) =>
-  Boolean(nextReady(state)) || (state.batches ?? []).some((batch) => batch.status === "proposed");
+/** The releases he could press Deploy on in this chat now, each with that press. */
+function openReleases(state) {
+  const next = nextReady(state);
+  const older = olderReleases(state);
+  return [
+    ...(next
+      ? [
+          {
+            number: next.number,
+            body: { release: next.number, items: next.items },
+            snoozedUntil: state.nextRelease?.snoozedUntil,
+            away: releasePutAway(state, nextKey(next.number), next),
+          },
+        ]
+      : []),
+    ...older.map((batch) => ({
+      number: batch.number,
+      body: { release: batch.number, items: batch.items },
+      snoozedUntil: batch.snoozedUntil,
+      away:
+        releasePutAway(state, olderKey(batch.id), batch) || releasePutAway(state, batch.id, batch),
+    })),
+  ];
+}
 
 /** The one choice that approves this ask, as its button sends it; null when there isn't just one. */
 function approveChoice(entry) {
@@ -134,72 +161,125 @@ function approveChoice(entry) {
   return yes.length === 1 ? yes[0] : null;
 }
 
+/** What shows on his list from this chat right now, by entry id. */
+const listedNow = (threadId, state, at) =>
+  new Set(
+    needsList({ [threadId]: state }, new Map(), Date.parse(at), new Map(), [], {
+      clean: true,
+      rules: true,
+      settles: true,
+    }).needs.map((need) => need.id),
+  );
+
+/** Whether an approval or a deploy here was settled since he typed: he may have meant that one. */
+const settledSince = (state, typedAt) =>
+  (state.items ?? []).some(
+    ({ blocked }) => blocked?.kind === "approval" && (blocked.answeredAt ?? "") >= typedAt,
+  ) ||
+  (state.chatAsks ?? []).some((ask) => ask.pending && (ask.answeredAt ?? "") >= typedAt) ||
+  [state, ...withAsks(state)].some((holder) =>
+    (holder.entryLog ?? []).some(
+      (event) =>
+        /^[bc]-/.test(event.key) &&
+        event.at >= typedAt &&
+        !/^(raised|edited|snoozed)$/.test(event.what),
+    ),
+  ) ||
+  (state.deploys ?? []).some((deploy) => (deploy.requestedAt ?? "") >= typedAt);
+
 /**
- * Rigo typed a plain "approved" in the chat: the one approval open there is pressed for him, as his,
- * with the message id. Otherwise nothing is approved, and when approvals are open the agent is told
- * to point him to the button. `context`: what changeItems needs, its role "rigo".
- * Returns { state, approved: key | null, why } or null (not an approval, or handled before).
+ * Rigo typed only "approved" or "deploy" in the chat. Returns null when he didn't (or it was
+ * handled before), else { state, press } with the body his button would send, or { state, why }
+ * when it presses nothing. `press.body` goes through the same write as the button.
  */
-export function approvalTyped(before, report, context) {
-  if (!plainApproval(report.text) || !before) return null;
-  const { at, by, id } = context;
+export function typedPress(before, report, { threadId, at }) {
+  const word = typedWord(report.text);
+  if (!word || !before) return null;
   const state = structuredClone(before);
-  // Remembered even when it approves nothing: a repeat must not land on a later, single approval.
+  // Remembered even when it presses nothing: a repeat must not land on a later, single ask.
   if (seenBefore(state, report.id)) return null;
   const open = openAsksOf(state);
+  const releases = openReleases(state);
+  const late =
+    Date.parse(at) - Date.parse(report.at) > TYPED_FRESH_MS
+      ? "it took over a minute to reach the hub, so the list may have changed since"
+      : settledSince(before, report.at)
+        ? "something here was settled after he typed it, so it isn't clear which he meant"
+        : null;
+  const holds = open.filter(isReleaseAsk).length;
+  if (word === "deploy") {
+    const [release] = releases;
+    const offer = releaseOffer(state);
+    const known = state.releaseOffered?.offer === offer;
+    const why = typedDeployError({
+      late,
+      releases: releases.length,
+      holds,
+      hidden: Boolean(release?.away) || (release?.snoozedUntil ?? "") > report.at,
+      setAt: known ? state.releaseOffered.at : null,
+      typedAt: report.at,
+    });
+    // A release from before the hub kept this is known from now on, so typing it again can count.
+    if (!known && offer) state.releaseOffered = { at, offer };
+    if (why) return { state, why, waits: releases.length + holds > 0 };
+    const body = { op: "deploy-request", urgency: "now", ...release.body };
+    return { state, press: { body, what: `Deploy on Release ${release.number}` } };
+  }
   const approvals = open.filter(
     ({ entry, kind }) => entry.pending || (kind === "b" && entry.kind === "approval"),
   );
   const [found] = approvals;
   const choice = found ? approveChoice(found.entry) : null;
+  const entryId = found && (found.kind === "c" ? `chat-${found.entry.id}` : String(found.item.id));
   const why = typedApprovalError({
+    late,
+    listed: Boolean(found) && listedNow(threadId, state, at).has(`${threadId}:${entryId}`),
     approvals: approvals.length,
-    releases: open.filter(isReleaseAsk).length + (releaseWaits(state) ? 1 : 0),
+    releases: holds + releases.length,
     filedAt: found ? saidAt(found.entry) : null,
     typedAt: report.at,
     choice,
   });
-  const refuse = (reason) => {
-    if (approvals.length > 0)
-      tellAgent(
-        state,
-        `Rigo typed "${report.text.trim()}" in this chat, and the hub approved nothing: ${reason}. Point him to the button on his Needs you list; don't take it as approved there.`,
-        "next",
-        { at, id },
-      );
-    return { state, approved: null, why: reason };
-  };
-  if (why) return refuse(why);
+  if (why) return { state, why, waits: approvals.length > 0 };
   const body =
     found.kind === "c"
       ? { op: "chat-ask-answer", chatAsk: found.entry.id, answer: choice }
       : { op: "block-answer", item: found.item.id, answer: choice };
-  const result = changeItems(state, body, { ...context, role: "rigo" });
-  if (result.error) return refuse(result.error);
-  const typed = `typed in the chat (message ${report.id})`;
-  const decided = withAsks(result.state)
-    .flatMap((item) => item.comments)
-    .find((comment) => comment.id === `${id}-d`);
-  if (decided) decided.source = `"${report.text.trim()}" ${typed}`;
-  const ask = (result.state.chatAsks ?? []).find((entry) => entry.id === found.entry.id);
-  if (found.kind === "c" && ask) ask.typed = report.id;
-  logEvent(result.state, found.item && findHolder(result.state, found.item.id), keyOf(found), {
-    at,
-    by,
-    what: "approved",
-    text: typed,
-  });
-  return {
-    state: result.state,
-    auditor: result.auditor ?? null,
-    approved: keyOf(found),
-    what: quote(found.entry.text),
-    why: null,
-  };
+  const quoted = String(found.entry.text ?? "")
+    .split("\n")[0]
+    .slice(0, 90);
+  return { state, press: { body, what: `${choice} on "${quoted}"`, key: keyOf(found) } };
 }
 
-const quote = (text) =>
-  String(text ?? "")
-    .split("\n")[0]
-    .slice(0, 120);
-const findHolder = (state, id) => withAsks(state).find((item) => item.id === id) ?? null;
+/** It pressed nothing though something waits: the agent points him to the button (in place). */
+export function typedRefused(state, report, why, { at, id }) {
+  tellAgent(
+    state,
+    `Rigo typed "${report.text.trim()}" in this chat, and the hub pressed nothing: ${why}. Point him to the button on his Needs you list; don't take it as approved or deployed.`,
+    "next",
+    { at, id: `${id}-typed` },
+  );
+}
+
+/** After the press went through: says on each record that he typed it, and in which message. */
+export function typedRecorded(state, report, press, { at, by, id }) {
+  const typed = `typed in the chat (message ${report.id})`;
+  for (const item of withAsks(state)) {
+    const decided = item.comments.find((comment) => comment.id === `${id}-d`);
+    if (decided) decided.source = `"${report.text.trim()}" ${typed}`;
+    if (press.key && item.entryLog?.some((event) => event.key === press.key && event.at === at))
+      logEvent(state, item, press.key, { at, by, what: "approved", text: typed });
+  }
+  for (const entry of state.chatAsks ?? [])
+    if (entry.id === press.body.chatAsk) entry.typed = report.id;
+  const deploy = (state.deploys ?? []).find((entry) => entry.id === id);
+  if (deploy) deploy.typed = report.id;
+  recordActivity(state, {
+    at,
+    op: "typed-press",
+    item: null,
+    by,
+    actor: null,
+    what: `pressed ${press.what}, ${typed}`,
+  });
+}

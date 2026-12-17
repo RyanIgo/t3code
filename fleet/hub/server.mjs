@@ -193,7 +193,14 @@ import {
   saveKeys,
   waitingMachines,
 } from "./chatTokens.mjs";
-import { approvalTyped, chatDeleted, popupAnswered, readSpoke } from "./chatSettles.mjs";
+import {
+  chatDeleted,
+  popupAnswered,
+  readSpoke,
+  typedPress,
+  typedRecorded,
+  typedRefused,
+} from "./chatSettles.mjs";
 import { openNotesDb } from "./notesDb.mjs";
 import {
   STORE_THREAD,
@@ -1593,8 +1600,8 @@ async function withdrawDeleted(req, environmentId, deleted) {
 
 /**
  * POST /fleet/spoke: what Rigo did in a chat in his own T3 window (a pop-up he answered, a message
- * he typed), from the chat's machine under its own key. Only a plain approval or a pop-up's
- * questions are read; nothing else of a message is kept.
+ * he typed), from the chat's machine under its own key. Only a plain "approved" or
+ * "deploy" and a pop-up's questions are read; nothing else of a message is kept.
  */
 async function takeSpoke(req, res) {
   if (!HUB_FLAGS.askSettles) return send(res, 404, { error: "not-found" });
@@ -1619,35 +1626,35 @@ async function takeSpoke(req, res) {
       if (result) doc.workItems[owner] = result.state;
       return result && { closed: result.closed };
     }
-    // An approval is for its own chat's asks: one typed in a chat whose items moved approves none.
+    // Typed words are for that chat's own asks: in a chat whose items moved they press nothing.
     if (owner !== report.threadId) return null;
-    const result = approvalTyped(state, report, {
-      at,
-      by,
-      id,
-      actor: owner,
-      owner,
-      productionHosts: productionHosts(),
-      repo: proofSetup(doc, owner).repo,
-      handoffs: HANDOFFS_ON,
-      hubFlags: HUB_FLAGS,
-    });
-    if (!result) return null;
-    if (result.auditor) {
-      doc.hubSettings ??= {};
-      doc.hubSettings.auditor = { thread: result.auditor, at, by };
-    }
-    if (result.approved)
-      recordActivity(result.state, {
-        at,
-        op: "approval-typed",
-        item: null,
+    const typed = typedPress(state, report, { threadId: owner, at });
+    if (!typed) return null;
+    doc.workItems[owner] = typed.state;
+    const { press } = typed;
+    let { why = null } = typed;
+    if (press) {
+      const pressed = applyItemsWrite(doc, at, {
+        threadId: owner,
+        home: homeOf(owner),
+        body: press.body,
         by,
-        actor: null,
-        what: `approved "${result.what}", typed in the chat (message ${report.id})`,
+        id,
+        role: RULES_ON ? "rigo" : null,
+        stamp: writeStamp(press.body, {
+          rigo: true,
+          environment: HUB_ENVIRONMENT,
+          build: HUB_BUILD,
+        }),
       });
-    doc.workItems[owner] = result.state;
-    return { approved: result.approved, why: result.why };
+      if (!pressed.error) {
+        typedRecorded(doc.workItems[owner], report, press, { at, by, id });
+        return { pressed: press.what };
+      }
+      why = pressed.error;
+    }
+    if (press || typed.waits) typedRefused(doc.workItems[owner], report, why, { at, id });
+    return { pressed: null, why };
   };
   if (!apply(notesCopy(), new Date().toISOString())) return send(res, 200, { ok: true });
   let outcome = null;
@@ -1655,7 +1662,7 @@ async function takeSpoke(req, res) {
     outcome = apply(doc, at);
   }, "hub");
   if (report.kind === "message" && outcome)
-    log("typed approval", { threadId: report.threadId, message: report.id, ...outcome });
+    log("typed in a chat", { threadId: report.threadId, message: report.id, ...outcome });
   statusChanged();
   return send(res, 200, { ok: true, ...outcome });
 }
@@ -2779,6 +2786,110 @@ async function handleItemsMove(req, res, login) {
   }
 }
 
+/**
+ * One change to a chat's Work Items inside a save: the op, its Activity line and the wakes it plans.
+ * Rigo's buttons, the chats' desk commands and what he types in a chat all end here.
+ */
+function applyItemsWrite(
+  doc,
+  at,
+  { threadId, home, body, by, id, role, proof = null, machines = [], stamp },
+) {
+  const gone = HUB_FLAGS.itemsMove
+    ? movedMeanwhile(doc, { owner: threadId, recordId: home })
+    : null;
+  if (gone) return { error: gone };
+  const result = changeItems(doc.workItems?.[threadId], body, {
+    machines,
+    at,
+    by,
+    id,
+    // #65: a release batch's log names who acted: the calling chat (a helper), else this one.
+    actor: actorOf(body) ?? threadId,
+    owner: threadId,
+    repoBusy: body?.op === "deploy-start" ? repoDeploying(doc, threadId) : null,
+    productionHosts: productionHosts(),
+    role,
+    proof,
+    repo: proofSetup(doc, threadId).repo,
+    handoffs: HANDOFFS_ON,
+    hubFlags: HUB_FLAGS,
+  });
+  if (result.error) {
+    // A refused Deploy press still saves the stale batches it closed (deployPick.mjs).
+    if (result.keep) {
+      doc.workItems ??= {};
+      doc.workItems[threadId] = result.keep;
+    }
+    return { error: result.error, kept: Boolean(result.keep) };
+  }
+  // #93: Rigo set (or allowed) the auditor chat: a hub setting, not a chat's own claim.
+  if (result.auditor) {
+    doc.hubSettings ??= {};
+    doc.hubSettings.auditor = { thread: result.auditor, at, by };
+  }
+  recordActivity(
+    result.state,
+    activityEntry(body, result, { at, by, actor: actorOf(body), stamp }),
+  );
+  // #72: a helper that merged or blocked wakes the dev thread with the next step.
+  planHelperWake(result.state, { ...body, by }, result.item, {
+    at,
+    id,
+    actor: actorOf(body),
+    owner: threadId,
+    comment: result.comment ?? null,
+  });
+  // #98 gap 5: a helper's `progress merged` wrote the merge note: it wakes the dev thread like
+  // the note itself would.
+  if (result.mergeNote)
+    planHelperWake(
+      result.state,
+      { op: "comment", kind: "note", text: result.comment.text, by },
+      result.item,
+      {
+        at,
+        id: `${id}-merge`,
+        actor: actorOf(body),
+        owner: threadId,
+        comment: result.comment,
+      },
+    );
+  // #85: a failed card on a helper's item goes back to that helper, through the dev thread.
+  const helperThread = result.item?.helper?.thread;
+  planFailedCardWake(result.state, body, result.item, result.comment ?? null, {
+    at,
+    id,
+    helperChat: helperThread
+      ? (chatPresence(chatReports.values()).get(helperThread) ?? null)
+      : null,
+  });
+  doc.workItems ??= {};
+  result.state.app ??= chatAppFor(doc, threadId);
+  // #98 gap 7: the chat's last known name, for Needs you once its machine stops reporting it.
+  if (HANDOFFS_ON) {
+    const title = reportedChats().get(threadId)?.title;
+    if (title) result.state.chatTitle = String(title).slice(0, 120);
+  }
+  const owner = recordOfChat(doc, threadId);
+  if (owner?.current) result.state.record = owner.record.id;
+  doc.workItems[threadId] = result.state;
+  return {
+    ok: true,
+    item: result.item,
+    comment: result.comment ?? null,
+    handed: result.handed ?? null,
+    // A recorded decision: the question it closed, and the ones still open on the item.
+    ...(result.settles ? { settles: result.settles } : {}),
+    // #93: waiting on Rigo's Allow before it runs.
+    pending: result.pending ? { id: result.pending.id, text: result.pending.text } : null,
+    // #98: this chat already is the auditor Rigo allowed (role auditor again asks nothing).
+    ...(HANDOFFS_ON && result.auditor ? { auditor: result.auditor } : {}),
+    // Deploy asked for: the message, for a window whose chat's machine doesn't collect wakes.
+    message: result.message ?? null,
+  };
+}
+
 /** A change to one chat's Work Items, from Rigo's page, a chat's desk command or a snooze. */
 async function writeWorkItems(threadId, rawBody, req, res, login, home = homeOf(threadId)) {
   // The logins' expiry entry belongs to no chat; it clears once they are re-paired.
@@ -2860,101 +2971,18 @@ async function writeWorkItems(threadId, rawBody, req, res, login, home = homeOf(
   // The machines the hub hears from: a deploy's later installs name one of them.
   const machines =
     body?.op === "deploy-done" && body.later ? Object.keys((await readUpdates()).machines) : [];
-  const apply = (doc, at) => {
-    const gone = HUB_FLAGS.itemsMove
-      ? movedMeanwhile(doc, { owner: threadId, recordId: home })
-      : null;
-    if (gone) return { error: gone };
-    const result = changeItems(doc.workItems?.[threadId], body, {
-      machines,
-      at,
+  const apply = (doc, at) =>
+    applyItemsWrite(doc, at, {
+      threadId,
+      home,
+      body,
       by,
       id,
-      // #65: a release batch's log names who acted: the calling chat (a helper), else this one.
-      actor: actorOf(body) ?? threadId,
-      owner: threadId,
-      repoBusy: body?.op === "deploy-start" ? repoDeploying(doc, threadId) : null,
-      productionHosts: productionHosts(),
       role: roleIn(doc),
       proof,
-      repo: proofSetup(doc, threadId).repo,
-      handoffs: HANDOFFS_ON,
-      hubFlags: HUB_FLAGS,
+      machines,
+      stamp,
     });
-    if (result.error) {
-      // A refused Deploy press still saves the stale batches it closed (deployPick.mjs).
-      if (result.keep) {
-        doc.workItems ??= {};
-        doc.workItems[threadId] = result.keep;
-      }
-      return { error: result.error, kept: Boolean(result.keep) };
-    }
-    // #93: Rigo set (or allowed) the auditor chat: a hub setting, not a chat's own claim.
-    if (result.auditor) {
-      doc.hubSettings ??= {};
-      doc.hubSettings.auditor = { thread: result.auditor, at, by };
-    }
-    recordActivity(
-      result.state,
-      activityEntry(body, result, { at, by, actor: actorOf(body), stamp }),
-    );
-    // #72: a helper that merged or blocked wakes the dev thread with the next step.
-    planHelperWake(result.state, { ...body, by }, result.item, {
-      at,
-      id,
-      actor: actorOf(body),
-      owner: threadId,
-      comment: result.comment ?? null,
-    });
-    // #98 gap 5: a helper's `progress merged` wrote the merge note: it wakes the dev thread like
-    // the note itself would.
-    if (result.mergeNote)
-      planHelperWake(
-        result.state,
-        { op: "comment", kind: "note", text: result.comment.text, by },
-        result.item,
-        {
-          at,
-          id: `${id}-merge`,
-          actor: actorOf(body),
-          owner: threadId,
-          comment: result.comment,
-        },
-      );
-    // #85: a failed card on a helper's item goes back to that helper, through the dev thread.
-    const helperThread = result.item?.helper?.thread;
-    planFailedCardWake(result.state, body, result.item, result.comment ?? null, {
-      at,
-      id,
-      helperChat: helperThread
-        ? (chatPresence(chatReports.values()).get(helperThread) ?? null)
-        : null,
-    });
-    doc.workItems ??= {};
-    result.state.app ??= chatAppFor(doc, threadId);
-    // #98 gap 7: the chat's last known name, for Needs you once its machine stops reporting it.
-    if (HANDOFFS_ON) {
-      const title = reportedChats().get(threadId)?.title;
-      if (title) result.state.chatTitle = String(title).slice(0, 120);
-    }
-    const owner = recordOfChat(doc, threadId);
-    if (owner?.current) result.state.record = owner.record.id;
-    doc.workItems[threadId] = result.state;
-    return {
-      ok: true,
-      item: result.item,
-      comment: result.comment ?? null,
-      handed: result.handed ?? null,
-      // A recorded decision: the question it closed, and the ones still open on the item.
-      ...(result.settles ? { settles: result.settles } : {}),
-      // #93: waiting on Rigo's Allow before it runs.
-      pending: result.pending ? { id: result.pending.id, text: result.pending.text } : null,
-      // #98: this chat already is the auditor Rigo allowed (role auditor again asks nothing).
-      ...(HANDOFFS_ON && result.auditor ? { auditor: result.auditor } : {}),
-      // Deploy asked for: the message, for a window whose chat's machine doesn't collect wakes.
-      message: result.message ?? null,
-    };
-  };
   const preview = apply(notesCopy(), new Date().toISOString());
   if (preview.error && preview.kept) await notes.change((doc, at) => void apply(doc, at), login);
   if (preview.error) return (send(res, 400, { error: preview.error }), true);

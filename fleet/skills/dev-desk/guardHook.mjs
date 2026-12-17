@@ -33,6 +33,10 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 // Programs that send a request to the hub (curl, a desk command, a script calling fetch).
 const SENDERS = new Set(["curl", "wget", "http", "https", "xh"]);
+// The machine's hub key: named as a path, or inside a script an interpreter runs.
+const MACHINE_KEY = /t3-fleet\/machine-key(?![\w-])|\$\{?T3_FLEET_MACHINE_KEY_FILE\b/;
+const INTERPRETER = /^(node|deno|bun|python[\d.]*|perl|ruby)$/;
+const KEY_HARMLESS = new Set(["echo", "printf", "ls", "stat", "test", "[", "git"]);
 
 /**
  * A command substitution starting at `at` ($(...) or `...`): its body and where it ends, or null.
@@ -328,6 +332,11 @@ export function classify(command, depth = 0) {
       (/^(node|deno|bun)$/.test(base) && words.some((word) => /\bfetch\b/.test(word)))
     )
       sends = true;
+    if (
+      !KEY_HARMLESS.has(base) &&
+      words.some((word) => MACHINE_KEY.test(word) && (!/\s/.test(word) || INTERPRETER.test(base)))
+    )
+      findings.push({ rule: "spoke", what: "reading this machine's hub key", block: true });
     const flagValue = (name) => {
       const at = rest.indexOf(name);
       return at === -1 ? undefined : rest[at + 1];
@@ -394,6 +403,9 @@ export function classify(command, depth = 0) {
   // machines to update; the whole text is checked then, since the body may be piped or a heredoc.
   if (sends && /release-(approve|decline|leave-out|put-back)/.test(text))
     findings.push({ rule: "approve", what: "approving or declining a release batch", block: true });
+  // What Rigo typed or answered is his T3 server's to say, under the machine's key.
+  if (sends && /\/fleet\/spoke\b/.test(text))
+    findings.push({ rule: "spoke", what: "speaking for Rigo to the hub", block: true });
   if (sends && /\/fleet\/updates\/request\b/.test(text))
     findings.push({ rule: "release", what: "asking every fleet machine to update" });
   return findings;
@@ -512,6 +524,8 @@ const REASONS = {
     "Blocked: agents never mark a Work Item Done. Stop at test (items status <#n> test) with test cards; Rigo marks Done when his checks pass.",
   destructive:
     "Blocked: this throws away work (git clean, git checkout -- ., git restore ., git branch -D). Commit or stash it with a unique tag instead; if it really must go, ask Rigo.",
+  spoke:
+    "Blocked: only Rigo's own T3 window tells the hub what he typed or answered, and the machine's key isn't for agents to read or use. Ask on his Needs you list; he presses the button or types it himself.",
   approve:
     "Blocked: only Rigo approves or declines a release batch, on the hub's Deploys view. Propose it (items release propose) and tell him it's waiting; with the rolling release, passed items are already on it and he presses Deploy.",
 };

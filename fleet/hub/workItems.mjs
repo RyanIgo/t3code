@@ -43,6 +43,7 @@ import {
   nextReady,
   nextRelease,
   olderKey,
+  releaseOffer,
   releaseWords,
   takeNext,
 } from "./nextRelease.mjs";
@@ -471,6 +472,10 @@ export const raisedToRigo = (item) =>
 const DEPLOY_WORDS =
   /\b(deploy\w*|releas\w*|ship\w*|production|prod|go[- ]live|rollout|roll out|install\w*)\b/i;
 
+// Reads like one anywhere in what he is shown. Wider than the rule on helpers: too many matches
+// here only leave the press to his button.
+const RELEASE_WORDS = /\b(live|publish\w*|launch\w*|merg\w* (in)?to (main|master))\b/i;
+
 const openQuestionCards = (item) =>
   item.comments.filter(
     (c) =>
@@ -500,8 +505,10 @@ const isHold = (entry) =>
 export function isReleaseAsk({ entry, kind }) {
   if (isHold(entry)) return true;
   if (entry.pending) return /^(deploy|release)-/.test(entry.pending.body?.op ?? "");
-  const says = [entry.text, entry.changes, ...(entry.choices ?? []).map((c) => c.does)].join(" ");
-  return kind === "b" && entry.kind === "approval" && DEPLOY_WORDS.test(says);
+  if (kind !== "b" || entry.kind !== "approval") return false;
+  const { text, changes, why, rec, options = [], choices = [] } = entry;
+  const says = [text, changes, why, rec, ...options, ...choices.flatMap((c) => [c.label, c.does])];
+  return says.some((said) => DEPLOY_WORDS.test(said ?? "") || RELEASE_WORDS.test(said ?? ""));
 }
 
 /**
@@ -1113,6 +1120,12 @@ export function changeItems(current, body, context) {
   if (result.error) return { ...result, error: releaseWords(current, result.error) };
   if (!result.state) return result;
   endBrokenPresses(result.state, { at: context.at });
+  // Since when the release on offer is what it is: a "deploy" typed before that isn't for it.
+  if (context.hubFlags?.askSettles === true) {
+    const offer = releaseOffer(result.state);
+    if (result.state.releaseOffered?.offer !== offer)
+      result.state.releaseOffered = { at: context.at, offer };
+  }
   if (body.keepRaised === true && !isAgent(context?.by)) keepRaised(current, result.item, body.op);
   // Allow asks: a question let through because the hub links its commits carries those links.
   if (isAgent(context?.by)) addBuiltLinks(result.state, body, context);

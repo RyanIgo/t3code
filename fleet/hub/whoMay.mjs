@@ -248,41 +248,67 @@ export function notesWriteError(changes, { sender }) {
   return null;
 }
 
-// What counts as a typed approval (Rigo decided, 17 Dec): the whole message, nothing beside it.
-const APPROVALS = new Set([
-  "approved",
-  "approve",
-  "i approve",
-  "i approve it",
-  "approve it",
-  "yes approve",
-  "yes approved",
-]);
-
-/** Whether a message is only a plain approval. A quote, a "not", or any other word makes it not. */
-export function plainApproval(text) {
-  const said = String(text ?? "");
-  if (said.length > 40 || /["'`>“”‘’?\n]/.test(said.trim())) return false;
-  return APPROVALS.has(
-    said
-      .trim()
-      .toLowerCase()
-      .replace(/^yes,\s*/, "yes ")
-      .replace(/[.!]+$/, ""),
-  );
-}
+// What counts as typing a press (Rigo decided, 17 Dec): the whole message, nothing beside it.
+const TYPED = {
+  approve: [
+    "approved",
+    "approve",
+    "i approve",
+    "i approve it",
+    "approve it",
+    "yes approve",
+    "yes approved",
+  ],
+  deploy: ["deploy", "deploy it", "yes deploy", "yes deploy it"],
+};
 
 /**
- * Why Rigo's typed approval presses nothing, or null. No op lets a chat send one: the hub reads it
- * only from the machine that has the chat (chatTokens.mjs machineChatError), which reports only
- * what his own T3 window sent.
+ * "approve" or "deploy" when a message is only that, else null. A quote, a question, a "not", or
+ * any other word makes it something else.
  */
-export function typedApprovalError({ approvals, releases, filedAt, typedAt, choice }) {
+export function typedWord(text) {
+  const said = String(text ?? "").trim();
+  if (said.length > 40 || /["'`>“”‘’?\n]/.test(said)) return null;
+  const plain = said
+    .toLowerCase()
+    .replace(/^yes,\s*/, "yes ")
+    .replace(/[.!]+$/, "");
+  return Object.keys(TYPED).find((word) => TYPED[word].includes(plain)) ?? null;
+}
+
+// No op lets a chat send a typed press: the hub reads one only from the machine that has the chat
+// (chatTokens.mjs machineChatError), which reports only what Rigo's own T3 window sent.
+
+/** Why a typed "approved" presses nothing, or null. */
+export function typedApprovalError({
+  late,
+  listed,
+  approvals,
+  releases,
+  filedAt,
+  typedAt,
+  choice,
+}) {
   if (approvals === 0) return "no approval is open in this chat";
-  if (releases > 0) return "a deploy or release waits here, and only his press counts for one";
+  if (late) return late;
+  if (releases > 0) return "a deploy or release waits here too, so it isn't clear which he means";
   if (approvals > 1) return `${approvals} approvals are open in this chat`;
   if (!filedAt || !typedAt || filedAt >= typedAt)
     return "he typed it before this approval said what it says now";
+  if (!listed) return "this approval isn't on his list now (put off, or its item is on hold)";
   if (!choice) return "this approval has no single Approve choice";
+  return null;
+}
+
+/** Why a typed "deploy" presses nothing, or null. The press itself is checked again as his button's. */
+export function typedDeployError({ late, releases, holds, hidden, setAt, typedAt }) {
+  if (holds > 0) return "a deploy or release approval waits here too";
+  if (releases === 0) return "no release is ready to deploy in this chat";
+  if (late) return late;
+  if (releases > 1) return `${releases} releases wait in this chat`;
+  if (hidden) return "he put this release off his list";
+  if (!setAt) return "the hub hadn't noted what this release holds yet; typing it again counts";
+  if (!typedAt || setAt >= typedAt)
+    return "he typed it before this release had the items it has now";
   return null;
 }

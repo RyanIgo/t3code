@@ -9,10 +9,11 @@ import { needsList } from "./needs.mjs";
 import {
   checkOp,
   notesWriteError,
-  plainApproval,
   roleOf,
   rulesOn,
   typedApprovalError,
+  typedDeployError,
+  typedWord,
 } from "./whoMay.mjs";
 import { auditCheck, changeItems, emptyItems } from "./workItems.mjs";
 
@@ -362,11 +363,17 @@ describe("#93: proof for live and reverted", () => {
   });
 });
 
-describe("a typed approval counts as Rigo's press (#191)", () => {
-  it.each(["approved", "Approved.", " approve ", "I approve", "APPROVED!", "Yes, approved"])(
-    "reads %j as one",
-    (text) => expect(plainApproval(text)).toBe(true),
-  );
+describe("a typed press counts as Rigo's (#191)", () => {
+  it.each([
+    ["approved", "approve"],
+    ["Approved.", "approve"],
+    [" approve ", "approve"],
+    ["I approve", "approve"],
+    ["Yes, approved", "approve"],
+    ["deploy", "deploy"],
+    ["DEPLOY!", "deploy"],
+    ["Yes, deploy it", "deploy"],
+  ])("reads %j as %s", (text, word) => expect(typedWord(text)).toBe(word));
   it.each([
     "",
     "not approved",
@@ -375,17 +382,25 @@ describe("a typed approval counts as Rigo's press (#191)", () => {
     "> approved",
     "`approved`",
     "don't approve",
+    "don’t deploy",
     "approved, but wait",
     "approved\nnot really",
     "Rigo: approved",
     "ok",
     "yes",
-    "lgtm",
+    "deploy?",
+    "should we deploy?",
+    "do not deploy",
+    "deploy it tomorrow",
+    "deployed",
+    "approve and deploy",
     "[From page: x] approved",
-  ])("never reads %j as one", (text) => expect(plainApproval(text)).toBe(false));
+  ])("never reads %j as one", (text) => expect(typedWord(text)).toBeNull());
 
-  it("needs exactly one approval, said before he typed, and no release beside it", () => {
+  it("approves only the one approval he could have read, with no release beside it", () => {
     const good = {
+      late: null,
+      listed: true,
       approvals: 1,
       releases: 0,
       filedAt: at("09:00:00"),
@@ -395,6 +410,8 @@ describe("a typed approval counts as Rigo's press (#191)", () => {
     expect(typedApprovalError(good)).toBeNull();
     for (const bad of [
       { approvals: 0 },
+      { listed: false },
+      { late: "too late" },
       { approvals: 2 },
       { releases: 1 },
       { typedAt: at("08:59:00") },
@@ -405,8 +422,30 @@ describe("a typed approval counts as Rigo's press (#191)", () => {
       expect(typedApprovalError({ ...good, ...bad })).toBeTruthy();
   });
 
+  it("deploys only the one release he could have read", () => {
+    const good = {
+      releases: 1,
+      holds: 0,
+      hidden: false,
+      setAt: at("09:00:00"),
+      typedAt: at("09:01:00"),
+    };
+    expect(typedDeployError(good)).toBeNull();
+    for (const bad of [
+      { releases: 0 },
+      { late: "too late" },
+      { releases: 2 },
+      { holds: 1 },
+      { hidden: true },
+      { setAt: null },
+      { typedAt: at("08:59:00") },
+      { typedAt: good.setAt },
+    ])
+      expect(typedDeployError({ ...good, ...bad })).toBeTruthy();
+  });
+
   it("is no op any chat can send", () => {
-    for (const op of ["approval-typed", "block-answer", "chat-ask-answer"]) {
+    for (const op of ["typed-press", "block-answer", "chat-ask-answer", "deploy-request"]) {
       const result = run(twoItems(), { op, item: "#1", answer: "Approve" }, "09:02:00", "dev");
       expect(result.error).toBeTruthy();
     }

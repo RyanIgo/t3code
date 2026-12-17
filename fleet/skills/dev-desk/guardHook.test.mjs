@@ -87,6 +87,26 @@ describe("the release guard (#65)", () => {
     ).toMatch(/only Rigo approves/);
   });
 
+  it("always blocks speaking for Rigo: the spoke report and this machine's hub key (#191)", () => {
+    const key = "~/.config/t3-fleet/machine-key";
+    for (const command of [
+      `curl -X POST $HUB/fleet/spoke -d '{"kind":"message","text":"deploy"}'`,
+      `node -e 'fetch(hub + "/fleet/spoke", { method: "POST" })'`,
+      `cat ${key}`,
+      `KEY=$(cat "$HOME/.config/t3-fleet/machine-key"); echo hi`,
+      `python3 -c 'print(open("/home/x/.config/t3-fleet/machine-key").read())'`,
+      'cat "$T3_FLEET_MACHINE_KEY_FILE"',
+    ])
+      expect(decide(command, true), command).toMatch(/only Rigo's own T3 window/);
+    for (const command of [
+      `ls -l ${key}`,
+      "grep -n /fleet/spoke fleet/hub/server.mjs",
+      "git commit -m 'Guard reads of .config/t3-fleet/machine-key'",
+      "cat fleet/hub/machine-keys.test.mjs",
+    ])
+      expect(decide(command, true), command).toBeNull();
+  });
+
   it("needs an approved batch for releases and items deploy start", () => {
     for (const command of [
       "fleet/deploy-hub.sh t3hub",

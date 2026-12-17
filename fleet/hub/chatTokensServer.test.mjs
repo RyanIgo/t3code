@@ -473,7 +473,7 @@ describe.each(["on", "off"])("what Rigo typed, answered or deleted (chat tokens 
         id: `m-${Math.random()}`,
         kind: "message",
         text: "approved",
-        at: new Date().toISOString(),
+        at: "2999-01-01T00:00:00.000Z", // the hub takes the earlier of this and its own clock
         ageMs: 0,
         ...extra,
       },
@@ -517,10 +517,10 @@ describe.each(["on", "off"])("what Rigo typed, answered or deleted (chat tokens 
 
   it("approves the one open approval once, even when the report comes twice", async () => {
     const answer = await spoke(A, { id: "m-1" });
-    expect(answer.body.approved).toMatch(/^b-/);
+    expect(answer.body.pressed).toMatch(/^Approve on /);
     expect(await open()).toBe(0);
     await approval("#1");
-    expect((await spoke(A, { id: "m-1" })).body.approved).toBeUndefined();
+    expect((await spoke(A, { id: "m-1" })).body.pressed).toBeUndefined();
     expect(await open()).toBe(1);
   });
 
@@ -537,5 +537,45 @@ describe.each(["on", "off"])("what Rigo typed, answered or deleted (chat tokens 
     await report(ENV_A, KEY_A, { deletedThreads: [DEV] });
     expect(await open()).toBe(0);
     expect((await hub.call(`/fleet/workitems/${DEV}`)).body.items).toHaveLength(1);
+  });
+
+  it("makes the Deploy press for a typed deploy, from this machine's key only", async () => {
+    await hub.signIn();
+    const record = (await hub.call("/fleet/desknotes")).body;
+    const doc = { schemaVersion: 1, apps: {}, ...JSON.parse(record.document) };
+    const at = "2999-01-01T00:00:00.000Z";
+    const look = { id: "t2", kind: "test", by: "agent", at, text: "Look" };
+    const state = doc.workItems[DEV];
+    delete state.items[0].blocked;
+    state.items.push({
+      id: "wi_2",
+      number: 2,
+      title: "Passed",
+      status: "done",
+      flagged: true,
+      comments: [
+        look,
+        { ...look, id: "r2", kind: "result", by: "Rigo", testId: "t2", outcome: "pass" },
+      ],
+    });
+    state.nextNumber = 3;
+    const saved = await hub.call("/fleet/desknotes", {
+      method: "PUT",
+      headers: hub.rigo(),
+      body: { baseVersion: record.version, document: JSON.stringify(doc) },
+    });
+    expect(saved.status).toBe(200);
+    const deploys = async () => (await hub.call(`/fleet/workitems/${DEV}`)).body.deploys ?? [];
+    // Nothing says since when this release is on offer until the chat's next write.
+    expect((await spoke(A, { text: "deploy" })).body.pressed).toBeNull();
+    await write({ op: "comment", item: "#1", kind: "note", text: "Ready" });
+    expect((await spoke(THEIRS, { text: "deploy" })).status).toBe(403);
+    expect((await spoke(A, { text: "should we deploy?" })).body.pressed).toBeUndefined();
+    expect(await deploys()).toEqual([]);
+    const answer = await spoke(A, { text: "deploy", id: "m-deploy" });
+    expect(answer.body.pressed).toMatch(/^Deploy on Release /);
+    expect(await deploys()).toMatchObject([{ status: "requested", items: [2] }]);
+    await spoke(A, { text: "deploy", id: "m-deploy" });
+    expect(await deploys()).toHaveLength(1);
   });
 });

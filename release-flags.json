@@ -3,7 +3,7 @@
   "flags": {
     "c4d4c7ec8059": {
       "stage": "dev",
-      "what": "Me list keeps up with the chats: asks can carry a checklist with links, Already answered puts one away, and what Rigo settled in a chat closes its entry",
+      "what": "Me list keeps up with the chats: asks can carry a checklist with links, Already answered puts one away, and what Rigo settled in a chat closes its entry (a pop-up answered, a chat deleted, only \"approved\" or \"deploy\" typed)",
       "item": "#191 Me list keeps up when Rigo answers in a chat"
     },
     "7d8fb1a9be75": {

@@ -3384,7 +3384,10 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
-        ).pipe(Layer.provide(services)),
+        ).pipe(
+          Layer.merge(RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+          Layer.provide(services),
+        ),
       ),
     );
     const send = (id: string, command: string, extra: object = {}) =>
@@ -3403,6 +3406,7 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
             createdBy: "user",
             creationSource: "web",
             dispatchMode: { type: "queue_after_active" },
+            typedAt: "2026-12-17T10:00:00.000Z",
             ...extra,
           },
           headers: Headers.empty,
@@ -3413,7 +3417,13 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
     assert.equal(yield* send("3", "c2", { senderThreadId: ThreadId.make("agent") }), "Success");
     assert.equal(yield* send("4", "c3", { creationSource: "server" }), "Success");
     assert.deepEqual(told, [
-      { kind: "message", threadId: "t1", id: "c1-message", text: "approved" },
+      {
+        kind: "message",
+        threadId: "t1",
+        id: "c1-message",
+        text: "approved",
+        typedAt: Date.parse("2026-12-17T10:00:00.000Z"),
+      },
     ]);
   }).pipe(
     Effect.scoped,

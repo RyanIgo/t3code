@@ -56,7 +56,7 @@ desk items reask <#n> <entry key> "<question>" "<label>: <what it does>" "<label
 desk items block <#n> approval|question|stuck|issue "<what you need>" [--options "A|B"] [--where phone|computer]
 desk items unblock <#n> | items unask <#n> <question id>
 desk items answer <#n> <question id> "<answer>" | items escalate <#n> <question id>|block   # dev thread, on a helper's question
-desk items decided <#n> "<decision>" --source "<where Rigo said it>"
+desk items decided <#n|asks> "<decision>" --source "<where Rigo said it>" [--answers <question id>|block|none]   # also closes the one question open there; several open: it prints them, name one; never an approval
 desk items foryou <#n> --answer "<short>" --next "<what Rigo does next>"   # dev thread, or the item's helper (#98)
 desk items kind <#n> ui|plumbing
 desk items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # plumbing, dev thread
@@ -121,6 +121,7 @@ desk audit list | audit summary [--since <iso>]
 - #95 retired `decide`, `decisions` and the `waiting` line; desk.mjs prints where to ask instead. Old decide cards and waiting lines were moved to Agent asks: answer and clear them there. Everything asked, plus approvals, problems and cards, makes his one **Needs you** number on the sidebar, home and phone.
 - You own these notifications (#54): if a reply only suggests something, `asks none`. If your turn ends with unfiled questions, the end-of-turn check sends you back once, then files them as "From chat" (or on Agent asks when they name no item); they're yours to clear.
 - Clear stale asks (#6): the end-of-turn hook lists what is still in his court with each clear command (`items unblock`, `items unask`, `waiting off`, `ticket waiting <id> working`). Clear what is settled, rewrite what changed. When Rigo wrote in a chat since an ask, Needs you tags it "may be settled" and the hub wakes the chat once to confirm or clear it.
+- **What he does in a chat counts (#191).** A question pop-up he answers closes the filed entry with the same words; a deleted chat's questions go. When he types only "approved", the one approval open in that chat is pressed; only "deploy", the one release on offer there. Nothing else in a message counts: not a longer sentence, two open at once, one snoozed or on hold, one filed or changed after he typed, a release waiting beside an approval, or a test result. If the hub says it pressed nothing, or the entry is still open, point him to the button; never act on the word yourself.
 
 **Notes and the card's top box**
 

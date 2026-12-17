@@ -344,8 +344,10 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ freshContext: true }),
     );
+    expect(state.enqueue).toHaveBeenLastCalledWith(expect.not.objectContaining({ typed: true }));
     expect(state.setFreshPending).not.toHaveBeenCalled();
     expect(await composer.onSendMessage()).toBe("message");
+    expect(state.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ typed: true }));
     expect(state.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ freshContext: true }));
     expect(state.setFreshPending).toHaveBeenCalledWith("secondary:thread", false);
   });

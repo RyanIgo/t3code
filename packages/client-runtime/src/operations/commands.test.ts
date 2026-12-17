@@ -334,11 +334,13 @@ describe("V2 environment commands", () => {
           interactionMode: "default",
           titleSeed: mode,
           dispatchMode: mode,
+          typedAt: "2026-12-17T10:00:00.000Z",
         }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
 
         expect(commands.at(-1)).toMatchObject({
           type: "message.dispatch",
           titleSeed: mode,
+          typedAt: "2026-12-17T10:00:00.000Z",
           dispatchMode: { type: expectedType },
           ...(mode === "queue" || mode === "start" ? {} : { deliveryIntent: mode }),
         });

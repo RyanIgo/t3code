@@ -32,7 +32,7 @@ export const nextKey = (number) => `next-${number}`;
 export const olderKey = (id) => `older-${id}`;
 
 /** Releases made before the rolling one that Rigo hasn't shipped yet: proposed, or approved and unused. */
-const olderReleases = (state) =>
+export const olderReleases = (state) =>
   (state?.batches ?? []).filter(
     (batch) =>
       !batch.rolling &&
@@ -340,4 +340,13 @@ export function releaseWords(state, text) {
       /(?<![-\w])(an approved|the approved|any|the|this|that|its|his|each|every|a) batch\b/gi,
       "$1 release",
     );
+}
+
+/** What a press on Deploy would ship now, as one string: it changes when the offer does. */
+export function releaseOffer(state) {
+  const next = nextReady(state);
+  return JSON.stringify([
+    next && [next.number, next.items],
+    olderReleases(state).map((batch) => [batch.number, batch.items]),
+  ]);
 }

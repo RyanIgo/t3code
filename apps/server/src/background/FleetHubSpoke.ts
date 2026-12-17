@@ -32,6 +32,8 @@ export type Spoke =
       readonly threadId: string;
       readonly id: string;
       readonly text: string;
+      /** When Send was pressed: a phone that was offline delivers it long after. */
+      readonly typedAt: number;
     }
   | {
       readonly kind: "popup";
@@ -57,6 +59,7 @@ const TYPED_FIELDS: ReadonlySet<string> = new Set([
   "deliveryIntent",
   "explicitQueue",
   "freshContext",
+  "typedAt",
 ]);
 
 const CLIENTS: ReadonlySet<string> = new Set(["web", "mobile"]);
@@ -81,11 +84,15 @@ export function spokeFrom(
     if (command.text.trim() === "" || command.text.length > MAX_TYPED) return null;
     const fields = Object.entries(command).filter(([, value]) => value !== undefined);
     if (!fields.every(([field]) => TYPED_FIELDS.has(field))) return null;
+    // Only a chat's own composer says when it was typed; an app's or a page's message doesn't.
+    const typedAt = Date.parse(command.typedAt ?? "");
+    if (Number.isNaN(typedAt)) return null;
     return {
       kind: "message",
       threadId: command.threadId,
       id: command.messageId,
       text: command.text,
+      typedAt,
     };
   }
   if (command.type !== "runtime-request.respond" || command.decision === "cancel") return null;
@@ -108,7 +115,7 @@ const Report = Schema.Struct({
   threadId: Schema.String,
   id: Schema.String,
   kind: Schema.Literals(["message", "popup"]),
-  /** When it reached this server, and how long ago that was when sent: clocks may differ. */
+  /** When it was typed or reached this server, whichever is earlier, and how long ago that was when sent: clocks may differ. */
   at: Schema.String,
   ageMs: Schema.Number,
   text: Schema.optional(Schema.String),
@@ -180,7 +187,8 @@ export const layer = Layer.effect(
       ),
     );
     const tell = Effect.fn("FleetHubSpoke.tell")(function* (spoke: Spoke) {
-      const at = yield* Clock.currentTimeMillis;
+      const now = yield* Clock.currentTimeMillis;
+      const at = spoke.kind === "message" ? Math.min(now, spoke.typedAt) : now;
       yield* Queue.offer(waiting, { spoke, at });
     });
     return { tell };

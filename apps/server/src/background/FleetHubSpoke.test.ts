@@ -26,12 +26,14 @@ const typed = (extra: Partial<Message> = {}): Message => ({
   createdBy: "user",
   creationSource: "web",
   dispatchMode: { type: "queue_after_active" },
+  typedAt: "2026-12-17T10:00:00.000Z",
   ...extra,
 });
 
 describe("what a client's message says its owner typed", () => {
   it("is the message with its id, from the web, desktop or mobile app", () => {
-    const spoke = { kind: "message", threadId: "t1", id: "m1", text: "approved" };
+    const typedAt = Date.parse("2026-12-17T10:00:00.000Z");
+    const spoke = { kind: "message", threadId: "t1", id: "m1", text: "approved", typedAt };
     expect(spokeFrom(typed(), [], browser)).toEqual(spoke);
     expect(spokeFrom(typed({ creationSource: "mobile" }), [], browser)).toEqual(spoke);
   });
@@ -45,6 +47,7 @@ describe("what a client's message says its owner typed", () => {
     ["one with a field this doesn't know", { sourcePlanRef: {} as never }],
     ["a long one", { text: `approved ${"x".repeat(40)}` }],
     ["an empty one", { text: " " }],
+    ["an app's or a page's, which no composer sent", { typedAt: undefined }],
   ])("is nothing for %s", (_, extra) => {
     expect(spokeFrom(typed(extra), [], browser)).toBeNull();
   });

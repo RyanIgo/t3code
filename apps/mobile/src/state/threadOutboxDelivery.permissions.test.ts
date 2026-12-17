@@ -682,6 +682,17 @@ describe("compaction before a queued send", () => {
   });
 });
 
+it("says when a composer message was typed, however late it is delivered", async () => {
+  setOperateGrant("secondary", true);
+  await state.manager.enqueue(message({ typed: true }));
+  await runDrain();
+  expect(state.start.mock.calls[0]?.[0].input.typedAt).toBe(message({}).createdAt);
+  state.start.mockClear();
+  await state.manager.enqueue(message({}));
+  await runDrain();
+  expect(state.start.mock.calls[0]?.[0].input).not.toHaveProperty("typedAt");
+});
+
 describe("queued delivery timing", () => {
   /** Runs `change`, then resolves once the delivery it starts has settled. */
   async function deliveryAfter(change: () => void): Promise<void> {

@@ -913,6 +913,8 @@ export function useThreadComposerState(input: {
           ? {}
           : { dispatchMode: followUpDispatchMode }),
       ...(freshContext ? { freshContext: true } : {}),
+      // A redirect answers the pending tool approval, not anything on the hub.
+      ...(beforeDispatch === undefined ? { typed: true } : {}),
       createdAt: metadata.createdAt,
     });
     clearComposerDraftContent(threadKey, { deferAttachmentCleanup: true });
