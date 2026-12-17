@@ -97,7 +97,7 @@ describe("#90: the pinned Agent asks entry", () => {
     const state = step(emptyItems(), PUSH, 1).state;
     expect(needs(state)).toMatchObject([
       {
-        item: { id: "asks", general: true, title: "Agent asks" },
+        item: { id: "asks", general: true, title: "General question" },
         kind: "question",
         text: "Push to production?",
         options: ["Push now", "Wait for tonight", "Skip / decide later"],

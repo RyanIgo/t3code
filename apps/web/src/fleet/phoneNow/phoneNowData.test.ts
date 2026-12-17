@@ -251,7 +251,7 @@ describe("askChatSource (#98 gap 7)", () => {
       ask({ app: "Dev platform", chat: "Precon: export" }),
       ask({ id: "b", item: { id: "i", number: 4, title: "Header" } }),
     ]);
-    expect(askChatSource(chat!)).toBe("Dev platform › Precon: export › Agent asks, #4");
+    expect(askChatSource(chat!)).toBe("Dev platform › Precon: export › General question, #4");
   });
   it("says A chat when nothing names it", () => {
     const [chat] = asksByChat([ask({})]);
@@ -259,6 +259,6 @@ describe("askChatSource (#98 gap 7)", () => {
   });
   it("names the chat alone when no repo is known", () => {
     const [chat] = asksByChat([ask({ chat: "Fleet: hand-offs" })]);
-    expect(askChatSource(chat!)).toBe("Fleet: hand-offs › Agent asks");
+    expect(askChatSource(chat!)).toBe("Fleet: hand-offs › General question");
   });
 });

@@ -46,10 +46,10 @@ export interface WaitingAsk {
   readonly need: Need | null;
 }
 
-/** "Fix #1", or "Agent asks" for the questions not about one item. */
+/** "Fix #1", or "General question" for the questions not about one item. */
 export const itemName = (item: Pick<WorkItem, "general" | "number" | "type">): string =>
   item.general
-    ? "Agent asks"
+    ? "General question"
     : `${ITEM_TYPES.find((type) => type.id === item.type)?.label ?? "Item"} #${item.number}`;
 
 /** "7 h ago" within a day, else "Dec 15". */

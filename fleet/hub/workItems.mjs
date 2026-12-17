@@ -268,6 +268,8 @@ function findItem(state, ref) {
 // skip, escalate and withdraw its questions, and Rigo's answers become Decided entries (#75).
 export const ASKS_REF = "asks";
 export const ASKS_TITLE = "Agent asks";
+/** What Rigo's screens call one of its questions; agents keep the entry's own name. */
+export const GENERAL_QUESTION = "General question";
 /** The ops that work on the Agent asks entry; the rest are for real items. */
 const ASKS_OPS = new Set([
   "comment",

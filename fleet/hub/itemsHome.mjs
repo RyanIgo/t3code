@@ -5,7 +5,7 @@
 import { chatCrew, childThreads, parentChat } from "./chatCrew.mjs";
 import { itemsApp } from "./needs.mjs";
 import { passedWaiting } from "./releaseBatches.mjs";
-import { itemSummary, waitingToDeploy } from "./workItems.mjs";
+import { GENERAL_QUESTION, itemSummary, waitingToDeploy } from "./workItems.mjs";
 
 /** The most titles a chat lists per stage (in work, in test). */
 export const MAX_TITLES = 3;
@@ -98,7 +98,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
       needsYou.push({
         id: state.generalAsks.id,
         number: 0,
-        title: state.generalAsks.title,
+        title: GENERAL_QUESTION,
         general: true,
         why: why(asks),
         urgent: false,

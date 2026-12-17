@@ -13,7 +13,13 @@ import { nextKey, nextReady, olderKey, olderWaits } from "./nextRelease.mjs";
 import { byNeedOrder, itemLive, sameQuestion, typeOf } from "./needTypes.mjs";
 import { releasePutAway, settleKeyOf, withSettleKeys } from "./settledAsks.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
-import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
+import {
+  GENERAL_QUESTION,
+  HOLD_STATUSES,
+  openChatAsks,
+  withAsks,
+  withDevThread,
+} from "./workItems.mjs";
 
 /** The chat's role key from its record ("developer"), else null. */
 export const roleKey = (state) => String(state?.record ?? "").split("|")[1] || null;
@@ -245,7 +251,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
               id: `${threadId}:${item.id}:q-${card.id}`,
               ...where,
               item: item.general
-                ? { id: item.id, number: item.number, title: item.title, general: true }
+                ? { id: item.id, number: item.number, title: GENERAL_QUESTION, general: true }
                 : { id: item.id, number: item.number, title: item.title },
               question: card.id,
               kind: "question",

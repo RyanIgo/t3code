@@ -130,7 +130,7 @@ function WithChat(props: Parameters<typeof TicketScreen>[0] & { readonly threadI
                     phone,
                   )}
                 >
-                  {ask.item.general ? "Agent asks" : `Work Item ${itemName(ask.item)}`}
+                  {ask.item.general ? "General question" : `Work Item ${itemName(ask.item)}`}
                 </PlaceLink>
               ) : null}
               <ChatLink ticket={ticket} environmentId={environmentId} />

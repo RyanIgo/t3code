@@ -98,7 +98,7 @@ export function asksByChat(asks: ReadonlyArray<Ask>): ReadonlyArray<AskChat> {
 
 /**
  * #98 gap 7: where a chat's questions come from, for its Needs you row: repo › chat, then the
- * items they sit on ("Agent asks" for the pinned entry, never "#0"). "A chat" when nothing
+ * items they sit on ("General question" for the pinned entry, never "#0"). "A chat" when nothing
  * names it.
  */
 export function askChatSource(chat: AskChat): string {
@@ -110,7 +110,7 @@ export function askChatSource(chat: AskChat): string {
   });
   const items = [
     ...new Set(
-      chat.asks.map((ask) => (ask.item.number === 0 ? "Agent asks" : `#${ask.item.number}`)),
+      chat.asks.map((ask) => (ask.item.number === 0 ? "General question" : `#${ask.item.number}`)),
     ),
   ];
   return source.length > 0 ? [...source, items.join(", ")].join(" › ") : "A chat";
