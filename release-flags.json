@@ -85,6 +85,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "ea0f5bfd9732": {
+      "stage": "dev",
+      "what": "Me list: the computer shows the phone's cards grouped by chat then Work Item and answered in place, with checklists, May be settled, and counts that add up; the same cards under Agent asks",
+      "item": "#190 Me list: how it's built and kept current, and a better computer view"
     }
   }
 }

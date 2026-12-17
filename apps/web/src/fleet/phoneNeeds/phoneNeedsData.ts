@@ -37,20 +37,23 @@ export interface NeedCard {
   readonly at: string;
 }
 
-export interface ItemGroup {
+/** Where a card sits, whatever it shows: all the grouping reads. */
+type PlacedCard = Omit<NeedCard, "source">;
+
+export interface ItemGroup<C extends PlacedCard = NeedCard> {
   readonly key: string;
   readonly item: { readonly number: number; readonly title: string } | null;
-  readonly cards: ReadonlyArray<NeedCard>;
+  readonly cards: ReadonlyArray<C>;
 }
 
-export interface ChatGroup {
+export interface ChatGroup<C extends PlacedCard = NeedCard> {
   readonly key: string;
   readonly name: string;
   readonly app: string | null;
   readonly threadId: string | null;
   readonly environmentId: string | null;
   readonly count: number;
-  readonly items: ReadonlyArray<ItemGroup>;
+  readonly items: ReadonlyArray<ItemGroup<C>>;
 }
 
 export const NEED_TYPES: ReadonlyArray<NeedType> = [
@@ -135,8 +138,8 @@ export const filterCards = (cards: ReadonlyArray<NeedCard>, filter: NeedsFilter)
   );
 
 /** Cards by chat, then by work item (no item last within its chat), each where it first shows. */
-export function groupCards(cards: ReadonlyArray<NeedCard>): ChatGroup[] {
-  const chats = new Map<string, { first: NeedCard; items: Map<string, NeedCard[]> }>();
+export function groupCards<C extends PlacedCard>(cards: ReadonlyArray<C>): ChatGroup<C>[] {
+  const chats = new Map<string, { first: C; items: Map<string, C[]> }>();
   for (const card of cards) {
     const chat = chats.get(card.chatKey) ?? { first: card, items: new Map() };
     chats.set(card.chatKey, chat);

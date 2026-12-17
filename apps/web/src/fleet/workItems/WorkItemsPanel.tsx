@@ -520,6 +520,7 @@ function WorkItemsOnHub(props: {
               {loaded ? (
                 <AgentAsksRow
                   asks={meta.asks}
+                  threadId={threadId}
                   active={!creating && selected === AGENT_ASKS_ID}
                   onSelect={() => {
                     setCreating(false);
@@ -568,6 +569,7 @@ function WorkItemsOnHub(props: {
             ) : selected === AGENT_ASKS_ID ? (
               <AgentAsksView
                 asks={meta.asks}
+                threadId={threadId}
                 onAnswer={(question, answer) =>
                   changeWorkItems(threadId, {
                     op: "answer",

@@ -54,6 +54,12 @@ const EntryRuleFields = {
   alsoFrom: Schema.optional(Schema.Array(Twin)),
   /** Allow asks: links to what the entry names (a commit, a page). */
   links: Schema.optional(Schema.Array(Schema.Struct({ label: Schema.String, url: Schema.String }))),
+  /** What the ask wants done, in order, each with its link; older hubs leave it out. */
+  steps: Schema.optional(
+    Schema.Array(Schema.Struct({ text: Schema.String, url: Schema.optional(Schema.String) })),
+  ),
+  /** The key "Already answered" closes it by; left out where it can't be put away. */
+  settleKey: Schema.optional(Schema.String),
 };
 const Need = Schema.Struct({
   id: Schema.String,
@@ -455,6 +461,10 @@ export function answerNeed(
     });
   return changeWorkItems(need.threadId, needAnswerBody(need, answer));
 }
+
+/** "Already answered": takes an entry the chat has settled off the list, without an answer. */
+export const settleNeed = (threadId: string, key: string): Promise<unknown> =>
+  changeWorkItems(threadId, { op: "ask-settled", entry: key });
 
 /**
  * #99: what one snooze is of: a Needs you entry (the hub picks its Work Items op), a row the hub

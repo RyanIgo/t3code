@@ -232,6 +232,8 @@ export function shortLinks(text: string): string {
         return linkLabel(url.slice(0, url.length - end.length)) + end;
       })
       .replace(/\s{2,}/g, " ")
+      // A label followed by its own link without brackets would show twice.
+      .replace(/\b((?:PR|Issue) #\d+)(?: \1\b)+/g, "$1")
       .trim()
   );
 }

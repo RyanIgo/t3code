@@ -9,6 +9,7 @@ import { rowKey } from "../desktopHome/desktopHomeData";
 import { NeedSheet } from "../phoneNow/NeedSheet";
 import { PhoneAlertsCard } from "../phoneNow/PhoneAlerts";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
+import { MeList } from "../meList/MeList";
 import { PhoneMoreMenu } from "./PhoneMoreMenu";
 import { ReviewQueue } from "../reviewQueue/ReviewQueue";
 import { PhoneTopBar } from "../phoneNow/phoneParts";
@@ -33,7 +34,7 @@ export function useOpenReposPanel() {
  * computer's. Replaces the phone's Now page.
  */
 export function PhoneHome(props: { readonly search: FleetHubSearch }) {
-  const { chats, listed, openKey, show } = useHomeWalk(props.search);
+  const { chats, listed, openKey, show, me } = useHomeWalk(props.search);
   const openRepos = useOpenReposPanel();
   const now = useScreenNow();
   const [newTicket, setNewTicket] = useState(false);
@@ -63,7 +64,11 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-2 pb-6 *:shrink-0">
         <PhoneSignInCard />
         <PhoneAlertsCard />
-        <PhoneNeedsList now={now} />
+        {me ? (
+          <MeList computer={false} rows={me.rows} snoozedRows={me.snoozedRows} />
+        ) : (
+          <PhoneNeedsList now={now} />
+        )}
         <ReviewQueue phone />
         <button
           type="button"

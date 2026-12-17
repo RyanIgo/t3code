@@ -53,7 +53,7 @@ import {
 import { DesktopRepoPage } from "./DesktopRepoPage";
 import { HomeItems } from "./ChatItemsPane";
 import { LOOK_DOT, PaneHeader } from "./desktopParts";
-import { FOR_YOU_LIST_ID } from "./homeSidebar";
+import { FOR_YOU_LIST_ID, usePhonePanel } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
 import { useRepoLinks } from "../useRepoLinks";
@@ -74,6 +74,9 @@ import {
   type RowsRepo,
   rowsOrder,
 } from "../needs/oneList.logic";
+import { MeList } from "../meList/MeList";
+import { askOfNeed, ME_LIST_FLAG, type MeCard, openCardKey } from "../meList/meList.logic";
+import { useMeView } from "../meList/useMeView";
 import { useReleaseFlag } from "../releaseFlags";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { useFleetChats } from "../sidebar/FleetSidebar";
@@ -107,13 +110,20 @@ const typingIn = (event: KeyboardEvent) =>
 
 /** For you in walk order (J / K and the column), and how a pick lands in the home's address. */
 export function useHomeWalk(search: FleetHubSearch) {
-  const { data: read, urgent: rows, chats } = useUrgentRows();
+  const { data: read, urgent: rows, snoozedRows, chats } = useUrgentRows();
   // Test cards wait in the review queue (For your review), not in Needs you.
   const data = { ...read, toTest: [] };
   const navigate = useNavigate();
   const links = useRepoLinks();
   const chatOf = useChatOf();
-  const open = parseHomeOpen(search);
+  const asked = parseHomeOpen(search);
+  const meList = useReleaseFlag(ME_LIST_FLAG);
+  const me = useMeView(rows);
+  // An address from before the cards named a chat's questions together.
+  const open: HomeOpen | null =
+    meList && asked?.kind === "row"
+      ? { kind: "row", key: openCardKey(asked.key, me.cards) ?? asked.key }
+      : asked;
   const openKey = homeOpenKey(open);
   const walked = homeWalk(
     rows,
@@ -124,8 +134,8 @@ export function useHomeWalk(search: FleetHubSearch) {
   const list = useOneList();
   const byRepo = meLayout(list, walked.listed);
   const { groups, testsInOrder } = walked;
-  const listed = byRepo.rows;
-  const keys = byRepo.keys;
+  const listed = meList ? cardRows([...me.cards, ...me.open], rows) : byRepo.rows;
+  const keys = meList ? me.view.keys : byRepo.keys;
   const total = keys.length;
   const show = (next: HomeOpen | null, replace = false) => {
     // #95: a repo opens at its own address, /repos/<name>.
@@ -149,6 +159,7 @@ export function useHomeWalk(search: FleetHubSearch) {
     openKey,
     groups,
     list: byRepo ? { list, laid: byRepo.laid } : null,
+    me: meList ? { cards: me.cards, rows, snoozedRows } : null,
     listed,
     testsInOrder,
     keys,
@@ -158,13 +169,32 @@ export function useHomeWalk(search: FleetHubSearch) {
   };
 }
 
+/** The Me cards as the rows the main area opens. */
+function cardRows(
+  cards: ReadonlyArray<MeCard>,
+  rows: ReadonlyArray<UrgentRow>,
+): ReadonlyArray<UrgentRow> {
+  const byKey = new Map(rows.map((row) => [rowKey(row), row]));
+  return cards.flatMap((card): UrgentRow[] => {
+    if (card.source.kind === "need") {
+      const { need } = card.source;
+      return [{ kind: "need", need, red: need.urgent, at: need.at }];
+    }
+    const row = byKey.get(card.key);
+    return row ? [row] : [];
+  });
+}
+
+/** With the Me cards on: the counted cards, and what the list draws beside them. */
+type MeRows = ReturnType<typeof useHomeWalk>["me"];
+
 /**
  * Fleet fork (#11 pass 3): the desktop home. For you, Repos and Agents at work are the left panel
  * (FleetHomeColumn, #59 on every page); the pick opens here and lives in the address.
  */
 export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   const walk = useHomeWalk(props.search);
-  const { chats, chatOf, open, openKey, groups, listed, keys, show, list } = walk;
+  const { chats, chatOf, open, openKey, groups, listed, keys, show, list, me } = walk;
   const home = useHubHome();
   const machines = useMachines();
   const now = useScreenNow();
@@ -215,6 +245,8 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       rows={listed}
       groups={groups}
       list={list}
+      me={me}
+      asks={walk.data.asks}
       now={now}
       apps={apps}
       machines={machines.length}
@@ -237,7 +269,10 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
         {columnInPage ? (
           <div
             data-side-list=""
-            className="flex w-80 shrink-0 flex-col border-e bg-background pt-(--workspace-topbar-height)"
+            className={cn(
+              "flex shrink-0 flex-col border-e bg-background pt-(--workspace-topbar-height)",
+              me ? "w-90 max-w-1/2" : "w-80",
+            )}
           >
             <FleetHomeColumn />
           </div>
@@ -260,7 +295,7 @@ export function FleetHomeColumn() {
   const search = useLocation({
     select: (location) => columnSearch(location.pathname, location.search as FleetHubSearch),
   });
-  const { chats, groups, list, openKey, show, openByKey } = useHomeWalk(search);
+  const { chats, groups, list, me, openKey, show, openByKey } = useHomeWalk(search);
   // New ticket opens beside the page you are on, not on the home.
   const [filing, setFiling] = useState(false);
   const machines = useMachines();
@@ -276,6 +311,7 @@ export function FleetHomeColumn() {
       <ColumnViews
         groups={groups}
         list={list}
+        me={me}
         now={now}
         openKey={openKey}
         onOpen={(key) => openByKey(key)}
@@ -288,7 +324,7 @@ export function FleetHomeColumn() {
 
 const NO_QUIET: ReadonlySet<string> = new Set();
 
-interface MeList {
+interface MeRepoList {
   readonly list: OneList;
   readonly laid: ReadonlyArray<RowsRepo<UrgentRow>>;
 }
@@ -313,7 +349,7 @@ function meLayout(list: OneList, rows: ReadonlyArray<UrgentRow>) {
 
 /** Me, by repo then agent (a ticket by its name, a helper under its dev thread). */
 function MeByRepo(props: {
-  readonly list: MeList;
+  readonly list: MeRepoList;
   readonly openKey: string | null;
   readonly onOpen: (key: string) => void;
 }) {
@@ -356,7 +392,8 @@ function MeByRepo(props: {
 function ColumnViews(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
   /** The one list, by repo then agent; null with its flag off. */
-  readonly list: MeList | null;
+  readonly list: MeRepoList | null;
+  readonly me: MeRows;
   readonly now: Date;
   readonly openKey: string | null;
   readonly onOpen: (key: string) => void;
@@ -364,6 +401,8 @@ function ColumnViews(props: {
 }) {
   const { groups, now } = props;
   const [view, setView] = useSidebarView();
+  // The phone's drawer is this column too; its cards are the phone's.
+  const phone = usePhonePanel();
   const home = useHubHome();
   const openChat = useOpenChat();
   const { chats, byKey } = useFleetChats(NO_QUIET);
@@ -396,7 +435,15 @@ function ColumnViews(props: {
       >
         {view === "needs" ? (
           <>
-            {props.list ? (
+            {props.me ? (
+              <MeList
+                computer={!phone}
+                rows={props.me.rows}
+                snoozedRows={props.me.snoozedRows}
+                openKey={props.openKey}
+                onOpenLarge={props.onOpen}
+              />
+            ) : props.list ? (
               <MeByRepo list={props.list} openKey={props.openKey} onOpen={props.onOpen} />
             ) : (
               <section className="flex flex-col gap-0.5">
@@ -410,7 +457,7 @@ function ColumnViews(props: {
             <AgentsWorkingMeter count={agents}>
               <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} crew={crew} />
             </AgentsWorkingMeter>
-            <EverythingElse now={now} />
+            <EverythingElse now={now} snoozedAbove={props.me !== null} />
           </>
         ) : view === "pinned" ? (
           <PinnedList chats={pinned} onOpen={(ref) => openChat(ref.threadId, ref.environmentId)} />
@@ -475,7 +522,9 @@ function RightPane(props: {
   readonly nowMs: number;
   readonly rows: ReadonlyArray<UrgentRow>;
   readonly groups: ReturnType<typeof homeWalk>["groups"];
-  readonly list: MeList | null;
+  readonly list: MeRepoList | null;
+  readonly me: MeRows;
+  readonly asks: ReturnType<typeof useHomeWalk>["data"]["asks"];
   readonly now: Date;
   readonly apps: ReadonlyArray<string>;
   readonly machines: number;
@@ -501,6 +550,7 @@ function RightPane(props: {
       <HomeSummary
         groups={props.groups}
         list={props.list}
+        me={props.me}
         machines={props.machines}
         working={props.working}
         onNewTicket={() => setFiling(true)}
@@ -572,6 +622,20 @@ function RightPane(props: {
         onDone={done}
       />
     );
+  // A question opens on the answer screen (1-9 picks, Enter sends), one at a time.
+  const ask = props.me && row.kind === "need" ? askOfNeed(props.asks, row.need) : null;
+  if (ask)
+    return (
+      <AnswerRun
+        key={open.key}
+        title={needSourceText(ask)}
+        asks={[ask]}
+        onBack={null}
+        desktop
+        end={closeButton}
+        onDone={done}
+      />
+    );
   return (
     <Pane title={row.kind === "hotfix" ? "Hot fix" : "For you"} end={closeButton}>
       <InlinePanelProvider>
@@ -611,8 +675,9 @@ const WORD_TEXT: Record<NeedWord, string> = {
 };
 
 /** The summary's tiles on the one list: one per word with something, opening its first row. */
-function wordTiles(me: MeList) {
+function wordTiles(me: MeRepoList, cards: ReadonlyArray<MeCard> | null) {
   const firstOf = (word: NeedWord) => {
+    if (cards) return cards.find((card) => card.word === word)?.key ?? null;
     for (const { groups } of me.laid)
       for (const { group, rows } of groups)
         if (group.words[word] > 0 && rows[0]) return rows[0].key;
@@ -630,7 +695,8 @@ function wordTiles(me: MeList) {
 function HomeSummary(props: {
   readonly groups: ReturnType<typeof homeWalk>["groups"];
   /** With the one list on: its number and one tile per word. */
-  readonly list: MeList | null;
+  readonly list: MeRepoList | null;
+  readonly me: MeRows;
   readonly machines: number;
   readonly working: number;
   readonly onNewTicket: () => void;
@@ -666,7 +732,7 @@ function HomeSummary(props: {
     tone: GROUP_TONE_TEXT[group.type],
     first: group.rows[0] ? rowKey(group.rows[0]) : null,
   }));
-  const listTiles = props.list ? wordTiles(props.list) : null;
+  const listTiles = props.list ? wordTiles(props.list, props.me?.cards ?? null) : null;
   // Test cards live in For your review, so the summary has no Ready to test tile.
   const shownTiles = listTiles ?? typedTiles ?? tiles;
   const waiting = props.list
@@ -837,7 +903,11 @@ const DEV_ROLES: ReadonlyArray<HomeRepo["roster"][number]["role"]> = ["frontend"
  * #11 pass 2: Everything else at the foot of For you. Snoozed and Finished, not opened, each a
  * real list when opened: a snoozed row comes back with Un-snooze, a finished chat opens.
  */
-function EverythingElse(props: { readonly now: Date }) {
+function EverythingElse(props: {
+  readonly now: Date;
+  /** The Me list has its own snoozed pop-up. */
+  readonly snoozedAbove: boolean;
+}) {
   const { data, snoozedRows, nowEntries, byKey } = useUrgentRows();
   const openChat = useOpenChat();
   const [open, setOpen] = useState<"snoozed" | "finished" | null>(null);
@@ -845,7 +915,9 @@ function EverythingElse(props: { readonly now: Date }) {
   const finished = nowEntries.flatMap((entry) =>
     entry.kind === "chat" && entry.reason === "finished" ? [entry] : [],
   );
-  const snoozedCount = data.snoozedNeeds.length + snoozedTickets.length + snoozedRows.length;
+  const snoozedCount = props.snoozedAbove
+    ? 0
+    : data.snoozedNeeds.length + snoozedTickets.length + snoozedRows.length;
   if (snoozedCount + finished.length === 0) return null;
 
   const afterUnsnooze = (change: Promise<unknown>) =>
