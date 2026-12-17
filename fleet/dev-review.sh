@@ -54,6 +54,7 @@ copy_hub() {
   # Like deploy-hub.sh: without the flag file every hub-side release flag reads as off on the preview.
   cp "$repo_root/release-flags.json" "$next/release-flags.json"
   git -C "$repo_root" describe --always --dirty --abbrev=12 > "$next/hub-commit"
+  node "$repo_root/fleet/writePricing.mjs" "$next/usagePricing.mjs"
   node --input-type=module -e '
     const shared = await import(process.argv[1]);
     const { writeFileSync } = await import("node:fs");

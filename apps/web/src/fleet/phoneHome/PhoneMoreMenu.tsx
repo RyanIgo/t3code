@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import {
   CalendarClockIcon,
+  ChartColumnIcon,
   CircleDotIcon,
   EllipsisIcon,
   GaugeIcon,
@@ -17,15 +18,19 @@ import { readPullRequestListPreferences } from "~/components/pullRequest/pullReq
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
+import { useFleetNavItem } from "../fleetNavData";
+import { useReleaseFlag } from "../releaseFlags";
 import { openSignIn, signInState } from "../signIn/signIn";
 
-/** The phone home's ⋯ menu: pull requests, issues, machines, scheduled tasks, usage, settings. */
+/** The phone home's ⋯ menu: pull requests, issues, progress, machines, scheduled tasks, usage, settings. */
 export function PhoneMoreMenu() {
   const navigate = useNavigate();
   const pullRequests = usePullRequestsSupported();
   const issues = useIssuesSupported();
   // Sign in (or see that you are) from the phone; the dialog also signs out.
   const signIn = signInState.useValue();
+  const progressOn = useReleaseFlag("fc1c298a81dd");
+  const progress = useFleetNavItem("progress") !== undefined && progressOn;
   const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
     ...(pullRequests
       ? [
@@ -43,6 +48,15 @@ export function PhoneMoreMenu() {
             label: "Issues",
             icon: <CircleDotIcon />,
             open: () => void navigate({ to: "/issues", search: readIssueListPreferences() }),
+          },
+        ]
+      : []),
+    ...(progress
+      ? [
+          {
+            label: "Progress",
+            icon: <ChartColumnIcon />,
+            open: () => void navigate({ to: "/hub/$page", params: { page: "progress" } }),
           },
         ]
       : []),

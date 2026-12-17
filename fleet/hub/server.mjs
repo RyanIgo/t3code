@@ -80,6 +80,7 @@ import {
   recordSubmission,
 } from "./pageDelivery.mjs";
 import { historyRange, readHistoryReport } from "./history.mjs";
+import { modelPrices } from "./modelPrices.mjs";
 import { historyCollector, historyStore, postgresHistory, sqliteHistory } from "./historyStore.mjs";
 import { retiredPageForward } from "./retiredPages.mjs";
 import { parentChat } from "./chatCrew.mjs";
@@ -437,6 +438,7 @@ function handleEvents(req, res) {
 let notes = null;
 // The permanent history (historyStore.mjs); null with its flag off.
 let history = null;
+const prices = modelPrices({ file: NodePath.join(DATA_ROOT, "model-prices.json"), log });
 
 /** The caller's Tailscale login, or null. Only `tailscale serve` on this machine sets it. */
 function callerLogin(req) {
@@ -1311,6 +1313,15 @@ function machinesMissingKeys() {
     .filter(([environmentId]) => !machineKeys.machines[environmentId])
     .map(([environmentId, machine]) => ({ environmentId, machine }));
 }
+/** Every machine the hub knows by its key or its chat reports (environment id and name). */
+function knownMachines() {
+  const names = new Map(
+    Object.entries(machineKeys.machines).map(([id, entry]) => [id, entry.machine ?? id]),
+  );
+  for (const report of chatReports.values())
+    if (report.machine) names.set(report.environmentId, report.machine);
+  return [...names].map(([environmentId, machine]) => ({ environmentId, machine }));
+}
 /** `data.cause` "save" marks a notes save's own status event (its rows already say what). */
 function statusChanged(data = {}) {
   statusCache = null;
@@ -1744,13 +1755,22 @@ async function takeSpoke(req, res) {
  */
 async function handleHistory(req, res) {
   if (req.method === "GET") {
-    const range = historyRange(new URL(req.url, "http://hub").searchParams);
+    const params = new URL(req.url, "http://hub").searchParams;
+    const range = historyRange(params);
     if (range.error) return send(res, 400, { error: range.error });
     const apps = projectAppsNow();
+    const chats = notesDocument().workItems ?? {};
     return send(
       res,
       200,
-      await history.report({ ...range, appOf: (repo) => projectApp(apps, repo) }),
+      await history.report({
+        ...range,
+        appOf: (repo) => projectApp(apps, repo),
+        costOf: HUB_FLAGS.progress ? await prices.costOf() : null,
+        machines: knownMachines(),
+        itemOf: (threadId, id) => chats[threadId]?.items?.find((item) => item.id === id),
+        repo: params.get("repo"),
+      }),
     );
   }
   const report = readHistoryReport(JSON.parse((await readBody(req)) || "{}"));
@@ -2030,6 +2050,10 @@ const HUB_DIR = NodePath.dirname(new URL(import.meta.url).pathname);
 const HUB_PAGES = [
   // The web home screen (#16), drawn by T3 itself: where Rigo stands across every chat's items.
   { path: "/fleet/overview", nav: { label: "Home", icon: "home", pinned: true } },
+  // Drawn by T3 (progress/ProgressPage.tsx) from GET /fleet/history.
+  ...(HUB_FLAGS.progress
+    ? [{ path: "/fleet/progress", nav: { label: "Progress", icon: "progress" } }]
+    : []),
   // #99: drawn by T3 (machines/MachineHealth.tsx); the hub's old page forwards there.
   { path: "/fleet/machines", nav: { label: "Machines", icon: "machines" } },
   // #66: per chat, its mode, rules, helpers (running or not, from the machines) and releases.

@@ -7,7 +7,15 @@
 import * as NodeCrypto from "node:crypto";
 
 import { HISTORY_TABLES } from "./hubSchema.mjs";
-import { MAX_GAP_MS, MAX_RUN_MS, TIME_ZONE, chatHistory, ownTime } from "./history.mjs";
+import {
+  MAX_GAP_MS,
+  MAX_RUN_MS,
+  TIME_ZONE,
+  chatHistory,
+  dayOf,
+  dayStart,
+  ownTime,
+} from "./history.mjs";
 
 /** @typedef {import("./history.mjs").RunRow} RunRow */
 /** @typedef {import("./history.mjs").EventRow} EventRow */
@@ -83,7 +91,47 @@ export function postgresHistory(pool) {
   };
 }
 
+// What a report is asked for: `appOf` gives the hub's app name for a stored project, `costOf` null
+// for a model without a known price, `itemOf` what the notes still say about an item.
+
+/** @typedef {{ from: number, to: number }} Span */
+/** @typedef {(threadId: string, id: string) => { type?: string, wontDo?: unknown } | undefined} ItemOf */
+/** @typedef {{ costOf?: import("./modelPrices.mjs").CostOf | null, itemOf?: ItemOf, machines?: Array<{ environmentId: string, machine: string }> }} Known */
+/** @typedef {Span & Known & { appOf: (repo: string | null) => string | null, before?: Span, repo?: string | null }} ReportQuery */
+
+const isoOf = (/** @type {any} */ value) => (value ? new Date(value).toISOString() : null);
 const number = (/** @type {unknown} */ value) => Math.round(Number(value ?? 0));
+
+const TOKEN_COLUMNS = [
+  "input_tokens",
+  "cached_input_tokens",
+  "cache_creation_tokens",
+  "output_tokens",
+  "reasoning_tokens",
+  "other_input_tokens",
+  "other_output_tokens",
+];
+const emptySums = () => ({
+  agentRunTimeSumMs: 0,
+  runs: 0,
+  runsStillOpen: 0,
+  runsWithoutTokens: 0,
+  tokensByModel: /** @type {Record<string, Record<string, number>>} */ ({}),
+  releases: { done: 0, failed: 0 },
+  delivered: 0,
+  itemsFinished: 0,
+  itemsLive: 0,
+  tests: { passed: 0, failed: 0 },
+  ownTimeEstimateMs: 0,
+  /** Null when no run here could be priced: that isn't a cost of nothing. */
+  costUsd: /** @type {number | null} */ (null),
+  /** Left out of the cost: ended with no token counts, or on a model without a known price. */
+  endedRunsWithoutTokens: 0,
+  runsWithoutPrice: 0,
+  /** Runs whose own subagents used tokens the provider reports without a cache split or model. */
+  runsWithUnpricedSubagents: 0,
+});
+/** @typedef {ReturnType<typeof emptySums>} Sums */
 
 /** @param {Database} db */
 export function historyStore(db) {
@@ -169,41 +217,102 @@ export function historyStore(db) {
         }
       }),
 
-    /**
-     * GET /fleet/history: totals and a row per repo for from..to (ms). `appOf` maps a stored
-     * project or app name to the hub's app name, so a renamed or newly mapped repo reads right.
-     * @param {{ from: number, to: number, appOf: (repo: string | null) => string | null }} range
-     */
-    report: ({ from, to, appOf }) => inTurn(() => readReport({ from, to, appOf })),
+    /** GET /fleet/history: totals, a row per repo and per machine, and delivered per day. */
+    report: (/** @type {ReportQuery} */ query) => inTurn(() => readReport(query)),
     close: () => db.close?.(),
   };
 
-  /** @param {{ from: number, to: number, appOf: (repo: string | null) => string | null }} range */
-  async function readReport({ from, to, appOf }) {
+  /**
+   * The items delivered in from..to, each once: on the day it first went live, or the day it was
+   * finished when it never went live. One reopened since, or closed as won't do, doesn't count.
+   */
+  async function deliveredIn(
+    /** @type {number} */ from,
+    /** @type {number} */ to,
+    /** @type {ReportQuery["itemOf"]} */ itemOf,
+  ) {
+    const { at } = db;
+    const columns = "e.id, e.at, e.repo, e.thread_id, e.number, e.title";
+    // Both ids end in the item's own: 'live:<item>' and 'item:<item>'.
+    const rows = await db.query(
+      `SELECT ${columns} FROM ${EVENTS} e
+          LEFT JOIN ${EVENTS} i ON i.id = 'item:' || substr(e.id, 6)
+          WHERE e.kind = 'live' AND e.at >= ${at(1)} AND e.at < ${at(2)}
+            AND (i.id IS NULL OR i.result = 'finished')
+        UNION ALL
+        SELECT ${columns} FROM ${EVENTS} e
+          LEFT JOIN ${EVENTS} l ON l.id = 'live:' || substr(e.id, 6)
+          WHERE e.kind = 'item' AND e.result = 'finished' AND e.at >= ${at(1)} AND e.at < ${at(2)}
+            AND l.id IS NULL`,
+      [new Date(from).toISOString(), new Date(to).toISOString()],
+    );
+    return rows.flatMap((row) => {
+      const item = itemOf?.(row.thread_id, row.id.slice("live:".length));
+      if (item?.wontDo) return [];
+      const when = /** @type {string} */ (isoOf(row.at));
+      return [
+        {
+          at: when,
+          day: dayOf(Date.parse(when)),
+          repo: row.repo,
+          threadId: row.thread_id,
+          number: row.number,
+          title: row.title,
+          type: item?.type ?? null,
+        },
+      ];
+    });
+  }
+
+  /** Since when each source has anything, and what is known of each machine that ever sent a run. */
+  async function coverage() {
+    const senders = await db.query(
+      `SELECT environment_id, MAX(machine) AS machine, MIN(started_at) AS first_run,
+          MAX(COALESCE(ended_at, started_at)) AS last_run
+        FROM ${RUNS} GROUP BY environment_id`,
+      [],
+    );
+    const kinds = await db.query(`SELECT kind, MIN(at) AS first FROM ${EVENTS} GROUP BY kind`, []);
+    const first = new Map(kinds.map((row) => [row.kind, isoOf(row.first)]));
+    const earliest = (/** @type {Array<string | null | undefined>} */ ...times) =>
+      times.filter(Boolean).toSorted()[0] ?? null;
+    return {
+      senders: senders.map((row) => ({
+        environmentId: row.environment_id,
+        machine: row.machine,
+        firstRunAt: isoOf(row.first_run),
+        lastRunAt: isoOf(row.last_run),
+      })),
+      since: {
+        delivered: earliest(first.get("item"), first.get("live")),
+        releases: first.get("release") ?? null,
+        tests: first.get("test") ?? null,
+        runs: earliest(...senders.map((row) => isoOf(row.first_run))),
+        ownTime: first.get("moment") ?? null,
+      },
+    };
+  }
+
+  /** Everything counted in one range: the totals, and the same per repo and per machine. */
+  async function sumRange(/** @type {ReportQuery} */ { from, to, appOf, costOf, itemOf }) {
     const iso = (/** @type {number} */ at) => new Date(at).toISOString();
     const { at, ms, least, greatest } = db;
     const inRange = `started_at >= ${at(1)}`;
-    const tokens = [
-      "input_tokens",
-      "cached_input_tokens",
-      "cache_creation_tokens",
-      "output_tokens",
-      "reasoning_tokens",
-      "other_input_tokens",
-      "other_output_tokens",
-    ];
     const runs = await db.query(
-      `SELECT repo, model,
+      `SELECT repo, model, environment_id,
           COUNT(*) FILTER (WHERE ${inRange}) AS runs,
           COUNT(*) FILTER (WHERE ${inRange} AND ended_at IS NULL) AS open,
           COUNT(*) FILTER (WHERE ${inRange} AND input_tokens IS NULL) AS untold,
+          COUNT(*) FILTER (WHERE ${inRange} AND input_tokens IS NULL AND ended_at IS NOT NULL)
+            AS ended_untold,
+          COUNT(*) FILTER (WHERE ${inRange} AND other_input_tokens > 0) AS with_subagents,
           SUM(CASE WHEN ended_at IS NULL THEN 0 ELSE ${greatest}(0,
             ${least}(${ms("ended_at")}, ${ms("started_at")} + ${MAX_RUN_MS}, ${ms(at(2))})
             - ${greatest}(${ms("started_at")}, ${ms(at(1))})) END) AS time_ms,
-          ${tokens.map((name) => `SUM(${name}) FILTER (WHERE ${inRange}) AS ${name}`).join(", ")}
+          ${TOKEN_COLUMNS.map((name) => `SUM(${name}) FILTER (WHERE ${inRange}) AS ${name}`).join(", ")}
         FROM ${RUNS}
         WHERE started_at >= ${at(3)} AND started_at < ${at(2)}
-        GROUP BY repo, model`,
+        GROUP BY repo, model, environment_id`,
       [iso(from), iso(to), iso(from - MAX_RUN_MS)],
     );
     const events = await db.query(
@@ -217,49 +326,57 @@ export function historyStore(db) {
         WHERE kind = 'moment' AND at >= ${at(1)} AND at <= ${at(2)}`,
       [iso(from - MAX_GAP_MS), iso(to + MAX_GAP_MS)],
     );
+    const delivered = (await deliveredIn(from, to, itemOf)).map(({ repo, ...item }) => ({
+      app: appOf(repo) ?? "No project",
+      ...item,
+    }));
 
-    const empty = () => ({
-      agentRunTimeSumMs: 0,
-      runs: 0,
-      runsStillOpen: 0,
-      runsWithoutTokens: 0,
-      tokensByModel: /** @type {Record<string, Record<string, number>>} */ ({}),
-      releases: { done: 0, failed: 0 },
-      itemsFinished: 0,
-      itemsLive: 0,
-      tests: { passed: 0, failed: 0 },
-      ownTimeEstimateMs: 0,
-    });
-    const totals = empty();
-    /** @type {Map<string, ReturnType<typeof empty>>} */
+    const totals = emptySums();
+    /** @type {Map<string, Sums>} */
     const repos = new Map();
-    const both = (/** @type {string | null} */ repo) => {
-      const app = appOf(repo) ?? "No project";
-      let row = repos.get(app);
-      if (!row) repos.set(app, (row = empty()));
-      return [totals, row];
+    /** @type {Map<string, Sums>} */
+    const machines = new Map();
+    const rowIn = (/** @type {Map<string, Sums>} */ rows, /** @type {string} */ key) => {
+      let row = rows.get(key);
+      if (!row) rows.set(key, (row = emptySums()));
+      return row;
     };
+    const both = (/** @type {string | null} */ repo) => [
+      totals,
+      rowIn(repos, appOf(repo) ?? "No project"),
+    ];
+    const unpriced = new Set();
     for (const row of runs) {
       // A run from the day before that had ended by `from` adds nothing here.
       if (number(row.runs) === 0 && number(row.time_ms) === 0) continue;
-      for (const sum of both(row.repo)) {
+      const told = number(row.runs) - number(row.untold);
+      const [input, cachedInput, cacheCreation, output, reasoning, otherInput, otherOutput] =
+        TOKEN_COLUMNS.map((name) => number(row[name]));
+      const tokens = {
+        input,
+        cachedInput,
+        cacheCreation,
+        output,
+        reasoning,
+        otherInput,
+        otherOutput,
+      };
+      const cost = told > 0 ? (costOf?.(row.model, tokens) ?? null) : null;
+      if (told > 0 && costOf && cost === null) unpriced.add(row.model ?? "unknown");
+      for (const sum of [...both(row.repo), rowIn(machines, row.environment_id)]) {
         sum.agentRunTimeSumMs += number(row.time_ms);
         sum.runs += number(row.runs);
         sum.runsStillOpen += number(row.open);
         sum.runsWithoutTokens += number(row.untold);
-        if (number(row.runs) === number(row.untold)) continue;
-        const model = (sum.tokensByModel[row.model ?? "unknown"] ??= {
-          input: 0,
-          cachedInput: 0,
-          cacheCreation: 0,
-          output: 0,
-          reasoning: 0,
-          otherInput: 0,
-          otherOutput: 0,
-        });
-        Object.keys(model).forEach((kind, index) => {
-          model[kind] += number(row[tokens[index]]);
-        });
+        sum.endedRunsWithoutTokens += number(row.ended_untold);
+        sum.runsWithUnpricedSubagents += number(row.with_subagents);
+        if (told === 0) continue;
+        if (cost === null) sum.runsWithoutPrice += told;
+        else sum.costUsd = (sum.costUsd ?? 0) + cost;
+        const model = (sum.tokensByModel[row.model ?? "unknown"] ??= Object.fromEntries(
+          Object.keys(tokens).map((kind) => [kind, 0]),
+        ));
+        for (const [kind, n] of Object.entries(tokens)) model[kind] += n;
       }
     }
     for (const row of events)
@@ -270,12 +387,42 @@ export function historyStore(db) {
         else if (row.kind === "test") sum.tests[row.result === "pass" ? "passed" : "failed"] += n;
         else if (row.result === "finished") sum.itemsFinished += n;
       }
+    for (const { app } of delivered)
+      for (const sum of [totals, rowIn(repos, app)]) sum.delivered += 1;
     for (const [repo, time] of ownTime(/** @type {any} */ (moments), { from, to }).byRepo)
       for (const sum of both(repo)) sum.ownTimeEstimateMs += time;
+    return { totals, repos, machines, delivered, unpricedModels: [...unpriced].toSorted() };
+  }
+
+  async function readReport(/** @type {ReportQuery} */ query) {
+    const { from, to, before, costOf, machines: known = [], repo = null } = query;
+    const now = await sumRange(query);
+    const earlier = before ? await sumRange({ ...query, ...before }) : null;
+    const { senders, since } = await coverage();
+    const byDay = new Map();
+    for (const { day } of now.delivered) byDay.set(day, (byDay.get(day) ?? 0) + 1);
+    const days = [];
+    for (let at = from; at < to; at = /** @type {number} */ (dayStart(dayOf(at), 1)))
+      days.push({ day: dayOf(at), delivered: byDay.get(dayOf(at)) ?? 0 });
+    // Every machine that ever sent a run, then those the hub knows that never did.
+    const machines = [
+      ...senders,
+      ...known
+        .filter(({ environmentId }) => !senders.some((row) => row.environmentId === environmentId))
+        .map((row) => ({ ...row, firstRunAt: null, lastRunAt: null })),
+    ].map((machine) => {
+      const row = now.machines.get(machine.environmentId) ?? emptySums();
+      return {
+        ...machine,
+        agentRunTimeSumMs: row.agentRunTimeSumMs,
+        runs: row.runs,
+        costUsd: row.costUsd,
+      };
+    });
     return {
       timeZone: TIME_ZONE,
-      from: iso(from),
-      to: iso(to),
+      from: new Date(from).toISOString(),
+      to: new Date(to).toISOString(),
       notes: {
         agentRunTimeSumMs:
           "The sum of every ended run's time, so runs side by side each count in full. A run counts in the days it ran; one still going counts once it ends, and none for more than 24 hours.",
@@ -283,11 +430,35 @@ export function historyStore(db) {
           "Counted on the day a run started. input includes cachedInput and cacheCreation; output includes reasoning; otherInput and otherOutput are the provider's own subagents.",
         ownTimeEstimateMs:
           "An estimate: the gaps between one thing Rigo did and the next, without gaps over 15 minutes.",
+        delivered:
+          "Each item once: on the day it first went live, or the day it was finished if it never did. Not one reopened or closed as won't do.",
+        costUsd:
+          "At list prices, on the day a run started. Null where nothing could be priced. Leaves out long-context, fast-mode and 1-hour-cache surcharges and the provider's own subagents.",
       },
-      totals,
-      repos: [...repos]
+      since,
+      pricesKnown: Boolean(costOf),
+      unpricedModels: now.unpricedModels,
+      totals: now.totals,
+      before:
+        earlier && before
+          ? {
+              from: new Date(before.from).toISOString(),
+              to: new Date(before.to).toISOString(),
+              totals: earlier.totals,
+            }
+          : null,
+      days,
+      repos: [...now.repos]
         .map(([app, row]) => ({ app, ...row }))
         .sort((a, b) => a.app.localeCompare(b.app)),
+      machines: machines.sort((a, b) => a.machine.localeCompare(b.machine)),
+      ...(repo === null
+        ? {}
+        : {
+            delivered: now.delivered
+              .filter(({ app }) => app === repo)
+              .sort((a, b) => b.at.localeCompare(a.at)),
+          }),
     };
   }
 }

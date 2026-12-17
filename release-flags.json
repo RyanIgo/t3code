@@ -55,6 +55,11 @@
       "stage": "dev",
       "what": "Keeps a permanent history for progress reports: every machine's agent runs (no message text), releases, finished items, test results and when Rigo acted, with a read-only totals route",
       "item": "#199 Keep the history the progress reports need: agent runs, releases, finished items, tests"
+    },
+    "fc1c298a81dd": {
+      "stage": "dev",
+      "what": "Progress page on the hub: delivered, releases, tests, agent time, your time and AI cost for any range of days, by repo and by device. Needs #199's flag for its data",
+      "item": "#198 Progress reports: what was delivered and the time spent, all repos, any week"
     }
   }
 }

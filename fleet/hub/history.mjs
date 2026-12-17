@@ -308,6 +308,11 @@ function zoneOffset(/** @type {number} */ at) {
   );
 }
 
+/** The New York day an instant falls on, as 2026-12-17. */
+export function dayOf(/** @type {number} */ at) {
+  return new Date(at + zoneOffset(at)).toISOString().slice(0, 10);
+}
+
 /** The instant a New York day begins (ms), `plusDays` later; null for a date that doesn't exist. */
 export function dayStart(/** @type {unknown} */ day, plusDays = 0) {
   const match = DAY.exec(String(day ?? ""));
@@ -321,7 +326,7 @@ export function dayStart(/** @type {unknown} */ day, plusDays = 0) {
   return midnight - zoneOffset(guess);
 }
 
-/** The report's range: whole New York days, both named days included. */
+/** The report's range: whole New York days, both named days included, and as many days just before. */
 export function historyRange(/** @type {URLSearchParams} */ params) {
   const from = dayStart(params.get("from"));
   const to = dayStart(params.get("to"), 1);
@@ -329,5 +334,7 @@ export function historyRange(/** @type {URLSearchParams} */ params) {
   if (to <= from) return { error: "to is before from" };
   if (to - from > (MAX_RANGE_DAYS + 1) * 24 * 60 * 60_000)
     return { error: `a range is at most ${MAX_RANGE_DAYS} days` };
-  return { from, to };
+  const days = Math.round((to - from) / (24 * 60 * 60_000));
+  const before = { from: /** @type {number} */ (dayStart(params.get("from"), -days)), to: from };
+  return { from, to, before };
 }

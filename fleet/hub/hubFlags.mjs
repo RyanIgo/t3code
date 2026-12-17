@@ -20,6 +20,8 @@ export const HUB_FLAG_IDS = {
   cardRules: "aa01bc03123c_rules",
   // The permanent history of agent runs, releases, finished items and tests, and its report route.
   history: "3dcde989e8f9",
+  // The Progress page: its nav entry, and the list prices its cost needs.
+  progress: "fc1c298a81dd",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */

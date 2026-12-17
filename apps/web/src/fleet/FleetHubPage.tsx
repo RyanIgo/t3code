@@ -17,6 +17,9 @@ import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { ScheduledTasksSettings } from "../components/settings/ScheduledTasksSettings";
 import { DesktopHome } from "./desktopHome/DesktopHome";
 import { MachinesPage } from "./machines/MachineHealth";
+import { parseProgressSearch, type ProgressSearch } from "./progress/progress.logic";
+import { ProgressPage } from "./progress/ProgressPage";
+import { useReleaseFlag } from "./releaseFlags";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
 import { useHubHomeStatus } from "./phoneRepos/phoneReposData";
@@ -40,16 +43,21 @@ function ScheduledHubPage() {
 }
 
 /** Hub pages T3 draws itself; the rest are the hub's own html in a frame. */
-function NativeHubPage({ page }: { page: string }) {
+function NativeHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
   if (page === "machines") return <MachinesPage />;
   if (page === "scheduled") return <ScheduledHubPage />;
+  if (page === "progress") return <ProgressPage search={search} />;
   return null;
 }
-const NATIVE = new Set(["machines", "scheduled"]);
+const NATIVE = new Set(["machines", "scheduled", "progress"]);
 /** Their names, so they draw before the hub's page list answers. */
-const NATIVE_LABEL: Record<string, string> = { machines: "Machines", scheduled: "Scheduled tasks" };
+const NATIVE_LABEL: Record<string, string> = {
+  machines: "Machines",
+  scheduled: "Scheduled tasks",
+  progress: "Progress",
+};
 
-export interface FleetHubSearch {
+export interface FleetHubSearch extends ProgressSearch {
   readonly path?: string;
   /** "classic": the retired Classic home or the hub's own repo page; both forward (#95). */
   readonly view?: "classic";
@@ -79,6 +87,7 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
   const item = rawItem === undefined ? Number.NaN : Number(rawItem);
   const ticket = text(search.ticket);
   return {
+    ...parseProgressSearch(search),
     ...(ticket && /^[\w-]{1,40}$/.test(ticket) ? { ticket } : {}),
     ...(open ? { open } : {}),
     // Item 0 is the chat's Agent asks; FleetHubPage keeps it only with its flag on.
@@ -116,7 +125,10 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
 /** Fleet fork: one of the hub's admin pages, full width beside the sidebar. */
 export function FleetHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
   // A link to item 0 (Agent asks) lands on it.
-  const item = useFleetNavItem(page);
+  const navItem = useFleetNavItem(page);
+  // Progress is hidden until its flag is on.
+  const hidden = !useReleaseFlag("fc1c298a81dd") && page === "progress";
+  const item = hidden ? undefined : navItem;
   const { isMobile } = useSidebar();
   const path = search.path;
   // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,
@@ -159,7 +171,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
     );
   const src = path ?? item?.path;
   // Machines and Scheduled are T3's own; they need nothing from the hub's page list.
-  const native = NATIVE.has(page) && !path;
+  const native = NATIVE.has(page) && !path && !hidden;
   const label = item?.label ?? NATIVE_LABEL[page] ?? "Fleet";
   return (
     <SidebarInset
@@ -175,7 +187,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
       </WorkspacePageHeader>
       <HubReadOnlyBanner />
       {native ? (
-        <NativeHubPage page={page} />
+        <NativeHubPage page={page} search={search} />
       ) : item ? (
         // oxlint-disable-next-line react/iframe-missing-sandbox -- the hub's own same-origin pages; a sandbox allowing their scripts would protect nothing
         <iframe
@@ -197,7 +209,9 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
         />
       ) : (
         <div className="p-6 text-muted-foreground text-sm">
-          This page is on the fleet hub. Open T3 from the hub's address to see it.
+          {hidden
+            ? "This page isn't turned on yet."
+            : "This page is on the fleet hub. Open T3 from the hub's address to see it."}
         </div>
       )}
     </SidebarInset>

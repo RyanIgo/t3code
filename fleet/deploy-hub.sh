@@ -123,6 +123,8 @@ cp "$repo_root"/fleet/hub/migrations/*.sql "$out_dir/migrations/"
 cp "$repo_root/fleet/hub/service-limits.conf" "$out_dir/service-limits.conf"
 # #93: the release flags, so the hub knows which of its own rules a release turned on.
 cp "$repo_root/release-flags.json" "$out_dir/release-flags.json"
+# T3's price rules, for the Progress page's AI cost (modelPrices.mjs).
+node "$repo_root/fleet/writePricing.mjs" "$out_dir/usagePricing.mjs"
 # Every hub page too (#66: a new page, like accountability.html, was left behind otherwise).
 for page in "$repo_root"/fleet/hub/*.html; do
   cp "$page" "$out_dir/$(basename "$page")"

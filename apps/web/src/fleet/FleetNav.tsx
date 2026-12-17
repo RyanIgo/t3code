@@ -6,6 +6,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { resetHomeView, useSidebarContent } from "./desktopHome/homeSidebar";
 import {
   CalendarClockIcon,
+  ChartColumnIcon,
   EllipsisIcon,
   FolderGit2Icon,
   HomeIcon,
@@ -23,6 +24,7 @@ import { SignInButton } from "./signIn/SignInButton";
 const ICONS: Record<string, ReactNode> = {
   home: <HomeIcon />,
   repos: <FolderGit2Icon />,
+  progress: <ChartColumnIcon />,
   machines: <ServerIcon />,
   scheduled: <CalendarClockIcon />,
   how: <ListChecksIcon />,

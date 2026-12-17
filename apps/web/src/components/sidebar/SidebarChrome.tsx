@@ -324,7 +324,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   };
 
   return (
-    <SidebarMenu className="flex-row items-center">
+    <SidebarMenu className={cn("flex-row items-center", fleetPanel && "flex-wrap")}>
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>

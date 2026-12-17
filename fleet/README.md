@@ -175,6 +175,10 @@ start. `GET /fleet/history?from=2026-12-01&to=2026-12-17` (owner; New York days,
 gives totals and a row per repo. No machine reports to a preview, so
 `apps/server/scripts/send-fleet-history.ts` sends one a copied database's runs.
 
+The Progress page (`/hub/progress`) reads that route. Its AI cost uses the server's own
+`usagePricing.ts`, which a deploy and the preview copy beside the hub as `usagePricing.mjs`
+(`fleet/writePricing.mjs`), with the public price list kept a day in `<HUB_DATA>/model-prices.json`.
+
 A desktop T3 app runs the client installed on its own computer, not the hub's, so a UI
 change reaches it only after `fleet/install-client.sh` on that computer. After every deploy
 that changes the client, reinstall it on the owner's computer (it restarts T3 there for about
