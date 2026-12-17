@@ -43,7 +43,7 @@ import {
   type AuthAccessStreamEvent,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2Command,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadShell,
   type OrchestrationProjectShell,
@@ -3344,7 +3344,7 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
     const dispatched: Array<string> = [];
     const done = yield* Queue.unbounded<string>();
     /** A message that started a turn, or the one the server queued. */
-    const taken = (command: OrchestrationV2Command) =>
+    const taken = (command: OrchestrationV2ServerCommand) =>
       [
         {
           event: {
