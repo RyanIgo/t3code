@@ -367,9 +367,6 @@ export function stagesLine(stages: PanelStages): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-/** Repos in Rigo's order, and the arrows that step through them. */
-export const REPO_ORDER_FLAG = "2e53cbbe7eea";
-
 /** The picker's "All repos" (the list the view had before). */
 export const ALL_REPOS = "*";
 

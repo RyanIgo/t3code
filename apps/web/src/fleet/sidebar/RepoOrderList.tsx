@@ -25,8 +25,6 @@ import { cn } from "~/lib/utils";
 import { useHubOwner } from "../onHub";
 import { failToast } from "../phoneNow/phoneParts";
 import { saveRepoOrder, useHubHome } from "../phoneRepos/phoneReposData";
-import { useReleaseFlag } from "../releaseFlags";
-import { REPO_ORDER_FLAG } from "./repoAgentCards.logic";
 
 /**
  * Fleet fork: "All repos", one row per repo, each with a handle that drags it into place (or
@@ -40,9 +38,8 @@ export function RepoOrderList(props: {
   /** A repo's row; `handle` goes at its start (null when the order can't be changed here). */
   readonly renderRow: (app: string, handle: ReactNode) => ReactNode;
 }) {
-  const flagged = useReleaseFlag(REPO_ORDER_FLAG);
   const owner = useHubOwner();
-  if (!flagged || !owner)
+  if (!owner)
     return (
       <ul aria-label={props.label} className={cn("flex flex-col", props.className)}>
         {props.apps.map((app) => (

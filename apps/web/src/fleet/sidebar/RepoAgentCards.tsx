@@ -24,7 +24,6 @@ import { repoPart } from "../needs/oneList.logic";
 import { postHub } from "../hubPost";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { type HomeRepo, refreshHubHome } from "../phoneRepos/phoneReposData";
-import { useReleaseFlag } from "../releaseFlags";
 import { timeAgo } from "../workItems/workItems";
 import {
   agentHeading,
@@ -35,7 +34,6 @@ import {
   type PanelCard,
   type PanelCardState,
   pickRepo,
-  REPO_ORDER_FLAG,
   repoAgentCards,
   repoSteps,
   stagesLine,
@@ -108,8 +106,7 @@ export function RepoAgentPanel(props: {
     setRemembered(picked);
     setPickedHere(picked ? { path: pathname, app: picked } : null);
   };
-  const arrows = useReleaseFlag(REPO_ORDER_FLAG);
-  const steps = arrows ? repoSteps(props.repos, app) : null;
+  const steps = repoSteps(props.repos, app);
   // The repo to go back to once the order is set.
   const [orderedFrom, setOrderedFrom] = useState<string | null>(null);
   return (

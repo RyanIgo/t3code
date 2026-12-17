@@ -3625,7 +3625,7 @@ async function handleProjects(pathname, req, res, login) {
     return true;
   }
   // Rigo's order of the repos: only his signed-in hub page saves it.
-  if (pathname === "/fleet/repo-order" && req.method === "POST" && HUB_FLAGS.repoOrder) {
+  if (pathname === "/fleet/repo-order" && req.method === "POST") {
     if (!rigoFrom(req))
       return (send(res, 403, { error: "Only Rigo orders the repos, signed in on the hub." }), true);
     const body = await readJsonBody(req);
@@ -3657,10 +3657,8 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname === "/fleet/projects" && req.method === "GET") {
     const doc = notesDocument();
     const projects = projectList(doc);
-    if (HUB_FLAGS.repoOrder) {
-      const compare = repoCompare(savedRepoOrder(doc));
-      projects.sort((a, b) => compare(a.app, b.app));
-    }
+    const compare = repoCompare(savedRepoOrder(doc));
+    projects.sort((a, b) => compare(a.app, b.app));
     send(res, 200, { projects });
     return true;
   }
@@ -3675,12 +3673,10 @@ async function handleProjects(pathname, req, res, login) {
       repo.machineWarnings = check.warnings;
       repo.roster = rosterWithPresence(repo.roster, presence);
     }
-    if (HUB_FLAGS.repoOrder) {
-      const order = savedRepoOrder(notesDocument());
-      const compare = repoCompare(order);
-      home.repos.sort((a, b) => compare(a.app, b.app));
-      home.ordered = order.length > 0;
-    }
+    const order = savedRepoOrder(notesDocument());
+    const compare = repoCompare(order);
+    home.repos.sort((a, b) => compare(a.app, b.app));
+    home.ordered = order.length > 0;
     send(res, 200, home);
     return true;
   }
