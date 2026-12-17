@@ -258,7 +258,7 @@ function SidebarUtilityItem({
   onClick: () => void;
 }) {
   return (
-    <SidebarMenuItem className="shrink-0">
+    <SidebarMenuItem className="-me-0.5 shrink-0">
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">

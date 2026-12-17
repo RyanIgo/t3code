@@ -311,7 +311,7 @@ export function AnswerRun(props: {
                     {ask.maybeSettled ? <MaybeSettledTag /> : null}
                     {history && ask.rewriting ? <RewritingTag /> : null}
                   </p>
-                  <h1 className="text-lg leading-snug font-semibold whitespace-pre-wrap">
+                  <h1 className="text-lg leading-snug font-semibold wrap-anywhere whitespace-pre-wrap">
                     {ask.text}
                   </h1>
                   {history && ask.rewriting ? (

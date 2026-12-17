@@ -61,6 +61,8 @@ describe("phone Now", () => {
     );
     expect(shortLinks("Merge it (https://github.com/a/b/pull/7)")).toBe("Merge it (PR #7)");
     expect(shortLinks("Docs at https://www.example.com/a/b?c=1.")).toBe("Docs at example.com.");
+    expect(shortLinks("Sign in. PR #134 https://github.com/a/b/pull/134")).toBe("Sign in. PR #134");
+    expect(shortLinks("PR #13 https://github.com/a/b/pull/134")).toBe("PR #13 PR #134");
     expect(shortLinks("No links here")).toBe("No links here");
   });
 });

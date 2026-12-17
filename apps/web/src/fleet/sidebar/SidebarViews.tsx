@@ -71,7 +71,7 @@ export function SidebarViewSwitch(props: {
         >
           {view.label}
           {view.id === "needs" && props.needsCount > 0 ? (
-            <span className="rounded-full bg-warning px-1.5 text-3xs leading-4 text-warning-foreground in-data-[fleet-touch]:bg-warning/20 in-data-[fleet-touch]:text-2xs in-data-[fleet-touch]:leading-5 in-data-[fleet-touch]:font-semibold">
+            <span className="rounded-full bg-warning/20 px-1.5 text-3xs leading-4 font-semibold text-warning-foreground in-data-[fleet-touch]:text-2xs in-data-[fleet-touch]:leading-5">
               {props.needsCount}
             </span>
           ) : null}
