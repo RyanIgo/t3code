@@ -122,8 +122,9 @@ it("steps through the repos with the arrows, round both ends and never to All re
   await expect
     .element(screen.getByRole("button", { name: `Open ${LONG}'s repo page` }))
     .not.toBeInTheDocument();
-  const right = picker(screen).element().getBoundingClientRect().right;
-  expect(right).toBeLessThanOrEqual(container.getBoundingClientRect().right + 0.5);
+  const arrow = next("Precon").element().getBoundingClientRect();
+  expect(arrow.left).toBeGreaterThan(picker(screen).element().getBoundingClientRect().right);
+  expect(arrow.right).toBeLessThanOrEqual(container.getBoundingClientRect().right + 0.5);
   expect(picker(screen).element().getBoundingClientRect().width).toBeGreaterThan(100);
 });
 

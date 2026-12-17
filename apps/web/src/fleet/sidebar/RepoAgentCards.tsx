@@ -115,19 +115,6 @@ export function RepoAgentPanel(props: {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1.5">
-        {steps ? (
-          <div className="flex shrink-0 gap-1">
-            <StepButton
-              label={`Previous repo: ${steps.previous}`}
-              onStep={() => pick(steps.previous)}
-            >
-              <ChevronLeftIcon className="size-5" />
-            </StepButton>
-            <StepButton label={`Next repo: ${steps.next}`} onStep={() => pick(steps.next)}>
-              <ChevronRightIcon className="size-5" />
-            </StepButton>
-          </div>
-        ) : null}
         <select
           aria-label="Repo"
           value={all ? ALL_REPOS : (app ?? "")}
@@ -145,6 +132,19 @@ export function RepoAgentPanel(props: {
           ))}
           <option value={ALL_REPOS}>All repos</option>
         </select>
+        {steps ? (
+          <div className="flex shrink-0 gap-1">
+            <StepButton
+              label={`Previous repo: ${steps.previous}`}
+              onStep={() => pick(steps.previous)}
+            >
+              <ChevronLeftIcon className="size-5" />
+            </StepButton>
+            <StepButton label={`Next repo: ${steps.next}`} onStep={() => pick(steps.next)}>
+              <ChevronRightIcon className="size-5" />
+            </StepButton>
+          </div>
+        ) : null}
         {repo && !steps ? (
           <SharedTooltipTrigger
             side="bottom"
