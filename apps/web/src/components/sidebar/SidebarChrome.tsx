@@ -60,8 +60,6 @@ import {
 import { SidebarMachineHealth } from "~/fleet/machines/MachineHealth";
 import { resetHomeView, showHomeChats } from "~/fleet/desktopHome/homeSidebar";
 import { useFleetSidebarView } from "~/fleet/sidebar/FleetSidebar";
-import { PHONE_CLEAN_FLAG } from "~/fleet/phoneClean";
-import { useReleaseFlag } from "~/fleet/releaseFlags";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -290,7 +288,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   // On the phone's fleet drawer the icon row folds into one More button.
-  const moreOnly = useReleaseFlag(PHONE_CLEAN_FLAG) && isMobile && fleetPanel;
+  const moreOnly = isMobile && fleetPanel;
   const Item = moreOnly ? DrawerMoreItem : SidebarUtilityItem;
   const closeMobileSidebar = () => {
     if (isMobile) {

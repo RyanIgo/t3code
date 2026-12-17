@@ -13,9 +13,7 @@ import { showHomeChats } from "../desktopHome/homeSidebar";
 import { useOneList } from "../needs/OneList";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
-import { PHONE_CLEAN_FLAG } from "../phoneClean";
 import { PHONE_FIXES_FLAG } from "../phoneFixes";
-import { usePhoneNow } from "../phoneNow/phoneNowData";
 import { useReleaseFlag } from "../releaseFlags";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { phoneTab } from "./phoneTabs";
@@ -38,14 +36,11 @@ export function PhoneTabBar() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const threads = useVisibleThreadShells();
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const phone = usePhoneNow();
   const openRepos = useOpenReposPanel();
-  // The badge is the one list's number, the same as Me.
+  // The badge is the one list's number, the same as Me, and the only number on the bar.
   const badge = useOneList().total;
   const typing = usePhoneTyping();
   const phoneFixes = useReleaseFlag(PHONE_FIXES_FLAG);
-  // One number on the bar; Answer keeps no count of its own.
-  const clean = useReleaseFlag(PHONE_CLEAN_FLAG);
   const shown = isMobile && onHub && !typing;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the page CSS to leave room for the bar while it shows
@@ -123,7 +118,6 @@ export function PhoneTabBar() {
         "Answer",
         <CircleHelpIcon />,
         go(() => void navigate({ to: "/hub/$page", params: { page: "answer" } })),
-        { count: clean ? 0 : phone.asks.length, className: "bg-[var(--chart-4)]" },
       )}
       {tab(
         "repos",

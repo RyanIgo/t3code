@@ -23,8 +23,6 @@ import {
 import { shortLinks, ticketNext } from "../phoneNow/phoneNowData";
 import { failToast, ReplyBox } from "../phoneNow/phoneParts";
 import { useOneList } from "../needs/OneList";
-import { PHONE_CLEAN_FLAG } from "../phoneClean";
-import { useReleaseFlag } from "../releaseFlags";
 import { useUrgentRows } from "../phoneNow/urgentRows";
 import { useRepoLinks } from "../useRepoLinks";
 import { timeAgo } from "../workItems/workItems";
@@ -71,7 +69,6 @@ export function PhoneNeedsList(props: { readonly now: Date }) {
   const list = useNeeds();
   // The heading's number is the one list's, the same as the tab bar and the side panel.
   const oneNumber = useOneList().total;
-  const clean = useReleaseFlag(PHONE_CLEAN_FLAG);
   const [filter, setFilter] = useState<NeedsFilter>({ chat: null, type: null });
   const [picking, setPicking] = useState(false);
   const [showSnoozed, setShowSnoozed] = useState(false);
@@ -118,7 +115,7 @@ export function PhoneNeedsList(props: { readonly now: Date }) {
       <h2 className="flex items-center gap-2 text-base font-semibold">
         Needs you
         <span className="rounded-full bg-destructive px-1.5 text-xs leading-5 text-white">
-          {clean ? oneNumber : cards.length}
+          {oneNumber}
         </span>
         {snoozedCount > 0 ? (
           <button
@@ -186,7 +183,7 @@ export function PhoneNeedsList(props: { readonly now: Date }) {
       <ChatPicker
         open={picking}
         chats={chats}
-        total={clean ? oneNumber : cards.length}
+        total={oneNumber}
         selected={chatOn ? filter.chat : null}
         onPick={(chat) => {
           setFilter({ ...filter, chat });
