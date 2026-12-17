@@ -290,28 +290,24 @@ describe("feedbackChange", () => {
   );
 
   it("goes on the question's own history, in words the agent can act on", () => {
-    const change = feedbackChange(asked!, short, " Say which files. ", true);
+    const change = feedbackChange(asked!, short, " Say which files. ");
     expect(change).toMatchObject({ op: "entry-feedback", entry: "q-q1", kind: "respond" });
     expect(change?.text).toBe(`${short.label}. ${short.means} Say which files.`);
   });
 
-  it("is a feedback reply on the item for a test card, or while question history is off", () => {
-    for (const change of [
-      feedbackChange(tried!, null, "Too many steps", true),
-      feedbackChange(asked!, null, "Too many steps", false),
-    ]) {
-      expect(change).toMatchObject({
-        op: "comment",
-        item: "i1",
-        reply: "feedback",
-        keepRaised: true,
-      });
-      expect(change?.text).toMatch(/^About ".+": Too many steps$/);
-    }
+  it("is a feedback reply on the item for a test card", () => {
+    const change = feedbackChange(tried!, null, "Too many steps");
+    expect(change).toMatchObject({
+      op: "comment",
+      item: "i1",
+      reply: "feedback",
+      keepRaised: true,
+    });
+    expect(change?.text).toMatch(/^About ".+": Too many steps$/);
   });
 
   it("never turns feedback into the answer to something raised", () => {
     const [raised] = asksOf({ needs: [need({})] });
-    expect(feedbackChange(raised!, short, "", false)).toBeNull();
+    expect(feedbackChange(raised!, short, "")).toBeNull();
   });
 });

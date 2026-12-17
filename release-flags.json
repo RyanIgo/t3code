@@ -1,21 +1,6 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
-    "103fa181370f": {
-      "stage": "everyone",
-      "what": "The repo counts add up to the Me count: an auditor's finding is listed under the repo of the chat it is about",
-      "item": "#151 One 'waiting on you' model across Me, Repos and Work Items"
-    },
-    "a7f5b24db0bb": {
-      "stage": "everyone",
-      "what": "The hub no longer fills its memory on a busy morning; it warns on the Me list when memory runs high and restarts itself cleanly before it would crash",
-      "item": "#192 The hub ran out of memory and was down for 35 minutes"
-    },
-    "c4d4c7ec8059": {
-      "stage": "everyone",
-      "what": "Me list keeps up with the chats: asks can carry a checklist with links, Already answered puts one away, and what Rigo settled in a chat closes its entry (a pop-up answered, a chat deleted, only \"approved\" or \"deploy\" typed)",
-      "item": "#191 Me list keeps up when Rigo answers in a chat"
-    },
     "7d8fb1a9be75": {
       "stage": "everyone",
       "what": "Deploys: while a deploy runs the button reads Deploy next and queues the batch (undo any time); a release is done once the hub is live, busy machines install after it; every gray button says why",
@@ -25,31 +10,6 @@
       "stage": "everyone",
       "what": "One status everywhere: an item waiting for Rigo's marks reads Waiting on you on its card, the list, Home, repo page and phone; Agent working only when an agent really is",
       "item": "#182 An item's status matches what Needs you says"
-    },
-    "fdd445b32855": {
-      "stage": "everyone",
-      "what": "Sidebar Repos view: every repo always shown, A to Z, no quiet fold",
-      "item": "#137 Sidebar Repos view: all repos always shown, fixed order"
-    },
-    "96b487c75e3c": {
-      "stage": "everyone",
-      "what": "Pinned chats show their repo and kind of chat (Front-end, Developer, Ticket…) under the name",
-      "item": "#140 Pinned chats show their repo and type"
-    },
-    "c820938ef151": {
-      "stage": "everyone",
-      "what": "Work Items list: one refresh at a time (no stacked 1 MB reads timing out), and 'Couldn't refresh' only after two misses in a row or data over a minute old",
-      "item": "#139 Work Items list keeps flashing 'Couldn't refresh (unreachable)'"
-    },
-    "84ca802419d4": {
-      "stage": "everyone",
-      "what": "Each Needs you entry keeps its history, and one Feedback button opens Respond, Enough to decide but could be better, or Fix this option (back to its agent, listed as being rewritten); feedback counted per agent",
-      "item": "#155 Entry history and Feedback on every entry"
-    },
-    "ff23cffe3e5b": {
-      "stage": "everyone",
-      "what": "Answer card on the computer sits at the left edge of the main area, not centered",
-      "item": "#159 Answer card sits on the left, not centered"
     },
     "4d434842f39c": {
       "stage": "everyone",
@@ -71,11 +31,6 @@
       "what": "Phone chat: an attach button in the closed message box, the box opens to show what was picked, and a failed upload says why with Try again",
       "item": "#184 Attaching photos and screenshots works in the phone chat"
     },
-    "84b0fde3a377": {
-      "stage": "everyone",
-      "what": "Phone fixes: the chat's name is readable in its top bar, 'ago' times are right in every time zone, crisp titles under the status bar, a chat without a title shows its Work Item, a machine's dot goes grey when it is not connected, New ticket hides while typing, no empty band under the message box",
-      "item": "#186 See photos that go with the chat around mobile interface quitks"
-    },
     "aa01bc03123c": {
       "stage": "everyone",
       "what": "Test cards: one Open the screen button with the picture of what to look for, and whether the page was checked, on the item, the phone and the review queue; the pane beside an item follows the card on screen",
@@ -95,11 +50,6 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
-    },
-    "ea0f5bfd9732": {
-      "stage": "everyone",
-      "what": "Me list: the computer shows the phone's cards grouped by chat then Work Item and answered in place, with checklists, May be settled, and counts that add up; the same cards under Agent asks",
-      "item": "#190 Me list: how it's built and kept current, and a better computer view"
     }
   }
 }

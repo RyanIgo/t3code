@@ -56,12 +56,7 @@ export interface ChatGroup<C extends PlacedCard = NeedCard> {
   readonly items: ReadonlyArray<ItemGroup<C>>;
 }
 
-export const NEED_TYPES: ReadonlyArray<NeedType> = [
-  "blocking",
-  "question",
-  "pre-release",
-  "post-release",
-];
+const NEED_TYPES: ReadonlyArray<NeedType> = ["blocking", "question", "pre-release", "post-release"];
 
 /** A chat's name, or its repo's while the chat has none yet. */
 export function chatName(chat: string | null | undefined, app: string | null | undefined): string {
@@ -125,18 +120,6 @@ export function needCards(
   return cards.toSorted((a, b) => rank(a) - rank(b) || Number(b.ticket) - Number(a.ticket));
 }
 
-export interface NeedsFilter {
-  readonly chat: string | null;
-  readonly type: NeedType | null;
-}
-
-export const filterCards = (cards: ReadonlyArray<NeedCard>, filter: NeedsFilter) =>
-  cards.filter(
-    (card) =>
-      (filter.chat === null || card.chatKey === filter.chat) &&
-      (filter.type === null || card.type === filter.type),
-  );
-
 /** Cards by chat, then by work item (no item last within its chat), each where it first shows. */
 export function groupCards<C extends PlacedCard>(cards: ReadonlyArray<C>): ChatGroup<C>[] {
   const chats = new Map<string, { first: C; items: Map<string, C[]> }>();
@@ -165,11 +148,6 @@ export function groupCards<C extends PlacedCard>(cards: ReadonlyArray<C>): ChatG
       ],
     };
   });
-}
-
-/** The chats for the one-chat filter, in list order, each with how many entries it has. */
-export function chatChoices(cards: ReadonlyArray<NeedCard>) {
-  return groupCards(cards).map((chat) => ({ key: chat.key, name: chat.name, count: chat.count }));
 }
 
 const REC_MARK = /\s*\((?:rec|recommended)[^)]*\)\s*$/i;

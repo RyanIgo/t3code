@@ -1,21 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { HomeChat, ItemsHomeView } from "../home/itemsHomeData";
-import type { Need } from "../needs/needsData";
-import type { ToTestRow, UrgentRow } from "../phoneNow/phoneNowData";
 import type { Agent } from "../phoneRepos/phoneReposData";
 import {
   agentsAtWork,
-  forYouGroups,
   type HomeOpen,
   homeOpenKey,
   homeOpenSearch,
-  homeWalk,
   nextAfter,
-  orderRepos,
   parseHomeOpen,
   repoInitials,
-  rowKey,
   splitSteer,
   stepKey,
   testKey,
@@ -23,26 +17,6 @@ import {
 
 const NOW = Date.parse("2026-12-08T12:00:00.000Z");
 const recent = "2026-12-08T11:58:00.000Z";
-
-const need = (id: string, kind: Need["kind"], at: string, deploy?: string): UrgentRow => ({
-  kind: "need",
-  red: true,
-  at,
-  need: {
-    id,
-    threadId: "t",
-    environmentId: null,
-    chat: "c",
-    app: "Precon",
-    item: null,
-    kind,
-    urgent: true,
-    text: "x",
-    options: [],
-    at,
-    ...(deploy ? { deploy } : {}),
-  },
-});
 
 const agent = (role: Agent["role"], state: string, on: string | null = null): Agent => ({
   role,
@@ -67,41 +41,6 @@ const agent = (role: Agent["role"], state: string, on: string | null = null): Ag
 });
 
 describe("desktop home (#11)", () => {
-  it("splits For you into Urgent and Answers, oldest first in each", () => {
-    const rows = [
-      need("late-stuck", "stuck", "2026-12-08T11:00:00.000Z"),
-      need("question", "question", "2026-12-08T09:00:00.000Z"),
-      need("early-approval", "approval", "2026-12-08T08:00:00.000Z"),
-      // A failed deploy raised as a question is still urgent, not an answer.
-      need("deploy", "question", "2026-12-08T10:00:00.000Z", "d1"),
-    ];
-    const groups = forYouGroups(rows);
-    const ids = (list: ReadonlyArray<UrgentRow>) =>
-      list.map((row) => (row.kind === "need" ? row.need.id : row.kind));
-    expect(ids(groups.urgent)).toEqual(["early-approval", "deploy", "late-stuck"]);
-    expect(ids(groups.answers)).toEqual(["question"]);
-  });
-
-  it("orders repos busiest first and folds the quiet ones", () => {
-    const repos = [
-      { app: "Materials", roster: [agent("developer", "idle")] },
-      { app: "Dev platform", roster: [agent("developer", "working", "phone Now")] },
-      { app: "Precon", roster: [agent("frontend", "waiting")] },
-      { app: "SharePoint", roster: [] },
-    ];
-    const waiting = new Map([
-      ["Precon", { total: 3, red: 1 }],
-      ["SharePoint", { total: 1, red: 1 }],
-    ]);
-    const { busy, quiet } = orderRepos(
-      repos,
-      (repo) => waiting.get(repo.app) ?? { total: 0, red: 0 },
-      NOW,
-    );
-    expect(busy.map((repo) => repo.app)).toEqual(["Precon", "SharePoint", "Dev platform"]);
-    expect(quiet.map((repo) => repo.app)).toEqual(["Materials"]);
-  });
-
   it("lists agents at work by repo, what each is on, and who waits on Rigo", () => {
     const groups = agentsAtWork(
       [
@@ -270,46 +209,6 @@ describe("stepping through For you", () => {
     expect(nextAfter(keys, "c")).toBe("b");
     expect(nextAfter(["a"], "a")).toBeNull();
     expect(nextAfter(keys, "gone")).toBeNull();
-  });
-});
-
-const test = (threadId: string, number: number): ToTestRow => ({
-  id: `${threadId}-${number}`,
-  threadId,
-  environmentId: null,
-  chat: threadId,
-  app: "Precon",
-  item: { id: `i${number}`, number, title: `Item ${number}` },
-  toTest: 1,
-});
-
-describe("one home (#95)", () => {
-  // The computer's left panel, the phone's home and the phone's Home badge all read homeWalk,
-  // so the phone shows the same rows, in the same order, with the same number as the computer.
-  it("walks Urgent, then Answers, then Ready to test chat by chat, and counts every row", () => {
-    const rows = [
-      need("question", "question", "2026-12-08T09:00:00.000Z"),
-      need("stuck", "stuck", "2026-12-08T11:00:00.000Z"),
-      need("approval", "approval", "2026-12-08T08:00:00.000Z"),
-    ];
-    const toTest = [test("chat-a", 4), test("chat-b", 7), test("chat-a", 5)];
-    const walk = homeWalk(rows, toTest);
-    expect(walk.keys).toEqual([
-      "need:approval",
-      "need:stuck",
-      "need:question",
-      testKey("chat-a", 4),
-      testKey("chat-a", 5),
-      testKey("chat-b", 7),
-    ]);
-    expect(walk.listed.map(rowKey)).toEqual(walk.keys.slice(0, 3));
-    expect(walk.total).toBe(6);
-    // The number is the sum of the groups the list draws.
-    expect(walk.groups.urgent.length + walk.groups.answers.length + toTest.length).toBe(walk.total);
-  });
-
-  it("counts nothing when nothing waits", () => {
-    expect(homeWalk([], []).total).toBe(0);
   });
 });
 

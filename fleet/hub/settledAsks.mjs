@@ -1,4 +1,4 @@
-// The Me list keeps up with the chats (hub flag askSettles, 191): the steps an ask can carry, the
+// The Me list keeps up with the chats (191): the steps an ask can carry, the
 // key "Already answered" closes an entry by, and release asks Rigo put away until they change.
 
 export const MAX_STEPS = 10;

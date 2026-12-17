@@ -1,4 +1,4 @@
-// Each Needs you entry's history (hub flag entryHistory): raised, edited, merged, snoozed,
+// Each Needs you entry's history: raised, edited, merged, snoozed,
 // answered, withdrawn, moved to History, feedback and rewritten, kept with its item as JSON
 // (item.entryLog; a chat's own asks in state.entryLog). An entry's key is stable for its life:
 // q-<card id> for a question card, b-<raised at> for what an item raised, c-<id> for a chat ask.

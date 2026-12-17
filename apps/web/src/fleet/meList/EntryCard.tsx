@@ -7,7 +7,6 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import { EntryFeedback, EntryHistoryList, RewritingTag } from "../needs/EntryFeedback";
-import { ENTRY_HISTORY_FLAG } from "../needs/entryFeedback.logic";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { NeedLinks } from "../needs/NeedLinks";
 import {
@@ -27,7 +26,6 @@ import { backAt, optionView, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { choiceOf } from "../phoneNow/answerCard.logic";
 import { shortLinks, ticketNext } from "../phoneNow/phoneNowData";
 import { failToast, ReplyBox } from "../phoneNow/phoneParts";
-import { useReleaseFlag } from "../releaseFlags";
 import { cardLines } from "../reviewQueue/reviewQueueData";
 import { useScreenNow } from "../useScreenNow";
 import { CardScreen } from "../workItems/CardScreen";
@@ -145,7 +143,6 @@ export function EntryCard(props: {
   const [skipped, setSkipped] = useState(false);
   const [more, setMore] = useState(false);
   const [feedback, setFeedback] = useState(false);
-  const entries = useReleaseFlag(ENTRY_HISTORY_FLAG);
   const cardRef = useRef<HTMLElement>(null);
   const active = props.active === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list (the DOM's) to the card J / K moved to
@@ -202,7 +199,7 @@ export function EntryCard(props: {
     if (need && settleKey !== undefined)
       run(settleNeed(need.threadId, settleKey), () => setSent("Already answered"));
   };
-  const giveFeedback = entries && need?.entryId !== undefined;
+  const giveFeedback = need?.entryId !== undefined;
   const openChat = card.threadId !== null ? openers.chat : null;
   const openItem = card.item && card.item.number > 0 && card.threadId ? openers.item : null;
 
@@ -237,7 +234,7 @@ export function EntryCard(props: {
         {tag && tag !== "Question" && tag !== "Approval" ? (
           <span className="text-2xs text-muted-foreground">{tag}</span>
         ) : null}
-        {entries && need?.rewriting ? <RewritingTag /> : null}
+        {need?.rewriting ? <RewritingTag /> : null}
         {card.at ? (
           <span className="ms-auto">
             <Ago at={card.at} />
@@ -268,7 +265,7 @@ export function EntryCard(props: {
         {ask.what}
       </p>
       <NeedRelease release={need?.release} />
-      {entries && need?.rewriting ? (
+      {need?.rewriting ? (
         <p className="text-xs leading-snug text-muted-foreground">
           Sent back to rewrite "{need.rewriting.option}": {need.rewriting.why}
         </p>
@@ -439,7 +436,7 @@ export function EntryCard(props: {
           {need.type ? (
             <span className="text-muted-foreground">Raised as: {NEED_TYPE_LABEL[need.type]}</span>
           ) : null}
-          {entries && need.history ? <History history={need.history} /> : null}
+          {need.history ? <History history={need.history} /> : null}
           <span className="flex flex-wrap gap-1.5">
             {giveFeedback && sent === null && !feedback ? (
               <Button

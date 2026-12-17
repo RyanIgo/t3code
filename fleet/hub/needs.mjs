@@ -142,13 +142,12 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
   // With the entry rules: built batch entries, and the same question from two chats is one entry.
   const rules = options.rules === true;
   // A release ask he put away ("Already answered") stays off until it changes.
-  const putAway = (state, batch, release) =>
-    options.settles === true && releasePutAway(state, batch, release);
+  const putAway = (state, batch, release) => releasePutAway(state, batch, release);
   // Typed entries, post-release ones held until live, in NEED_ORDER.
   // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
-  // With the option: an auditor's finding counts under its audited chat's repo, as Me counts it.
+  // An auditor's finding counts under its audited chat's repo, as Me counts it.
   const placed = (need) => {
-    if (!options.findingRepo || !need.auditedChat) return need;
+    if (!need.auditedChat) return need;
     const state = workItems?.[need.auditedChat];
     const place = needPlace(need.auditedChat, state, { ...options, workItems, apps, chats });
     return place.repo ? { ...need, repo: place.repo, app: place.repo } : need;
@@ -429,8 +428,8 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
     }
   if (rules) mergeTwins(needs);
   // Entry history: each entry's stable id, its history, and whether it is being rewritten.
-  if (options.history === true) withHistory(needs, workItems);
-  if (options.settles === true) withSettleKeys(needs);
+  withHistory(needs, workItems);
+  withSettleKeys(needs);
   // In NEED_ORDER (needTypes.mjs).
   needs.sort(byNeedOrder);
   // soonest back first.

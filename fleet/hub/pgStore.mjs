@@ -477,7 +477,7 @@ async function transaction(
 /**
  * The store: read / save / change / importOnce (the backfill) / onChange / prune / close, as
  * notesDb, except that writes return promises. Loads the document from Postgres first.
- * @param {{ pool: Pool, log?: (message: string, fields?: Record<string, unknown>) => void, historyKeepMs?: number, queryTimeoutMs?: number, timer?: Timer, hashHistory?: boolean }} options
+ * @param {{ pool: Pool, log?: (message: string, fields?: Record<string, unknown>) => void, historyKeepMs?: number, queryTimeoutMs?: number, timer?: Timer }} options
  */
 export async function openPgStore({
   pool: given,
@@ -485,14 +485,11 @@ export async function openPgStore({
   historyKeepMs = HISTORY_KEEP_MS,
   queryTimeoutMs = QUERY_TIMEOUT_MS,
   timer = realTimer,
-  hashHistory = true,
 }) {
   // A merge only asks whether a value equals an earlier one. An entry can be a whole chat's Work
   // Items (megabytes), so the texts themselves would fill the heap on a busy morning.
   const remembered = (/** @type {string | null} */ value) =>
-    value === null || !hashHistory
-      ? value
-      : NodeCrypto.createHash("sha256").update(value).digest("base64");
+    value === null ? value : NodeCrypto.createHash("sha256").update(value).digest("base64");
   /** @type {Pool} */
   const pool = guardPool(given, { timeoutMs: queryTimeoutMs, timer });
   const loaded = await loadDocument(pool);

@@ -17,11 +17,9 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
-import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { forkParked } from "../serverActivation.ts";
 import { hubOrigin } from "./FleetHubReporter.ts";
-import { FLEET_ASK_SETTLES_FLAG, releaseFlagOn } from "./fleetReleaseFlags.ts";
 
 // The hub reads only a plain "approved"; anything longer can't be one and stays on this machine.
 const MAX_TYPED = 40;
@@ -168,9 +166,8 @@ export const layer = Layer.effect(
   FleetHubSpoke,
   Effect.gen(function* () {
     const hub = yield* hubOrigin;
-    const { devUrl } = yield* ServerConfig.ServerConfig;
     const off = { tell: tellNobody };
-    if (hub === null || !releaseFlagOn(FLEET_ASK_SETTLES_FLAG, devUrl !== undefined)) return off;
+    if (hub === null) return off;
     const machineKey = yield* Effect.sync(() => {
       try {
         return ensureMachineKey();

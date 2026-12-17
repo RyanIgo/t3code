@@ -3,7 +3,7 @@ import { Option, Schema } from "effect";
 import { createHubResource } from "../hubResource";
 import { postHub } from "../hubPost";
 import { bestChat, chatWhere } from "./chatPresence";
-import { type Hotfix, type PhoneNow, TicketSummarySchema } from "../phoneNow/phoneNowData";
+import { type Hotfix, TicketSummarySchema } from "../phoneNow/phoneNowData";
 import { changeWorkItems } from "../workItems/workItemsStore";
 
 /**
@@ -390,68 +390,6 @@ export function agentLine(agent: Agent, nowMs = Date.now()): string {
 export function agentWhere(agent: Agent, nowMs = Date.now()): string | null {
   const chat = agentChat(agent, nowMs);
   return chat ? chatWhere(chat) : null;
-}
-
-export interface WaitingChip {
-  readonly label: string;
-  readonly tone: "red" | "amber" | "purple";
-}
-
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
-
-/**
- * What waits on Rigo in one repo, as chips for its card: raised needs by kind, questions to
- * answer, checks to test and tickets waiting on him. `total` sorts the cards.
- */
-export function waitingFor(
-  app: string,
-  phone: PhoneNow,
-  repo: Pick<HomeRepo, "tickets" | "roster"> | undefined,
-): { readonly chips: ReadonlyArray<WaitingChip>; readonly total: number; readonly red: number } {
-  const chips: WaitingChip[] = [];
-  let total = 0;
-  let red = 0;
-  const add = (count: number, label: string, tone: WaitingChip["tone"]) => {
-    if (count === 0) return;
-    chips.push({ label, tone });
-    total += count;
-    if (tone === "red") red += count;
-  };
-  const needs = phone.needs.filter((need) => need.app === app);
-  const deploys = needs.filter((need) => need.deploy !== undefined).length;
-  const approvals = needs.filter((need) => need.deploy === undefined && need.kind === "approval");
-  const stuck = needs.filter(
-    (need) =>
-      need.deploy === undefined &&
-      need.deployed === undefined &&
-      (need.kind === "stuck" || need.kind === "issue"),
-  ).length;
-  add(deploys, plural(deploys, "failed deploy"), "red");
-  add(approvals.length, plural(approvals.length, "approval"), "red");
-  add(stuck, `${stuck} stuck`, "red");
-  const questions =
-    phone.asks.filter((ask) => ask.app === app).length +
-    needs.filter(
-      (need) => need.deploy === undefined && need.kind === "question" && need.where === "computer",
-    ).length;
-  add(questions, plural(questions, "question"), "purple");
-  const checks = phone.toTest
-    .filter((row) => row.app === app)
-    .reduce((sum, row) => sum + row.toTest, 0);
-  add(checks, plural(checks, "check to test", "checks to test"), "amber");
-  const tickets = (repo?.tickets ?? []).filter((ticket) => ticket.state === "you");
-  for (const ticket of tickets)
-    add(
-      1,
-      ticket.who ? `1 ticket: ${ticket.who}` : "1 ticket",
-      ticket.type === "hotfix" ? "red" : "amber",
-    );
-  const agentsWaiting = (repo?.roster ?? []).filter(
-    (agent) => agentLook(agent) === "waiting",
-  ).length;
-  add(agentsWaiting, `${plural(agentsWaiting, "agent")} waiting`, "amber");
-  return { chips, total, red };
 }
 
 /** A lane with one item moved from `from` to `to` (drag to reorder). */

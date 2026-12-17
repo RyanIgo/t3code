@@ -11,9 +11,7 @@ import {
   ticketNext,
   urgentRowLink,
   titleFromSaid,
-  type ToTestRow,
   testGroupLines,
-  toTestByChat,
   type UrgentRow,
   withoutSnoozedRows,
 } from "./phoneNowData";
@@ -172,29 +170,6 @@ describe("a ticket from the panel (#13)", () => {
     expect(onMachine("igo-dell")).toBe("on igo-dell");
     expect(onMachine(null)).toBe("machine not reported");
     expect(onMachine(undefined)).toBe("machine not reported");
-  });
-});
-
-describe("Ready to test by chat (#14)", () => {
-  const row = (threadId: string, number: number, machine?: string): ToTestRow => ({
-    id: `${threadId}:${number}`,
-    threadId,
-    environmentId: "e1",
-    chat: `Chat ${threadId}`,
-    app: "Precon",
-    ...(machine ? { machine } : {}),
-    item: { id: `i${number}`, number, title: `Item ${number}` },
-    toTest: 1,
-  });
-
-  it("puts each chat's items under one header, chats in first-seen order", () => {
-    const groups = toTestByChat([row("a", 1, "hp-igo"), row("b", 4), row("a", 2, "hp-igo")]);
-    expect(
-      groups.map((group) => [group.chat, group.machine, group.rows.map((r) => r.item.number)]),
-    ).toEqual([
-      ["Chat a", "hp-igo", [1, 2]],
-      ["Chat b", null, [4]],
-    ]);
   });
 });
 

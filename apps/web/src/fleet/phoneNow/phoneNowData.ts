@@ -5,7 +5,6 @@ import {
   type HeldItem,
   type Hotfix,
   type Need,
-  type NeedType,
   type NeedLink,
   needLink,
   type NeedsCount,
@@ -13,8 +12,6 @@ import {
   needSource,
   type Reminder,
   type RowSnooze,
-  type SnoozedNeed,
-  type SnoozedTicket,
   type ToTestRow,
   useNeeds,
 } from "../needs/needsData";
@@ -24,8 +21,6 @@ export type {
   HeldItem,
   Hotfix,
   RowSnooze,
-  SnoozedNeed,
-  SnoozedTicket,
   TicketSummary,
   ToTestRow,
 } from "../needs/needsData";
@@ -41,17 +36,12 @@ export interface PhoneNow {
   readonly snoozed: number;
   /** #95: the one Needs you number; older hubs leave it out. */
   readonly count?: NeedsCount | undefined;
-  readonly snoozedNeeds: ReadonlyArray<SnoozedNeed>;
   readonly asks: ReadonlyArray<Ask>;
   readonly hotfixes: ReadonlyArray<Hotfix>;
-  readonly snoozedTickets?: ReadonlyArray<SnoozedTicket> | undefined;
   readonly rowSnoozes?: ReadonlyArray<RowSnooze> | undefined;
   readonly toTest: ReadonlyArray<ToTestRow>;
   readonly held?: ReadonlyArray<HeldItem> | undefined;
   readonly reminders?: ReadonlyArray<Reminder> | undefined;
-  /** The Needs you types' order and the roles first within one; hubs with the types off leave them out. */
-  readonly typeOrder?: ReadonlyArray<NeedType> | undefined;
-  readonly firstRoles?: ReadonlyArray<string> | undefined;
 }
 
 /** The phone's view of the Needs you read. */
@@ -60,16 +50,12 @@ function phoneNowOf(list: NeedsList): PhoneNow {
     needs: list.needs.filter((need) => need.question === undefined),
     snoozed: list.snoozed,
     count: list.count,
-    snoozedNeeds: list.snoozedNeeds ?? [],
     asks: list.asks ?? [],
     hotfixes: list.hotfixes ?? [],
-    snoozedTickets: list.snoozedTickets ?? [],
     rowSnoozes: list.rowSnoozes ?? [],
     toTest: list.toTest ?? [],
     held: list.held ?? [],
     reminders: list.reminders ?? [],
-    typeOrder: list.typeOrder,
-    firstRoles: list.firstRoles,
   };
 }
 
@@ -294,29 +280,6 @@ export interface TestChat {
   readonly agent: string | null;
   readonly machine: string | null;
   readonly rows: ReadonlyArray<ToTestRow>;
-}
-
-/**
- * Ready to test grouped by where it came from (#14): one group per chat, in the order the chats
- * first appear, its items in the hub's order under it.
- */
-export function toTestByChat(rows: ReadonlyArray<ToTestRow>): ReadonlyArray<TestChat> {
-  const groups = new Map<string, TestChat & { rows: ToTestRow[] }>();
-  for (const row of rows) {
-    const group = groups.get(row.threadId);
-    if (group) group.rows.push(row);
-    else
-      groups.set(row.threadId, {
-        threadId: row.threadId,
-        environmentId: row.environmentId,
-        chat: row.chat,
-        app: row.app,
-        agent: row.agent ?? null,
-        machine: row.machine ?? null,
-        rows: [row],
-      });
-  }
-  return [...groups.values()];
 }
 
 /**

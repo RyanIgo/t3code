@@ -48,9 +48,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { useOnHub } from "../../fleet/onHub";
-import { PHONE_FIXES_FLAG } from "../../fleet/phoneFixes";
 import { PhoneItemsButton } from "../../fleet/phoneItems/PhoneItemsButton";
-import { useReleaseFlag } from "../../fleet/releaseFlags";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -100,8 +98,7 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const gt = useGT();
   // Fleet fork: on a phone the chat's name gets the bar; the machine, repo and origin step aside.
-  const onHub = useOnHub();
-  const nameFirst = useReleaseFlag(PHONE_FIXES_FLAG) && onHub;
+  const nameFirst = useOnHub();
   const asideOnPhone = nameFirst ? "max-md:hidden" : "";
   // The breadcrumb above already names the repo, so the header stops repeating it.
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;

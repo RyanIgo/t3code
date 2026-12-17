@@ -6,11 +6,9 @@ import {
   asksIn,
   batchesIn,
   groupPart,
-  listRows,
   needWord,
   oneList,
   repoPart,
-  rowsOrder,
   wordChips,
   wordsText,
   type ListContext,
@@ -175,30 +173,6 @@ describe("the one waiting-on-you list", () => {
     expect(batchesIn(sp)).toBe(1);
     expect(repoPart(list, "Precon").total).toBe(0);
     expect(groupPart(sp, "agent:developer")).toBeNull();
-  });
-});
-
-describe("the list laid out with a screen's rows", () => {
-  it("puts each row once, in the list's order, and leaves out entries with no row", () => {
-    const list = oneList(
-      [
-        needOf({ id: "a", threadId: "sp-dev", app: "SharePoint connector" }),
-        needOf({ id: "b", threadId: "sp-dev", app: "SharePoint connector" }),
-        needOf({ id: "c", threadId: "dp-fe", app: "Dev platform", kind: "stuck" }),
-      ],
-      [testOf("dp-fe", 126)],
-      context,
-    );
-    // The two questions share their chat's row; a test card has no row here.
-    const laid = listRows(list, (entry) =>
-      entry.need
-        ? entry.need.kind === "question"
-          ? { key: `asks:${entry.threadId}`, row: entry.threadId }
-          : { key: entry.key, row: entry.key }
-        : null,
-    );
-    expect(rowsOrder(laid)).toEqual(["need:c", "asks:sp-dev"]);
-    expect(laid[0]?.groups[0]?.group.total).toBe(2);
   });
 });
 

@@ -21,7 +21,7 @@ export interface FeedbackTarget {
 }
 
 /**
- * Fleet fork: the Feedback sub-screen (flag 84ca802419d4), opened only from an entry's one
+ * Fleet fork: the Feedback sub-screen, opened only from an entry's one
  * Feedback button: Respond, Enough to decide but could be better, or Fix this option.
  */
 export function EntryFeedback(props: {

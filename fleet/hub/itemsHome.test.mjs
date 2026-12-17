@@ -92,13 +92,12 @@ describe("a chat no machine reports any more (#186)", () => {
   it("is named by its newest open Work Item, only when its title is gone", () => {
     let a = step(emptyItems(), { op: "create", title: "Bid split" }, "2026-12-04T10:00:00Z");
     a = step(a, { op: "create", title: "Phone layout" }, "2026-12-04T10:00:01Z");
-    const row = (chats, options) =>
-      itemsHome({ a }, chats, Date.parse("2026-12-04T12:00:00Z"), null, options).repos[0].chats[0];
-    expect(row(new Map(), { about: true })).toMatchObject({
+    const row = (chats) =>
+      itemsHome({ a }, chats, Date.parse("2026-12-04T12:00:00Z")).repos[0].chats[0];
+    expect(row(new Map())).toMatchObject({
       chat: null,
       about: { number: 2, title: "Phone layout" },
     });
-    expect(row(new Map([["a", { title: "Precon" }]]), { about: true })).not.toHaveProperty("about");
-    expect(row(new Map(), {})).not.toHaveProperty("about");
+    expect(row(new Map([["a", { title: "Precon" }]]))).not.toHaveProperty("about");
   });
 });

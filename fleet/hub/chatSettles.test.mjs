@@ -1,5 +1,5 @@
 // What Rigo settles in a chat closes its entry: a recorded decision, a pop-up, a deleted chat and
-// a typed "approved" (hub flag askSettles).
+// a typed "approved".
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -23,7 +23,7 @@ const ask = {
   changes: "The button's color",
 };
 let id = 0;
-const write = (state, body, minute, { by = "agent", flags = { askSettles: true }, ...more } = {}) =>
+const write = (state, body, minute, { by = "agent", ...more } = {}) =>
   changeItems(state, body, {
     at: t(minute),
     by,
@@ -31,7 +31,6 @@ const write = (state, body, minute, { by = "agent", flags = { askSettles: true }
     actor: DEV,
     owner: DEV,
     role: by === "agent" ? "dev" : "rigo",
-    hubFlags: { entryHistory: true, ...flags },
     ...more,
   });
 const ok = (...args) => {
@@ -106,12 +105,6 @@ describe("items decided closes the question it answers", () => {
     const allow = ok(start(), { op: "mode", mode: "realtime", why: "Faster", rec: "Allow" }, 1);
     expect(openAsksOf(write(allow, decided(), 2).state)).toHaveLength(1);
   });
-
-  it("closes nothing with the flag off", () => {
-    const result = write(ok(start(), question(), 1), decided(), 2, { flags: {} });
-    expect(openAsksOf(result.state)).toHaveLength(1);
-    expect(result.settles).toBeUndefined();
-  });
 });
 
 describe("a pop-up answered in the chat", () => {
@@ -130,8 +123,7 @@ describe("a pop-up answered in the chat", () => {
 
   it("closes nothing unless one filed entry matches, and tags the chat's asks instead", () => {
     const entry = { threadId: DEV, item: { id: "i" }, at: t(1) };
-    const tag = (state) =>
-      tagMaybeSettled([entry], new Map(), { popupAt: () => state.popupAt })[0].maybeSettled;
+    const tag = (state) => tagMaybeSettled([entry], new Map(), () => state.popupAt)[0].maybeSettled;
     const one = ok(start(), question(), 1);
     expect(tag(one)).toBe(false);
     const twice = ok(one, question(undefined, "#2"), 2);
@@ -398,7 +390,6 @@ describe("the same question asked twice in one chat", () => {
     const from = { op: "ask-general", questions: [again], fromChat: true };
     expect(openAsksOf(ok(filed, from, 2))).toHaveLength(1);
     expect(openAsksOf(ok(filed, { op: "chat-asks", questions: [again] }, 2))).toHaveLength(1);
-    expect(openAsksOf(ok(filed, from, 2, { flags: {} }))).toHaveLength(2);
   });
 
   it("tells the end-of-turn check everything filed, settled this turn included", () => {

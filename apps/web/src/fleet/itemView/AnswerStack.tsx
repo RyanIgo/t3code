@@ -5,9 +5,7 @@ import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
-import { ENTRY_HISTORY_FLAG } from "../needs/entryFeedback.logic";
 import { failToast } from "../phoneNow/phoneParts";
-import { useReleaseFlag } from "../releaseFlags";
 import { FeedbackForm } from "../ticketView/FeedbackForm";
 import { recordDraft } from "../ticketView/recordDraft";
 import { ResponseArea } from "../ticketView/ResponseArea";
@@ -236,14 +234,13 @@ function AskForm(props: {
 }) {
   const { ask, draft, onDraft } = props;
   const [feedback, setFeedback] = useState(false);
-  const entries = useReleaseFlag(ENTRY_HISTORY_FLAG);
-  const canFeedback = feedbackChange(ask, FEEDBACK_SHORTS[0]!, "", entries) !== null;
+  const canFeedback = feedbackChange(ask, FEEDBACK_SHORTS[0]!, "") !== null;
   if (feedback)
     return (
       <FeedbackForm
         onCancel={() => setFeedback(false)}
         onSend={async (short, note) => {
-          const change = feedbackChange(ask, short, note, entries);
+          const change = feedbackChange(ask, short, note);
           if (!change) return;
           await changeWorkItems(props.threadId, change);
           await props.onSaved?.();

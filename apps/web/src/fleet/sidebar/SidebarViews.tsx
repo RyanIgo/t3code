@@ -6,14 +6,7 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as Schema from "effect/Schema";
-import {
-  CircleAlertIcon,
-  CircleCheckIcon,
-  CircleHelpIcon,
-  GripVerticalIcon,
-  PinOffIcon,
-  TicketIcon,
-} from "lucide-react";
+import { GripVerticalIcon, PinOffIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -23,11 +16,9 @@ import { cn } from "~/lib/utils";
 
 import { useOpenItem } from "../desktopHome/desktopParts";
 import { reviewGroups, useReviewRows } from "../reviewQueue/reviewQueueData";
-import type { UrgentRow } from "../phoneNow/phoneNowData";
 import { type PinnedThreadRef, usePinnedChats } from "./pinnedChats";
-import { compactNeed, type NeedIcon, pinContext } from "./sidebarViews.logic";
+import { pinContext } from "./sidebarViews.logic";
 import { fleetChatOf, useHubSidebar } from "./fleetSidebarData";
-import { useReleaseFlag } from "../releaseFlags";
 
 const SidebarView = Schema.Literals(["needs", "pinned", "repos"]);
 export type SidebarView = typeof SidebarView.Type;
@@ -105,13 +96,12 @@ export interface PinnedChatInfo {
   readonly unread: boolean;
 }
 
-const PIN_CONTEXT_FLAG = "96b487c75e3c";
-
 const pinKey = (ref: PinnedThreadRef) =>
   scopedThreadKey(scopeThreadRef(ref.environmentId as never, ref.threadId as never));
 
 /**
- * The Pinned view: the chats you pinned, in your order (drag to sort), each with its status dot.
+ * The Pinned view: the chats you pinned, in your order (drag to sort), each with its status dot
+ * and, under its name, its repo and what kind of chat it is.
  * `chats` maps a scoped thread key to the chat as the sidebar knows it.
  */
 export function PinnedList(props: {
@@ -120,8 +110,6 @@ export function PinnedList(props: {
   readonly onOpen: (ref: PinnedThreadRef) => void;
 }) {
   const { pins, reorder, unpin } = usePinnedChats();
-  // Each pinned chat says which repo it's in and what kind of chat it is, under its name.
-  const showContext = useReleaseFlag(PIN_CONTEXT_FLAG);
   const hub = useHubSidebar();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const ids = pins.map(pinKey);
@@ -154,9 +142,7 @@ export function PinnedList(props: {
               key={ids[index]}
               id={ids[index]!}
               info={props.chats.get(ids[index]!) ?? null}
-              context={
-                showContext ? pinContext(fleetChatOf(hub, pin.environmentId, pin.threadId)) : null
-              }
+              context={pinContext(fleetChatOf(hub, pin.environmentId, pin.threadId))}
               active={props.activeKey === ids[index]}
               onOpen={() => props.onOpen(pin)}
               onUnpin={() => void unpin(pin).catch(() => undefined)}
@@ -313,71 +299,5 @@ export function AgentsWorkingMeter(props: {
         </div>
       </PopoverPopup>
     </Popover>
-  );
-}
-
-const NEED_ICONS: Record<NeedIcon, typeof CircleHelpIcon> = {
-  question: CircleHelpIcon,
-  approval: CircleCheckIcon,
-  problem: CircleAlertIcon,
-  ticket: TicketIcon,
-};
-
-/** Needs you as one line per row: an icon and a short title; the words are in the hover text. */
-export function NeedIconRows(props: {
-  readonly rows: ReadonlyArray<{ readonly key: string; readonly row: UrgentRow }>;
-  readonly openKey: string | null;
-  readonly onOpen: (key: string) => void;
-  /** Draw nothing with no rows (a group that only has test cards). */
-  readonly hideEmpty?: boolean;
-}) {
-  if (props.rows.length === 0)
-    return props.hideEmpty ? null : (
-      <p className="px-2 py-1 text-xs text-muted-foreground">Nothing needs you right now.</p>
-    );
-  return (
-    <ul className="flex flex-col">
-      {props.rows.map(({ key, row }) => {
-        const view = compactNeed(row);
-        const Icon = NEED_ICONS[view.icon];
-        return (
-          <li key={key}>
-            <SharedTooltipTrigger
-              side="right"
-              label={
-                <span className="whitespace-pre-line">
-                  {[view.title, view.hover].filter(Boolean).join("\n")}
-                </span>
-              }
-              render={
-                <button
-                  type="button"
-                  aria-current={props.openKey === key ? "true" : undefined}
-                  onClick={() => props.onOpen(key)}
-                  className={cn(
-                    "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60 in-data-[fleet-touch]:min-h-12",
-                    props.openKey === key && "bg-accent",
-                  )}
-                />
-              }
-            >
-              <Icon
-                aria-label={view.icon}
-                className={cn("size-3.5 shrink-0", view.red ? "text-destructive" : "text-warning")}
-              />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{view.title}</span>
-                {/* A finger has no hover: on the phone the hover words are a muted second line. */}
-                {view.hover ? (
-                  <span className="hidden truncate text-xs text-muted-foreground in-data-[fleet-touch]:block">
-                    {view.hover.replaceAll("\n", " · ")}
-                  </span>
-                ) : null}
-              </span>
-            </SharedTooltipTrigger>
-          </li>
-        );
-      })}
-    </ul>
   );
 }

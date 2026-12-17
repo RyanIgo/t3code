@@ -1,6 +1,4 @@
 import { useOnHub } from "../onHub";
-import { PHONE_FIXES_FLAG } from "../phoneFixes";
-import { useReleaseFlag } from "../releaseFlags";
 
 /**
  * Fleet fork: a strip of the page's own color along the top edge. iOS 26 blurs and fades whatever
@@ -9,8 +7,7 @@ import { useReleaseFlag } from "../releaseFlags";
  * keeps a height of its own: the empty 12px above the header's text and buttons.
  */
 export function PhoneStatusBar() {
-  const on = useReleaseFlag(PHONE_FIXES_FLAG);
-  if (!useOnHub() || !on) return null;
+  if (!useOnHub()) return null;
   return (
     <div
       aria-hidden

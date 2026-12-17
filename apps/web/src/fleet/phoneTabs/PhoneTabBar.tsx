@@ -13,8 +13,6 @@ import { showHomeChats } from "../desktopHome/homeSidebar";
 import { useOneList } from "../needs/OneList";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
-import { PHONE_FIXES_FLAG } from "../phoneFixes";
-import { useReleaseFlag } from "../releaseFlags";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { phoneTab } from "./phoneTabs";
 import { usePhoneTyping } from "./usePhoneTyping";
@@ -40,7 +38,6 @@ export function PhoneTabBar() {
   // The badge is the one list's number, the same as Me, and the only number on the bar.
   const badge = useOneList().total;
   const typing = usePhoneTyping();
-  const phoneFixes = useReleaseFlag(PHONE_FIXES_FLAG);
   const shown = isMobile && onHub && !typing;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the page CSS to leave room for the bar while it shows
@@ -49,12 +46,12 @@ export function PhoneTabBar() {
     // "svh" also shortens the phone chat column (h-svh), so its send row clears the bar.
     const root = document.documentElement;
     root.setAttribute(ROOM_ATTRIBUTE, "svh");
-    root.toggleAttribute(SNUG_ATTRIBUTE, phoneFixes);
+    root.setAttribute(SNUG_ATTRIBUTE, "");
     return () => {
       root.removeAttribute(ROOM_ATTRIBUTE);
       root.removeAttribute(SNUG_ATTRIBUTE);
     };
-  }, [shown, phoneFixes]);
+  }, [shown]);
 
   if (!shown) return null;
   const active = phoneTab(pathname);

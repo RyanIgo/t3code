@@ -5,13 +5,12 @@ import { needsList } from "./needs.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
-// Entry history (hub flag entryHistory): every Needs you entry keeps its history with its item,
+// Entry history: every Needs you entry keeps its history with its item,
 // has a stable id, and takes Rigo's Feedback (respond, could be better, fix this option).
 const now = Date.parse("2026-12-15T18:00:00.000Z");
 const t = (minute) => `2026-12-15T17:${String(minute).padStart(2, "0")}:00.000Z`;
-const flags = { hubFlags: { entryHistory: true } };
-const agent = (id, minute) => ({ at: t(minute), by: "agent", id, ...flags });
-const rigo = (id, minute) => ({ at: t(minute), by: "Rigo", id, ...flags });
+const agent = (id, minute) => ({ at: t(minute), by: "agent", id });
+const rigo = (id, minute) => ({ at: t(minute), by: "Rigo", id });
 const chats = new Map([["dev", { title: "Materials: developer" }]]);
 
 const question = {
@@ -31,8 +30,7 @@ function asked() {
   state = changeItems(state, question, agent("q1", 1)).state;
   return state;
 }
-const listed = (state) =>
-  needsList({ dev: state }, chats, now, new Map(), [], { history: true }).needs;
+const listed = (state) => needsList({ dev: state }, chats, now, new Map(), []).needs;
 
 describe("entry history: what happened to each entry, kept with its item", () => {
   it("logs raised, snoozed and answered, and the list shows them under a stable id", () => {
@@ -46,8 +44,7 @@ describe("entry history: what happened to each entry, kept with its item", () =>
     ).state;
     // the same id on the next read
     expect(
-      needsList({ dev: state }, chats, Date.parse(t(40)), new Map(), [], { history: true }).needs[0]
-        .entryId,
+      needsList({ dev: state }, chats, Date.parse(t(40)), new Map(), []).needs[0].entryId,
     ).toBe("dev:q-q1");
     state = changeItems(
       state,
@@ -94,20 +91,6 @@ describe("entry history: what happened to each entry, kept with its item", () =>
     ).state;
     // Rigo parking it leaves what was raised behind, folded away with the item
     expect(listed(state)).toEqual([]);
-  });
-
-  it("writes nothing with the flag off", () => {
-    let state = changeItems(
-      emptyItems(),
-      { op: "create", title: "Search" },
-      {
-        at: t(0),
-        by: "Rigo",
-        id: "c1",
-      },
-    ).state;
-    state = changeItems(state, question, { at: t(1), by: "agent", id: "q1" }).state;
-    expect(state.items[0].entryLog).toBeUndefined();
   });
 });
 
@@ -161,8 +144,7 @@ describe("Feedback on an entry", () => {
     expect(state.phoneWakes.at(-1).text).toMatch(/items reask #1 q-q1/);
     // it stays on the list (the phone's Answer tab too)
     expect(
-      needsView({ dev: state }, chats, [], now, {}, new Map(), [], { history: true }).asks[0]
-        .rewriting,
+      needsView({ dev: state }, chats, [], now, {}, new Map(), []).asks[0].rewriting,
     ).toBeTruthy();
     state = changeItems(
       state,
@@ -215,18 +197,9 @@ describe("Feedback on an entry", () => {
   });
 
   it("an entry raised before the log began still shows when it was raised", () => {
-    // Raised with the history off: nothing on its log, as for every entry older than the log.
-    let state = changeItems(
-      emptyItems(),
-      { op: "create", title: "Search" },
-      {
-        at: t(0),
-        by: "Rigo",
-        id: "c1",
-      },
-    ).state;
-    state = changeItems(state, question, { at: t(1), by: "agent", id: "q1" }).state;
-    expect(state.items[0].entryLog ?? []).toEqual([]);
+    // Nothing on its log, as for every entry older than the log.
+    let state = asked();
+    delete state.items[0].entryLog;
     const [need] = listed(state);
     expect(need.history).toEqual([
       expect.objectContaining({ at: t(1), by: "agent", what: "raised", text: question.text }),

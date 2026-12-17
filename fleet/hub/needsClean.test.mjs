@@ -215,7 +215,7 @@ describe("#152 the one list's rules", () => {
     });
     const extra = [finding("f1", "dev"), finding("f2", "helper"), finding("f3", "gone")];
     const parentOf = (threadId) => (threadId === "helper" ? "dev" : null);
-    const options = { clean: true, parentOf, findingRepo: true };
+    const options = { clean: true, parentOf };
     const list = needsList(workItems, chats, now, new Map(), extra, options);
     const repoOf = Object.fromEntries(list.needs.map((need) => [need.id, need.repo]));
     expect(repoOf).toMatchObject({ f1: "materials", f2: "materials" });

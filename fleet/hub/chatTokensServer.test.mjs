@@ -443,7 +443,6 @@ describe("#88 when the key store can't be written (flag on)", () => {
 // What Rigo did in a chat counts only from the machine that has it, under its own key, even while
 // chat tokens are only logged.
 describe.each(["on", "off"])("what Rigo typed, answered or deleted (chat tokens %s)", (tokens) => {
-  const FLAG = { HUB_FLAG_c4d4c7ec8059: "on" };
   const A = { authorization: `Bearer ${KEY_A}` };
   const THEIRS = asChat(DEV, chatToken(KEY_A, DEV));
   const write = (body) =>
@@ -485,7 +484,7 @@ describe.each(["on", "off"])("what Rigo typed, answered or deleted (chat tokens 
   };
   let hub;
   beforeAll(async () => {
-    hub = await startHub(tokens, { env: FLAG });
+    hub = await startHub(tokens);
     await hub.catalog([ENV_A, ENV_B]);
     await hub.report(ENV_A, KEY_A, [DEV]);
     await hub.report(ENV_B, KEY_B, [OTHER]);

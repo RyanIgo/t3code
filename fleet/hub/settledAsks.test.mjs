@@ -11,17 +11,15 @@ import { changeItems, emptyItems } from "./workItems.mjs";
 import { checkOp } from "./whoMay.mjs";
 
 const DEV = "dev-thread-0191";
-const on = { askSettles: true };
 const t = (minute) => `2026-12-17T10:${String(minute).padStart(2, "0")}:00.000Z`;
 let count = 0;
-const write = (state, body, by = "agent", hubFlags = on) =>
+const write = (state, body, by = "agent") =>
   changeItems(state, body, {
     at: t((count += 1)),
     by,
     id: `x${count}`,
     actor: DEV,
     owner: DEV,
-    hubFlags,
   });
 const ok = (...args) => {
   const result = write(...args);
@@ -57,7 +55,6 @@ const view = (workItems) =>
   needsView(workItems, new Map(), [], now, {}, new Map(), [], {
     clean: true,
     rules: true,
-    settles: true,
   });
 const needs = (state) => view({ [DEV]: state }).needs;
 const settle = (state, entry, by = "Rigo") => write(state, { op: "ask-settled", entry }, by);
@@ -100,17 +97,6 @@ describe("steps on an ask", () => {
     const many = Array.from({ length: 11 }, (_, n) => ({ text: `Step ${n}` }));
     expect(write(state, question({ steps: many })).error).toMatch(/At most 10/);
   });
-
-  it("is left out while the flag is off", () => {
-    const state = changeItems(start(), question({ steps }), {
-      at: t(30),
-      by: "agent",
-      id: "q",
-      actor: DEV,
-      owner: DEV,
-    }).state;
-    expect(state.items[0].comments[0].steps).toBeUndefined();
-  });
 });
 
 describe("Already answered", () => {
@@ -141,7 +127,7 @@ describe("Already answered", () => {
     const state = changeItems(
       start(),
       { op: "remove", item: "#1", why: "A duplicate" },
-      { at: t(20), by: "agent", id: "a", actor: DEV, owner: DEV, role: "dev", hubFlags: on },
+      { at: t(20), by: "agent", id: "a", actor: DEV, owner: DEV, role: "dev" },
     ).state;
     const [need] = needs(state);
     const after = settle(state, need.settleKey).state;
@@ -201,7 +187,7 @@ describe("Already answered", () => {
       now,
       new Map(),
       [],
-      { clean: true, rules: true, settles: true },
+      { clean: true, rules: true },
     ).needs;
     expect(listed).toHaveLength(1);
     const [first] = listed;
@@ -222,10 +208,9 @@ it("finds a raised entry by its own key, which holds a time", () => {
   expect(findEntry(state, `${DEV}:${key}`)?.key).toBe(key);
 });
 
-it("tags a release ask as maybe settled once Rigo wrote after it, with the flag", () => {
+it("tags a release ask as maybe settled once Rigo wrote after it", () => {
   const entry = { threadId: DEV, item: null, batch: "next-3", at: t(1) };
   const threads = new Map([[DEV, { latestUserAuthoredMessageAt: t(5) }]]);
-  const tagged = (options) => tagMaybeSettled([entry], threads, options)[0].maybeSettled;
-  expect(tagged({ releases: true })).toBe(true);
-  expect(tagged()).toBe(false);
+  expect(tagMaybeSettled([entry], threads)[0].maybeSettled).toBe(true);
+  expect(tagMaybeSettled([entry], new Map())[0].maybeSettled).toBe(false);
 });

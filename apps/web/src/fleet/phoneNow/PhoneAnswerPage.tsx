@@ -14,16 +14,13 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import { chatHref, itemHref } from "../fleetLinks";
-import { ME_LIST_FLAG } from "../meList/meList.logic";
 import { StepList } from "../meList/StepList";
 import { NeedLinks } from "../needs/NeedLinks";
 import { EntryFeedback, EntryHistoryList, RewritingTag } from "../needs/EntryFeedback";
-import { ENTRY_HISTORY_FLAG } from "../needs/entryFeedback.logic";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { needContext, needSourceText, refreshNeeds } from "../needs/needsData";
 import { NeedTypeBadge } from "../needs/NeedTypeBadge";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
-import { useReleaseFlag } from "../releaseFlags";
 import { useScreenNow } from "../useScreenNow";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useRepoHref } from "../useRepoLinks";
@@ -32,9 +29,6 @@ import { changeWorkItems } from "../workItems/workItemsStore";
 import { choiceOf } from "./answerCard.logic";
 import { type Ask, asksByChat, usePhoneNow } from "./phoneNowData";
 import { failToast, PhoneTopBar } from "./phoneParts";
-
-/** The app takes the left half of the screen; the card sits at the left edge. */
-const LEFT_CARD_FLAG = "ff23cffe3e5b";
 
 const refresh = () => refreshNeeds();
 
@@ -147,15 +141,12 @@ export function AnswerRun(props: {
   readonly end?: ReactNode;
   readonly onDone?: () => void;
 }) {
-  const leftCard = useReleaseFlag(LEFT_CARD_FLAG);
-  const meList = useReleaseFlag(ME_LIST_FLAG);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [answered, setAnswered] = useState<ReadonlyArray<string>>([]);
   const [choice, setChoice] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   // Entry history: the Feedback sub-screen, the history list and the Being rewritten tag.
-  const history = useReleaseFlag(ENTRY_HISTORY_FLAG);
   const [feedbackFor, setFeedbackFor] = useState<string | null>(null);
   const now = useScreenNow();
   const repoHref = useRepoHref().href;
@@ -164,7 +155,7 @@ export function AnswerRun(props: {
   );
   const left = props.asks.filter((ask) => !skipped.has(ask.id));
   const ask = left[0] ?? null;
-  const feedbackOpen = history && ask !== null && feedbackFor === ask.id && Boolean(ask.entryId);
+  const feedbackOpen = ask !== null && feedbackFor === ask.id && Boolean(ask.entryId);
   const total = props.asks.length + answered.length;
   const position = answered.length + (props.asks.length - left.length) + 1;
 
@@ -281,8 +272,8 @@ export function AnswerRun(props: {
             <div
               className={cn(
                 "flex flex-col gap-3",
+                // The app takes the left half of the screen; the card sits at the left edge.
                 props.desktop && "w-full max-w-[400px] rounded-2xl border bg-card p-4",
-                props.desktop && !leftCard && "mx-auto",
               )}
             >
               {/* Answers count as Rigo's only once this device is signed in. */}
@@ -309,12 +300,12 @@ export function AnswerRun(props: {
                     {/* Who is asking, in full: repo › agent › Work Item. */}
                     <span className="min-w-0">{needContext(ask)}</span>
                     {ask.maybeSettled ? <MaybeSettledTag /> : null}
-                    {history && ask.rewriting ? <RewritingTag /> : null}
+                    {ask.rewriting ? <RewritingTag /> : null}
                   </p>
                   <h1 className="text-lg leading-snug font-semibold wrap-anywhere whitespace-pre-wrap">
                     {ask.text}
                   </h1>
-                  {history && ask.rewriting ? (
+                  {ask.rewriting ? (
                     <p className="text-xs text-muted-foreground">
                       Sent back to rewrite "{ask.rewriting.option}": {ask.rewriting.why}
                     </p>
@@ -331,7 +322,7 @@ export function AnswerRun(props: {
                     </p>
                   ) : null}
                   <NeedLinks links={ask.links} />
-                  {meList && ask.steps && ask.steps.length > 0 ? (
+                  {ask.steps && ask.steps.length > 0 ? (
                     <StepList entry={ask.id} steps={ask.steps} />
                   ) : null}
                   {ask.options.length > 0 ? (
@@ -426,14 +417,12 @@ export function AnswerRun(props: {
                       <OpenNeedLink key={link.label} link={link} look="text" />
                     ))}
                   </nav>
-                  {history && ask.history ? (
-                    <EntryHistoryList history={ask.history} now={now} />
-                  ) : null}
+                  {ask.history ? <EntryHistoryList history={ask.history} now={now} /> : null}
                   <Button
                     variant="outline"
                     className="self-start"
                     onClick={() =>
-                      history && ask.entryId
+                      ask.entryId
                         ? setFeedbackFor(ask.id)
                         : toastManager.add({
                             type: "info",

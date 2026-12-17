@@ -10,8 +10,6 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useNowAfter } from "../../hooks/useDeadline";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
 import { useEnvironmentSessionState } from "../../state/session";
-import { PHONE_FIXES_FLAG } from "../phoneFixes";
-import { useReleaseFlag } from "../releaseFlags";
 import { useFleetNav } from "../fleetNavData";
 import { postHub } from "../hubPost";
 import { type AccountHealth, type HealthLevel, machineHealth } from "./machineHealthData";
@@ -93,7 +91,7 @@ function SidebarMachine(props: {
   readonly onOpen: () => void;
 }) {
   const { health } = useHealth(props.environmentId, props.label, props.providers);
-  const stale = useReleaseFlag(PHONE_FIXES_FLAG) && !props.connected;
+  const stale = !props.connected;
   const title = [
     props.label,
     ...(stale ? ["Not connected right now; last heard:"] : []),

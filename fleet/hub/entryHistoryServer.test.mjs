@@ -1,4 +1,4 @@
-// Entry history on the running hub (hub flag 84ca802419d4 on): Rigo's Feedback from his page,
+// Entry history on the running hub: Rigo's Feedback from his page,
 // never an agent's, and the feedback counted per agent for the weekly review.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -58,7 +58,6 @@ beforeAll(async () => {
         HUB_OWNERS: "rigo@example.com",
         HUB_GITHUB_TOKEN: "",
         HUB_WHO_MAY: "on",
-        HUB_FLAG_84ca802419d4: "on",
         // Not a chat-token test: tokens are off here (chatTokensServer covers them).
         HUB_CHAT_TOKENS: "off",
       },

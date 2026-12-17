@@ -11,9 +11,6 @@ import {
   type WaitingChat,
 } from "../phoneNeeds/phoneNeedsData";
 
-/** Release flag for the one Me list on the phone and the computer. */
-export const ME_LIST_FLAG = "ea0f5bfd9732";
-
 /**
  * Fleet fork: the Me list, one set of cards for the phone, the computer and a chat's Agent asks.
  * What the one list's number counts (every Needs you entry and test card) is a counted card, so

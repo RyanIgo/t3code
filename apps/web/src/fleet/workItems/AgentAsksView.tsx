@@ -6,9 +6,8 @@ import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 
 import { type CardOpeners, EntryCard } from "../meList/EntryCard";
-import { agentAskCards, ME_LIST_FLAG } from "../meList/meList.logic";
+import { agentAskCards } from "../meList/meList.logic";
 import { useNeeds } from "../needs/needsData";
-import { useReleaseFlag } from "../releaseFlags";
 import { useRepoLinks } from "../useRepoLinks";
 import { Linked } from "./LinkedText";
 import { agentAsksLine, type ItemComment, openAgentAsks, type WorkItem } from "./workItems";
@@ -21,16 +20,14 @@ const SKIP_ANSWER = "Skip / decide later";
  * the open questions the Me list doesn't have here (put off, or asked by another chat first).
  */
 function useChatAsks(asks: WorkItem | null, threadId: string) {
-  const on = useReleaseFlag(ME_LIST_FLAG);
   const { needs } = useNeeds();
   const open = openAgentAsks(asks);
-  if (!on) return { cards: [], rest: open, total: open.length, on };
   const cards = agentAskCards(needs, threadId);
   const shown = new Set(
     cards.flatMap((card) => (card.source.kind === "need" ? [card.source.need.question] : [])),
   );
   const rest = open.filter((question) => !shown.has(question.id));
-  return { cards, rest, total: cards.length + rest.length, on };
+  return { cards, rest, total: cards.length + rest.length };
 }
 
 /**
@@ -45,7 +42,7 @@ export function AgentAsksRow(props: {
   /** The phone's list: taller, rounder, like its item rows. */
   readonly phone?: boolean;
 }) {
-  const { total: open, on } = useChatAsks(props.asks, props.threadId);
+  const { total: open } = useChatAsks(props.asks, props.threadId);
   return (
     <button
       type="button"
@@ -62,7 +59,7 @@ export function AgentAsksRow(props: {
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold">Agent asks</span>
         <span className="block truncate text-2xs text-muted-foreground">
-          {on && open > 0 ? `${open} waiting on you` : agentAsksLine(props.asks)}
+          {open > 0 ? `${open} waiting on you` : agentAsksLine(props.asks)}
         </span>
       </span>
       {open > 0 ? (
@@ -146,7 +143,7 @@ export function AgentAsksView(props: {
   readonly onAnswer: (question: string, answer: string) => Promise<void>;
   readonly phone?: boolean;
 }) {
-  const { cards, rest: open, total, on } = useChatAsks(props.asks, props.threadId);
+  const { cards, rest: open, total } = useChatAsks(props.asks, props.threadId);
   const links = useRepoLinks();
   // The chat is already here, so its cards don't offer to open it.
   const openers: CardOpeners = {
@@ -178,10 +175,8 @@ export function AgentAsksView(props: {
           <h2 className="text-base font-semibold">Agent asks</h2>
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {on
-            ? "Everything this chat waits on you for that isn't on a numbered item."
-            : "Questions from this chat's agents that aren't about one item."}{" "}
-          Your answer is recorded as a decision; Skip keeps the question open.
+          Everything this chat waits on you for that isn't on a numbered item. Your answer is
+          recorded as a decision; Skip keeps the question open.
         </p>
       </div>
       <section>
@@ -191,7 +186,7 @@ export function AgentAsksView(props: {
         {total === 0 ? (
           <p className="text-muted-foreground">Nothing waiting on you here.</p>
         ) : (
-          <ul className={cn("flex flex-col gap-2", on && "max-w-2xl")}>
+          <ul className="flex max-w-2xl flex-col gap-2">
             {cards.map((card) => (
               <li key={card.key}>
                 <EntryCard card={card} computer={!props.phone} openers={openers} />

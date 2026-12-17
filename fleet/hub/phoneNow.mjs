@@ -214,8 +214,8 @@ export function needsView(
         });
     }
   }
-  if (options.history === true) withHistory(asks, workItems);
-  if (options.settles === true) withSettleKeys(asks);
+  withHistory(asks, workItems);
+  withSettleKeys(asks);
   // Entry rules: a question merged into its twin is answered there, so it isn't walked twice.
   if (options.rules === true) {
     const twins = new Set(needs.flatMap((need) => need.alsoFrom ?? []).map(twinKey));

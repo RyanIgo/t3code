@@ -10,7 +10,6 @@ import {
   signalHubChange,
 } from "../hubEvents";
 import { burstOf, burstTouchesChat, type HubBurst } from "../hubKeys";
-import { useReleaseFlag } from "../releaseFlags";
 import {
   openDeploy,
   optimisticItems,
@@ -49,8 +48,6 @@ interface Store {
   lastOkAt: number | null;
   /** Bumped on every emit, so views re-render on an error as well as on new items. */
   version: number;
-  /** Quiet refresh (flag below): one read at a time, and failures counted in a row. */
-  quiet: boolean;
   /** The read on its way, which polls and hub events join instead of starting another. */
   inFlight: Promise<void> | null;
   /** One more read, after the one on its way, for callers that need an answer from after now. */
@@ -81,11 +78,8 @@ interface Store {
   alsoThreads: ReadonlyArray<string>;
 }
 
-/** Release flag: quiet refresh for the Work Items list. */
-const QUIET_REFRESH_FLAG = "c820938ef151";
-
-/** Quiet refresh: the list is about 1 MB, so a read on a busy hub gets this long. */
-const QUIET_READ_TIMEOUT_MS = 20_000;
+/** The list is about 1 MB, so a read on a busy hub gets this long. */
+const READ_TIMEOUT_MS = 20_000;
 
 /** #94: a change the hub hasn't answered in this long is given up and put back. */
 export const WRITE_TIMEOUT_MS = 15_000;
@@ -123,7 +117,6 @@ function storeOf(threadId: string): Store {
       error: null,
       lastOkAt: null,
       version: 0,
-      quiet: false,
       inFlight: null,
       queued: null,
       misses: 0,
@@ -147,14 +140,8 @@ function emit(store: Store) {
 }
 
 function failed(store: Store, error: string) {
-  if (store.quiet) {
-    // Every miss re-renders, so a second one in a row (or old data) can show the line.
-    store.misses += 1;
-    store.error = error;
-    emit(store);
-    return;
-  }
-  if (store.error === error) return;
+  // Every miss re-renders, so a second one in a row (or old data) can show the line.
+  store.misses += 1;
   store.error = error;
   emit(store);
 }
@@ -207,7 +194,7 @@ async function readFromHub(threadId: string): Promise<void> {
       cache: "no-store",
       credentials: "same-origin",
       headers: sent !== null ? { "If-None-Match": sent } : {},
-      signal: AbortSignal.timeout(store.quiet ? QUIET_READ_TIMEOUT_MS : 8000),
+      signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });
     if (response.status === 304) {
       // What is shown is still what the hub has. A change sent meanwhile reads again.
@@ -245,11 +232,7 @@ async function readFromHub(threadId: string): Promise<void> {
     const timedOut = error instanceof DOMException && error.name === "TimeoutError";
     failed(
       store,
-      response?.ok === true
-        ? "bad answer"
-        : store.quiet && timedOut
-          ? "timed out"
-          : readErrorOf(null),
+      response?.ok === true ? "bad answer" : timedOut ? "timed out" : readErrorOf(null),
     );
   }
 }
@@ -289,13 +272,8 @@ export function workItemsStatus(threadId: string): HubReadStatus {
     loaded: store.loaded,
     error: store.error,
     lastOkAt: store.lastOkAt,
-    ...(store.quiet ? { misses: store.misses } : {}),
+    misses: store.misses,
   };
-}
-
-/** Test hook: quiet refresh on or off for one chat's store (the view sets it from the flag). */
-export function setQuietRefresh(threadId: string, quiet: boolean) {
-  storeOf(threadId).quiet = quiet;
 }
 
 /** #94: Retry after a failed read. */
@@ -425,11 +403,9 @@ export function useWorkItems(threadId: string): {
   readonly meta: ItemsMeta;
   readonly error: string | null;
   readonly lastOkAt: number | null;
-  /** Failed reads in a row; only with quiet refresh on. */
-  readonly misses?: number;
+  /** Failed reads in a row. */
+  readonly misses: number;
 } {
-  // The store lives outside React, so the view hands it the flag before it subscribes.
-  storeOf(threadId).quiet = useReleaseFlag(QUIET_REFRESH_FLAG);
   useSyncExternalStore(
     (listener) => subscribe(threadId, listener),
     () => storeOf(threadId).version,
@@ -440,7 +416,7 @@ export function useWorkItems(threadId: string): {
     items: store.items,
     error: store.error,
     lastOkAt: store.lastOkAt,
-    ...(store.quiet ? { misses: store.misses } : {}),
+    misses: store.misses,
     loaded: store.loaded,
     app: storeOf(threadId).app,
     agent: storeOf(threadId).agent,

@@ -15,7 +15,6 @@ import { ReviewQueue } from "../reviewQueue/ReviewQueue";
 import { PhoneTopBar } from "../phoneNow/phoneParts";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
-import { PhoneNeedsList } from "../phoneNeeds/PhoneNeedsList";
 import { useScreenNow } from "../useScreenNow";
 
 /** Opens the left panel on its repos, which stands in for the retired Repos board (#95). */
@@ -65,11 +64,7 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto bg-inherit px-4 pb-6 *:shrink-0 *:first:mt-2">
         <PhoneSignInCard />
         <PhoneAlertsCard />
-        {me ? (
-          <MeList computer={false} rows={me.rows} snoozedRows={me.snoozedRows} />
-        ) : (
-          <PhoneNeedsList now={now} />
-        )}
+        <MeList computer={false} rows={me.rows} snoozedRows={me.snoozedRows} />
         <ReviewQueue phone />
         <button
           type="button"

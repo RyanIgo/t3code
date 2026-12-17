@@ -4,7 +4,6 @@ import {
   changeWorkItems,
   freshWorkItems,
   retryWorkItems,
-  setQuietRefresh,
   WRITE_TIMEOUT_MESSAGE,
   WRITE_TIMEOUT_MS,
   workItemsStatus,
@@ -147,7 +146,12 @@ describe("hub that doesn't answer (#94)", () => {
       vi.fn(() => Promise.resolve(new Response("no", { status: 401 }))),
     );
     await freshWorkItems(thread);
-    expect(workItemsStatus(thread)).toEqual({ loaded: false, error: "401", lastOkAt: null });
+    expect(workItemsStatus(thread)).toEqual({
+      loaded: false,
+      error: "401",
+      lastOkAt: null,
+      misses: 1,
+    });
   });
 
   it("calls an HTML answer a bad answer", async () => {
@@ -169,7 +173,6 @@ describe("hub that doesn't answer (#94)", () => {
 describe("quiet refresh", () => {
   it("joins the read on its way instead of starting another", async () => {
     const thread = "t-quiet-join";
-    setQuietRefresh(thread, true);
     let answer: (response: Response) => void = () => undefined;
     const fetchMock = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
     vi.stubGlobal("fetch", fetchMock);
@@ -188,7 +191,6 @@ describe("quiet refresh", () => {
 
   it("counts misses in a row, calls a timeout timed out, and clears on a good read", async () => {
     const thread = "t-quiet-misses";
-    setQuietRefresh(thread, true);
     let fail: Error | null = null;
     vi.stubGlobal(
       "fetch",
@@ -206,19 +208,5 @@ describe("quiet refresh", () => {
     fail = null;
     await freshWorkItems(thread);
     expect(workItemsStatus(thread)).toMatchObject({ error: null, misses: 0 });
-  });
-
-  it("leaves the store as it was with the flag off", async () => {
-    const thread = "t-quiet-off";
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
-    );
-    await freshWorkItems(thread);
-    expect(workItemsStatus(thread)).toEqual({
-      loaded: false,
-      error: "unreachable",
-      lastOkAt: null,
-    });
   });
 });

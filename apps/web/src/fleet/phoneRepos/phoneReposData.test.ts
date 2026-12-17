@@ -1,87 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { PhoneNow } from "../phoneNow/phoneNowData";
-import {
-  appFromPath,
-  moved,
-  shortTitle,
-  ticketFromPath,
-  ticketInSource,
-  waitingFor,
-} from "./phoneReposData";
-
-const where = { threadId: "t", environmentId: null, chat: "c", app: "Precon" };
-const item = { id: "i", number: 1, title: "x" };
-const phone: PhoneNow = {
-  needs: [
-    {
-      id: "n1",
-      ...where,
-      item,
-      kind: "approval",
-      urgent: true,
-      text: "go?",
-      options: [],
-      at: "2026-12-07T10:00:00.000Z",
-    },
-    {
-      id: "n2",
-      ...where,
-      app: "BizDev Leads",
-      item,
-      kind: "approval",
-      urgent: true,
-      text: "go?",
-      options: [],
-      at: "2026-12-07T10:00:00.000Z",
-    },
-  ],
-  snoozed: 0,
-  snoozedNeeds: [],
-  asks: [
-    {
-      id: "a1",
-      ...where,
-      item,
-      question: "q",
-      text: "?",
-      options: [],
-      at: "2026-12-07T10:00:00.000Z",
-    },
-  ],
-  hotfixes: [],
-  toTest: [{ id: "x", ...where, item, toTest: 3 }],
-};
+import { appFromPath, moved, shortTitle, ticketFromPath, ticketInSource } from "./phoneReposData";
 
 describe("phone Repos (#8)", () => {
-  it("says what waits on Rigo in a repo", () => {
-    const precon = waitingFor("Precon", phone, {
-      tickets: [
-        {
-          id: "k",
-          app: "Precon",
-          type: "question",
-          title: "t",
-          who: "Maddy",
-          state: "you",
-          waitingFor: null,
-          agent: null,
-          createdAt: "",
-          updatedAt: "",
-        },
-      ],
-      roster: [],
-    });
-    expect(precon.chips.map((chip) => chip.label)).toEqual([
-      "1 approval",
-      "1 question",
-      "3 checks to test",
-      "1 ticket: Maddy",
-    ]);
-    expect(precon).toMatchObject({ total: 6, red: 1 });
-    expect(waitingFor("Data warehouse", phone, undefined)).toEqual({ chips: [], total: 0, red: 0 });
-  });
-
   it("moves an item within a lane", () => {
     expect(moved(["a", "b", "c", "d"], 3, 0)).toEqual(["d", "a", "b", "c"]);
     expect(moved(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);

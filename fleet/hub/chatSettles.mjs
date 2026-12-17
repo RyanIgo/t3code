@@ -1,4 +1,4 @@
-// What Rigo settles in a chat itself, reported by the chat's machine (hub flag askSettles, 191):
+// What Rigo settles in a chat itself, reported by the chat's machine (191):
 // a pop-up he answered there, a chat he deleted, and a typed "approved" or "deploy". Pure;
 // server.mjs checks who reports (chatTokens.mjs machineChatError) and makes the press.
 
@@ -169,7 +169,6 @@ const listedNow = (threadId, state, at) =>
     needsList({ [threadId]: state }, new Map(), Date.parse(at), new Map(), [], {
       clean: true,
       rules: true,
-      settles: true,
     }).needs.map((need) => need.id),
   );
 

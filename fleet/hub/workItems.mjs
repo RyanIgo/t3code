@@ -311,11 +311,7 @@ function newAsksEntry(at, by) {
  * the end-of-turn check (`fromChat`). A helper's goes to its dev thread first (#74); an open
  * question with the same words isn't filed twice.
  */
-function askGeneral(
-  state,
-  body,
-  { at, by, id, actor, helper, checklist = {}, rewordings = false },
-) {
+function askGeneral(state, body, { at, by, id, actor, helper, checklist = {} }) {
   if (!isAgent(by)) return { error: "Only an agent files a question on Agent asks." };
   const fromChat = body.fromChat === true;
   if (!fromChat && body.type === INFO_TYPE)
@@ -360,11 +356,7 @@ function askGeneral(
   for (const [index, question] of questions.entries()) {
     if (open.has(question.text)) continue;
     // What the end-of-turn check lifts from a reply is often a filed question in other words.
-    if (
-      fromChat &&
-      rewordings &&
-      openAsksOf(state).some((ask) => sameQuestion(ask.entry.text, question.text))
-    )
+    if (fromChat && openAsksOf(state).some((ask) => sameQuestion(ask.entry.text, question.text)))
       continue;
     open.add(question.text);
     const comment = {
@@ -1112,8 +1104,8 @@ function viewGate(state) {
 }
 
 /**
- * One write to a chat's Work Items. With the entry history on (hub flag entryHistory), what it
- * did to each Needs you entry is logged on the entry's item.
+ * One write to a chat's Work Items. What it did to each Needs you entry is logged on the entry's
+ * item.
  */
 export function changeItems(current, body, context) {
   const result = changeItemsOnce(current, body, context);
@@ -1121,16 +1113,14 @@ export function changeItems(current, body, context) {
   if (!result.state) return result;
   endBrokenPresses(result.state, { at: context.at });
   // Since when the release on offer is what it is: a "deploy" typed before that isn't for it.
-  if (context.hubFlags?.askSettles === true) {
-    const offer = releaseOffer(result.state);
-    if (result.state.releaseOffered?.offer !== offer)
-      result.state.releaseOffered = { at: context.at, offer };
-  }
+  const offer = releaseOffer(result.state);
+  if (result.state.releaseOffered?.offer !== offer)
+    result.state.releaseOffered = { at: context.at, offer };
   if (body.keepRaised === true && !isAgent(context?.by)) keepRaised(current, result.item, body.op);
   // Allow asks: a question let through because the hub links its commits carries those links.
   if (isAgent(context?.by)) addBuiltLinks(result.state, body, context);
   // "Already answered" writes its own line.
-  if (context?.hubFlags?.entryHistory !== true || body.op === "ask-settled") return result;
+  if (body.op === "ask-settled") return result;
   recordHistory(current, result.state, body, context);
   return result;
 }
@@ -1346,29 +1336,14 @@ function changeItemsOnce(current, body, context) {
     return result;
   }
   if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { ...context, at, by, id });
-  if (op === "entry-feedback" || op === "reask") {
-    if (hubFlags.entryHistory !== true) return { error: `op ${op} isn't on yet.` };
-    return op === "reask"
-      ? reask(state, body, { at, by, steps: hubFlags.askSettles === true ? stepsOf(body) : {} })
-      : entryFeedback(state, body, { at, by, id });
-  }
-  if (op === "ask-settled")
-    return hubFlags.askSettles === true
-      ? askSettled(state, body, { at, by, id })
-      : { error: "op ask-settled isn't on yet." };
+  if (op === "entry-feedback") return entryFeedback(state, body, { at, by, id });
+  if (op === "reask") return reask(state, body, { at, by, steps: stepsOf(body) });
+  if (op === "ask-settled") return askSettled(state, body, { at, by, id });
   // What Rigo does, step by step, on a new ask or a rewritten one.
-  const checklist = hubFlags.askSettles === true && isAgent(by) ? stepsOf(body) : {};
+  const checklist = isAgent(by) ? stepsOf(body) : {};
   if (checklist.error) return { error: checklist.error };
   if (op === "ask-general")
-    return askGeneral(state, body, {
-      at,
-      by,
-      id,
-      actor,
-      helper,
-      checklist,
-      rewordings: hubFlags.askSettles === true,
-    });
+    return askGeneral(state, body, { at, by, id, actor, helper, checklist });
 
   const item = findItem(state, body?.item);
   if (!item)
@@ -1701,11 +1676,11 @@ function changeItemsOnce(current, body, context) {
       return { error: "A helper never records Rigo's decisions; its dev thread does." };
     const text = clip(body.text, MAX.field);
     if (!text) return { error: "Say what was decided." };
-    const asked = hubFlags.askSettles === true ? decidedAsk(state, item, body.answers) : null;
-    if (asked?.error) return { error: asked.error };
+    const asked = decidedAsk(state, item, body.answers);
+    if (asked.error) return { error: asked.error };
     const comment = decidedEntry({ id, by, at, text, source: optional(body.source, MAX.field) });
     item.comments.push(comment);
-    if (asked?.found)
+    if (asked.found)
       recordAnswer(state, asked.found, {
         id,
         by,
@@ -1715,7 +1690,6 @@ function changeItemsOnce(current, body, context) {
         decision: false,
       });
     touch(state, item, at, by, `Decided: ${relayText(text)}`);
-    if (!asked) return { state, item, comment };
     const closed = asked.found
       ? { id: asked.found.id, text: quoteShort(asked.found.entry.text) }
       : null;
@@ -2832,7 +2806,7 @@ function changeChatAsks(state, body, context) {
           .slice(0, 10)
       : [];
     const open = new Set(openChatAsks(state).map((ask) => ask.text));
-    const asked = context.hubFlags?.askSettles === true ? openAsksOf(state) : [];
+    const asked = openAsksOf(state);
     const added = questions
       .filter((text) => !open.has(text) && !asked.some((ask) => sameQuestion(ask.entry.text, text)))
       .map((text, index) => ({ id: `${id}-${index}`, text, at, answeredAt: null }));

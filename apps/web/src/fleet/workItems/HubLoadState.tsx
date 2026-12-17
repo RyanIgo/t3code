@@ -48,13 +48,13 @@ export function itemsLoadStatus(read: {
   readonly loaded: boolean;
   readonly error: string | null;
   readonly lastOkAt: number | null;
-  readonly misses?: number | undefined;
+  readonly misses: number;
 }): HubReadStatus {
   return {
     loaded: read.loaded,
     error: read.error,
     lastOkAt: read.lastOkAt,
-    ...(read.misses === undefined ? {} : { misses: read.misses }),
+    misses: read.misses,
   };
 }
 

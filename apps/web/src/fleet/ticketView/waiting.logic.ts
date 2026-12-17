@@ -396,18 +396,17 @@ export const FEEDBACK_SHORTS: ReadonlyArray<FeedbackShort> = [
 /**
  * Rigo's feedback on an ask as the change that records it: on a question or something raised, its
  * own feedback (it stays open); on a test or a plain line, a feedback reply on the item. Null when
- * this ask can't take any. `entries` is whether the hub takes feedback on an entry.
+ * this ask can't take any.
  */
 export function feedbackChange(
   ask: WaitingAsk,
   short: FeedbackShort | null,
   note: string,
-  entries: boolean,
 ): Record<string, unknown> | null {
   const text = feedbackText(short, note);
   const entry =
     ask.need?.entryId ?? (ask.card?.kind === "question" ? `q-${ask.card.id}` : undefined);
-  if (entries && entry) return { op: "entry-feedback", entry, kind: "respond", text };
+  if (entry) return { op: "entry-feedback", entry, kind: "respond", text };
   // Something raised has no card of its own to name, and only its own history keeps it open.
   if (ask.need || !ask.item || ask.item.general) return null;
   return feedbackOn(ask.item, ask.card ? ask.ask : null, text);

@@ -2,9 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Hotfix, Need } from "../needs/needsData";
 import {
-  chatChoices,
   chatName,
-  filterCards,
   groupCards,
   laterTimes,
   needCards,
@@ -106,21 +104,6 @@ describe("the phone's Needs you", () => {
       [],
     );
     expect(groupCards(cards)[0]!.items.map((item) => item.item?.number ?? null)).toEqual([4, null]);
-  });
-
-  it("filters by one chat and by type, and lists the chats with their counts", () => {
-    const cards = needCards(NEEDS, [ticket], [waiting]);
-    expect(filterCards(cards, { chat: "t1", type: null }).map((card) => card.key)).toEqual([
-      "need:rotate",
-      "need:live82",
-    ]);
-    expect(filterCards(cards, { chat: "t1", type: "post-release" })).toHaveLength(1);
-    expect(filterCards(cards, { chat: null, type: "question" })).toHaveLength(3);
-    expect(chatChoices(cards).find((chat) => chat.key === "t3")).toEqual({
-      key: "t3",
-      name: "Dev platform: front-end with Rigo",
-      count: 2,
-    });
   });
 
   it("names a chat with no name by its repo", () => {

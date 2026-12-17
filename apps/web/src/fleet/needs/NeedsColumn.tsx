@@ -29,8 +29,6 @@ import { MaybeSettledTag } from "./MaybeSettledTag";
 import { NeedLinks } from "./NeedLinks";
 import { NeedChoices, NeedRelease } from "./NeedTypeBadge";
 import { EntryFeedback, EntryHistoryList, RewritingTag } from "./EntryFeedback";
-import { ENTRY_HISTORY_FLAG } from "./entryFeedback.logic";
-import { useReleaseFlag } from "../releaseFlags";
 import { OpenNeedLink } from "./OpenNeedLink";
 import {
   needsOfChat,
@@ -71,7 +69,6 @@ function NeedRow(props: {
   const [snoozing, setSnoozing] = useState(false);
   const [reply, setReply] = useState("");
   // Entry history: one Feedback button opens its sub-screen in place of the row's answers.
-  const history = useReleaseFlag(ENTRY_HISTORY_FLAG);
   const [feedback, setFeedback] = useState(false);
   const run = (work: Promise<unknown>) => {
     setBusy(true);
@@ -114,7 +111,7 @@ function NeedRow(props: {
           </span>
         ) : null}
         {need.maybeSettled ? <MaybeSettledTag /> : null}
-        {history && need.rewriting ? <RewritingTag /> : null}
+        {need.rewriting ? <RewritingTag /> : null}
         <span className="ms-auto text-2xs text-muted-foreground">
           {timeAgo(need.at, props.now)}
         </span>
@@ -122,7 +119,7 @@ function NeedRow(props: {
       <p className="mt-1 text-2xs leading-snug text-muted-foreground">{needContext(need)}</p>
       <p className="mt-0.5 text-sm leading-snug font-medium">{need.text}</p>
       <NeedRelease release={need.release} />
-      {history && need.rewriting ? (
+      {need.rewriting ? (
         <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
           Sent back to rewrite "{need.rewriting.option}": {need.rewriting.why}
         </p>
@@ -150,7 +147,7 @@ function NeedRow(props: {
           />
         </div>
       ) : null}
-      {history && need.history && !feedback ? (
+      {need.history && !feedback ? (
         <div className="mt-1">
           <EntryHistoryList history={need.history} now={props.now} />
         </div>
@@ -180,7 +177,7 @@ function NeedRow(props: {
             <CheckIcon /> Dismiss
           </Button>
         ) : null}
-        {history && need.entryId ? (
+        {need.entryId ? (
           <Button size="xs" variant="ghost" disabled={busy} onClick={() => setFeedback(true)}>
             <MessageSquareIcon /> Feedback
           </Button>

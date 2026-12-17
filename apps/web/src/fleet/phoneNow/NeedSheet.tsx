@@ -39,7 +39,6 @@ import { changeWorkItems } from "../workItems/workItemsStore";
 import {
   needWhere,
   rowSnoozeKey,
-  shortLinks,
   closeTicket,
   type Hotfix,
   onMachine,
@@ -60,9 +59,8 @@ import { TypeChip } from "../rowTypes/TypeChip";
 import { PanelTitle, useInlinePanel } from "./panelTitle";
 import { RemindAtComputer } from "./RemindAtComputer";
 import { Tip } from "../TipButton";
-import { canSnooze, ME_LIST_FLAG } from "../meList/meList.logic";
+import { canSnooze } from "../meList/meList.logic";
 import { StepList } from "../meList/StepList";
-import { useReleaseFlag } from "../releaseFlags";
 import { useRepoLinks } from "../useRepoLinks";
 
 /**
@@ -126,21 +124,18 @@ export function NeedSheetContent({
   ) : null;
 }
 
-/** Snooze a row by its own record (a Work Item block, a ticket) or by its row key. */
-function snoozeFor(row: UrgentRow, until: Date, ownRecord = false): Promise<unknown> {
-  if (row.kind === "need" && (ownRecord || row.need.item || row.need.chatAsk !== undefined))
-    return snooze({ need: row.need }, until);
+/** Snooze a row by its own record (a Needs you entry, a ticket) or by its row key. */
+function snoozeFor(row: UrgentRow, until: Date): Promise<unknown> {
+  if (row.kind === "need") return snooze({ need: row.need }, until);
   if (row.kind === "hotfix") return snooze({ ticket: row.ticket }, until);
   const key = rowSnoozeKey(row)!;
   const [title, detail] =
     row.kind === "chat"
       ? [row.title, row.reason === "approval" ? "Approval" : "Question"]
-      : row.kind === "asks"
-        ? [
-            row.chat.chat ?? row.chat.app ?? "A chat",
-            `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"}`,
-          ]
-        : [row.need.chat ?? row.need.app ?? "A deploy", shortLinks(row.need.text)];
+      : [
+          row.chat.chat ?? row.chat.app ?? "A chat",
+          `${row.chat.asks.length} question${row.chat.asks.length === 1 ? "" : "s"}`,
+        ];
   return snooze({ row: { key, rowAt: row.at, title, detail } }, until);
 }
 
@@ -573,8 +568,6 @@ function NeedSheetBody({
       .finally(() => setBusy(false));
   };
   const [closing, setClosing] = useState(false);
-  // Every entry is put off by its own record, so the list's number follows; what can't be isn't offered.
-  const meList = useReleaseFlag(ME_LIST_FLAG);
   // #84, #87: the deployed notice is an FYI that clears once Rigo has actually seen it: the
   // page visible and the sheet on screen a few seconds.
   const seenRef = useRef<HTMLSpanElement>(null);
@@ -615,9 +608,7 @@ function NeedSheetBody({
       <NeedWhyRec why={need.why} rec={need.rec} />
       <NeedChoices choices={need.choices} changes={need.changes} alsoFrom={need.alsoFrom} />
       <NeedLinks links={need.links} />
-      {meList && need.steps && need.steps.length > 0 ? (
-        <StepList entry={need.id} steps={need.steps} />
-      ) : null}
+      {need.steps && need.steps.length > 0 ? <StepList entry={need.id} steps={need.steps} /> : null}
       <p className="text-xs text-muted-foreground">{timeAgo(need.at, props.now)}</p>
       {computer ? (
         <div className="flex items-start gap-2 rounded-lg border border-dashed bg-muted/40 p-3 text-sm">
@@ -661,13 +652,14 @@ function NeedSheetBody({
       {(need.item || need.chatAsk !== undefined) && need.stalled !== true ? (
         <ReplyBox busy={busy} onSend={answer} placeholder="Or reply in your own words…" />
       ) : null}
-      {!meList || canSnooze(need) ? (
+      {/* What can't be put off by its own record isn't offered Snooze. */}
+      {canSnooze(need) ? (
         <SnoozeButtons
           now={props.now}
           busy={busy}
           onSnooze={(until) => {
             setBusy(true);
-            void snoozeFor(props.row, until, meList)
+            void snoozeFor(props.row, until)
               .then(() => refreshNeeds())
               .then(props.onClose)
               .catch(failToast)
@@ -722,7 +714,7 @@ function NeedSheetBody({
         />
       ) : null}
       <div className="grid grid-cols-2 gap-1.5">
-        {need.batch === undefined && !(meList && need.chatWaiting !== undefined) ? (
+        {need.batch === undefined && need.chatWaiting === undefined ? (
           <Button variant="outline" size="lg" className="h-11" disabled={busy} onClick={dismiss}>
             <XIcon /> Dismiss
           </Button>

@@ -491,7 +491,7 @@ readDocument("catalog").then(
 /** Needs you entries raised outside a chat's Work Items: the auditor's and the logins' expiry. */
 const hubNeeds = (doc, chats) => [
   ...hubLoad.needs(),
-  ...(HUB_FLAGS.hubMemory ? hubMemory.needs() : []),
+  ...hubMemory.needs(),
   ...storeNeeds(notes.status(), new Date().toISOString()),
   ...accountabilityNeeds(doc, chats),
   ...loginExpiryNeeds(catalogText, Date.now()),
@@ -1614,7 +1614,6 @@ async function withdrawDeleted(req, environmentId, deleted) {
  * "deploy" and a pop-up's questions are read; nothing else of a message is kept.
  */
 async function takeSpoke(req, res) {
-  if (!HUB_FLAGS.askSettles) return send(res, 404, { error: "not-found" });
   const report = readSpoke(JSON.parse((await readBody(req, 256 * 1024)) || "{}"), Date.now());
   if (!report)
     return send(res, 400, {
@@ -1777,7 +1776,7 @@ async function handleDesk(pathname, req, res) {
       log("chats report failed", { machine: body.machine, error: text(body.error, 500) });
     // A heartbeat with nothing new keeps the machine online without redoing the status.
     if (previous?.signature !== threads) statusChanged();
-    if (HUB_FLAGS.askSettles && Array.isArray(body.deletedThreads))
+    if (Array.isArray(body.deletedThreads))
       await withdrawDeleted(req, environmentId, body.deletedThreads);
     send(res, 200, { ok: true });
     return true;
@@ -2436,10 +2435,6 @@ function needsOptions(doc) {
     // a prompt in T3.
     rules: true,
     waiting: waitingChats(doc),
-    // Entry history: each entry's id, history, and whether it is being rewritten.
-    ...(HUB_FLAGS.entryHistory ? { history: true } : {}),
-    ...(HUB_FLAGS.askSettles ? { settles: true } : {}),
-    ...(HUB_FLAGS.findingRepo ? { findingRepo: true } : {}),
     clean: true,
     tickets: Object.values(doc.tickets ?? {}),
     parentOf: (threadId) =>
@@ -2483,14 +2478,11 @@ function needsBody() {
   );
   // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
   const threads = reportedThreads();
-  const tagged = {
-    releases: HUB_FLAGS.askSettles,
-    popupAt: (threadId) => doc.workItems?.[threadId]?.popupAt ?? null,
-  };
+  const popupAt = (threadId) => doc.workItems?.[threadId]?.popupAt ?? null;
   return {
     ...view,
-    needs: tagMaybeSettled(view.needs, threads, tagged),
-    asks: tagMaybeSettled(view.asks, threads, tagged),
+    needs: tagMaybeSettled(view.needs, threads, popupAt),
+    asks: tagMaybeSettled(view.asks, threads, popupAt),
     reminders: activeReminders(doc, chats),
   };
 }
@@ -3373,7 +3365,6 @@ async function handleProjects(pathname, req, res, login) {
     return (send(res, 200, needsBody()), true);
   // Entry history: Rigo's feedback per agent over the last `days` (7), for the weekly review.
   if (pathname === "/fleet/feedback" && req.method === "GET") {
-    if (!HUB_FLAGS.entryHistory) return (send(res, 404, { error: "not-on" }), true);
     const days = Math.min(
       Math.max(Number(new URL(req.url, "http://hub").searchParams.get("days")) || 7, 1),
       92,
@@ -3430,9 +3421,7 @@ async function handleProjects(pathname, req, res, login) {
       cards: untestedCardItems(doc?.workItems?.[threadId]),
       ...(parent ? { parent } : {}),
       // Each thing filed for Rigo from this chat, so the check matches a reply line by line.
-      ...(HUB_FLAGS.askSettles
-        ? { filed: filedForRigo(doc?.workItems?.[threadId], Date.now()) }
-        : {}),
+      filed: filedForRigo(doc?.workItems?.[threadId], Date.now()),
       // #98 gap 8: release batches already on Rigo's list for his Approve; a reply line about
       // one isn't an unfiled question.
       ...(HANDOFFS_ON
@@ -3518,7 +3507,6 @@ async function handleProjects(pathname, req, res, login) {
       200,
       itemsHome(doc.workItems, reportedChats(), now, crew, {
         clean: true,
-        about: HUB_FLAGS.phoneFixes,
         apps: projectAppsNow(),
       }),
     );
@@ -3909,11 +3897,7 @@ notes = await openHubStore({
         // An idle connection dropped by the server must not take the hub down.
         pool.on("error", (error) => log("hub database pool error", { error: String(error) }));
         try {
-          const store = await pgStore.openPgStore({
-            pool,
-            log,
-            hashHistory: HUB_FLAGS.hubMemory,
-          });
+          const store = await pgStore.openPgStore({ pool, log });
           const { storeCheck } = await import("./storeCheck.mjs");
           return {
             store,
@@ -4182,7 +4166,7 @@ let memorySamples = 0;
 setInterval(() => {
   const full = hubMemory.sample(process.memoryUsage().heapUsed);
   if (memorySamples++ % 40 === 0) log("hub memory", memoryLog());
-  if (!full || !HUB_FLAGS.hubMemory) return;
+  if (!full) return;
   // Running out aborts the process mid-save, and the host's crash reporter then reads all of its
   // memory (35 minutes on 17 Dec 2026). Leaving first lets systemd start it again in seconds.
   log("hub memory full: restarting", memoryLog());

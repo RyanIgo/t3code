@@ -26,7 +26,7 @@ const Twin = Schema.Struct({
   chat: Schema.optional(Schema.NullOr(Schema.String)),
   agent: Schema.optional(Schema.NullOr(Schema.String)),
 });
-/** Entry history (flag 84ca802419d4): one event in an entry's history; older hubs send none. */
+/** Entry history: one event in an entry's history; older hubs send none. */
 const HistoryEvent = Schema.Struct({
   at: Schema.String,
   by: Schema.optional(Schema.String),
@@ -196,15 +196,6 @@ const Ask = Schema.Struct({
   ...EntryRuleFields,
   ...EntryHistoryFields,
 });
-const SnoozedNeed = Schema.Struct({
-  id: Schema.String,
-  ...Where,
-  item: ItemRef,
-  kind: Schema.String,
-  where: Schema.Literals(["phone", "computer"]),
-  text: Schema.String,
-  until: Schema.String,
-});
 const TicketSummary = Schema.Struct({
   issue: Schema.NullOr(Schema.String),
   resolution: Schema.NullOr(Schema.String),
@@ -305,7 +296,6 @@ const Needs = Schema.Struct({
   later: Schema.optional(Schema.Array(LaterNeed)),
   count: Schema.optional(NeedsCount),
   reminders: Schema.optional(Schema.Array(Reminder)),
-  snoozedNeeds: Schema.optional(Schema.Array(SnoozedNeed)),
   asks: Schema.optional(Schema.Array(Ask)),
   hotfixes: Schema.optional(Schema.Array(Hotfix)),
   snoozedTickets: Schema.optional(Schema.Array(SnoozedTicket)),
@@ -314,9 +304,6 @@ const Needs = Schema.Struct({
   held: Schema.optional(Schema.Array(Held)),
   /** the review queue; older hubs leave it out. */
   review: Schema.optional(Schema.Array(ReviewRow)),
-  /** The order Needs you groups by type in, and the roles first within one; hubs with the types off leave them out. */
-  typeOrder: Schema.optional(Schema.Array(NeedType)),
-  firstRoles: Schema.optional(Schema.Array(Schema.String)),
 });
 export type Need = typeof Need.Type;
 export type LaterNeed = typeof LaterNeed.Type;
@@ -326,7 +313,6 @@ export { Need as NeedSchema };
 export type NeedsList = typeof Needs.Type;
 export type Ask = typeof Ask.Type;
 export type ReviewRow = typeof ReviewRow.Type;
-export type SnoozedNeed = typeof SnoozedNeed.Type;
 export type Hotfix = typeof Hotfix.Type;
 export type SnoozedTicket = typeof SnoozedTicket.Type;
 export type RowSnooze = typeof RowSnooze.Type;

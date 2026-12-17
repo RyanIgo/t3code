@@ -1,9 +1,7 @@
-// Fleet fork: Rigo's Feedback on a Needs you entry (flag 84ca802419d4). One button opens a
+// Fleet fork: Rigo's Feedback on a Needs you entry. One button opens a
 // sub-screen with three kinds; this builds the hub write and says what is still missing.
 
 import type { HistoryEvent } from "./needsData";
-
-export const ENTRY_HISTORY_FLAG = "84ca802419d4";
 
 export type FeedbackKind = "respond" | "better" | "fix";
 

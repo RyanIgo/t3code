@@ -459,7 +459,7 @@ describe.skipIf(!testUrl && !pgliteModule)("against Postgres", () => {
 // Each save once kept the changed chat's whole text for an hour or two, which filled the live heap.
 // Run in its own process, where a collection can be forced and the heap read exactly.
 describe("memory after many saves", () => {
-  const heapGrowth = (options) => {
+  const heapGrowth = () => {
     const script = `
       import { openPgStore } from ${JSON.stringify(new URL("./pgStore.mjs", import.meta.url).href)};
       let rev = 0;
@@ -469,7 +469,7 @@ describe("memory after many saves", () => {
           : [],
       });
       const pool = { connect: async () => ({ query, release() {} }) };
-      const store = await openPgStore({ pool, ...${JSON.stringify(options)} });
+      const store = await openPgStore({ pool });
       const save = (step) =>
         store.change((doc) => {
           doc.work = { chat: { on: step + " \u2192 " + "x".repeat(500_000) } };
@@ -491,18 +491,15 @@ describe("memory after many saves", () => {
   };
 
   it("60 saves of a 1 MB chat leave the heap where it was", () => {
-    expect(heapGrowth({})).toBeLessThan(10);
-    // The old way, still used while the release flag is off, shows the test sees the growth.
-    expect(heapGrowth({ hashHistory: false })).toBeGreaterThan(50);
+    expect(heapGrowth()).toBeLessThan(10);
   });
 });
 
-// What a save answers must not depend on whether superseded values are kept as hashes or as texts.
-describe.each([{ hashHistory: true }, { hashHistory: false }])("merging saves, %o", (options) => {
+describe("merging saves", () => {
   const A1 = { on: "a1" };
   const B1 = { on: "b1" };
   const opened = async () => {
-    const store = await openPgStore({ pool: fakePool(), ...options });
+    const store = await openPgStore({ pool: fakePool() });
     await store.change((doc) => void (doc.work = { a: A1, b: B1 }), "x");
     const base = store.read();
     return {

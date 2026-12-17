@@ -26,14 +26,12 @@ import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { nextHubGap } from "./fleetHubBackoff.ts";
-import { FLEET_ASK_SETTLES_FLAG, releaseFlagOn } from "./fleetReleaseFlags.ts";
 
 const POLL = Duration.seconds(15);
 const HEARTBEAT_MS = 2 * 60_000;
@@ -129,8 +127,6 @@ export const layer = Layer.effectDiscard(
     const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
     const machine = NodeOS.hostname();
     const sql = yield* SqlClient.SqlClient;
-    const { devUrl } = yield* ServerConfig.ServerConfig;
-    const tellsDeleted = releaseFlagOn(FLEET_ASK_SETTLES_FLAG, devUrl !== undefined);
     // #88: this machine's own hub key, made once if the install didn't; it proves the machine's
     // chat reports, and chats' tokens are derived from it. Never logged.
     const machineKey = yield* Effect.sync(() => {
@@ -162,19 +158,11 @@ export const layer = Layer.effectDiscard(
       const state = chatStateKey(threads);
       const previous = yield* Ref.get(last);
       if (onChange && state === previous.state) return;
-      const deletedThreads = tellsDeleted
-        ? yield* deletedThreadsSince(now - RECENT_MS).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            NodeSqliteClient.readOnly,
-          )
-        : undefined;
-      const body = encodeReport({
-        environmentId,
-        machine,
-        projects,
-        threads,
-        ...(deletedThreads === undefined ? {} : { deletedThreads }),
-      });
+      const deletedThreads = yield* deletedThreadsSince(now - RECENT_MS).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        NodeSqliteClient.readOnly,
+      );
+      const body = encodeReport({ environmentId, machine, projects, threads, deletedThreads });
       if (body === previous.body && now - previous.at < HEARTBEAT_MS) return;
       yield* send(body);
       yield* Ref.set(last, { body, at: now, state });

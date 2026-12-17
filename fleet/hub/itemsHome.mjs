@@ -107,8 +107,7 @@ export function itemsHome(workItems, chats, nowMs = Date.now(), crew = null, opt
     }
     counts.toDeploy = waitingToDeploy(state ?? {}).length;
     counts.ready = passedWaiting(state ?? {}).length;
-    const about =
-      options.about && !chat?.title ? aboutItem(items, passedWaiting(state ?? {})) : null;
+    const about = chat?.title ? null : aboutItem(items, passedWaiting(state ?? {}));
     const deploys = state?.deploys ?? [];
     const open = deploys.find((d) => OPEN_DEPLOY.has(d.status)) ?? null;
     const last = deploys.findLast((d) => d.status === "done" || d.status === "failed") ?? null;

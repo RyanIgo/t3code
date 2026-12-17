@@ -1,6 +1,4 @@
-import type { NeedType } from "../needs/needsData";
-import { typeGroups } from "../needs/needTypes";
-import { type ToTestRow, toTestByChat, type UrgentRow } from "../phoneNow/phoneNowData";
+import type { UrgentRow } from "../phoneNow/phoneNowData";
 import type { ItemsHomeView } from "../home/itemsHomeData";
 import { type Agent, agentChat, agentLook, type HomeRepo } from "../phoneRepos/phoneReposData";
 import { crewKind, crewText } from "../sidebar/repoAgentCards.logic";
@@ -8,7 +6,7 @@ import { sentences } from "../phoneRepos/steer";
 
 /**
  * Fleet fork (#11): the desktop home's rules, kept pure so they can be tested on real shapes.
- * For you (what only Rigo can unblock), Repos busiest first, Agents at work, and the one Steer box
+ * For you (what only Rigo can unblock), Agents at work, and the one Steer box
  * that can steer several repos at once.
  */
 
@@ -118,33 +116,6 @@ export function nextAfter(keys: ReadonlyArray<string>, done: string): string | n
   return keys[at + 1] ?? keys[at - 1] ?? null;
 }
 
-/** A For-you row that a chat is waiting to hear back on: questions and approvals. */
-const isAnswerRow = (row: UrgentRow): boolean =>
-  row.kind === "asks" ||
-  row.kind === "chat" ||
-  (row.kind === "need" && row.need.deploy === undefined && row.need.kind === "question");
-
-/**
- * For you's two groups, oldest first in each: Urgent (failed deploys, approvals raised on an item,
- * stuck, issues, hot fixes) and Answers (questions, chats waiting on an approval).
- */
-export function forYouGroups(rows: ReadonlyArray<UrgentRow>): {
-  readonly urgent: ReadonlyArray<UrgentRow>;
-  readonly answers: ReadonlyArray<UrgentRow>;
-} {
-  const oldest = rows.toSorted((a, b) => a.at.localeCompare(b.at));
-  return {
-    urgent: oldest.filter((row) => !isAnswerRow(row)),
-    answers: oldest.filter(isAnswerRow),
-  };
-}
-
-/** The hub's Needs you type order and the roles first within a type. */
-export interface TypeOrder {
-  readonly order: ReadonlyArray<NeedType>;
-  readonly firstRoles: ReadonlyArray<string>;
-}
-
 /** A row's key, to find it again for J / K and in the address. */
 export const rowKey = (row: UrgentRow) =>
   row.kind === "need"
@@ -155,65 +126,12 @@ export const rowKey = (row: UrgentRow) =>
         ? `chat:${row.key}`
         : `hotfix:${row.ticket.id}`;
 
-/**
- * #95: the home's list in walk order, the one list the computer's left panel, the phone's home
- * and the phone's tab badge all read, so they show the same rows, in the same order, with the
- * same number. Ready to test walks chat by chat, as the list groups it (#14).
- */
-export function homeWalk(
-  rows: ReadonlyArray<UrgentRow>,
-  toTest: ReadonlyArray<ToTestRow>,
-  types: TypeOrder | null = null,
-) {
-  // With the hub's type order, the list reads by type, in the hub's order.
-  const typed = types ? typeGroups(rows, types.order, types.firstRoles) : null;
-  const groups = { ...forYouGroups(rows), typed };
-  const listed = typed
-    ? typed.flatMap((group) => group.rows)
-    : [...groups.urgent, ...groups.answers];
-  const testsInOrder = toTestByChat(toTest).flatMap((group) => group.rows);
-  const keys = [
-    ...listed.map(rowKey),
-    ...testsInOrder.map((row) => testKey(row.threadId, row.item.number)),
-  ];
-  return { groups, listed, testsInOrder, keys, total: keys.length };
-}
-
 /** The agents of a repo with a live chat working or waiting on Rigo. */
 const busyAgents = (repo: Pick<HomeRepo, "roster">, nowMs: number) =>
   repo.roster.filter((agent) => {
     const look = agentLook(agent, nowMs);
     return look === "working" || look === "waiting";
   });
-
-/**
- * Repo cards busiest first: red first, then most waiting on Rigo, then most agents working, then
- * by name. Repos with nothing waiting and no agent working fold into the Quiet line.
- */
-export function orderRepos<T extends Pick<HomeRepo, "app" | "roster">>(
-  repos: ReadonlyArray<T>,
-  waiting: (repo: T) => { readonly total: number; readonly red: number },
-  nowMs: number,
-): { readonly busy: ReadonlyArray<T>; readonly quiet: ReadonlyArray<T> } {
-  const scored = repos.map((repo) => ({
-    repo,
-    ...waiting(repo),
-    agents: busyAgents(repo, nowMs).length,
-  }));
-  const sorted = scored.toSorted(
-    (a, b) =>
-      b.red - a.red ||
-      b.total - a.total ||
-      b.agents - a.agents ||
-      a.repo.app.localeCompare(b.repo.app),
-  );
-  return {
-    busy: sorted.filter((entry) => entry.total > 0 || entry.agents > 0).map((entry) => entry.repo),
-    quiet: sorted
-      .filter((entry) => entry.total === 0 && entry.agents === 0)
-      .map((entry) => entry.repo),
-  };
-}
 
 export interface AtWork {
   /** A repo agent's role, or "helper" for a chat working for one (helper, release, auditor, task). */

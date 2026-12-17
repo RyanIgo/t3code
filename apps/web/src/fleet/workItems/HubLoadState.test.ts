@@ -74,11 +74,4 @@ describe("itemsLoadStatus", () => {
     expect(status.misses).toBe(1);
     expect(hubLoadLine(status, now)).toBeNull();
   });
-  it("adds no count when quiet refresh is off", () => {
-    expect(itemsLoadStatus({ loaded: true, error: null, lastOkAt: 1 })).toEqual({
-      loaded: true,
-      error: null,
-      lastOkAt: 1,
-    });
-  });
 });

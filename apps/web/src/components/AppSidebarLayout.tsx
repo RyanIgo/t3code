@@ -69,8 +69,6 @@ import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { useSidebarContent } from "../fleet/desktopHome/homeSidebar";
-import { ME_LIST_FLAG } from "../fleet/meList/meList.logic";
-import { useReleaseFlag } from "../fleet/releaseFlags";
 import { FleetPanel } from "../fleet/panel/FleetPanel";
 import { PhoneStatusBar } from "../fleet/phoneTabs/PhoneStatusBar";
 import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
@@ -469,10 +467,9 @@ export function AppSidebarLayout({
   const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
   const isMacosDesktop = isElectron && isMacPlatform(navigator.platform);
   const [chosenSidebarWidth, setChosenSidebarWidth] = useState(readChosenThreadSidebarWidth);
-  const meListOn = useReleaseFlag(ME_LIST_FLAG);
   const sidebarWidth = resolveInitialThreadSidebarWidth(
     chosenSidebarWidth,
-    meListOn && sidebarContent === "fleet" ? ME_LIST_SIDEBAR_DEFAULT_WIDTH : undefined,
+    sidebarContent === "fleet" ? ME_LIST_SIDEBAR_DEFAULT_WIDTH : undefined,
   );
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
