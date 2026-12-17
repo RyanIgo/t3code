@@ -46,7 +46,7 @@ import {
   releaseWords,
   takeNext,
 } from "./nextRelease.mjs";
-import { entryFields, INFO_TYPE, needFields } from "./needTypes.mjs";
+import { entryFields, INFO_TYPE, needFields, sameQuestion } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { putReleaseAway, stepsOf } from "./settledAsks.mjs";
 import { checkOp } from "./whoMay.mjs";
@@ -310,7 +310,11 @@ function newAsksEntry(at, by) {
  * the end-of-turn check (`fromChat`). A helper's goes to its dev thread first (#74); an open
  * question with the same words isn't filed twice.
  */
-function askGeneral(state, body, { at, by, id, actor, helper, checklist = {} }) {
+function askGeneral(
+  state,
+  body,
+  { at, by, id, actor, helper, checklist = {}, rewordings = false },
+) {
   if (!isAgent(by)) return { error: "Only an agent files a question on Agent asks." };
   const fromChat = body.fromChat === true;
   if (!fromChat && body.type === INFO_TYPE)
@@ -354,6 +358,13 @@ function askGeneral(state, body, { at, by, id, actor, helper, checklist = {} }) 
   const added = [];
   for (const [index, question] of questions.entries()) {
     if (open.has(question.text)) continue;
+    // What the end-of-turn check lifts from a reply is often a filed question in other words.
+    if (
+      fromChat &&
+      rewordings &&
+      openAsksOf(state).some((ask) => sameQuestion(ask.entry.text, question.text))
+    )
+      continue;
     open.add(question.text);
     const comment = {
       id: questions.length > 1 ? `${id}-${index}` : id,
@@ -460,7 +471,7 @@ export const raisedToRigo = (item) =>
 const DEPLOY_WORDS =
   /\b(deploy\w*|releas\w*|ship\w*|production|prod|go[- ]live|rollout|roll out|install\w*)\b/i;
 
-const openQuestions = (item) =>
+const openQuestionCards = (item) =>
   item.comments.filter(
     (c) =>
       c.kind === "question" &&
@@ -468,7 +479,114 @@ const openQuestions = (item) =>
       !c.withdrawnAt &&
       !withDevThread(c) &&
       afterHandBack(item, c),
-  ).length;
+  );
+const openQuestions = (item) => openQuestionCards(item).length;
+
+/** Every ask of this chat open on Rigo's list: { entry, item (null: a chat ask), kind: q|b|c }. */
+export function openAsksOf(state) {
+  const found = [];
+  for (const item of withAsks(state)) {
+    for (const entry of openQuestionCards(item)) found.push({ entry, item, kind: "q" });
+    if (raisedToRigo(item)) found.push({ entry: item.blocked, item, kind: "b" });
+  }
+  for (const entry of openChatAsks(state)) found.push({ entry, item: null, kind: "c" });
+  return found;
+}
+
+const isHold = (entry) =>
+  Boolean(entry.deployHold) || /^Go-ahead to deploy:/.test(entry.text ?? "");
+
+/** An approval that reads like a deploy or a release: only his press on the hub counts for it. */
+export function isReleaseAsk({ entry, kind }) {
+  if (isHold(entry)) return true;
+  if (entry.pending) return /^(deploy|release)-/.test(entry.pending.body?.op ?? "");
+  const says = [entry.text, entry.changes, ...(entry.choices ?? []).map((c) => c.does)].join(" ");
+  return kind === "b" && entry.kind === "approval" && DEPLOY_WORDS.test(says);
+}
+
+/**
+ * Closes one open ask with what Rigo already said elsewhere. The agent heard it there, so this
+ * wakes nobody. `decision`: also write the Decided entry (the caller has none of its own).
+ */
+export function recordAnswer(
+  state,
+  { entry, item, kind },
+  { id, by, at, answer, source, decision },
+) {
+  const text = clip(answer, MAX.field);
+  if (kind === "q") entry.answer = { text, by, at, via: source };
+  else if (kind === "b") item.blocked = { ...entry, answeredAt: at, answer: text };
+  else Object.assign(entry, { answeredAt: at, answer: text });
+  if (decision && item)
+    item.comments.push(
+      decidedEntry({ id: `${id}-d`, by, at, text: `${firstLine(entry.text)} → ${text}`, source }),
+    );
+  if (item) settleStatus(item);
+  touch(state, item, at, "agent");
+}
+
+/**
+ * Takes every open ask of this chat off Rigo's list, saying why on each item's History; the items
+ * stay, and so does a stopped deploy. Returns how many went.
+ */
+export function withdrawAll(state, { at, id, by, why }) {
+  let gone = 0;
+  for (const { entry, item, kind } of openAsksOf(state)) {
+    if (isHold(entry)) continue;
+    gone += 1;
+    if (kind === "b") delete item.blocked;
+    else if (kind === "q") Object.assign(entry, { withdrawnAt: at, withdrawReason: why });
+    else Object.assign(entry, { answeredAt: at, answer: null, withdrawReason: why });
+    const about = item ?? (entry.item ? findItem(state, entry.item.id) : null);
+    about?.comments.push({
+      id: `${id}-gone${gone}`,
+      kind: "info",
+      by,
+      at,
+      text: `Off Rigo's Needs you because ${why}: "${quoteShort(entry.text)}".`,
+      images: [],
+    });
+    if (item) settleStatus(item);
+  }
+  if (gone > 0) touch(state, null, at, "agent");
+  return gone;
+}
+
+/**
+ * The question a recorded decision answers: the one open question on its item, or the one named
+ * (`answers`: an id, "block" for what was raised, "none"). Approvals are never among them.
+ * Returns { found, open: [{ id, text }] } or { error }.
+ */
+function decidedAsk(state, item, answers) {
+  const open = openAsksOf(state)
+    .filter((ask) =>
+      ask.kind === "c"
+        ? item.general && !ask.entry.pending
+        : ask.item === item &&
+          (ask.kind === "q" || (ask.entry.kind === "question" && !isHold(ask.entry))),
+    )
+    .map((ask) => ({
+      ...ask,
+      id:
+        ask.kind === "b"
+          ? "block"
+          : ask.kind === "q"
+            ? shortQuestionId(item, ask.entry.id)
+            : ask.entry.id,
+    }));
+  const listed = open.map(({ id, entry }) => ({ id, text: quoteShort(entry.text) }));
+  const key = String(answers ?? "").trim();
+  if (key === "none") return { found: null, open: listed };
+  if (!key) return { found: open.length === 1 ? open[0] : null, open: listed };
+  const exact = open.filter(({ id, entry }) => id === key || entry.id === key);
+  const named = exact.length
+    ? exact
+    : open.filter(({ entry }) => key.length >= 4 && String(entry.id ?? "").startsWith(key));
+  if (named.length === 1) return { found: named[0], open: listed };
+  return {
+    error: `${named.length ? `More than one open question starts with ${key}` : `No open question ${key} here`}; nothing was recorded. Open: ${listed.map((ask) => `${ask.id} "${ask.text}"`).join("; ") || "none"}. Use --answers <id>, or --answers none.`,
+  };
+}
 
 /**
  * Why the agent may not put the item in Waiting or Parked: an open question to Rigo (a card,
@@ -817,7 +935,7 @@ function reask(state, body, { at, by, steps = {} }) {
     ...steps,
   };
   const was = entry.rewrite?.option ?? null;
-  Object.assign(entry, fresh);
+  Object.assign(entry, fresh, { editedAt: at });
   delete entry.rewrite;
   if (entryKind === "b") item.blocked = entry;
   logEvent(state, item, found.key, {
@@ -1229,7 +1347,15 @@ function changeItemsOnce(current, body, context) {
   const checklist = hubFlags.askSettles === true && isAgent(by) ? stepsOf(body) : {};
   if (checklist.error) return { error: checklist.error };
   if (op === "ask-general")
-    return askGeneral(state, body, { at, by, id, actor, helper, checklist });
+    return askGeneral(state, body, {
+      at,
+      by,
+      id,
+      actor,
+      helper,
+      checklist,
+      rewordings: hubFlags.askSettles === true,
+    });
 
   const item = findItem(state, body?.item);
   if (!item)
@@ -1562,10 +1688,30 @@ function changeItemsOnce(current, body, context) {
       return { error: "A helper never records Rigo's decisions; its dev thread does." };
     const text = clip(body.text, MAX.field);
     if (!text) return { error: "Say what was decided." };
+    const asked = hubFlags.askSettles === true ? decidedAsk(state, item, body.answers) : null;
+    if (asked?.error) return { error: asked.error };
     const comment = decidedEntry({ id, by, at, text, source: optional(body.source, MAX.field) });
     item.comments.push(comment);
+    if (asked?.found)
+      recordAnswer(state, asked.found, {
+        id,
+        by,
+        at,
+        answer: text,
+        source: comment.source ?? "the decision recorded on the item",
+        decision: false,
+      });
     touch(state, item, at, by, `Decided: ${relayText(text)}`);
-    return { state, item, comment };
+    if (!asked) return { state, item, comment };
+    const closed = asked.found
+      ? { id: asked.found.id, text: quoteShort(asked.found.entry.text) }
+      : null;
+    return {
+      state,
+      item,
+      comment,
+      settles: { closed, open: asked.open.filter((ask) => ask.id !== closed?.id) },
+    };
   }
   if (op === "question-snooze") {
     // Rigo snoozes a question from the Needs you list until a time.
@@ -2592,6 +2738,7 @@ function askRigoFirst(state, body, { at, id, actor, item, proof, repo }) {
   // Asked again with its reason: the open ask is rewritten in place (same entry, his list keeps it).
   if (same) {
     Object.assign(same, {
+      editedAt: at,
       text: fields.text,
       why: fields.why,
       rec: fields.rec,
@@ -2672,8 +2819,9 @@ function changeChatAsks(state, body, context) {
           .slice(0, 10)
       : [];
     const open = new Set(openChatAsks(state).map((ask) => ask.text));
+    const asked = context.hubFlags?.askSettles === true ? openAsksOf(state) : [];
     const added = questions
-      .filter((text) => !open.has(text))
+      .filter((text) => !open.has(text) && !asked.some((ask) => sameQuestion(ask.entry.text, text)))
       .map((text, index) => ({ id: `${id}-${index}`, text, at, answeredAt: null }));
     if (added.length === 0) return { state };
     state.chatAsks = [...state.chatAsks, ...added].slice(-MAX_CHAT_ASKS);

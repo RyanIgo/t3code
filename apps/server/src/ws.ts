@@ -269,6 +269,7 @@ import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
+import * as FleetHubSpoke from "./background/FleetHubSpoke.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
@@ -1516,6 +1517,7 @@ export const layerWsRpc = (
       const mcpSignIn = yield* McpSignIn.McpSignIn;
       const analytics = yield* AnalyticsService.AnalyticsService;
       const originProps = clientAnalyticsProps;
+      const fleetHubSpoke = yield* FleetHubSpoke.FleetHubSpoke;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
         return Effect.all(
@@ -2143,6 +2145,12 @@ export const layerWsRpc = (
                   Effect.tap((result) =>
                     result.replayed ? Effect.void : recordClientCommandAnalytics(command),
                   ),
+                  Effect.tap((result) => {
+                    const spoke = result.replayed
+                      ? null
+                      : FleetHubSpoke.spokeFrom(command, result.storedEvents, currentSession);
+                    return spoke === null ? Effect.void : fleetHubSpoke.tell(spoke);
+                  }),
                   Effect.map((result) => ({ sequence: result.sequence })),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;

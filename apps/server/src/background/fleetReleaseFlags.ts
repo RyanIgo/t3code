@@ -17,9 +17,9 @@ export function serverFlagOn(
   return stage === "me" || stage === "everyone";
 }
 
-/**
- * Whether the named flag in release-flags.json is on for this server.
- * @public Kept for the next server-side release flag; none is gated right now.
- */
+/** The hub hears what was typed, answered or deleted in a chat (its `askSettles`). */
+export const FLEET_ASK_SETTLES_FLAG = "c4d4c7ec8059";
+
+/** Whether the named flag in release-flags.json is on for this server. */
 export const releaseFlagOn = (name: string, devBuild: boolean) =>
   serverFlagOn(flagsFile, name, { devBuild });

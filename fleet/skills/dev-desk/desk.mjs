@@ -8,6 +8,7 @@ import * as NodePath from "node:path";
 
 import {
   backupQuestions,
+  decidedLines,
   lastReplyText,
   stopHookDecision,
   asksToRemind,
@@ -417,6 +418,7 @@ async function asks(options) {
       batches = null,
       cards = null,
       parent = null,
+      filed = null,
     } = await response.json();
     const list = Array.isArray(open) ? open : [];
     if (input.stop_hook_active) {
@@ -426,7 +428,7 @@ async function asks(options) {
       if (pending && stalePending(pending)) return;
       // #90: a question naming no Work Item goes on the chat's pinned Agent asks entry; one that
       // names an item stays "from chat", beside that item.
-      const { general, chat } = splitBackup(backupQuestions({ pending, asks: list }));
+      const { general, chat } = splitBackup(backupQuestions({ pending, asks: list, filed }));
       const post = (body) =>
         fetch(`${origin}/fleet/workitems/${encodeURIComponent(threadId)}`, {
           method: "POST",
@@ -446,7 +448,7 @@ async function asks(options) {
     const reply = lastReplyText(transcript);
     const unfiled = isHelperChat(threadId, parent)
       ? []
-      : unfiledQuestions({ asks: list, startedAt, reply, waiting, batches, cards });
+      : unfiledQuestions({ asks: list, startedAt, reply, waiting, batches, cards, filed });
     if (unfiled.length > 0) {
       NodeFS.mkdirSync(NodePath.dirname(pendingPath), { recursive: true });
       NodeFS.writeFileSync(
@@ -465,6 +467,7 @@ async function asks(options) {
       batches,
       cards,
       parent,
+      filed,
     });
     if (decision) {
       // #76: record what this check reminded of, so it (and the hub's settle check) stays quiet
@@ -1043,7 +1046,7 @@ async function items(sub, allArgs) {
   items reask <#n> <entry key> "<question>" "<label>: <what it does>" "<label>: <what it does>" [--rec "<label>"] [--changes "…"] [--why "…"]   # rewrite a question Rigo sent back (Fix this option); the key is in the hub's message
   items answer <#n> <question id> "<answer>"     # dev thread (#74): answer a helper's question that is yours to decide; never Rigo's
   items escalate <#n> <question id>|block        # dev thread (#74): pass a helper's question on to Rigo (his call: scope, security, cost, anything users see)
-  items decided <#n> "<decision>" [--source "<where Rigo said it>"]   # #75: record a decision Rigo made anywhere, before anyone acts on it
+  items decided <#n|asks> "<decision>" [--source "<where Rigo said it>"] [--answers <question id>|block|none]   # #75: record a decision Rigo made anywhere, before anyone acts on it. It also closes the one question open there; with several open, name it with --answers (ids: items show); none: it answers no question
   items progress <#n> planned|helper|building|merged "<one line: what's happening>" [--stands "<where it stands> | <more>"] [--next "<what Rigo does next>"] [--asked "<what was asked> | <more>"]   # the options keep the item's three lines current (foryou); merged: "<sha>: <what changed, how to check it>" (#98: the hub writes the merge note); helper on a shared item: "<helper chat id>: <its part>"
   items foryou <#n> --next "<one or two plain lines: what Rigo does next>" [--asked "<what was asked> | <more>"] [--stands "<where it stands now> | <more>"] [--answer "<short answer to his latest note>"]   |   items foryou <#n> --clear
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer] [--type blocking|question|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<what you recommend>"] [--changes "<what the answer changes>"]   |   items unblock <#n>
@@ -1801,6 +1804,7 @@ async function items(sub, allArgs) {
       item: ref,
       text: positional.slice(1).join(" "),
       ...(options.source ? { source: options.source } : {}),
+      ...(options.answers ? { answers: options.answers } : {}),
     }),
     unask: () => ({
       op: "withdraw-question",
@@ -1884,6 +1888,8 @@ async function items(sub, allArgs) {
     );
   if (sub === "test") await confirmCard(built, answer.body?.comment, post);
   const item = answer.body.item;
+  if (built.op === "decided")
+    for (const line of decidedLines(answer.body, built)) console.log(line);
   if (built.steps && !(answer.body.comment?.steps ?? item?.blocked?.steps))
     console.log("This hub doesn't show steps yet: put what he must do in the question itself.");
   if (sub === "add" && options.status && options.status !== "added") {

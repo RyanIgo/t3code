@@ -133,6 +133,43 @@ export function untestedCardItems(state) {
   return numbers;
 }
 
+const FILED_FOR_MS = 24 * 3_600_000;
+
+/**
+ * Everything this chat has filed for Rigo, for its end-of-turn check: open questions, approvals and
+ * Allow asks, test cards and pages to mark, and what was asked and settled in the last day (the
+ * turn that asked may be the one still ending). { kind, text, at, item, url? }.
+ */
+export function filedForRigo(state, nowMs) {
+  const filed = [];
+  const recent = (at) => (time(at) ?? 0) >= nowMs - FILED_FOR_MS;
+  const put = (kind, entry, item, more = {}) =>
+    filed.push({ kind, text: oneLine(entry.text, 600), at: entry.at, item, ...more });
+  for (const item of withAsks(state)) {
+    if (item.stashed) continue;
+    const n = item.general ? null : item.number;
+    const raised = item.blocked;
+    if (raised && !withDev(raised) && (!raised.answeredAt || recent(raised.at)))
+      put(raised.kind === "approval" ? "approval" : "question", raised, n);
+    const tested = new Set(
+      (item.comments ?? []).filter((c) => c.kind === "result").map((c) => c.testId),
+    );
+    for (const card of item.comments ?? []) {
+      if (withDev(card)) continue;
+      const open = item.status !== "done" && !card.withdrawnAt && afterHandBack(item, card);
+      if (card.kind === "question" && ((open && !card.answer) || recent(card.at)))
+        put("question", card, n);
+      if (card.kind === "test" && open && !tested.has(card.id)) put("card", card, n);
+      if (card.kind === "review" && open && !card.doneAt)
+        put("review", card, n, card.link ? { url: card.link } : {});
+    }
+  }
+  for (const ask of state?.chatAsks ?? [])
+    if (!ask.answeredAt || recent(ask.at))
+      put(ask.pending ? "approval" : "question", ask, ask.item?.number ?? null);
+  return filed.slice(-200);
+}
+
 /**
  * The dev thread a helper reports to, or null for a chat that talks to Rigo: the chat a
  * delegated task came from, else the parent its desk role "helper" names. Deliberately narrow: a
@@ -229,14 +266,16 @@ export function movedOn(thread, askAt) {
 /**
  * Adds `maybeSettled` to Needs you / phone entries ({ threadId, item, at }): the chat moved on
  * since the ask. Failed deploys (no item) are never tagged; release asks are with `releases`.
- * `threads` maps a thread id to what its machine reported.
+ * `threads` maps a thread id to what its machine reported; `popupAt` a chat to when he answered a
+ * pop-up there that matched no single ask.
  */
-export function tagMaybeSettled(entries, threads, { releases = false } = {}) {
+export function tagMaybeSettled(entries, threads, { releases = false, popupAt = null } = {}) {
   return entries.map((entry) => ({
     ...entry,
     maybeSettled:
       (entry.item != null || (releases && entry.batch !== undefined)) &&
-      movedOn(threads.get(entry.threadId), entry.at),
+      (movedOn(threads.get(entry.threadId), entry.at) ||
+        (popupAt?.(entry.threadId) ?? "") > String(entry.at ?? "")),
   }));
 }
 

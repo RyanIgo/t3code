@@ -4,6 +4,7 @@ import {
   splitBackup,
   asksToRemind,
   backupQuestions,
+  decidedLines,
   isHelperChat,
   itemRefs,
   lastReplyText,
@@ -589,5 +590,87 @@ describe("code review cleanups (#177)", () => {
       cards: [140],
     });
     expect(decision.reason).toContain("…");
+  });
+});
+
+describe("each reply line against what is already filed (#191)", () => {
+  const T0 = "2026-12-17T10:00:00.000Z";
+  const NOW = "2026-12-17T10:05:00.000Z";
+  const OLD = "2026-12-17T09:00:00.000Z";
+  const entry = (kind, text, item = null, at = OLD, more = {}) => ({
+    kind,
+    text,
+    item,
+    at,
+    ...more,
+  });
+  const check = (lines, filed, more = {}) =>
+    unfiledQuestions({
+      asks: filed.map((f) => ({ kind: f.kind, at: f.at })),
+      startedAt: T0,
+      reply: `Done.\n\nNeeds you:\n${lines.map((line, i) => `${i + 1}. ${line}`).join("\n")}`,
+      waiting: [],
+      cards: [],
+      filed,
+      ...more,
+    });
+  const color = entry("question", "Which color for the save button on checkout?", 12, NOW);
+
+  it("one filed question no longer covers the others", () => {
+    const other = "Should closed RFIs show by default?";
+    expect(check(["Save button color on checkout: blue or red?", other], [color])).toEqual([other]);
+    // An older hub sends no list: as before.
+    expect(check([other], [color], { filed: null })).toEqual([]);
+  });
+
+  it("stays quiet about what is on his list already, in other words or by number", () => {
+    const old = entry("question", "Show closed RFIs by default on the Union County page?", 14);
+    const allow = entry("approval", "Drop the old color column?", 15);
+    expect(check(["Should the Union County page show closed RFIs by default?"], [old])).toEqual([]);
+    expect(check(["Approve #15."], [old, allow])).toEqual([]);
+    expect(check(["Answer the question on #14 and #15."], [old, allow])).toEqual([]);
+    const page = entry("review", "Mark the new header", 16, OLD, { url: "https://hub/a/header" });
+    expect(check(["Mark the header mockup: https://hub/a/header"], [page])).toEqual([]);
+  });
+
+  it("covers one line per entry filed this turn on the item it names", () => {
+    const lines = ["#12: blue or red?", "#12: keep the old link?"];
+    expect(check(lines, [color])).toEqual([lines[1]]);
+  });
+
+  it("still flags another ask beside a filed one, and a number he doesn't have", () => {
+    const beside = "Which color for the save button on checkout? Can I ship it to everyone?";
+    expect(check([beside], [color])).toEqual([beside]);
+    const joined = "Which color for the save button on checkout, and can I ship it?";
+    expect(check([joined], [color])).toEqual([joined]);
+    expect(check(["Approve #99."], [color])).toEqual(["Approve #99."]);
+    const card = entry("card", "Open the invoice page and press the export button", 12);
+    const asks = "Should the export button on the invoice page open a menu?";
+    expect(check([asks], [card])).toEqual([asks]);
+  });
+
+  it("sends only the unfiled ones as the backup", () => {
+    const pending = { questions: ["Save button color on checkout?", "Keep the old link?"], at: T0 };
+    expect(backupQuestions({ pending, asks: [], filed: [color] })).toEqual(["Keep the old link?"]);
+  });
+
+  it("reminds of a question filed this turn once he spoke after it", () => {
+    const asks = [{ ...ask(NOW), key: "k" }];
+    const due = (rigoSpokeAt) => asksToRemind({ asks, startedAt: T0, rigoSpokeAt }).length;
+    expect(due("2026-12-17T10:01:00.000Z")).toBe(0);
+    expect(due("2026-12-17T10:06:00.000Z")).toBe(1);
+  });
+});
+
+describe("what `items decided` says it closed", () => {
+  it("names the closed question, or the open ones with how to clear them", () => {
+    const closed = { settles: { closed: { id: "q1", text: "Blue?" }, open: [] } };
+    expect(decidedLines(closed, { item: "#1" })).toEqual(['Closed its question q1: "Blue?"']);
+    const open = { settles: { closed: null, open: [{ id: "q1", text: "Blue?" }] } };
+    expect(decidedLines(open, { item: "#1" }).at(-1)).toBe('- q1: "Blue?"');
+    expect(decidedLines(open, { item: "#1", answers: "none" })).toEqual([]);
+    // An older hub closes nothing: say so only when asked to.
+    expect(decidedLines({}, { item: "#1" })).toEqual([]);
+    expect(decidedLines({}, { item: "#1", answers: "q1" })).toHaveLength(1);
   });
 });

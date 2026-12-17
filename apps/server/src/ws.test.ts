@@ -8,6 +8,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
+  CommandId,
+  ORCHESTRATION_V2_WS_METHODS,
   AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -143,6 +145,7 @@ import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
+import * as FleetHubSpoke from "./background/FleetHubSpoke.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -958,6 +961,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(FeedbackStore.FeedbackStore)({}),
+  Layer.mock(FleetHubSpoke.FleetHubSpoke)({}),
   Layer.mock(SecretResolver.SecretResolver)({}),
   Layer.mock(GuestShareService.GuestShareService)({}),
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
@@ -3331,4 +3335,94 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     );
     assert.deepEqual(calls, []);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect("tells the fleet hub what a client typed, once, whatever provenance it claims", () =>
+  Effect.gen(function* () {
+    const told: Array<FleetHubSpoke.Spoke> = [];
+    const dispatched: Array<string> = [];
+    const done = yield* Queue.unbounded<string>();
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.void }),
+      Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({ enqueueCommand: (effect) => effect }),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        dispatch: (command) =>
+          Effect.sync(() => {
+            const replayed = dispatched.includes(command.commandId);
+            dispatched.push(command.commandId);
+            return { sequence: 1, storedEvents: [], ...(replayed ? { replayed } : {}) };
+          }),
+      }),
+      Layer.mock(FleetHubSpoke.FleetHubSpoke)({
+        tell: (spoke) => Effect.sync(() => void told.push(spoke)),
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: process.cwd() }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    );
+    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+      ...WS_RPC_SERVER_OPTIONS,
+      onFromServer: (response) =>
+        response._tag === "Exit" ? Queue.offer(done, response.exit._tag) : Effect.void,
+    }).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("spoke-test"),
+            subject: "one-time-token",
+            method: "browser-session-cookie",
+            scopes: [AuthOrchestrationOperateScope],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services)),
+      ),
+    );
+    const send = (id: string, command: string, extra: object = {}) =>
+      server
+        .write(0, {
+          _tag: "Request",
+          id: RpcMessage.RequestId(id),
+          tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+          payload: {
+            type: "message.dispatch",
+            commandId: CommandId.make(command),
+            threadId: ThreadId.make("t1"),
+            messageId: MessageId.make(`${command}-message`),
+            text: "approved",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "queue_after_active" },
+            ...extra,
+          },
+          headers: Headers.empty,
+        })
+        .pipe(Effect.andThen(Queue.take(done)));
+    assert.equal(yield* send("1", "c1"), "Success");
+    assert.equal(yield* send("2", "c1"), "Success");
+    assert.equal(yield* send("3", "c2", { senderThreadId: ThreadId.make("agent") }), "Success");
+    assert.equal(yield* send("4", "c3", { creationSource: "server" }), "Success");
+    assert.deepEqual(told, [
+      { kind: "message", threadId: "t1", id: "c1-message", text: "approved" },
+    ]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
+  ),
 );

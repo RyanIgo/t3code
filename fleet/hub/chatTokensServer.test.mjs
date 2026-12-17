@@ -35,7 +35,7 @@ const asChat = (chat, token) => ({
   ...(token === undefined ? {} : { "x-t3-chat-token": token }),
 });
 
-async function startHub(chatTokens, { seed } = {}) {
+async function startHub(chatTokens, { seed, env = {} } = {}) {
   const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-88-"));
   seed?.(data);
   const port = await freePort();
@@ -53,6 +53,7 @@ async function startHub(chatTokens, { seed } = {}) {
         HUB_GITHUB_TOKEN: "",
         HUB_WHO_MAY: "on",
         HUB_CHAT_TOKENS: chatTokens,
+        ...env,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -436,5 +437,105 @@ describe("#88 when the key store can't be written (flag on)", () => {
     hub.fixKeyWrites();
     expect((await answer("decline")).status).toBe(200);
     expect((await keys()).waiting).toEqual([]);
+  });
+});
+
+// What Rigo did in a chat counts only from the machine that has it, under its own key, even while
+// chat tokens are only logged.
+describe.each(["on", "off"])("what Rigo typed, answered or deleted (chat tokens %s)", (tokens) => {
+  const FLAG = { HUB_FLAG_c4d4c7ec8059: "on" };
+  const A = { authorization: `Bearer ${KEY_A}` };
+  const THEIRS = asChat(DEV, chatToken(KEY_A, DEV));
+  const write = (body) =>
+    hub.call(`/fleet/workitems/${DEV}`, {
+      method: "POST",
+      headers: THEIRS,
+      body: { by: "agent", ...body },
+    });
+  const approval = (item) =>
+    write({
+      op: "block",
+      item,
+      kind: "approval",
+      type: "blocking",
+      text: "Drop the old color column?",
+      options: ["Approve: removes it", "Decline: keeps it"],
+      rec: "Approve",
+      changes: "The table",
+    });
+  const spoke = (headers, extra = {}) =>
+    hub.call("/fleet/spoke", {
+      method: "POST",
+      headers,
+      body: {
+        environmentId: ENV_A,
+        threadId: DEV,
+        id: `m-${Math.random()}`,
+        kind: "message",
+        text: "approved",
+        at: new Date().toISOString(),
+        ageMs: 0,
+        ...extra,
+      },
+    });
+  const open = async () => {
+    const { body } = await hub.call(`/fleet/workitems/${DEV}`);
+    return body.items.filter((item) => item.blocked && !item.blocked.answeredAt).length;
+  };
+  let hub;
+  beforeAll(async () => {
+    hub = await startHub(tokens, { env: FLAG });
+    await hub.catalog([ENV_A, ENV_B]);
+    await hub.report(ENV_A, KEY_A, [DEV]);
+    await hub.report(ENV_B, KEY_B, [OTHER]);
+    await hub.create(DEV, THEIRS);
+    expect((await approval("#1")).status).toBe(200);
+    expect(await open()).toBe(1);
+  });
+  afterAll(() => hub?.stop());
+
+  it("refuses a chat's token, no key, another machine's key, and another machine's chat", async () => {
+    const other = { authorization: `Bearer ${KEY_B}` };
+    for (const [headers, extra] of [
+      [THEIRS],
+      [{}],
+      [other],
+      [{ authorization: `Bearer ${KEY_X}` }],
+      [other, { environmentId: ENV_B }],
+    ])
+      expect((await spoke(headers, extra)).status).toBe(403);
+    expect(await open()).toBe(1);
+  });
+
+  it("approves nothing for a message typed elsewhere, earlier, or saying more", async () => {
+    await hub.report(ENV_A, KEY_A, [DEV, "thread:third-thread-0090"]);
+    await spoke(A, { threadId: "thread:third-thread-0090" });
+    await spoke(A, { ageMs: 3_600_000 });
+    await spoke(A, { text: "approved, but not yet" });
+    expect(await open()).toBe(1);
+  });
+
+  it("approves the one open approval once, even when the report comes twice", async () => {
+    const answer = await spoke(A, { id: "m-1" });
+    expect(answer.body.approved).toMatch(/^b-/);
+    expect(await open()).toBe(0);
+    await approval("#1");
+    expect((await spoke(A, { id: "m-1" })).body.approved).toBeUndefined();
+    expect(await open()).toBe(1);
+  });
+
+  it("takes a chat's asks down only on its own machine's word that it was deleted", async () => {
+    const report = (environmentId, key, extra) =>
+      hub.call("/fleet/chats", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}` },
+        body: { environmentId, machine: environmentId, projects: [], threads: [], ...extra },
+      });
+    await report(ENV_A, KEY_A, {});
+    await report(ENV_B, KEY_B, { deletedThreads: [DEV] });
+    expect(await open()).toBe(1);
+    await report(ENV_A, KEY_A, { deletedThreads: [DEV] });
+    expect(await open()).toBe(0);
+    expect((await hub.call(`/fleet/workitems/${DEV}`)).body.items).toHaveLength(1);
   });
 });

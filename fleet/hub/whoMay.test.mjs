@@ -6,7 +6,14 @@ import { describe, expect, it } from "vite-plus/test";
 import { proposed } from "./fixtures/releases.mjs";
 import { checkFlagProof, needsProof } from "./flagProof.mjs";
 import { needsList } from "./needs.mjs";
-import { checkOp, notesWriteError, roleOf, rulesOn } from "./whoMay.mjs";
+import {
+  checkOp,
+  notesWriteError,
+  plainApproval,
+  roleOf,
+  rulesOn,
+  typedApprovalError,
+} from "./whoMay.mjs";
 import { auditCheck, changeItems, emptyItems } from "./workItems.mjs";
 
 const DEV = "dev-thread-0001";
@@ -352,5 +359,56 @@ describe("#93: proof for live and reverted", () => {
   it("says when it couldn't check, so Rigo is asked", async () => {
     const proof = await checkFlagProof({ live: "abc1234" }, { repo: null }, { gh: gh({}) });
     expect(proof.unchecked).toBe(true);
+  });
+});
+
+describe("a typed approval counts as Rigo's press (#191)", () => {
+  it.each(["approved", "Approved.", " approve ", "I approve", "APPROVED!", "Yes, approved"])(
+    "reads %j as one",
+    (text) => expect(plainApproval(text)).toBe(true),
+  );
+  it.each([
+    "",
+    "not approved",
+    "approved?",
+    '"approved"',
+    "> approved",
+    "`approved`",
+    "don't approve",
+    "approved, but wait",
+    "approved\nnot really",
+    "Rigo: approved",
+    "ok",
+    "yes",
+    "lgtm",
+    "[From page: x] approved",
+  ])("never reads %j as one", (text) => expect(plainApproval(text)).toBe(false));
+
+  it("needs exactly one approval, said before he typed, and no release beside it", () => {
+    const good = {
+      approvals: 1,
+      releases: 0,
+      filedAt: at("09:00:00"),
+      typedAt: at("09:01:00"),
+      choice: "Approve",
+    };
+    expect(typedApprovalError(good)).toBeNull();
+    for (const bad of [
+      { approvals: 0 },
+      { approvals: 2 },
+      { releases: 1 },
+      { typedAt: at("08:59:00") },
+      { typedAt: good.filedAt },
+      { typedAt: null },
+      { choice: null },
+    ])
+      expect(typedApprovalError({ ...good, ...bad })).toBeTruthy();
+  });
+
+  it("is no op any chat can send", () => {
+    for (const op of ["approval-typed", "block-answer", "chat-ask-answer"]) {
+      const result = run(twoItems(), { op, item: "#1", answer: "Approve" }, "09:02:00", "dev");
+      expect(result.error).toBeTruthy();
+    }
   });
 });

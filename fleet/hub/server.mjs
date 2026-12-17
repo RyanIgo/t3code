@@ -97,6 +97,7 @@ import {
   untestedCardItems,
   helperParent,
   planSettleWake,
+  filedForRigo,
   tagMaybeSettled,
   idle as threadIdle,
   rigoSpokeAt,
@@ -184,6 +185,7 @@ import {
   enrollMachine,
   loadKeys,
   MACHINE_KEY_THREAD,
+  machineChatError,
   machineKeyNeeds,
   machineKeyOf,
   pinChats,
@@ -191,6 +193,7 @@ import {
   saveKeys,
   waitingMachines,
 } from "./chatTokens.mjs";
+import { approvalTyped, chatDeleted, popupAnswered, readSpoke } from "./chatSettles.mjs";
 import { openNotesDb } from "./notesDb.mjs";
 import {
   STORE_THREAD,
@@ -1558,6 +1561,105 @@ function handlePush(pathname, req, res) {
   return false;
 }
 
+/**
+ * Chats this machine says were deleted: their open asks leave Rigo's list. Only on that word, from
+ * the machine the chat is pinned to; a chat merely missing from a report changes nothing.
+ */
+async function withdrawDeleted(req, environmentId, deleted) {
+  const key = machineKeyOf(req.headers);
+  const mine = deleted
+    .filter((threadId) => typeof threadId === "string")
+    .slice(0, 500)
+    .filter(
+      (threadId) =>
+        chatDeleted(notesDocument().workItems?.[threadId], { at: "", id: "" }) &&
+        !machineChatError(machineKeys, { environmentId, key, threadId }),
+    );
+  const id = NodeCrypto.randomBytes(6).toString("hex");
+  if (mine.length === 0) return;
+  try {
+    await notes.change((doc, at) => {
+      for (const threadId of mine) {
+        const result = chatDeleted(doc.workItems?.[threadId], { at, id });
+        if (result) doc.workItems[threadId] = result.state;
+      }
+    }, "hub");
+    statusChanged();
+  } catch (error) {
+    // The machine keeps saying so; the next report tries again.
+    log("deleted chats' asks not withdrawn", { error: String(error) });
+  }
+}
+
+/**
+ * POST /fleet/spoke: what Rigo did in a chat in his own T3 window (a pop-up he answered, a message
+ * he typed), from the chat's machine under its own key. Only a plain approval or a pop-up's
+ * questions are read; nothing else of a message is kept.
+ */
+async function takeSpoke(req, res) {
+  if (!HUB_FLAGS.askSettles) return send(res, 404, { error: "not-found" });
+  const report = readSpoke(JSON.parse((await readBody(req, 256 * 1024)) || "{}"), Date.now());
+  if (!report)
+    return send(res, 400, {
+      error: "expected { environmentId, threadId, id, kind, at, ageMs, … }",
+    });
+  const refused = machineChatError(machineKeys, { ...report, key: machineKeyOf(req.headers) });
+  if (refused) {
+    log("refused what a machine says Rigo did", { threadId: report.threadId, kind: report.kind });
+    return send(res, 403, { error: refused });
+  }
+  const id = NodeCrypto.randomBytes(6).toString("hex");
+  const by = "Rigo";
+  const apply = (doc, at) => {
+    const owner = currentChat(doc, report.threadId);
+    const state = doc.workItems?.[owner];
+    if (!state) return null;
+    if (report.kind === "popup") {
+      const result = popupAnswered(state, report, { at, by, id });
+      if (result) doc.workItems[owner] = result.state;
+      return result && { closed: result.closed };
+    }
+    // An approval is for its own chat's asks: one typed in a chat whose items moved approves none.
+    if (owner !== report.threadId) return null;
+    const result = approvalTyped(state, report, {
+      at,
+      by,
+      id,
+      actor: owner,
+      owner,
+      productionHosts: productionHosts(),
+      repo: proofSetup(doc, owner).repo,
+      handoffs: HANDOFFS_ON,
+      hubFlags: HUB_FLAGS,
+    });
+    if (!result) return null;
+    if (result.auditor) {
+      doc.hubSettings ??= {};
+      doc.hubSettings.auditor = { thread: result.auditor, at, by };
+    }
+    if (result.approved)
+      recordActivity(result.state, {
+        at,
+        op: "approval-typed",
+        item: null,
+        by,
+        actor: null,
+        what: `approved "${result.what}", typed in the chat (message ${report.id})`,
+      });
+    doc.workItems[owner] = result.state;
+    return { approved: result.approved, why: result.why };
+  };
+  if (!apply(notesCopy(), new Date().toISOString())) return send(res, 200, { ok: true });
+  let outcome = null;
+  await notes.change((doc, at) => {
+    outcome = apply(doc, at);
+  }, "hub");
+  if (report.kind === "message" && outcome)
+    log("typed approval", { threadId: report.threadId, message: report.id, ...outcome });
+  statusChanged();
+  return send(res, 200, { ok: true, ...outcome });
+}
+
 async function handleDesk(pathname, req, res) {
   if (pathname === "/fleet/wake" && req.method === "GET") {
     const environmentId = text(
@@ -1658,7 +1760,13 @@ async function handleDesk(pathname, req, res) {
       log("chats report failed", { machine: body.machine, error: text(body.error, 500) });
     // A heartbeat with nothing new keeps the machine online without redoing the status.
     if (previous?.signature !== threads) statusChanged();
+    if (HUB_FLAGS.askSettles && Array.isArray(body.deletedThreads))
+      await withdrawDeleted(req, environmentId, body.deletedThreads);
     send(res, 200, { ok: true });
+    return true;
+  }
+  if (pathname === "/fleet/spoke" && req.method === "POST") {
+    await takeSpoke(req, res);
     return true;
   }
   if (pathname === "/fleet/chats" && req.method === "GET") {
@@ -2349,7 +2457,10 @@ function needsBody() {
   );
   // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
   const threads = reportedThreads();
-  const tagged = { releases: HUB_FLAGS.askSettles };
+  const tagged = {
+    releases: HUB_FLAGS.askSettles,
+    popupAt: (threadId) => doc.workItems?.[threadId]?.popupAt ?? null,
+  };
   return {
     ...view,
     needs: tagMaybeSettled(view.needs, threads, tagged),
@@ -2834,6 +2945,8 @@ async function writeWorkItems(threadId, rawBody, req, res, login, home = homeOf(
       item: result.item,
       comment: result.comment ?? null,
       handed: result.handed ?? null,
+      // A recorded decision: the question it closed, and the ones still open on the item.
+      ...(result.settles ? { settles: result.settles } : {}),
       // #93: waiting on Rigo's Allow before it runs.
       pending: result.pending ? { id: result.pending.id, text: result.pending.text } : null,
       // #98: this chat already is the auditor Rigo allowed (role auditor again asks nothing).
@@ -3253,7 +3366,8 @@ async function handleProjects(pathname, req, res, login) {
       );
     const reminded = doc.asksReminded?.[threadId] ?? {};
     const thread = reportedThreads().get(threadId);
-    const spoke = rigoSpokeAt(thread);
+    const popupAt = Date.parse(doc.workItems?.[threadId]?.popupAt ?? "") || 0;
+    const spoke = Math.max(rigoSpokeAt(thread) ?? 0, popupAt) || null;
     const parent = helperParent(thread, doc?.work?.[threadId]);
     send(res, 200, {
       threadId,
@@ -3268,6 +3382,10 @@ async function handleProjects(pathname, req, res, login) {
       // Items with a test card waiting on Rigo, and the dev thread a helper reports to.
       cards: untestedCardItems(doc?.workItems?.[threadId]),
       ...(parent ? { parent } : {}),
+      // Each thing filed for Rigo from this chat, so the check matches a reply line by line.
+      ...(HUB_FLAGS.askSettles
+        ? { filed: filedForRigo(doc?.workItems?.[threadId], Date.now()) }
+        : {}),
       // #98 gap 8: release batches already on Rigo's list for his Approve; a reply line about
       // one isn't an unfiled question.
       ...(HANDOFFS_ON
@@ -3620,6 +3738,7 @@ const server = NodeHttp.createServer(async (req, res) => {
       (pathname === "/fleet/measures" ||
         pathname === "/fleet/status" ||
         pathname === "/fleet/chats" ||
+        pathname === "/fleet/spoke" ||
         pathname.startsWith("/fleet/wake")) &&
       (await handleDesk(pathname, req, res))
     )

@@ -260,9 +260,107 @@ export function onlyPointers(text, { waiting = [], cards = null } = {}) {
   return true;
 }
 
+// Words that carry no meaning when comparing two questions (the hub's copy: needTypes.mjs).
+const STOP = new Set(
+  "the and for you your how what when where which who why does did can could should would will with this that from into have has had are was were not but its our out any all get got give want need needs about them they then than there their via also only just rec recommended please".split(
+    " ",
+  ),
+);
+
+const contentWords = (text) =>
+  new Set(
+    (
+      String(text ?? "")
+        .toLowerCase()
+        .replace(/\(rec[^)]*\)/g, " ")
+        .replace(/https?:\/\/\S+/g, " ")
+        .match(/[\p{L}\p{N}]+/gu) ?? []
+    ).filter((word) => word.length >= 3 && !STOP.has(word)),
+  );
+
+/** Whether a reply line asks what was filed, in the same words or most of them. */
+function asksFiled(line, filed, { now }) {
+  const a = contentWords(line);
+  const b = contentWords(filed);
+  if (a.size === 0 || b.size === 0) return false;
+  let shared = 0;
+  for (const word of a) if (b.has(word)) shared += 1;
+  if (shared === a.size && shared === b.size) return true;
+  const part = shared / Math.min(a.size, b.size);
+  // What this turn filed is likelier the same ask, so it needs less in common.
+  return now
+    ? (shared >= 3 && part >= 0.5) || (shared >= 2 && part === 1)
+    : shared >= 4 && part >= 0.6;
+}
+
+/** The parts of a line that ask something; a part that only explains needs no match. */
+function askingParts(line) {
+  const parts = lineParts(line.replace(/\((?:rec|i recommend)[^)]*\)/gi, " ")).filter(
+    (part) => !/^(?:rec\b|recommend|i recommend)/i.test(part),
+  );
+  const asking = parts.filter((part) => part.includes("?") || LABEL_DENY.test(part));
+  return asking.length ? asking : parts;
+}
+
+const APPROVE_REF =
+  /^(?:please\s+)?(?:approve|allow|answer|decide|review|mark)\b(?:\s+(?:or\s+decline|the|question|approval|ask|mockup|page|on|for|work\s+item))*\s+#?\d+(?:\s*(?:,|and|&)\s*#?\d+)*(?:\s+(?:on|in|from)\s+(?:your|the)\s+(?:me|needs\s+you|hub|phone|list)(?:\s+list)?)?\s*[.!]?$/i;
+
 /**
- * The questions in this turn's reply that the turn filed nowhere (#54). A line that only points
+ * Whether a line only sends him to entries already on his list: "Approve #12", "Answer the question
+ * on #12 and #14", or a page to mark by its link. Any question mark keeps it an ask.
+ */
+function pointsAtFiled(line, filed) {
+  const plain = withoutMarkdown(line);
+  if (plain.includes("?")) return false;
+  const numbers = clauseNumbers(plain.replace(/https?:\/\/\S+/g, " "));
+  const on = new Set(
+    filed.filter((entry) => entry.kind !== "card" && entry.item).map((entry) => entry.item),
+  );
+  if (APPROVE_REF.test(plain)) return numbers.length > 0 && numbers.every((n) => on.has(n));
+  const pages = filed.filter((entry) => entry.url && line.includes(entry.url));
+  return pages.length > 0 && clausesOf(plain).length === 1 && numbers.every((n) => on.has(n));
+}
+
+/**
+ * The reply lines nothing filed covers. Each line stands on its own: it has the words of something
+ * filed, or it names the item of something this turn filed, which covers one line and no more.
+ */
+function unmatched(lines, filed, since) {
+  const now = filed.filter((entry) => since && entry.at >= since && entry.kind !== "card");
+  const used = new Set();
+  const left = lines.filter((line) => {
+    if (pointsAtFiled(line, filed)) return false;
+    // A line with two asks is covered only when each one is.
+    const parts = askingParts(line);
+    return (
+      !(parts.length > 0) ||
+      !parts.every((part) => {
+        const hit = filed.find(
+          (entry) =>
+            // Test cards and pages to mark ask him nothing else, so a question is never one of them.
+            (!["card", "review"].includes(entry.kind) ||
+              !(part.includes("?") || LABEL_DENY.test(part))) &&
+            asksFiled(part, entry.text, { now: now.includes(entry) && !used.has(entry) }),
+        );
+        if (hit) used.add(hit);
+        return Boolean(hit);
+      })
+    );
+  });
+  return left.filter((line) => {
+    if (askingParts(line).length > 1) return true;
+    const refs = itemRefs(line);
+    const hit = now.find((entry) => !used.has(entry) && refs.includes(entry.item));
+    if (hit) used.add(hit);
+    return !hit;
+  });
+}
+
+/**
+ * The questions in this turn's reply that were filed nowhere (#54). A line that only points
  * at Work Items already waiting on Rigo (an untested card, a raised block) is filed already.
+ * `filed`: everything this chat has on his list, matched line by line; null from an older hub,
+ * where anything filed this turn covers the whole reply.
  */
 export function unfiledQuestions({
   asks,
@@ -271,14 +369,16 @@ export function unfiledQuestions({
   waiting = [],
   batches = null,
   cards = null,
+  filed = null,
 }) {
+  const perLine = Array.isArray(filed);
   const raisedNow = (asks ?? []).some(
     (ask) => ask.kind !== "chat" && startedAt && ask.at && ask.at >= startedAt,
   );
-  if (raisedNow) return [];
+  if (raisedNow && !perLine) return [];
   // #98 gap 8: release batches already on Rigo's list for his Approve (`null`: an older hub).
   const proposed = Array.isArray(batches) ? new Set(batches) : null;
-  return questionsInReply(reply).filter((text) => {
+  const open = questionsInReply(reply).filter((text) => {
     const plain = withoutMarkdown(text);
     // #98: a line that names any release batch is filed only when every part of it is purely
     // "approve batch #N" for a batch already on his list (the hub lists each for his Approve).
@@ -291,6 +391,7 @@ export function unfiledQuestions({
     // hub; only item pointers count.
     return !onlyPointers(text, { waiting, cards });
   });
+  return perLine ? unmatched(open, filed, startedAt) : open;
 }
 
 /**
@@ -329,7 +430,8 @@ export function approvalOnly(part, proposed) {
 export function asksToRemind({ asks, startedAt, rigoSpokeAt = null }) {
   const spoke = rigoSpokeAt ? Date.parse(rigoSpokeAt) : Number.NaN;
   return (asks ?? []).filter((ask) => {
-    if (startedAt && ask.at && ask.at >= startedAt) return false;
+    // Filed this turn: due only once he has spoken since (a pop-up answered while it ran).
+    if (startedAt && ask.at && ask.at >= startedAt && !(spoke > Date.parse(ask.at))) return false;
     if (!ask.remindedAt) return true;
     return !Number.isNaN(spoke) && spoke > Date.parse(ask.remindedAt);
   });
@@ -352,20 +454,21 @@ export function stopHookDecision({
   batches = null,
   cards = null,
   parent = null,
+  filed = null,
 }) {
   if (!threadId || input?.stop_hook_active) return null;
   const older = asksToRemind({ asks, startedAt, rigoSpokeAt });
   // A helper's reply goes to its dev thread, which files what reaches Rigo.
   const unfiled = isHelperChat(threadId, parent)
     ? []
-    : unfiledQuestions({ asks, startedAt, reply, waiting, batches, cards });
+    : unfiledQuestions({ asks, startedAt, reply, waiting, batches, cards, filed });
   if (older.length === 0 && unfiled.length === 0) return null;
   const reason = [];
   if (unfiled.length > 0)
     reason.push(
       `Before you finish: your reply asks Rigo ${unfiled.length === 1 ? "this" : "these"}, and nothing reached him (he may never read the chat):`,
       ...unfiled.map((text) => `- "${oneLine(text)}"`),
-      'File each one now, in one short line, on its Work Item: `items ask <#n> "<question>" "<choice>" "<choice>"` or `items block <#n> approval|question "<what you need>"`; one not about a single item goes on Agent asks: `items ask-general "<question>" "<choice>" "<choice>"`. That puts it on his Needs you list and phone; clear it yourself once he answers. If none needs an answer from him, run `asks none`. Otherwise they go to his Needs you list as they are (on Agent asks when they name no item).',
+      'File each one now, in one short line, on its Work Item: `items ask <#n> "<question>" "<choice>" "<choice>"` or `items block <#n> approval|question "<what you need>"`; one not about a single item goes on Agent asks: `items ask-general "<question>" "<choice>" "<choice>"`. That puts it on his Needs you list and phone; clear it yourself once he answers. If it is already on his list or needs no answer from him, run `asks none`. Otherwise they go to his Needs you list as they are (on Agent asks when they name no item).',
     );
   if (older.length > 0)
     reason.push(
@@ -384,10 +487,12 @@ export function stopHookDecision({
  * The last resort (#54), on the hook's continuation: the questions it flagged still reach Rigo
  * when the agent filed nothing and didn't say none needed an answer.
  */
-export function backupQuestions({ pending, asks, handled }) {
+export function backupQuestions({ pending, asks, handled, filed = null }) {
   if (!pending || handled || !Array.isArray(pending.questions)) return [];
-  const filed = (asks ?? []).some((ask) => ask.kind !== "chat" && ask.at && ask.at >= pending.at);
-  return filed ? [] : pending.questions;
+  // Each question stands on its own: filing one doesn't cover the others.
+  if (Array.isArray(filed)) return unmatched(pending.questions, filed, pending.at);
+  const any = (asks ?? []).some((ask) => ask.kind !== "chat" && ask.at && ask.at >= pending.at);
+  return any ? [] : pending.questions;
 }
 
 /**
@@ -439,4 +544,19 @@ export function agentAsksLines(general) {
       `      DECIDED ${entry.at.slice(0, 10)}: ${entry.text}${entry.source ? ` (${entry.source})` : ""}`,
     );
   return lines;
+}
+
+/** After `items decided`: the question it closed, or the open ones it might have answered. */
+export function decidedLines(answer, { item, answers }) {
+  const settles = answer?.settles;
+  if (!settles)
+    return answers && answers !== "none"
+      ? ["This hub doesn't close questions from a decision yet: clear it with items unask."]
+      : [];
+  if (settles.closed) return [`Closed its question ${settles.closed.id}: "${settles.closed.text}"`];
+  if (answers === "none" || !settles.open?.length) return [];
+  return [
+    `Closed no question: ${settles.open.length} are open there. If this answers one, clear it: \`items unask ${item} <id>\`, or \`items unblock ${item}\` for "block" (next time, --answers <id>):`,
+    ...settles.open.map((ask) => `- ${ask.id}: "${ask.text}"`),
+  ];
 }

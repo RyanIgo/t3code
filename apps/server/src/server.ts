@@ -37,6 +37,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as FleetHubReporter from "./background/FleetHubReporter.ts";
+import * as FleetHubSpoke from "./background/FleetHubSpoke.ts";
 import * as FleetHubWake from "./background/FleetHubWake.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
@@ -757,6 +758,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   ),
   FleetHubWake.layer,
+  FleetHubSpoke.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {

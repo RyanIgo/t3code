@@ -11,6 +11,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,13 +24,16 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { nextHubGap } from "./fleetHubBackoff.ts";
+import { FLEET_ASK_SETTLES_FLAG, releaseFlagOn } from "./fleetReleaseFlags.ts";
 
 const POLL = Duration.seconds(15);
 const HEARTBEAT_MS = 2 * 60_000;
@@ -37,6 +41,7 @@ const HEARTBEAT_MS = 2 * 60_000;
 const MIN_GAP = Duration.seconds(1);
 // Older chats are settled history the hub doesn't list.
 const RECENT_MS = 14 * 24 * 60 * 60_000;
+const MAX_DELETED = 500;
 
 const ChatsReport = Schema.Struct({
   environmentId: Schema.String,
@@ -44,10 +49,27 @@ const ChatsReport = Schema.Struct({
   /** Each project's name: the hub matches apps by repo name. */
   projects: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
   threads: Schema.Array(OrchestrationV2ThreadShell),
+  /** Chats deleted lately: the hub takes their open questions down only on this word. */
+  deletedThreads: Schema.optional(Schema.Array(Schema.String)),
   /** Why the last report failed, sent instead of the chats so the hub can say so. */
   error: Schema.optional(Schema.String),
 });
 const encodeReport = Schema.encodeSync(Schema.fromJsonString(ChatsReport));
+
+/** The chats deleted since `since`, newest first. Their rows stay behind as tombstones. */
+export const deletedThreadsSince = Effect.fn("FleetHubReporter.deletedThreadsSince")(function* (
+  since: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly thread_id: string }>`
+    SELECT thread_id
+    FROM orchestration_v2_projection_threads
+    WHERE deleted_at >= ${DateTime.formatIso(DateTime.makeUnsafe(since))}
+    ORDER BY deleted_at DESC, thread_id
+    LIMIT ${MAX_DELETED}
+  `;
+  return rows.map((row) => row.thread_id);
+});
 
 /**
  * What a chat's state on the hub depends on (working, waiting on Rigo, done, its name).
@@ -106,6 +128,9 @@ export const layer = Layer.effectDiscard(
     const environmentId = yield* identity.getEnvironmentId;
     const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
     const machine = NodeOS.hostname();
+    const sql = yield* SqlClient.SqlClient;
+    const { devUrl } = yield* ServerConfig.ServerConfig;
+    const tellsDeleted = releaseFlagOn(FLEET_ASK_SETTLES_FLAG, devUrl !== undefined);
     // #88: this machine's own hub key, made once if the install didn't; it proves the machine's
     // chat reports, and chats' tokens are derived from it. Never logged.
     const machineKey = yield* Effect.sync(() => {
@@ -137,7 +162,19 @@ export const layer = Layer.effectDiscard(
       const state = chatStateKey(threads);
       const previous = yield* Ref.get(last);
       if (onChange && state === previous.state) return;
-      const body = encodeReport({ environmentId, machine, projects, threads });
+      const deletedThreads = tellsDeleted
+        ? yield* deletedThreadsSince(now - RECENT_MS).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            NodeSqliteClient.readOnly,
+          )
+        : undefined;
+      const body = encodeReport({
+        environmentId,
+        machine,
+        projects,
+        threads,
+        ...(deletedThreads === undefined ? {} : { deletedThreads }),
+      });
       if (body === previous.body && now - previous.at < HEARTBEAT_MS) return;
       yield* send(body);
       yield* Ref.set(last, { body, at: now, state });

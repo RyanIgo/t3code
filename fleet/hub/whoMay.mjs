@@ -247,3 +247,42 @@ export function notesWriteError(changes, { sender }) {
   }
   return null;
 }
+
+// What counts as a typed approval (Rigo decided, 17 Dec): the whole message, nothing beside it.
+const APPROVALS = new Set([
+  "approved",
+  "approve",
+  "i approve",
+  "i approve it",
+  "approve it",
+  "yes approve",
+  "yes approved",
+]);
+
+/** Whether a message is only a plain approval. A quote, a "not", or any other word makes it not. */
+export function plainApproval(text) {
+  const said = String(text ?? "");
+  if (said.length > 40 || /["'`>“”‘’?\n]/.test(said.trim())) return false;
+  return APPROVALS.has(
+    said
+      .trim()
+      .toLowerCase()
+      .replace(/^yes,\s*/, "yes ")
+      .replace(/[.!]+$/, ""),
+  );
+}
+
+/**
+ * Why Rigo's typed approval presses nothing, or null. No op lets a chat send one: the hub reads it
+ * only from the machine that has the chat (chatTokens.mjs machineChatError), which reports only
+ * what his own T3 window sent.
+ */
+export function typedApprovalError({ approvals, releases, filedAt, typedAt, choice }) {
+  if (approvals === 0) return "no approval is open in this chat";
+  if (releases > 0) return "a deploy or release waits here, and only his press counts for one";
+  if (approvals > 1) return `${approvals} approvals are open in this chat`;
+  if (!filedAt || !typedAt || filedAt >= typedAt)
+    return "he typed it before this approval said what it says now";
+  if (!choice) return "this approval has no single Approve choice";
+  return null;
+}
