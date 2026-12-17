@@ -3344,7 +3344,7 @@ it.effect("tells the fleet hub what a client typed, once, whatever provenance it
     const done = yield* Queue.unbounded<string>();
     const services = Layer.mergeAll(
       layerUnusedConfigRpcServices,
-      Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.void }),
+      Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.succeed(true) }),
       Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({ enqueueCommand: (effect) => effect }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         dispatch: (command) =>
