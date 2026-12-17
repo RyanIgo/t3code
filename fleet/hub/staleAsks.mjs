@@ -228,13 +228,15 @@ export function movedOn(thread, askAt) {
 
 /**
  * Adds `maybeSettled` to Needs you / phone entries ({ threadId, item, at }): the chat moved on
- * since the ask. Failed deploys (no item) are never tagged. `threads` maps a thread id to what
- * its machine reported.
+ * since the ask. Failed deploys (no item) are never tagged; release asks are with `releases`.
+ * `threads` maps a thread id to what its machine reported.
  */
-export function tagMaybeSettled(entries, threads) {
+export function tagMaybeSettled(entries, threads, { releases = false } = {}) {
   return entries.map((entry) => ({
     ...entry,
-    maybeSettled: entry.item != null && movedOn(threads.get(entry.threadId), entry.at),
+    maybeSettled:
+      (entry.item != null || (releases && entry.batch !== undefined)) &&
+      movedOn(threads.get(entry.threadId), entry.at),
   }));
 }
 

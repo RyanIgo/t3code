@@ -21,3 +21,14 @@ export function flagBody(ref, positional) {
     };
   return { op: "flag", item: ref, name: word ?? null };
 }
+
+/** `--steps "Open the sheet https://… | Press Pass"`: each step's words, then its link if any. */
+export const stepList = (text) =>
+  String(text ?? "")
+    .split("|")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const link = /^(.*?)\s*(\S+:\/\/\S+)$/.exec(entry);
+      return link ? { text: link[1], url: link[2] } : { text: entry };
+    });

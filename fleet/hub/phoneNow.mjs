@@ -15,6 +15,7 @@ import {
 import { FIRST_ROLES, NEED_ORDER, itemLive, typeOf } from "./needTypes.mjs";
 import { ticketSnoozed } from "./projects.mjs";
 import { reviewRows } from "./reviewQueue.mjs";
+import { withSettleKeys } from "./settledAsks.mjs";
 import { HOLD_STATUSES, itemSummary, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
 
 const afterHandBack = (item, comment) =>
@@ -91,6 +92,7 @@ export function needsView(
       ...(raised.rec ? { rec: raised.rec } : {}),
       ...(Array.isArray(raised.choices) ? { choices: raised.choices } : {}),
       ...(raised.changes ? { changes: raised.changes } : {}),
+      ...(Array.isArray(raised.steps) ? { steps: raised.steps } : {}),
       ...(Array.isArray(raised.links) && raised.links.length ? { links: raised.links } : {}),
       ...(Array.isArray(raised.itemRefs) ? { itemRefs: raised.itemRefs } : {}),
     };
@@ -213,6 +215,7 @@ export function needsView(
     }
   }
   if (options.history === true) withHistory(asks, workItems);
+  if (options.settles === true) withSettleKeys(asks);
   // Entry rules: a question merged into its twin is answered there, so it isn't walked twice.
   if (options.rules === true) {
     const twins = new Set(needs.flatMap((need) => need.alsoFrom ?? []).map(twinKey));

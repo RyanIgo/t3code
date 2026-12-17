@@ -11,6 +11,7 @@ import { releaseOfDeploy } from "./deployPick.mjs";
 import { entryView } from "./entryHistory.mjs";
 import { nextKey, nextReady, olderKey, olderWaits } from "./nextRelease.mjs";
 import { byNeedOrder, itemLive, sameQuestion, typeOf } from "./needTypes.mjs";
+import { releasePutAway, settleKeyOf, withSettleKeys } from "./settledAsks.mjs";
 import { lastAgentAt, stallOf } from "./stalls.mjs";
 import { HOLD_STATUSES, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
 
@@ -36,6 +37,7 @@ function withType(need, type, raised) {
   if (Array.isArray(raised?.choices)) need.choices = raised.choices;
   if (raised?.changes) need.changes = raised.changes;
   if (Array.isArray(raised?.background)) need.background = raised.background;
+  if (Array.isArray(raised?.steps)) need.steps = raised.steps;
   // Allow asks: the links to what it names (a commit, a page).
   const links = [...(Array.isArray(raised?.links) ? raised.links : []), ...itemLinks(need, raised)];
   if (links.length) need.links = links;
@@ -139,6 +141,9 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
   const clean = options.clean === true;
   // With the entry rules: built batch entries, and the same question from two chats is one entry.
   const rules = options.rules === true;
+  // A release ask he put away ("Already answered") stays off until it changes.
+  const putAway = (state, batch, release) =>
+    options.settles === true && releasePutAway(state, batch, release);
   // Typed entries, post-release ones held until live, in NEED_ORDER.
   // #80: the auditor's contract breaks and false claims (accountabilityNeeds), already shaped.
   const needs = extra.map((need) => withType({ ...need }, typeOf(need, "blocking"), need));
@@ -285,7 +290,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
     }
     // #68: a release batch the dev thread proposed waits on Rigo's Approve, on the phone too.
     const next = nextReady(state ?? {});
-    if (next)
+    if (next && !putAway(state, nextKey(next.number), next))
       put(
         withType(
           {
@@ -307,6 +312,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       if (!batch.notPassed?.length) {
         const waits = olderWaits(state, batch);
         if (waits.unpassed.length || waits.blockers.length) continue;
+        if (putAway(state, olderKey(batch.id), batch)) continue;
         put(
           withType(
             {
@@ -324,6 +330,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
         );
         continue;
       }
+      if (putAway(state, batch.id, batch)) continue;
       const unpassed = batch.notPassed?.length
         ? ` ${batch.notPassed.map((n) => `#${n}`).join(", ")} hasn't passed.`
         : "";
@@ -416,6 +423,7 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
   if (rules) mergeTwins(needs);
   // Entry history: each entry's stable id, its history, and whether it is being rewritten.
   if (options.history === true) withHistory(needs, workItems);
+  if (options.settles === true) withSettleKeys(needs);
   // In NEED_ORDER (needTypes.mjs).
   needs.sort(byNeedOrder);
   // soonest back first.
@@ -508,6 +516,7 @@ function mergeTwins(needs) {
         ...(need.question !== undefined ? { question: need.question } : {}),
         ...(need.chatAsk !== undefined ? { chatAsk: need.chatAsk } : {}),
         text: need.text,
+        at: need.at,
       },
     ];
     needs.splice(needs.indexOf(need), 1);
@@ -525,6 +534,18 @@ export function needAnswerBody(need, answer) {
 }
 
 const ANSWER_OPS = new Set(["answer", "block-answer", "chat-ask-answer"]);
+
+/** The twins "Already answered" on one entry also puts away: [{ threadId, body }]. */
+export function twinSettles(needs, threadId, body) {
+  const need = (needs ?? []).find(
+    (entry) =>
+      entry.threadId === threadId && entry.settleKey && entry.settleKey === String(body?.entry),
+  );
+  return (need?.alsoFrom ?? [])
+    .map((twin) => ({ threadId: twin.threadId, entry: settleKeyOf(twin) }))
+    .filter((twin) => twin.entry)
+    .map((twin) => ({ threadId: twin.threadId, body: { op: "ask-settled", entry: twin.entry } }));
+}
 
 /**
  * Entry rules: the twins Rigo's answer in chat `threadId` also answers: [{ threadId, body }].

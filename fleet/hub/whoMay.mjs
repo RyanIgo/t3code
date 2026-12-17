@@ -43,6 +43,7 @@ export const WHO_MAY = {
   stash: RIGO_ONLY,
   "chat-ask-answer": RIGO_ONLY,
   "entry-feedback": RIGO_ONLY,
+  "ask-settled": RIGO_ONLY,
   "chat-ask-snooze": RIGO_ONLY,
   "release-snooze": RIGO_ONLY,
   "deploy-snooze": RIGO_ONLY,

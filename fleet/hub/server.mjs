@@ -86,6 +86,7 @@ import {
   needSnoozeBody,
   needsList,
   twinAnswers,
+  twinSettles,
 } from "./needs.mjs";
 import { needsView, rowSnoozesOf, snoozeRow } from "./phoneNow.mjs";
 import { closeReviewsForPage } from "./reviewQueue.mjs";
@@ -2304,6 +2305,7 @@ function needsOptions(doc) {
     waiting: waitingChats(doc),
     // Entry history: each entry's id, history, and whether it is being rewritten.
     ...(HUB_FLAGS.entryHistory ? { history: true } : {}),
+    ...(HUB_FLAGS.askSettles ? { settles: true } : {}),
     clean: true,
     tickets: Object.values(doc.tickets ?? {}),
     parentOf: (threadId) =>
@@ -2347,10 +2349,11 @@ function needsBody() {
   );
   // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
   const threads = reportedThreads();
+  const tagged = { releases: HUB_FLAGS.askSettles };
   return {
     ...view,
-    needs: tagMaybeSettled(view.needs, threads),
-    asks: tagMaybeSettled(view.asks, threads),
+    needs: tagMaybeSettled(view.needs, threads, tagged),
+    asks: tagMaybeSettled(view.asks, threads, tagged),
     reminders: activeReminders(doc, chats),
   };
 }
@@ -2844,7 +2847,11 @@ async function writeWorkItems(threadId, rawBody, req, res, login, home = homeOf(
   if (preview.error) return (send(res, 400, { error: preview.error }), true);
   // Entry rules: the twins of the question Rigo answers (the same question from other chats).
   const twins =
-    rigo && TWIN_OPS.has(body?.op) ? twinAnswers(needsBody().needs, threadId, body) : [];
+    rigo && TWIN_OPS.has(body?.op)
+      ? twinAnswers(needsBody().needs, threadId, body)
+      : rigo && body?.op === "ask-settled"
+        ? twinSettles(needsBody().needs, threadId, body)
+        : [];
   let outcome = preview;
   await notes.change((doc, at) => {
     outcome = apply(doc, at);

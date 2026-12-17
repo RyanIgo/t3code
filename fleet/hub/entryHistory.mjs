@@ -38,9 +38,11 @@ export function entriesOf(state) {
 
 /** Finds an entry by its key (or a chat's need id ending in it). */
 export function findEntry(state, ref) {
-  const key = String(ref ?? "").replace(/^.*:/, "");
-  const found = entriesOf(state).get(key);
-  return found ? { ...found, key } : null;
+  const asked = String(ref ?? "");
+  // A raised entry's key holds a time (b-2026-12-17T09:00:00.000Z), so its colons aren't a prefix.
+  for (const [key, found] of entriesOf(state))
+    if (asked === key || asked.endsWith(`:${key}`)) return { ...found, key };
+  return null;
 }
 
 const isOpen = (kind, entry) =>

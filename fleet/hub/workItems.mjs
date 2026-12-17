@@ -40,12 +40,15 @@ import {
   checkPress,
   endBrokenPresses,
   nextKey,
+  nextReady,
   nextRelease,
+  olderKey,
   releaseWords,
   takeNext,
 } from "./nextRelease.mjs";
 import { entryFields, INFO_TYPE, needFields } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
+import { putReleaseAway, stepsOf } from "./settledAsks.mjs";
 import { checkOp } from "./whoMay.mjs";
 import { cardCheck, isLoopback } from "./cardRules.mjs";
 import { allowFields, linkGap, namedLinks } from "./allowAsk.mjs";
@@ -307,7 +310,7 @@ function newAsksEntry(at, by) {
  * the end-of-turn check (`fromChat`). A helper's goes to its dev thread first (#74); an open
  * question with the same words isn't filed twice.
  */
-function askGeneral(state, body, { at, by, id, actor, helper }) {
+function askGeneral(state, body, { at, by, id, actor, helper, checklist = {} }) {
   if (!isAgent(by)) return { error: "Only an agent files a question on Agent asks." };
   const fromChat = body.fromChat === true;
   if (!fromChat && body.type === INFO_TYPE)
@@ -363,7 +366,7 @@ function askGeneral(state, body, { at, by, id, actor, helper }) {
       answer: null,
       ...typed,
       ...(ruled ? { choices: ruled.choices, rec: ruled.rec, changes: ruled.changes } : {}),
-      ...(fromChat ? {} : cardContext(body)),
+      ...(fromChat ? {} : { ...cardContext(body), ...checklist }),
     };
     if (fromChat) comment.fromChat = true;
     // #74: a helper's question goes to its dev thread first.
@@ -726,9 +729,71 @@ function entryFeedback(state, body, { at, by, id }) {
   return { state, item, comment: entryKind === "q" ? entry : null };
 }
 
+/** The release ask on Rigo's list now under key `ref` ("r-" and its batch), or null. */
+function releaseAsk(state, ref) {
+  const batch = /(?:^|:)r-([\w-]+)$/.exec(String(ref ?? ""))?.[1];
+  if (!batch) return null;
+  const next = nextReady(state);
+  if (next && nextKey(next.number) === batch) return { batch, number: next.number, release: next };
+  const proposed = (state.batches ?? []).find(
+    (entry) => entry.status === "proposed" && (entry.id === batch || olderKey(entry.id) === batch),
+  );
+  return proposed ? { batch, number: proposed.number, release: proposed } : null;
+}
+
+/**
+ * "Already answered": Rigo settled this in the chat, so the entry leaves his list with no choice
+ * picked. Never an approval: an Allow ask doesn't run, and a release only hides until it changes.
+ */
+function askSettled(state, body, { at, by, id }) {
+  if (isAgent(by)) return { error: "Only Rigo says an ask is already answered." };
+  const asked = releaseAsk(state, body.entry);
+  if (asked) {
+    putReleaseAway(state, asked.batch, asked.release, at);
+    touch(state, null, at, by);
+    return { state, settled: `Release ${asked.number} (off your list until it changes)` };
+  }
+  const found = findEntry(state, body.entry);
+  if (!found) return { error: "That ask isn't on the list any more." };
+  const { entry, item, kind } = found;
+  const open = kind === "q" ? !entry.answer && !entry.withdrawnAt : !entry.answeredAt;
+  if (!open) return { error: "That entry is no longer open." };
+  if (entry.deployHold || /^Go-ahead to deploy:/.test(entry.text ?? ""))
+    return { error: "A deploy is stopped on this one: press Approve or Decline." };
+  const why = "Rigo already answered it in the chat";
+  if (kind === "q") {
+    entry.withdrawnAt = at;
+    entry.withdrawReason = why;
+  } else if (kind === "c") {
+    entry.answeredAt = at;
+    entry.answer = null;
+    entry.withdrawReason = why;
+  } else delete item.blocked;
+  const about = item ?? (entry.item ? findItem(state, entry.item.id) : null);
+  about?.comments.push({
+    id,
+    kind: "info",
+    by,
+    at,
+    text: `Already answered in the chat, no choice picked here: "${quoteShort(entry.text)}"`,
+    images: [],
+  });
+  logEvent(state, item, found.key, { at, by, what: "already answered", text: entry.text });
+  if (item) settleStatus(item);
+  tellAgent(
+    state,
+    `Rigo says he already answered "${quoteShort(entry.text)}" in the chat; it's off his list with no choice picked. This is not an approval: go by what he wrote. Find it and record it (items decided ${entryRef(item) ?? "<#n>"} "…"); if you can't find it, ask him again.`,
+    "next",
+    { at, id },
+  );
+  touch(state, item, at, by);
+  return { state, item, settled: quoteShort(entry.text) };
+}
+
 /** The agent rewrites an entry Rigo sent back (or any of its open asks): same entry, new words. */
-function reask(state, body, { at, by }) {
+function reask(state, body, { at, by, steps = {} }) {
   if (!isAgent(by)) return { error: "Only the agent rewrites its question." };
+  if (steps.error) return { error: steps.error };
   const found = findEntry(state, body.entry);
   if (!found || found.kind === "c") return { error: "No such question or raised entry here." };
   const { entry, item, kind: entryKind } = found;
@@ -749,6 +814,7 @@ function reask(state, body, { at, by }) {
     ...(ruled ? { choices: ruled.choices, rec: ruled.rec, changes: ruled.changes } : {}),
     ...(!ruled && body.rec ? { rec: clip(body.rec, 200) } : {}),
     ...(body.why ? { why: clip(body.why, 300) } : {}),
+    ...steps,
   };
   const was = entry.rewrite?.option ?? null;
   Object.assign(entry, fresh);
@@ -932,7 +998,8 @@ export function changeItems(current, body, context) {
   if (body.keepRaised === true && !isAgent(context?.by)) keepRaised(current, result.item, body.op);
   // Allow asks: a question let through because the hub links its commits carries those links.
   if (isAgent(context?.by)) addBuiltLinks(result.state, body, context);
-  if (context?.hubFlags?.entryHistory !== true) return result;
+  // "Already answered" writes its own line.
+  if (context?.hubFlags?.entryHistory !== true || body.op === "ask-settled") return result;
   recordHistory(current, result.state, body, context);
   return result;
 }
@@ -1151,10 +1218,18 @@ function changeItemsOnce(current, body, context) {
   if (op === "entry-feedback" || op === "reask") {
     if (hubFlags.entryHistory !== true) return { error: `op ${op} isn't on yet.` };
     return op === "reask"
-      ? reask(state, body, { at, by })
+      ? reask(state, body, { at, by, steps: hubFlags.askSettles === true ? stepsOf(body) : {} })
       : entryFeedback(state, body, { at, by, id });
   }
-  if (op === "ask-general") return askGeneral(state, body, { at, by, id, actor, helper });
+  if (op === "ask-settled")
+    return hubFlags.askSettles === true
+      ? askSettled(state, body, { at, by, id })
+      : { error: "op ask-settled isn't on yet." };
+  // What Rigo does, step by step, on a new ask or a rewritten one.
+  const checklist = hubFlags.askSettles === true && isAgent(by) ? stepsOf(body) : {};
+  if (checklist.error) return { error: checklist.error };
+  if (op === "ask-general")
+    return askGeneral(state, body, { at, by, id, actor, helper, checklist });
 
   const item = findItem(state, body?.item);
   if (!item)
@@ -1313,7 +1388,7 @@ function changeItemsOnce(current, body, context) {
       const typed = isAgent(by) ? needFields(body, { item: !item.general }) : {};
       if (typed.error) return { error: typed.error };
       Object.assign(comment, typed);
-      if (isAgent(by)) Object.assign(comment, cardContext(body));
+      if (isAgent(by)) Object.assign(comment, cardContext(body), checklist);
       if (ruled) comment.rec = ruled.rec;
       // #74: a helper's question goes to its dev thread first (the helper names its chat).
       // #93: Rigo changed that: with the rules on, a helper asks him directly.
@@ -1740,6 +1815,7 @@ function changeItemsOnce(current, body, context) {
       options,
       ...typed,
       ...cardContext(body),
+      ...checklist,
     };
     if (ruled)
       Object.assign(item.blocked, {
@@ -2451,7 +2527,15 @@ function askedTexts(body) {
   if (!asking || body.type === INFO_TYPE) return null;
   const options = Array.isArray(body.options) ? body.options : [];
   const questions = Array.isArray(body.questions) ? body.questions : [];
-  return [body.text, body.why, body.changes, ...options, ...questions];
+  const steps = Array.isArray(body.steps) ? body.steps : [];
+  return [
+    body.text,
+    body.why,
+    body.changes,
+    ...options,
+    ...questions,
+    ...steps.flatMap((step) => [step?.text, step?.url]),
+  ];
 }
 
 /** What an agent's new question or approval names without its link (linkGap), or null. */

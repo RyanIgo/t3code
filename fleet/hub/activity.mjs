@@ -134,6 +134,8 @@ export function activityWhat(body, result) {
         "asked on Agent asks",
         Array.isArray(body.questions) ? body.questions.join("; ") : body.text,
       );
+    case "ask-settled":
+      return withText("marked already answered", result?.settled);
     case "decided":
       return withText("Decided", body.text);
     case "foryou":

@@ -17,6 +17,9 @@ export const HUB_FLAG_IDS = {
   ticketSettles: "4abcd79b80d9",
   // Deploy next: a press while a deploy runs queues, and a release is done once the hub is live.
   deployNext: "7d8fb1a9be75",
+  // The Me list keeps up with the chats: steps on an ask, "Already answered", what was settled in
+  // a chat closes its entry.
+  askSettles: "c4d4c7ec8059",
   // A repo's Work Items move to its new chat: preview, move, undo, and the old chat read-only.
   itemsMove: "25243564ff5e",
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
