@@ -11,6 +11,10 @@ export const CALL_HIGH_MS = 3000;
 export const MEMORY_HIGH = 0.7;
 export const MEMORY_EASED = 0.6;
 export const MEMORY_FULL = 0.85;
+/** The hub restarts itself at most this often. */
+export const RESTART_EVERY_MS = 30 * 60_000;
+/** How long a restart waits for the saves in progress (a database statement ends within 15 s). */
+export const RESTART_WAIT_MS = 20_000;
 const WINDOW_MS = 15 * 60_000;
 const MAX_CALLS = 5000;
 
@@ -71,9 +75,12 @@ const p95 = (values) => {
 
 /**
  * The heap in real use against its limit. `heapUsed` alone counts garbage too, so the size right
- * after the last major collection caps it. `sample` answers true when the hub should restart now.
+ * after the last major collection caps it. `sample` answers true when the hub should restart now:
+ * never soon after a start, nor when this run never had room (a restart wouldn't give any), so it
+ * can't restart over and over. It warns and stays up instead.
  */
-export function memoryMonitor({ limit }) {
+export function memoryMonitor({ limit, startedAt = Date.now() }) {
+  let hadRoom = false;
   let afterCollection = Infinity;
   let used = 0;
   let highSince = null;
@@ -83,8 +90,11 @@ export function memoryMonitor({ limit }) {
       used = Math.min(heapUsed, afterCollection);
       const share = used / limit;
       if (share >= MEMORY_HIGH) highSince ??= at;
-      else if (share < MEMORY_EASED) highSince = null;
-      return share >= MEMORY_FULL;
+      else if (share < MEMORY_EASED) {
+        highSince = null;
+        hadRoom = true;
+      }
+      return share >= MEMORY_FULL && hadRoom && at - startedAt >= RESTART_EVERY_MS;
     },
     view: () => ({ used, limit, highSince: highSince ? new Date(highSince).toISOString() : null }),
     /** One Needs you entry while memory is high; it clears by itself once it eases. */
@@ -94,10 +104,50 @@ export function memoryMonitor({ limit }) {
       return [
         hubNeed(
           `${HUB_LOAD_THREAD}:memory:${since}`,
-          `The hub's memory is ${Math.round((used / limit) * 100)}% full (since ${since.slice(11, 16)}Z). If it fills, the hub restarts itself, a few seconds' pause. This clears by itself once memory eases.`,
+          `The hub's memory is ${Math.round((used / limit) * 100)}% full (since ${since.slice(11, 16)}Z). The hub may restart, a few seconds' pause. This clears by itself once memory eases.`,
           since,
         ),
       ];
+    },
+  };
+}
+
+/**
+ * The writes being answered, so a restart can finish them first. `enter` refuses a new write (503)
+ * once the restart began; `leave` waits for the open ones, then for `close` (the store's own
+ * queue), then calls `exit`. A write that hangs holds it up for `waitMs` at most.
+ */
+export function restartGate({ close, exit, waitMs = RESTART_WAIT_MS }) {
+  let leaving = false;
+  let open = 0;
+  let idle = () => {};
+  return {
+    enter(req, res) {
+      if (req.method === "GET" || req.method === "HEAD") return true;
+      if (leaving) {
+        res.writeHead(503, { "content-type": "application/json", "retry-after": "5" });
+        res.end(JSON.stringify({ error: "The hub is restarting; nothing was saved. Try again." }));
+        return false;
+      }
+      open += 1;
+      res.once("close", () => {
+        open -= 1;
+        if (open === 0) idle();
+      });
+      return true;
+    },
+    async leave() {
+      if (leaving) return;
+      leaving = true;
+      const finished = new Promise((resolve) => {
+        idle = resolve;
+        if (open === 0) resolve();
+      }).then(close);
+      let timer;
+      const late = new Promise((resolve) => (timer = setTimeout(resolve, waitMs, "late")));
+      const outcome = await Promise.race([finished, late]).catch((error) => String(error));
+      clearTimeout(timer);
+      exit(outcome === undefined ? null : outcome);
     },
   };
 }

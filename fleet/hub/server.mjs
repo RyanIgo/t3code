@@ -214,7 +214,14 @@ import {
   storeNeeds,
   viewEtag,
 } from "./hubStore.mjs";
-import { HUB_LOAD_THREAD, loadMonitor, memoryMonitor, notesCache, routeName } from "./hubLoad.mjs";
+import {
+  HUB_LOAD_THREAD,
+  loadMonitor,
+  memoryMonitor,
+  notesCache,
+  restartGate,
+  routeName,
+} from "./hubLoad.mjs";
 import {
   addBacklogItem,
   addTicket,
@@ -1953,6 +1960,13 @@ const NAV = HUB_PAGES.filter((page) => page.nav).map((page) => ({
 
 // The hub's call times and CPU (hubLoad.mjs), and the notes parsed once per saved version.
 const hubLoad = loadMonitor();
+const hubRestart = restartGate({
+  close: () => notes.close(),
+  exit: (problem) => {
+    log("hub memory full: leaving", problem ? { problem } : {});
+    process.exit(1);
+  },
+});
 const hubMemory = memoryMonitor({ limit: NodeV8.getHeapStatistics().heap_size_limit });
 let notesParsed = null;
 /** The notes document, one shared parse per version: read it, never edit it. */
@@ -3722,6 +3736,7 @@ async function handleProjects(pathname, req, res, login) {
 }
 
 const server = NodeHttp.createServer(async (req, res) => {
+  if (!hubRestart.enter(req, res)) return;
   try {
     const login = callerLogin(req);
     const { pathname } = new URL(req.url, "http://hub");
@@ -4167,11 +4182,10 @@ setInterval(() => {
   const full = hubMemory.sample(process.memoryUsage().heapUsed);
   if (memorySamples++ % 40 === 0) log("hub memory", memoryLog());
   if (!full || !HUB_FLAGS.hubMemory) return;
-  // Running out aborts the process, and the host's crash reporter then reads all of its memory
-  // (35 minutes on 17 Dec 2026). Leaving first lets systemd start it again in seconds; an
-  // unanswered save is the caller's to retry, and a half-written one rolls back.
+  // Running out aborts the process mid-save, and the host's crash reporter then reads all of its
+  // memory (35 minutes on 17 Dec 2026). Leaving first lets systemd start it again in seconds.
   log("hub memory full: restarting", memoryLog());
-  process.exit(1);
+  void hubRestart.leave();
 }, 15_000).unref();
 setInterval(() => void nightly(), 24 * 60 * 60 * 1000);
 await desk.start();
@@ -4197,13 +4211,11 @@ const connector = createConnector({
   },
   log,
 });
-NodeHttp.createServer((req, res) => void connector(req, res)).listen(
-  CONNECTOR_PORT,
-  "127.0.0.1",
-  () => {
-    log("connector listening", { port: CONNECTOR_PORT });
-  },
-);
+NodeHttp.createServer((req, res) => {
+  if (hubRestart.enter(req, res)) void connector(req, res);
+}).listen(CONNECTOR_PORT, "127.0.0.1", () => {
+  log("connector listening", { port: CONNECTOR_PORT });
+});
 server.listen(PORT, "127.0.0.1", () => {
   log("hub listening", { port: PORT, web: WEB_ROOT, data: DATA_ROOT, owners: [...OWNERS] });
 });

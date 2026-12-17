@@ -1,3 +1,5 @@
+import * as NodeEvents from "node:events";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,7 +8,9 @@ import {
   LOAD_ALERT_MS,
   loadMonitor,
   memoryMonitor,
+  RESTART_EVERY_MS,
   notesCache,
+  restartGate,
   routeName,
 } from "./hubLoad.mjs";
 
@@ -155,10 +159,65 @@ describe("the hub's memory", () => {
   });
 
   it("asks for a restart only when nearly all of it is really in use", () => {
-    const memory = memoryMonitor({ limit: 1000 });
+    const memory = memoryMonitor({ limit: 1000, startedAt: t0 - RESTART_EVERY_MS });
+    sampled(memory, 0.3, t0 - 1);
     memory.collected(840);
     expect(sampled(memory, 0.97, t0)).toBe(false);
     memory.collected(860);
     expect(sampled(memory, 0.97, t0 + 1)).toBe(true);
+  });
+
+  it("high again right after a restart: warns and stays up until half an hour has passed", () => {
+    const memory = memoryMonitor({ limit: 1000, startedAt: t0 });
+    sampled(memory, 0.3, t0 + 15_000);
+    for (let at = t0 + 30_000; at < t0 + RESTART_EVERY_MS; at += 15_000)
+      expect(sampled(memory, 0.95, at)).toBe(false);
+    expect(memory.needs()).toHaveLength(1);
+    expect(sampled(memory, 0.95, t0 + RESTART_EVERY_MS)).toBe(true);
+  });
+
+  it("full from the start, so a restart can't help: warns and never restarts", () => {
+    const memory = memoryMonitor({ limit: 1000, startedAt: t0 });
+    for (let at = t0; at <= t0 + 10 * RESTART_EVERY_MS; at += 60_000)
+      expect(sampled(memory, 0.95, at)).toBe(false);
+    expect(memory.needs()).toHaveLength(1);
+  });
+});
+
+describe("the restart finishes the save in progress", () => {
+  const response = () => {
+    const res = new NodeEvents.EventEmitter();
+    res.writeHead = (status) => void (res.status = status);
+    res.end = (body) => void (res.body = body);
+    return res;
+  };
+  const write = { method: "POST" };
+
+  it("waits for its answer, then the store, and refuses new saves meanwhile; reads go on", async () => {
+    const steps = [];
+    const gate = restartGate({
+      close: async () => void steps.push("store closed"),
+      exit: (problem) => void steps.push(["exit", problem]),
+    });
+    const saving = response();
+    expect(gate.enter(write, saving)).toBe(true);
+    const left = gate.leave();
+    const late = response();
+    expect(gate.enter(write, late)).toBe(false);
+    expect(late).toMatchObject({ status: 503, body: expect.stringContaining("nothing was saved") });
+    expect(gate.enter({ method: "GET" }, response())).toBe(true);
+    await Promise.resolve();
+    expect(steps).toEqual([]);
+    saving.emit("close");
+    await left;
+    expect(steps).toEqual(["store closed", ["exit", null]]);
+  });
+
+  it("a save that never ends doesn't keep the hub from restarting", async () => {
+    let problem = null;
+    const gate = restartGate({ close: () => {}, exit: (why) => void (problem = why), waitMs: 1 });
+    gate.enter(write, response());
+    await gate.leave();
+    expect(problem).toBe("late");
   });
 });
