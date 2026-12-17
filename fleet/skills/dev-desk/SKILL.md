@@ -58,6 +58,7 @@ Who hears what, where and once: `COMMUNICATION.md`. These are the core rules. **
 4. **Hand back.** After a merge, refresh the preview, `items recheck` the open cards, `items progress <#n> merged "<sha>: <what changed>"` (the hub writes the merge note; your own merges too), then post the cards (ui) or record your check (plumbing) and send the re-check to the standing auditor.
 5. **A failed card or a disputed check goes back to the same helper (#85, #98):** send it `items brief <#n> --fix` as a follow-up message. Fix items you built yourself.
 6. Re-read `items show` between items, so his newest changes come first.
+7. **Never sit idle on New items (Rigo, 17 Dec).** In Realtime or Hands-on, before you end a turn with nothing running, go through every `added` and `sorted` item: start it, or `items ask` the one question that holds it up. If its work is already finished, record that (card, check or status) so it stops reading New. Leave one untouched only when it is waiting or parked with its reason.
 
 ## Release life cycle
 
