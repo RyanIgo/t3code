@@ -1,3 +1,4 @@
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -452,5 +453,116 @@ describe.skipIf(!testUrl && !pgliteModule)("against Postgres", () => {
     expect(await count("change_events")).toBe(events + 5);
     await store.prune(lastAt + 15 * day);
     expect(await count("change_events")).toBe(0);
+  });
+});
+
+// Each save once kept the changed chat's whole text for an hour or two, which filled the live heap.
+// Run in its own process, where a collection can be forced and the heap read exactly.
+describe("memory after many saves", () => {
+  const heapGrowth = (options) => {
+    const script = `
+      import { openPgStore } from ${JSON.stringify(new URL("./pgStore.mjs", import.meta.url).href)};
+      let rev = 0;
+      const query = async (text, values = []) => ({
+        rows: /nextval/.test(text)
+          ? Array.from({ length: values[0] }, () => ({ rev: String(++rev) }))
+          : [],
+      });
+      const pool = { connect: async () => ({ query, release() {} }) };
+      const store = await openPgStore({ pool, ...${JSON.stringify(options)} });
+      const save = (step) =>
+        store.change((doc) => {
+          doc.work = { chat: { on: step + " \u2192 " + "x".repeat(500_000) } };
+        }, "x");
+      const used = () => (gc(), gc(), process.memoryUsage().heapUsed);
+      await save(0);
+      const before = used();
+      for (let step = 1; step <= 60; step += 1) await save(step);
+      console.log((used() - before) / 1e6);
+      await store.close();
+    `;
+    return Number(
+      NodeChildProcess.execFileSync(
+        process.execPath,
+        ["--expose-gc", "--input-type=module", "-e", script],
+        { encoding: "utf8" },
+      ),
+    );
+  };
+
+  it("60 saves of a 1 MB chat leave the heap where it was", () => {
+    expect(heapGrowth({})).toBeLessThan(10);
+    // The old way, still used while the release flag is off, shows the test sees the growth.
+    expect(heapGrowth({ hashHistory: false })).toBeGreaterThan(50);
+  });
+});
+
+// What a save answers must not depend on whether superseded values are kept as hashes or as texts.
+describe.each([{ hashHistory: true }, { hashHistory: false }])("merging saves, %o", (options) => {
+  const A1 = { on: "a1" };
+  const B1 = { on: "b1" };
+  const opened = async () => {
+    const store = await openPgStore({ pool: fakePool(), ...options });
+    await store.change((doc) => void (doc.work = { a: A1, b: B1 }), "x");
+    const base = store.read();
+    return {
+      store,
+      save: (work, from = base) =>
+        store.save({ baseVersion: from.version, document: { ...JSON.parse(base.document), work } }),
+      work: () => JSON.parse(store.read().document).work,
+    };
+  };
+
+  it("two chats saving the same entry at once: the second is refused, the first one's save stays", async () => {
+    const { save, work, store } = await opened();
+    const [first, second] = await Promise.all([
+      save({ a: { on: "first" }, b: B1 }),
+      save({ a: { on: "second" }, b: B1 }),
+    ]);
+    expect(first).toHaveProperty("saved");
+    expect(second).toEqual({ conflict: store.read() });
+    expect(work()).toEqual({ a: { on: "first" }, b: B1 });
+  });
+
+  it("a delete against an edit of the same entry is refused, either way round", async () => {
+    const edited = await opened();
+    await edited.save({ a: { on: "edited" }, b: B1 });
+    expect(await edited.save({ b: B1 })).toHaveProperty("conflict");
+    expect(edited.work()).toEqual({ a: { on: "edited" }, b: B1 });
+    const deleted = await opened();
+    await deleted.save({ b: B1 });
+    expect(await deleted.save({ a: { on: "edited" }, b: B1 })).toHaveProperty("conflict");
+    expect(deleted.work()).toEqual({ b: B1 });
+  });
+
+  it("different entries at once: both are kept", async () => {
+    const { save, work } = await opened();
+    const results = await Promise.all([
+      save({ a: { on: "a2" }, b: B1 }),
+      save({ a: A1, b: { on: "b2" } }),
+      save({ a: A1, b: B1, c: { on: "c1" } }),
+    ]);
+    for (const result of results) expect(result).toHaveProperty("saved");
+    expect(work()).toEqual({ a: { on: "a2" }, b: { on: "b2" }, c: { on: "c1" } });
+  });
+
+  it("a copy of an entry as it was at the base is left alone; any other value is refused", async () => {
+    const { save, work } = await opened();
+    await save({ a: { on: "a2" }, b: B1 });
+    expect(await save({ a: A1, b: B1 })).toHaveProperty("saved");
+    expect(await save({ a: { on: "a3" }, b: B1 })).toHaveProperty("conflict");
+    expect(work().a).toEqual({ on: "a2" });
+  });
+
+  it("a base older than the window: the changed entry is refused, never overwritten", async () => {
+    const { store, save, work } = await opened();
+    await save({ a: { on: "a2" }, b: B1 });
+    await store.prune(Date.parse("2999-01-01T00:00:00Z"));
+    // Its value at the base is gone, so even an untouched copy of it can't be told apart.
+    expect(await save({ a: A1, b: { on: "b2" } })).toHaveProperty("conflict");
+    expect(await save({ a: { on: "mine" }, b: B1 })).toHaveProperty("conflict");
+    expect(work()).toEqual({ a: { on: "a2" }, b: B1 });
+    // Re-read and tried again, as callers do after a conflict.
+    expect(await save({ a: { on: "mine" }, b: B1 }, store.read())).toHaveProperty("saved");
   });
 });

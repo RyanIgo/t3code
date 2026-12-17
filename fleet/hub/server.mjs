@@ -3889,7 +3889,11 @@ notes = await openHubStore({
         // An idle connection dropped by the server must not take the hub down.
         pool.on("error", (error) => log("hub database pool error", { error: String(error) }));
         try {
-          const store = await pgStore.openPgStore({ pool, log });
+          const store = await pgStore.openPgStore({
+            pool,
+            log,
+            hashHistory: HUB_FLAGS.hubMemory,
+          });
           const { storeCheck } = await import("./storeCheck.mjs");
           return {
             store,

@@ -3,6 +3,8 @@
 // from an in-memory copy and never wait on the network; writes queue one at a time, each one
 // transaction: changed rows (hubRows.mjs) get a hub_rev each plus a change_events row, deletes an
 // event only. A failed write changes nothing, in Postgres or in memory.
+import * as NodeCrypto from "node:crypto";
+
 import { z } from "zod";
 
 import { TABLES, diffRows, entriesOf, fromRows, toRows } from "./hubRows.mjs";
@@ -27,7 +29,7 @@ export const STORE = Object.freeze({
   meta: SCHEMA.meta.name,
 });
 export const UNREACHABLE = "Hub database unreachable; nothing was saved";
-/** Superseded in-memory values kept for merging in-flight saves (notesDb keeps them in SQLite). */
+/** Superseded in-memory values (their hashes) kept for merging in-flight saves (notesDb keeps them in SQLite). */
 const HISTORY_KEEP_MS = 60 * 60 * 1000;
 /** The change feed's length (plan section 1). */
 const EVENTS_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
@@ -475,7 +477,7 @@ async function transaction(
 /**
  * The store: read / save / change / importOnce (the backfill) / onChange / prune / close, as
  * notesDb, except that writes return promises. Loads the document from Postgres first.
- * @param {{ pool: Pool, log?: (message: string, fields?: Record<string, unknown>) => void, historyKeepMs?: number, queryTimeoutMs?: number, timer?: Timer }} options
+ * @param {{ pool: Pool, log?: (message: string, fields?: Record<string, unknown>) => void, historyKeepMs?: number, queryTimeoutMs?: number, timer?: Timer, hashHistory?: boolean }} options
  */
 export async function openPgStore({
   pool: given,
@@ -483,7 +485,14 @@ export async function openPgStore({
   historyKeepMs = HISTORY_KEEP_MS,
   queryTimeoutMs = QUERY_TIMEOUT_MS,
   timer = realTimer,
+  hashHistory = true,
 }) {
+  // A merge only asks whether a value equals an earlier one. An entry can be a whole chat's Work
+  // Items (megabytes), so the texts themselves would fill the heap on a busy morning.
+  const remembered = (/** @type {string | null} */ value) =>
+    value === null || !hashHistory
+      ? value
+      : NodeCrypto.createHash("sha256").update(value).digest("base64");
   /** @type {Pool} */
   const pool = guardPool(given, { timeoutMs: queryTimeoutMs, timer });
   const loaded = await loadDocument(pool);
@@ -491,12 +500,12 @@ export async function openPgStore({
   let head = loaded.head;
   let backfilled = loaded.backfilled;
   let entries = entriesOf(doc);
-  // Per entry, its values by version (the latest always kept), to merge in-flight saves as notesDb.
+  // Per entry, its values (remembered) by version (the latest always kept), to merge in-flight saves as notesDb.
   /** @type {Map<string, Array<{ version: number, at: number, value: string | null }>>} */
   const history = new Map();
   const bootAt = Date.now();
   for (const [id, value] of entries)
-    history.set(id, [{ version: head.version, at: bootAt, value }]);
+    history.set(id, [{ version: head.version, at: bootAt, value: remembered(value) }]);
   /** @type {Set<(saved: Saved) => void>} */
   const listeners = new Set();
   /** @type {{ version: number, updatedAt: string | null, updatedBy: string | null, document: string | null } | null} */
@@ -518,7 +527,8 @@ export async function openPgStore({
     entries = entriesOf(doc);
     history.clear();
     const now = Date.now();
-    for (const [id, value] of entries) history.set(id, [{ version: head.version, at: now, value }]);
+    for (const [id, value] of entries)
+      history.set(id, [{ version: head.version, at: now, value: remembered(value) }]);
     cached = null;
     stale = false;
   }
@@ -574,7 +584,7 @@ export async function openPgStore({
     entries = entriesOf(doc);
     const now = Date.now();
     for (const [id, value] of changed)
-      history.set(id, [...(history.get(id) ?? []), { version, at: now, value }]);
+      history.set(id, [...(history.get(id) ?? []), { version, at: now, value: remembered(value) }]);
     head = { version, updatedAt: at, updatedBy: by ?? "" };
     /** @type {Saved} */
     const saved = { version, updatedAt: at };
@@ -598,7 +608,11 @@ export async function openPgStore({
         changed.set(id, theirs);
         continue;
       }
-      if (baseVersion >= known() && (valueAt(id, baseVersion)?.value ?? null) === theirs) continue;
+      if (
+        baseVersion >= known() &&
+        (valueAt(id, baseVersion)?.value ?? null) === remembered(theirs)
+      )
+        continue;
       return { conflict: read() };
     }
     if (changed.size === 0) return { saved: { version: head.version, updatedAt: head.updatedAt } };
@@ -676,7 +690,8 @@ export async function openPgStore({
         doc = next;
         entries = entriesOf(doc);
         history.clear();
-        for (const [id, value] of entries) history.set(id, [{ version, at: Date.now(), value }]);
+        for (const [id, value] of entries)
+          history.set(id, [{ version, at: Date.now(), value: remembered(value) }]);
         head = { version, updatedAt: at, updatedBy: record.updatedBy ?? "" };
         backfilled = true;
         return true;
