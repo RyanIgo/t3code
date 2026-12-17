@@ -112,7 +112,7 @@ function cellFor(op, body, item, { actor = null, handoffs = false } = {}) {
     return body?.flagged === false ? row(OK) : row(YES);
   if (op === "comment") {
     const kind = body?.kind ?? "note";
-    // Cards are the dev thread's, on UI items only (a plumbing item passes by check and audit).
+    // Cards are the dev thread's, on UI items only (a plumbing item passes by agent check).
     if (kind === "test") return item?.kind === "plumbing" ? row(NO) : row(YES);
     if (kind === "note") return row(YES, YES, YES);
     return row(YES, YES);

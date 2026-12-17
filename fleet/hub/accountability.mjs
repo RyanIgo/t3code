@@ -2,6 +2,8 @@
 // findings with evidence and origin. Each goes to the agent it is about, never on Rigo's Needs you
 // (findingRoutes.mjs). Stored as `accountability` in the desk notes. Pure.
 
+import { awaitsAuditor } from "./agentCheck.mjs";
+
 export const SEVERITIES = ["contract-break", "false-claim", "unkept-promise", "drift", "note"];
 /** The severities that can't wait: they wake the agent at once. */
 export const ALERTING = new Set(["contract-break", "false-claim"]);
@@ -15,19 +17,15 @@ export const SEVERITY_LABEL = {
 export const MAX_FINDINGS = 500;
 const THREAD_ID = /^[\w:%.-]{8,200}$/;
 
-/** #91: a plumbing item's agent check that no auditor has confirmed or disputed yet. */
-const awaiting = (item) =>
-  item?.kind === "plumbing" && Boolean(item.check) && !item.check.audit && item.status !== "done";
-
 /**
- * #91: every plumbing item whose agent check waits on the auditor, across all chats (whatever the
+ * #91: every plumbing item whose agent check the auditor hasn't ruled on (passed ones too), across all chats (whatever the
  * window): the chat, the item and the check to re-check against git, the hub and the preview.
  */
 export function awaitingAuditList(doc) {
   const out = [];
   for (const [threadId, state] of Object.entries(doc?.workItems ?? {}))
     for (const item of state?.items ?? [])
-      if (awaiting(item))
+      if (awaitsAuditor(item))
         out.push({
           threadId,
           app: state?.app ?? null,
@@ -305,7 +303,7 @@ export function auditContext(doc, { since = null, nowMs, chats = new Map(), role
     lastRunAt: doc?.accountability?.lastRunAt ?? null,
     chats: out,
     feedback,
-    // #91: plumbing items passed by an agent check, each waiting on your confirm or dispute.
+    // #91: plumbing items with an agent check, each waiting on your confirm or dispute.
     awaitingAudit: awaitingAuditList(doc),
     bypasses,
     bypassNote:

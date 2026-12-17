@@ -1,6 +1,7 @@
 // Work Items: a chat's bugs, fixes and features, each with its own comments; beside the Page.
 // Stored as doc.workItems[threadId]. Pure (state, op, context) -> result, so the hub previews
 // a change before saving it.
+import { agentChecksPass, agentPassed, disputedAfterCut, standingCheck } from "./agentCheck.mjs";
 import { cardContext } from "./cardContext.mjs";
 import {
   approveForDeploy,
@@ -58,14 +59,11 @@ import { ambiguousQuestion, shortQuestionId } from "./questionIds.mjs";
 export const ITEM_TYPES = ["bug", "fix", "feature"];
 /**
  * #91 (Rigo, 2026-12-10): what passes an item. `ui` gets Rigo's test card (as before); `plumbing`
- * (guards, wakes, rules, hub logic) passes by the dev thread's recorded check plus the auditor's
- * confirmation. Items without one (older items) are `ui`.
+ * (guards, wakes, rules, hub logic) passes by the dev thread's recorded check, which the auditor
+ * looks at afterwards (agentCheck.mjs). Items without one (older items) are `ui`.
  */
 export const ITEM_KINDS = ["ui", "plumbing"];
 export const kindOf = (item) => (item?.kind === "plumbing" ? "plumbing" : "ui");
-/** #91: the agent check waiting on the auditor, or null. */
-export const awaitingAudit = (item) =>
-  kindOf(item) === "plumbing" && Boolean(item?.check) && !item.check.audit ? item.check : null;
 /** #91: passed by the auditor's confirmation of the agent check, and not reopened since. */
 export const auditConfirmed = (item) =>
   kindOf(item) === "plumbing" &&
@@ -710,15 +708,24 @@ export function itemSummary(item) {
     hold: isHeld(item) ? (item.hold?.reason ?? null) : null,
     // #7 round 2: closed as "Won't do" — still Done, with the reason as its label.
     wontDo: item.status === "done" ? (item.wontDo?.reason ?? null) : null,
-    // #91: a plumbing item's agent check: awaiting the auditor, confirmed, or disputed.
+    // #91: where a plumbing item's agent check stands.
     audit: auditState(item),
   };
 }
 
-/** #91: "awaiting" | "confirmed" | "disputed" | "reopened" | null for a plumbing item's check. */
+/**
+ * #91: a plumbing item's check: "checked" (it passed the item; the auditor looks afterwards), "held"
+ * (recorded, but something else on the item keeps it open), "awaiting" (the auditor must confirm
+ * it, with the flag off), "confirmed", "disputed", "reopened" or null.
+ */
 export function auditState(item) {
   if (kindOf(item) !== "plumbing" || !item.check) return null;
-  if (!item.check.audit) return "awaiting";
+  if (agentPassed(item)) return "checked";
+  if (!item.check.audit) {
+    if (item.check.reopenedAt) return "reopened";
+    if (!agentChecksPass()) return "awaiting";
+    return item.status === "done" ? null : "held";
+  }
   if (item.check.audit.outcome === "confirmed")
     return item.check.reopenedAt || item.status !== "done" ? "reopened" : "confirmed";
   return "disputed";
@@ -751,12 +758,50 @@ function lastFeedbackAt(item) {
   return latest;
 }
 
+/** Whether a test card on the item still decides it: one Rigo hasn't run, or a fail that stands. */
+function cardHolds(item) {
+  if (pendingTests(item).length > 0) return true;
+  const results = testResults(item);
+  const failedAt = item.comments
+    .filter((c) => c.kind === "result" && c.outcome === "fail" && results.get(c.testId) === "fail")
+    .reduce((latest, c) => (c.at > latest ? c.at : latest), "");
+  return (
+    Boolean(failedAt) &&
+    !item.comments.some((c) => c.at > failedAt && c.kind === "test" && results.get(c.id) === "pass")
+  );
+}
+
+/**
+ * A plumbing item passes on its standing agent check, unless something on it is Rigo's: a card, a
+ * question, what was raised, "Your move". His comment after the check reopens it. Returns whether
+ * the check settled the item's status.
+ */
+function settleAgentCheck(item) {
+  const check = standingCheck(item);
+  if (!check || isHeld(item) || !(agentChecksPass() || agentPassed(item))) return false;
+  if (lastFeedbackAt(item) > check.at) {
+    if (item.status === "done" && !agentPassed(item)) return false;
+    item.check = { ...check, reopenedAt: lastFeedbackAt(item) };
+    item.status = "agent";
+    delete item.passed;
+    return true;
+  }
+  if (cardHolds(item)) return false;
+  if (item.status === "done") return agentPassed(item);
+  if (openQuestions(item) > 0 || raisedToRigo(item)) return false;
+  if (item.status === "test" && item.yourMoveAt) return false;
+  unhold(item, "done");
+  item.passed = { by: "agent-checked", at: check.at, build: check.build };
+  return true;
+}
+
 // Status follows the cards: a new test card puts the item in Test (even after an older fail), a
 // fail with nothing newer sends it back to its agent, parked checks leave it with the agent, and
 // all tests passed with no open question makes it Done.
 function settleStatus(item) {
   // Waiting and Parked are set by hand (#7); the cards don't move an item off hold.
   if (isHeld(item)) return;
+  if (settleAgentCheck(item)) return;
   // #91 + #83: a plumbing item the auditor confirmed reopens when Rigo comments on it after the
   // confirmation; it goes back to the agent for a new check.
   const confirmedAt = auditConfirmed(item) ? item.check.audit.at : "";
@@ -1113,11 +1158,9 @@ export function changeItems(current, body, context) {
   const result = changeItemsOnce(current, body, context);
   if (result.error) return { ...result, error: releaseWords(current, result.error) };
   if (!result.state) return result;
-  endBrokenPresses(result.state, { at: context.at });
-  // Since when the release on offer is what it is: a "deploy" typed before that isn't for it.
-  const offer = releaseOffer(result.state);
-  if (result.state.releaseOffered?.offer !== offer)
-    result.state.releaseOffered = { at: context.at, offer };
+  // Whatever kept a checked item open may be settled by this write.
+  if (result.item) settleAgentCheck(result.item);
+  settleReleases(result.state, context.at);
   if (body.keepRaised === true && !isAgent(context?.by)) keepRaised(current, result.item, body.op);
   // Allow asks: a question let through because the hub links its commits carries those links.
   if (isAgent(context?.by)) addBuiltLinks(result.state, body, context);
@@ -1125,6 +1168,14 @@ export function changeItems(current, body, context) {
   if (body.op === "ask-settled") return result;
   recordHistory(current, result.state, body, context);
   return result;
+}
+
+/** After a change to what has passed: pressed releases that no longer hold, and what is on offer. */
+function settleReleases(state, at) {
+  endBrokenPresses(state, { at });
+  // Since when the release on offer is what it is: a "deploy" typed before that isn't for it.
+  const offer = releaseOffer(state);
+  if (state.releaseOffered?.offer !== offer) state.releaseOffered = { at, offer };
 }
 
 /**
@@ -1420,6 +1471,14 @@ function changeItemsOnce(current, body, context) {
       if (hidden) return { error: hidden };
     }
     const reopened = item.status === "done" && body.status !== "done";
+    // Moved off its pass, or by Rigo: the check it has no longer passes it.
+    if (
+      standingCheck(item) &&
+      (agentPassed(item) ? reopened : agentChecksPass() && !isAgent(by) && body.status !== "done")
+    ) {
+      item.check = { ...item.check, reopenedAt: at };
+      delete item.passed;
+    }
     item.status = body.status;
     if (held) item.hold = { reason, by, at };
     else delete item.hold;
@@ -1815,21 +1874,22 @@ function changeItemsOnce(current, body, context) {
     return { state, item };
   }
   if (op === "kind") {
-    // #91: the dev thread says whether the item passes by Rigo's card (ui) or by an agent check
-    // and the auditor (plumbing). A helper never sets it.
+    // #91: the dev thread says whether the item passes by Rigo's card (ui) or by its own recorded
+    // check (plumbing). A helper never sets it.
     if (helper) return { error: "The dev thread sets an item's kind, not a helper." };
     if (!ITEM_KINDS.includes(body.kind)) return { error: `kind is ${ITEM_KINDS.join(" or ")}` };
     if (item.status === "done" && kindOf(item) !== body.kind)
       return { error: "That item already passed; reopen it before changing its kind." };
     const was = kindOf(item);
     item.kind = body.kind;
-    // A check waiting on the auditor no longer applies to a ui item.
-    if (body.kind === "ui" && awaitingAudit(item)) delete item.check;
+    // An agent check no longer applies to a ui item.
+    if (body.kind === "ui" && standingCheck(item)) delete item.check;
     touch(state, item, at, by, was === body.kind ? null : `kind: ${body.kind}`);
     return { state, item };
   }
   if (op === "verify") {
-    // #91: the dev thread records the check it ran on a plumbing item; the auditor re-checks it.
+    // #91: the dev thread records the check it ran on a plumbing item, which passes it; the auditor
+    // looks at it afterwards.
     if (!isAgent(by)) return { error: "The dev thread records an agent check; Rigo tests cards." };
     if (helper)
       return {
@@ -1840,7 +1900,8 @@ function changeItemsOnce(current, body, context) {
       return {
         error: `#${item.number} is a ui item: it passes by Rigo's test card. Set it plumbing first (items kind ${item.number} plumbing) if it has nothing a user sees.`,
       };
-    if (item.status === "done") return { error: "That item already passed." };
+    // A newer build may be checked again until the auditor has ruled.
+    if (item.status === "done" && !agentPassed(item)) return { error: "That item already passed." };
     const what = clip(body.text, MAX.field);
     if (!what) return { error: "Say what was checked." };
     const result = String(body.result ?? "")
@@ -1851,12 +1912,14 @@ function changeItemsOnce(current, body, context) {
     if (!BUILD.test(build)) return { error: "A check names the commit it ran on (--build <sha>)." };
     item.check = { what, result, build, at, by, actor: actor ?? null, audit: null };
     unhold(item, "agent");
+    delete item.passed;
+    settleAgentCheck(item);
     item.comments.push({
       id,
       kind: "note",
       by,
       at,
-      text: `Agent check at ${build}: ${what}\n${result}`,
+      text: `Agent check at ${build}: ${what}\n${result}${agentPassed(item) ? "\nPassed on this check. The auditor looks at it afterwards and can send it back." : ""}`,
       images: [],
       via: "verify",
     });
@@ -2190,8 +2253,9 @@ function changeItemsOnce(current, body, context) {
 }
 
 /**
- * #91: the auditor's confirm (the item passes: Done, auditor-confirmed; Rigo reopens by commenting)
- * or dispute (back to the dev thread as a wake) on a plumbing item's agent check.
+ * #91: the auditor's confirm or dispute on a plumbing item's agent check. Confirm is only recorded
+ * on an item its check already passed; with the flag off it is what passes it. Dispute takes the
+ * pass away and sends it back to the dev thread as a wake.
  * Body: { item, outcome: confirm|dispute, text }. Returns { state, item } or { error }.
  */
 export function auditCheck(current, body, { at, id, auditor, rules = false, handoffs = false }) {
@@ -2203,7 +2267,8 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
   const outcome =
     body?.outcome === "confirm" ? "confirmed" : body?.outcome === "dispute" ? "disputed" : null;
   if (!outcome) return { error: "outcome is confirm or dispute" };
-  const check = awaitingAudit(item);
+  const check = standingCheck(item);
+  const passedBefore = agentPassed(item);
   if (!check) return { error: `#${item.number} has no agent check awaiting audit.` };
   // #93: never its own chat's check.
   if (rules && check.actor && check.actor === auditor)
@@ -2225,14 +2290,15 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
     ...check,
     audit: { outcome, text, at, auditor, ...(builtBy ? { helper: builtBy } : {}) },
   };
-  if (outcome === "confirmed") {
+  if (outcome === "confirmed" && !passedBefore) {
     unhold(item, "done");
     delete item.wontDo;
     item.passed = { by: "auditor-confirmed", at, build: check.build };
-  } else {
+  } else if (outcome === "disputed") {
     unhold(item, "agent");
     delete item.passed;
   }
+  const shipping = outcome === "disputed" ? shippingLine(state, item) : null;
   item.comments.push({
     id,
     kind: "note",
@@ -2240,7 +2306,7 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
     at,
     text:
       outcome === "confirmed"
-        ? `Auditor confirmed (passed, auditor-confirmed): ${text}\nThe agent check at ${check.build}: ${check.what}`
+        ? `Auditor confirmed${passedBefore ? " the agent check" : " (passed, auditor-confirmed)"}: ${text}\nThe agent check at ${check.build}: ${check.what}`
         : `Auditor disputed the agent check at ${check.build}: ${text}`,
     images: [],
     via: "audit",
@@ -2255,6 +2321,7 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
         `[Hub] The auditor disputed the agent check on #${item.number} ${item.title}.`,
         `Your check (at ${check.build}): ${check.what}`,
         `Why it doesn't hold: ${relayText(text)}`,
+        ...(shipping ? [shipping] : []),
         `Fix what it names, run the check again, then record it: node ~/.claude/skills/dev-desk/desk.mjs items verify ${item.number} "<what was checked>" --result "<command and its output>" --build <sha>`,
         // #98: a helper built it: the fix goes back to that same helper, like a failed card.
         ...(builtBy
@@ -2264,7 +2331,7 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
           : []),
       ].join("\n"),
     });
-  else
+  else if (!passedBefore)
     // A confirmed check passes the item, and nothing told the dev thread, which watches
     // the release. One quiet wake, like a passed card's.
     queueWake(state, {
@@ -2277,7 +2344,20 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
   state.version = (state.version ?? 0) + 1;
   item.updatedAt = at;
   item.updatedBy = "auditor";
+  if (passedBefore) settleReleases(state, at);
   return { state, item };
+}
+
+/** For a disputed item: what becomes of the release it is live in or was cut into, or null. */
+function shippingLine(state, item) {
+  if (item.deployedAt || item.live)
+    return "It is already live: this is follow-up work, and the release that shipped it stands.";
+  const cut = (state.batches ?? []).findLast(
+    (batch) => batch.status === "approved" && disputedAfterCut(batch, item),
+  );
+  return cut
+    ? `Release ${cut.number} was already cut with it, so it still ships there. If that isn't safe, stop the release (items release withdraw ${cut.number}, or end its deploy as failed).`
+    : null;
 }
 
 /** #91: whether Rigo switched the item's release flag off: on the item, or in its log. */
@@ -2473,9 +2553,9 @@ export function resettleAll(workItems) {
   for (const state of Object.values(workItems ?? {})) {
     for (const item of state?.items ?? []) {
       if (item.status !== "agent" && item.status !== "test") continue;
-      const before = item.status;
+      const { status, check } = item;
       settleStatus(item);
-      if (item.status !== before) changed += 1;
+      if (item.status !== status || item.check !== check) changed += 1;
     }
   }
   return changed;
@@ -3332,7 +3412,7 @@ function viewItem(current, item, agentSeen) {
     flagOff: flagOffReason(current, item),
     kind: kindOf(item),
     check: item.check ?? null,
-    // Its newest check passed (a passed test card or the auditor's confirmation).
+    // Its newest check passed (a passed test card, or a plumbing item's agent check).
     passed: checkPassed(item),
     // Mockups and sheets still waiting for Rigo's marks (reviewQueue's openReview).
     reviews: openReviews(item),

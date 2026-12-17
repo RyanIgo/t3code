@@ -2,6 +2,7 @@
 // background tasks), what each is on and its state. Only records the hub already holds plus the
 // machines' thread reports, never the activity log, and capped: every panel polls this. Pure.
 
+import { awaitsAuditor } from "./agentCheck.mjs";
 import { releaseWords } from "./nextRelease.mjs";
 import { needsYou, working } from "./chatSummary.mjs";
 
@@ -101,10 +102,7 @@ export function chatCrew({ threadId, state, threads, children, work, auditor, no
   }
 
   if (auditor) {
-    const checks = (state?.items ?? []).filter(
-      (item) =>
-        item.kind === "plumbing" && item.check && !item.check.audit && item.status !== "done",
-    );
+    const checks = (state?.items ?? []).filter(awaitsAuditor);
     if (checks.length > 0)
       put(auditor, {
         kind: "auditor",

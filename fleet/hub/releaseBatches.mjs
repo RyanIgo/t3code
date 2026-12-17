@@ -7,6 +7,7 @@ const MAX_LOG = 20;
 export const MAX_ITEMS = 40;
 const MAX_TEXT = 500;
 
+import { agentPassed, disputedAfterCut } from "./agentCheck.mjs";
 import { propositionRiders } from "./handoffs.mjs";
 import {
   deployNextOn,
@@ -24,7 +25,7 @@ const HELPER_THREAD = /^[\w:%.-]{8,200}$/;
 const text = (value) =>
   typeof value === "string" ? value.trim().slice(0, MAX_TEXT) || null : null;
 
-/** Passed: Done by Rigo's checks, not closed as "Won't do". */
+/** Passed: Done by Rigo's checks or an agent's recorded one, not closed as "Won't do". */
 export const itemPassed = (item) => item?.status === "done" && !item.wontDo;
 
 /**
@@ -48,6 +49,7 @@ export const unflaggedBlockers = (state, batch = null) =>
       !(batch?.bypass?.carried ?? []).includes(item.number) &&
       onDevBranch(item) &&
       !itemPassed(item) &&
+      !disputedAfterCut(batch, item) &&
       !item.reverted &&
       !item.stashed &&
       // Already live (a deploy carried it, or it went out before batches existed): another batch
@@ -384,10 +386,11 @@ export const passedWaiting = (state, { leftOut = false, earlier = false } = {}) 
     .map((item) => item.number);
 };
 
-/** When the item passed: its latest result, or the auditor's confirmation if that is later. */
+/** When the item passed: its latest result, agent check or auditor's confirmation. */
 export function passedAt(item) {
   const result = (item?.comments ?? []).findLast((comment) => comment.kind === "result");
-  return [result?.at, item?.check?.audit?.at].filter(Boolean).toSorted().at(-1) ?? "";
+  const check = agentPassed(item) ? item.check.at : null;
+  return [result?.at, check, item?.check?.audit?.at].filter(Boolean).toSorted().at(-1) ?? "";
 }
 
 /**
@@ -395,6 +398,8 @@ export function passedAt(item) {
  * release still open then, or was added by hand.
  */
 function joinsByItself(state, item) {
+  // A check can predate the flow, but it passes items only since a later release.
+  if (agentPassed(item)) return true;
   const since = nextReleaseSince();
   if (Date.parse(passedAt(item)) >= since) return true;
   if ((state.nextRelease?.added ?? []).includes(item.number)) return true;
@@ -420,12 +425,13 @@ export const stillPassed = (item) =>
   itemPassed(item) && !item.stashed && !item.reverted && checkPassed(item);
 
 /**
- * Whether the item's latest check passed: the auditor confirmed its check, or its newest test
+ * Whether the item's latest check passed: its agent check did, the auditor confirmed it, or its newest test
  * card (the last one posted or replaced, not withdrawn: the latest build) has a pass as its latest
  * result, recorded after any edit of that card. Results on older cards never stand in for the newest one,
  * whenever they were recorded.
  */
 export function checkPassed(item) {
+  if (agentPassed(item)) return true;
   if (item?.check?.audit?.outcome === "confirmed" && !item.check.reopenedAt) return true;
   const comments = item?.comments ?? [];
   const posted = (c) => c.editedAt ?? c.at ?? "";

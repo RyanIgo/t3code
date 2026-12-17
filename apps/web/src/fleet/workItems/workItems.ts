@@ -271,13 +271,13 @@ export interface ItemSummary {
   readonly hold: string | null;
   /** Closed as "Won't do" (#7): the reason; null when open or plain Done. */
   readonly wontDo: string | null;
-  /** #91: a plumbing item's agent check: awaiting the auditor, confirmed, disputed or reopened. */
+  /** #91: where a plumbing item's agent check stands (the hub's auditState). */
   readonly audit: AuditState | null;
 }
 
-/** #91: ui passes by Rigo's test card; plumbing by an agent check the auditor confirms. */
+/** #91: ui passes by Rigo's test card; plumbing by an agent check, which the auditor looks at afterwards. */
 export type ItemKind = "ui" | "plumbing";
-export type AuditState = "awaiting" | "confirmed" | "disputed" | "reopened";
+export type AuditState = "checked" | "held" | "awaiting" | "confirmed" | "disputed" | "reopened";
 /** #91: why an item has no release flag: named unflaggable, Rigo's switch, or made before flags. */
 export type FlagOff = "unflaggable" | "rigo" | "legacy";
 export interface AgentCheck {
@@ -294,6 +294,10 @@ export function auditLine(item: Pick<WorkItem, "kind" | "check" | "summary">): s
   if (item.kind !== "plumbing") return null;
   const check = item.check;
   switch (item.summary.audit) {
+    case "checked":
+      return `Passed: checked by the agent at ${check?.build ?? "?"}; the auditor looks at it afterwards. Comment to reopen it. The check: ${check?.what ?? ""}`;
+    case "held":
+      return `Checked by the agent at ${check?.build ?? "?"}. It passes once what is still open on it is settled. The check: ${check?.what ?? ""}`;
     case "awaiting":
       return `Checked by the agent at ${check?.build ?? "?"}, awaiting audit: ${check?.what ?? ""}`;
     case "confirmed":
@@ -303,7 +307,7 @@ export function auditLine(item: Pick<WorkItem, "kind" | "check" | "summary">): s
     case "reopened":
       return "Reopened: the agent checks it again.";
     default:
-      return "Plumbing: passes by an agent check and the auditor, no card for you.";
+      return "Plumbing: passes by an agent check, which the auditor looks at too; no card for you.";
   }
 }
 
@@ -368,7 +372,7 @@ export interface WorkItem {
   readonly reverted: boolean;
   /** #91: why it has no release flag (null: behind its flag). */
   readonly flagOff: FlagOff | null;
-  /** #91: ui (Rigo's card) or plumbing (agent check + auditor). */
+  /** #91: ui (Rigo's card) or plumbing (agent check). */
   readonly kind: ItemKind;
   /** #91: the dev thread's recorded check on a plumbing item. */
   readonly check: AgentCheck | null;
@@ -404,7 +408,7 @@ export interface WorkItem {
   /** Of those, the agent's posts Rigo hasn't seen (the row's reply count). */
   readonly hiddenReplies?: number;
   readonly summary: ItemSummary;
-  /** Its newest check passed (a passed test card or the auditor's confirmation); older hubs omit it. */
+  /** Its newest check passed (a passed test card, or a plumbing item's agent check); older hubs omit it. */
   readonly passed?: boolean;
   /** Mockups and sheets still waiting for Rigo's marks. */
   readonly reviews?: number;
@@ -1237,7 +1241,7 @@ export function parseWorkItems(body: unknown): ReadonlyArray<WorkItem> {
           audit:
             oneOf<AuditState | "">(
               summary.audit,
-              ["awaiting", "confirmed", "disputed", "reopened"],
+              ["checked", "held", "awaiting", "confirmed", "disputed", "reopened"],
               "",
             ) || null,
         },

@@ -2,6 +2,7 @@
 // release and not left out. Worked out on each read, so items join and leave by themselves; only
 // Rigo's press makes a release of it, of exactly the number and items his screen showed.
 
+import { agentChecksPass, disputedAfterCut, standingCheck } from "./agentCheck.mjs";
 import { namedBatch, nextNumber, releaseOfDeploy, supersededBy } from "./deployPick.mjs";
 import { propositionRiders } from "./handoffs.mjs";
 import {
@@ -55,6 +56,16 @@ export function olderWaits(state, batch) {
   };
 }
 
+/** Why a plumbing item hasn't passed. */
+function plumbingWait(item) {
+  if (!agentChecksPass()) return "still needs its check confirmed";
+  if (item.check?.audit?.outcome === "disputed")
+    return "was sent back by the auditor and needs a new agent check";
+  return standingCheck(item)
+    ? "is checked by its agent, but something on it is still open"
+    : "still needs its agent's check";
+}
+
 /** Unflagged work that would ship with the Next release unlisted, each with why, in plain words. */
 function blockedBy(state, items) {
   const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
@@ -87,7 +98,7 @@ function blockedBy(state, items) {
         item: n,
         why:
           item.kind === "plumbing"
-            ? "still needs its check confirmed"
+            ? plumbingWait(item)
             : item.status === "done"
               ? "was closed without a passed check"
               : "still needs your Pass",
@@ -229,12 +240,16 @@ export function endBrokenPresses(state, { at }) {
   }
 }
 
-/** A pressed release's items that no longer count as passed (those he named anyway aside). */
+/**
+ * A pressed release's items that no longer count as passed. Aside: those he named anyway, and those
+ * the auditor sent back once the release was cut.
+ */
 export function brokenItems(state, batch) {
   const named = new Set(batch.bypass?.unpassed ?? []);
-  return batch.items.filter(
-    (n) => !named.has(n) && !stillPassed((state.items ?? []).find((item) => item.number === n)),
-  );
+  return batch.items.filter((n) => {
+    const item = (state.items ?? []).find((entry) => entry.number === n);
+    return !named.has(n) && !stillPassed(item) && !disputedAfterCut(batch, item);
+  });
 }
 
 /** Leaving an item out of the Next release, putting it back, and Later on its Needs you entry. */

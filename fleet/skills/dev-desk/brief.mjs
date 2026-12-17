@@ -44,6 +44,10 @@ export function flagMark(item) {
 /** #91: where a plumbing item's agent check stands. */
 export function auditMark(item) {
   switch (item.summary?.audit ?? null) {
+    case "checked":
+      return ": passed, checked by the agent (the auditor looks at it afterwards)";
+    case "held":
+      return ": checked by the agent, NOT PASSED YET: something on it is still open (a question or a test card)";
     case "awaiting":
       return ": CHECKED, AWAITING AUDIT";
     case "confirmed":
@@ -59,11 +63,11 @@ export function auditMark(item) {
 
 /**
  * #91: how the item passes. ui: Rigo's test card on the preview. plumbing: the dev thread's agent
- * check (items verify) confirmed by the auditor; no card for Rigo.
+ * check (items verify), which the auditor looks at afterwards; no card for Rigo.
  */
 export function kindRule(item) {
   return item.kind === "plumbing"
-    ? "Kind: PLUMBING (no card for Rigo). It passes by the dev thread's agent check (items verify) and the auditor's re-check. In your merge note, say exactly how to check it: the command to run and what its output shows when it works. Never record the check yourself (the hub refuses it from a helper)."
+    ? "Kind: PLUMBING (no card for Rigo). It passes on the dev thread's agent check (items verify); the auditor looks at it afterwards and can send it back. In your merge note, say exactly how to check it: the command to run and what its output shows when it works. Never record the check yourself (the hub refuses it from a helper)."
     : "Kind: UI. It passes by Rigo's test card on the dev thread's preview; in your merge note, say what to look at.";
 }
 
@@ -163,7 +167,7 @@ function disputeSection(item, comments) {
     .filter((c) => c.by === "agent" && (c.kind ?? "note") === "note" && c.text)
     .slice(-6);
   return [
-    `FIX: the auditor disputed the agent check on #${item.number}. Fix what it names, then merge again; the dev thread checks it again (items verify at the new build) and the standing auditor re-checks that build.`,
+    `FIX: the auditor disputed the agent check on #${item.number}. Fix what it names, then merge again; the dev thread checks it again (items verify at the new build) and the auditor looks at that build afterwards.`,
     `The check (at ${item.check.build}): ${item.check.what}`,
     `Why it doesn't hold (the auditor, whole): ${item.check.audit.text}`,
     // The helper whose merge the check is about (the hub names it on a shared item).

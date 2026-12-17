@@ -86,6 +86,10 @@ describe("helperBrief", () => {
     expect(auditMark({ status: "done", summary: { audit: "confirmed" } })).toContain(
       "auditor-confirmed",
     );
+    expect(auditMark({ status: "done", summary: { audit: "checked" } })).toContain(
+      "passed, checked by the agent",
+    );
+    expect(auditMark({ status: "agent", summary: { audit: "held" } })).toContain("NOT PASSED YET");
     expect(auditMark({ status: "agent", summary: { audit: "disputed" } })).toContain("DISPUTED");
     expect(auditMark({ status: "agent", summary: { audit: null } })).toContain("items verify");
   });

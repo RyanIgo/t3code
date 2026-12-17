@@ -1598,7 +1598,7 @@ function ItemMoreMenu(props: {
               <Tip
                 tip={
                   item.kind === "plumbing"
-                    ? "Plumbing: passes by the agent's check and the auditor, no test card for you"
+                    ? "Plumbing: passes by the agent's check, which the auditor looks at too; no test card for you"
                     : "UI: passes by your test card on the preview"
                 }
               >

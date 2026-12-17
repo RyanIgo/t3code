@@ -403,6 +403,22 @@ describe("#91: plumbing items and legacy flags on the card", () => {
       ],
     })[0]!;
     expect(auditLine(awaiting)).toBe("Checked by the agent at def5678, awaiting audit: wakes once");
+    const stands = (audit: string) =>
+      auditLine(
+        parseWorkItems({
+          items: [
+            raw({
+              kind: "plumbing",
+              check: { what: "wakes once", build: "def5678", audit: null },
+              summary: { audit },
+            }),
+          ],
+        })[0]!,
+      );
+    expect(stands("checked")).toBe(
+      "Passed: checked by the agent at def5678; the auditor looks at it afterwards. Comment to reopen it. The check: wakes once",
+    );
+    expect(stands("held")).toMatch(/^Checked by the agent at def5678\. It passes once/);
   });
 
   it("tells a legacy item (no flag) from one Rigo switched off", () => {

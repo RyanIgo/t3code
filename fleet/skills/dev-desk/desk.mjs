@@ -1062,7 +1062,7 @@ async function items(sub, allArgs) {
   items release fix <batch #> --at <sha> ["<what the fix is>"]   # #117: after a fix committed and pushed on the batch's release branch: the batch releases that commit (on the branch, on top of the recorded one); logged on the batch
   items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
   items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
-  items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check; the auditor confirms or disputes it
+  items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check, which passes the item; the auditor looks afterwards and can send it back
   items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted <revert commit sha> | merged-again [--why "<why>" --rec Allow|Decline]   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
   items deploy start ["<first step>"] [--batch <#>] | step "<what just happened>" | done "<what went out>" [--later <machine>]... [--pr <url>] [--server-skip "<why>"] | failed "<why>"   # fleet: done refuses while the hub's server build lacks the release's apps/server or packages changes
   items deploy wait "<why it's critical>" --item <#n>   # critical change: holds for Rigo's go-ahead (red on his phone)
@@ -1186,7 +1186,7 @@ async function items(sub, allArgs) {
         }
         if (item.check)
           console.log(
-            `      agent check at ${item.check.build}: ${item.check.what}${item.check.audit ? ` (auditor ${item.check.audit.outcome}: ${item.check.audit.text})` : " (awaiting audit)"}`,
+            `      agent check at ${item.check.build}: ${item.check.what}${item.check.audit ? ` (auditor ${item.check.audit.outcome}: ${item.check.audit.text})` : auditPending(item)}`,
           );
         // #75: Rigo's decisions are the record: read them before acting on the item.
         for (const entry of item.comments.filter((c) => c.kind === "decided"))
@@ -1907,8 +1907,7 @@ async function items(sub, allArgs) {
   console.log(
     `${sub} done: #${item.number} ${item.title}${sub === "add" && options.status ? ` (${options.status})` : ""}.`,
   );
-  // #98 gap 1: the re-check goes to the standing auditor Rigo allowed, never a new chat.
-  if (sub === "verify") console.log(await auditorHint(item.number, options.build));
+  if (sub === "verify") console.log(await verifiedLine(item, path, options.build));
 }
 
 /** A picture's file on the hub: its id. */
@@ -2075,6 +2074,30 @@ async function recheckCards(path) {
     fail(
       "Fix these yourself before Rigo opens them: bring the screen back (a preview without the item needs --fresh-data), replace the card (items test … --replace) or withdraw it. Don't ask Rigo.",
     );
+}
+
+/** What a recorded agent check did: passed the item, or what it still waits for. */
+async function verifiedLine(item, path, build) {
+  if (item.status === "done" && item.passed?.by === "agent-checked")
+    return "It passed on your check and joins the next release by itself. Don't wait for the auditor: its next run looks at the check and can send it back, which wakes you.";
+  const now = (await readItems(path)).find((entry) => entry.id === item.id);
+  if (now?.summary?.audit === "held")
+    return "Recorded, but not passed yet: a question, something raised or a test card on it is still open. It passes by itself once that is settled (items show).";
+  return auditorHint(item.number, build);
+}
+
+/** In `items show`: where a check without the auditor's verdict stands. */
+function auditPending(item) {
+  switch (item.summary?.audit) {
+    case "checked":
+      return " (passed; the auditor looks at it afterwards)";
+    case "held":
+      return " (not passed yet: something on the item is still open)";
+    case "reopened":
+      return " (reopened: check it again)";
+    default:
+      return " (awaiting audit)";
+  }
 }
 
 /** #98 gap 1: where a plumbing check's re-check goes: the standing auditor chat Rigo allowed. */
@@ -2262,7 +2285,7 @@ async function audit(sub, args) {
       fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}`);
     return console.log(
       sub === "confirm"
-        ? `Confirmed #${n}: it passes (auditor-confirmed).`
+        ? `Confirmed #${n}: ${answer.body?.item?.passed?.by === "agent-checked" ? "recorded; it had passed on its agent's check" : "it passes (auditor-confirmed)"}.`
         : `Disputed #${n}: back to its dev thread with your reason.`,
     );
   }

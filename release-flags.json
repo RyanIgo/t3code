@@ -60,6 +60,11 @@
       "stage": "dev",
       "what": "Repos in your own order: drag them in the side panel's All repos and every list of repos follows, on the computer and the phone; left and right arrows beside the repo drop-down step through them",
       "item": "#195 Order the repos once, by dragging, and step between them with arrows"
+    },
+    "2454a4876a08": {
+      "stage": "dev",
+      "what": "An item with nothing to see on screen passes on its agent's recorded check and joins the next release; the auditor looks afterwards and can send it back",
+      "item": "#197 The auditor no longer holds up a release"
     }
   }
 }
