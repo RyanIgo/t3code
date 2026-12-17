@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 
 import { createHubResource } from "../hubResource";
 import { repoCompare } from "../../../../../fleet/hub/repoOrder.mjs";
+import { hubRepos } from "../quickTicket/hubRepos";
 import { postHub } from "../hubPost";
 import { bestChat, chatWhere } from "./chatPresence";
 import { type Hotfix, TicketSummarySchema } from "../phoneNow/phoneNowData";
@@ -257,7 +258,7 @@ export async function saveRepoOrder(apps: ReadonlyArray<string>): Promise<void> 
   setDroppedOrder(apps);
   try {
     await postHub("/fleet/repo-order", { apps });
-    await home.refresh();
+    await Promise.all([home.refresh(), hubRepos.refresh()]);
   } finally {
     // A later drop stays on screen until its own save answers.
     if (droppedOrder === apps) setDroppedOrder(null);

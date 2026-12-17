@@ -4,7 +4,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "../../index.css";
 
 import { render, type Screen } from "../../../test/render";
-import { refreshHubHome, useHubHome } from "../phoneRepos/phoneReposData";
+import { refreshHubHome, saveRepoOrder, useHubHome } from "../phoneRepos/phoneReposData";
+import { hubRepos } from "../quickTicket/hubRepos";
 import { RepoAgentPanel } from "./RepoAgentCards";
 import { RepoOrderList } from "./RepoOrderList";
 
@@ -30,6 +31,8 @@ async function hub(options: { readonly refuse?: boolean } = {}) {
       order = body.apps;
       return json({ apps: order });
     }
+    if (url.includes("/fleet/projects"))
+      return json({ projects: (order.length > 0 ? order : apps).map((app) => ({ app })) });
     if (url.includes("/fleet/home"))
       return json({
         repos: (order.length > 0 ? order : apps).map((app) => ({
@@ -146,4 +149,14 @@ it("puts the row back when the hub refuses the order", async () => {
   await moveDown(screen, "BizDev");
   await expect.poll(() => stub.posted.length).toBe(1);
   await expect.poll(() => rows(screen)).toEqual(["BizDev", LONG, "Precon"]);
+});
+
+it("New ticket's repos follow a new order at once", async () => {
+  using _hub = await hub();
+  await hubRepos.refresh();
+  const NewTicketRepos = () => hubRepos.useValue().map((repo) => <p key={repo.app}>{repo.app}</p>);
+  await using screen = await render(<NewTicketRepos />, { router: false });
+  await expect.poll(() => screen.container.textContent).toBe(`BizDev${LONG}Precon`);
+  await saveRepoOrder(["Precon", "BizDev", LONG]);
+  await expect.poll(() => screen.container.textContent).toBe(`PreconBizDev${LONG}`);
 });

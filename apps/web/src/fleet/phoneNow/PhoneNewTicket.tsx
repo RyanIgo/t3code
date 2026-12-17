@@ -19,7 +19,8 @@ import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 import { useVisibleThreadShells } from "~/state/entities";
 
-import { hubRepos, useFileTicket, useTicketTarget } from "../quickTicket/QuickTicketButton";
+import { hubRepos } from "../quickTicket/hubRepos";
+import { useFileTicket, useTicketTarget } from "../quickTicket/QuickTicketButton";
 import {
   type HubRepo,
   TICKET_TYPES,

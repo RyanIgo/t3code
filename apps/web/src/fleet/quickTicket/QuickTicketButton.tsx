@@ -17,19 +17,16 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "~/threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 
-import { createHubResource } from "../hubResource";
 import { postHub } from "../hubPost";
+import { hubRepos } from "./hubRepos";
 import {
   type Channel,
   type HubRepo,
-  parseHubRepos,
   repoParts,
   type TicketType,
   ticketStartLine,
 } from "./quickTicket";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
-
-export const hubRepos = createHubResource("/fleet/projects", parseHubRepos, [], 5 * 60_000);
 
 /** The T3 project for a hub repo: the most recently used clone of its GitHub repo. */
 function projectFor(repo: HubRepo, projects: ReadonlyArray<EnvironmentProject>) {
