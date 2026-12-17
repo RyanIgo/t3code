@@ -214,12 +214,16 @@ function PinnedRow(props: {
         {props.context ? (
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">{title}</span>
-            <span className="truncate text-2xs text-muted-foreground">{props.context}</span>
+            <span className="text-2xs text-muted-foreground">
+              {props.context} · {word}
+            </span>
           </span>
         ) : (
-          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <>
+            <span className="min-w-0 flex-1 truncate">{title}</span>
+            <span className="shrink-0 text-2xs text-muted-foreground">{word}</span>
+          </>
         )}
-        <span className="shrink-0 text-2xs text-muted-foreground">{word}</span>
       </button>
       <button
         type="button"
