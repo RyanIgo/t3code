@@ -1766,7 +1766,7 @@ async function handleHistory(req, res) {
       await history.report({
         ...range,
         appOf: (repo) => projectApp(apps, repo),
-        costOf: HUB_FLAGS.progress ? await prices.costOf() : null,
+        costOf: await prices.costOf(),
         machines: knownMachines(),
         itemOf: (threadId, id) => chats[threadId]?.items?.find((item) => item.id === id),
         repo: params.get("repo"),
@@ -2051,9 +2051,7 @@ const HUB_PAGES = [
   // The web home screen (#16), drawn by T3 itself: where Rigo stands across every chat's items.
   { path: "/fleet/overview", nav: { label: "Home", icon: "home", pinned: true } },
   // Drawn by T3 (progress/ProgressPage.tsx) from GET /fleet/history.
-  ...(HUB_FLAGS.progress
-    ? [{ path: "/fleet/progress", nav: { label: "Progress", icon: "progress" } }]
-    : []),
+  { path: "/fleet/progress", nav: { label: "Progress", icon: "progress" } },
   // #99: drawn by T3 (machines/MachineHealth.tsx); the hub's old page forwards there.
   { path: "/fleet/machines", nav: { label: "Machines", icon: "machines" } },
   // #66: per chat, its mode, rules, helpers (running or not, from the machines) and releases.

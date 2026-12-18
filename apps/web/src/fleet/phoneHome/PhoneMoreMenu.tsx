@@ -19,7 +19,6 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
 import { useFleetNavItem } from "../fleetNavData";
-import { useReleaseFlag } from "../releaseFlags";
 import { openSignIn, signInState } from "../signIn/signIn";
 
 /** The phone home's ⋯ menu: pull requests, issues, progress, machines, scheduled tasks, usage, settings. */
@@ -29,8 +28,7 @@ export function PhoneMoreMenu() {
   const issues = useIssuesSupported();
   // Sign in (or see that you are) from the phone; the dialog also signs out.
   const signIn = signInState.useValue();
-  const progressOn = useReleaseFlag("fc1c298a81dd");
-  const progress = useFleetNavItem("progress") !== undefined && progressOn;
+  const progress = useFleetNavItem("progress") !== undefined;
   const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
     ...(pullRequests
       ? [

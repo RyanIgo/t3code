@@ -19,7 +19,6 @@ import { DesktopHome } from "./desktopHome/DesktopHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { parseProgressSearch, type ProgressSearch } from "./progress/progress.logic";
 import { ProgressPage } from "./progress/ProgressPage";
-import { useReleaseFlag } from "./releaseFlags";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
 import { useHubHomeStatus } from "./phoneRepos/phoneReposData";
@@ -125,10 +124,7 @@ function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
 /** Fleet fork: one of the hub's admin pages, full width beside the sidebar. */
 export function FleetHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
   // A link to item 0 (Agent asks) lands on it.
-  const navItem = useFleetNavItem(page);
-  // Progress is hidden until its flag is on.
-  const hidden = !useReleaseFlag("fc1c298a81dd") && page === "progress";
-  const item = hidden ? undefined : navItem;
+  const item = useFleetNavItem(page);
   const { isMobile } = useSidebar();
   const path = search.path;
   // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,

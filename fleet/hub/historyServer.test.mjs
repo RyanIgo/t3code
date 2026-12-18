@@ -23,7 +23,7 @@ afterEach(() => {
   for (const step of cleanup.splice(0)) step();
 });
 
-async function startHub(progress = "off") {
+async function startHub() {
   const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-199-"));
   NodeFS.writeFileSync(
     NodePath.join(data, "machine-keys.json"),
@@ -53,7 +53,6 @@ async function startHub(progress = "off") {
         HUB_GUESTS: "guest@example.com",
         HUB_GITHUB_TOKEN: "",
         HUB_STORE: "sqlite",
-        HUB_FLAG_fc1c298a81dd: progress,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -122,19 +121,14 @@ it("takes history only from a machine it knows, and shows it only to the owner",
   expect((await ask("/fleet/history?from=x")).status).toBe(400);
 });
 
-it("the Progress page is in the nav and its cost priced only with its flag on", async () => {
+it("the Progress page is in the nav and its runs are priced", async () => {
   const path = "/fleet/history?from=2026-12-10&to=2026-12-10";
   const body = { ...history, runs: [{ ...history.runs[0], model: "opus5" }] };
-  const on = await startHub("on");
-  await on("/fleet/history", { key: KEY, body });
-  const { items } = await (await on("/fleet/nav")).json();
+  const ask = await startHub();
+  await ask("/fleet/history", { key: KEY, body });
+  const { items } = await (await ask("/fleet/nav")).json();
   expect(items.map(({ id }) => id)).toContain("progress");
-  const report = await (await on(path)).json();
+  const report = await (await ask(path)).json();
   expect(report.totals.costUsd).toBeCloseTo(0.03);
   expect(report.machines).toMatchObject([{ machine: "ZBook", runs: 1 }]);
-  const off = await startHub("off");
-  await off("/fleet/history", { key: KEY, body });
-  const nav = await (await off("/fleet/nav")).json();
-  expect(nav.items.map(({ id }) => id)).not.toContain("progress");
-  expect((await (await off(path)).json()).totals.costUsd).toBeNull();
 });

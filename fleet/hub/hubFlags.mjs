@@ -18,8 +18,6 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
-  // The Progress page: its nav entry, and the list prices its cost needs.
-  progress: "fc1c298a81dd",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */

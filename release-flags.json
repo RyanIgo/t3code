@@ -50,11 +50,6 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
-    },
-    "fc1c298a81dd": {
-      "stage": "everyone",
-      "what": "Progress page on the hub: delivered, releases, tests, agent time, your time and AI cost for any range of days, by repo and by device. Needs #199's flag for its data",
-      "item": "#198 Progress reports: what was delivered and the time spent, all repos, any week"
     }
   }
 }
