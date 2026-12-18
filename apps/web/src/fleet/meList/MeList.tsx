@@ -19,6 +19,7 @@ import { shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { useScreenNow } from "../useScreenNow";
 import { useRepoLinks } from "../useRepoLinks";
+import { NextLineRow, useNextLine } from "../sidebar/NextLineRow";
 import { type CardOpeners, EntryCard } from "./EntryCard";
 import { setMeFilter } from "./meFilter";
 import type { MeCard, MeGroup, MeView } from "./meList.logic";
@@ -313,6 +314,7 @@ function ChatSection(props: {
   readonly openers: CardOpeners;
 }) {
   const { group, computer, openers } = props;
+  const next = useNextLine(group.threadId);
   const first = group.items[0]!.cards[0]!;
   const onPopup = group.items.some((item) =>
     item.cards.some((card) => card.source.kind === "need" && card.source.need.chatWaiting),
@@ -360,6 +362,7 @@ function ChatSection(props: {
           </Button>
         ) : null}
       </div>
+      {next ? <NextLineRow next={next} className="ps-9" /> : null}
       {props.waiting && !onPopup ? (
         <span className="text-xs text-warning-foreground">
           The chat is also waiting for you on a pop-up

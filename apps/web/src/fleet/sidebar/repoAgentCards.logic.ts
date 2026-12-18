@@ -459,13 +459,26 @@ export function crewText(member: CrewMember): string {
 export const titlesLine = (titles: ReadonlyArray<ItemTitle>): string | null =>
   titles.length > 0 ? titles.map((entry) => `#${entry.number} ${entry.title}`).join(" · ") : null;
 
-/** The card's Next line as shown: whose move it is, then what. Null when the chat has none. */
-export function nextLineText(
+/** The chat's Next line as its own row: whose move it is (a short label), then what. */
+export interface NextLineView {
+  readonly label: "Your move" | "Agent's move" | "Nothing waiting";
+  /** Rigo's move: shown in the accent used for what waits on him. */
+  readonly yours: boolean;
+  readonly text: string;
+}
+
+const NEXT_LABEL: Record<string, NextLineView["label"]> = {
+  you: "Your move",
+  me: "Agent's move",
+};
+
+/** The chat's last Next line, or null when it has none. */
+export function nextLineView(
   itemsHome: ItemsHomeView | null,
   threadId: string | null,
-): string | null {
+): NextLineView | null {
   const line: NextLine | undefined = threadId ? itemsHome?.next?.[threadId] : undefined;
-  if (!line?.text.trim()) return null;
-  const who = line.kind === "you" ? "Next (you)" : line.kind === "me" ? "Next (agent)" : "Next";
-  return `${who}: ${line.text.trim()}`;
+  const text = line?.text.trim();
+  if (!line || !text) return null;
+  return { label: NEXT_LABEL[line.kind] ?? "Nothing waiting", yours: line.kind === "you", text };
 }

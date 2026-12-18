@@ -31,7 +31,6 @@ import {
   crewKind,
   crewLine,
   crewText,
-  nextLineText,
   type PanelCard,
   type PanelCardState,
   pickRepo,
@@ -42,7 +41,7 @@ import {
   titleSetter,
 } from "./repoAgentCards.logic";
 import { useScreenNow } from "../useScreenNow";
-import { useReleaseFlag } from "../releaseFlags";
+import { NextLineRow, useNextLine } from "./NextLineRow";
 
 const TITLE_MAX = 60;
 
@@ -230,11 +229,9 @@ function RepoCards(props: {
 }) {
   // Only the hub's Needs you list puts a card on Rigo.
   const list = useOneList();
-  const home = useItemsHome();
-  const showNext = useReleaseFlag("e0a98a70c669");
   const cards = repoAgentCards(
     props.repo,
-    home,
+    useItemsHome(),
     props.now.getTime(),
     repoPart(list, props.repo.app),
   );
@@ -256,7 +253,6 @@ function RepoCards(props: {
                   <AgentCard
                     app={props.repo.app}
                     card={card}
-                    next={showNext ? nextLineText(home, card.threadId) : null}
                     now={props.now}
                     onOpenRepo={props.onOpenRepo}
                     onPicked={props.onPicked}
@@ -274,13 +270,12 @@ function RepoCards(props: {
 function AgentCard(props: {
   readonly app: string;
   readonly card: PanelCard;
-  /** The chat's last Next line, shown muted under its card's lines. */
-  readonly next: string | null;
   readonly now: Date;
   readonly onOpenRepo: () => void;
   readonly onPicked: (() => void) | undefined;
 }) {
   const { card } = props;
+  const next = useNextLine(card.threadId);
   const openChat = useOpenChat();
   // Rigo (15 Dec): the card of the chat that's open stands out.
   const route = useThreadRouteTarget();
@@ -317,7 +312,7 @@ function AgentCard(props: {
     building ? `Building: ${building}` : null,
     testing ? `To test: ${testing}` : null,
     card.running ? "A run is going on its machine" : null,
-    props.next,
+    next ? `${next.label}: ${next.text}` : null,
     card.threadId ? null : "Opens the repo page",
   ]
     .filter(Boolean)
@@ -392,6 +387,7 @@ function AgentCard(props: {
                 <CardMeta running={card.running} when={when} titled={false} />
               </span>
             ) : null}
+            {next ? <NextLineRow next={next} className="ps-3.5" /> : null}
             {card.waiting ? (
               <WordChips words={card.waiting.words} total={card.waiting.total} className="ps-3.5" />
             ) : null}
@@ -410,9 +406,6 @@ function AgentCard(props: {
               <span className="truncate ps-3.5 text-xs text-muted-foreground">
                 To test: {testing}
               </span>
-            ) : null}
-            {props.next ? (
-              <span className="truncate ps-3.5 text-xs text-muted-foreground">{props.next}</span>
             ) : null}
             {!card.on && !stages && !question ? (
               <span className="truncate ps-3.5 text-xs text-muted-foreground">
