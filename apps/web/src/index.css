@@ -2764,6 +2764,35 @@ html[data-fleet-tabbar] [data-slot="sidebar-wrapper"] .h-dvh {
 html[data-fleet-tabbar="svh"] [data-slot="sidebar-wrapper"] .h-svh {
   height: calc(100svh - var(--fleet-tabbar-height));
 }
+/* #201: one bottom area (fleet/phoneTabs/bottomArea.ts): toasts sit above whatever owns it. */
+html[data-fleet-bottom] [data-slot="toast-viewport"][data-position*="bottom"] {
+  bottom: calc(var(--fleet-bottom-height) + var(--toast-inset));
+}
+/* #201: the ☰ and a sheet's ✕ keep their look but take a 44px tap on the phone. */
+@media (max-width: 767px) {
+  /* The sheet's ✕ is positioned already. */
+  html[data-fleet-phone-basics] [data-sidebar-control] button {
+    position: relative;
+  }
+  html[data-fleet-phone-basics] [data-sidebar-control] button::after,
+  html[data-fleet-phone-basics] [data-slot="sheet-popup"] > button[aria-label]::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+}
+/* #201 Home Screen basics: no double-tap zoom delay on controls; a sheet's scroll stays in it. */
+html[data-fleet-phone-basics]
+  :is(button, a, [role="button"], input, select, textarea, label, summary) {
+  touch-action: manipulation;
+}
+html[data-fleet-phone-basics]
+  :is([data-slot="sheet-popup"], [data-slot="dialog-popup"], [data-mobile="true"]),
+html[data-fleet-phone-basics]
+  :is([data-slot="sheet-popup"], [data-slot="dialog-popup"], [data-mobile="true"])
+  :is([class*="overflow-y-auto"], [class*="overflow-auto"]) {
+  overscroll-behavior: contain;
+}
 
 /* Fleet fork (#5): iOS Safari ignores interactive-widget=resizes-content, so with the keyboard up
    the layout viewport stays full height and the keyboard covers send buttons pinned to the bottom.

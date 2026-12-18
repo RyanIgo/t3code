@@ -40,6 +40,8 @@ import {
   type Sums,
   typeText,
 } from "./progress.logic";
+import { PHONE_FIXES_FLAG } from "../phoneTabs/phoneFixes";
+import { useReleaseFlag } from "../releaseFlags";
 import { useHistoryReport } from "./progressData";
 
 const None = (props: { readonly children: ReactNode }) => (
@@ -188,26 +190,83 @@ const Num = (props: { readonly children: ReactNode }) => (
   </TableCell>
 );
 
+/** A repo's figures, in the table's column order; the phone stacks them under the name. */
+function repoFigures(
+  sums: Sums,
+): ReadonlyArray<{ readonly label: string; readonly value: ReactNode }> {
+  return [
+    { label: "Delivered", value: sums.delivered },
+    {
+      label: "Releases",
+      value: (
+        <>
+          {sums.releases.done}
+          {sums.releases.failed ? <Failed> +{sums.releases.failed} failed</Failed> : null}
+        </>
+      ),
+    },
+    {
+      label: "Tests passed",
+      value: (
+        <>
+          {sums.tests.passed}
+          {sums.tests.failed ? <Failed> / {sums.tests.failed} failed</Failed> : null}
+        </>
+      ),
+    },
+    { label: "Agent time", value: <AgentTime sums={sums} /> },
+    { label: "Your time (est.)", value: hoursText(sums.ownTimeEstimateMs) },
+    { label: "AI cost (est.)", value: <Cost sums={sums} /> },
+  ];
+}
+
 function RepoCells({ sums }: { sums: Sums }) {
   return (
     <>
-      <Num>{sums.delivered}</Num>
-      <Num>
-        {sums.releases.done}
-        {sums.releases.failed ? <Failed> +{sums.releases.failed} failed</Failed> : null}
-      </Num>
-      <Num>
-        {sums.tests.passed}
-        {sums.tests.failed ? <Failed> / {sums.tests.failed} failed</Failed> : null}
-      </Num>
-      <Num>
-        <AgentTime sums={sums} />
-      </Num>
-      <Num>{hoursText(sums.ownTimeEstimateMs)}</Num>
-      <Num>
-        <Cost sums={sums} />
-      </Num>
+      {repoFigures(sums).map((figure) => (
+        <Num key={figure.label}>{figure.value}</Num>
+      ))}
     </>
+  );
+}
+
+/** Under 480px wide, each repo is a block with its figures in two columns, not a wide row. */
+function RepoStack(props: {
+  readonly rows: ReadonlyArray<{ readonly app: string } & Sums>;
+  readonly totals: Sums;
+  readonly search: ProgressSearch;
+}) {
+  const block = (key: string, name: ReactNode, sums: Sums) => (
+    <li key={key} className="rounded-lg border bg-card p-3">
+      {name}
+      <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+        {repoFigures(sums).map((figure) => (
+          <div key={figure.label} className="flex min-w-0 flex-col">
+            <dt className="text-xs text-muted-foreground">{figure.label}</dt>
+            <dd className="tabular-nums">{figure.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </li>
+  );
+  return (
+    <ul className="flex flex-col gap-2 min-[481px]:hidden">
+      {props.rows.map((row) =>
+        block(
+          row.app,
+          <Link
+            to="/hub/$page"
+            params={{ page: "progress" }}
+            search={{ ...props.search, repo: row.app }}
+            className="flex min-h-11 items-center font-semibold hover:underline"
+          >
+            {row.app}
+          </Link>,
+          row,
+        ),
+      )}
+      {block("total", <b className="font-semibold">Total</b>, props.totals)}
+    </ul>
   );
 }
 
@@ -215,10 +274,12 @@ function RepoTable(props: { readonly history: History; readonly search: Progress
   const rows = props.history.repos.toSorted(
     (a, b) => b.delivered - a.delivered || b.ownTimeEstimateMs - a.ownTimeEstimateMs,
   );
+  const stack = useReleaseFlag(PHONE_FIXES_FLAG);
   return (
     <section>
       <h2 className="mb-1 font-semibold">By repo</h2>
-      <Table>
+      {stack ? <RepoStack rows={rows} totals={props.history.totals} search={props.search} /> : null}
+      <Table className={stack ? "max-[480px]:hidden" : undefined}>
         <TableHeader>
           <TableRow>
             <Head name>Repo</Head>
@@ -376,6 +437,8 @@ function RangePicker(props: {
   readonly onPick: (range: RangeId, dates: { from: string; to: string }) => void;
 }) {
   const { range, today, onPick } = props;
+  // A thumb-sized range switch on the phone.
+  const touch = useReleaseFlag(PHONE_FIXES_FLAG) ? "max-md:min-h-11" : undefined;
   // A date being typed isn't a range yet; the address changes once both are.
   const [draft, setDraft] = useState({ from: range.from, to: range.to });
   const pick = (next: typeof draft) => {
@@ -394,11 +457,13 @@ function RangePicker(props: {
         }}
       >
         {PRESETS.map(({ id, label }) => (
-          <ToggleGroupItem key={id} value={id}>
+          <ToggleGroupItem key={id} value={id} className={touch}>
             {label}
           </ToggleGroupItem>
         ))}
-        <ToggleGroupItem value="dates">Pick dates</ToggleGroupItem>
+        <ToggleGroupItem value="dates" className={touch}>
+          Pick dates
+        </ToggleGroupItem>
       </ToggleGroup>
       {range.id === "dates" ? (
         <div className="flex items-center gap-1.5">

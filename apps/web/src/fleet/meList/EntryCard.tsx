@@ -31,7 +31,10 @@ import { useScreenNow } from "../useScreenNow";
 import { CardScreen } from "../workItems/CardScreen";
 import { ItemClosePopover } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
+import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 import { canSnooze, isLong, laterChoices, type MeCard } from "./meList.logic";
+import { phoneCardActions } from "./phoneCard.logic";
+import { CardMoreButton, TypeAnswerButton } from "./PhoneCardParts";
 import { StepList } from "./StepList";
 
 /** Where a card's links go; null where the card is already there (a chat's own Agent asks). */
@@ -138,6 +141,8 @@ export function EntryCard(props: {
   readonly openers: CardOpeners;
 }) {
   const { card, computer, openers } = props;
+  // On the phone, the choices first and the rest behind ⋯, with the chat link kept.
+  const phone = usePhoneFixes() && !computer;
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [skipped, setSkipped] = useState(false);
@@ -202,6 +207,17 @@ export function EntryCard(props: {
   const giveFeedback = need?.entryId !== undefined;
   const openChat = card.threadId !== null ? openers.chat : null;
   const openItem = card.item && card.item.number > 0 && card.threadId ? openers.item : null;
+  const skip = () => need && run(answerNeed(need, SKIP_ANSWER), () => setSkipped(true));
+  const phoneActions = phone
+    ? phoneCardActions({
+        item: openItem !== null,
+        ticket: source.kind === "hotfix",
+        skip: can.skip && sent === null,
+        later: later !== null && sent === null,
+        settled: settleKey !== undefined && sent === null,
+        details: need !== null && !inChat,
+      })
+    : [];
 
   return (
     <article
@@ -244,7 +260,7 @@ export function EntryCard(props: {
       {need?.maybeSettled === true && sent === null ? (
         <span className="flex flex-wrap items-center gap-1.5">
           <MaybeSettledTag />
-          {settleKey !== undefined ? (
+          {settleKey !== undefined && !phone ? (
             <Button
               size={computer ? "xs" : "sm"}
               variant="outline"
@@ -347,7 +363,13 @@ export function EntryCard(props: {
               ))}
             </div>
           ) : null}
-          {can.words ? (
+          {can.words && phone ? (
+            <TypeAnswerButton
+              busy={busy}
+              afterChoices={options.length > 0}
+              onSend={(text) => answer(text)}
+            />
+          ) : can.words ? (
             <ReplyBox
               busy={busy}
               compact={computer}
@@ -357,7 +379,7 @@ export function EntryCard(props: {
           ) : null}
           {can.gotIt ? (
             <Button
-              size="sm"
+              size={phone ? "sm-touch" : "sm"}
               variant="outline"
               disabled={busy}
               onClick={() => answer("got it", "Got it")}
@@ -368,55 +390,79 @@ export function EntryCard(props: {
         </>
       )}
 
-      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-muted-foreground">
-        {openChat && !inChat ? (
-          <button type="button" className={LINK} onClick={() => openChat(card)}>
-            Open chat
-          </button>
-        ) : null}
-        {openItem ? (
-          <button type="button" className={LINK} onClick={() => openItem(card)}>
-            Open item
-          </button>
-        ) : null}
-        {source.kind === "hotfix" ? (
-          <button
-            type="button"
-            className={LINK}
-            onClick={() => openers.ticket(source.ticket.app, source.ticket.id)}
-          >
-            Open ticket
-          </button>
-        ) : null}
-        {openers.large && need && !inChat && isLong(ask.what, ask.why) ? (
-          <button type="button" className={LINK} onClick={() => openers.large?.(card)}>
-            Read it larger
-          </button>
-        ) : null}
-        {can.skip && sent === null ? (
-          <button
-            type="button"
-            disabled={busy}
-            className={LINK}
-            onClick={() => need && run(answerNeed(need, SKIP_ANSWER), () => setSkipped(true))}
-          >
-            Skip
-          </button>
-        ) : null}
-        {need && !inChat ? (
-          <button
-            type="button"
-            aria-expanded={more}
-            className={cn(LINK, "inline-flex items-center gap-0.5")}
-            onClick={() => setMore(!more)}
-          >
-            More <ChevronDownIcon aria-hidden className={cn("size-3", more && "rotate-180")} />
-          </button>
-        ) : null}
-        {later && sent === null ? (
-          <LaterButton target={later} computer={computer} busy={busy} />
-        ) : null}
-      </span>
+      {phone ? (
+        <span className="flex items-center gap-2 pt-0.5">
+          {openChat && !inChat ? (
+            <Button
+              variant="outline"
+              size="sm-touch"
+              className="touch-manipulation"
+              onClick={() => openChat(card)}
+            >
+              <MessageSquareIcon aria-hidden /> Open chat
+            </Button>
+          ) : null}
+          <span className="ms-auto" />
+          <CardMoreButton
+            actions={phoneActions}
+            busy={busy}
+            onLater={(until) => later && putLater(later, until)}
+            onAction={(action) => {
+              if (action === "item") openItem?.(card);
+              else if (action === "ticket" && source.kind === "hotfix")
+                openers.ticket(source.ticket.app, source.ticket.id);
+              else if (action === "skip") skip();
+              else if (action === "settled") settle();
+              else if (action === "details") setMore(!more);
+            }}
+          />
+        </span>
+      ) : (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-muted-foreground">
+          {openChat && !inChat ? (
+            <button type="button" className={LINK} onClick={() => openChat(card)}>
+              Open chat
+            </button>
+          ) : null}
+          {openItem ? (
+            <button type="button" className={LINK} onClick={() => openItem(card)}>
+              Open item
+            </button>
+          ) : null}
+          {source.kind === "hotfix" ? (
+            <button
+              type="button"
+              className={LINK}
+              onClick={() => openers.ticket(source.ticket.app, source.ticket.id)}
+            >
+              Open ticket
+            </button>
+          ) : null}
+          {openers.large && need && !inChat && isLong(ask.what, ask.why) ? (
+            <button type="button" className={LINK} onClick={() => openers.large?.(card)}>
+              Read it larger
+            </button>
+          ) : null}
+          {can.skip && sent === null ? (
+            <button type="button" disabled={busy} className={LINK} onClick={skip}>
+              Skip
+            </button>
+          ) : null}
+          {need && !inChat ? (
+            <button
+              type="button"
+              aria-expanded={more}
+              className={cn(LINK, "inline-flex items-center gap-0.5")}
+              onClick={() => setMore(!more)}
+            >
+              More <ChevronDownIcon aria-hidden className={cn("size-3", more && "rotate-180")} />
+            </button>
+          ) : null}
+          {later && sent === null ? (
+            <LaterButton target={later} computer={computer} busy={busy} />
+          ) : null}
+        </span>
+      )}
       {more && need ? (
         <div className="flex flex-col gap-1.5 border-t pt-2 text-xs" data-card-more="">
           {need.background && need.background.length > 0 ? (
@@ -514,6 +560,7 @@ function TestBody(props: {
         <Button
           size={props.computer ? "sm" : "lg"}
           variant="outline"
+          className={props.computer ? undefined : "h-11"}
           onClick={() => props.onOpen?.(card)}
         >
           Pass or fail it on the item
@@ -521,6 +568,19 @@ function TestBody(props: {
       ) : null}
     </div>
   );
+}
+
+/** Puts a card off until `until`, says when it comes back, and refreshes the list. */
+function putLater(target: SnoozeTarget, until: Date): Promise<unknown> {
+  return snooze(target, until)
+    .then(() => {
+      toastManager.add({
+        type: "success",
+        title: `Later: ${backAt(until.toISOString(), new Date())}`,
+      });
+      return refreshNeeds();
+    })
+    .catch(failToast);
 }
 
 /** Later: one press puts it off for an hour; the arrow offers the other times. */
@@ -537,16 +597,7 @@ function LaterButton(props: {
   const put = (until: Date) => {
     setBusy(true);
     setChoosing(false);
-    void snooze(props.target, until)
-      .then(() => {
-        toastManager.add({
-          type: "success",
-          title: `Later: ${backAt(until.toISOString(), new Date())}`,
-        });
-        return refreshNeeds();
-      })
-      .catch(failToast)
-      .finally(() => setBusy(false));
+    void putLater(props.target, until).finally(() => setBusy(false));
   };
   const times = openedAt ? laterChoices(openedAt, props.computer).slice(1) : [];
   const height = props.computer ? "min-h-6" : "min-h-8";

@@ -170,7 +170,9 @@ import { ChatRepoLine } from "../fleet/chatPage/ChatRepoLine";
 import { ChatTicketPanel, useTicketChatShown } from "../fleet/chatPage/ChatTicketPanel";
 import { chatTicketPlacement } from "../fleet/chatPage/chatTicket";
 import { useTabAttention } from "../fleet/review/useTabAttention";
-import { isChatOnly } from "../fleet/chatPopup/chatPopupMode";
+import { isChatOnly, isChatPopup } from "../fleet/chatPopup/chatPopupMode";
+import { usePhoneFixes } from "../fleet/phoneTabs/phoneFixes";
+import { useComposerOwnsBottom } from "../fleet/phoneTabs/bottomArea";
 import {
   lendAppMessageSender,
   useIsReview,
@@ -2127,6 +2129,9 @@ export default function ChatView(props: ChatViewProps) {
   // The one chat page (a chat's own address on a computer); a link to an item opens the Items.
   // A card preview's frame is the conversation alone: no Work Items page, place line or app bar.
   const isReview = useIsReview() && !isChatOnly;
+  const phoneFixes = usePhoneFixes();
+  // Quick look on the phone has one header, its own; the chat's row would be a second.
+  const phoneQuickLook = phoneFixes && isChatPopup;
   const linkedItemKey = useLinkedItemOpensItems(isReview);
   // On a phone a Review item address opens the phone's Work Items screen instead.
   usePhoneItemsInstead();
@@ -2612,6 +2617,8 @@ export default function ChatView(props: ChatViewProps) {
     setScrollToEndClearance(clearance);
   };
   const publishComposerOverlayHeightStable = useStableCallback(publishComposerOverlayHeight);
+  // In a chat on the phone the composer is the bottom area; toasts sit above it.
+  useComposerOwnsBottom(composerOverlayElement, phoneFixes && !embedded);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the composer overlay element before paint for a new thread or composer mount
   useLayoutEffect(() => {
     if (!composerOverlayElement) return;
@@ -3725,7 +3732,7 @@ export default function ChatView(props: ChatViewProps) {
         style={
           {
             "--chat-header-height":
-              embedded || isChatOnly ? "0px" : "var(--workspace-topbar-height)",
+              embedded || isChatOnly || phoneQuickLook ? "0px" : "var(--workspace-topbar-height)",
           } as CSSProperties
         }
         inert={rightPanelMaximized}
@@ -3769,7 +3776,7 @@ export default function ChatView(props: ChatViewProps) {
             <ReviewWindowHooks threadRef={activeThreadRef} />
           </>
         ) : null}
-        {embedded || isChatOnly || onePage.on ? null : (
+        {embedded || isChatOnly || onePage.on || phoneQuickLook ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header

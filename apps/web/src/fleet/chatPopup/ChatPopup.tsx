@@ -1,11 +1,15 @@
 import { Maximize2Icon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { cn } from "~/lib/utils";
 
 import { chatHref, itemHref } from "../fleetLinks";
 import { useOpenChat } from "../phoneNow/phoneParts";
+import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 import { TipButton } from "../TipButton";
+import { isQuickLookEntry, pushQuickLook } from "./quickLookHistory";
 
 export interface PopupChat {
   readonly threadId: string;
@@ -29,18 +33,41 @@ export function ChatPopup(props: {
   readonly onClose: () => void;
 }) {
   const { chat } = props;
+  const phone = usePhoneFixes();
+  const open = chat !== null;
+  const closed = useStableCallback(props.onClose);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the phone's back button is the browser history: an entry of its own while open
+  useEffect(() => {
+    if (!phone || !open) return;
+    pushQuickLook(window.history);
+    const onPop = () => {
+      if (!isQuickLookEntry(window.history.state)) closed();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [phone, open, closed]);
+  // Closed from the page (X, Escape, a tap outside): step back off its entry, which closes it.
+  const close = () => {
+    if (phone && isQuickLookEntry(window.history.state)) window.history.back();
+    else props.onClose();
+  };
   return (
-    <Dialog open={chat !== null} onOpenChange={(open) => !open && props.onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogPopup
         showCloseButton={false}
         bottomStickOnMobile={false}
-        className="flex h-[85dvh] w-full flex-col overflow-hidden sm:max-w-5xl"
+        className={cn(
+          "flex h-[85dvh] w-full flex-col overflow-hidden sm:max-w-5xl",
+          phone && "overscroll-contain",
+        )}
       >
         {chat ? (
           <PopupBody
             key={`${chat.threadId}:${chat.start ?? "chat"}`}
             chat={chat}
-            onClose={props.onClose}
+            phone={phone}
+            onClose={close}
+            onExpanded={props.onClose}
           />
         ) : null}
       </DialogPopup>
@@ -48,8 +75,14 @@ export function ChatPopup(props: {
   );
 }
 
-function PopupBody(props: { readonly chat: PopupChat; readonly onClose: () => void }) {
-  const { chat } = props;
+function PopupBody(props: {
+  readonly chat: PopupChat;
+  readonly phone: boolean;
+  readonly onClose: () => void;
+  /** Expand took the page to the chat: close without stepping back. */
+  readonly onExpanded: () => void;
+}) {
+  const { chat, phone } = props;
   const openChat = useOpenChat();
   const [tab, setTab] = useState<"chat" | "item">(chat.item ? (chat.start ?? "chat") : "chat");
   // Chats open in place; this pop-up is only a labelled Quick look.
@@ -62,9 +95,11 @@ function PopupBody(props: { readonly chat: PopupChat; readonly onClose: () => vo
         })();
   return (
     <>
-      <div className="flex items-center gap-1 border-b px-3 py-1.5">
+      <div className={cn("flex items-center gap-1 border-b px-3", phone ? "py-1" : "py-1.5")}>
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          <span className="me-1.5 font-normal text-muted-foreground">Quick look ·</span>
+          {phone ? null : (
+            <span className="me-1.5 font-normal text-muted-foreground">Quick look ·</span>
+          )}
           {tab === "item" && chat.item
             ? chat.item.number === 0
               ? chat.item.title
@@ -79,11 +114,11 @@ function PopupBody(props: { readonly chat: PopupChat; readonly onClose: () => vo
                 type="button"
                 aria-pressed={tab === entry}
                 onClick={() => setTab(entry)}
-                className={
-                  tab === entry
-                    ? "cursor-pointer rounded-full bg-primary px-2.5 py-0.5 text-primary-foreground"
-                    : "cursor-pointer rounded-full px-2.5 py-0.5 text-muted-foreground"
-                }
+                className={cn(
+                  "cursor-pointer touch-manipulation rounded-full px-2.5",
+                  phone ? "min-h-11 px-3" : "py-0.5",
+                  tab === entry ? "bg-primary text-primary-foreground" : "text-muted-foreground",
+                )}
               >
                 {entry === "chat" ? "Chat" : "Work item"}
               </button>
@@ -91,17 +126,28 @@ function PopupBody(props: { readonly chat: PopupChat; readonly onClose: () => vo
           </span>
         ) : null}
         <TipButton
-          size="icon-sm"
+          size={phone ? "icon-xl" : "icon-sm"}
           variant="ghost"
           label="Open the chat"
           onClick={() => {
+            if (phone) {
+              // The chat page takes Quick look's history entry, so back goes to the page under it.
+              props.onExpanded();
+              openChat(chat.threadId, chat.environmentId, { replace: true });
+              return;
+            }
             props.onClose();
             openChat(chat.threadId, chat.environmentId);
           }}
         >
           <Maximize2Icon />
         </TipButton>
-        <TipButton size="icon-sm" variant="ghost" label="Close" onClick={props.onClose}>
+        <TipButton
+          size={phone ? "icon-xl" : "icon-sm"}
+          variant="ghost"
+          label="Close"
+          onClick={props.onClose}
+        >
           <XIcon />
         </TipButton>
       </div>

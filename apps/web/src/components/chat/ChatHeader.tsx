@@ -49,6 +49,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { useOnHub } from "../../fleet/onHub";
 import { PhoneItemsButton } from "../../fleet/phoneItems/PhoneItemsButton";
+import { PhoneChatBack } from "../../fleet/phoneChats/PhoneChatBack";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -280,6 +281,9 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
+      {isServerThread ? (
+        <PhoneChatBack environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
+      ) : null}
       <WorkspaceBreadcrumb
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"

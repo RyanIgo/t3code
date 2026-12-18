@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   CircleCheckBigIcon,
   ListChecksIcon,
   MessageSquareIcon,
@@ -17,6 +18,7 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
+import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 import { SheetFrame } from "../phoneNow/NeedSheet";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
 import { failToast, PhoneTopBar, useOpenChat } from "../phoneNow/phoneParts";
@@ -256,9 +258,21 @@ export function PhoneRepoPage(props: { readonly app: string }) {
   const [ticket, setTicket] = useRepoTicket();
   const [filing, setFiling] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<BacklogLane>>(new Set());
-  // ‹ opens the Repos drawer (the phone's repo list) instead of landing on Home.
+  // ‹ opens the Repos drawer (the phone's repo list) instead of landing on Home; with the phone
+  // fixes on, the Repos page, one level up.
   const openRepos = useOpenReposPanel();
-  const back = (
+  const reposPage = usePhoneFixes();
+  const itemsPage = useRepoItemsLinks();
+  const back = reposPage ? (
+    <Button
+      size="sm-touch"
+      variant="ghost"
+      className="-ms-2 shrink-0 touch-manipulation"
+      onClick={openRepos}
+    >
+      <ChevronLeftIcon /> Repos
+    </Button>
+  ) : (
     <Button size="icon-lg" variant="ghost" aria-label="Repos" onClick={openRepos}>
       <ChevronLeftIcon />
     </Button>
@@ -387,6 +401,17 @@ export function PhoneRepoPage(props: { readonly app: string }) {
             ))}
           </div>
         </Section>
+        {reposPage ? (
+          <button
+            type="button"
+            onClick={() => itemsPage.open(page.app)}
+            className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center gap-2 rounded-xl border bg-card px-3 py-2.5 text-left active:bg-muted"
+          >
+            <ListChecksIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 font-semibold">Work Items</span>
+            <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          </button>
+        ) : null}
         <Section title="Other chats on this repo" count={page.otherChats?.length ?? 0}>
           <OtherChatsList page={page} phone />
         </Section>

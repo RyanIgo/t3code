@@ -21,6 +21,9 @@ import { parseProgressSearch, type ProgressSearch } from "./progress/progress.lo
 import { ProgressPage } from "./progress/ProgressPage";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
+import { PhoneChatsPage } from "./phoneChats/PhoneChatsPage";
+import { PhoneRepoListPage } from "./phoneRepos/PhoneRepoListPage";
+import { usePhoneFixes } from "./phoneTabs/phoneFixes";
 import { useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { homeForward } from "./homeForwards";
 import { installFrameLinksInPlace } from "./fleetLinks";
@@ -102,11 +105,15 @@ export function fleetHubSearch(search: Record<string, unknown>): FleetHubSearch 
  * Pages that draw their own top bar: the phone's own pages (#2, #8), the desktop home and repo
  * page (#11); null for a page with the usual header.
  */
-function phonePage(page: string, search: FleetHubSearch, isMobile: boolean) {
+function phonePage(page: string, search: FleetHubSearch, isMobile: boolean, fixes: boolean) {
+  // The phone's Repos tab is a page again (the retired board's address, now a list).
+  if (page === "repos" && !search.path && isMobile && fixes) return <PhoneRepoListPage />;
   // #95: one home; the phone's is the computer's list.
   if (page === "overview" && !search.path)
     return isMobile ? <PhoneHome search={search} /> : <DesktopHome search={search} />;
   if (page === "answer") return <PhoneAnswerPage />;
+  // The phone's Chats tab.
+  if (page === "chats") return <PhoneChatsPage />;
   // #61: on a computer an item opens the full Work Items screen, never the phone's card.
   if (page === "items" && search.thread)
     return isMobile ? (
@@ -126,6 +133,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
   // A link to item 0 (Agent asks) lands on it.
   const item = useFleetNavItem(page);
   const { isMobile } = useSidebar();
+  const fixes = usePhoneFixes();
   const path = search.path;
   // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,
   // once the repo list says the page's name.
@@ -149,12 +157,13 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
       </SidebarInset>
     );
   // #95: the retired homes' addresses open the one home (a link naming a repo went above).
-  const homeTo = homeForward(page, search);
+  const phoneRepos = page === "repos" && !path && isMobile && fixes;
+  const homeTo = phoneRepos ? null : homeForward(page, search);
   if (homeTo)
     return <Navigate to="/hub/$page" params={{ page: "overview" }} search={homeTo} replace />;
   // #2, #8: the phone's own Now, Answer, Repos and Work Items; the bottom bar is their
   // navigation, so no header. Repos on a computer stays the hub's page.
-  const phone = phonePage(page, search, isMobile);
+  const phone = phonePage(page, search, isMobile, fixes);
   if (phone)
     return (
       <SidebarInset

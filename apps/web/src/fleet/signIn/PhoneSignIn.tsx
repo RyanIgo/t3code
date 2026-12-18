@@ -5,6 +5,7 @@ import { Button } from "~/components/ui/button";
 
 import { hostSignInOffer, openSignIn, signInState, signInWanted } from "./signIn";
 import { SignInDialog } from "./SignInButton";
+import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 
 /**
  * The one sign-in dialog any screen can open (a refused answer's toast, the phone's card).
@@ -25,6 +26,7 @@ export function SignInOfferHost() {
  */
 export function PhoneSignInCard(props: { readonly className?: string }) {
   const wanted = signInState.useSelect(signInWanted);
+  const touch = usePhoneFixes();
   if (!wanted) return null;
   return (
     <div
@@ -37,7 +39,7 @@ export function PhoneSignInCard(props: { readonly className?: string }) {
           Until then the hub can't tell you from an agent.
         </span>
       </span>
-      <Button size="sm" onClick={() => void openSignIn()}>
+      <Button size={touch ? "sm-touch" : "sm"} onClick={() => void openSignIn()}>
         Sign in
       </Button>
     </div>

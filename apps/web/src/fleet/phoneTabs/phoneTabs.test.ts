@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { phoneTab } from "./phoneTabs";
+import { isChatAddress, phoneTab } from "./phoneTabs";
 
 describe("phoneTab", () => {
   it("the highlight follows the route alone", () => {
@@ -20,5 +20,18 @@ describe("phoneTab", () => {
     expect(phoneTab("/draft/abc")).toBeNull();
     expect(phoneTab("/")).toBeNull();
     expect(phoneTab("/linked/via/env-1/thread-1")).toBe("chat");
+  });
+});
+
+describe("isChatAddress", () => {
+  it("is a chat's own page, where the composer owns the bottom", () => {
+    expect(isChatAddress("/env-1/thread-1")).toBe(true);
+    expect(isChatAddress("/linked/via/env-1/thread-1")).toBe(true);
+    expect(phoneTab("/hub/chats")).toBe("chat");
+    expect(phoneTab("/hub/repos")).toBe("repos");
+    expect(isChatAddress("/hub/chats")).toBe(false);
+    expect(isChatAddress("/hub/items")).toBe(false);
+    expect(isChatAddress("/repos/cfe-drawings")).toBe(false);
+    expect(isChatAddress("/hub/overview")).toBe(false);
   });
 });

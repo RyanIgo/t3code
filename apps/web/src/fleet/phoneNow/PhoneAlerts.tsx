@@ -2,8 +2,10 @@ import { BellIcon, BellRingIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
 
 import { postHub } from "../hubPost";
+import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 
 /**
  * Fleet fork (#55): phone alerts. One tap turns on a push to this phone whenever something new
@@ -77,6 +79,7 @@ export function PhoneAlertsCard() {
   const [state, setState] = useState<AlertsState>("checking");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const touch = usePhoneFixes();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the browser's push state once on mount; nothing to sync
   useEffect(() => {
     void currentState()
@@ -138,7 +141,10 @@ export function PhoneAlertsCard() {
         type="button"
         aria-label="Not now"
         onClick={hide}
-        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+        className={cn(
+          "flex shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted",
+          touch ? "-me-2 -mt-2 size-11" : "size-8",
+        )}
       >
         <XIcon className="size-4" />
       </button>

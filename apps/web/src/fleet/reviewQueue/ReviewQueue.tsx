@@ -40,6 +40,7 @@ import {
   whereCounts,
 } from "./reviewQueueData";
 import { useScreenNow } from "../useScreenNow";
+import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 
 const KIND_ICON = { test: FlaskConicalIcon, mockup: PencilRulerIcon, sheet: SheetIcon } as const;
 const KIND_TONE: Record<ReviewKind, string> = {
@@ -493,6 +494,7 @@ function PageBody(props: { readonly row: ReviewRow; readonly onFinished: () => v
 export function RepoReviewLine(props: { readonly app: string; readonly phone?: boolean }) {
   const rows = useReviewRows().filter((row) => row.app === props.app);
   const [open, setOpen] = useState(false);
+  const touch = usePhoneFixes() && props.phone === true;
   if (rows.length === 0) return null;
   const parts = kindChips(rows).map((chip) => `${chip.label.toLowerCase()} ${chip.n}`);
   return (
@@ -501,7 +503,10 @@ export function RepoReviewLine(props: { readonly app: string; readonly phone?: b
         type="button"
         onClick={() => setOpen(true)}
         data-repo-review=""
-        className="flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+        className={cn(
+          touch ? "min-h-11 touch-manipulation" : "min-h-10",
+          "flex w-full cursor-pointer items-center gap-2 rounded-xl border bg-card px-3 py-2 text-left transition-colors hover:bg-muted/60 active:bg-muted",
+        )}
       >
         <ListChecksIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-sm">

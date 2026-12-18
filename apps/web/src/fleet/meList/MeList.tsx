@@ -17,6 +17,7 @@ import { NEED_WORD } from "../needs/oneList.logic";
 import { backAt, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
+import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 import { useScreenNow } from "../useScreenNow";
 import { useRepoLinks } from "../useRepoLinks";
 import { type CardOpeners, EntryCard } from "./EntryCard";
@@ -162,6 +163,8 @@ function MeHead(props: {
   readonly snoozedRows: ReadonlyArray<RowSnooze>;
 }) {
   const { view, computer } = props;
+  // Filter chips a thumb can hit: 44px tall, 8px apart.
+  const touch = usePhoneFixes() && !computer;
   const { filter } = view;
   const everything = view.chats.reduce((sum, chat) => sum + chat.count, 0);
   const pick = (chat: string | null) => setMeFilter({ ...filter, chat });
@@ -181,11 +184,11 @@ function MeHead(props: {
         </span>
         <Snoozed computer={computer} rows={props.snoozedRows} />
       </h2>
-      <div className="flex items-center gap-1.5">
+      <div className={cn("flex items-center", touch ? "gap-2" : "gap-1.5")}>
         <ChatFilter view={view} computer={computer} total={everything} onPick={pick} />
         {filter.chat !== null ? (
           <Button
-            size="icon-xs"
+            size={touch ? "icon-xl" : "icon-xs"}
             variant="ghost"
             aria-label="Show all chats"
             onClick={() => pick(null)}
@@ -197,7 +200,11 @@ function MeHead(props: {
       <div
         role="group"
         aria-label="What to do"
-        className={cn("flex gap-1.5", computer ? "flex-wrap" : "overflow-x-auto pb-0.5")}
+        className={cn(
+          "flex",
+          computer ? "flex-wrap gap-1.5" : "overflow-x-auto pb-0.5",
+          touch ? "gap-2 overscroll-x-contain" : !computer && "gap-1.5",
+        )}
       >
         {[{ word: null, n: view.total }, ...view.words].map(({ word, n }) => (
           <button
@@ -207,7 +214,11 @@ function MeHead(props: {
             onClick={() => setMeFilter({ ...filter, word })}
             className={cn(
               "shrink-0 cursor-pointer rounded-full border text-xs whitespace-nowrap",
-              computer ? "px-2 py-0.5" : "px-3 py-1",
+              computer
+                ? "px-2 py-0.5"
+                : touch
+                  ? "min-h-11 touch-manipulation px-4 text-sm"
+                  : "px-3 py-1",
               filter.word === word
                 ? "border-primary bg-primary text-primary-foreground"
                 : "bg-card text-foreground hover:bg-muted",
@@ -232,6 +243,7 @@ function ChatFilter(props: {
   readonly onPick: (chat: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const touch = usePhoneFixes() && !props.computer;
   const { chats, filter } = props.view;
   const rows = [{ key: "", name: "All chats", count: props.total }, ...chats];
   const selected = filter.chat ?? "";
@@ -274,7 +286,11 @@ function ChatFilter(props: {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={cn(PILL, "px-3 py-1 font-semibold")}
+        className={cn(
+          PILL,
+          "px-3 font-semibold",
+          touch ? "min-h-11 touch-manipulation text-sm" : "py-1",
+        )}
       >
         {label}
       </button>
@@ -313,6 +329,7 @@ function ChatSection(props: {
   readonly openers: CardOpeners;
 }) {
   const { group, computer, openers } = props;
+  const touch = usePhoneFixes() && !computer;
   const first = group.items[0]!.cards[0]!;
   const onPopup = group.items.some((item) =>
     item.cards.some((card) => card.source.kind === "need" && card.source.need.chatWaiting),
@@ -325,7 +342,10 @@ function ChatSection(props: {
     .join(" · ");
   return (
     <div className="flex min-w-0 flex-col gap-1.5 bg-inherit pt-2" data-needs-chat={group.key}>
-      <div className={cn(PINNED_CHAT, "flex h-10 items-center gap-2")} data-me-pin="chat">
+      <div
+        className={cn(PINNED_CHAT, "flex items-center gap-2", touch ? "h-13" : "h-10")}
+        data-me-pin="chat"
+      >
         <span
           aria-hidden
           className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground"
@@ -351,9 +371,9 @@ function ChatSection(props: {
         </span>
         {group.threadId && openers.chat ? (
           <Button
-            size="xs"
+            size={touch ? "sm-touch" : "xs"}
             variant="outline"
-            className="shrink-0"
+            className="shrink-0 touch-manipulation"
             onClick={() => openers.chat?.(first)}
           >
             Open chat
@@ -371,7 +391,11 @@ function ChatSection(props: {
           className={cn("flex min-w-0 flex-col gap-1.5 bg-inherit", computer ? "ps-2" : "ps-4")}
         >
           <div
-            className={cn(PINNED_ITEM, "flex h-6 items-center text-xs text-muted-foreground")}
+            className={cn(
+              PINNED_ITEM,
+              "flex h-6 items-center text-xs text-muted-foreground",
+              touch && "top-13",
+            )}
             data-me-pin="item"
           >
             {entry.item === null ? (
@@ -410,6 +434,7 @@ function ChatSection(props: {
 /** What was put off with Later: a small pop-up at a computer, a sheet on the phone. */
 function Snoozed(props: { readonly computer: boolean; readonly rows: ReadonlyArray<RowSnooze> }) {
   const [open, setOpen] = useState(false);
+  const touch = usePhoneFixes() && !props.computer;
   const list = useNeeds();
   // A Needs you entry is on the list by its own record; only a chat's pop-up is put off by row.
   const rows = props.rows.filter((row) => !row.key.startsWith("need:"));
@@ -470,7 +495,11 @@ function Snoozed(props: { readonly computer: boolean; readonly rows: ReadonlyArr
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={cn(PILL, "ms-auto px-2.5 py-1 font-normal text-muted-foreground")}
+        className={cn(
+          PILL,
+          "ms-auto px-2.5 font-normal text-muted-foreground",
+          touch ? "min-h-11 touch-manipulation" : "py-1",
+        )}
       >
         {label}
       </button>

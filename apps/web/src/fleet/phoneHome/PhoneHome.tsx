@@ -1,3 +1,4 @@
+import { useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, FolderGit2Icon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -13,15 +14,26 @@ import { MeList } from "../meList/MeList";
 import { PhoneMoreMenu } from "./PhoneMoreMenu";
 import { ReviewQueue } from "../reviewQueue/ReviewQueue";
 import { PhoneTopBar } from "../phoneNow/phoneParts";
+import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { useScreenNow } from "../useScreenNow";
 
-/** Opens the left panel on its repos, which stands in for the retired Repos board (#95). */
+/**
+ * Opens the left panel on its repos, which stands in for the retired Repos board. With the
+ * phone fixes on, the phone has a Repos page of its own instead, and nothing opens the panel.
+ */
 export function useOpenReposPanel() {
   const { setView } = useFleetSidebarView();
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const navigate = useNavigate();
+  const page = usePhoneFixes() && isMobile;
   return () => {
+    if (page) {
+      setOpenMobile(false);
+      void navigate({ to: "/hub/$page", params: { page: "repos" } });
+      return;
+    }
     setView("repos");
     setOpenMobile(true);
   };

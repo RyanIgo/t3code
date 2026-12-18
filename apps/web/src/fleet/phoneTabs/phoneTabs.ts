@@ -33,9 +33,15 @@ export function phoneTab(pathname: string): PhoneTab | null {
   if (pathname === "/hub/overview") return "now";
   if (pathname === "/hub/answer") return "answer";
   if (parts[0] === "repos" && parts.length >= 2) return "repos";
-  if (pathname === "/hub/items") return "chat";
-  // /$environmentId/$threadId, or a linked machine's /linked/$via/$environment/$thread.
-  if (parts.length === 2 && !NOT_A_CHAT.has(parts[0]!)) return "chat";
-  if (parts.length === 4 && parts[0] === "linked") return "chat";
+  if (pathname === "/hub/repos") return "repos";
+  if (pathname === "/hub/items" || pathname === "/hub/chats") return "chat";
+  if (isChatAddress(pathname)) return "chat";
   return null;
+}
+
+/** A chat's own page: /$environmentId/$threadId, or a linked machine's /linked/$via/$env/$thread. */
+export function isChatAddress(pathname: string): boolean {
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts.length === 2 && !NOT_A_CHAT.has(parts[0]!)) return true;
+  return parts.length === 4 && parts[0] === "linked";
 }

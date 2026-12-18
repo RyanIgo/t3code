@@ -132,7 +132,11 @@ export const failToast = (error: unknown) => {
 export function useOpenChat() {
   const navigate = useNavigate();
   const threads = useVisibleThreadShells();
-  return (threadId: string, environmentId: string | null) => {
+  return (
+    threadId: string,
+    environmentId: string | null,
+    options?: { readonly replace?: boolean },
+  ) => {
     const found = threads.find(
       (thread) =>
         thread.id === threadId &&
@@ -145,6 +149,7 @@ export function useOpenChat() {
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(scopeThreadRef(found.environmentId, found.id)),
+      ...(options?.replace ? { replace: true } : {}),
     });
   };
 }
@@ -171,6 +176,8 @@ export function ReplyBox(props: {
   readonly sendLabel?: string;
   /** One line that grows, with small buttons: for a narrow column at a computer. */
   readonly compact?: boolean;
+  /** Focus the box when it shows (opened in a sheet on purpose). */
+  readonly autoFocus?: boolean;
   readonly onSend: (text: string) => void;
 }) {
   const buttonSize = props.compact ? "icon-sm" : "icon-xl";
@@ -193,6 +200,7 @@ export function ReplyBox(props: {
         value={text}
         onChange={(event) => setText(event.target.value)}
         placeholder={props.placeholder ?? "Or reply in your own words"}
+        autoFocus={props.autoFocus}
         className={cn("flex-1", !props.compact && "min-h-11")}
         {...(props.compact ? { size: "sm" as const, rows: 1 } : {})}
       />

@@ -1,4 +1,7 @@
+import { isChatPopup } from "../chatPopup/chatPopupMode";
 import { useOnHub } from "../onHub";
+import { useHomeScreenBasics } from "./homeScreenBasics";
+import { usePhoneFixes } from "./phoneFixes";
 
 /**
  * Fleet fork: a strip of the page's own color along the top edge. iOS 26 blurs and fades whatever
@@ -7,7 +10,11 @@ import { useOnHub } from "../onHub";
  * keeps a height of its own: the empty 12px above the header's text and buttons.
  */
 export function PhoneStatusBar() {
-  if (!useOnHub()) return null;
+  const onHub = useOnHub();
+  useHomeScreenBasics();
+  // Quick look's frame sits below the page's own status bar; a strip there covers the chat.
+  const inQuickLook = usePhoneFixes() && isChatPopup;
+  if (!onHub || inQuickLook) return null;
   return (
     <div
       aria-hidden

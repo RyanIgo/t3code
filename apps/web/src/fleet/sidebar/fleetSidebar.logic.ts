@@ -39,14 +39,14 @@ const URGENCY: Record<NowReason, number> = {
   finished: 5,
 };
 
-const hubKey = (environmentId: string, threadId: string) => `${environmentId}:${threadId}`;
+export const hubKey = (environmentId: string, threadId: string) => `${environmentId}:${threadId}`;
 
-function hubThreads(hub: HubSidebar | null): Map<string, HubSidebarThread> {
+export function hubThreads(hub: HubSidebar | null): Map<string, HubSidebarThread> {
   return new Map((hub?.threads ?? []).map((t) => [hubKey(t.environmentId, t.threadId), t]));
 }
 
 /** Why a chat needs Rigo now, or null. A chat that's still working never does. */
-function nowReason(chat: FleetChat, hub: HubSidebarThread | undefined): NowReason | null {
+export function nowReason(chat: FleetChat, hub: HubSidebarThread | undefined): NowReason | null {
   if (chat.status === "approval") return "approval";
   if (chat.status === "input" || chat.status === "request") return "question";
   if (chat.status === "preparing" || chat.status === "working") return null;

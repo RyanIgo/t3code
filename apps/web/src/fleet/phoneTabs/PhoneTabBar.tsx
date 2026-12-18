@@ -14,7 +14,10 @@ import { useOneList } from "../needs/OneList";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
-import { phoneTab } from "./phoneTabs";
+import { isChatPopup } from "../chatPopup/chatPopupMode";
+import { claimBottom } from "./bottomArea";
+import { usePhoneFixes } from "./phoneFixes";
+import { isChatAddress, phoneTab } from "./phoneTabs";
 import { usePhoneTyping } from "./usePhoneTyping";
 
 /** Set on <html> while the bar shows, so full-height screens leave room for it (index.css). */
@@ -38,7 +41,11 @@ export function PhoneTabBar() {
   // The badge is the one list's number, the same as Me, and the only number on the bar.
   const badge = useOneList().total;
   const typing = usePhoneTyping();
-  const shown = isMobile && onHub && !typing;
+  const fixes = usePhoneFixes();
+  // In a chat the composer owns the bottom, however the chat was opened; Quick look's
+  // frame is a chat too, under the bar the page already shows.
+  const composerOwns = fixes && (isChatPopup || isChatAddress(pathname));
+  const shown = isMobile && onHub && !typing && !composerOwns;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the page CSS to leave room for the bar while it shows
   useEffect(() => {
@@ -47,11 +54,14 @@ export function PhoneTabBar() {
     const root = document.documentElement;
     root.setAttribute(ROOM_ATTRIBUTE, "svh");
     root.setAttribute(SNUG_ATTRIBUTE, "");
+    // The bar is the bottom area, so toasts sit above it.
+    const release = fixes ? claimBottom("tabbar", "var(--fleet-tabbar-height)") : null;
     return () => {
       root.removeAttribute(ROOM_ATTRIBUTE);
       root.removeAttribute(SNUG_ATTRIBUTE);
+      release?.();
     };
-  }, [shown]);
+  }, [shown, fixes]);
 
   if (!shown) return null;
   const active = phoneTab(pathname);
@@ -125,10 +135,12 @@ export function PhoneTabBar() {
       )}
       {tab(
         "chat",
-        "Chat",
+        fixes ? "Chats" : "Chat",
         <MessageSquareIcon />,
         go(() => {
-          if (lastChat)
+          // The Chats list, not a jump to the last chat.
+          if (fixes) void navigate({ to: "/hub/$page", params: { page: "chats" } });
+          else if (lastChat)
             void navigate({
               to: "/$environmentId/$threadId",
               params: buildThreadRouteParams(scopeThreadRef(lastChat.environmentId, lastChat.id)),
