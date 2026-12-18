@@ -167,7 +167,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
     );
   const src = path ?? item?.path;
   // Machines and Scheduled are T3's own; they need nothing from the hub's page list.
-  const native = NATIVE.has(page) && !path && !hidden;
+  const native = NATIVE.has(page) && !path;
   const label = item?.label ?? NATIVE_LABEL[page] ?? "Fleet";
   return (
     <SidebarInset
@@ -205,9 +205,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
         />
       ) : (
         <div className="p-6 text-muted-foreground text-sm">
-          {hidden
-            ? "This page isn't turned on yet."
-            : "This page is on the fleet hub. Open T3 from the hub's address to see it."}
+          This page is on the fleet hub. Open T3 from the hub's address to see it.
         </div>
       )}
     </SidebarInset>
