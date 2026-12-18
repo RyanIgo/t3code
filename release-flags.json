@@ -50,6 +50,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "e0a98a70c669": {
+      "stage": "dev",
+      "what": "Every reply ends with a Next line: the end-of-turn check sends a reply back once without one (or a Next (me) nothing backs), and each chat card shows the chat's last Next line",
+      "item": "#200 Every chat ends with a Next line: your move, agent's move or idle"
     }
   }
 }

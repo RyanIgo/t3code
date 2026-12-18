@@ -437,6 +437,71 @@ export function asksToRemind({ asks, startedAt, rigoSpokeAt = null }) {
   });
 }
 
+// "Next (you): …", "Next (me): …" or "Next: …" opening a line, bold or not.
+const NEXT_LINE =
+  /^\s*(?:[-*•]\s+)?(?:\*\*)?next(?:\s*\((you|me)\))?\s*(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.*)$/i;
+
+/**
+ * The reply's Next line, from its last non-empty paragraph: { kind: "you" | "me" | "idle",
+ * text } (the line and the list under it, as one line), or null when that paragraph has none.
+ */
+export function nextLineOf(reply) {
+  const paragraphs = String(reply ?? "")
+    .trim()
+    .split(/\n\s*\n/)
+    .filter((part) => part.trim());
+  const last = paragraphs.at(-1) ?? "";
+  const lines = last.split("\n");
+  const start = lines.findIndex((line) => NEXT_LINE.test(line));
+  if (start === -1) return null;
+  const [, who, rest] = NEXT_LINE.exec(lines[start]);
+  const more = [];
+  for (const line of lines.slice(start + 1)) {
+    if (NEXT_LINE.test(line)) break;
+    more.push(line);
+  }
+  const text = oneLine(withoutMarkdown([rest, ...more].join(" ")), 300);
+  return { kind: who ? who.toLowerCase() : "idle", text };
+}
+
+/**
+ * The reply as the unfiled-question check reads it. With the Next line asked for, the idle
+ * form's offer ("Start #21 Export? (rec: …)") is a standing suggestion, not a question to file;
+ * "Next (you)" lines stay, since each must be filed already.
+ */
+export function replyForAsks(reply, nextLine = null) {
+  if (!nextLine?.on) return reply;
+  const paragraphs = String(reply ?? "")
+    .trim()
+    .split(/\n\s*\n/);
+  const last = paragraphs.at(-1) ?? "";
+  const lines = last.split("\n");
+  const start = lines.findIndex((line) => NEXT_LINE.test(line));
+  if (start === -1 || NEXT_LINE.exec(lines[start])[1]) return reply;
+  const kept = lines.slice(0, start).join("\n");
+  return [...paragraphs.slice(0, -1), ...(kept.trim() ? [kept] : [])].join("\n\n");
+}
+
+// The hub sees helpers and releases, not a machine's scheduled tasks: a line that names one is
+// taken at its word.
+const NAMES_SCHEDULED = /\bschedul(?:e|ed|ing)\b/i;
+
+/**
+ * What is wrong with the reply's Next line: "missing", "unbacked" (a "Next (me)" follow-up
+ * while nothing runs for the chat) or null. `backed`: whether a helper or release runs for it;
+ * null when the hub didn't say, which checks only the missing line. An empty reply is left alone.
+ */
+export function nextLineProblem({ reply, backed = null }) {
+  if (!String(reply ?? "").trim()) return null;
+  const next = nextLineOf(reply);
+  if (!next) return "missing";
+  if (next.kind === "me" && backed === false && !NAMES_SCHEDULED.test(next.text)) return "unbacked";
+  return null;
+}
+
+const NEXT_FORMS =
+  'End the reply with one Next line, the last paragraph: "Next (you): 1. … 2. …" (each one already filed on his Needs you), "Next (me): <what> — you\'ll hear <when>" (only when a running helper, release or scheduled task backs it), or "Next: nothing waiting on you. Start #<n> <title>? (rec: …)" naming the top New item ("nothing queued" when there is none).';
+
 /**
  * The Stop hook's answer: null (let the turn end) or { decision: "block", reason }. Only in a T3
  * chat, never on the hook's own continuation (stop_hook_active: once per turn). The agent owns its
@@ -455,14 +520,26 @@ export function stopHookDecision({
   cards = null,
   parent = null,
   filed = null,
+  nextLine = null,
 }) {
   if (!threadId || input?.stop_hook_active) return null;
   const older = asksToRemind({ asks, startedAt, rigoSpokeAt });
   // A helper's reply goes to its dev thread, which files what reaches Rigo.
-  const unfiled = isHelperChat(threadId, parent)
+  const helper = isHelperChat(threadId, parent);
+  const unfiled = helper
     ? []
-    : unfiledQuestions({ asks, startedAt, reply, waiting, batches, cards, filed });
-  if (older.length === 0 && unfiled.length === 0) return null;
+    : unfiledQuestions({
+        asks,
+        startedAt,
+        reply: replyForAsks(reply, nextLine),
+        waiting,
+        batches,
+        cards,
+        filed,
+      });
+  // With the hub's flag on (`nextLine` from its /fleet/asks answer).
+  const next = nextLine?.on && !helper ? nextLineProblem({ reply, backed: nextLine.backed }) : null;
+  if (older.length === 0 && unfiled.length === 0 && !next) return null;
   const reason = [];
   if (unfiled.length > 0)
     reason.push(
@@ -478,6 +555,14 @@ export function stopHookDecision({
           `- ${ask.label}: "${oneLine(ask.text)}" → clear: \`${ask.clear}\` · rewrite: \`${ask.rewrite}\``,
       ),
       "Clear each one he answered or this turn settled. Rewrite any that changed, in one short line. Leave the rest.",
+    );
+  if (next === "missing")
+    reason.push(
+      `${reason.length > 0 ? "Also" : "Before you finish"}: your reply has no Next line. ${NEXT_FORMS} Write the reply again with it.`,
+    );
+  if (next === "unbacked")
+    reason.push(
+      `${reason.length > 0 ? "Also" : "Before you finish"}: your "Next (me)" line promises a follow-up, but no helper or release is running for this chat, so nothing will bring it back. Start what backs it (a helper, or a scheduled task named on the line), or change the line to "Next (you): …" or "Next: …". ${NEXT_FORMS}`,
     );
   reason.push("Then finish; don't mention this check.");
   return { decision: "block", reason: reason.join("\n") };

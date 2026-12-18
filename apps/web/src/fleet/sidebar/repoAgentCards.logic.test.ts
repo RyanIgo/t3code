@@ -7,6 +7,7 @@ import {
   ALL_REPOS,
   crewLine,
   crewText,
+  nextLineText,
   pickRepo,
   repoAgentCards,
   stagesLine,
@@ -536,5 +537,32 @@ describe("a chat with no title (#186)", () => {
     const cards = repoAgentCards(repoOf({}), itemsOf([named, unnamed]), NOW);
     expect(cards.find((card) => card.threadId === "gone")?.title).toBe("#12 Phone layout");
     expect(cards.find((card) => card.threadId === "old")?.title).toBe("A chat");
+  });
+});
+
+describe("a card's Next line (#200)", () => {
+  const home = (next: ItemsHomeView["next"]): ItemsHomeView => ({
+    repos: [],
+    totals: { needsYou: 0, test: 0, agent: 0, toDeploy: 0 },
+    ...(next ? { next } : {}),
+  });
+  const at = "2026-12-18T10:00:00Z";
+
+  it("says whose move it is, then what", () => {
+    const view = home({
+      a: { kind: "you", text: "1. Test #12", at },
+      b: { kind: "me", text: "helper on #14", at },
+      c: { kind: "idle", text: "nothing queued", at },
+    });
+    expect(nextLineText(view, "a")).toBe("Next (you): 1. Test #12");
+    expect(nextLineText(view, "b")).toBe("Next (agent): helper on #14");
+    expect(nextLineText(view, "c")).toBe("Next: nothing queued");
+  });
+
+  it("shows nothing for a chat without one, a card with no chat, or an older hub", () => {
+    expect(nextLineText(home({}), "a")).toBeNull();
+    expect(nextLineText(home({ a: { kind: "you", text: "x", at } }), null)).toBeNull();
+    expect(nextLineText(home(undefined), "a")).toBeNull();
+    expect(nextLineText(null, "a")).toBeNull();
   });
 });

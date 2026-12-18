@@ -1,4 +1,10 @@
-import type { CrewMember, HomeChat, ItemTitle, ItemsHomeView } from "../home/itemsHomeData";
+import type {
+  CrewMember,
+  HomeChat,
+  ItemTitle,
+  ItemsHomeView,
+  NextLine,
+} from "../home/itemsHomeData";
 import { type Agent, agentChat, type HomeRepo } from "../phoneRepos/phoneReposData";
 import { asksIn, groupPart, type ListGroup, type ListRepo } from "../needs/oneList.logic";
 import { appForName } from "../repoAddress";
@@ -452,3 +458,14 @@ export function crewText(member: CrewMember): string {
 /** "#3 Bid grid · #4 Export"; null with none. */
 export const titlesLine = (titles: ReadonlyArray<ItemTitle>): string | null =>
   titles.length > 0 ? titles.map((entry) => `#${entry.number} ${entry.title}`).join(" · ") : null;
+
+/** The card's Next line as shown: whose move it is, then what. Null when the chat has none. */
+export function nextLineText(
+  itemsHome: ItemsHomeView | null,
+  threadId: string | null,
+): string | null {
+  const line: NextLine | undefined = threadId ? itemsHome?.next?.[threadId] : undefined;
+  if (!line?.text.trim()) return null;
+  const who = line.kind === "you" ? "Next (you)" : line.kind === "me" ? "Next (agent)" : "Next";
+  return `${who}: ${line.text.trim()}`;
+}
