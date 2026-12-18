@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { HubSidebar } from "../sidebar/fleetSidebarData";
 import type { FleetChat } from "../sidebar/fleetSidebar.logic";
-import { recentChats } from "./phoneChats.logic";
+import { phoneChatList } from "./phoneChats.logic";
+
+const recentChats = (list: FleetChat[], hub: HubSidebar | null, limit?: number) =>
+  phoneChatList(list, hub, [], limit).recent;
 
 const chat = (threadId: string, at: string, status = "ready", quiet = false): FleetChat => ({
   key: `env:${threadId}`,
@@ -75,5 +78,28 @@ describe("recentChats", () => {
   it("caps the list", () => {
     const many = Array.from({ length: 5 }, (_, n) => chat(`t${n}`, `2026-12-1${n}T10:00:00Z`));
     expect(recentChats(many, hub, 3).map((entry) => entry.threadId)).toEqual(["t4", "t3", "t2"]);
+  });
+});
+
+describe("phoneChatList pinned", () => {
+  const chats = [
+    chat("a", "2026-12-18T10:00:00Z"),
+    chat("b", "2026-12-18T12:00:00Z"),
+    chat("c", "2026-12-18T11:00:00Z"),
+  ];
+
+  it("puts pinned chats first in pin order and leaves them out of recent", () => {
+    const list = phoneChatList(chats, hub, [
+      { environmentId: "env", threadId: "c" },
+      { environmentId: "env", threadId: "a" },
+    ]);
+    expect(list.pinned.map((entry) => entry.threadId)).toEqual(["c", "a"]);
+    expect(list.recent.map((entry) => entry.threadId)).toEqual(["b"]);
+  });
+
+  it("skips a pin this phone has no chat for", () => {
+    const list = phoneChatList(chats, hub, [{ environmentId: "other", threadId: "a" }]);
+    expect(list.pinned).toEqual([]);
+    expect(list.recent).toHaveLength(3);
   });
 });
