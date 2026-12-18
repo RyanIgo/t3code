@@ -3,6 +3,7 @@ import { useState } from "react";
 import { cn } from "~/lib/utils";
 
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
+import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 import {
   type ChatRoleType,
   type RepoPage,
@@ -105,6 +106,7 @@ export function OtherChatsList(props: {
   /** The phone's bigger rows and dropdown. */
   readonly phone?: boolean;
 }) {
+  const touch = usePhoneFixes();
   const openChat = useOpenChat();
   const chats = props.page.otherChats ?? [];
   if (chats.length === 0)
@@ -127,7 +129,10 @@ export function OtherChatsList(props: {
             <a
               href={chatHref(chat.threadId, chat.environmentId)}
               onClick={linkClick(() => openChat(chat.threadId, chat.environmentId))}
-              className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
+              className={cn(
+                "flex min-w-0 flex-1 cursor-pointer flex-col text-left",
+                touch && props.phone && "min-h-11 justify-center",
+              )}
             >
               <span className="truncate font-medium hover:underline">
                 {chat.title || chat.threadId.slice(0, 8)}
@@ -146,7 +151,9 @@ export function OtherChatsList(props: {
               app={props.page.app}
               threadId={chat.threadId}
               role={role}
-              {...(props.phone ? { className: "h-9 max-w-36 rounded-lg px-2 text-sm" } : {})}
+              {...(props.phone
+                ? { className: cn(touch ? "h-11" : "h-9", "max-w-36 rounded-lg px-2 text-sm") }
+                : {})}
             />
           </li>
         );
@@ -168,6 +175,7 @@ const openFor = (since: string | null | undefined, nowMs: number) => {
  * machine, how long it has been open (over a week shows in amber) and the type dropdown.
  */
 export function SupportChatsList(props: { readonly page: RepoPage; readonly phone?: boolean }) {
+  const touch = usePhoneFixes();
   const openChat = useOpenChat();
   const chats = props.page.support ?? [];
   const nowMs = useScreenNow().getTime();
@@ -191,7 +199,10 @@ export function SupportChatsList(props: { readonly page: RepoPage; readonly phon
             <a
               href={chatHref(chat.threadId, chat.environmentId ?? null)}
               onClick={linkClick(() => openChat(chat.threadId, chat.environmentId ?? null))}
-              className="flex min-w-0 flex-1 cursor-pointer flex-col text-left"
+              className={cn(
+                "flex min-w-0 flex-1 cursor-pointer flex-col text-left",
+                touch && props.phone && "min-h-11 justify-center",
+              )}
             >
               <span className="truncate font-medium hover:underline">
                 {chat.title || chat.threadId.slice(0, 8)}
@@ -215,7 +226,9 @@ export function SupportChatsList(props: { readonly page: RepoPage; readonly phon
               app={props.page.app}
               threadId={chat.threadId}
               role={{ role: "support", ticket: null }}
-              {...(props.phone ? { className: "h-9 max-w-36 rounded-lg px-2 text-sm" } : {})}
+              {...(props.phone
+                ? { className: cn(touch ? "h-11" : "h-9", "max-w-36 rounded-lg px-2 text-sm") }
+                : {})}
             />
           </li>
         );

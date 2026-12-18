@@ -71,7 +71,7 @@ export function SteerButton(props: { readonly onClick: () => void; readonly comp
     <Button
       size={props.compact ? "icon-xl" : "lg"}
       variant="outline"
-      className={props.compact ? undefined : "h-11 shrink-0"}
+      className={props.compact ? "shrink-0" : "h-11 shrink-0"}
       aria-label="Steer"
       onClick={props.onClick}
     >
@@ -389,7 +389,12 @@ export function PhoneRepoPage(props: { readonly app: string }) {
       <PhoneTopBar
         title={page.app}
         start={back}
-        end={<SteerButton onClick={() => setSteer({ app: page.app, chat: null })} />}
+        end={
+          <SteerButton
+            compact={reposPage}
+            onClick={() => setSteer({ app: page.app, chat: null })}
+          />
+        }
         bordered
       />
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-3 pb-24">
