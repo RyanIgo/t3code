@@ -40,8 +40,6 @@ import {
   type Sums,
   typeText,
 } from "./progress.logic";
-import { PHONE_FIXES_FLAG } from "../phoneTabs/phoneFixes";
-import { useReleaseFlag } from "../releaseFlags";
 import { useHistoryReport } from "./progressData";
 
 const None = (props: { readonly children: ReactNode }) => (
@@ -274,12 +272,11 @@ function RepoTable(props: { readonly history: History; readonly search: Progress
   const rows = props.history.repos.toSorted(
     (a, b) => b.delivered - a.delivered || b.ownTimeEstimateMs - a.ownTimeEstimateMs,
   );
-  const stack = useReleaseFlag(PHONE_FIXES_FLAG);
   return (
     <section>
       <h2 className="mb-1 font-semibold">By repo</h2>
-      {stack ? <RepoStack rows={rows} totals={props.history.totals} search={props.search} /> : null}
-      <Table className={stack ? "max-[480px]:hidden" : undefined}>
+      <RepoStack rows={rows} totals={props.history.totals} search={props.search} />
+      <Table className="max-[480px]:hidden">
         <TableHeader>
           <TableRow>
             <Head name>Repo</Head>
@@ -438,7 +435,7 @@ function RangePicker(props: {
 }) {
   const { range, today, onPick } = props;
   // A thumb-sized range switch on the phone.
-  const touch = useReleaseFlag(PHONE_FIXES_FLAG) ? "max-md:min-h-11" : undefined;
+  const touch = "max-md:min-h-11";
   // A date being typed isn't a range yet; the address changes once both are.
   const [draft, setDraft] = useState({ from: range.from, to: range.to });
   const pick = (next: typeof draft) => {
