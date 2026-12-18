@@ -41,7 +41,6 @@ import {
   titleSetter,
 } from "./repoAgentCards.logic";
 import { useScreenNow } from "../useScreenNow";
-import { NextLineRow, useNextLine } from "./NextLineRow";
 
 const TITLE_MAX = 60;
 
@@ -275,7 +274,6 @@ function AgentCard(props: {
   readonly onPicked: (() => void) | undefined;
 }) {
   const { card } = props;
-  const next = useNextLine(card.threadId);
   const openChat = useOpenChat();
   // Rigo (15 Dec): the card of the chat that's open stands out.
   const route = useThreadRouteTarget();
@@ -312,7 +310,6 @@ function AgentCard(props: {
     building ? `Building: ${building}` : null,
     testing ? `To test: ${testing}` : null,
     card.running ? "A run is going on its machine" : null,
-    next ? `${next.label}: ${next.text}` : null,
     card.threadId ? null : "Opens the repo page",
   ]
     .filter(Boolean)
@@ -387,7 +384,6 @@ function AgentCard(props: {
                 <CardMeta running={card.running} when={when} titled={false} />
               </span>
             ) : null}
-            {next ? <NextLineRow next={next} className="ps-3.5" /> : null}
             {card.waiting ? (
               <WordChips words={card.waiting.words} total={card.waiting.total} className="ps-3.5" />
             ) : null}

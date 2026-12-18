@@ -18,7 +18,7 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
-  // The end-of-turn check asks for a Next line; chat cards show the chat's last one.
+  // The end-of-turn check asks every reply to end by prompting Rigo with the next step.
   nextLine: "e0a98a70c669",
 };
 

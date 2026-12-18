@@ -119,3 +119,14 @@ describe("Needs you names the asking agent", () => {
     expect(need).toMatchObject({ app: "Precon", agent: "Developer agent" });
   });
 });
+
+describe("what backs a promised follow-up", () => {
+  it("counts a running helper or the chat's own open release, nothing else", async () => {
+    const { nextBacked } = await import("./staleAsks.mjs");
+    expect(nextBacked({ helpers: [{ run: { state: "running" } }] })).toBe(true);
+    expect(nextBacked({ deploys: [{ status: "requested" }] })).toBe(true);
+    expect(
+      nextBacked({ helpers: [{ run: { state: "idle" } }], deploys: [{ status: "done" }] }),
+    ).toBe(false);
+  });
+});

@@ -115,10 +115,6 @@ afterAll(() => {
   if (data) NodeFS.rmSync(data, { recursive: true, force: true });
 });
 
-const cardLines = async () =>
-  (await (await fetch(`http://127.0.0.1:${port}/fleet/items-home`, { headers: LOGIN })).json())
-    .next;
-
 describe("the Next line, hook to card (#200)", () => {
   it("asks for the Next line in the end-of-turn answer", async () => {
     const answer = await (
@@ -132,22 +128,22 @@ describe("the Next line, hook to card (#200)", () => {
   it("sends a reply with no Next line back once, and not on its continuation", async () => {
     const first = await hook("Done: the table is live.");
     expect(first?.decision).toBe("block");
-    expect(first?.reason).toContain("no Next line");
+    expect(first?.reason).toContain("doesn't end by telling Rigo what's next");
     expect(await hook("Done: the table is live.", { again: true })).toBeNull();
   });
 
-  it("sends back a Next (me) that no helper or release backs", async () => {
-    const answer = await hook("Done.\n\nNext (me): I'll check it tonight — you'll hear by 9");
+  it("sends back work under way that no helper or release backs", async () => {
+    const answer = await hook(
+      "Done.\n\nNext: #14 Bid grid: I'll check it tonight, you'll hear by 9",
+    );
     expect(answer?.reason).toContain("no helper or release is running");
   });
 
-  it("lets a good line through and puts it on the chat's card", async () => {
+  it("lets the 'how would you like me to proceed' prompt through", async () => {
     expect(
-      await hook("Done.\n\nNext: nothing waiting on you. Start #21 Export? (rec: yes)"),
+      await hook(
+        "All merged.\n\nNext: Our current work items are done. How would you like me to proceed?",
+      ),
     ).toBeNull();
-    expect((await cardLines())?.[CHAT]).toMatchObject({
-      kind: "idle",
-      text: "nothing waiting on you. Start #21 Export? (rec: yes)",
-    });
   });
 });

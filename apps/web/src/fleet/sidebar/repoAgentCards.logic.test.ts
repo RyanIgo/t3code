@@ -7,7 +7,6 @@ import {
   ALL_REPOS,
   crewLine,
   crewText,
-  nextLineView,
   pickRepo,
   repoAgentCards,
   stagesLine,
@@ -537,44 +536,5 @@ describe("a chat with no title (#186)", () => {
     const cards = repoAgentCards(repoOf({}), itemsOf([named, unnamed]), NOW);
     expect(cards.find((card) => card.threadId === "gone")?.title).toBe("#12 Phone layout");
     expect(cards.find((card) => card.threadId === "old")?.title).toBe("A chat");
-  });
-});
-
-describe("a card's Next line (#200)", () => {
-  const home = (next: ItemsHomeView["next"]): ItemsHomeView => ({
-    repos: [],
-    totals: { needsYou: 0, test: 0, agent: 0, toDeploy: 0 },
-    ...(next ? { next } : {}),
-  });
-  const at = "2026-12-18T10:00:00Z";
-
-  it("labels whose move it is, Rigo's in the accent, then what", () => {
-    const view = home({
-      a: { kind: "you", text: "1. Test #12", at },
-      b: { kind: "me", text: "helper on #14", at },
-      c: { kind: "idle", text: "nothing queued", at },
-    });
-    expect(nextLineView(view, "a")).toEqual({
-      label: "Your move",
-      yours: true,
-      text: "1. Test #12",
-    });
-    expect(nextLineView(view, "b")).toEqual({
-      label: "Agent's move",
-      yours: false,
-      text: "helper on #14",
-    });
-    expect(nextLineView(view, "c")).toEqual({
-      label: "Nothing waiting",
-      yours: false,
-      text: "nothing queued",
-    });
-  });
-
-  it("shows nothing for a chat without one, a card with no chat, or an older hub", () => {
-    expect(nextLineView(home({}), "a")).toBeNull();
-    expect(nextLineView(home({ a: { kind: "you", text: "x", at } }), null)).toBeNull();
-    expect(nextLineView(home(undefined), "a")).toBeNull();
-    expect(nextLineView(null, "a")).toBeNull();
   });
 });

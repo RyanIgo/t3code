@@ -437,49 +437,61 @@ export function asksToRemind({ asks, startedAt, rigoSpokeAt = null }) {
   });
 }
 
-// "Next (you): …", "Next (me): …" or "Next: …" opening a line, bold or not.
-const NEXT_LINE =
-  /^\s*(?:[-*•]\s+)?(?:\*\*)?next(?:\s*\((you|me)\))?\s*(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.*)$/i;
+// "Next: …" opening a line, bold or not: the marker the check finds the prompt by.
+const NEXT_LINE = /^\s*(?:[-*•]\s+)?(?:\*\*)?next(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.*)$/i;
 
-/**
- * The reply's Next line, from its last non-empty paragraph: { kind: "you" | "me" | "idle",
- * text } (the line and the list under it, as one line), or null when that paragraph has none.
- */
-export function nextLineOf(reply) {
+// The three ways a reply hands Rigo the next step.
+const DONE_FORM = /\bwork items are (?:all )?done\b|\bhow would you like me to proceed\b/i;
+const REVIEW_FORM =
+  /^(?:please\s+)?(?:test|review|try|check|look at|mark up|mark)\b(?:(?!\.\s)[^])*#\d+/i;
+const ITEM_REF = /#\d+\b/;
+const CARD_WAITING = /\btest card\b|\bto (?:test|review)\b/i;
+
+/** Where the reply's Next line starts in its last non-empty paragraph, or null. */
+function nextLineAt(reply) {
   const paragraphs = String(reply ?? "")
     .trim()
     .split(/\n\s*\n/)
     .filter((part) => part.trim());
-  const last = paragraphs.at(-1) ?? "";
-  const lines = last.split("\n");
+  const lines = (paragraphs.at(-1) ?? "").split("\n");
   const start = lines.findIndex((line) => NEXT_LINE.test(line));
-  if (start === -1) return null;
-  const [, who, rest] = NEXT_LINE.exec(lines[start]);
-  const more = [];
-  for (const line of lines.slice(start + 1)) {
-    if (NEXT_LINE.test(line)) break;
-    more.push(line);
-  }
-  const text = oneLine(withoutMarkdown([rest, ...more].join(" ")), 300);
-  return { kind: who ? who.toLowerCase() : "idle", text };
+  return start === -1 ? null : { paragraphs, lines, start };
 }
 
 /**
- * The reply as the unfiled-question check reads it. With the Next line asked for, the idle
- * form's offer ("Start #21 Export? (rec: …)") is a standing suggestion, not a question to file;
- * "Next (you)" lines stay, since each must be filed already.
+ * The reply's Next line, from its last non-empty paragraph: { kind, text }, kind "review" (a
+ * Work Item for Rigo to test or review), "working" (the item it ties back to and what is being
+ * done), "done" (nothing in flight: how would he like it to proceed) or "unclear"; null when that
+ * paragraph has none. The text is the line and the lines under it, as one line.
+ */
+export function nextLineOf(reply) {
+  const found = nextLineAt(reply);
+  if (!found) return null;
+  const { lines, start } = found;
+  const rest = NEXT_LINE.exec(lines[start])[1];
+  const text = oneLine(withoutMarkdown([rest, ...lines.slice(start + 1)].join(" ")), 300);
+  const kind = DONE_FORM.test(text)
+    ? "done"
+    : REVIEW_FORM.test(text)
+      ? "review"
+      : ITEM_REF.test(text) && CARD_WAITING.test(text)
+        ? "review"
+        : ITEM_REF.test(text)
+          ? "working"
+          : "unclear";
+  return { kind, text };
+}
+
+/**
+ * The reply as the unfiled-question check reads it: with the Next line asked for, that line is
+ * the prompt itself ("How would you like me to proceed?" is not a question to file).
  */
 export function replyForAsks(reply, nextLine = null) {
   if (!nextLine?.on) return reply;
-  const paragraphs = String(reply ?? "")
-    .trim()
-    .split(/\n\s*\n/);
-  const last = paragraphs.at(-1) ?? "";
-  const lines = last.split("\n");
-  const start = lines.findIndex((line) => NEXT_LINE.test(line));
-  if (start === -1 || NEXT_LINE.exec(lines[start])[1]) return reply;
-  const kept = lines.slice(0, start).join("\n");
-  return [...paragraphs.slice(0, -1), ...(kept.trim() ? [kept] : [])].join("\n\n");
+  const found = nextLineAt(reply);
+  if (!found) return reply;
+  const kept = found.lines.slice(0, found.start).join("\n");
+  return [...found.paragraphs.slice(0, -1), ...(kept.trim() ? [kept] : [])].join("\n\n");
 }
 
 // The hub sees helpers and releases, not a machine's scheduled tasks: a line that names one is
@@ -487,20 +499,26 @@ export function replyForAsks(reply, nextLine = null) {
 const NAMES_SCHEDULED = /\bschedul(?:e|ed|ing)\b/i;
 
 /**
- * What is wrong with the reply's Next line: "missing", "unbacked" (a "Next (me)" follow-up
- * while nothing runs for the chat) or null. `backed`: whether a helper or release runs for it;
- * null when the hub didn't say, which checks only the missing line. An empty reply is left alone.
+ * What is wrong with the reply's Next line: "missing", "unclear" (none of the three forms),
+ * "unbacked" (work under way while nothing runs for the chat) or null. `backed`: whether a helper
+ * or release runs for it; null when the hub didn't say. An empty reply is left alone.
  */
 export function nextLineProblem({ reply, backed = null }) {
   if (!String(reply ?? "").trim()) return null;
   const next = nextLineOf(reply);
   if (!next) return "missing";
-  if (next.kind === "me" && backed === false && !NAMES_SCHEDULED.test(next.text)) return "unbacked";
+  if (next.kind === "unclear") return "unclear";
+  if (next.kind === "working" && backed === false && !NAMES_SCHEDULED.test(next.text))
+    return "unbacked";
   return null;
 }
 
-const NEXT_FORMS =
-  'End the reply with one Next line, the last paragraph: "Next (you): 1. … 2. …" (each one already filed on his Needs you), "Next (me): <what> — you\'ll hear <when>" (only when a running helper, release or scheduled task backs it), or "Next: nothing waiting on you. Start #<n> <title>? (rec: …)" naming the top New item ("nothing queued" when there is none).';
+const NEXT_FORMS = [
+  'End the reply with a last paragraph that starts "Next:" and prompts Rigo in one of three ways:',
+  '(a) a Work Item for him to review or test: "Next: test #<n> <title> on the preview";',
+  `(b) the item this work ties back to and what you're doing: "Next: #<n> <title>: <what I'm doing>, you'll hear when <when>" (only while a helper or release you started is running);`,
+  '(c) when nothing is in flight: "Next: Our current work items are done. How would you like me to proceed?", optionally offering the top New item ("Start #<n> <title>? (rec: …)").',
+].join("\n");
 
 /**
  * The Stop hook's answer: null (let the turn end) or { decision: "block", reason }. Only in a T3
@@ -556,13 +574,15 @@ export function stopHookDecision({
       ),
       "Clear each one he answered or this turn settled. Rewrite any that changed, in one short line. Leave the rest.",
     );
+  const lead = () => (reason.length > 0 ? "Also" : "Before you finish");
   if (next === "missing")
-    reason.push(
-      `${reason.length > 0 ? "Also" : "Before you finish"}: your reply has no Next line. ${NEXT_FORMS} Write the reply again with it.`,
-    );
+    reason.push(`${lead()}: your reply doesn't end by telling Rigo what's next.`, NEXT_FORMS);
+  if (next === "unclear")
+    reason.push(`${lead()}: your Next line isn't one of the three prompts.`, NEXT_FORMS);
   if (next === "unbacked")
     reason.push(
-      `${reason.length > 0 ? "Also" : "Before you finish"}: your "Next (me)" line promises a follow-up, but no helper or release is running for this chat, so nothing will bring it back. Start what backs it (a helper, or a scheduled task named on the line), or change the line to "Next (you): …" or "Next: …". ${NEXT_FORMS}`,
+      `${lead()}: your Next line says work is under way, but no helper or release is running for this chat, so nothing will bring it back. Start what backs it (a helper, or a scheduled task named on the line), or use another form.`,
+      NEXT_FORMS,
     );
   reason.push("Then finish; don't mention this check.");
   return { decision: "block", reason: reason.join("\n") };

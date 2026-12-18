@@ -64,12 +64,6 @@ const HomeChat = Schema.Struct({
   /** The dev thread a chat with no repo set works for. */
   parent: Schema.optional(Schema.String),
 });
-/** A chat's last Next line (whose move it is), from its end-of-turn check. */
-const NextLine = Schema.Struct({
-  kind: Schema.String,
-  text: Schema.String,
-  at: Schema.String,
-});
 const ItemsHome = Schema.Struct({
   repos: Schema.Array(
     Schema.Struct({ app: Schema.NullOr(Schema.String), chats: Schema.Array(HomeChat) }),
@@ -81,13 +75,10 @@ const ItemsHome = Schema.Struct({
     toDeploy: Schema.Number,
     ready: Schema.optional(Schema.Number),
   }),
-  /** Each chat's last Next line by thread id; older hubs leave it out. */
-  next: Schema.optional(Schema.Record(Schema.String, NextLine)),
 });
 export type HomeChat = typeof HomeChat.Type;
 export type CrewMember = typeof CrewMember.Type;
 export type ItemTitle = typeof ItemTitle.Type;
-export type NextLine = typeof NextLine.Type;
 export type ItemsHomeView = typeof ItemsHome.Type;
 
 const decode = Schema.decodeUnknownOption(ItemsHome);

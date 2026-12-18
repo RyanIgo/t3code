@@ -87,7 +87,6 @@ import { parentChat } from "./chatCrew.mjs";
 import { itemRuns } from "./itemRuns.mjs";
 import { itemsHome } from "./itemsHome.mjs";
 import { helpersOf, howItWorks, howItWorksIndex, threadIndex } from "./howItWorks.mjs";
-import { cardNextLines, cleanNextLine, nextBacked, storeNextLine } from "./nextLines.mjs";
 import {
   cleanSubscription,
   loadVapid,
@@ -119,6 +118,7 @@ import {
   idle as threadIdle,
   rigoSpokeAt,
   stampReminded,
+  nextBacked,
 } from "./staleAsks.mjs";
 import { handoversDue, planHandovers } from "./backlogQueue.mjs";
 import {
@@ -3584,7 +3584,7 @@ async function handleProjects(pathname, req, res, login) {
       ...(parent ? { parent } : {}),
       // Each thing filed for Rigo from this chat, so the check matches a reply line by line.
       filed: filedForRigo(doc?.workItems?.[threadId], Date.now()),
-      // Ask for a Next line, and whether a helper or release backs a "Next (me)" one.
+      // Ask for a Next line, and whether a helper or release backs one that names work under way.
       ...(HUB_FLAGS.nextLine
         ? {
             nextLine: {
@@ -3611,18 +3611,6 @@ async function handleProjects(pathname, req, res, login) {
           }
         : {}),
     });
-    return true;
-  }
-  const nextMatch = /^\/fleet\/asks\/([\w:.%-]{1,300})\/next$/.exec(pathname);
-  if (nextMatch && req.method === "POST") {
-    // The chat's last Next line, from its end-of-turn check, for its card.
-    if (!HUB_FLAGS.nextLine) return (send(res, 404, { error: "Not on this hub yet." }), true);
-    const line = cleanNextLine(JSON.parse((await readBody(req, 8 * 1024)) || "{}"));
-    if (!line) return (send(res, 400, { error: "kind is you, me or idle, with text" }), true);
-    await notes.change((doc, at) => {
-      storeNextLine(doc, currentChat(doc, decodeURIComponent(nextMatch[1])), line, at);
-    }, login);
-    send(res, 200, { ok: true });
     return true;
   }
   const remindedMatch = /^\/fleet\/asks\/([\w:.%-]{1,300})\/reminded$/.exec(pathname);
@@ -3693,13 +3681,14 @@ async function handleProjects(pathname, req, res, login) {
       work: doc.work,
       auditor: hubAuditor(doc),
     };
-    send(res, 200, {
-      ...itemsHome(doc.workItems, reportedChats(), now, crew, {
+    send(
+      res,
+      200,
+      itemsHome(doc.workItems, reportedChats(), now, crew, {
         clean: true,
         apps: projectAppsNow(),
       }),
-      ...(HUB_FLAGS.nextLine ? { next: cardNextLines(doc.nextLines, now) } : {}),
-    });
+    );
     return true;
   }
   // The caller's pinned chats (the sidebar's Pinned view), shared by phone and computer.

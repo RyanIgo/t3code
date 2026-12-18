@@ -53,7 +53,7 @@
     },
     "e0a98a70c669": {
       "stage": "dev",
-      "what": "Every reply ends with a Next line: the end-of-turn check sends a reply back once without one (or a Next (me) nothing backs), and each chat card shows the chat's last Next line",
+      "what": "Every fleet chat reply ends by prompting Rigo with the next step (test or review #n; #n and what the agent is doing; or work items done, how to proceed); the end-of-turn check sends a reply back once without one",
       "item": "#200 Every chat ends with a Next line: your move, agent's move or idle"
     }
   }

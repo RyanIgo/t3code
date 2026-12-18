@@ -1,10 +1,4 @@
-import type {
-  CrewMember,
-  HomeChat,
-  ItemTitle,
-  ItemsHomeView,
-  NextLine,
-} from "../home/itemsHomeData";
+import type { CrewMember, HomeChat, ItemTitle, ItemsHomeView } from "../home/itemsHomeData";
 import { type Agent, agentChat, type HomeRepo } from "../phoneRepos/phoneReposData";
 import { asksIn, groupPart, type ListGroup, type ListRepo } from "../needs/oneList.logic";
 import { appForName } from "../repoAddress";
@@ -458,27 +452,3 @@ export function crewText(member: CrewMember): string {
 /** "#3 Bid grid · #4 Export"; null with none. */
 export const titlesLine = (titles: ReadonlyArray<ItemTitle>): string | null =>
   titles.length > 0 ? titles.map((entry) => `#${entry.number} ${entry.title}`).join(" · ") : null;
-
-/** The chat's Next line as its own row: whose move it is (a short label), then what. */
-export interface NextLineView {
-  readonly label: "Your move" | "Agent's move" | "Nothing waiting";
-  /** Rigo's move: shown in the accent used for what waits on him. */
-  readonly yours: boolean;
-  readonly text: string;
-}
-
-const NEXT_LABEL: Record<string, NextLineView["label"]> = {
-  you: "Your move",
-  me: "Agent's move",
-};
-
-/** The chat's last Next line, or null when it has none. */
-export function nextLineView(
-  itemsHome: ItemsHomeView | null,
-  threadId: string | null,
-): NextLineView | null {
-  const line: NextLine | undefined = threadId ? itemsHome?.next?.[threadId] : undefined;
-  const text = line?.text.trim();
-  if (!line || !text) return null;
-  return { label: NEXT_LABEL[line.kind] ?? "Nothing waiting", yours: line.kind === "you", text };
-}

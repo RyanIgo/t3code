@@ -8,7 +8,6 @@ import * as NodePath from "node:path";
 
 import {
   backupQuestions,
-  nextLineOf,
   replyForAsks,
   decidedLines,
   lastReplyText,
@@ -406,6 +405,7 @@ async function asks(options) {
     try {
       pending = JSON.parse(NodeFS.readFileSync(pendingPath, "utf8"));
     } catch {}
+    if (input.stop_hook_active && !pending) return;
     const response = await fetch(`${origin}/fleet/asks/${encodeURIComponent(threadId)}`, {
       signal: AbortSignal.timeout(4_000),
     });
@@ -423,21 +423,6 @@ async function asks(options) {
       nextLine = null,
     } = await response.json();
     const list = Array.isArray(open) ? open : [];
-    let transcript = "";
-    try {
-      transcript = NodeFS.readFileSync(input.transcript_path, "utf8").slice(-400_000);
-    } catch {}
-    const reply = lastReplyText(transcript);
-    // The chat's last Next line, for its card on the hub (the continuation's reply too).
-    const next = nextLine?.on && !isHelperChat(threadId, parent) ? nextLineOf(reply) : null;
-    if (next)
-      await fetch(`${origin}/fleet/asks/${encodeURIComponent(threadId)}/next`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(next),
-        signal: AbortSignal.timeout(4_000),
-      }).catch(() => undefined);
-    if (input.stop_hook_active && !pending) return;
     if (input.stop_hook_active) {
       // The agent had its turn to file them: whatever it left goes to Rigo as it is.
       NodeFS.rmSync(pendingPath, { force: true });
@@ -457,7 +442,12 @@ async function asks(options) {
       if (chat.length > 0) await post({ op: "chat-asks", questions: chat });
       return;
     }
+    let transcript = "";
+    try {
+      transcript = NodeFS.readFileSync(input.transcript_path, "utf8").slice(-400_000);
+    } catch {}
     const startedAt = turnStartedAt(transcript);
+    const reply = lastReplyText(transcript);
     const unfiled = isHelperChat(threadId, parent)
       ? []
       : unfiledQuestions({
