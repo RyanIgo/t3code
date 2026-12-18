@@ -57,7 +57,7 @@
       "item": "#200 Every chat ends with a Next line: your move, agent's move or idle"
     },
     "5a01015ef183": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Phone: Quick look with one header, a Chats tab listing your chats, answer cards with big choices and the rest behind ⋯, one bottom area, light Home Screen colour and a maskable icon",
       "item": "#201 Phone UI review: what a good mobile web app needs, and our fixes"
     }
