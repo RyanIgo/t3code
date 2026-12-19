@@ -48,7 +48,14 @@ import {
   releaseWords,
   takeNext,
 } from "./nextRelease.mjs";
-import { entryFields, INFO_TYPE, needFields, sameQuestion } from "./needTypes.mjs";
+import {
+  entryFields,
+  INFO_TYPE,
+  isSkipChoice,
+  needFields,
+  sameQuestion,
+  splitChoice,
+} from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { putReleaseAway, stepsOf } from "./settledAsks.mjs";
 import { checkOp } from "./whoMay.mjs";
@@ -1125,8 +1132,15 @@ function touch(state, item, at, by, what) {
 const seenOf = (state, item) => item.agentSeen ?? state.agentSeen ?? 0;
 const firstLine = (text) => String(text ?? "").split("\n")[0];
 /** "Skip / decide later" and the like: Rigo put the question off, he didn't decide it. */
-export const isSkip = (answer) =>
-  /^\s*(skip\b|decide later\b|later\b|not now\b)/i.test(String(answer ?? ""));
+export const isSkip = (answer, options = []) =>
+  /^\s*(skip\b|decide later\b|later\b|not now\b)/i.test(String(answer ?? "")) &&
+  !offered(answer, options);
+/** The answer is one of the question's own choices ("Not now: leave CI as is" is a decision). */
+const labelOf = (choice) => splitChoice(choice).label.trim().toLowerCase();
+const offered = (answer, options) =>
+  (options ?? []).some(
+    (option) => !isSkipChoice(labelOf(option)) && labelOf(option) === labelOf(answer),
+  );
 
 // #73: a wake relays Rigo's words whole (an answer, a note, why a check failed): up to 1,000
 // characters, then a pointer to the item. The question it answers is only quoted short.
@@ -1698,7 +1712,7 @@ function changeItemsOnce(current, body, context) {
     const answer = clip(body.answer, MAX.field);
     if (!answer) return { error: "An answer needs text." };
     // A skip is not a decision: the question stays open on his Needs you list.
-    if (!isAgent(by) && isSkip(answer)) {
+    if (!isAgent(by) && isSkip(answer, question.options)) {
       question.skipped = { at, by };
       touch(state, item, at, by, `skipped for now: "${quoteShort(question.text)}"`);
       return { state, item, comment: question };
@@ -2089,7 +2103,7 @@ function changeItemsOnce(current, body, context) {
     const decision =
       (item.blocked.kind === "question" || item.blocked.kind === "approval") &&
       answer.toLowerCase() !== "got it" &&
-      !isSkip(answer);
+      !isSkip(answer, item.blocked.options);
     if (decision)
       item.comments.push(
         decidedEntry({
@@ -2631,8 +2645,14 @@ export function tellAgent(state, text, tell, { at, id }) {
  * Each change is told once, so a change wake nobody collected joins the list before the next wake,
  * held past the cap. Any other pending wake (a deploy since cancelled, an ask reminder) is replaced.
  */
+const pendingDeployWake = (state) =>
+  (state.deploys ?? []).some(
+    (deploy) => deploy.status === "requested" && state.wake?.id?.endsWith(`:deploy-${deploy.id}`),
+  );
+
 function keepPending(state) {
-  if (state.wake?.kind === "changes")
+  // A Deploy press still waiting to start is kept too, so the next wake can't overwrite it.
+  if (state.wake?.kind === "changes" || pendingDeployWake(state))
     state.phoneWakes = [...(state.phoneWakes ?? []), ...keepWakes([state.wake])];
 }
 

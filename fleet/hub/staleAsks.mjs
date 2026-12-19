@@ -286,6 +286,13 @@ export function idle(thread) {
   return !WORKING.has(status);
 }
 
+/**
+ * How the machine sends a wake: an expedited one (a Deploy press) steers the running turn, but an
+ * idle chat has none to steer and the machine refuses it every time, so it starts a turn instead.
+ */
+export const wakeMode = (wake, thread) =>
+  wake.mode === "steer" && thread != null && !idle(thread) ? "steer" : "queue";
+
 /** The message that asks a chat's agent to confirm or clear asks Rigo may have settled. */
 export function settleWakeMessage(asks) {
   return [

@@ -12,6 +12,7 @@ import {
   SETTLE_WAKE_IDLE_MS,
   stampReminded,
   tagMaybeSettled,
+  wakeMode,
 } from "./staleAsks.mjs";
 import { changeItems, emptyItems, itemSummary } from "./workItems.mjs";
 
@@ -328,5 +329,19 @@ describe("what the end-of-turn check needs to stay quiet (#177)", () => {
     // A ticket chat launched under a repo chat still talks to Rigo.
     expect(helperParent({ lineage: { parentThreadId: "dev" } }, { role: "support" })).toBeNull();
     expect(helperParent(undefined, { role: "developer", parent: "x" })).toBeNull();
+  });
+});
+
+describe("wakeMode", () => {
+  const deploy = { id: "fleet-wake:t:deploy-1", mode: "steer" };
+  it("steers an expedited wake into a running turn", () => {
+    expect(wakeMode(deploy, { status: "running" })).toBe("steer");
+  });
+  it("starts a turn for an idle chat, which has nothing to steer", () => {
+    expect(wakeMode(deploy, { status: "idle" })).toBe("queue");
+    expect(wakeMode(deploy, { status: "completed" })).toBe("queue");
+  });
+  it("queues an ordinary wake", () => {
+    expect(wakeMode({ id: "w", text: "x" }, { status: "running" })).toBe("queue");
   });
 });

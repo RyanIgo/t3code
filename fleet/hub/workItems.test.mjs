@@ -920,6 +920,23 @@ describe("work items", () => {
       expect(view.items[0].deployedAt).toBe(at("20:03:00"));
     });
 
+    it("an undelivered Deploy wake survives the next change wake", () => {
+      let { state } = step(emptyItems(), { op: "create", title: "Header" }, "20:00:00");
+      state = withPassedCard(
+        step(state, { op: "status", item: 1, status: "done" }, "20:00:01").state,
+        1,
+      );
+      state = step(state, pressNext(state), "20:00:02").state;
+      state = planWake(state, "t1", at("20:00:04"));
+      const deployWake = state.wake;
+      expect(deployWake.id).toContain("deploy-");
+      // Rigo adds an item before the machine delivers the Deploy wake.
+      state = step(state, { op: "create", title: "Footer" }, "20:00:05", "Rigo").state;
+      state = planWake(state, "t1", at("20:00:30")) ?? state;
+      const pending = [state.wake, ...(state.phoneWakes ?? [])].map((wake) => wake?.id);
+      expect(pending).toContain(deployWake.id);
+    });
+
     // #65: the agent deploys on its own only under a release batch Rigo approved.
     const approved = (state, time) => {
       const waiting = proposed(state, [1], at(time), { summary: "A" });

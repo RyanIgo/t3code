@@ -119,6 +119,7 @@ import {
   rigoSpokeAt,
   stampReminded,
   nextBacked,
+  wakeMode,
 } from "./staleAsks.mjs";
 import { handoversDue, planHandovers } from "./backlogQueue.mjs";
 import {
@@ -1824,7 +1825,7 @@ async function handleDesk(pathname, req, res) {
             id: wake.id,
             threadId,
             text: wake.text,
-            mode: wake.mode === "steer" ? "steer" : "queue",
+            mode: wakeMode(wake, reported.get(threadId)),
           }));
       });
     jobs.push(...(await pageWakeJobs((id) => reported.has(id))));

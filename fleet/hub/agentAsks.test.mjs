@@ -150,6 +150,28 @@ describe("#90: the pinned Agent asks entry", () => {
     expect(itemsView(woke).asks.unread).toEqual([]);
   });
 
+  it("a Not now the agent offered as a choice is his answer, not a skip", () => {
+    const CI = {
+      ...PUSH,
+      text: "Write a CI standard?",
+      options: ["Yes, write it: the shared workflow", "Not now: leave each repo's CI as it is"],
+      rec: "Yes, write it",
+    };
+    let state = step(emptyItems(), CI, 1).state;
+    const question = state.generalAsks.comments[0];
+    state = step(
+      state,
+      { op: "answer", item: "asks", question: question.id, answer: "Not now" },
+      2,
+      asRigo,
+    ).state;
+    expect(state.generalAsks.comments[0].skipped).toBeUndefined();
+    expect(state.generalAsks.comments.filter((c) => c.kind === "decided")).toMatchObject([
+      { text: "Write a CI standard? → Not now" },
+    ]);
+    expect(needs(state)).toEqual([]);
+  });
+
   it("the agent takes back a question the chat settled with `items unask asks <id>`", () => {
     const asked = step(emptyItems(), PUSH, 1);
     const state = step(
