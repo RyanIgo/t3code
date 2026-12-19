@@ -137,6 +137,32 @@ describe("items verify passes a plumbing item", () => {
     expect(nextRelease(state).items).toEqual([]);
   });
 
+  it("lets a later Decided scope change retire a failed card, and keeps the item passed", () => {
+    let state = step(emptyItems(), { op: "create", title: "Screen" }, "09:00:00", "Rigo");
+    const card = {
+      op: "comment",
+      item: 1,
+      kind: "test",
+      text: "Open it",
+      pass: "It opens",
+      build: "abc1234",
+      preview: "https://zbook.tail0392d7.ts.net:8740/x",
+    };
+    state = step(state, card, "09:00:10");
+    const test = state.items[0].comments.at(-1).id;
+    state = step(state, { op: "result", item: 1, test, outcome: "fail" }, "09:00:20", "Rigo");
+    state = step(state, { op: "decided", item: 1, text: "No screen: a rule only" }, "09:00:30");
+    state = step(state, { op: "kind", item: 1, kind: "plumbing" }, "09:01:00");
+    state = step(state, verifyBody, "09:02:00");
+    expect(viewOf(state)).toMatchObject({ passed: true });
+    state = audit(state, "confirm", "09:30:00");
+    state = restart(state).state;
+    expect(viewOf(state)).toMatchObject({ passed: true });
+    expect(state.items[0].comments.some((c) => c.kind === "result" && c.outcome === "fail")).toBe(
+      true,
+    );
+  });
+
   it("takes a check of a newer build until the auditor has ruled", () => {
     const state = step(checked(), { ...verifyBody, build: "def5678" }, "09:10:00");
     expect(state.items[0].passed.build).toBe("def5678");

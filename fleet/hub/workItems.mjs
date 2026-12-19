@@ -757,11 +757,35 @@ function lastFeedbackAt(item) {
 }
 
 /** Whether a test card on the item still decides it: one Rigo hasn't run, or a fail that stands. */
+/**
+ * Failed checks a later scope decision retired: on a plumbing item, a card Rigo failed before the
+ * latest Decided entry tested a scope he then changed, so it no longer holds the item (history kept).
+ */
+function retiredFails(item) {
+  if (item.kind !== "plumbing") return new Set();
+  const decidedAt = item.comments
+    .filter((c) => c.kind === "decided")
+    .reduce((latest, c) => (c.at > latest ? c.at : latest), "");
+  if (!decidedAt) return new Set();
+  return new Set(
+    item.comments
+      .filter((c) => c.kind === "result" && c.outcome === "fail" && c.at < decidedAt)
+      .map((c) => c.testId),
+  );
+}
+
 function cardHolds(item) {
   if (pendingTests(item).length > 0) return true;
   const results = testResults(item);
+  const retired = retiredFails(item);
   const failedAt = item.comments
-    .filter((c) => c.kind === "result" && c.outcome === "fail" && results.get(c.testId) === "fail")
+    .filter(
+      (c) =>
+        c.kind === "result" &&
+        c.outcome === "fail" &&
+        results.get(c.testId) === "fail" &&
+        !retired.has(c.testId),
+    )
     .reduce((latest, c) => (c.at > latest ? c.at : latest), "");
   return (
     Boolean(failedAt) &&
@@ -808,7 +832,8 @@ function settleStatus(item) {
     item.status = "agent";
     return;
   }
-  const results = testResults(item);
+  const retired = retiredFails(item);
+  const results = new Map([...testResults(item)].filter(([id]) => !retired.has(id)));
   if (results.size === 0) return;
   const lastFailAt = item.comments
     .filter((c) => c.kind === "result" && c.outcome === "fail" && results.get(c.testId) === "fail")
