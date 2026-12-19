@@ -3586,22 +3586,18 @@ async function handleProjects(pathname, req, res, login) {
       // Each thing filed for Rigo from this chat, so the check matches a reply line by line.
       filed: filedForRigo(doc?.workItems?.[threadId], Date.now()),
       // Ask for a Next line, and whether a helper or release backs one that names work under way.
-      ...(HUB_FLAGS.nextLine
-        ? {
-            nextLine: {
-              on: true,
-              backed: nextBacked({
-                helpers: helpersOf({
-                  threadId,
-                  state: doc.workItems?.[threadId],
-                  work: doc.work,
-                  threads: threadIndex(reportsNow(), Date.now()),
-                }),
-                deploys: doc.workItems?.[threadId]?.deploys ?? [],
-              }),
-            },
-          }
-        : {}),
+      nextLine: {
+        on: true,
+        backed: nextBacked({
+          helpers: helpersOf({
+            threadId,
+            state: doc.workItems?.[threadId],
+            work: doc.work,
+            threads: threadIndex(reportsNow(), Date.now()),
+          }),
+          deploys: doc.workItems?.[threadId]?.deploys ?? [],
+        }),
+      },
       // #98 gap 8: release batches already on Rigo's list for his Approve; a reply line about
       // one isn't an unfiled question.
       ...(HANDOFFS_ON

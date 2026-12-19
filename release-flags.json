@@ -50,11 +50,6 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
-    },
-    "e0a98a70c669": {
-      "stage": "everyone",
-      "what": "Every fleet chat reply ends by prompting Rigo with the next step (test or review #n; #n and what the agent is doing; or work items done, how to proceed); the end-of-turn check sends a reply back once without one",
-      "item": "#200 Every chat ends with a Next line: your move, agent's move or idle"
     }
   }
 }
