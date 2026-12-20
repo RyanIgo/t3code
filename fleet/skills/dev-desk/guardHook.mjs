@@ -521,7 +521,7 @@ const REASONS = {
   "force-push":
     "Blocked: git push --force is never allowed for agents. Pull (or rebase onto) the remote, then push normally; if the history really must be rewritten, ask Rigo.",
   "mark-done":
-    "Blocked: agents never mark a Work Item Done. Stop at test (items status <#n> test) with test cards; Rigo marks Done when his checks pass.",
+    "Blocked: agents never mark a Work Item Done. Stop at test (items status <#n> test) with test cards; the hub marks it Done once it passed and its release is live. Don't ask Rigo to mark it Done.",
   destructive:
     "Blocked: this throws away work (git clean, git checkout -- ., git restore ., git branch -D). Commit or stash it with a unique tag instead; if it really must go, ask Rigo.",
   spoke:

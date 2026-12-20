@@ -40,7 +40,7 @@ desk role auditor                                 # asks Rigo; the chat is the a
 # Work Items
 desk items show                                   # grouped by status, with recent comments; prints the mode
 desk items add bug|fix|feature "<title>" [--details "…"] [--status sorted|added]
-desk items status <#n> agent|test                 # added → sorted → agent → test → done (Done is Rigo's)
+desk items status <#n> agent|test                 # added → sorted → agent → test → done (the hub marks Done once passed and live; Rigo closes by hand)
 desk items status <#n> waiting|parked "<reason>"   # refused while a question to Rigo is open on it (#115): unask/unblock it first, or leave the item where he sees it
 desk items progress <#n> planned|helper|building|merged "<one line>" [--stands "<line> | <line>"] [--next "<what Rigo does next>"] [--asked "<line> | <line>"]   # merged: "<sha>: <what>"; helper part: "<chat id>: <part>"
 desk items note <#n> "Fixed in <sha>: <what to look at, link>"

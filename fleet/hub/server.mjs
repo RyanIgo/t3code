@@ -130,6 +130,8 @@ import {
   planWake,
   resettleAll,
   setStatusRule,
+  setDoneWhenLive,
+  doneAllLive,
   wakeDue,
   MODE_ASK,
   modeOf,
@@ -299,6 +301,8 @@ const HUB_FLAGS = hubFlags({
 });
 // marks waiting on Rigo count as his move on every screen, with the flag on.
 setStatusRule({ marks: HUB_FLAGS.oneStatus });
+// passed, live items go to Done by the hub, with the flag on.
+setDoneWhenLive(HUB_FLAGS.doneWhenLive);
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
@@ -4161,6 +4165,19 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
     })
   )
     log("work items resettled", { resettled });
+}
+// items that passed and went live before the hub closed them itself get closed now.
+if (
+  HUB_FLAGS.doneWhenLive &&
+  doneAllLive(structuredClone(notesDocument().workItems ?? {}), "") > 0
+) {
+  let closed = 0;
+  if (
+    await tidyAtStart("done when live", (doc) => {
+      closed = doneAllLive(doc.workItems, new Date().toISOString());
+    })
+  )
+    log("passed, live items moved to Done", { closed });
 }
 if (
   HUB_FLAGS.ticketSettles &&

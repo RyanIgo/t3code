@@ -869,10 +869,54 @@ function settleStatus(item) {
     const passedSince =
       !feedbackAt ||
       counted.some((c) => results.get(c.id) === "pass" && (c.editedAt ?? c.at) > feedbackAt);
-    // Closed as "Won't do" by hand: a later note doesn't reopen it.
-    const closed = item.status === "done" && Boolean(item.wontDo);
+    // Closed as "Won't do" by hand, or Done by the hub once live: a later note doesn't
+    // reopen it.
+    const closed = item.status === "done" && Boolean(item.wontDo || item.doneLive);
     item.status = openQuestions(item) === 0 && (passedSince || closed) ? "done" : "test";
   }
+}
+
+// the hub itself moves an item to Done once it has passed and is live.
+let doneWhenLive = false;
+
+/** Whether the hub marks passed, live items Done (the hub's flag, set once at start). */
+export function setDoneWhenLive(on) {
+  doneWhenLive = on === true;
+}
+
+/**
+ * an item at Test whose newest check passed and whose release is live, with nothing open
+ * for Rigo, goes to Done, recorded as by the hub (agents never mark Done). Returns whether it moved.
+ */
+export function doneByHub(state, item, { at, id }) {
+  if (!doneWhenLive || item.status !== "test" || item.general) return false;
+  if (item.stashed || item.reverted || !(item.deployedAt || item.live)) return false;
+  if (!checkPassed(item) || pendingTests(item).length > 0) return false;
+  if (openQuestions(item) > 0 || raisedToRigo(item) || openReviews(item) > 0) return false;
+  item.status = "done";
+  delete item.yourMoveAt;
+  item.doneLive = { by: "hub", at };
+  item.comments.push({
+    id: `${id}-done-${item.number}`,
+    kind: "info",
+    by: "hub",
+    at,
+    text: "Done: it passed and its release is live, so the hub closed it.",
+    images: [],
+  });
+  state.version = (state.version ?? 0) + 1;
+  item.updatedAt = at;
+  item.updatedBy = "hub";
+  return true;
+}
+
+/** every passed, live item still at Test moves to Done (once, at start). Returns how many. */
+export function doneAllLive(workItems, at) {
+  let moved = 0;
+  for (const state of Object.values(workItems ?? {}))
+    for (const item of state?.items ?? [])
+      if (doneByHub(state, item, { at, id: "live" })) moved += 1;
+  return moved;
 }
 
 // `what` is a short line for the agent ("failed: header overlaps"); Rigo's changes are kept on
@@ -1106,7 +1150,10 @@ function touch(state, item, at, by, what) {
     item.updatedAt = at;
     item.updatedBy = by;
     // An item that leaves Done (reopened, or a new check from the agent) is no longer "Won't do".
-    if (item.status !== "done") delete item.wontDo;
+    if (item.status !== "done") {
+      delete item.wontDo;
+      delete item.doneLive;
+    }
     // "Your move" set by hand lasts while the item stays at Test.
     if (item.status !== "test") delete item.yourMoveAt;
     if (!isAgent(by) && what) {
@@ -3324,7 +3371,11 @@ function changeDeploys(
       // #68, C10: only the batch's items went out.
       const batch = (state.batches ?? []).find((entry) => entry.id === current.batch);
       const carried = new Set(batch?.items ?? current.items);
-      for (const item of state.items ?? []) if (carried.has(item.number)) item.deployedAt ??= at;
+      for (const item of state.items ?? [])
+        if (carried.has(item.number)) {
+          item.deployedAt ??= at;
+          doneByHub(state, item, { at, id });
+        }
       // #84: Rigo hears it went live (Needs you as an FYI that clears on view, and his phone).
       current.notice = true;
       // #84: a release helper finished it: its dev thread hears with the item → commit list.

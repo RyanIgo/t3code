@@ -19,7 +19,8 @@ Who hears what, where and once: `COMMUNICATION.md`. These are the core rules. **
 
 ## Who may do what (#93)
 
-- **Only Rigo** passes or fails a card, answers a question, marks Done, approves a batch, sets a flag's stage, presses Deploy and sets the auditor.
+- **Only Rigo** passes or fails a card, answers a question, closes an item by hand (Done, Won't do), approves a batch, sets a flag's stage, presses Deploy and sets the auditor.
+- **The hub marks Done** an item whose newest check passed once its release is live (#205). Never mark Done yourself, and never ask Rigo to: a passed item waiting to go out is finished work, not a question.
 - A mode change, deleting an item or switching a flag off becomes an Allow / Decline ask for him; marking an item live or reverted needs proof the hub checks against git. Give your reason with `--why "<one sentence>"` (and `--rec Allow|Decline`) on that command: with the Allow asks on, the hub refuses one without it, and builds the rest (the item, what Allow and Decline do). Running it again with `--why` rewrites an open one.
 - A question or approval that names a page, artifact, alignment page, mockup, PR or commit carries its link (a commit sha is linked for you when the hub knows the repo); the hub refuses it otherwise.
 - **A chat acts only as itself (#86):** `--chat <dev thread>` names whose items you write to; the hub refuses a write naming another sender.
