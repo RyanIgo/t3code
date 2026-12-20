@@ -79,7 +79,11 @@ const waitingRow: UrgentRow = {
 };
 
 /** A stand-in hub with these entries; it keeps what is posted. */
-async function hub(needs: ReadonlyArray<Need>, toTest: ReadonlyArray<unknown> = []) {
+async function hub(
+  needs: ReadonlyArray<Need>,
+  toTest: ReadonlyArray<unknown> = [],
+  more: Record<string, unknown> = {},
+) {
   await page.viewport(1280, 900);
   const posted: Array<{ readonly url: string; readonly body: unknown }> = [];
   const json = (body: unknown) =>
@@ -91,7 +95,7 @@ async function hub(needs: ReadonlyArray<Need>, toTest: ReadonlyArray<unknown> = 
       posted.push({ url, body: JSON.parse(String(init.body)) });
       return json({ items: [] });
     }
-    if (url.includes("/fleet/needs")) return json({ needs, snoozed: 0, toTest });
+    if (url.includes("/fleet/needs")) return json({ needs, snoozed: 0, toTest, ...more });
     return new Response("no", { status: 404 });
   });
   await refreshNeeds();
@@ -404,4 +408,26 @@ it("brings the card J / K moves to clear of the pinned lines", async () => {
     .poll(() => card.getBoundingClientRect().top - line.getBoundingClientRect().bottom)
     .toBeGreaterThanOrEqual(0);
   expect(line.getBoundingClientRect().top).toBeGreaterThan(box.getBoundingClientRect().top);
+});
+
+it("lists items stuck with an agent apart, outside the number (#204)", async () => {
+  using _stub = await hub([], [], {
+    stuck: [
+      {
+        id: "t7:i9",
+        threadId: "t7",
+        environmentId: "e1",
+        chat: "Warehouse: nightly sync",
+        app: "Warehouse",
+        item: { id: "i9", number: 9, title: "Retry failed loads" },
+        since: "2026-12-17T08:00:00.000Z",
+      },
+    ],
+  });
+  await using screen = await render(list());
+  await expect.element(screen.getByRole("heading", { name: "Waiting on you 0" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: /^Stuck with an agent/ })).toBeVisible();
+  const row = screen.getByRole("button", { name: /#9.*Retry failed loads/ });
+  await expect.element(row).toBeVisible();
+  await expect.element(row.getByText(/Warehouse: nightly sync · no change/)).toBeVisible();
 });

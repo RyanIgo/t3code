@@ -12,13 +12,15 @@ import { cn } from "~/lib/utils";
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
 import { repoInitials } from "../desktopHome/desktopHomeData";
 import { useOpenItem } from "../desktopHome/desktopParts";
-import { refreshNeeds, type RowSnooze, snooze, useNeeds } from "../needs/needsData";
+import { refreshNeeds, type RowSnooze, snooze, type StuckItem, useNeeds } from "../needs/needsData";
 import { NEED_WORD } from "../needs/oneList.logic";
 import { backAt, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { usePhoneFixes } from "../phoneTabs/phoneFixes";
+import { useReleaseFlag } from "../releaseFlags";
 import { useScreenNow } from "../useScreenNow";
+import { timeAgo } from "../workItems/workItems";
 import { useRepoLinks } from "../useRepoLinks";
 import { type CardOpeners, EntryCard } from "./EntryCard";
 import { setMeFilter } from "./meFilter";
@@ -34,6 +36,8 @@ import { useMeView } from "./useMeView";
 const PINNED = "sticky -mx-1 bg-inherit px-1";
 const PINNED_CHAT = cn(PINNED, "top-0 z-20");
 const PINNED_ITEM = cn(PINNED, "top-10 z-10");
+/** items at Test with nothing for Rigo show under Stuck with an agent. */
+const STUCK_FLAG = "1b46306b415d";
 
 /**
  * Fleet fork: the Me list. Everything waiting on Rigo as cards he answers in place, by chat and
@@ -50,7 +54,8 @@ export function MeList(props: {
   readonly onOpenLarge?: ((key: string) => void) | undefined;
 }) {
   const { computer } = props;
-  const { view } = useMeView(props.rows);
+  const { view, stuck } = useMeView(props.rows);
+  const stuckOn = useReleaseFlag(STUCK_FLAG);
   const waitingIn = new Set(
     props.rows.flatMap((row) => (row.kind === "chat" ? [row.threadId] : [])),
   );
@@ -89,6 +94,18 @@ export function MeList(props: {
   const hasLarge = computer && onOpenLarge !== undefined;
   const openers: CardOpeners = { chat, item, ticket, large: hasLarge ? large : null };
   const openKey = props.openKey ?? null;
+  const openStuck = (row: StuckItem) => {
+    if (computer)
+      openWorkItem({ threadId: row.threadId, environmentId: row.environmentId }, row.item.number);
+    else
+      setPopup({
+        threadId: row.threadId,
+        environmentId: row.environmentId,
+        title: row.chat ?? row.app ?? "Chat",
+        item: { number: row.item.number, title: row.item.title },
+        start: "item",
+      });
+  };
 
   return (
     <section
@@ -136,8 +153,48 @@ export function MeList(props: {
           ))}
         </div>
       ) : null}
+      {stuckOn && stuck.length > 0 ? <StuckSection rows={stuck} onOpen={openStuck} /> : null}
       {computer ? null : <ChatPopup chat={popup} onClose={() => setPopup(null)} />}
     </section>
+  );
+}
+
+/**
+ * items an agent left at Test with nothing for Rigo. Not counted: they are the agent's to
+ * move. Each clears once its agent posts a card, records a wait or moves it.
+ */
+function StuckSection(props: {
+  readonly rows: ReadonlyArray<StuckItem>;
+  readonly onOpen: (row: StuckItem) => void;
+}) {
+  const now = useScreenNow();
+  return (
+    <div className="flex flex-col gap-1.5 pt-2" data-me-section="stuck">
+      <h3 className="text-xs font-semibold">
+        Stuck with an agent{" "}
+        <span className="font-normal text-muted-foreground">
+          · at Test with nothing for you to do
+        </span>
+      </h3>
+      {props.rows.map((row) => (
+        <button
+          key={row.id}
+          type="button"
+          onClick={() => props.onOpen(row)}
+          className="flex min-w-0 cursor-pointer flex-col gap-0.5 rounded-xl border bg-card px-3 py-2 text-left text-sm hover:bg-muted"
+        >
+          <span className="flex min-w-0 gap-1">
+            <span className="shrink-0 font-semibold">#{row.item.number}</span>
+            <span className="min-w-0 truncate">{row.item.title}</span>
+          </span>
+          <span className="truncate text-xs text-muted-foreground">
+            {[row.chat ?? row.app, `no change ${timeAgo(row.since, now)}`]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
 

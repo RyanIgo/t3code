@@ -672,10 +672,13 @@ function unhold(item, status) {
 // card, list, Home, repo page and phone all read "Waiting on you". The hub turns it on at start
 // (setStatusRule from hubFlags); off, marks don't count, as before.
 let marksWaitOnRigo = false;
+// an agent can't move an item to Test with nothing open for Rigo.
+let testNeedsRigo = false;
 
-/** Whether open marks make an item Rigo's (the hub's flag, set once at start). */
-export function setStatusRule({ marks }) {
+/** The hub's status flags, set once at start: open marks make an item Rigo's; Test needs him. */
+export function setStatusRule({ marks, testGuard = false }) {
   marksWaitOnRigo = marks === true;
+  testNeedsRigo = testGuard === true;
 }
 
 /** Mockups and sheets on the item still waiting for Rigo's marks. */
@@ -734,6 +737,28 @@ export function auditState(item) {
   if (item.check.audit.outcome === "confirmed")
     return item.check.reopenedAt || item.status !== "done" ? "reopened" : "confirmed";
   return "disputed";
+}
+
+/**
+ * at Test with nothing open for Rigo (no card, question, raised block, page to mark or his own
+ * "Your move"), so it sits with its agent. A plumbing item passing on its recorded check is exempt.
+ */
+export const nothingForRigo = (item) =>
+  !(kindOf(item) === "plumbing" && standingCheck(item)) &&
+  pendingTests(item).length === 0 &&
+  openQuestions(item) === 0 &&
+  !raisedToRigo(item) &&
+  openReviews(item) === 0 &&
+  !(item.status === "test" && item.yourMoveAt);
+
+// How long an item sits at Test with nothing for Rigo before his Me list shows it as stuck.
+export const STUCK_AFTER_MS = 2 * 60 * 60_000;
+
+/** an item at Test with nothing for Rigo and no change for STUCK_AFTER_MS; when it went quiet. */
+export function stuckSince(item, nowMs) {
+  if (item.status !== "test" || item.stashed || item.general || !nothingForRigo(item)) return null;
+  const since = item.updatedAt ?? item.createdAt ?? "";
+  return since && nowMs - Date.parse(since) >= STUCK_AFTER_MS ? since : null;
 }
 
 /** Whose move the item is (ITEM_MOVES); `needsYou` from itemSummary when already known. */
@@ -1554,6 +1579,17 @@ function changeItemsOnce(current, body, context) {
       const hidden = heldAway(item);
       if (hidden) return { error: hidden };
     }
+    // Test is for Rigo; an agent moving an item there leaves him something to do.
+    if (
+      testNeedsRigo &&
+      isAgent(by) &&
+      body.status === "test" &&
+      item.status !== "test" &&
+      nothingForRigo(item)
+    )
+      return {
+        error: `Nothing open for Rigo on #${item.number}, so it can't go to Test. Post a test card first (items test ${item.number} …), put a page on his review queue (items review ${item.number} …), or record what it waits on (items status ${item.number} waiting "<who or what>").`,
+      };
     const reopened = item.status === "done" && body.status !== "done";
     // Moved off its pass, or by Rigo: the check it has no longer passes it.
     if (
