@@ -298,7 +298,7 @@ const HUB_FLAGS = hubFlags({
   env: process.env,
 });
 // marks waiting on Rigo count as his move on every screen, with the flag on.
-setStatusRule({ marks: HUB_FLAGS.oneStatus });
+setStatusRule({ marks: HUB_FLAGS.oneStatus, testGuard: HUB_FLAGS.stuckAtTest });
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
@@ -2558,6 +2558,7 @@ function needsOptions(doc) {
     // Entry rules: batch entries built from the batch, twin questions merged, and chats blocked on
     // a prompt in T3.
     rules: true,
+    stuck: HUB_FLAGS.stuckAtTest,
     waiting: waitingChats(doc),
     clean: true,
     tickets: Object.values(doc.tickets ?? {}),

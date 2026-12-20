@@ -50,6 +50,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "1b46306b415d": {
+      "stage": "dev",
+      "what": "Items can't sit in Test with nothing for Rigo: the hub refuses an agent's move to Test without a card, page to mark or recorded wait, and his Me list shows items already stuck there under Stuck with an agent",
+      "item": "#204 Items can't sit in Test with nothing for Rigo"
     }
   }
 }

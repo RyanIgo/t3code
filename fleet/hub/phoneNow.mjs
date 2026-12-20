@@ -16,7 +16,14 @@ import { FIRST_ROLES, NEED_ORDER, itemLive, typeOf } from "./needTypes.mjs";
 import { ticketSnoozed } from "./projects.mjs";
 import { reviewRows } from "./reviewQueue.mjs";
 import { withSettleKeys } from "./settledAsks.mjs";
-import { HOLD_STATUSES, itemSummary, openChatAsks, withAsks, withDevThread } from "./workItems.mjs";
+import {
+  HOLD_STATUSES,
+  itemSummary,
+  openChatAsks,
+  stuckSince,
+  withAsks,
+  withDevThread,
+} from "./workItems.mjs";
 
 const afterHandBack = (item, comment) =>
   (comment.escalatedAt ?? comment.at) > (item.handedBackAt ?? "");
@@ -103,6 +110,8 @@ export function needsView(
   const toTest = [];
   const snoozedNeeds = [];
   const held = [];
+  // items sitting at Test with nothing for Rigo, for his Me list's "Stuck with an agent".
+  const stuck = [];
   for (const [threadId, state] of Object.entries(workItems ?? {})) {
     const chat = chats.get(threadId) ?? null;
     const where = {
@@ -203,6 +212,8 @@ export function needsView(
           ...cardType,
         });
       }
+      const since = options.stuck === true ? stuckSince(item, nowMs) : null;
+      if (since) stuck.push({ id: `${threadId}:${item.id}`, ...where, item: ref, since });
       const summary = itemSummary(item);
       if (summary.toTest > 0)
         toTest.push({
@@ -233,6 +244,7 @@ export function needsView(
   }
   snoozedNeeds.sort((a, b) => a.until.localeCompare(b.until));
   held.sort((a, b) => b.at.localeCompare(a.at));
+  stuck.sort((a, b) => a.since.localeCompare(b.since));
   const hotfixRow = (ticket) => ({
     id: ticket.id,
     app: ticket.app,
@@ -268,6 +280,7 @@ export function needsView(
     // test cards, mockups and sheets waiting on Rigo's desk time (the review queue).
     review: reviewRows(workItems, chats, apps),
     held,
+    ...(options.stuck === true ? { stuck } : {}),
     // The screens group Needs you by type in this order (the one constant, needTypes.mjs).
     typeOrder: NEED_ORDER,
     firstRoles: FIRST_ROLES,

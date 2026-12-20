@@ -284,6 +284,9 @@ const Held = Schema.Struct({
   at: Schema.String,
 });
 
+/** an item at Test with nothing for Rigo and no change since `since`. */
+const Stuck = Schema.Struct({ id: Schema.String, ...Where, item: ItemRef, since: Schema.String });
+
 /**
  * #99: the one Needs you read, for the computer and the phone. Everything past the list itself
  * is what the phone shows around it (phoneNowData); older hubs leave those out.
@@ -302,6 +305,8 @@ const Needs = Schema.Struct({
   rowSnoozes: Schema.optional(Schema.Array(RowSnooze)),
   toTest: Schema.optional(Schema.Array(ToTest)),
   held: Schema.optional(Schema.Array(Held)),
+  /** items stuck with an agent; hubs without the flag leave it out. */
+  stuck: Schema.optional(Schema.Array(Stuck)),
   /** the review queue; older hubs leave it out. */
   review: Schema.optional(Schema.Array(ReviewRow)),
 });
@@ -317,6 +322,7 @@ export type Hotfix = typeof Hotfix.Type;
 export type SnoozedTicket = typeof SnoozedTicket.Type;
 export type RowSnooze = typeof RowSnooze.Type;
 export type HeldItem = typeof Held.Type;
+export type StuckItem = typeof Stuck.Type;
 export type ToTestRow = typeof ToTest.Type;
 
 const EMPTY: NeedsList = { needs: [], snoozed: 0, reminders: [] };

@@ -20,5 +20,10 @@ export function useMeView(rows: ReadonlyArray<UrgentRow>) {
   const cards = meCards(list);
   const waiting = waitingChats(rows);
   const open = openCards(list.hotfixes ?? [], waiting, cards);
-  return { cards, view: meView(cards, open, filter), open };
+  const view = meView(cards, open, filter);
+  // items stuck with an agent, in the chat picked (the list only filters by chat).
+  const stuck = (list.stuck ?? []).filter(
+    (row) => view.filter.chat === null || row.threadId === view.filter.chat,
+  );
+  return { cards, view, open, stuck };
 }
