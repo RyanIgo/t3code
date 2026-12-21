@@ -61,6 +61,7 @@ desk items foryou <#n> --answer "<short>" --next "<what Rigo does next>"   # dev
 desk items kind <#n> ui|plumbing
 desk items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # plumbing, dev thread
 desk items flag <#n> none "<why>" | flagged | reverted <revert sha> | live <build> | merged-again
+desk items plan <#n>      # planning prompt: deliverables with runnable checks, saved in the item's details
 desk items brief <#n> --worktree <path> --branch <branch> [--dev <dev branch>] [--fix]
 desk items brief release <batch #> [--worktree <path>]
 desk items release show|propose|cut|fix|hand|cleanup|withdraw …   # fix <batch #> --at <sha>: a fix pushed on the release branch becomes the batch's release commit (#117)

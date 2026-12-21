@@ -5,6 +5,8 @@ import {
   flagMark,
   helperBrief,
   MODE_BANNERS,
+  PLAN_MARK,
+  planPrompt,
   releaseBrief,
   releaseStepsFrom,
 } from "./brief.mjs";
@@ -252,5 +254,46 @@ describe("#98: the fix brief after the auditor disputed a check", () => {
     expect(brief).toContain("The check (at abc1234): guard refuses a push");
     expect(brief).toContain("Why it doesn't hold (the auditor, whole): fails at the head");
     expect(brief).toContain("Built by helper chat thread:helper-9");
+  });
+});
+
+describe("planned items", () => {
+  const planned = {
+    ...item,
+    details: `Header overlaps on phones.\n\n${PLAN_MARK}, 2026-12-21\nD1 Fix header: one line\n   Check: vp test run header -> passes`,
+  };
+
+  it("planPrompt asks for deliverables with runnable checks, Rigo's questions first, saved below his text", () => {
+    const text = planPrompt(item, { chat });
+    expect(text).toContain("Plan Work Item #9 (fix): Header overlaps");
+    expect(text).toContain("checks a machine can run");
+    expect(text).toContain(`items ask 9 "<question>"`);
+    expect(text).toContain(
+      `items update 9 --details "<Details now, a blank line, then the plan>" --chat ${chat}`,
+    );
+    expect(text).toContain(`${PLAN_MARK}, `);
+    expect(text).toContain("Rigo's latest feedback:\n- still overlaps");
+    expect(text).not.toContain("already has a plan");
+  });
+
+  it("planPrompt revises an existing plan instead of adding a second", () => {
+    expect(planPrompt(planned, { chat })).toContain("already has a plan: revise it in place");
+  });
+
+  it("a planned item's brief tells the helper to work it to the end on its own checks", () => {
+    const text = helperBrief(planned, { chat });
+    expect(text).toContain("AUTONOMOUS RUN");
+    expect(text).toContain(
+      `items progress 9 building "D<n> passes: <check> -> <what it showed>" --chat ${chat}`,
+    );
+    expect(text).toContain("Never edit, drop or weaken a deliverable");
+    expect(text).toContain("go on with the deliverables that don't depend on the answer");
+    expect(text).not.toContain("Then stop and report back; don't guess.");
+  });
+
+  it("an item without a plan keeps the usual brief", () => {
+    const text = helperBrief(item, { chat });
+    expect(text).not.toContain("AUTONOMOUS RUN");
+    expect(text).toContain("Then stop and report back; don't guess.");
   });
 });

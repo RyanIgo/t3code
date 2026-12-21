@@ -85,6 +85,7 @@ export function helperBrief(item, { chat, worktree, branch, dev, fix = false } =
   // #75: Rigo's decisions on the item are the record; the helper follows them.
   const decided = (item.comments ?? []).filter((c) => c.kind === "decided");
   const images = [...(item.images ?? []), ...rigo.flatMap((c) => c.images ?? [])];
+  const planned = hasPlan(item);
   const into = dev
     ? `the dev branch ${dev}`
     : "the repo's dev branch (its CLAUDE.md or `desk.mjs records` says which)";
@@ -110,16 +111,95 @@ export function helperBrief(item, { chat, worktree, branch, dev, fix = false } =
     "No deploy or release, and no test cards: the dev thread refreshes its preview, posts the cards and deploys only a release batch Rigo approved.",
     "Other helpers share this machine's memory: run checks one at a time (never in parallel), with few test workers (e.g. --maxWorkers=2), and never a full-repo lint (the pre-commit hook lints changed files); if one is killed for memory, wait and rerun it.",
     kindRule(item),
+    ...(planned ? ["", ...autonomousRun(item, desk, at)] : []),
     "",
     "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",
     `1. Now, before anything else: ${desk} progress ${num} building "<what you're about to do>" ${at}`,
     `2. If you can't go on (stuck, or a question): ${desk} block ${num} stuck|question "<what you need>" ${at}`,
-    `   Then stop and report back; don't guess. Your question goes on Rigo's Needs you and the hub tells your dev thread, which takes it back and answers you when it's its own call; ask only what you can't settle from the brief and the code. Never ask to approve a deploy or release (the hub refuses it): you never deploy.`,
+    planned
+      ? "   Then go on with the deliverables that don't depend on the answer; stop and report back only when none are left."
+      : "   Then stop and report back; don't guess.",
+    `   Your question goes on Rigo's Needs you and the hub tells your dev thread, which takes it back and answers you when it's its own call; ask only what you can't settle from the brief and the code. Never ask to approve a deploy or release (the hub refuses it): you never deploy.`,
     `3. Every 15 minutes of work, or at each milestone: ${desk} progress ${num} building "<where you are>" ${at}`,
     `4. Once merged: ${desk} note ${num} "Merged into the dev branch at <sha>: <what changed, what to look at>" ${at}`,
     "   The hub tells the dev thread when you merge, block or ask; you needn't message it. Then end with: the merge sha, checks run and their result, and what passing looks like for Rigo.",
     "",
     "Never mark the item done, never post test cards, never deploy, never answer for Rigo.",
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+}
+
+/** The line that starts a plan in an item's details (written by the dev thread from `items plan`). */
+export const PLAN_MARK = "PLAN (deliverables)";
+
+export const hasPlan = (item) =>
+  String(item.details ?? "")
+    .split("\n")
+    .some((line) => line.trim().startsWith(PLAN_MARK));
+
+/**
+ * The rules a helper follows on a planned item, so it can work for hours without waiting: each
+ * deliverable passes only on its own checks, small calls are assumed and noted, and only Rigo's
+ * kinds of question stop it.
+ */
+function autonomousRun(item, desk, at) {
+  const num = item.number;
+  return [
+    "AUTONOMOUS RUN (this item has a plan, in Details above: work it to the end without waiting on anyone):",
+    "- At the start, and after any break or context reset: read the plan, the item's latest notes and git log on your branch, and rerun the checks of the deliverables already passed.",
+    "- Work the deliverables in order, one at a time. One is done only when every one of its checks passes as written; then commit and check in:",
+    `  ${desk} progress ${num} building "D<n> passes: <check> -> <what it showed>" ${at}`,
+    "- Never edit, drop or weaken a deliverable or its checks to get it to pass. If one can't pass as written, block with a question saying why.",
+    '- A small call the plan doesn\'t settle (naming, how the code is written, a detail inside what the plan describes): take the simplest choice that fits Decided, say "Assumed: <what>" in your next check-in, and keep going.',
+    "- Block only for scope, security, cost, data, or something a user sees that the plan doesn't settle.",
+    "- Merge once every deliverable passes; your merge note lists each deliverable with its check and result.",
+  ];
+}
+
+/**
+ * The dev thread's instructions for planning one Work Item into deliverables a helper can work
+ * through on its own for a few hours, before `items brief` hands it off.
+ */
+export function planPrompt(item, { chat } = {}) {
+  const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
+  const at = `--chat ${chat}`;
+  const num = item.number;
+  const decided = (item.comments ?? []).filter((c) => c.kind === "decided");
+  const rigo = (item.comments ?? [])
+    .filter((c) => c.by !== "agent" && c.kind !== "decided")
+    .slice(-6);
+  const today = new Date().toISOString().slice(0, 10);
+  return [
+    `Plan Work Item #${num} (${item.type}): ${item.title}`,
+    "Goal: a plan a helper can work through on its own for a few hours, checking its own work, without stopping to ask.",
+    "",
+    item.details ? `Details now:\n${item.details}` : "Details now: (none)",
+    item.right ? `Right looks like: ${item.right}` : "",
+    decided.length ? `Decided:\n${decided.map((c) => `- ${c.text}`).join("\n")}` : "",
+    rigo.length ? `Rigo's latest feedback:\n${rigo.map((c) => `- ${c.text}`).join("\n")}` : "",
+    hasPlan(item)
+      ? "This item already has a plan: revise it in place (keep the deliverables that passed) rather than adding a second one."
+      : "",
+    "",
+    "Steps:",
+    "1. Read the item, the repo's CLAUDE.md and the code it touches.",
+    "2. Split the work into 2-8 deliverables, in build order. Each is one piece a helper can finish and check on its own in about two hours or less.",
+    '3. Give every deliverable checks a machine can run: a command and what its output shows when it works, or a preview link and the text that must be on it. "Looks right" is not a check; a check that can\'t fail is not a check.',
+    `4. Settle choices now, not mid-run: every open question that is Rigo's (scope, anything a user sees, data, security, cost) goes on the item, one each: ${desk} ask ${num} "<question>" "<label>: <what it does>" "<label>: <what it does>" --rec "<label>" ${at}. Hand off only the deliverables those answers don't hold up.`,
+    `5. Save the plan below Rigo's text, keeping his words as they are: ${desk} update ${num} --details "<Details now, a blank line, then the plan>" ${at}`,
+    `6. Hand it off as usual with ${desk} brief ${num} …; the brief sees the plan and tells the helper how to work it.`,
+    "",
+    "The plan (its first line must be exactly as shown):",
+    `${PLAN_MARK}, ${today}`,
+    "Outcome: <what Rigo gets, in one plain sentence>",
+    "Out of scope: <what the helper must not do or touch>",
+    "Decided: <choices already settled, with who settled them>",
+    "D1 <name>: <what it adds>",
+    "   Check: <command or preview link> -> <what it shows when it works>",
+    "   After: <none, or D#>",
+    "D2 ...",
+    "When unsure: <the default for small calls in this item, e.g. follow the screen next to it>",
   ]
     .filter((line) => line !== "")
     .join("\n");

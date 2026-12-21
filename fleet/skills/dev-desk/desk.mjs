@@ -26,6 +26,7 @@ import {
   flagMark,
   helperBrief,
   MODE_BANNERS,
+  planPrompt,
   releaseBrief,
   releaseStepsFrom,
   nextReleaseLines,
@@ -1063,6 +1064,7 @@ async function items(sub, allArgs) {
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer] [--type blocking|question|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<what you recommend>"] [--changes "<what the answer changes>"]   |   items unblock <#n>
     # #107 Needs you types: blocking (you can't go on), question (a choice), pre-release (approve or acknowledge before it ships), post-release (test once live: stays hidden until the item's deploy is live). Defaults: block = blocking, ask = question.
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
+  items plan <#n>   # the dev thread's planning prompt: split the item into deliverables with checks a helper runs itself, settle Rigo's questions first, save the plan in the item's details; items brief then tells the helper to work it to the end
   items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>] [--fix]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards; --fix (#85): after a failed card, for the helper that built it (the failure, the card, what passing looks like)
   items brief release <batch #> [--worktree <path>]   # #84: the release helper's brief: deploy exactly this approved, cut batch, nothing else
   items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view). With the rolling release (release show prints "Next: Release <#>"): nothing to propose, it says where each item stands
@@ -1650,6 +1652,15 @@ async function items(sub, allArgs) {
     if (answer.status !== 200)
       fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
     return say(`deploy ${action} recorded.`);
+  }
+  if (sub === "plan") {
+    const answer = await call(`${path}?reader=agent`);
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    const item = (answer.body.items ?? []).find(
+      (entry) => entry.id === ref || `#${entry.number}` === ref || String(entry.number) === ref,
+    );
+    if (!item) fail(`No item ${ref} in this chat.\n${usage}`);
+    return say(planPrompt(item, { chat }));
   }
   if (sub === "brief") {
     const answer = await call(`${path}?reader=agent`);
