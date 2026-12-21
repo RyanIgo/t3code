@@ -213,6 +213,39 @@ export function planPrompt(item, { chat } = {}) {
 }
 
 /**
+ * Pilot (Rigo, 21 Dec): a fresh agent that didn't build a planned item reruns its plan's checks at
+ * the merged build and says what passed. One shot per merge, read-only, no gate: the dev thread
+ * still posts the card or the check as usual.
+ */
+export function evaluatorBrief(item, { chat, build, worktree, dev } = {}) {
+  const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
+  const num = item.number;
+  const at = build ? `at ${build}` : "at the dev branch's tip";
+  const notes = (item.comments ?? [])
+    .filter((c) => c.by === "agent" && (c.kind ?? "note") === "note" && c.text)
+    .slice(-8);
+  return [
+    `You are the evaluator for Work Item #${num}: ${item.title}`,
+    "You did not build it. Your job is to check it against its plan, not to fix it.",
+    "",
+    `Details and plan:\n${item.details ?? ""}`,
+    notes.length
+      ? `The helper's latest notes (look for "Assumed:" and "Check changed:"):\n${notes.map((c) => `- ${c.text}`).join("\n")}`
+      : "",
+    "",
+    `Build to check: ${at}${dev ? ` on ${dev}` : ""}. ${worktree ? `Work only in ${worktree}, checked out at that build.` : "Check it out in your own worktree."} Read-only: no commits, no merges, no pushes.`,
+    "1. Run every deliverable's Check exactly as written (a preview link: open it and look for the text). Note what each showed.",
+    '2. Where the helper wrote "Check changed", judge the new check: does it still test what the deliverable promises?',
+    "3. Look for one way the build misses the plan's Outcome that the checks don't catch. Say none if you find none.",
+    "Don't edit code or checks, don't post test cards, don't ask Rigo, and never record items verify.",
+    `Record the result in one note: ${desk} note ${num} "Evaluator ${at}: D1 pass (<what it showed>); D2 FAIL (<what it showed>, expected <what>); Changed checks: <fair | not fair, why | none>; Missed: <what, or none>" --chat ${chat}`,
+    "End with the same lines.",
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+}
+
+/**
  * #85: the head of a follow-up brief after Rigo failed a card: the card, his whole note and
  * screenshots, what passing looks like, which helper chat built it, and the item's history (so
  * a fresh helper can take over when that chat is gone). Empty when no card has failed.

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   auditMark,
+  evaluatorBrief,
   flagMark,
   helperBrief,
   MODE_BANNERS,
@@ -300,6 +301,23 @@ describe("planned items", () => {
     expect(
       helperBrief({ ...planned, details: withoutPlan(planned.details) }, { chat }),
     ).not.toContain("AUTONOMOUS RUN");
+  });
+
+  it("evaluatorBrief reruns the plan's checks read-only at the build and records one note", () => {
+    const text = evaluatorBrief(
+      {
+        ...planned,
+        comments: [{ by: "agent", kind: "note", text: "Check changed: a -> b, because c" }],
+      },
+      { chat, build: "abc123", dev: "fleet/dev" },
+    );
+    expect(text).toContain("You did not build it");
+    expect(text).toContain("Build to check: at abc123 on fleet/dev.");
+    expect(text).toContain("Read-only: no commits, no merges, no pushes.");
+    expect(text).toContain("- Check changed: a -> b, because c");
+    expect(text).toContain(`items note 9 "Evaluator at abc123: D1 pass`);
+    expect(text).toContain("never record items verify");
+    expect(text).toContain("D1 Fix header");
   });
 
   it("an item without a plan keeps the usual brief", () => {
