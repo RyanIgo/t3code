@@ -300,9 +300,9 @@ const HUB_FLAGS = hubFlags({
   env: process.env,
 });
 // marks waiting on Rigo count as his move on every screen, with the flag on.
-setStatusRule({ marks: HUB_FLAGS.oneStatus, testGuard: HUB_FLAGS.stuckAtTest });
+setStatusRule({ marks: HUB_FLAGS.oneStatus, testGuard: true });
 // passed, live items go to Done by the hub, with the flag on.
-setDoneWhenLive(HUB_FLAGS.doneWhenLive);
+setDoneWhenLive(true);
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
@@ -2562,7 +2562,7 @@ function needsOptions(doc) {
     // Entry rules: batch entries built from the batch, twin questions merged, and chats blocked on
     // a prompt in T3.
     rules: true,
-    stuck: HUB_FLAGS.stuckAtTest,
+    stuck: true,
     waiting: waitingChats(doc),
     clean: true,
     tickets: Object.values(doc.tickets ?? {}),
@@ -4168,10 +4168,7 @@ if (resettleAll(structuredClone(notesDocument().workItems ?? {})) > 0) {
     log("work items resettled", { resettled });
 }
 // items that passed and went live before the hub closed them itself get closed now.
-if (
-  HUB_FLAGS.doneWhenLive &&
-  doneAllLive(structuredClone(notesDocument().workItems ?? {}), "") > 0
-) {
+if (doneAllLive(structuredClone(notesDocument().workItems ?? {}), "") > 0) {
   let closed = 0;
   if (
     await tidyAtStart("done when live", (doc) => {

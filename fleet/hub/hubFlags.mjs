@@ -18,10 +18,6 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
-  // no agent move to Test with nothing open for Rigo; items stuck there show on his Me list.
-  stuckAtTest: "1b46306b415d",
-  // The hub moves an item to Done once it has passed and its release is live.
-  doneWhenLive: "203b1ff524ad",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */

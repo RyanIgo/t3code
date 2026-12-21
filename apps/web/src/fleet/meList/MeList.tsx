@@ -18,7 +18,6 @@ import { backAt, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { usePhoneFixes } from "../phoneTabs/phoneFixes";
-import { useReleaseFlag } from "../releaseFlags";
 import { useScreenNow } from "../useScreenNow";
 import { timeAgo } from "../workItems/workItems";
 import { useRepoLinks } from "../useRepoLinks";
@@ -37,7 +36,6 @@ const PINNED = "sticky -mx-1 bg-inherit px-1";
 const PINNED_CHAT = cn(PINNED, "top-0 z-20");
 const PINNED_ITEM = cn(PINNED, "top-10 z-10");
 /** items at Test with nothing for Rigo show under Stuck with an agent. */
-const STUCK_FLAG = "1b46306b415d";
 
 /**
  * Fleet fork: the Me list. Everything waiting on Rigo as cards he answers in place, by chat and
@@ -55,7 +53,6 @@ export function MeList(props: {
 }) {
   const { computer } = props;
   const { view, stuck } = useMeView(props.rows);
-  const stuckOn = useReleaseFlag(STUCK_FLAG);
   const waitingIn = new Set(
     props.rows.flatMap((row) => (row.kind === "chat" ? [row.threadId] : [])),
   );
@@ -153,7 +150,7 @@ export function MeList(props: {
           ))}
         </div>
       ) : null}
-      {stuckOn && stuck.length > 0 ? <StuckSection rows={stuck} onOpen={openStuck} /> : null}
+      {stuck.length > 0 ? <StuckSection rows={stuck} onOpen={openStuck} /> : null}
       {computer ? null : <ChatPopup chat={popup} onClose={() => setPopup(null)} />}
     </section>
   );
