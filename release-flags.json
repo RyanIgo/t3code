@@ -2,7 +2,7 @@
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
     "203b1ff524ad": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "The hub moves an item to Done once its check passed and its release is live (recorded as by the hub), so no one asks Rigo to press Done",
       "item": "#205 The hub marks an item Done once it has passed and gone live"
     },
@@ -57,7 +57,7 @@
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
     "1b46306b415d": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Items can't sit in Test with nothing for Rigo: the hub refuses an agent's move to Test without a card, page to mark or recorded wait, and his Me list shows items already stuck there under Stuck with an agent",
       "item": "#204 Items can't sit in Test with nothing for Rigo"
     }
