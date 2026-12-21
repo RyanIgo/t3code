@@ -160,7 +160,7 @@ function autonomousRun(item, desk, at) {
     '- Never drop or weaken a check to hide a failure. A check that is itself wrong (it tests the wrong thing, or the plan missed something) you may fix: say "Check changed: <old> -> <new>, because <why>" in your next check-in and carry on.',
     '- A small call the plan doesn\'t settle (naming, how the code is written, a detail inside what the plan describes): take the simplest choice that fits Decided, say "Assumed: <what>" in your next check-in, and keep going.',
     "- Block only for scope, security, cost, data, or something a user sees that the plan doesn't settle.",
-    "- Merge once every deliverable passes; your merge note lists each deliverable with its check and result.",
+    '- Merge once every deliverable passes; your merge note lists each deliverable with its check and result, then ends "Assumptions: … | Concerns: … | Clarifications: …" (none is fine): that is the run\'s risk list.',
   ];
 }
 

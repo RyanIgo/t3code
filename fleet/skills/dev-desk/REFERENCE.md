@@ -62,6 +62,8 @@ desk items kind <#n> ui|plumbing
 desk items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # plumbing, dev thread
 desk items flag <#n> none "<why>" | flagged | reverted <revert sha> | live <build> | merged-again
 desk items plan <#n> [off]   # planning prompt (deliverables with runnable checks, saved in the item's details); off drops the plan
+desk items charter "<feature>" | charter <#n> status|off   # pilot: feature charter prompt; status = manager + technical views with times
+desk items skeptic <#n>   # pilot: skeptic brief for a charter or a merged milestone (advises, never blocks)
 desk items evaluate <#n> --build <merged sha> [--worktree <path>]   # pilot: evaluator brief for a planned item, read-only, no gate
 desk items brief <#n> --worktree <path> --branch <branch> [--dev <dev branch>] [--fix]
 desk items brief release <batch #> [--worktree <path>]

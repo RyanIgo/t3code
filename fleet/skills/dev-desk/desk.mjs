@@ -36,6 +36,14 @@ import {
   releaseWords,
 } from "./brief.mjs";
 import {
+  charterPrompt,
+  charterStatus,
+  dropCharter,
+  isCharter,
+  milestonesOf,
+  skepticBrief,
+} from "./charter.mjs";
+import {
   batchFlags,
   batchStagePlan,
   checkReleaseFix,
@@ -1067,6 +1075,8 @@ async function items(sub, allArgs) {
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer] [--type blocking|question|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<what you recommend>"] [--changes "<what the answer changes>"]   |   items unblock <#n>
     # #107 Needs you types: blocking (you can't go on), question (a choice), pre-release (approve or acknowledge before it ships), post-release (test once live: stays hidden until the item's deploy is live). Defaults: block = blocking, ask = question.
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
+  items charter "<feature>" | charter <#n> status|off   # pilot: the charter prompt for a long-term feature (one item in this chat, milestones point to it); status in a manager and a technical view, with agent and review times; off keeps every item
+  items skeptic <#n>   # pilot: the skeptic's brief for a charter (before work) or a milestone (after its merge); start it as a background child; advises, never blocks
   items plan <#n> [off]   # off: drop the plan (Rigo's text stays), back to the usual brief. Without off: the dev thread's planning prompt: split the item into deliverables with checks a helper runs itself, settle Rigo's questions first, save the plan in the item's details; items brief then tells the helper to work it to the end
   items evaluate <#n> --build <merged sha> [--worktree <path>] [--dev <dev branch>]   # pilot: a planned item's evaluator brief; start it as a background child after the helper merges. Read-only, one shot, no gate
   items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>] [--fix]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards; --fix (#85): after a failed card, for the helper that built it (the failure, the card, what passing looks like)
@@ -1657,6 +1667,52 @@ async function items(sub, allArgs) {
     if (answer.status !== 200)
       fail(`${answer.body?.error ?? `The hub answered ${answer.status}.`}\n${usage}`);
     return say(`deploy ${action} recorded.`);
+  }
+  if (sub === "charter" || sub === "skeptic") {
+    const answer = await call(`${path}?reader=agent`);
+    if (answer.status !== 200) fail(answer.body?.error ?? `The hub answered ${answer.status}.`);
+    const items = answer.body.items ?? [];
+    const item = items.find(
+      (entry) => entry.id === ref || `#${entry.number}` === ref || String(entry.number) === ref,
+    );
+    if (sub === "charter" && !item) {
+      const feature = positional.join(" ").trim();
+      if (!feature) fail(usage);
+      return say(charterPrompt(feature, { chat }));
+    }
+    if (!item) fail(`No item ${ref} in this chat.\n${usage}`);
+    const charterOf = (entry) =>
+      items.find(
+        (c) =>
+          isCharter(c) && new RegExp(`Charter: #${c.number}\\b`).test(String(entry.details ?? "")),
+      ) ?? null;
+    if (sub === "skeptic") {
+      const charter = isCharter(item) ? item : charterOf(item);
+      return say(
+        skepticBrief(item, {
+          chat,
+          charter,
+          milestones: charter ? milestonesOf(charter, items) : [],
+        }),
+      );
+    }
+    if (!isCharter(item)) fail(`#${item.number} is not a charter.`);
+    if (positional[1] === "status") return say(charterStatus(item, milestonesOf(item, items)));
+    if (positional[1] === "off") {
+      const off = await call(path, {
+        method: "POST",
+        body: JSON.stringify({
+          op: "update",
+          item: ref,
+          details: dropCharter(item.details),
+          by: "agent",
+          actor: options.as || process.env.T3CODE_THREAD_ID || undefined,
+        }),
+      });
+      if (off.status !== 200) fail(off.body?.error ?? `The hub answered ${off.status}.`);
+      return say(`Charter #${item.number} is off; its milestones stay as normal Work Items.`);
+    }
+    fail(usage);
   }
   if (sub === "evaluate") {
     const answer = await call(`${path}?reader=agent`);
