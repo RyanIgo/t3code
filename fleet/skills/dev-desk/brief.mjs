@@ -150,7 +150,7 @@ function autonomousRun(item, desk, at) {
     "- At the start, and after any break or context reset: read the plan, the item's latest notes and git log on your branch, and rerun the checks of the deliverables already passed.",
     "- Work the deliverables in order, one at a time. One is done only when every one of its checks passes as written; then commit and check in:",
     `  ${desk} progress ${num} building "D<n> passes: <check> -> <what it showed>" ${at}`,
-    "- Never edit, drop or weaken a deliverable or its checks to get it to pass. If one can't pass as written, block with a question saying why.",
+    '- Never drop or weaken a check to hide a failure. A check that is itself wrong (it tests the wrong thing, or the plan missed something) you may fix: say "Check changed: <old> -> <new>, because <why>" in your next check-in and carry on.',
     '- A small call the plan doesn\'t settle (naming, how the code is written, a detail inside what the plan describes): take the simplest choice that fits Decided, say "Assumed: <what>" in your next check-in, and keep going.',
     "- Block only for scope, security, cost, data, or something a user sees that the plan doesn't settle.",
     "- Merge once every deliverable passes; your merge note lists each deliverable with its check and result.",

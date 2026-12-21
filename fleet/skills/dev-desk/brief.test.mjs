@@ -286,7 +286,8 @@ describe("planned items", () => {
     expect(text).toContain(
       `items progress 9 building "D<n> passes: <check> -> <what it showed>" --chat ${chat}`,
     );
-    expect(text).toContain("Never edit, drop or weaken a deliverable");
+    expect(text).toContain("Never drop or weaken a check to hide a failure");
+    expect(text).toContain("Check changed: <old> -> <new>");
     expect(text).toContain("go on with the deliverables that don't depend on the answer");
     expect(text).not.toContain("Then stop and report back; don't guess.");
   });
