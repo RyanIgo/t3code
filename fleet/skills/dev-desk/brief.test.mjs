@@ -7,6 +7,7 @@ import {
   MODE_BANNERS,
   PLAN_MARK,
   planPrompt,
+  withoutPlan,
   releaseBrief,
   releaseStepsFrom,
 } from "./brief.mjs";
@@ -290,6 +291,15 @@ describe("planned items", () => {
     expect(text).toContain("Check changed: <old> -> <new>");
     expect(text).toContain("go on with the deliverables that don't depend on the answer");
     expect(text).not.toContain("Then stop and report back; don't guess.");
+  });
+
+  it("withoutPlan drops the plan and keeps Rigo's text; no plan leaves it as is", () => {
+    expect(withoutPlan(planned.details)).toBe("Header overlaps on phones.");
+    expect(withoutPlan("just text")).toBe("just text");
+    expect(withoutPlan(undefined)).toBe("");
+    expect(
+      helperBrief({ ...planned, details: withoutPlan(planned.details) }, { chat }),
+    ).not.toContain("AUTONOMOUS RUN");
   });
 
   it("an item without a plan keeps the usual brief", () => {

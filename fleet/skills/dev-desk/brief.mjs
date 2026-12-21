@@ -138,6 +138,13 @@ export const hasPlan = (item) =>
     .split("\n")
     .some((line) => line.trim().startsWith(PLAN_MARK));
 
+/** The item's details with its plan taken out (the plan sits below Rigo's text, to the end). */
+export function withoutPlan(details) {
+  const lines = String(details ?? "").split("\n");
+  const at = lines.findIndex((line) => line.trim().startsWith(PLAN_MARK));
+  return at < 0 ? String(details ?? "") : lines.slice(0, at).join("\n").trimEnd();
+}
+
 /**
  * The rules a helper follows on a planned item, so it can work for hours without waiting: each
  * deliverable passes only on its own checks, small calls are assumed and noted, and only Rigo's

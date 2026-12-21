@@ -26,8 +26,10 @@ import {
   flagMark,
   helperBrief,
   MODE_BANNERS,
+  hasPlan,
   planPrompt,
   releaseBrief,
+  withoutPlan,
   releaseStepsFrom,
   nextReleaseLines,
   releaseWords,
@@ -1064,7 +1066,7 @@ async function items(sub, allArgs) {
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer] [--type blocking|question|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<what you recommend>"] [--changes "<what the answer changes>"]   |   items unblock <#n>
     # #107 Needs you types: blocking (you can't go on), question (a choice), pre-release (approve or acknowledge before it ships), post-release (test once live: stays hidden until the item's deploy is live). Defaults: block = blocking, ask = question.
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
-  items plan <#n>   # the dev thread's planning prompt: split the item into deliverables with checks a helper runs itself, settle Rigo's questions first, save the plan in the item's details; items brief then tells the helper to work it to the end
+  items plan <#n> [off]   # off: drop the plan (Rigo's text stays), back to the usual brief. Without off: the dev thread's planning prompt: split the item into deliverables with checks a helper runs itself, settle Rigo's questions first, save the plan in the item's details; items brief then tells the helper to work it to the end
   items brief <#n> [--worktree <path>] [--branch <helper branch>] [--dev <dev branch>] [--fix]   # the helper's instructions: commit, merge into the dev branch (default: the repo's), no deploy, no test cards; --fix (#85): after a failed card, for the helper that built it (the failure, the card, what passing looks like)
   items brief release <batch #> [--worktree <path>]   # #84: the release helper's brief: deploy exactly this approved, cut batch, nothing else
   items release propose --items <n,n,…> "<one line: what the batch carries>"   # dev thread: ask Rigo to approve a release batch (Deploys view). With the rolling release (release show prints "Next: Release <#>"): nothing to propose, it says where each item stands
@@ -1167,6 +1169,7 @@ async function items(sub, allArgs) {
             : "",
           item.urgent ? "urgent" : "",
           flagMark(item),
+          hasPlan(item) ? "PLANNED: autonomous run (items plan <#n> off to drop it)" : "",
           item.kind === "plumbing" ? `plumbing${auditMark(item)}` : "",
           item.reverted ? "merge reverted from the dev branch" : "",
           item.summary.toTest ? `${item.summary.toTest} to test` : "",
@@ -1660,7 +1663,24 @@ async function items(sub, allArgs) {
       (entry) => entry.id === ref || `#${entry.number}` === ref || String(entry.number) === ref,
     );
     if (!item) fail(`No item ${ref} in this chat.\n${usage}`);
-    return say(planPrompt(item, { chat }));
+    if (positional[1] !== "off") return say(planPrompt(item, { chat }));
+    // The way back out: drop the plan, keep Rigo's text; the next brief is the usual one.
+    if (!hasPlan(item))
+      return say(`#${item.number} has no plan: its brief is already the usual one.`);
+    const off = await call(path, {
+      method: "POST",
+      body: JSON.stringify({
+        op: "update",
+        item: ref,
+        details: withoutPlan(item.details),
+        by: "agent",
+        actor: options.as || process.env.T3CODE_THREAD_ID || undefined,
+      }),
+    });
+    if (off.status !== 200) fail(off.body?.error ?? `The hub answered ${off.status}.`);
+    return say(
+      `Plan off for #${item.number}: its details are back to Rigo's text and the next brief is the usual one.${item.helper ? ` A helper is on it (${item.helper.thread}): send it the new brief (items brief ${item.number} …) so it stops working the plan.` : ""}`,
+    );
   }
   if (sub === "brief") {
     const answer = await call(`${path}?reader=agent`);
