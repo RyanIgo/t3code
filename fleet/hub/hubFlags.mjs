@@ -18,6 +18,8 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
+  // A repo's named public test sites (precon-next) take test cards like a preview.
+  testSites: "2a8c4e0033d5",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */

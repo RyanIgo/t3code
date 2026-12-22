@@ -137,7 +137,7 @@ import {
   modeOf,
   WAKE_KEEP_MS,
 } from "./workItems.mjs";
-import { DEFAULT_LIVE_APPS } from "./liveCheck.mjs";
+import { DEFAULT_LIVE_APPS, DEFAULT_TEST_SITES } from "./liveCheck.mjs";
 import {
   followUpInstallOk,
   markInstalled,
@@ -1122,6 +1122,25 @@ const productionHosts = () => {
     }
   }
   return hosts;
+};
+
+// The repos' public test sites (liveCheck.mjs, plus data/test-sites.json), which test cards
+// may point at like a preview. Off with its flag: every public host is production again.
+const testHosts = () => {
+  if (!HUB_FLAGS.testSites) return [];
+  let sites = DEFAULT_TEST_SITES;
+  try {
+    sites = {
+      ...DEFAULT_TEST_SITES,
+      ...JSON.parse(NodeFS.readFileSync(NodePath.join(DATA_ROOT, "test-sites.json"), "utf8")),
+    };
+  } catch {
+    // no extra sites
+  }
+  return Object.values(sites)
+    .flat()
+    .map((site) => String(site).trim())
+    .filter(Boolean);
 };
 
 async function readNotesDocument() {
@@ -2949,6 +2968,7 @@ function applyItemsWrite(
     owner: threadId,
     repoBusy: body?.op === "deploy-start" ? repoDeploying(doc, threadId) : null,
     productionHosts: productionHosts(),
+    testHosts: testHosts(),
     role,
     proof,
     repo: proofSetup(doc, threadId).repo,
@@ -3157,6 +3177,7 @@ function answerTwins(doc, twins, { at, by, id }) {
         actor: twin.threadId,
         owner: twin.threadId,
         productionHosts: productionHosts(),
+        testHosts: testHosts(),
         role: RULES_ON ? "rigo" : null,
         handoffs: HANDOFFS_ON,
         hubFlags: HUB_FLAGS,

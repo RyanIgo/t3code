@@ -5,3 +5,11 @@
 export const DEFAULT_LIVE_APPS = {
   "cfevans/cfe-drawings": "https://precon.cfevans.com/healthz",
 };
+
+/**
+ * A repo's public test sites, which test cards may point at like a preview. The hub's
+ * data/test-sites.json adds or overrides entries.
+ */
+export const DEFAULT_TEST_SITES = {
+  "cfevans/cfe-drawings": ["precon-next.cfevans.com"],
+};

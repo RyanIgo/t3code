@@ -114,4 +114,42 @@ describe("test cards name their build and preview (#82)", () => {
     expect(isProductionUrl("https://precon.cfevans.com/")).toBe(true);
     expect(isProductionUrl("https://box.ts.net/", ["box"])).toBe(true);
   });
+
+  it("takes a card on a repo's named public test site, and keeps it a preview card (#207)", () => {
+    const hosts = {
+      productionHosts: ["precon.cfevans.com"],
+      testHosts: ["precon-next.cfevans.com"],
+    };
+    const result = changeItems(
+      item(),
+      card({ build: "a1b2c3d", preview: "https://precon-next.cfevans.com/jobs/4" }),
+      ctx(hosts),
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.comment.type).not.toBe("post-release");
+    // Without the test site (flag off), the same link is production.
+    expect(
+      changeItems(
+        item(),
+        card({ build: "a1b2c3d", preview: "https://precon-next.cfevans.com/jobs/4" }),
+        ctx({ productionHosts: ["precon.cfevans.com"] }),
+      ).error,
+    ).toMatch(/is production/);
+  });
+
+  it("a test site never lets a live host or another public host through (#207)", () => {
+    const tests = ["precon-next.cfevans.com"];
+    expect(isProductionUrl("https://PRECON-NEXT.cfevans.com/", [], tests)).toBe(false);
+    expect(isProductionUrl("https://precon.cfevans.com/", ["precon.cfevans.com"], tests)).toBe(
+      true,
+    );
+    expect(isProductionUrl("https://x.precon-next.cfevans.com/", [], tests)).toBe(true);
+    expect(
+      isProductionUrl(
+        "https://precon.cfevans.com/",
+        ["precon.cfevans.com"],
+        ["precon.cfevans.com"],
+      ),
+    ).toBe(true);
+  });
 });

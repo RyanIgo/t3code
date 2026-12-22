@@ -175,15 +175,16 @@ const images = (list) =>
     : [];
 const isAgent = (by) => by === "agent";
 
-// #82: every test card names the build it checks and the preview it runs on. Production hosts:
+// Every test card names the build it checks and the preview it runs on. Production hosts:
 // the live hub (`t3-hub`, any domain) plus the apps' live hosts the server passes in. A link to
-// a public host counts as production too; previews run on localhost or the tailnet.
+// a public host counts as production too, unless a repo named it a test site; previews
+// run on localhost or the tailnet.
 export const DEFAULT_PRODUCTION_HOSTS = ["t3-hub"];
 const BUILD = /^[0-9a-f]{7,40}$/i;
 const TAILNET_V4 = /^(?:100)\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/;
 
 /** Whether a test card's link points at production rather than a preview. */
-export function isProductionUrl(raw, productionHosts = []) {
+export function isProductionUrl(raw, productionHosts = [], testHosts = []) {
   let url;
   try {
     url = new URL(raw);
@@ -193,6 +194,7 @@ export function isProductionUrl(raw, productionHosts = []) {
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   const named = [...DEFAULT_PRODUCTION_HOSTS, ...productionHosts].map((h) => h.toLowerCase());
   if (named.some((name) => host === name || host.startsWith(`${name}.`))) return true;
+  if (testHosts.some((name) => host === name.toLowerCase())) return false;
   if (isLoopback(host)) return false;
   if (host.endsWith(".ts.net")) return false;
   const v4 = TAILNET_V4.exec(host);
@@ -211,7 +213,7 @@ const deployedItem = (state, item) =>
  * A test card's build (commit) and preview link, or the error saying what's missing. `previous`
  * is the card being replaced (its values stand unless the body changes them).
  */
-function testTarget(state, item, body, previous, productionHosts) {
+function testTarget(state, item, body, previous, productionHosts, testHosts) {
   const build = "build" in body ? clip(body.build, 40) : (previous?.build ?? "");
   const preview = "preview" in body ? clip(body.preview, MAX.field) : (previous?.preview ?? "");
   const missing = [];
@@ -228,7 +230,7 @@ function testTarget(state, item, body, previous, productionHosts) {
   }
   if (!url || (url.protocol !== "http:" && url.protocol !== "https:"))
     return { error: `--preview is a link (http:// or https://), not "${preview}".` };
-  if (isProductionUrl(preview, productionHosts) && !deployedItem(state, item))
+  if (isProductionUrl(preview, productionHosts, testHosts) && !deployedItem(state, item))
     return {
       error: `${url.host} is production, and #${item.number} isn't in a deployed release batch. Point the card at the preview (the dev branch's test build) instead.`,
     };
@@ -243,8 +245,8 @@ function setCardCheck(card, { check, unchecked, screen }) {
 }
 
 /** A card on the live app is post-release; one moved back to a preview no longer is. */
-function setPostRelease(card, productionHosts) {
-  if (isProductionUrl(card.preview, productionHosts)) card.type = "post-release";
+function setPostRelease(card, productionHosts, testHosts) {
+  if (isProductionUrl(card.preview, productionHosts, testHosts)) card.type = "post-release";
   else if (card.type === "post-release") delete card.type;
 }
 
@@ -1306,6 +1308,8 @@ function changeItemsOnce(current, body, context) {
     owner = null,
     repoBusy = null,
     productionHosts = [],
+    // Repos' public test sites (hosts), which cards may point at like a preview.
+    testHosts = [],
     role = null,
     proof = null,
     // The chat's GitHub repo ("owner/name"), for commit links in an Allow ask.
@@ -1705,7 +1709,7 @@ function changeItemsOnce(current, body, context) {
       if (BLOCK_WHERE.includes(body.where)) comment.where = body.where;
     }
     if (kind === "test") {
-      const target = testTarget(state, item, body, null, productionHosts);
+      const target = testTarget(state, item, body, null, productionHosts, testHosts);
       if (target.error) return { error: target.error };
       comment.build = target.build;
       comment.preview = target.preview;
@@ -1723,7 +1727,7 @@ function changeItemsOnce(current, body, context) {
       setCardCheck(comment, checked);
       // A card on the live app is post-release (it's already live: the hub refuses one
       // before the deploy); a preview card stays as it was.
-      setPostRelease(comment, productionHosts);
+      setPostRelease(comment, productionHosts, testHosts);
     }
     // #8: whether the check can be done on the phone or needs a computer; unsaid, the phone guesses.
     if (kind === "test" && BLOCK_WHERE.includes(body.where)) comment.where = body.where;
@@ -2268,7 +2272,7 @@ function changeItemsOnce(current, body, context) {
     } else {
       const text = "text" in body ? clip(body.text, MAX.text) : test.text;
       if (!text) return { error: "A test card needs what to check." };
-      const target = testTarget(state, item, body, test, productionHosts);
+      const target = testTarget(state, item, body, test, productionHosts, testHosts);
       if (target.error) return { error: target.error };
       const where = BLOCK_WHERE.includes(body.where) ? body.where : test.where;
       // An older check says nothing about the new version: its record and picture go to history.
@@ -2301,7 +2305,7 @@ function changeItemsOnce(current, body, context) {
       setCardCheck(test, checked);
       test.build = target.build;
       test.preview = target.preview;
-      setPostRelease(test, productionHosts);
+      setPostRelease(test, productionHosts, testHosts);
       if ("pass" in body) test.pass = optional(body.pass, MAX.field);
       Object.assign(test, cardContext(body));
       test.editedAt = at;
