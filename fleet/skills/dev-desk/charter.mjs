@@ -25,7 +25,7 @@ export function charterPrompt(feature, { chat } = {}) {
   const at = `--chat ${chat}`;
   return [
     `Charter the feature: ${feature}`,
-    "Goal: one page Rigo reads in two minutes, then milestones an agent works through with 3-4 check-ins for him a day.",
+    "Goal: one page Rigo reads in two minutes, then milestones an agent works through with three check-ins for him a day (9:00, 12:30, 4:00).",
     "",
     "Steps:",
     "1. Read the repo's CLAUDE.md, its page (objectives, backlog) and the code the feature touches.",
