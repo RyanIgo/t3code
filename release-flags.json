@@ -57,7 +57,7 @@
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
     "2a8c4e0033d5": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Test cards may point at a repo's named public test site (Precon's precon-next.cfevans.com) like a preview; other public addresses stay production",
       "item": "#207 Test cards refuse Precon's test site precon-next as production"
     }
