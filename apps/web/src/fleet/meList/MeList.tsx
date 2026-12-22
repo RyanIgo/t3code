@@ -18,7 +18,6 @@ import { backAt, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { usePhoneFixes } from "../phoneTabs/phoneFixes";
-import { useReleaseFlag } from "../releaseFlags";
 import { useScreenNow } from "../useScreenNow";
 import { timeAgo } from "../workItems/workItems";
 import { useRepoLinks } from "../useRepoLinks";
@@ -36,9 +35,6 @@ import { useMeView } from "./useMeView";
 const PINNED = "sticky -mx-1 bg-inherit px-1";
 const PINNED_CHAT = cn(PINNED, "top-0 z-20");
 const PINNED_ITEM = cn(PINNED, "top-10 z-10");
-/** items an agent put at Waiting on Rigo with nothing asked show under Stuck with an agent. */
-const WAIT_FLAG = "e735c84dceb8";
-
 /**
  * Fleet fork: the Me list. Everything waiting on Rigo as cards he answers in place, by chat and
  * then by work item, filtered by what to do (Fix, Approve, Answer, Test) or one chat. The phone's
@@ -54,9 +50,7 @@ export function MeList(props: {
   readonly onOpenLarge?: ((key: string) => void) | undefined;
 }) {
   const { computer } = props;
-  const { view, stuck: allStuck } = useMeView(props.rows);
-  const waitOn = useReleaseFlag(WAIT_FLAG);
-  const stuck = waitOn ? allStuck : allStuck.filter((row) => row.waiting === undefined);
+  const { view, stuck } = useMeView(props.rows);
   const waitingIn = new Set(
     props.rows.flatMap((row) => (row.kind === "chat" ? [row.threadId] : [])),
   );
@@ -154,7 +148,7 @@ export function MeList(props: {
           ))}
         </div>
       ) : null}
-      {stuck.length > 0 ? <StuckSection rows={stuck} onOpen={openStuck} waitOn={waitOn} /> : null}
+      {stuck.length > 0 ? <StuckSection rows={stuck} onOpen={openStuck} /> : null}
       {computer ? null : <ChatPopup chat={popup} onClose={() => setPopup(null)} />}
     </section>
   );
@@ -167,16 +161,13 @@ export function MeList(props: {
 function StuckSection(props: {
   readonly rows: ReadonlyArray<StuckItem>;
   readonly onOpen: (row: StuckItem) => void;
-  readonly waitOn: boolean;
 }) {
   const now = useScreenNow();
   return (
     <div className="flex flex-col gap-1.5 pt-2" data-me-section="stuck">
       <h3 className="text-xs font-semibold">
         Stuck with an agent{" "}
-        <span className="font-normal text-muted-foreground">
-          {props.waitOn ? "· nothing asked of you" : "· at Test with nothing for you to do"}
-        </span>
+        <span className="font-normal text-muted-foreground">· nothing asked of you</span>
       </h3>
       {props.rows.map((row) => (
         <button
@@ -193,7 +184,7 @@ function StuckSection(props: {
             {[
               row.chat ?? row.app,
               row.waiting === undefined
-                ? `${props.waitOn ? "at Test, " : ""}no change ${timeAgo(row.since, now)}`
+                ? `at Test, no change ${timeAgo(row.since, now)}`
                 : `Waiting on you ${timeAgo(row.since, now)}, nothing asked`,
             ]
               .filter(Boolean)

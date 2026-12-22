@@ -303,7 +303,7 @@ const HUB_FLAGS = hubFlags({
 setStatusRule({
   marks: HUB_FLAGS.oneStatus,
   testGuard: true,
-  waitGuard: HUB_FLAGS.waitOnRigo,
+  waitGuard: true,
 });
 // passed, live items go to Done by the hub, with the flag on.
 setDoneWhenLive(true);
@@ -2585,7 +2585,7 @@ function needsOptions(doc) {
     // a prompt in T3.
     rules: true,
     stuck: true,
-    stuckWaiting: HUB_FLAGS.waitOnRigo,
+    stuckWaiting: true,
     waiting: waitingChats(doc),
     clean: true,
     tickets: Object.values(doc.tickets ?? {}),

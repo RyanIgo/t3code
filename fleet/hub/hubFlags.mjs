@@ -20,7 +20,6 @@ export const HUB_FLAG_IDS = {
   cardRules: "aa01bc03123c_rules",
   // A repo's named public test sites (precon-next) take test cards like a preview.
   // no agent Waiting on Rigo with nothing asked; items already there show on his Me list.
-  waitOnRigo: "e735c84dceb8",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */
