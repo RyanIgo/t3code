@@ -1129,9 +1129,8 @@ const productionHosts = () => {
 };
 
 // The repos' public test sites (liveCheck.mjs, plus data/test-sites.json), which test cards
-// may point at like a preview. Off with its flag: every public host is production again.
+// may point at like a preview.
 const testHosts = () => {
-  if (!HUB_FLAGS.testSites) return [];
   let sites = DEFAULT_TEST_SITES;
   try {
     sites = {

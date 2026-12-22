@@ -19,7 +19,6 @@ export const HUB_FLAG_IDS = {
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
   // A repo's named public test sites (precon-next) take test cards like a preview.
-  testSites: "2a8c4e0033d5",
   // no agent Waiting on Rigo with nothing asked; items already there show on his Me list.
   waitOnRigo: "e735c84dceb8",
 };

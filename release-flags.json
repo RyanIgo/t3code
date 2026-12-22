@@ -55,11 +55,6 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
-    },
-    "2a8c4e0033d5": {
-      "stage": "everyone",
-      "what": "Test cards may point at a repo's named public test site (Precon's precon-next.cfevans.com) like a preview; other public addresses stay production",
-      "item": "#207 Test cards refuse Precon's test site precon-next as production"
     }
   }
 }
