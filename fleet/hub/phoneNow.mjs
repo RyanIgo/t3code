@@ -21,6 +21,7 @@ import {
   itemSummary,
   openChatAsks,
   stuckSince,
+  waitingOnRigo,
   withAsks,
   withDevThread,
 } from "./workItems.mjs";
@@ -157,6 +158,16 @@ export function needsView(
         ? { id: item.id, number: item.number, title: item.title, general: true }
         : { id: item.id, number: item.number, title: item.title };
       if (HOLD_STATUSES.includes(item.status)) {
+        // an agent's Waiting on Rigo hides it from him, so it shows as stuck with that agent.
+        const onRigo = options.stuckWaiting === true ? waitingOnRigo(item) : null;
+        if (onRigo)
+          stuck.push({
+            id: `${threadId}:${item.id}`,
+            ...where,
+            item: ref,
+            since: onRigo.since,
+            waiting: onRigo.reason,
+          });
         held.push({
           id: `${threadId}:${item.id}`,
           ...where,

@@ -676,11 +676,17 @@ function unhold(item, status) {
 let marksWaitOnRigo = false;
 // an agent can't move an item to Test with nothing open for Rigo.
 let testNeedsRigo = false;
+// an agent can't put an item at Waiting on Rigo: Waiting hides it from his Needs you.
+let waitNeedsAsk = false;
 
-/** The hub's status flags, set once at start: open marks make an item Rigo's; Test needs him. */
-export function setStatusRule({ marks, testGuard = false }) {
+/**
+ * The hub's status flags, set once at start: open marks make an item Rigo's; Test needs him;
+ * Waiting on him needs a question instead.
+ */
+export function setStatusRule({ marks, testGuard = false, waitGuard = false }) {
   marksWaitOnRigo = marks === true;
   testNeedsRigo = testGuard === true;
+  waitNeedsAsk = waitGuard === true;
 }
 
 /** Mockups and sheets on the item still waiting for Rigo's marks. */
@@ -761,6 +767,24 @@ export function stuckSince(item, nowMs) {
   if (item.status !== "test" || item.stashed || item.general || !nothingForRigo(item)) return null;
   const since = item.updatedAt ?? item.createdAt ?? "";
   return since && nowMs - Date.parse(since) >= STUCK_AFTER_MS ? since : null;
+}
+
+// A Waiting reason that puts the wait on Rigo: "On Rigo: …", "Rigo's approval of …", "waiting for
+// Rigo to …", "go-ahead asked in chat". A mention alone ("despite Rigo's Allow") is not one.
+const ON_RIGO =
+  /\b(?:on|for|from)\s+(?:Rigo|you)\b|\bRigo(?:'s)?\s+(?:to\s+)?(?:approv|go-?ahead|answer|ok\b|okay|decid|decision|sign|review|call\b|word\b|reply|mark|confirm|test|try|close)|\bgo-?ahead\b/i;
+
+/** Whether a Waiting reason says the item waits on Rigo. */
+export const waitsOnRigo = (reason) => typeof reason === "string" && ON_RIGO.test(reason);
+
+/**
+ * an agent's item at Waiting on Rigo: Waiting hides it from his Needs you, so nothing is asked of
+ * him and it sits with its agent. Its reason and since when.
+ */
+export function waitingOnRigo(item) {
+  if (item.status !== "waiting" || item.stashed || item.general) return null;
+  if (!isAgent(item.hold?.by) || !waitsOnRigo(item.hold?.reason)) return null;
+  return { since: item.hold.at ?? item.updatedAt ?? "", reason: item.hold.reason };
 }
 
 /** Whose move the item is (ITEM_MOVES); `needsYou` from itemSummary when already known. */
@@ -1583,6 +1607,11 @@ function changeItemsOnce(current, body, context) {
       const hidden = heldAway(item);
       if (hidden) return { error: hidden };
     }
+    // Waiting hides the item from Rigo, so a wait on him is a question he never sees.
+    if (waitNeedsAsk && isAgent(by) && body.status === "waiting" && waitsOnRigo(reason))
+      return {
+        error: `#${item.number} can't wait on Rigo: Waiting hides it from his Needs you, so he'd never see it. Ask him instead (items ask ${item.number} "<question>" "<label>: <what it does>" …), or raise it (items block ${item.number} question "<what you need>"), and leave the item where he sees it. If he only has to try it or close it, post a test card (items test ${item.number} …). Waiting is for someone or something else.`,
+      };
     // Test is for Rigo; an agent moving an item there leaves him something to do.
     if (
       testNeedsRigo &&

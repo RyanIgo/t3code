@@ -429,5 +429,30 @@ it("lists items stuck with an agent apart, outside the number (#204)", async () 
   await expect.element(screen.getByRole("heading", { name: /^Stuck with an agent/ })).toBeVisible();
   const row = screen.getByRole("button", { name: /#9.*Retry failed loads/ });
   await expect.element(row).toBeVisible();
-  await expect.element(row.getByText(/Warehouse: nightly sync · no change/)).toBeVisible();
+  await expect.element(row.getByText(/Warehouse: nightly sync · .*no change/)).toBeVisible();
+});
+
+it("lists an item an agent left waiting on Rigo with nothing asked (#206)", async () => {
+  using _stub = await hub([], [], {
+    stuck: [
+      {
+        id: "t8:i12",
+        threadId: "t8",
+        environmentId: "e1",
+        chat: "Precon: charters",
+        app: "Precon",
+        item: { id: "i12", number: 12, title: "Milestone M4" },
+        since: "2026-12-17T08:00:00.000Z",
+        waiting: "Rigo's approval of charter #8",
+      },
+    ],
+  });
+  await using screen = await render(list());
+  await expect.element(screen.getByRole("heading", { name: "Waiting on you 0" })).toBeVisible();
+  await expect.element(screen.getByText("· nothing asked of you")).toBeVisible();
+  const row = screen.getByRole("button", { name: /#12.*Milestone M4/ });
+  await expect
+    .element(row.getByText(/Precon: charters · Waiting on you .*nothing asked/))
+    .toBeVisible();
+  await expect.element(row.getByText("“Rigo's approval of charter #8”")).toBeVisible();
 });

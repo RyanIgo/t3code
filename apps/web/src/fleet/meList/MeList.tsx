@@ -18,6 +18,7 @@ import { backAt, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { usePhoneFixes } from "../phoneTabs/phoneFixes";
+import { useReleaseFlag } from "../releaseFlags";
 import { useScreenNow } from "../useScreenNow";
 import { timeAgo } from "../workItems/workItems";
 import { useRepoLinks } from "../useRepoLinks";
@@ -35,7 +36,8 @@ import { useMeView } from "./useMeView";
 const PINNED = "sticky -mx-1 bg-inherit px-1";
 const PINNED_CHAT = cn(PINNED, "top-0 z-20");
 const PINNED_ITEM = cn(PINNED, "top-10 z-10");
-/** items at Test with nothing for Rigo show under Stuck with an agent. */
+/** items an agent put at Waiting on Rigo with nothing asked show under Stuck with an agent. */
+const WAIT_FLAG = "e735c84dceb8";
 
 /**
  * Fleet fork: the Me list. Everything waiting on Rigo as cards he answers in place, by chat and
@@ -52,7 +54,9 @@ export function MeList(props: {
   readonly onOpenLarge?: ((key: string) => void) | undefined;
 }) {
   const { computer } = props;
-  const { view, stuck } = useMeView(props.rows);
+  const { view, stuck: allStuck } = useMeView(props.rows);
+  const waitOn = useReleaseFlag(WAIT_FLAG);
+  const stuck = waitOn ? allStuck : allStuck.filter((row) => row.waiting === undefined);
   const waitingIn = new Set(
     props.rows.flatMap((row) => (row.kind === "chat" ? [row.threadId] : [])),
   );
@@ -150,19 +154,20 @@ export function MeList(props: {
           ))}
         </div>
       ) : null}
-      {stuck.length > 0 ? <StuckSection rows={stuck} onOpen={openStuck} /> : null}
+      {stuck.length > 0 ? <StuckSection rows={stuck} onOpen={openStuck} waitOn={waitOn} /> : null}
       {computer ? null : <ChatPopup chat={popup} onClose={() => setPopup(null)} />}
     </section>
   );
 }
 
 /**
- * items an agent left at Test with nothing for Rigo. Not counted: they are the agent's to
- * move. Each clears once its agent posts a card, records a wait or moves it.
+ * items an agent left at Test, or at Waiting on Rigo, with nothing for him. Not counted:
+ * they are the agent's to move. Each clears once its agent asks, posts a card or moves it.
  */
 function StuckSection(props: {
   readonly rows: ReadonlyArray<StuckItem>;
   readonly onOpen: (row: StuckItem) => void;
+  readonly waitOn: boolean;
 }) {
   const now = useScreenNow();
   return (
@@ -170,7 +175,7 @@ function StuckSection(props: {
       <h3 className="text-xs font-semibold">
         Stuck with an agent{" "}
         <span className="font-normal text-muted-foreground">
-          · at Test with nothing for you to do
+          {props.waitOn ? "· nothing asked of you" : "· at Test with nothing for you to do"}
         </span>
       </h3>
       {props.rows.map((row) => (
@@ -185,10 +190,18 @@ function StuckSection(props: {
             <span className="min-w-0 truncate">{row.item.title}</span>
           </span>
           <span className="truncate text-xs text-muted-foreground">
-            {[row.chat ?? row.app, `no change ${timeAgo(row.since, now)}`]
+            {[
+              row.chat ?? row.app,
+              row.waiting === undefined
+                ? `${props.waitOn ? "at Test, " : ""}no change ${timeAgo(row.since, now)}`
+                : `Waiting on you ${timeAgo(row.since, now)}, nothing asked`,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </span>
+          {row.waiting === undefined ? null : (
+            <span className="truncate text-xs text-muted-foreground">“{row.waiting}”</span>
+          )}
         </button>
       ))}
     </div>

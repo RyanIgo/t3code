@@ -300,7 +300,11 @@ const HUB_FLAGS = hubFlags({
   env: process.env,
 });
 // marks waiting on Rigo count as his move on every screen, with the flag on.
-setStatusRule({ marks: HUB_FLAGS.oneStatus, testGuard: true });
+setStatusRule({
+  marks: HUB_FLAGS.oneStatus,
+  testGuard: true,
+  waitGuard: HUB_FLAGS.waitOnRigo,
+});
 // passed, live items go to Done by the hub, with the flag on.
 setDoneWhenLive(true);
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
@@ -2582,6 +2586,7 @@ function needsOptions(doc) {
     // a prompt in T3.
     rules: true,
     stuck: true,
+    stuckWaiting: HUB_FLAGS.waitOnRigo,
     waiting: waitingChats(doc),
     clean: true,
     tickets: Object.values(doc.tickets ?? {}),

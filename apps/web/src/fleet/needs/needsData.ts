@@ -284,8 +284,17 @@ const Held = Schema.Struct({
   at: Schema.String,
 });
 
-/** an item at Test with nothing for Rigo and no change since `since`. */
-const Stuck = Schema.Struct({ id: Schema.String, ...Where, item: ItemRef, since: Schema.String });
+/**
+ * an item at Test with nothing for Rigo and no change since `since`; or one an agent put
+ * at Waiting on him, `waiting` its reason, nothing asked.
+ */
+const Stuck = Schema.Struct({
+  id: Schema.String,
+  ...Where,
+  item: ItemRef,
+  since: Schema.String,
+  waiting: Schema.optional(Schema.String),
+});
 
 /**
  * #99: the one Needs you read, for the computer and the phone. Everything past the list itself
