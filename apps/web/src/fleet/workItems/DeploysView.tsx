@@ -33,6 +33,9 @@ export const DEPLOYS_ID = "deploys";
 
 /** Deploy next while a deploy runs, the reason beside a gray button, installs after done. */
 const DEPLOY_NEXT_FLAG = "7d8fb1a9be75";
+/** A release with nothing for Rigo to see ships without his press. */
+const AUTO_RELEASE_FLAG = "05fa133b63c7";
+const AUTO_LINE = "Shipped by itself: every item is plumbing, confirmed by the auditor.";
 
 const STATUS_LABEL: Record<DeployStatus, string> = {
   requested: "asked for",
@@ -402,6 +405,7 @@ export function DeploysView(props: {
   const waiting = readyToRelease(props.items, { releaseReady: props.releaseReady ?? null });
   // The hub's own flag too: a hub without it refuses a press while a deploy runs.
   const nextOn = useReleaseFlag(DEPLOY_NEXT_FLAG) && props.deployNext;
+  const autoOn = useReleaseFlag(AUTO_RELEASE_FLAG);
   const buttons = deployButtons({
     deploys: props.deploys,
     gate: props.gate,
@@ -573,6 +577,9 @@ export function DeploysView(props: {
               </Button>
             ) : null}
           </div>
+          {autoOn && open.auto ? (
+            <p className="mt-1 text-xs text-muted-foreground">{AUTO_LINE}</p>
+          ) : null}
           {open.steps.length === 0 ? (
             <p className="mt-1 text-xs text-muted-foreground">
               Waiting for the agent to start
@@ -637,6 +644,9 @@ export function DeploysView(props: {
                       : ""}
                   </span>
                 </div>
+                {autoOn && deploy.auto ? (
+                  <p className="mt-1 text-muted-foreground">{AUTO_LINE}</p>
+                ) : null}
                 {deploy.summary ? <p className="mt-1">{deploy.summary}</p> : null}
                 {nextOn
                   ? deploy.followUps.map(({ machine, installedAt }) => (

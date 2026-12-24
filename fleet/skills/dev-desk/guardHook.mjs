@@ -527,7 +527,7 @@ const REASONS = {
   spoke:
     "Blocked: only Rigo's own T3 window tells the hub what he typed or answered, and the machine's key isn't for agents to read or use. Ask on his Needs you list; he presses the button or types it himself.",
   approve:
-    "Blocked: only Rigo approves or declines a release batch, on the hub's Deploys view. Propose it (items release propose) and tell him it's waiting; with the rolling release, passed items are already on it and he presses Deploy.",
+    "Blocked: only Rigo approves or declines a release batch, on the hub's Deploys view. Propose it (items release propose) and tell him it's waiting; with the rolling release, passed items are already on it and he presses Deploy. A release of only plumbing items the auditor confirmed is approved by the hub itself (#209): it wakes you.",
 };
 
 /** The approved release batch this chat can deploy under, from its Work Items (GET view). */

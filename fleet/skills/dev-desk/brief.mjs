@@ -320,7 +320,9 @@ export function releaseBrief(batch, { chat, steps = null, worktree = null } = {}
   const items = (batch.items ?? []).map((n) => `#${n}`).join(", ");
   const lines = [
     `You are the release helper for release batch #${batch.number} (id ${batch.id}) of the dev thread ${chat}.`,
-    `Rigo approved it: ${batch.summary} (${items || "no items"}).`,
+    batch.auto
+      ? `It ships by itself (#209): every item is plumbing, checked by its agent and confirmed by the auditor, so Rigo pressed nothing: ${batch.summary} (${items || "no items"}). If the release changes a migration or production data, login, permissions or security, secrets, hosting or cost, it still needs his go-ahead: record it with deploy step "Stopped: <why>", stop, and report to the dev thread.`
+      : `Rigo approved it: ${batch.summary} (${items || "no items"}).`,
     release
       ? `Deploy it from release branch ${release.branch} at ${release.commit}${release.flags?.length ? ` (flags on: ${release.flags.join(", ")})` : ""}.`
       : "Its release branch isn't cut: stop and tell the dev thread (items release cut).",
@@ -381,7 +383,7 @@ export function nextReleaseLines(next) {
   if (!next) return [];
   const list = (numbers) => numbers.map((n) => `#${n}`).join(", ");
   return [
-    `Next: Release ${next.number}: ${next.items.length ? list(next.items) : "nothing has passed yet"} · ships when Rigo presses Deploy`,
+    `Next: Release ${next.number}: ${next.items.length ? list(next.items) : "nothing has passed yet"} · ${next.auto ? "ships by itself (all plumbing, auditor-confirmed)" : "ships when Rigo presses Deploy"}`,
     ...(next.out?.length ? [`  Rigo left out: ${list(next.out)}`] : []),
     ...(next.earlier?.length
       ? [

@@ -293,8 +293,9 @@ export function needsList(workItems, chats, nowMs, apps = new Map(), extra = [],
       );
     }
     // #68: a release batch the dev thread proposed waits on Rigo's Approve, on the phone too.
+    // One that ships by itself asks nothing of him.
     const next = nextReady(state ?? {});
-    if (next && !putAway(state, nextKey(next.number), next))
+    if (next && !next.auto && !putAway(state, nextKey(next.number), next))
       put(
         withType(
           {
