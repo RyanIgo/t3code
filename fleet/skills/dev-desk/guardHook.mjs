@@ -726,8 +726,7 @@ export function findingCleared(finding, view, nowMs) {
   if (finding.merge && finding.deploys === false) return true;
   if (!view) return undefined;
   if (ROLE_RULES.has(finding.rule)) return roleCleared(finding, view);
-  // A chat the hub doesn't know (no thread id) has no flags; the rule waits for its release.
-  if (finding.rule === "secrets") return !view.hubFlags?.secretsGuard;
+  if (finding.rule === "secrets") return false;
   if (finding.rule === "reinstall")
     return batchCleared(view) !== null || recentlyDeployed(view, nowMs);
   // #84: or the batch named is one a dev thread handed this chat as its release helper.
@@ -735,12 +734,10 @@ export function findingCleared(finding, view, nowMs) {
 }
 
 /**
- * Whether this chat's role allows an environment or data-loss finding. Off until the hub's
- * roleContracts flag is on. Only the developer agent (or its helper) may: any environment
+ * Whether this chat's role allows an environment or data-loss finding. Only the developer agent (or its helper) may: any environment
  * change, and data loss only in a sandbox the command names.
  */
 export function roleCleared(finding, view) {
-  if (!view?.hubFlags?.roleContracts) return true;
   if (view.agentMode !== "developer") return false;
   return finding.rule === "environment" || finding.sandbox === true;
 }

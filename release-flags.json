@@ -55,21 +55,6 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
-    },
-    "05fa133b63c7": {
-      "stage": "everyone",
-      "what": "A release whose items are all plumbing, each confirmed by the auditor, ships without a Deploy press; Rigo sees a line on Deploys, nothing on Needs you",
-      "item": "#209 Releases with nothing to see ship by themselves"
-    },
-    "e88b3120392f": {
-      "stage": "everyone",
-      "what": "Each repo agent works its own way: only the developer agent makes or removes environments, and commands that delete or drop data run only against its sandbox",
-      "item": "#211 Three ways of working: front-end fast on production data, developer autonomous in a sandbox, maintenance through CI"
-    },
-    "7efd47c38fdc": {
-      "stage": "everyone",
-      "what": "Agents can't print the machine's settings: the guard stops environment dumps (env, printenv, set) and printing a variable whose name ends in TOKEN, KEY or SECRET; names and lengths stay allowed",
-      "item": "#212 Agents can't print the machine's settings, so keys don't land in transcripts"
     }
   }
 }

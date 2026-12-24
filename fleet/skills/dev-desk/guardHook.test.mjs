@@ -418,10 +418,9 @@ describe("#84: a release helper may release only the batch its dev thread handed
 });
 
 describe("#211: each repo agent's role rules", () => {
-  const view = (agentMode, roleContracts = true) => ({
+  const view = (agentMode) => ({
     batches: [],
     deploys: [],
-    hubFlags: { roleContracts },
     agentMode,
   });
   const decide = (command, chatView) =>
@@ -478,9 +477,7 @@ describe("#211: each repo agent's role rules", () => {
     ).toBeNull();
   });
 
-  it("stays off until the hub turns the flag on, and fails closed when the hub can't be asked", () => {
-    expect(decide('psql -c "truncate jobs"', view("frontend", false))).toBeNull();
-    expect(decide("doctl databases db create c1 x", { batches: [], deploys: [] })).toBeNull();
+  it("fails closed when the hub can't be asked", () => {
     expect(decide('psql -c "truncate jobs"', null)).toMatch(/hub couldn't be reached/);
   });
 
@@ -492,8 +489,7 @@ describe("#211: each repo agent's role rules", () => {
 });
 
 describe("#212: no environment dumps or secret values in the transcript", () => {
-  const on = { batches: [], deploys: [], hubFlags: { secretsGuard: true } };
-  const off = { batches: [], deploys: [], hubFlags: { secretsGuard: false } };
+  const on = { batches: [], deploys: [] };
   const blockedWhenOn = (command) =>
     guardDecision(classify(command), (finding) => findingCleared(finding, on, 0));
 
@@ -577,11 +573,12 @@ describe("#212: no environment dumps or secret values in the transcript", () => 
     expect(blockedWhenOn("env")).toMatch(/\$\{#NAME\}/);
   });
 
-  it("stays dark until its release turns the flag on, and blocks when the hub can't say", () => {
+  it("blocks with or without the hub", () => {
     const decide212 = (view) =>
       guardDecision(classify("env"), (finding) => findingCleared(finding, view, 0));
-    expect(decide212(off)).toBeNull();
-    expect(decide212({ batches: [], deploys: [] })).toBeNull();
+    expect(decide212({ batches: [], deploys: [] })).toMatch(
+      /^Blocked: printing the whole environment/,
+    );
     expect(decide212(null)).toMatch(/^Blocked: printing the whole environment/);
   });
 });
