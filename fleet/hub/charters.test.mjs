@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { CHARTER_MARK as DESK_MARK } from "../skills/dev-desk/charter.mjs";
+import { CHARTER_MARK, charterSpans, checkinChats, checkinDue, planCheckin } from "./charters.mjs";
+
+const DEV = "thread:dev-0001";
+const HELPER = "thread:helper-0002";
+const iso = (ms) => new Date(ms).toISOString();
+// 12:40 in New York (EST, UTC-5).
+const AT_1240 = Date.parse("2026-12-23T17:40:00.000Z");
+
+const charter = (over = {}) => ({
+  id: "c",
+  number: 4,
+  title: "Charter: Precon split",
+  status: "sorted",
+  details: `${CHARTER_MARK}\nOutcome: Precon runs on its own.`,
+  comments: [],
+  ...over,
+});
+const milestone = (number, over = {}) => ({
+  id: `m${number}`,
+  number,
+  title: `M${number - 4} part`,
+  status: "added",
+  details: "Charter: #4\nwhat it delivers",
+  comments: [],
+  ...over,
+});
+const building = (at) => ({ by: "agent", kind: "note", text: "building: start", at });
+const merged = (at) => ({
+  by: "agent",
+  kind: "note",
+  text: "Merged into the dev branch at abc",
+  at,
+});
+
+describe("charters on the hub", () => {
+  it("uses the same mark as the desk's charters", () => {
+    expect(CHARTER_MARK).toBe(DESK_MARK);
+  });
+
+  it("counts a milestone on its helpers from its first check-in to its merge, else on the chat until now", () => {
+    const state = {
+      items: [
+        charter(),
+        milestone(5, {
+          helper: { thread: HELPER },
+          comments: [building("2026-12-21T10:00:00Z"), merged("2026-12-23T12:00:00Z")],
+        }),
+        milestone(6, { comments: [building("2026-12-23T13:00:00Z")] }),
+        milestone(7),
+      ],
+    };
+    expect(charterSpans(state, DEV, 4, AT_1240)).toEqual([
+      {
+        number: 5,
+        threads: [HELPER],
+        from: Date.parse("2026-12-21T10:00:00Z"),
+        to: Date.parse("2026-12-23T12:00:00Z"),
+      },
+      { number: 6, threads: [DEV], from: Date.parse("2026-12-23T13:00:00Z"), to: AT_1240 },
+    ]);
+    expect(charterSpans(state, DEV, 5, AT_1240)).toBeNull();
+  });
+
+  it("a check-in is due for an hour after 9:00, 12:30 and 4:00 New York time", () => {
+    expect(checkinDue(AT_1240)?.time).toBe("12:30");
+    expect(checkinDue(Date.parse("2026-12-23T14:05:00Z"))?.time).toBe("09:00");
+    expect(checkinDue(Date.parse("2026-12-23T21:30:00Z"))?.time).toBe("16:00");
+    expect(checkinDue(Date.parse("2026-12-23T19:00:00Z"))).toBeNull();
+    expect(checkinDue(Date.parse("2026-12-23T13:00:00Z"))).toBeNull();
+  });
+
+  it("wakes the charter's chat once per check-in with its next milestone", () => {
+    const doc = {
+      workItems: {
+        [DEV]: {
+          items: [charter(), milestone(5, { status: "test" }), milestone(6), milestone(7)],
+        },
+      },
+    };
+    const options = { nowMs: AT_1240, canWake: () => true };
+    expect(checkinChats(doc, options)).toEqual([DEV]);
+    expect(planCheckin(doc, DEV, options, iso(AT_1240))).toBe(true);
+    const [wake] = doc.workItems[DEV].phoneWakes;
+    expect(wake.kind).toBe("charter-checkin");
+    expect(wake.text).toContain("Charter check-in (12:30)");
+    expect(wake.text).toContain("next is #6 M2 part (added)");
+    // Not twice for the same check-in; again at the next one.
+    expect(checkinChats(doc, options)).toEqual([]);
+    expect(planCheckin(doc, DEV, options, iso(AT_1240))).toBe(false);
+    const at4 = Date.parse("2026-12-23T21:05:00Z");
+    expect(checkinChats(doc, { ...options, nowMs: at4 })).toEqual([DEV]);
+  });
+
+  it("leaves alone a charter waiting on Rigo, closed, or with nothing to carry on", () => {
+    const due = (items, canWake = () => true) =>
+      checkinChats({ workItems: { [DEV]: { items } } }, { nowMs: AT_1240, canWake });
+    const open = [charter(), milestone(5)];
+    expect(due(open)).toEqual([DEV]);
+    expect(due(open, () => false)).toEqual([]);
+    // Not yet approved: the approval question is still open.
+    expect(
+      due([charter({ comments: [{ kind: "question", text: "Approve?" }] }), milestone(5)]),
+    ).toEqual([]);
+    expect(due([charter({ status: "done" }), milestone(5)])).toEqual([]);
+    expect(
+      due([charter(), milestone(5, { status: "test" }), milestone(6, { status: "done" })]),
+    ).toEqual([]);
+    expect(due([charter({ details: "CHARTER (dropped)" }), milestone(5)])).toEqual([]);
+  });
+});

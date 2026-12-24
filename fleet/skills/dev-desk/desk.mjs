@@ -1697,7 +1697,18 @@ async function items(sub, allArgs) {
       );
     }
     if (!isCharter(item)) fail(`#${item.number} is not a charter.`);
-    if (positional[1] === "status") return say(charterStatus(item, milestonesOf(item, items)));
+    if (positional[1] === "status") {
+      // Agent time from the hub's run history (older hubs: the check-in times).
+      let runTimes = {};
+      if (answer.body.hubFlags?.charterFixes) {
+        const times = await call(`${path}?charterTime=${item.number}`);
+        runTimes =
+          times.status === 200
+            ? { agentMs: times.body?.agentMs ?? {} }
+            : { runTimeError: times.body?.error ?? `the hub answered ${times.status}` };
+      }
+      return say(charterStatus(item, milestonesOf(item, items), runTimes));
+    }
     if (positional[1] === "off") {
       const off = await call(path, {
         method: "POST",

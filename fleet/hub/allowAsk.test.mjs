@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { linkGap, namedLinks } from "./allowAsk.mjs";
+import { linkGap, namedLinks, prAskGap } from "./allowAsk.mjs";
 import { needsList } from "./needs.mjs";
 import { needsView } from "./phoneNow.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
@@ -287,5 +287,45 @@ describe("a thing named by its number or sha needs the link to that one", () => 
   it("a flag id or a chat's id isn't taken for a commit", () => {
     expect(linkGap(["Turn on flag 0123456789ab for everyone?"])).toBeNull();
     expect(linkGap(["Answer chat fff682e6-cfd5-4bc1-956c-9b3b3d7c5048?"])).toBeNull();
+  });
+});
+
+describe("#208: no question asks Rigo to merge or review a PR", () => {
+  const PR = "https://github.com/cfevans/cfe-precon/pull/31";
+  const ask = (text, options = ["Merge: merge it", "Wait: hold it"]) => ({
+    op: "comment",
+    item: 1,
+    kind: "question",
+    type: "question",
+    text,
+    options,
+    rec: options[0].split(":")[0],
+    changes: "What happens next",
+  });
+
+  it("finds a merge or review ask about a PR, by number or by link", () => {
+    expect(prAskGap([`Merge PR #31? ${PR}`])).toMatch(/Rigo doesn't review or merge PRs/);
+    expect(prAskGap([`Ready for your review: ${PR}`])).toMatch(/merge it yourself/);
+    expect(prAskGap(["Review and merge the pull request for the leveling sheet?"])).not.toBeNull();
+    expect(prAskGap([`Turn the Recommendations tab on for everyone? (${PR})`])).toBeNull();
+    expect(prAskGap(["Merge the two lists into one screen?"])).toBeNull();
+  });
+
+  it("the hub refuses one with its flag on, and lets it through with it off", () => {
+    const state = withItem();
+    const body = ask(`Merge PR #31? ${PR}`);
+    const on = run(state, body, 1, null, { hubFlags: { charterFixes: true } });
+    expect(on.error).toMatch(/Rigo doesn't review or merge PRs/);
+    expect(run(state, body, 1, null).error).toBeUndefined();
+    const fine = run(
+      state,
+      ask(`Turn it on for everyone? ${PR}`, ["Yes: on", "No: off"]),
+      1,
+      null,
+      {
+        hubFlags: { charterFixes: true },
+      },
+    );
+    expect(fine.error).toBeUndefined();
   });
 });
