@@ -489,6 +489,9 @@ export function classify(command, depth = 0) {
     if (base === "doctl") {
       const op = ENVIRONMENT_OPS.find(([path]) => path.every((word, at) => rest[at] === word));
       if (op) findings.push({ rule: "environment", what: `${op[1]} (doctl ${op[0].join(" ")})` });
+      // Removing one loses its data: even the developer agent removes only its sandbox.
+      if (op?.[1].startsWith("removing"))
+        findings.push(dataFinding(`${op[1]} (doctl ${op[0].join(" ")})`, text));
       if (rest[0] === "apps" && ["create-deployment", "update", "create"].includes(rest[1]))
         findings.push({
           rule: "release",

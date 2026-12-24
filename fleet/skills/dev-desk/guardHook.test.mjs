@@ -477,6 +477,18 @@ describe("#211: each repo agent's role rules", () => {
     ).toBeNull();
   });
 
+  it("lets the developer agent remove only a sandbox app or database", () => {
+    expect(decide("doctl databases db delete prod-cluster warehouse", view("developer"))).toMatch(
+      /^Blocked/,
+    );
+    expect(decide("doctl apps delete warehouse-api --force", view("developer"))).toMatch(
+      /^Blocked/,
+    );
+    expect(
+      decide("doctl databases db delete prod-cluster warehouse_sandbox", view("developer")),
+    ).toBeNull();
+  });
+
   it("fails closed when the hub can't be asked", () => {
     expect(decide('psql -c "truncate jobs"', null)).toMatch(/hub couldn't be reached/);
   });
