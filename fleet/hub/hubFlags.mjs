@@ -18,6 +18,8 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
+  // A release of only plumbing items, each confirmed by the auditor, ships without a press.
+  autoRelease: "05fa133b63c7",
   // Charters: agent time from the run history, no question asking Rigo to merge or review a
   // PR, and the daily check-ins wake the charter's chat.
   // A repo's named public test sites (precon-next) take test cards like a preview.

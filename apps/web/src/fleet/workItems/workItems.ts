@@ -743,6 +743,8 @@ export interface Deploy {
   readonly cancelReason?: string | null;
   /** The batch the press was for. */
   readonly requestBatch: string | null;
+  /** The hub pressed it itself: every item plumbing, confirmed by the auditor. */
+  readonly auto: boolean;
   /** Machines that install after the release is done; `installedAt` once they have. */
   readonly followUps: ReadonlyArray<{
     readonly machine: string;
@@ -779,6 +781,7 @@ function parseDeploy(raw: unknown): Deploy | null {
     summary: strOrNull(entry.summary),
     cancelReason: strOrNull(entry.cancelReason),
     requestBatch: strOrNull(entry.requestBatch),
+    auto: entry.auto === true,
     followUps: Array.isArray(entry.followUps)
       ? entry.followUps.flatMap((followUp: unknown) => {
           const f = followUp as Record<string, unknown> | null;

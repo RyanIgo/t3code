@@ -38,6 +38,7 @@ import {
 import {
   brokenItems,
   changeNext,
+  autoReady,
   checkPress,
   endBrokenPresses,
   nextKey,
@@ -1308,6 +1309,7 @@ export function changeItems(current, body, context) {
 /** After a change to what has passed: pressed releases that no longer hold, and what is on offer. */
 function settleReleases(state, at) {
   endBrokenPresses(state, { at });
+  autoRelease(state, at);
   // Since when the release on offer is what it is: a "deploy" typed before that isn't for it.
   const offer = releaseOffer(state);
   if (state.releaseOffered?.offer !== offer) state.releaseOffered = { at, offer };
@@ -2501,6 +2503,7 @@ export function auditCheck(current, body, { at, id, auditor, rules = false, hand
   item.updatedAt = at;
   item.updatedBy = "auditor";
   if (passedBefore) settleReleases(state, at);
+  else if (outcome === "confirmed") autoRelease(state, at);
   return { state, item };
 }
 
@@ -2847,6 +2850,38 @@ const untoldDeploy = (state) => {
 export const waitingToDeploy = (state) =>
   (state.items ?? []).filter((item) => item.status === "done" && !item.deployedAt && !item.stashed);
 
+/**
+ * The hub's own press on a release Rigo would see nothing in (autoReady). The dev thread is
+ * woken like for his press; no Needs you entry.
+ */
+function autoRelease(state, at) {
+  const next = autoReady(state);
+  if (!next) return null;
+  const id = `auto-${next.number}-${Date.parse(at).toString(36)}`;
+  const batch = takeNext(state, { next, carry: [] }, { at, id: `${id}-b`, by: "hub", auto: true });
+  state.version = (state.version ?? 0) + 1;
+  const deploy = {
+    id,
+    number: batch.number,
+    urgency: "wait",
+    status: "requested",
+    requestedAt: at,
+    requestedBy: "hub",
+    auto: true,
+    startedAt: null,
+    finishedAt: null,
+    toldAt: null,
+    steps: [],
+    items: [...batch.items],
+    prs: [],
+    summary: null,
+    requestBatch: batch.id,
+    version: state.version,
+  };
+  state.deploys = [...(state.deploys ?? []), deploy].slice(-MAX_DEPLOYS);
+  return deploy;
+}
+
 /** What the agent is told when Rigo presses Deploy. */
 export function deployMessage(state, deploy) {
   const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
@@ -2854,15 +2889,17 @@ export function deployMessage(state, deploy) {
   const batch = (state.batches ?? []).find((entry) => entry.id === deploy.requestBatch);
   const desk = "node ~/.claude/skills/dev-desk/desk.mjs items deploy";
   const message = [
-    deploy.urgency === "now"
-      ? "Rigo pressed Deploy now: pause what you're doing at the next safe point (don't leave a half-done edit), deploy, then pick your work back up."
-      : "Rigo pressed Deploy when free: finish what you're doing now, then deploy before starting anything new.",
+    deploy.auto
+      ? "This release ships by itself (#209): every item is plumbing, checked by its agent and confirmed by the auditor, so it needs no press from Rigo. Finish what you're doing now, then deploy before starting anything new."
+      : deploy.urgency === "now"
+        ? "Rigo pressed Deploy now: pause what you're doing at the next safe point (don't leave a half-done edit), deploy, then pick your work back up."
+        : "Rigo pressed Deploy when free: finish what you're doing now, then deploy before starting anything new.",
     ...(deploy.after
       ? [
           `He queued it while deploy #${deploy.after.number} ran. That one ${deploy.after.status === "done" ? "is live" : "failed: check the live app is healthy before you start this one"}; merge its release branch back into the dev branch first, so this batch is cut on top of what's live.`,
         ]
       : []),
-    `Rigo's press approved release batch #${batch?.number ?? "?"}${batch ? ` (id ${batch.id})` : ""}: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ") || "no items"}. Deploy exactly that batch from its release branch: \`node ~/.claude/skills/dev-desk/desk.mjs items release cut ${batch?.number ?? "<batch #>"}\` cuts it from the dev branch at one commit with only this batch's flags on; run the release from a checkout of that branch, so the dev branch keeps taking merges.`,
+    `${deploy.auto ? "The hub approved" : "Rigo's press approved"} release batch #${batch?.number ?? "?"}${batch ? ` (id ${batch.id})` : ""}: ${waiting.map((item) => `#${item.number} ${item.title}`).join("; ") || "no items"}. Deploy exactly that batch from its release branch: \`node ~/.claude/skills/dev-desk/desk.mjs items release cut ${batch?.number ?? "<batch #>"}\` cuts it from the dev branch at one commit with only this batch's flags on; run the release from a checkout of that branch, so the dev branch keeps taking merges.`,
     `To stay free, hand it to a release helper (#84): after the cut, start a background child with exactly \`node ~/.claude/skills/dev-desk/desk.mjs items brief release ${batch?.number ?? "<batch #>"}\`, then \`node ~/.claude/skills/dev-desk/desk.mjs items release hand ${batch?.number ?? "<batch #>"} --helper <its thread id>\`; it runs steps 1-3 and the hub tells you when it's live. Or run them yourself:`,
     "",
     `1. \`${desk} start\` (the Work Items page shows the deploy running). Release scripts take the batch id (\`--batch <id>\`).`,
@@ -2870,7 +2907,9 @@ export function deployMessage(state, deploy) {
       `\`${desk} step "<what just happened>"\`.`,
     `3. When it's live: \`${desk} done "<one line: what went out>" [--pr <url>]...\` (marks the batch's items as deployed). If it fails: \`${desk} failed "<why>"\` and say what you need.`,
     `4. After it's live, on the dev branch: merge the release branch back in (with any fix made on it), then remove the shipped flags in one cleanup commit (\`node ~/.claude/skills/dev-desk/desk.mjs items release cleanup ${batch?.number ?? "<batch #>"}\` lists them).`,
-    "Pressing Deploy is Rigo's go-ahead for this batch: go live without asking again. " +
+    (deploy.auto
+      ? "This needs no go-ahead from Rigo: go live without asking. "
+      : "Pressing Deploy is Rigo's go-ahead for this batch: go live without asking again. ") +
       `Only a critical change (a migration or production data; login, permissions or security; secrets, hosting or cost; a failing or skipped check) waits: \`${desk} wait "<why>" --item <#n>\`. ` +
       `If the app doesn't come up, put the last good release back, then \`${desk} rollback "<what happened>"\`.`,
     ...(batch?.rolling
@@ -3455,7 +3494,8 @@ function changeDeploys(
           doneByHub(state, item, { at, id });
         }
       // #84: Rigo hears it went live (Needs you as an FYI that clears on view, and his phone).
-      current.notice = true;
+      // Not one that shipped by itself: that is a line on Deploys only.
+      if (!current.auto) current.notice = true;
       // #84: a release helper finished it: its dev thread hears with the item → commit list.
       if (handed) deployedWake(state, current, batch, { at, id, actor });
     }

@@ -50,6 +50,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "05fa133b63c7": {
+      "stage": "dev",
+      "what": "A release whose items are all plumbing, each confirmed by the auditor, ships without a Deploy press; Rigo sees a line on Deploys, nothing on Needs you",
+      "item": "#209 Releases with nothing to see ship by themselves"
     }
   }
 }
