@@ -39,6 +39,15 @@ const INTERPRETER = /^(node|deno|bun|python[\d.]*|perl|ruby)$/;
 const KEY_HARMLESS = new Set(["echo", "printf", "ls", "stat", "test", "[", "git"]);
 // Database clients whose script (the whole line, heredocs too) is checked for data loss.
 const DB_CLIENTS = new Set(["psql", "mongosh", "mongo"]);
+// Variables whose values are secrets. Their names and lengths may still be shown.
+const SECRET_NAME = /(TOKEN|KEY|SECRET)$/i;
+const SECRET_REF = /\$\{?([A-Za-z_][A-Za-z0-9_]*)/g;
+// Programs that print what they're given onto the transcript.
+const PRINTERS = new Set(["echo", "printf", "print", "cat", "base64", "xxd", "od", "tee"]);
+const ENV_VALUE_FLAGS = new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]);
+// The whole environment from inside a script: process.env or os.environ, not one value or its names.
+const SCRIPT_ENV_DUMP =
+  /(?<!Object\.keys\(|\.\.\.)\bprocess\.env\b(?!\s*(\.|\[|\?\.))|\bos\.environ\b(?!\s*(\[|\.get\b|\.keys\b))/;
 // doctl subcommands that make or remove an environment (an app or a database).
 const ENVIRONMENT_OPS = [
   [["apps", "create"], "making an app"],
@@ -272,6 +281,66 @@ export function segments(command, depth = 0) {
 }
 
 /**
+ * A reference in `word` to a secret variable's value (`$X_TOKEN`, `${X_KEY}`), not its length
+ * (`${#X_KEY}`) or whether it is set (`${X_KEY:+set}`).
+ */
+const secretRef = (word) =>
+  [...word.matchAll(SECRET_REF)].some((match) => {
+    if (!SECRET_NAME.test(match[1]) || word[match.index + 1] === "#") return false;
+    const after = word.slice(match.index + match[0].length);
+    return !(word[match.index + 1] === "{" && /^:?\+/.test(after));
+  });
+
+/**
+ * What in one command's words would print secret values into the transcript: a dump of
+ * the whole environment (env, printenv, set, export -p, declare -p, /proc/<pid>/environ,
+ * process.env) or a secret variable's value. Null when nothing is.
+ */
+export function secretExposure(words, depth = 0) {
+  let index = 0;
+  while (
+    index < words.length &&
+    (ENV_ASSIGN.test(words[index]) ||
+      ["sudo", "doas", "command", "exec", "time", "nohup"].includes(words[index]) ||
+      (index > 0 && words[index].startsWith("-")))
+  )
+    index += 1;
+  const [first = "", ...rest] = words.slice(index);
+  const base = NodePath.basename(first);
+  const dump = "the whole environment";
+  if (words.some((word) => /\/proc\/[^\s/]+\/environ\b/.test(word))) return dump;
+  if (base === "env") {
+    let at = 0;
+    while (at < rest.length && (rest[at].startsWith("-") || ENV_ASSIGN.test(rest[at])))
+      at += ENV_VALUE_FLAGS.has(rest[at]) ? 2 : 1;
+    if (at >= rest.length) return dump;
+    return depth < 4 ? secretExposure(rest.slice(at), depth + 1) : null;
+  }
+  if (base === "doppler" && rest[0] === "run" && rest.includes("--"))
+    return depth < 4 ? secretExposure(rest.slice(rest.indexOf("--") + 1), depth + 1) : null;
+  const names = rest.filter((word) => !word.startsWith("-") && !word.startsWith("+"));
+  const options = rest.filter((word) => word.startsWith("-")).join("");
+  if (base === "printenv") {
+    if (names.length === 0) return dump;
+    if (names.some((name) => SECRET_NAME.test(name))) return "a secret variable's value";
+    return null;
+  }
+  if (base === "set" && rest.length === 0) return dump;
+  if (base === "export" && names.length === 0 && (rest.length === 0 || options.includes("p")))
+    return dump;
+  if (base === "declare" || base === "typeset") {
+    if (/[fF]/.test(options)) return null;
+    if (names.length === 0) return dump;
+    if (options.includes("p") && names.some((name) => SECRET_NAME.test(name)))
+      return "a secret variable's value";
+    return null;
+  }
+  if (INTERPRETER.test(base) && rest.some((word) => SCRIPT_ENV_DUMP.test(word))) return dump;
+  if (PRINTERS.has(base) && rest.some(secretRef)) return "a secret variable's value";
+  return null;
+}
+
+/**
  * The words from the program on: leading env assignments and wrappers (sudo, bash…) skipped.
  * `sh -c "<script>"` (and bash/zsh/dash, `eval`) gives `inner`, the script it runs.
  */
@@ -359,6 +428,8 @@ export function classify(command, depth = 0) {
   let sends = false;
   let database = false;
   for (const segment of segments(text)) {
+    const exposes = secretExposure(segment);
+    if (exposes) findings.push({ rule: "secrets", what: `printing ${exposes}` });
     const { env, words, inner } = program(segment);
     if (inner !== undefined) {
       if (depth < 8) findings.push(...classify(inner, depth + 1));
@@ -652,6 +723,8 @@ export function findingCleared(finding, view, nowMs) {
   if (finding.merge && finding.deploys === false) return true;
   if (!view) return undefined;
   if (ROLE_RULES.has(finding.rule)) return roleCleared(finding, view);
+  // A chat the hub doesn't know (no thread id) has no flags; the rule waits for its release.
+  if (finding.rule === "secrets") return !view.hubFlags?.secretsGuard;
   if (finding.rule === "reinstall")
     return batchCleared(view) !== null || recentlyDeployed(view, nowMs);
   // #84: or the batch named is one a dev thread handed this chat as its release helper.
@@ -670,7 +743,7 @@ export function roleCleared(finding, view) {
 }
 
 const ROLE_RULES = new Set(["environment", "data"]);
-const GATED = new Set(["release", "reinstall", ...ROLE_RULES]);
+const GATED = new Set(["release", "reinstall", "secrets", ...ROLE_RULES]);
 
 /**
  * The hook's answer: null to let the command run, or the reason it's blocked. `cleared` says
@@ -683,6 +756,9 @@ export function guardDecision(findings, cleared) {
   const answer = (finding) => (typeof cleared === "function" ? cleared(finding) : cleared);
   const stopped = findings.find((finding) => GATED.has(finding.rule) && answer(finding) !== true);
   if (!stopped) return null;
+  // Unreachable hub: blocked too, since a printed key can't be taken back.
+  if (stopped.rule === "secrets")
+    return `Blocked: ${stopped.what} would put keys into this chat's transcript, where they are saved (#212). Show names and lengths instead: \`compgen -e\` lists the variable names, \`echo \${#NAME}\` gives a length, \`printenv NAME\` prints one value whose name doesn't end in TOKEN, KEY or SECRET, and \`secrets_check.py check\` checks Doppler. Use a secret by passing it straight to the command that needs it, never by printing it.`;
   if (ROLE_RULES.has(stopped.rule)) {
     if (answer(stopped) === undefined)
       return `Blocked: ${stopped.what} is checked against your agent's role (#211), and the hub couldn't be reached to check. Wait for the hub to come back.`;
