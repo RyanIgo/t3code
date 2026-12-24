@@ -3,6 +3,7 @@ import {
   CalendarClockIcon,
   ChartColumnIcon,
   CircleDotIcon,
+  ClipboardListIcon,
   EllipsisIcon,
   GaugeIcon,
   LockIcon,
@@ -19,6 +20,8 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { useIssuesSupported, usePullRequestsSupported } from "~/state/environments";
 
 import { useFleetNavItem } from "../fleetNavData";
+import { useReleaseFlag } from "../releaseFlags";
+import { FRIDAY_SUMMARY_FLAG } from "../summary/summary.logic";
 import { openSignIn, signInState } from "../signIn/signIn";
 
 /** The phone home's ⋯ menu: pull requests, issues, progress, machines, scheduled tasks, usage, settings. */
@@ -29,6 +32,8 @@ export function PhoneMoreMenu() {
   // Sign in (or see that you are) from the phone; the dialog also signs out.
   const signIn = signInState.useValue();
   const progress = useFleetNavItem("progress") !== undefined;
+  const summaryListed = useFleetNavItem("summary") !== undefined;
+  const summary = useReleaseFlag(FRIDAY_SUMMARY_FLAG) && summaryListed;
   const more: ReadonlyArray<{ label: string; icon: ReactNode; open: () => void }> = [
     ...(pullRequests
       ? [
@@ -55,6 +60,15 @@ export function PhoneMoreMenu() {
             label: "Progress",
             icon: <ChartColumnIcon />,
             open: () => void navigate({ to: "/hub/$page", params: { page: "progress" } }),
+          },
+        ]
+      : []),
+    ...(summary
+      ? [
+          {
+            label: "Friday summary",
+            icon: <ClipboardListIcon />,
+            open: () => void navigate({ to: "/hub/$page", params: { page: "summary" } }),
           },
         ]
       : []),

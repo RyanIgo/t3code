@@ -19,6 +19,9 @@ import { DesktopHome } from "./desktopHome/DesktopHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { parseProgressSearch, type ProgressSearch } from "./progress/progress.logic";
 import { ProgressPage } from "./progress/ProgressPage";
+import { useReleaseFlag } from "./releaseFlags";
+import { FRIDAY_SUMMARY_FLAG } from "./summary/summary.logic";
+import { SummaryPage } from "./summary/SummaryPage";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
 import { PhoneChatsPage } from "./phoneChats/PhoneChatsPage";
@@ -46,17 +49,20 @@ function ScheduledHubPage() {
 
 /** Hub pages T3 draws itself; the rest are the hub's own html in a frame. */
 function NativeHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
+  const summary = useReleaseFlag(FRIDAY_SUMMARY_FLAG);
+  if (page === "summary") return summary ? <SummaryPage /> : null;
   if (page === "machines") return <MachinesPage />;
   if (page === "scheduled") return <ScheduledHubPage />;
   if (page === "progress") return <ProgressPage search={search} />;
   return null;
 }
-const NATIVE = new Set(["machines", "scheduled", "progress"]);
+const NATIVE = new Set(["machines", "scheduled", "progress", "summary"]);
 /** Their names, so they draw before the hub's page list answers. */
 const NATIVE_LABEL: Record<string, string> = {
   machines: "Machines",
   scheduled: "Scheduled tasks",
   progress: "Progress",
+  summary: "Friday summary",
 };
 
 export interface FleetHubSearch extends ProgressSearch {

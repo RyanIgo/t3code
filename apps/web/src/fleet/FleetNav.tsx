@@ -7,6 +7,7 @@ import { resetHomeView, useSidebarContent } from "./desktopHome/homeSidebar";
 import {
   CalendarClockIcon,
   ChartColumnIcon,
+  ClipboardListIcon,
   EllipsisIcon,
   FolderGit2Icon,
   HomeIcon,
@@ -25,6 +26,7 @@ const ICONS: Record<string, ReactNode> = {
   home: <HomeIcon />,
   repos: <FolderGit2Icon />,
   progress: <ChartColumnIcon />,
+  summary: <ClipboardListIcon />,
   machines: <ServerIcon />,
   scheduled: <CalendarClockIcon />,
   how: <ListChecksIcon />,

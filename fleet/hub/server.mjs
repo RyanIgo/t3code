@@ -37,6 +37,7 @@ import {
   stillOpen,
 } from "./findingRoutes.mjs";
 import { charterSpans, checkinChats, planCheckin } from "./charters.mjs";
+import { fridaySummary } from "./fridaySummary.mjs";
 import { idleItemsChats, planIdleItems } from "./idleItems.mjs";
 import {
   activityEntry,
@@ -1786,25 +1787,51 @@ async function takeSpoke(req, res) {
  * POST /fleet/history: a machine's agent runs and when Rigo typed there, under its own key; never
  * what was said. GET: totals and a row per repo for from..to, whole New York days.
  */
+/** The run history's report for `range` (historyRange), all repos or one. */
+async function historyReport(range, repo = null) {
+  const apps = projectAppsNow();
+  const chats = notesDocument().workItems ?? {};
+  return history.report({
+    ...range,
+    appOf: (name) => projectApp(apps, name),
+    costOf: await prices.costOf(),
+    machines: knownMachines(),
+    itemOf: (threadId, id) => chats[threadId]?.items?.find((item) => item.id === id),
+    repo,
+  });
+}
+
+/** GET /fleet/summary?from=&to=: the Friday summary for those New York days. */
+async function handleSummary(req, res) {
+  const range = historyRange(new URL(req.url, "http://hub").searchParams);
+  if (range.error) return send(res, 400, { error: range.error });
+  const doc = notesDocument();
+  const apps = projectAppsNow();
+  const chats = reportedChats();
+  const report = await historyReport(range);
+  return send(
+    res,
+    200,
+    fridaySummary({
+      workItems: namedWorkItems(doc),
+      pages: doc.projects ?? {},
+      needs: needsBody().needs,
+      appOf: (threadId, state) => chatAppFor(doc, threadId) ?? itemsApp(state, apps),
+      environmentOf: (threadId) => chats.get(threadId)?.environmentId ?? null,
+      totals: report.totals ?? null,
+      pricesKnown: report.pricesKnown !== false,
+      range,
+      nowMs: Date.now(),
+    }),
+  );
+}
+
 async function handleHistory(req, res) {
   if (req.method === "GET") {
     const params = new URL(req.url, "http://hub").searchParams;
     const range = historyRange(params);
     if (range.error) return send(res, 400, { error: range.error });
-    const apps = projectAppsNow();
-    const chats = notesDocument().workItems ?? {};
-    return send(
-      res,
-      200,
-      await history.report({
-        ...range,
-        appOf: (repo) => projectApp(apps, repo),
-        costOf: await prices.costOf(),
-        machines: knownMachines(),
-        itemOf: (threadId, id) => chats[threadId]?.items?.find((item) => item.id === id),
-        repo: params.get("repo"),
-      }),
-    );
+    return send(res, 200, await historyReport(range, params.get("repo")));
   }
   const report = readHistoryReport(JSON.parse((await readBody(req)) || "{}"));
   if (!report)
@@ -2085,6 +2112,10 @@ const HUB_PAGES = [
   { path: "/fleet/overview", nav: { label: "Home", icon: "home", pinned: true } },
   // Drawn by T3 (progress/ProgressPage.tsx) from GET /fleet/history.
   { path: "/fleet/progress", nav: { label: "Progress", icon: "progress" } },
+  // Drawn by T3 (summary/SummaryPage.tsx) from GET /fleet/summary.
+  ...(HUB_FLAGS.fridaySummary
+    ? [{ path: "/fleet/summary", nav: { label: "Friday summary", icon: "summary" } }]
+    : []),
   // #99: drawn by T3 (machines/MachineHealth.tsx); the hub's old page forwards there.
   { path: "/fleet/machines", nav: { label: "Machines", icon: "machines" } },
   // #66: per chat, its mode, rules, helpers (running or not, from the machines) and releases.
@@ -4013,6 +4044,10 @@ const server = NodeHttp.createServer(async (req, res) => {
       req.method === "GET"
     ) {
       await handleStore(pathname, req, res);
+      return;
+    }
+    if (pathname === "/fleet/summary" && owner && req.method === "GET" && HUB_FLAGS.fridaySummary) {
+      await handleSummary(req, res);
       return;
     }
     if (pathname === "/fleet/history" && owner && (req.method === "GET" || req.method === "POST")) {
