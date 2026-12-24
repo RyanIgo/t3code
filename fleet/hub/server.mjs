@@ -1530,7 +1530,7 @@ async function planAgentNudges() {
   };
   const idleChats = idleItemsChats(notesDocument(), threads, options);
   // At 9:00, 12:30 and 4:00 each open charter's chat carries on with its next milestone.
-  const checkins = HUB_FLAGS.charterFixes ? checkinChats(notesDocument(), options) : [];
+  const checkins = checkinChats(notesDocument(), options);
   if (due.routes.length + due.wakes.length + idleChats.length + checkins.length === 0) return;
   await notes.change((doc, at) => {
     const sent = planFindings(doc, places, at);
@@ -2498,7 +2498,7 @@ async function handleWorkItems(pathname, req, res, login) {
   const notice = HUB_FLAGS.itemsMove ? movedNotice(notesDocument(), asked) : null;
   if (notice) res.setHeader("x-hub-notice", encodeURIComponent(notice));
   // A charter's milestones' agent time, from the run history (the desk's charter status).
-  if (req.method === "GET" && url.searchParams.has("charterTime") && HUB_FLAGS.charterFixes) {
+  if (req.method === "GET" && url.searchParams.has("charterTime")) {
     const spans = charterSpans(
       notesDocument().workItems?.[threadId],
       threadId,

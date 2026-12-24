@@ -1350,7 +1350,7 @@ function changeItemsOnce(current, body, context) {
   const gap = isAgent(by) ? namedLinkGap(state, body, repo) : null;
   if (gap) return { error: gap };
   // No question asks Rigo to merge or review a PR.
-  const prGap = isAgent(by) && hubFlags.charterFixes === true ? prAskGapOf(body) : null;
+  const prGap = isAgent(by) ? prAskGapOf(body) : null;
   if (prGap) return { error: prGap };
   // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
   // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.

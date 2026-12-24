@@ -194,7 +194,9 @@ describe("each thing a question names has its own link", () => {
     expect(
       run(
         emptyItems(),
-        question("Merge the PR now? https://github.com/cfevans/sharepoint-connector/pull/12"),
+        question(
+          "Turn on the PR's change now? https://github.com/cfevans/sharepoint-connector/pull/12",
+        ),
         1,
         "dev",
       ).error,
@@ -311,21 +313,11 @@ describe("#208: no question asks Rigo to merge or review a PR", () => {
     expect(prAskGap(["Merge the two lists into one screen?"])).toBeNull();
   });
 
-  it("the hub refuses one with its flag on, and lets it through with it off", () => {
+  it("the hub refuses one and lets other PR questions through", () => {
     const state = withItem();
-    const body = ask(`Merge PR #31? ${PR}`);
-    const on = run(state, body, 1, null, { hubFlags: { charterFixes: true } });
+    const on = run(state, ask(`Merge PR #31? ${PR}`), 1, null);
     expect(on.error).toMatch(/Rigo doesn't review or merge PRs/);
-    expect(run(state, body, 1, null).error).toBeUndefined();
-    const fine = run(
-      state,
-      ask(`Turn it on for everyone? ${PR}`, ["Yes: on", "No: off"]),
-      1,
-      null,
-      {
-        hubFlags: { charterFixes: true },
-      },
-    );
+    const fine = run(state, ask(`Turn it on for everyone? ${PR}`, ["Yes: on", "No: off"]), 1, null);
     expect(fine.error).toBeUndefined();
   });
 });

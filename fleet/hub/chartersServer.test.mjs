@@ -25,7 +25,7 @@ afterEach(() => {
   for (const step of cleanup.splice(0)) step();
 });
 
-async function startHub(flag) {
+async function startHub() {
   const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-208-"));
   NodeFS.writeFileSync(
     NodePath.join(data, "machine-keys.json"),
@@ -51,7 +51,6 @@ async function startHub(flag) {
         HUB_CHAT_TOKENS: "off",
         HUB_GITHUB_TOKEN: "",
         HUB_STORE: "sqlite",
-        HUB_FLAG_16efe3dd8e0b: flag,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -125,8 +124,8 @@ async function charterWithMilestone(hub) {
   ]);
 }
 
-it("answers each milestone's run time with the flag on", async () => {
-  const hub = await startHub("on");
+it("answers each milestone's run time", async () => {
+  const hub = await startHub();
   await charterWithMilestone(hub);
   const { status, body } = await hub.read("charterTime=1");
   expect(status).toBe(200);
@@ -134,13 +133,4 @@ it("answers each milestone's run time with the flag on", async () => {
   expect(Object.keys(body.agentMs)).toEqual(["2"]);
   expect(body.agentMs[2]).toBeLessThanOrEqual(60_000);
   expect((await hub.read("charterTime=2")).status).toBe(404);
-});
-
-it("reads the Work Items as before with the flag off", async () => {
-  const hub = await startHub("off");
-  await charterWithMilestone(hub);
-  const { status, body } = await hub.read("charterTime=1");
-  expect(status).toBe(200);
-  expect(body.agentMs).toBeUndefined();
-  expect(body.hubFlags.charterFixes).toBe(false);
 });

@@ -50,11 +50,6 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
-    },
-    "16efe3dd8e0b": {
-      "stage": "everyone",
-      "what": "Charters: agent time from the run history, the hub refuses a question asking Rigo to merge or review a PR, and the 9:00/12:30/4:00 check-ins wake the charter's chat to carry on with its next milestone",
-      "item": "#208 Charter pilot fixes: real agent time, no merge asks, check-ins that wake the agent"
     }
   }
 }

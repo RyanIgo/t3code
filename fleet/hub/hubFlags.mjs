@@ -20,7 +20,6 @@ export const HUB_FLAG_IDS = {
   cardRules: "aa01bc03123c_rules",
   // Charters: agent time from the run history, no question asking Rigo to merge or review a
   // PR, and the daily check-ins wake the charter's chat.
-  charterFixes: "16efe3dd8e0b",
   // A repo's named public test sites (precon-next) take test cards like a preview.
   // no agent Waiting on Rigo with nothing asked; items already there show on his Me list.
 };
