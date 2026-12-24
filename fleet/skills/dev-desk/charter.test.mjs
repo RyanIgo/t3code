@@ -76,6 +76,17 @@ describe("charters", () => {
     expect(text).toContain("- #5 M1 Status and ingest check · test · agent 2.5h · review 1.0h");
   });
 
+  it("#208: agent time comes from the hub's run history when it has it", () => {
+    const text = charterStatus(charter, [m1], { agentMs: { 5: 45 * 60_000 } });
+    expect(text).toContain("Agent time so far (time agents actually ran): 45m.");
+    expect(text).toContain("- #5 M1 Status and ingest check · test · agent 45m · review 1.0h");
+    const failed = charterStatus(charter, [m1], { runTimeError: "the hub answered 503" });
+    expect(failed).toContain(
+      "Agent time so far (time agents actually ran): unknown (the hub answered 503).",
+    );
+    expect(failed).toContain("· agent - ·");
+  });
+
   it("the skeptic advises on a charter, and reviews a milestone against it", () => {
     const onCharter = skepticBrief(charter, { chat, milestones: [m1] });
     expect(onCharter).toContain("You advise; you never block");

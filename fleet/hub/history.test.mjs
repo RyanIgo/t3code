@@ -335,6 +335,27 @@ describe.each(stores)("the history in %s", (_name, open) => {
     expect(totals.tokensByModel.opus.input).toBe(100);
   });
 
+  it("#208: a charter milestone's run time counts only its threads' runs inside its span", async () => {
+    await store.saveRuns(
+      rows([
+        run(),
+        // Half of it before the span starts.
+        run({ id: "run-2", startedAt: "2026-12-10T13:30:00Z", endedAt: "2026-12-10T14:30:00Z" }),
+        run({ id: "run-3", threadId: "thread:other" }),
+        run({ id: "run-4", endedAt: null, status: "running" }),
+      ]),
+    );
+    const from = Date.parse("2026-12-10T14:00:00Z");
+    const to = Date.parse("2026-12-11T00:00:00Z");
+    expect(
+      await store.runTime([
+        { threads: [THREAD], from, to },
+        { threads: ["thread:other", THREAD], from, to },
+        { threads: [], from, to },
+      ]),
+    ).toEqual([5_400_000, 9_000_000, 0]);
+  });
+
   it("adds runs side by side, splits one over midnight, and never counts more than a day", async () => {
     await store.saveRuns(
       rows([

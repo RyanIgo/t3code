@@ -36,6 +36,7 @@ import {
   replyFinding,
   stillOpen,
 } from "./findingRoutes.mjs";
+import { charterSpans, checkinChats, planCheckin } from "./charters.mjs";
 import { idleItemsChats, planIdleItems } from "./idleItems.mjs";
 import {
   activityEntry,
@@ -1528,12 +1529,16 @@ async function planAgentNudges() {
     collectedMs: (threadId) => wakeTakenAt.get(threadId) ?? 0,
   };
   const idleChats = idleItemsChats(notesDocument(), threads, options);
-  if (due.routes.length + due.wakes.length + idleChats.length === 0) return;
+  // At 9:00, 12:30 and 4:00 each open charter's chat carries on with its next milestone.
+  const checkins = HUB_FLAGS.charterFixes ? checkinChats(notesDocument(), options) : [];
+  if (due.routes.length + due.wakes.length + idleChats.length + checkins.length === 0) return;
   await notes.change((doc, at) => {
     const sent = planFindings(doc, places, at);
     if (sent.routes.length + sent.wakes.length > 0) log("auditor findings sent", sent);
     const told = idleChats.filter((chat) => planIdleItems(doc, chat, threads, options, at));
     if (told.length > 0) log("idle dev threads told of their New items", { chats: told });
+    const woken = checkins.filter((chat) => planCheckin(doc, chat, options, at));
+    if (woken.length > 0) log("charter check-ins sent", { chats: woken });
   }, "hub");
 }
 async function planWakes() {
@@ -2492,6 +2497,27 @@ async function handleWorkItems(pathname, req, res, login) {
   // Every answer about a chat whose items moved says so in one line; the desk tool prints it.
   const notice = HUB_FLAGS.itemsMove ? movedNotice(notesDocument(), asked) : null;
   if (notice) res.setHeader("x-hub-notice", encodeURIComponent(notice));
+  // A charter's milestones' agent time, from the run history (the desk's charter status).
+  if (req.method === "GET" && url.searchParams.has("charterTime") && HUB_FLAGS.charterFixes) {
+    const spans = charterSpans(
+      notesDocument().workItems?.[threadId],
+      threadId,
+      Number(url.searchParams.get("charterTime")),
+      Date.now(),
+    );
+    if (!spans) return (send(res, 404, { error: "No charter with that number here." }), true);
+    if (!history) return (send(res, 503, { error: "The hub's history isn't open yet." }), true);
+    try {
+      const times = await history.runTime(spans);
+      send(res, 200, {
+        agentMs: Object.fromEntries(spans.map((span, index) => [span.number, times[index]])),
+      });
+    } catch (error) {
+      log("charter time not read", { error: String(error) });
+      send(res, 503, { error: "The hub couldn't read its history; try again." });
+    }
+    return true;
+  }
   if (req.method === "GET") {
     const doc = notesDocument();
     const body = {

@@ -107,10 +107,20 @@ export function milestoneTimes(item) {
   };
 }
 
-/** The charter's status in two layers: plain words for a manager, then the technical detail. */
-export function charterStatus(charter, milestones) {
+/**
+ * The charter's status in two layers: plain words for a manager, then the technical detail.
+ * `agentMs`: each milestone's run time from the hub's history, by number; it replaces the
+ * time between check-ins, which counts nights and waits. `runTimeError`: why the hub had none.
+ */
+export function charterStatus(charter, milestones, { agentMs = null, runTimeError = null } = {}) {
   const done = milestones.filter((m) => m.status === "done").length;
-  const rows = milestones.map((m) => ({ m, t: milestoneTimes(m) }));
+  const fromRuns = agentMs !== null || runTimeError !== null;
+  const rows = milestones.map((m) => {
+    const t = milestoneTimes(m);
+    if (!fromRuns) return { m, t };
+    const run = agentMs?.[m.number];
+    return { m, t: { ...t, agent: typeof run === "number" ? run / 36e5 : null } };
+  });
   const sum = (key) => rows.reduce((a, r) => a + (r.t[key] ?? 0), 0);
   const asks = (charter.comments ?? []).filter(
     (c) => c.kind === "question" && !c.answer && !c.withdrawnAt,
@@ -121,7 +131,7 @@ export function charterStatus(charter, milestones) {
     "Manager view",
     `Milestones: ${done} of ${milestones.length} done.`,
     ...rows.map(({ m }) => `- ${m.title}: ${m.status}`),
-    `Agent time so far: ${fmt(sum("agent"))}. Average wait for review: ${fmt(rows.some((r) => r.t.review != null) ? sum("review") / rows.filter((r) => r.t.review != null).length : null)}.`,
+    `Agent time so far${fromRuns ? " (time agents actually ran)" : ""}: ${runTimeError ? `unknown (${runTimeError})` : fmt(sum("agent"))}. Average wait for review: ${fmt(rows.some((r) => r.t.review != null) ? sum("review") / rows.filter((r) => r.t.review != null).length : null)}.`,
     asks
       ? `Waiting on Rigo: ${asks} question(s) on the charter.`
       : "Nothing on the charter waits on Rigo.",

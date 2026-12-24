@@ -219,6 +219,34 @@ export function historyStore(db) {
 
     /** GET /fleet/history: totals, a row per repo and per machine, and delivered per day. */
     report: (/** @type {ReportQuery} */ query) => inTurn(() => readReport(query)),
+    /** Each span's ended run time on its threads, counted like the report's run time. */
+    runTime: (/** @type {Array<Span & { threads: string[] }>} */ spans) =>
+      inTurn(async () => {
+        const { at, ms, least, greatest } = db;
+        const out = [];
+        for (const { threads, from, to } of spans) {
+          if (threads.length === 0 || !(to > from)) {
+            out.push(0);
+            continue;
+          }
+          const [row] = await db.query(
+            `SELECT SUM(CASE WHEN ended_at IS NULL THEN 0 ELSE ${greatest}(0,
+                ${least}(${ms("ended_at")}, ${ms("started_at")} + ${MAX_RUN_MS}, ${ms(at(2))})
+                - ${greatest}(${ms("started_at")}, ${ms(at(1))})) END) AS time_ms
+              FROM ${RUNS}
+              WHERE started_at >= ${at(3)} AND started_at < ${at(2)}
+                AND thread_id IN (${threads.map((_, index) => `$${index + 4}`).join(", ")})`,
+            [
+              new Date(from).toISOString(),
+              new Date(to).toISOString(),
+              new Date(from - MAX_RUN_MS).toISOString(),
+              ...threads,
+            ],
+          );
+          out.push(number(row?.time_ms));
+        }
+        return out;
+      }),
     close: () => db.close?.(),
   };
 

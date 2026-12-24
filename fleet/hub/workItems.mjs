@@ -60,7 +60,7 @@ import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHisto
 import { putReleaseAway, stepsOf } from "./settledAsks.mjs";
 import { checkOp } from "./whoMay.mjs";
 import { cardCheck, isLoopback } from "./cardRules.mjs";
-import { allowFields, linkGap, namedLinks } from "./allowAsk.mjs";
+import { allowFields, linkGap, namedLinks, prAskGap } from "./allowAsk.mjs";
 import { ambiguousQuestion, shortQuestionId } from "./questionIds.mjs";
 
 export const ITEM_TYPES = ["bug", "fix", "feature"];
@@ -1349,6 +1349,9 @@ function changeItemsOnce(current, body, context) {
   // Allow asks: a question or approval that names a page, artifact, PR or commit links it.
   const gap = isAgent(by) ? namedLinkGap(state, body, repo) : null;
   if (gap) return { error: gap };
+  // No question asks Rigo to merge or review a PR.
+  const prGap = isAgent(by) && hubFlags.charterFixes === true ? prAskGapOf(body) : null;
+  if (prGap) return { error: prGap };
   // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
   // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.
   if (role) {
@@ -2916,6 +2919,12 @@ function askedTexts(body) {
 function namedLinkGap(state, body, repo) {
   const texts = askedTexts(body);
   return texts ? linkGap(texts, { repo, items: itemNumbers(state) }) : null;
+}
+
+/** Why an agent's new question asks Rigo to merge or review a PR (prAskGap), or null. */
+function prAskGapOf(body) {
+  const texts = askedTexts(body);
+  return texts ? prAskGap(texts) : null;
 }
 
 /** This chat's Work Item numbers (what "item #n" in a question may name). */

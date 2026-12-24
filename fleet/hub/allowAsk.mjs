@@ -104,6 +104,17 @@ export function linkGap(texts, options = {}) {
   return `It names ${missing.map((entry) => entry.what).join(" and ")} but doesn't link it: put ${hints.join(" and ")} in the question so Rigo can open it.`;
 }
 
+// Rigo never reviews or merges a PR; the agent merges its own once checks pass.
+const PR_NAMED = /\b(?:PRs?|pull requests?)\b|github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/i;
+const MERGE_OR_REVIEW = /\b(?:merg\w*|review\w*)\b/i;
+
+/** Why a question can't ask Rigo to merge or review a PR, or null when it doesn't. */
+export function prAskGap(texts) {
+  const all = texts.filter((text) => typeof text === "string" && text).join("\n");
+  if (!PR_NAMED.test(all) || !MERGE_OR_REVIEW.test(all.replace(URLS, " "))) return null;
+  return "Rigo doesn't review or merge PRs: once its checks pass, merge it yourself (in a repo run from Work Items, into the dev branch behind its release flag) and post a test card if he'll see the change. Ask him only what the PR can't settle, without asking him to merge or review it.";
+}
+
 const named = (item) => (item ? `#${item.number} ${item.title}` : "it");
 
 /** What Allow does for op `body` on `item`, in plain words. */
