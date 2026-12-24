@@ -25,6 +25,8 @@ export const HUB_FLAG_IDS = {
   // The guard holds each repo agent to its role: only the developer agent makes or removes
   // environments, and destructive database commands run only against its sandbox.
   roleContracts: "e88b3120392f",
+  // The guard stops agents printing the environment or a secret variable's value.
+  secretsGuard: "7efd47c38fdc",
   // Charters: agent time from the run history, no question asking Rigo to merge or review a
   // PR, and the daily check-ins wake the charter's chat.
   // A repo's named public test sites (precon-next) take test cards like a preview.

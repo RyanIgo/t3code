@@ -490,3 +490,88 @@ describe("#211: each repo agent's role rules", () => {
     );
   });
 });
+
+describe("#212: no environment dumps or secret values in the transcript", () => {
+  const on = { batches: [], deploys: [], hubFlags: { secretsGuard: true } };
+  const off = { batches: [], deploys: [], hubFlags: { secretsGuard: false } };
+  const blockedWhenOn = (command) =>
+    guardDecision(classify(command), (finding) => findingCleared(finding, on, 0));
+
+  it("stops dumps of the whole environment", () => {
+    for (const command of [
+      "env",
+      "env | sort",
+      "env -0 | grep -i hub",
+      "printenv",
+      "printenv | grep KEY",
+      "sudo -E env",
+      "set",
+      "export",
+      "export -p",
+      "declare -p",
+      "declare -x",
+      "typeset",
+      "cat /proc/self/environ",
+      "tr '\\0' '\\n' < /proc/1234/environ",
+      "doppler run -- env",
+      "bash -c 'env | sort'",
+      "cd /tmp && env",
+      "node -e 'console.log(process.env)'",
+      "node -e 'console.log(JSON.stringify(process.env, null, 2))'",
+      "python3 -c 'import os; print(os.environ)'",
+    ])
+      expect(blockedWhenOn(command), command).toMatch(/^Blocked: printing the whole environment/);
+  });
+
+  it("stops printing a variable whose name ends in TOKEN, KEY or SECRET", () => {
+    for (const command of [
+      "echo $GITHUB_TOKEN",
+      'echo "hub key: ${HUB_KEY}"',
+      "printf '%s\\n' \"$CLIENT_SECRET\"",
+      "printenv OPENAI_API_KEY",
+      'cat <<< "$DOPPLER_TOKEN"',
+      'echo "$SENTRY_TOKEN" | base64',
+      "echo ${HUB_KEY:0:6}",
+      "declare -p HUB_KEY",
+    ])
+      expect(blockedWhenOn(command), command).toMatch(/^Blocked: printing a secret variable/);
+  });
+
+  it("lets names, lengths, single safe values and uses of a secret through", () => {
+    for (const command of [
+      "compgen -e",
+      "printenv HOME",
+      "printenv PATH NODE_ENV",
+      "echo ${#GITHUB_TOKEN}",
+      'echo "${HUB_KEY:+set}"',
+      'test -n "$HUB_KEY" && echo present',
+      'curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user',
+      "env NODE_ENV=test vp test run guardHook.test.mjs",
+      "env -u HUB_KEY node script.mjs",
+      "doppler run -- npm run dev",
+      "set -euo pipefail",
+      "export NODE_ENV=production",
+      "declare -f my_function",
+      "node -e 'console.log(Object.keys(process.env))'",
+      "node -e 'console.log(process.env.HOME)'",
+      "python3 -c 'import os; print(os.environ[\"HOME\"])'",
+      "echo $T3_FLEET_MACHINE_KEY_FILE",
+      "grep -n printenv fleet/skills/dev-desk/guardHook.mjs",
+      "git commit -m 'stop env dumps'",
+    ])
+      expect(blockedWhenOn(command), command).toBeNull();
+  });
+
+  it("says how to see names and lengths instead", () => {
+    expect(blockedWhenOn("env")).toMatch(/compgen -e/);
+    expect(blockedWhenOn("env")).toMatch(/\$\{#NAME\}/);
+  });
+
+  it("stays dark until its release turns the flag on, and blocks when the hub can't say", () => {
+    const decide212 = (view) =>
+      guardDecision(classify("env"), (finding) => findingCleared(finding, view, 0));
+    expect(decide212(off)).toBeNull();
+    expect(decide212({ batches: [], deploys: [] })).toBeNull();
+    expect(decide212(null)).toMatch(/^Blocked: printing the whole environment/);
+  });
+});

@@ -65,6 +65,11 @@
       "stage": "dev",
       "what": "Each repo agent works its own way: only the developer agent makes or removes environments, and commands that delete or drop data run only against its sandbox",
       "item": "#211 Three ways of working: front-end fast on production data, developer autonomous in a sandbox, maintenance through CI"
+    },
+    "7efd47c38fdc": {
+      "stage": "dev",
+      "what": "Agents can't print the machine's settings: the guard stops environment dumps (env, printenv, set) and printing a variable whose name ends in TOKEN, KEY or SECRET; names and lengths stay allowed",
+      "item": "#212 Agents can't print the machine's settings, so keys don't land in transcripts"
     }
   }
 }
