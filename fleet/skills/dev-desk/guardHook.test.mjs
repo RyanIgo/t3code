@@ -10,6 +10,7 @@ import {
   appDeploysOnPush,
   batchCleared,
   classify,
+  dataLoss,
   describeMerge,
   findingCleared,
   guardDecision,
@@ -413,5 +414,79 @@ describe("#84: a release helper may release only the batch its dev thread handed
 
   it("the blocked reason tells a helper it needs the batch handed to it", () => {
     expect(allowed("fleet/deploy-hub.sh t3hub", helperView())).toContain("items release hand");
+  });
+});
+
+describe("#211: each repo agent's role rules", () => {
+  const view = (agentMode, roleContracts = true) => ({
+    batches: [],
+    deploys: [],
+    hubFlags: { roleContracts },
+    agentMode,
+  });
+  const decide = (command, chatView) =>
+    guardDecision(classify(command), (finding) => findingCleared(finding, chatView, 0));
+
+  it("finds data loss in a database script, not in a bounded or additive one", () => {
+    expect(dataLoss("DELETE FROM jobs")).toBe("deleting every row of a table");
+    expect(dataLoss("update jobs set a = 1")).toBe("rewriting every row of a table");
+    expect(dataLoss("TRUNCATE jobs")).toMatch(/truncate/);
+    expect(dataLoss("drop table jobs")).toMatch(/dropping a table/);
+    expect(dataLoss("alter table jobs drop column a")).toMatch(/column/);
+    expect(dataLoss("db.jobs.deleteMany({})")).toMatch(/every document/);
+    expect(dataLoss("db.dropDatabase()")).toMatch(/Mongo/);
+    expect(
+      dataLoss("delete from jobs where id = 1; update jobs set a = 1 where id = 2"),
+    ).toBeNull();
+    expect(dataLoss("alter table jobs add column a int; select * from jobs")).toBeNull();
+  });
+
+  it("checks only lines that run a database client, heredocs included", () => {
+    expect(classify('echo "drop table jobs"')).toEqual([]);
+    expect(classify('psql "$DATABASE_URL" -c "delete from jobs"')).toMatchObject([
+      { rule: "data", sandbox: false },
+    ]);
+    expect(classify("psql \"$SANDBOX_URL\" <<'SQL'\ntruncate jobs;\nSQL")).toMatchObject([
+      { rule: "data", sandbox: true },
+    ]);
+    expect(classify("npx prisma migrate reset")).toMatchObject([{ rule: "data" }]);
+    expect(classify("pg_restore --clean -d db dump")).toMatchObject([{ rule: "data" }]);
+    expect(classify("doctl databases db create c1 sandbox")).toMatchObject([
+      { rule: "environment" },
+    ]);
+    expect(classify("doctl databases list")).toEqual([]);
+  });
+
+  it("lets only the developer agent make environments", () => {
+    const make = "doctl databases db create c1 warehouse_sandbox";
+    expect(decide(make, view("developer"))).toBeNull();
+    expect(decide(make, view("frontend"))).toMatch(/developer agent's job/);
+    expect(decide(make, view("maintenance"))).toMatch(/developer agent's job/);
+    expect(decide(make, view(null))).toMatch(/developer agent's job/);
+  });
+
+  it("lets data be lost only by the developer agent, in a sandbox the command names", () => {
+    expect(decide('psql "$SANDBOX_URL" -c "truncate jobs"', view("developer"))).toBeNull();
+    expect(decide('psql "$DATABASE_URL" -c "truncate jobs"', view("developer"))).toMatch(
+      /only against its repo's sandbox/,
+    );
+    expect(decide('psql "$SANDBOX_URL" -c "truncate jobs"', view("frontend"))).toMatch(
+      /additively/,
+    );
+    expect(
+      decide('psql "$DATABASE_URL" -c "delete from jobs where id = 1"', view("frontend")),
+    ).toBeNull();
+  });
+
+  it("stays off until the hub turns the flag on, and fails closed when the hub can't be asked", () => {
+    expect(decide('psql -c "truncate jobs"', view("frontend", false))).toBeNull();
+    expect(decide("doctl databases db create c1 x", { batches: [], deploys: [] })).toBeNull();
+    expect(decide('psql -c "truncate jobs"', null)).toMatch(/hub couldn't be reached/);
+  });
+
+  it("an app made with doctl still needs a release batch, even for the developer agent", () => {
+    expect(decide("doctl apps create --spec sandbox.yaml", view("developer"))).toMatch(
+      /needs Rigo's approval/,
+    );
   });
 });

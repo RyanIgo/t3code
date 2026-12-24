@@ -181,6 +181,7 @@ import {
   recordList,
   appSetup,
   recordOfChat,
+  agentModeOf,
   setRecordTitle,
   updateRecord,
 } from "./records.mjs";
@@ -2553,6 +2554,7 @@ async function handleWorkItems(pathname, req, res, login) {
   }
   if (req.method === "GET") {
     const doc = notesDocument();
+    const threads = threadIndex(reportsNow(), Date.now());
     const body = {
       threadId,
       ...(threadId !== asked ? { movedFrom: asked } : {}),
@@ -2564,7 +2566,11 @@ async function handleWorkItems(pathname, req, res, login) {
       agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
       ...itemsView(doc.workItems?.[threadId]),
       // What is really running for the items now (the chat, each item's helpers).
-      runs: itemRuns(threadId, doc.workItems?.[threadId], threadIndex(reportsNow(), Date.now())),
+      runs: itemRuns(threadId, doc.workItems?.[threadId], threads),
+      // Which repo agent this chat (or a helper's dev thread) is, for the guard's role rules.
+      agentMode: agentModeOf(doc, threadId, (id) =>
+        parentChat(id, { workItems: doc.workItems, threads, work: doc.work }),
+      ),
       ...activityWithChats(doc.workItems?.[threadId], threadId),
       hubFlags: HUB_FLAGS,
       // The auditor's open findings this chat has to answer.

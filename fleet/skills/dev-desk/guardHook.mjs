@@ -37,6 +37,45 @@ const SENDERS = new Set(["curl", "wget", "http", "https", "xh"]);
 const MACHINE_KEY = /t3-fleet\/machine-key(?![\w-])|\$\{?T3_FLEET_MACHINE_KEY_FILE\b/;
 const INTERPRETER = /^(node|deno|bun|python[\d.]*|perl|ruby)$/;
 const KEY_HARMLESS = new Set(["echo", "printf", "ls", "stat", "test", "[", "git"]);
+// Database clients whose script (the whole line, heredocs too) is checked for data loss.
+const DB_CLIENTS = new Set(["psql", "mongosh", "mongo"]);
+// doctl subcommands that make or remove an environment (an app or a database).
+const ENVIRONMENT_OPS = [
+  [["apps", "create"], "making an app"],
+  [["apps", "delete"], "removing an app"],
+  [["databases", "create"], "making a database cluster"],
+  [["databases", "delete"], "removing a database cluster"],
+  [["databases", "fork"], "forking a database cluster"],
+  [["databases", "db", "create"], "making a database"],
+  [["databases", "db", "delete"], "removing a database"],
+  [["databases", "pool", "create"], "making a connection pool"],
+  [["databases", "pool", "delete"], "removing a connection pool"],
+  [["databases", "replica", "create"], "making a database replica"],
+  [["databases", "replica", "delete"], "removing a database replica"],
+];
+
+/**
+ * What in a database script loses data: a drop, a truncate, a delete or update with no
+ * WHERE, a column dropped or renamed, a Mongo drop or empty-filter delete. Null when none.
+ */
+export function dataLoss(script) {
+  const text = String(script ?? "");
+  if (/\.(dropDatabase|drop)\s*\(/.test(text)) return "dropping a Mongo collection or database";
+  if (/\.(deleteMany|remove)\s*\(\s*\{\s*\}\s*\)/.test(text))
+    return "deleting every document in a collection";
+  for (const statement of text.split(";")) {
+    if (/\bdrop\s+(table|schema|database|view|materialized\s+view|index|owned)\b/i.test(statement))
+      return "dropping a table, schema or database";
+    if (/\btruncate\b/i.test(statement)) return "emptying a table (truncate)";
+    if (/\balter\s+table\b[\s\S]*\b(drop|rename)\b/i.test(statement))
+      return "dropping or renaming a column";
+    const unbounded = !/\bwhere\b/i.test(statement);
+    if (unbounded && /\bdelete\s+from\b/i.test(statement)) return "deleting every row of a table";
+    if (unbounded && /\bupdate\s+[\w."]+\s+set\b/i.test(statement))
+      return "rewriting every row of a table";
+  }
+  return null;
+}
 
 /**
  * A command substitution starting at `at` ($(...) or `...`): its body and where it ends, or null.
@@ -318,6 +357,7 @@ export function classify(command, depth = 0) {
   const text = String(command ?? "");
   let dir; // a `cd <dir>` earlier in the line: where a later `gh pr merge` runs
   let sends = false;
+  let database = false;
   for (const segment of segments(text)) {
     const { env, words, inner } = program(segment);
     if (inner !== undefined) {
@@ -360,7 +400,21 @@ export function classify(command, depth = 0) {
         });
       continue;
     }
+    if (DB_CLIENTS.has(base)) database = true;
+    if (
+      base === "pg_restore" &&
+      rest.some((w) => w === "--clean" || /^-[a-zA-Z]*c[a-zA-Z]*$/.test(w))
+    )
+      findings.push(dataFinding("dropping objects before a restore (pg_restore --clean)", text));
+    if (
+      words.includes("prisma") &&
+      ((words.includes("migrate") && words.includes("reset")) ||
+        words.some((w) => w === "--force-reset" || w === "--accept-data-loss"))
+    )
+      findings.push(dataFinding("resetting a database or accepting data loss (prisma)", text));
     if (base === "doctl") {
+      const op = ENVIRONMENT_OPS.find(([path]) => path.every((word, at) => rest[at] === word));
+      if (op) findings.push({ rule: "environment", what: `${op[1]} (doctl ${op[0].join(" ")})` });
       if (rest[0] === "apps" && ["create-deployment", "update", "create"].includes(rest[1]))
         findings.push({ rule: "release", what: `a DigitalOcean deploy (doctl apps ${rest[1]})` });
       continue;
@@ -399,6 +453,8 @@ export function classify(command, depth = 0) {
       }
     }
   }
+  const loses = database ? dataLoss(text) : null;
+  if (loses) findings.push(dataFinding(loses, text));
   // Only a line that sends a request (curl, desk.mjs, fetch) can approve a batch or ask the
   // machines to update; the whole text is checked then, since the body may be piped or a heredoc.
   if (sends && /release-(approve|decline|leave-out|put-back)/.test(text))
@@ -410,6 +466,9 @@ export function classify(command, depth = 0) {
     findings.push({ rule: "release", what: "asking every fleet machine to update" });
   return findings;
 }
+
+/** A data-loss finding; `sandbox` when the command names a sandbox database. */
+const dataFinding = (what, text) => ({ rule: "data", what, sandbox: /sandbox/i.test(text) });
 
 const GH_MERGE_VALUE_FLAGS = new Set([
   "-t",
@@ -592,13 +651,26 @@ export function findingCleared(finding, view, nowMs) {
   // #79: a merge into a repo whose merges deploy nothing needs no batch.
   if (finding.merge && finding.deploys === false) return true;
   if (!view) return undefined;
+  if (ROLE_RULES.has(finding.rule)) return roleCleared(finding, view);
   if (finding.rule === "reinstall")
     return batchCleared(view) !== null || recentlyDeployed(view, nowMs);
   // #84: or the batch named is one a dev thread handed this chat as its release helper.
   return batchCleared(view, finding.batch) !== null || handedCleared(view, finding) !== null;
 }
 
-const GATED = new Set(["release", "reinstall"]);
+/**
+ * Whether this chat's role allows an environment or data-loss finding. Off until the hub's
+ * roleContracts flag is on. Only the developer agent (or its helper) may: any environment
+ * change, and data loss only in a sandbox the command names.
+ */
+export function roleCleared(finding, view) {
+  if (!view?.hubFlags?.roleContracts) return true;
+  if (view.agentMode !== "developer") return false;
+  return finding.rule === "environment" || finding.sandbox === true;
+}
+
+const ROLE_RULES = new Set(["environment", "data"]);
+const GATED = new Set(["release", "reinstall", ...ROLE_RULES]);
 
 /**
  * The hook's answer: null to let the command run, or the reason it's blocked. `cleared` says
@@ -611,6 +683,13 @@ export function guardDecision(findings, cleared) {
   const answer = (finding) => (typeof cleared === "function" ? cleared(finding) : cleared);
   const stopped = findings.find((finding) => GATED.has(finding.rule) && answer(finding) !== true);
   if (!stopped) return null;
+  if (ROLE_RULES.has(stopped.rule)) {
+    if (answer(stopped) === undefined)
+      return `Blocked: ${stopped.what} is checked against your agent's role (#211), and the hub couldn't be reached to check. Wait for the hub to come back.`;
+    if (stopped.rule === "environment")
+      return `Blocked: ${stopped.what}. Making or removing an environment is the developer agent's job, for its repo's one sandbox (#211). The front-end agent works on production data and the maintenance agent proves its changes in CI; neither adds environments. If this repo needs one, ask Rigo on the item: it costs money.`;
+    return `Blocked: ${stopped.what}. Production data only ever changes additively (#211): no drops, truncates, or deletes and updates without a WHERE, and every migration goes through db-change-reviewer. Only the developer agent runs this, and only against its repo's sandbox, named in the command (its sandbox database or connection string). Otherwise ask Rigo on the item.`;
+  }
   if (answer(stopped) === undefined)
     return `Blocked: ${stopped.what} needs a release batch Rigo approved, and the hub couldn't be reached to check. Wait for the hub to come back; only Rigo can override (it's logged), so tell him what's waiting.`;
   if (stopped.rule === "reinstall")
@@ -671,7 +750,7 @@ async function main() {
     for (const finding of findings)
       if (finding.merge) describeMerge(finding, resolveMergeDeploys(finding.merge, event.cwd));
   const gated =
-    !blocked && findings.some((f) => GATED.has(f.rule) && findingCleared(f, {}, 0) !== true);
+    !blocked && findings.some((f) => GATED.has(f.rule) && !(f.merge && f.deploys === false));
   const view = gated ? await chatView() : null;
   const reason = guardDecision(findings, (finding) => findingCleared(finding, view, Date.now()));
   if (!reason) return;

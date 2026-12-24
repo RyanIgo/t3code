@@ -376,3 +376,18 @@ export function applySeeds(doc, seeds, at) {
   }
   return { applied };
 }
+
+/**
+ * Which repo agent a chat works for (frontend, developer or maintenance): its record's
+ * mode, or the role it set; a helper takes its dev thread's (`parentOf`). Null when none.
+ */
+export function agentModeOf(doc, threadId, parentOf = () => null) {
+  const own = (id) => {
+    const mode = recordOfChat(doc, id)?.record.mode ?? doc?.work?.[id]?.role;
+    return AGENT_MODES.includes(mode) ? mode : null;
+  };
+  const mode = own(threadId);
+  if (mode) return mode;
+  const parent = parentOf(threadId);
+  return parent && parent !== threadId ? own(parent) : null;
+}

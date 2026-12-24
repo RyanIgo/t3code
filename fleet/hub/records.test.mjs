@@ -9,6 +9,7 @@ import {
   updateProject,
 } from "./projects.mjs";
 import {
+  agentModeOf,
   applySeeds,
   currentChat,
   migrateRecords,
@@ -294,5 +295,32 @@ describe("#158: an agent's title", () => {
       /mode is one of/,
     );
     expect(setRecordTitle(doc, APP, "developer", 5, "rigo", at(2)).error).toMatch(/text/);
+  });
+});
+
+describe("#211: which repo agent a chat works for", () => {
+  const doc = {
+    records: {
+      "Data warehouse|developer": {
+        app: "Data warehouse",
+        mode: "developer",
+        chat: { threadId: "thread-dev-1" },
+        pastChats: [],
+      },
+    },
+    work: { "thread-fe-1": { role: "frontend" }, "thread-sup-1": { role: "support" } },
+  };
+
+  it("reads the record's mode, else the role the chat set", () => {
+    expect(agentModeOf(doc, "thread-dev-1")).toBe("developer");
+    expect(agentModeOf(doc, "thread-fe-1")).toBe("frontend");
+    expect(agentModeOf(doc, "thread-sup-1")).toBeNull();
+    expect(agentModeOf(doc, "thread-none")).toBeNull();
+  });
+
+  it("gives a helper its dev thread's mode", () => {
+    const parentOf = (id) => (id === "thread-helper" ? "thread-dev-1" : null);
+    expect(agentModeOf(doc, "thread-helper", parentOf)).toBe("developer");
+    expect(agentModeOf(doc, "thread-other", parentOf)).toBeNull();
   });
 });
