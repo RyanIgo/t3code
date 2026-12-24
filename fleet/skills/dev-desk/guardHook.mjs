@@ -316,6 +316,9 @@ export function secretExposure(words, depth = 0) {
     if (at >= rest.length) return dump;
     return depth < 4 ? secretExposure(rest.slice(at), depth + 1) : null;
   }
+  // `doppler secrets` prints values and notes; only `--only-names` is safe.
+  if (base === "doppler" && rest[0] === "secrets" && !rest.includes("--only-names"))
+    return "Doppler's secret values";
   if (base === "doppler" && rest[0] === "run" && rest.includes("--"))
     return depth < 4 ? secretExposure(rest.slice(rest.indexOf("--") + 1), depth + 1) : null;
   const names = rest.filter((word) => !word.startsWith("-") && !word.startsWith("+"));

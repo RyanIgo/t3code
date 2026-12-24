@@ -537,6 +537,16 @@ describe("#212: no environment dumps or secret values in the transcript", () => 
       expect(blockedWhenOn(command), command).toMatch(/^Blocked: printing a secret variable/);
   });
 
+  it("stops doppler secrets unless it lists names only", () => {
+    for (const command of [
+      "doppler secrets",
+      "doppler secrets get HUB_KEY --plain",
+      "doppler secrets download",
+    ])
+      expect(blockedWhenOn(command), command).toMatch(/^Blocked: printing Doppler's secret values/);
+    expect(blockedWhenOn("doppler secrets --only-names")).toBeNull();
+  });
+
   it("lets names, lengths, single safe values and uses of a secret through", () => {
     for (const command of [
       "compgen -e",
