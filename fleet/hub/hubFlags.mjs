@@ -20,6 +20,9 @@ export const HUB_FLAG_IDS = {
   cardRules: "aa01bc03123c_rules",
   // The Friday summary screen and its GET /fleet/summary.
   fridaySummary: "9068b91c4acc",
+  // The developer agent makes, updates and deploys an app the command names as a sandbox with no
+  // release batch (the guard).
+  sandboxApps: "13531be5ebff",
   // no agent Waiting on Rigo with nothing asked; items already there show on his Me list.
 };
 

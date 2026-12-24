@@ -486,6 +486,35 @@ describe("#211: each repo agent's role rules", () => {
       /needs Rigo's approval/,
     );
   });
+
+  it("#213: the developer agent makes, updates and resets its sandbox app with no batch", () => {
+    const flagged = (agentMode) => ({ ...view(agentMode), hubFlags: { sandboxApps: true } });
+    for (const command of [
+      "doctl apps create --spec .do/sandbox.yaml",
+      "doctl apps update abc123 --spec .do/warehouse-sandbox.yaml",
+      "doctl apps delete warehouse-sandbox --force",
+      "doctl databases db create c1 warehouse_sandbox",
+      "doctl databases db delete c1 warehouse_sandbox --force",
+    ])
+      expect(decide(command, flagged("developer")), command).toBeNull();
+    // Production apps still need a batch, and other agents still can't make environments.
+    expect(decide("doctl apps create --spec .do/app.yaml", flagged("developer"))).toMatch(
+      /needs Rigo's approval/,
+    );
+    expect(decide("doctl apps update abc123 --spec .do/app.yaml", flagged("developer"))).toMatch(
+      /needs Rigo's approval/,
+    );
+    expect(decide("doctl apps create --spec .do/sandbox.yaml", flagged("frontend"))).toMatch(
+      /developer agent's job/,
+    );
+    expect(
+      decide("doctl apps update abc123 --spec .do/sandbox.yaml", flagged("maintenance")),
+    ).toMatch(/needs Rigo's approval/);
+    // Flag off: unchanged.
+    expect(decide("doctl apps create --spec .do/sandbox.yaml", view("developer"))).toMatch(
+      /needs Rigo's approval/,
+    );
+  });
 });
 
 describe("#212: no environment dumps or secret values in the transcript", () => {

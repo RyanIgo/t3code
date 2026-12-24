@@ -490,7 +490,11 @@ export function classify(command, depth = 0) {
       const op = ENVIRONMENT_OPS.find(([path]) => path.every((word, at) => rest[at] === word));
       if (op) findings.push({ rule: "environment", what: `${op[1]} (doctl ${op[0].join(" ")})` });
       if (rest[0] === "apps" && ["create-deployment", "update", "create"].includes(rest[1]))
-        findings.push({ rule: "release", what: `a DigitalOcean deploy (doctl apps ${rest[1]})` });
+        findings.push({
+          rule: "release",
+          what: `a DigitalOcean deploy (doctl apps ${rest[1]})`,
+          sandbox: rest.some((word) => /sandbox/i.test(word)),
+        });
       continue;
     }
     if (base === "install-client.sh") {
@@ -727,6 +731,14 @@ export function findingCleared(finding, view, nowMs) {
   if (!view) return undefined;
   if (ROLE_RULES.has(finding.rule)) return roleCleared(finding, view);
   if (finding.rule === "secrets") return false;
+  // The developer agent's own sandbox app (named in the command) needs no release batch.
+  if (
+    finding.rule === "release" &&
+    finding.sandbox === true &&
+    view.agentMode === "developer" &&
+    view.hubFlags?.sandboxApps
+  )
+    return true;
   if (finding.rule === "reinstall")
     return batchCleared(view) !== null || recentlyDeployed(view, nowMs);
   // #84: or the batch named is one a dev thread handed this chat as its release helper.
