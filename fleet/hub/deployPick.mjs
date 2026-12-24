@@ -45,6 +45,15 @@ export function setDeployNext(on) {
 }
 export const deployNextOn = () => deployNext;
 
+// Flag 05fa133b63c7, set once at the hub's start: a release Rigo would see nothing in ships
+// without his press.
+let autoRelease = false;
+/** The hub's flag, from hubFlags. */
+export function setAutoRelease(on) {
+  autoRelease = on === true;
+}
+export const autoReleaseOn = () => autoRelease;
+
 // One rolling Next release, shipped by one press under one number.
 let rollingSince = Infinity;
 /**

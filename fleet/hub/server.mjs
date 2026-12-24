@@ -143,6 +143,7 @@ import { DEFAULT_LIVE_APPS, DEFAULT_TEST_SITES } from "./liveCheck.mjs";
 import {
   followUpInstallOk,
   markInstalled,
+  setAutoRelease,
   setDeployNext,
   setRollingSince,
   waitsForInstall,
@@ -311,6 +312,7 @@ setStatusRule({
 setDoneWhenLive(true);
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
+setAutoRelease(HUB_FLAGS.autoRelease);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({
   environment: HUB_ENVIRONMENT,

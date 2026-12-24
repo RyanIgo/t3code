@@ -20,6 +20,8 @@ export const HUB_FLAG_IDS = {
   cardRules: "aa01bc03123c_rules",
   // The Friday summary screen and its GET /fleet/summary.
   fridaySummary: "9068b91c4acc",
+  // A release of only plumbing items, each confirmed by the auditor, ships without a press.
+  autoRelease: "05fa133b63c7",
   // Charters: agent time from the run history, no question asking Rigo to merge or review a
   // PR, and the daily check-ins wake the charter's chat.
   // A repo's named public test sites (precon-next) take test cards like a preview.

@@ -3,7 +3,13 @@
 // Rigo's press makes a release of it, of exactly the number and items his screen showed.
 
 import { disputedAfterCut, standingCheck } from "./agentCheck.mjs";
-import { namedBatch, nextNumber, releaseOfDeploy, supersededBy } from "./deployPick.mjs";
+import {
+  autoReleaseOn,
+  namedBatch,
+  nextNumber,
+  releaseOfDeploy,
+  supersededBy,
+} from "./deployPick.mjs";
 import { propositionRiders } from "./handoffs.mjs";
 import {
   deployGate,
@@ -108,6 +114,25 @@ function blockedBy(state, items) {
 }
 
 /**
+ * Rigo, 24 Dec: an item Rigo would see nothing of: plumbing, its agent check confirmed by
+ * the auditor and not reopened, behind its release flag. A ui item or one that can't be flagged
+ * (a schema change, a shared refactor) still waits for his press.
+ */
+export const quietItem = (item) =>
+  item?.kind === "plumbing" &&
+  item.check?.audit?.outcome === "confirmed" &&
+  !item.check.reopenedAt &&
+  item.flagged !== false &&
+  !shipsUnflagged(item);
+
+/** Whether `items` (numbers) ship without Rigo's press: the flag is on and every one is quiet. */
+export function shipsItself(state, items) {
+  if (!autoReleaseOn() || items.length === 0) return false;
+  const byNumber = new Map((state?.items ?? []).map((item) => [item.number, item]));
+  return items.every((n) => quietItem(byNumber.get(n)));
+}
+
+/**
  * What the Deploys view and Needs you show: the number, the exact items a press ships, what Rigo
  * left out, what blocks it, and the releases from before the rolling one with what holds each back.
  */
@@ -124,6 +149,8 @@ export function nextRelease(state) {
     // Passed before this flow was on: in only if someone adds it.
     earlier: passedWaiting(state, { earlier: true }),
     blocked: blockedBy(state ?? {}, items),
+    // It goes out without a press once nothing holds it.
+    auto: shipsItself(state, items),
     older: olderReleases(state).map((batch) => {
       return { id: batch.id, number: batch.number, ...olderWaits(state, batch) };
     }),
@@ -136,6 +163,20 @@ export function nextReady(state) {
   if (next.items.length === 0 || next.blocked.length > 0) return null;
   const busy = (state.deploys ?? []).some((d) => d.status === "requested" || d.status === "queued");
   return busy ? null : next;
+}
+
+/**
+ * The Next release the hub presses Deploy on by itself: ready, nothing running or asked for,
+ * no older release waiting, and every item quiet. Null otherwise.
+ */
+export function autoReady(state) {
+  if (!autoReleaseOn()) return null;
+  const open = (state?.deploys ?? []).some((deploy) =>
+    ["requested", "queued", "running"].includes(deploy.status),
+  );
+  if (open || olderReleases(state).length > 0) return null;
+  const next = nextReady(state);
+  return next?.auto ? next : null;
 }
 
 /**
@@ -188,21 +229,33 @@ export function checkPress(state, body) {
 }
 
 /** The press goes through: the list freezes as an approved release with this number. */
-export function takeNext(state, { next, carry, reason }, { at, id, by }) {
+export function takeNext(state, { next, carry, reason }, { at, id, by, auto = false }) {
   const byNumber = new Map((state.items ?? []).map((item) => [item.number, item]));
   const items = [...next.items, ...carry];
   const titles = items.map((n) => byNumber.get(n)?.title).filter(Boolean);
   const batch = makeBatch(state, {
     at,
     id,
-    by: "rigo",
+    by: auto ? "hub" : "rigo",
     items,
     summary: titles.join("; ").slice(0, 500),
   });
   batch.rolling = true;
   batch.status = "approved";
   batch.decidedAt = at;
-  batch.decidedBy = "rigo";
+  batch.decidedBy = auto ? "hub" : "rigo";
+  if (auto) {
+    batch.auto = true;
+    batch.log = [
+      ...(batch.log ?? []),
+      {
+        at,
+        by: "hub",
+        what: "approved",
+        note: "Every item is plumbing, checked by its agent and confirmed by the auditor: it ships without a press (#209).",
+      },
+    ];
+  }
   if (carry.length)
     recordBypass(state, batch, {
       at,
