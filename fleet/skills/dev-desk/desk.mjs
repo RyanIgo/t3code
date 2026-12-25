@@ -1088,6 +1088,7 @@ async function items(sub, allArgs) {
   items release cut <batch #> [--at <dev commit, default HEAD>] [--push no] [--stage <item #>=dev|me|everyone,...]   # #69: release branch release/b<#>-<id> from the dev branch at one commit, only the batch's flags on; deploy from it
   items release fix <batch #> --at <sha> ["<what the fix is>"]   # #117: after a fix committed and pushed on the batch's release branch: the batch releases that commit (on the branch, on top of the recorded one); logged on the batch
   items release cleanup <batch #>   # after the deploy: the shipped flags to remove from the dev branch in one cleanup commit
+  items proof <#n> code|e2e|live "<what was proved>" [--result "<command and its output>"] [--build <sha>] [--image <file>]...   # #214: what you proved, on the item's Testing section: code tests you ran; e2e: you drove the preview (a screenshot or more); live: your check after the release
   items kind <#n> ui|plumbing   # #91: ui (default) passes by Rigo's test card; plumbing (guards, wakes, rules, hub logic) by your check + the auditor
   items verify <#n> "<what was checked>" --result "<command and its output>" --build <sha>   # #91, dev thread, plumbing only: record the agent check, which passes the item; the auditor looks afterwards and can send it back
   items flag <#n> none "<why: schema change, shared refactor>" | flagged | on | live <build> | reverted <revert commit sha> | merged-again [--why "<why>" --rec Allow|Decline]   # #69 (on: put it behind its flag; live: it already went out at <build>): name an item that can't sit behind a flag (it blocks every batch until it passes or is reverted)
@@ -1812,6 +1813,7 @@ async function items(sub, allArgs) {
         branch: options.branch,
         dev: options.dev,
         fix,
+        testing: answer.body?.hubFlags?.testing === true,
       }),
     );
     if (fix && !item.comments.some((c) => c.kind === "result" && c.outcome === "fail"))
@@ -1978,6 +1980,8 @@ async function items(sub, allArgs) {
             ...briefLines(options),
           },
     remove: () => ({ op: "remove", item: ref }),
+    // built by proofBody (it uploads the pictures first); listed so the sub is known.
+    proof: () => null,
   };
   if (sub === "chat-ask-clear") {
     // #54: a question from a reply that was filed on an item, or is settled.
@@ -2003,7 +2007,9 @@ async function items(sub, allArgs) {
   const built =
     sub === "test"
       ? await checkedCard(bodies.test(), { path, options, args: allArgs, signin })
-      : bodies[sub]();
+      : sub === "proof"
+        ? await proofBody(ref, positional, options, allArgs ?? [])
+        : bodies[sub]();
   const answer = await post({
     ...built,
     ...(options.why && !("why" in built) ? { why: options.why } : {}),
@@ -2036,6 +2042,36 @@ async function items(sub, allArgs) {
     `${sub} done: #${item.number} ${item.title}${sub === "add" && options.status ? ` (${options.status})` : ""}.`,
   );
   if (sub === "verify") console.log(await verifiedLine(item, path, options.build));
+}
+
+/**
+ * `items proof <#n> code|e2e|live "<what was proved>" [--result "…"] [--build <sha>]
+ * [--image <file>]...`: what an agent proved on an item, shown in its Testing section.
+ */
+async function proofBody(ref, positional, options, args, upload = uploadPicture) {
+  const level = positional[1];
+  const text = positional.slice(2).join(" ");
+  if (!["code", "e2e", "live"].includes(level) || !text)
+    fail(
+      'Usage: items proof <#n> code|e2e|live "<what was proved>" [--result "<command and its output>"] [--build <sha>] [--image <file>]...',
+    );
+  const files = args.flatMap((arg, index) =>
+    arg === "--image" && args[index + 1] ? [args[index + 1]] : [],
+  );
+  if (level === "e2e" && files.length === 0)
+    fail("An end-to-end proof needs at least one screenshot of the preview: --image <file>.");
+  const images = [];
+  for (const file of files) images.push(await upload(file));
+  return {
+    op: "comment",
+    item: ref,
+    kind: "proof",
+    level,
+    text,
+    images,
+    ...(options.result ? { result: options.result } : {}),
+    ...(options.build ? { build: options.build } : {}),
+  };
 }
 
 /** A picture's file on the hub: its id. */

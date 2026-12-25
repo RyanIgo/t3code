@@ -23,6 +23,9 @@ export const HUB_FLAG_IDS = {
   // The developer agent makes, updates and deploys an app the command names as a sandbox with no
   // release batch (the guard).
   sandboxApps: "13531be5ebff",
+  // agents record what they proved on an item (items proof); Needs changes goes back to
+  // its helper, which posts a new review on the same item.
+  testing: "f29f7f1ab8ef",
   // no agent Waiting on Rigo with nothing asked; items already there show on his Me list.
 };
 

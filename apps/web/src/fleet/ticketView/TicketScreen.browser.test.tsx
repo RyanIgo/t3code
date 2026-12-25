@@ -107,7 +107,7 @@ it.each([390, 720, 1440])("reads top to bottom in one column at %ipx", async (wi
   await using screen = await show({}, width === 390);
   const waiting = screen.getByRole("region", { name: "Waiting on you" });
   await expect
-    .element(waiting.getByText("Waiting on you · a test · on your computer · about 3 min"))
+    .element(waiting.getByText("Waiting on you · your review · on your computer · about 3 min"))
     .toBeVisible();
   for (const text of ["Why it's needed", "Background", "Steps", "Passing looks like"])
     await expect.element(waiting.getByText(text, { exact: true })).toBeVisible();

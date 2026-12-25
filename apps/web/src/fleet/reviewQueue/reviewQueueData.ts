@@ -27,6 +27,23 @@ const KIND_PLURAL: Record<ReviewKind, string> = {
   sheet: "Sheets",
 };
 
+/**
+ * his review lives on the item, so an item's test cards are one row here (its oldest),
+ * which opens the item. Mockups and sheets stay one row each.
+ */
+export function oneReviewPerItem(rows: ReadonlyArray<ReviewRow>): ReadonlyArray<ReviewRow> {
+  const seen = new Set<string>();
+  return rows
+    .toSorted((a, b) => a.at.localeCompare(b.at))
+    .filter((row) => {
+      if (row.kind !== "test") return true;
+      const key = `${row.threadId}:${row.item.id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
 /** A row older than this many days turns red: its chat should refresh or withdraw it. */
 export const OLD_DAYS = 3;
 

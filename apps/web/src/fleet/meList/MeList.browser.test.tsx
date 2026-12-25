@@ -207,7 +207,8 @@ it("has filter counts that add up to the number, and lists the tests under Test"
     .map((button) => button.textContent);
   expect(counts).toEqual(["All 5", "Fix 2", "Approve 0", "Answer 1", "Test 2"]);
   await filters.getByRole("button", { name: /^Test/ }).click();
-  await expect.element(screen.getByText("2 to test on this item")).toBeVisible();
+  // his review lives on the item: one line that opens it.
+  await expect.element(screen.getByText("Your review is waiting on the item")).toBeVisible();
   expect(screen.getByRole("article").elements()).toHaveLength(1);
 });
 

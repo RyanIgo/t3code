@@ -6,6 +6,7 @@ import {
   daysWaiting,
   filterRows,
   kindChips,
+  oneReviewPerItem,
   opensInside,
   reviewGroups,
   whereCounts,
@@ -30,6 +31,18 @@ const row = (extra: Partial<ReviewRow>): ReviewRow => ({
 });
 
 describe("review queue (#109)", () => {
+  it("#214: an item's test cards are one row (its oldest); mockups stay one each", () => {
+    const rows = oneReviewPerItem([
+      row({ id: "1", at: "2026-12-14T12:00:00Z" }),
+      row({ id: "2", at: "2026-12-14T11:00:00Z" }),
+      row({ id: "3", item: { id: "j", number: 2, title: "Me" } }),
+      row({ id: "4", kind: "mockup" }),
+      row({ id: "5", kind: "mockup" }),
+      row({ id: "6", threadId: "b" }),
+    ]);
+    expect(rows.map((r) => r.id).toSorted()).toEqual(["2", "3", "4", "5", "6"]);
+  });
+
   it("groups by chat, the longest-waiting chat first, rows oldest first", () => {
     const groups = reviewGroups([
       row({ id: "1", threadId: "b", at: "2026-12-14T12:00:00Z" }),

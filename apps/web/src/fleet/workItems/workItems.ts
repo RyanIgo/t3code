@@ -200,7 +200,11 @@ export type CommentKind =
   | "question"
   | "interpretation"
   | "result"
-  | "decided";
+  | "decided"
+  | "proof";
+
+/** a rung of the testing ladder an agent proved: code tests, an end-to-end run, a live check. */
+export type ProofLevel = "code" | "e2e" | "live";
 
 /** What Rigo meant a reply as. Feedback is a training note for the agent; older entries have none. */
 export type ReplyType = "answer" | "feedback" | "other";
@@ -241,6 +245,9 @@ export interface ItemComment {
   /** test: when the agent took it back (struck through, not counted), and why */
   readonly withdrawnAt: string | null;
   readonly withdrawReason: string | null;
+  /** proof : which rung it proves, and the command and its output when given. */
+  readonly level?: ProofLevel | null;
+  readonly result?: string | null;
   /** decided (#75): where Rigo made the decision, when known */
   readonly source?: string | null;
   /** question (#74): a helper's question still with its dev thread (not escalated to Rigo) */
@@ -434,6 +441,7 @@ const KINDS: ReadonlyArray<CommentKind> = [
   "interpretation",
   "result",
   "decided",
+  "proof",
 ];
 
 function parseComment(raw: unknown): ItemComment | null {
@@ -477,6 +485,11 @@ function parseComment(raw: unknown): ItemComment | null {
     withdrawnAt: strOrNull(entry.withdrawnAt),
     withdrawReason: strOrNull(entry.withdrawReason),
     source: strOrNull(entry.source),
+    level:
+      entry.kind === "proof"
+        ? oneOf<ProofLevel>(entry.level, ["code", "e2e", "live"], "code")
+        : null,
+    result: strOrNull(entry.result),
     withDev: Boolean(entry.routed) && !entry.escalatedAt,
     skipped: Boolean(entry.skipped),
     reply: oneOf<ReplyType | "">(entry.reply, ["answer", "feedback", "other"], "") || null,

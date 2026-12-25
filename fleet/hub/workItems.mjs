@@ -148,6 +148,9 @@ const REPLY_RELAY = {
   feedback: "feedback (how you work: keep it as a standing note)",
 };
 const AGENT_KINDS = ["test", "question", "interpretation", "note", "review"];
+// what an agent proved on an item, by rung of the testing ladder: code tests it ran, an
+// end-to-end run on the preview (with pictures), or its check once the release is live.
+export const PROOF_LEVELS = ["code", "e2e", "live"];
 // what a review card asks Rigo to mark (it waits in the review queue, not Needs you).
 export const REVIEW_KINDS = ["mockup", "sheet"];
 
@@ -1680,7 +1683,9 @@ function changeItemsOnce(current, body, context) {
     return { state, item };
   }
   if (op === "comment") {
-    const allowed = isAgent(by) ? AGENT_KINDS : HUMAN_KINDS;
+    const allowed = isAgent(by)
+      ? [...AGENT_KINDS, ...(hubFlags.testing === true ? ["proof"] : [])]
+      : HUMAN_KINDS;
     const kind = body.kind ?? "note";
     if (!allowed.includes(kind))
       return { error: `${isAgent(by) ? "Agents" : "You"} can post ${allowed.join(", ")}.` };
@@ -1728,6 +1733,18 @@ function changeItemsOnce(current, body, context) {
       if (helper && !role) comment.routed = actor;
     }
     if (kind === "test" && !text) return { error: "A test card needs what to check." };
+    if (kind === "proof") {
+      if (!PROOF_LEVELS.includes(body.level))
+        return { error: `A proof is one of: ${PROOF_LEVELS.join(", ")}.` };
+      if (!text) return { error: "A proof needs what was proved." };
+      if (body.level === "e2e" && pictures.length === 0)
+        return { error: "An end-to-end proof needs at least one screenshot (--image <file>)." };
+      comment.level = body.level;
+      const result = optional(body.result, MAX.field);
+      if (result) comment.result = result;
+      const build = optional(body.build, 64);
+      if (build) comment.build = build;
+    }
     if (kind === "review") {
       // a mockup or sheet for Rigo to mark: what it is, its page, phone or computer.
       if (!REVIEW_KINDS.includes(body.review))

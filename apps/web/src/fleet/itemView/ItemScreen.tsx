@@ -26,11 +26,14 @@ import {
   webLinkLabel,
 } from "../ticketView/waiting.logic";
 import { CardTurnContext } from "../workItems/cardTurn";
+import { useReleaseFlag } from "../releaseFlags";
 import { Linked } from "../workItems/LinkedText";
 import { imageUrl, openComments, type WorkItem } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { AnswerStack } from "./AnswerStack";
 import { itemLines, itemThread, plainStart, type ThreadEntry } from "./itemScreen.logic";
+import { TESTING_FLAG } from "./testing.logic";
+import { TestingSection } from "./Testing";
 
 /** What one item waits on Rigo for; its own name is left off, since it is the screen's subject. */
 function useItemWaiting(threadId: string, item: WorkItem, now: Date): ReadonlyArray<WaitingAsk> {
@@ -83,6 +86,7 @@ export function ItemScreen(props: {
   const onTurn = cardTurn?.onTurn;
   const place = ask?.card ? openComments(item).findIndex((card) => card.id === ask.card?.id) : -1;
   const shown = cardTurn?.turn ?? place;
+  const testing = useReleaseFlag(TESTING_FLAG);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser beside the item is another part of the window: it is told which card is in focus
   useEffect(() => {
     if (place >= 0 && place !== shown) onTurn?.(place);
@@ -117,14 +121,16 @@ export function ItemScreen(props: {
           {props.status}
           {props.menu}
         </div>
-        <Brief item={item} asks={asks} phone={phone} />
+        <Brief item={item} asks={asks} phone={phone} testing={testing} />
+        {testing && !item.general ? <TestingSection item={item} now={now} /> : null}
       </header>
-      <Thread key={item.id} {...props} now={now} />
+      <Thread key={item.id} {...props} now={now} testing={testing} />
       {ask ? (
         <AnswerStack
           asks={asks}
           turn={turn}
           onFocus={setPicked}
+          testing={testing}
           threadId={threadId}
           environmentId={props.environmentId}
           phone={phone}
@@ -200,9 +206,12 @@ function Brief(props: {
   readonly item: WorkItem;
   readonly asks: ReadonlyArray<WaitingAsk>;
   readonly phone: boolean;
+  readonly testing: boolean;
 }) {
   const [whole, setWhole] = useState(false);
-  const { asked, stands, next, stale } = itemLines(props.item, props.asks);
+  const { asked, stands, next, stale } = itemLines(props.item, props.asks, {
+    testing: props.testing,
+  });
   return (
     <dl
       aria-label="Summary"
@@ -263,12 +272,13 @@ function Thread(props: {
   readonly phone: boolean;
   readonly onSaved?: (() => Promise<unknown>) | undefined;
   readonly now: Date;
+  readonly testing: boolean;
   readonly history: { readonly failed: boolean; readonly retry: () => void };
   readonly onResult: (test: string, outcome: "pass" | "fail") => void;
 }) {
   const { item, now } = props;
   const [all, setAll] = useState(false);
-  const entries = itemThread(item);
+  const entries = itemThread(item, { testing: props.testing });
   const hidden = all ? 0 : Math.max(0, entries.length - RECENT);
   return (
     // Reversed, so it opens at its newest entry and stays there as new ones arrive.
@@ -306,6 +316,7 @@ function Thread(props: {
             entry={entry}
             now={now}
             phone={props.phone}
+            testing={props.testing}
             onResult={props.onResult}
             onFeedback={async (text) => {
               const about = entry.kind === "said" ? entry.text : "";
@@ -324,6 +335,7 @@ function EntryRow(props: {
   readonly entry: ThreadEntry;
   readonly now: Date;
   readonly phone: boolean;
+  readonly testing: boolean;
   readonly onResult: (test: string, outcome: "pass" | "fail") => void;
   readonly onFeedback: (text: string) => Promise<void>;
 }) {
@@ -358,7 +370,7 @@ function EntryRow(props: {
               entry.outcome === "pass" ? "text-success-foreground" : "text-destructive",
             )}
           >
-            {entry.outcome === "pass" ? "Passed" : "Failed"}
+            {entry.outcome === "pass" ? "Passed" : props.testing ? "Needs changes" : "Failed"}
           </span>
         </p>
         {entry.test ? <p className="line-clamp-2 text-muted-foreground">{entry.test}</p> : null}
@@ -370,7 +382,7 @@ function EntryRow(props: {
             onClick={() => props.onResult(testId, other)}
             className="mt-1 cursor-pointer text-xs text-muted-foreground underline-offset-2 hover:underline"
           >
-            Change to {other}
+            Change to {other === "fail" && props.testing ? "needs changes" : other}
           </button>
         ) : null}
       </article>

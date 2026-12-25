@@ -70,11 +70,31 @@ export function kindRule(item) {
 }
 
 /**
+ * the testing ladder. The agents prove what works and record it on the item, so Rigo's
+ * review is only judgment (how a new screen looks, reads and fits), never "does the button work".
+ */
+export function proofRule(item, desk, at) {
+  const num = item.number;
+  return [
+    "Testing (it shows on the item's Testing section; Rigo reviews only how it looks, reads and fits, never whether it works):",
+    `- Code tests: write and run them, then record them: ${desk} proof ${num} code "<what the tests cover>" --result "<command and its result line>" --build <sha> ${at}`,
+    ...(item.kind === "plumbing"
+      ? []
+      : [
+          `- End-to-end: drive the real app (the preview, or your own dev server) through the flow as a user would and record it with screenshots: ${desk} proof ${num} e2e "<the flow you walked and what you saw>" --image <file> [--image <file>] --build <sha> ${at}`,
+        ]),
+  ];
+}
+
+/**
  * A helper's instructions for one Work Item. `item` is the hub's agent view of it; `chat` is the
  * dev thread's id; `worktree`, `branch` (the helper's own) and `dev` (the branch it merges into)
  * are optional.
  */
-export function helperBrief(item, { chat, worktree, branch, dev, fix = false } = {}) {
+export function helperBrief(
+  item,
+  { chat, worktree, branch, dev, fix = false, testing = false } = {},
+) {
   const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
   const at = `--chat ${chat}`;
   // Commands take the bare number: an unquoted "#9" starts a shell comment.
@@ -111,6 +131,7 @@ export function helperBrief(item, { chat, worktree, branch, dev, fix = false } =
     "No deploy or release, and no test cards: the dev thread refreshes its preview, posts the cards and deploys only a release batch Rigo approved.",
     "Other helpers share this machine's memory: run checks one at a time (never in parallel), with few test workers (e.g. --maxWorkers=2), and never a full-repo lint (the pre-commit hook lints changed files); if one is killed for memory, wait and rerun it.",
     kindRule(item),
+    ...(testing ? proofRule(item, desk, at) : []),
     ...(planned ? ["", ...autonomousRun(item, desk, at)] : []),
     "",
     "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",

@@ -271,6 +271,28 @@ describe("#85: a failed card goes back to the helper that built the item", () =>
     expect(result.state.items[0].changes.at(-1).what).toContain("failed-card message");
   });
 
+  it("#214: with reviews on, it reads as Needs changes and the fix comes back as a new review on the same item", () => {
+    const result = failCard(built());
+    const card = result.state.items[0].comments.find((comment) => comment.kind === "test");
+    planFailedCardWake(
+      result.state,
+      { op: "result", outcome: "fail" },
+      result.item,
+      result.comment,
+      {
+        at: at("10:00:00"),
+        id: "w1",
+        helperChat: { title: "#1 Header fix", archived: false },
+        reviews: true,
+      },
+    );
+    const { text } = result.state.phoneWakes.at(-1);
+    expect(text).toContain("marked his review of #1 Header Needs changes");
+    expect(text).toContain("Review: Open Home; the header sits above the list");
+    expect(text).toContain(`items brief 1 --fix`);
+    expect(text).toContain(`--replace ${card.id}`);
+  });
+
   it("a helper chat that's gone or archived is said so: brief a fresh helper with the history", () => {
     for (const helperChat of [null, { title: "old", archived: true }]) {
       const result = failCard(built());

@@ -368,10 +368,16 @@ export function waitingAsks(input: {
 }
 
 /** "Waiting on you · a test · on your computer · about 3 min". */
-export function waitingKicker(ask: WaitingAsk): string {
+export function waitingKicker(ask: WaitingAsk, review = false): string {
   return [
     ask.skipped ? "You put this off" : "Waiting on you",
-    ask.kind === "test" ? "a test" : ask.kind === "question" ? "a question" : null,
+    ask.kind === "test"
+      ? review
+        ? "your review"
+        : "a test"
+      : ask.kind === "question"
+        ? "a question"
+        : null,
     ask.where === "computer" ? "on your computer" : ask.where === "phone" ? "on your phone" : null,
     ask.minutes ? `about ${ask.minutes} min` : null,
   ]
@@ -440,6 +446,8 @@ export const NO_DRAFT: Draft = { choice: null, text: "", images: [] };
 export const SKIP = "Skip / decide later";
 export const PASS = "Pass";
 export const FAIL = "Fail";
+/** how Fail reads on a review (the choice itself stays Fail). */
+export const NEEDS_CHANGES = "Needs changes";
 
 /** What he can pick for an ask, as the form lists it. */
 export function draftChoices(ask: WaitingAsk): ReadonlyArray<WaitingChoice> {

@@ -157,10 +157,11 @@ it("takes picks on several and sends them all at once", async () => {
   await screen.getByRole("button", { name: /^Flag them/ }).click();
   await userEvent.type(screen.getByLabelText("Add a comment"), "Both");
   await screen.getByRole("button", { name: /^Check the monitor/ }).click();
-  await screen.getByRole("button", { name: "Fail" }).click();
-  // A Fail says what was seen before anything goes.
+  // a test card is his review; its Fail reads Needs changes, and still records a fail.
+  await screen.getByRole("button", { name: "Needs changes" }).click();
+  // Needs changes says what to change before anything goes.
   await expect.element(screen.getByRole("button", { name: /^Send/ })).toBeDisabled();
-  await userEvent.type(screen.getByLabelText("What you saw"), "Only one file");
+  await userEvent.type(screen.getByLabelText("What to change"), "Only one file");
   expect(sent.posted).toEqual([]);
   await screen.getByRole("button", { name: "Send 2 answers" }).click();
   await vi.waitFor(() => expect(sent.posted).toHaveLength(2));
@@ -179,4 +180,46 @@ it("says in one line that nothing waits, and leaves a box to write in", async ()
   await expect.element(screen.getByLabelText("Summary")).toBeVisible();
   await userEvent.click(screen.getByLabelText("Message the agent"));
   await expect.element(screen.getByLabelText("Summary")).not.toBeVisible();
+});
+
+it("shows what the agents proved and his review in the Testing section, at half width", async () => {
+  using _hub = hub();
+  await page.viewport(720, 900);
+  await using screen = await show([
+    {
+      id: "p1",
+      kind: "proof",
+      by: "agent",
+      at: at(40),
+      level: "code",
+      text: "Monitor tests",
+      result: "vp test run monitor: 6 passed",
+    },
+    {
+      id: "p2",
+      kind: "proof",
+      by: "agent",
+      at: at(45),
+      level: "e2e",
+      text: "Opened the monitor with 2 bad files; both listed",
+      images: ["0123456789abcdef01234567.png"],
+    },
+    test,
+  ]);
+  const section = screen.getByRole("region", { name: "Testing" });
+  await expect
+    .element(
+      section.getByText("Agents proved: 1 code test run, 1 end-to-end run · Yours: 1 review"),
+    )
+    .toBeVisible();
+  await section.getByRole("button", { expanded: false }).click();
+  await expect.element(section.getByText("vp test run monitor: 6 passed")).toBeVisible();
+  await expect
+    .element(section.getByRole("img", { name: /Opened the monitor with 2 bad files/ }))
+    .toBeVisible();
+  await expect.element(section.getByText(/Check the monitor lists both files/)).toBeVisible();
+  // Proofs stand in the section, not the thread.
+  await expect
+    .element(screen.getByRole("region", { name: "Thread" }).getByText("Monitor tests"))
+    .not.toBeInTheDocument();
 });

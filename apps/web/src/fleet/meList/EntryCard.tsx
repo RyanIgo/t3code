@@ -26,6 +26,8 @@ import { backAt, optionView, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { choiceOf } from "../phoneNow/answerCard.logic";
 import { shortLinks, ticketNext } from "../phoneNow/phoneNowData";
 import { failToast, ReplyBox } from "../phoneNow/phoneParts";
+import { TESTING_FLAG } from "../itemView/testing.logic";
+import { useReleaseFlag } from "../releaseFlags";
 import { cardLines } from "../reviewQueue/reviewQueueData";
 import { useScreenNow } from "../useScreenNow";
 import { CardScreen } from "../workItems/CardScreen";
@@ -168,7 +170,12 @@ export function EntryCard(props: {
 
   const { source } = card;
   const need = source.kind === "need" ? source.need : null;
-  const ask = askOf(card);
+  const testing = useReleaseFlag(TESTING_FLAG);
+  // his review lives on the item; here it is one line that opens it.
+  const ask =
+    testing && source.kind === "test"
+      ? { ...askOf(card), what: "Your review is waiting on the item" }
+      : askOf(card);
   const inChat = source.kind === "chat" || need?.chatWaiting !== undefined;
   // On the phone, a question raised as one for a computer is too big for a card: it opens the chat.
   const needsChat =
@@ -307,7 +314,20 @@ export function EntryCard(props: {
           onDecide={(choice) => answerNeed(need, choice)}
         />
       ) : source.kind === "test" ? (
-        <TestBody card={card} computer={computer} onOpen={openItem} />
+        testing ? (
+          openItem ? (
+            <Button
+              size={computer ? "sm" : "lg"}
+              variant="outline"
+              className={computer ? "self-start" : "h-11"}
+              onClick={() => openItem(card)}
+            >
+              Open your review
+            </Button>
+          ) : null
+        ) : (
+          <TestBody card={card} computer={computer} onOpen={openItem} />
+        )
       ) : (
         <>
           {skipped ? (

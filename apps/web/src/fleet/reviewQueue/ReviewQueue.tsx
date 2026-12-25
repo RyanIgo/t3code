@@ -18,6 +18,7 @@ import { cn } from "~/lib/utils";
 import { RepoBadge, useOpenItem } from "../desktopHome/desktopParts";
 import type { ReviewRow } from "../needs/needsData";
 import { failToast } from "../phoneNow/phoneParts";
+import { TESTING_FLAG } from "../itemView/testing.logic";
 import { useReleaseFlag } from "../releaseFlags";
 import { TipButton } from "../TipButton";
 import { CardScreen, EXACT_SCREEN_FLAG } from "../workItems/CardScreen";
@@ -30,6 +31,7 @@ import {
   KIND_LABEL,
   kindChips,
   OLD_DAYS,
+  oneReviewPerItem,
   opensInside,
   type ReviewFilter,
   type ReviewKind,
@@ -59,7 +61,10 @@ const PHONE_FIRST = 3;
  */
 export function ReviewQueue(props: { readonly phone?: boolean; readonly app?: string }) {
   const everyRow = useReviewRows();
-  const rows = props.app ? everyRow.filter((row) => row.app === props.app) : everyRow;
+  const testing = useReleaseFlag(TESTING_FLAG);
+  const openItem = useOpenItem();
+  const scoped = props.app ? everyRow.filter((row) => row.app === props.app) : everyRow;
+  const rows = testing ? oneReviewPerItem(scoped) : scoped;
   const nowMs = useScreenNow().getTime();
   const counts = whereCounts(rows);
   // The phone starts on what can be done on the phone, when there is any.
@@ -148,7 +153,19 @@ export function ReviewQueue(props: { readonly phone?: boolean; readonly app?: st
               <ul className="flex flex-col gap-1.5">
                 {group.rows.map((row) => (
                   <li key={row.id}>
-                    <ReviewRowButton row={row} nowMs={nowMs} onOpen={() => setOpen(row)} />
+                    <ReviewRowButton
+                      row={row}
+                      nowMs={nowMs}
+                      review={testing && row.kind === "test"}
+                      onOpen={() =>
+                        testing && row.kind === "test"
+                          ? openItem(
+                              { threadId: row.threadId, environmentId: row.environmentId },
+                              row.item.number,
+                            )
+                          : setOpen(row)
+                      }
+                    />
                   </li>
                 ))}
               </ul>
@@ -212,6 +229,8 @@ function Chip(props: {
 function ReviewRowButton(props: {
   readonly row: ReviewRow;
   readonly nowMs: number;
+  /** an item's review, which opens on the item. */
+  readonly review: boolean;
   readonly onOpen: () => void;
 }) {
   const { row } = props;
@@ -236,8 +255,8 @@ function ReviewRowButton(props: {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
-          {KIND_LABEL[row.kind]}
-          {steps > 0 ? ` · ${steps} steps` : ""}
+          {props.review ? "Your review · on the item" : KIND_LABEL[row.kind]}
+          {steps > 0 && !props.review ? ` · ${steps} steps` : ""}
         </span>
         <span className="block truncate text-sm font-medium">
           #{row.item.number} {row.item.title}

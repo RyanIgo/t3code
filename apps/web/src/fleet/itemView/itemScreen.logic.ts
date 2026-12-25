@@ -66,7 +66,11 @@ export const plainStart = (line: string): string =>
  * The item in three lines. The agent writes them; until it does they come from what is on record:
  * the start of the request, the latest check-in or note cut to a sentence, and whose move it is.
  */
-export function itemLines(item: WorkItem, asks: ReadonlyArray<WaitingAsk>): ItemLines {
+export function itemLines(
+  item: WorkItem,
+  asks: ReadonlyArray<WaitingAsk>,
+  options: { readonly testing?: boolean } = {},
+): ItemLines {
   const { forYou, progress } = item;
   const said = item.details?.replace(SAID_BY, "");
   const note = item.comments.findLast(
@@ -95,7 +99,9 @@ export function itemLines(item: WorkItem, asks: ReadonlyArray<WaitingAsk>): Item
     next: first
       ? `You: ${
           first.kind === "test"
-            ? "try the test below"
+            ? options.testing
+              ? "review it below"
+              : "try the test below"
             : first.kind === "question"
               ? "answer the question below"
               : "answer what's below"
@@ -159,7 +165,10 @@ const firstLine = (text: string) => text.split("\n").find((line) => line.trim() 
  * The item's thread, oldest first: the request, what he and the agent wrote, tests and how they
  * went, decisions and feedback. What still waits on him isn't here: it stands below the thread.
  */
-export function itemThread(item: WorkItem): ReadonlyArray<ThreadEntry> {
+export function itemThread(
+  item: WorkItem,
+  options: { readonly testing?: boolean } = {},
+): ReadonlyArray<ThreadEntry> {
   const waiting = new Set(openComments(item).map((comment) => comment.id));
   const tests = new Map(item.comments.map((comment) => [comment.id, comment]));
   const latest = new Map(
@@ -172,6 +181,8 @@ export function itemThread(item: WorkItem): ReadonlyArray<ThreadEntry> {
   );
   const entries: Array<ThreadEntry & { readonly routine?: boolean }> = item.comments
     .filter((comment) => !waiting.has(comment.id))
+    // what the agents proved stands in the Testing section, not the thread.
+    .filter((comment) => !(options.testing && comment.kind === "proof"))
     // His answer to something raised is kept twice, as a reply and as the decision.
     .filter(
       (comment) =>
@@ -225,16 +236,20 @@ export function itemThread(item: WorkItem): ReadonlyArray<ThreadEntry> {
         who: comment.by === "agent" ? "agent" : "you",
         label:
           comment.kind === "test"
-            ? "Asked you to test"
-            : comment.kind === "question"
-              ? comment.withDev
-                ? "A helper asked the developer"
-                : "Asked you"
-              : comment.kind === "interpretation"
-                ? "What I took from your review"
-                : comment.reply === "feedback"
-                  ? "Feedback"
-                  : null,
+            ? options.testing
+              ? "Asked for your review"
+              : "Asked you to test"
+            : comment.kind === "proof"
+              ? "Proved"
+              : comment.kind === "question"
+                ? comment.withDev
+                  ? "A helper asked the developer"
+                  : "Asked you"
+                : comment.kind === "interpretation"
+                  ? "What I took from your review"
+                  : comment.reply === "feedback"
+                    ? "Feedback"
+                    : null,
       };
     });
   for (const { at, text } of item.feedback ?? [])
