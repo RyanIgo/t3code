@@ -284,22 +284,15 @@ console.log("SEEN " + (typeof answer === "string" ? answer : JSON.stringify(said
     });
   });
 
-  it("#215: checks the left panel only for a --screen card, once the hub's flag is on", async () => {
-    const screen = [...base, "--see", "Sheet A-101", "--screen", "the Me list itself changed"];
-    await desk(screen);
-    expect(looks()[0]).not.toContain("--panel");
-    hubAnswers.whoami = { ...hubAnswers.whoami, hubFlags: { panelCards: true } };
-    await desk(screen);
-    expect(looks()[1]).toContain("--panel");
+  it("#215: checks the left panel only for a --screen card", async () => {
+    await desk([...base, "--see", "Sheet A-101", "--screen", "the Me list itself changed"]);
+    expect(looks()[0]).toContain("--panel");
     await desk([...base, "--see", "Sheet A-101"]);
-    expect(looks()[2]).not.toContain("--panel");
+    expect(looks()[1]).not.toContain("--panel");
   });
 
-  it("#215: says how to test a text only the left panel shows, once the flag is on", async () => {
+  it("#215: says how to test a text only the left panel shows", async () => {
     const answer = { ok: false, error: "Not readable", inPanel: ["Sheet A-101"] };
-    const dark = await desk([...base, "--see", "Sheet A-101"], answer);
-    expect(dark.stderr).not.toMatch(/side panel/);
-    hubAnswers.whoami = { ...hubAnswers.whoami, hubFlags: { panelCards: true } };
     const lit = await desk([...base, "--see", "Sheet A-101"], answer);
     expect(lit.code).toBe(1);
     expect(lit.stderr).toMatch(/"Sheet A-101" only shows in a side panel.*--screen/);

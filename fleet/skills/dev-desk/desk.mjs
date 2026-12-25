@@ -2140,9 +2140,7 @@ async function checkedCard(body, { path, options, args, signin }) {
   const lands =
     landsGiven === undefined || "unchecked" in options ? null : landsAddress(landsGiven, preview);
   if (lands?.error) fail(lands.error);
-  const hub = old || !("unchecked" in options) ? await requireCardChecks() : null;
-  // A card about the left panel itself (Home's Me list) is checked there.
-  const panelCards = hub?.hubFlags?.panelCards === true;
+  if (old || !("unchecked" in options)) await requireCardChecks();
   const card = {
     ...body,
     text: signin ? withSignIn(text, where) : text,
@@ -2158,9 +2156,10 @@ async function checkedCard(body, { path, options, args, signin }) {
     out,
     lands: lands?.url ?? null,
     screen: Boolean(screen),
-    panel: panelCards && Boolean(screen),
+    // A card about the left panel itself (Home's Me list) is checked there.
+    panel: Boolean(screen),
   });
-  if (!seen.ok) fail(`Not posted. ${seen.error}${panelCards ? panelHint(seen.inPanel) : ""}`);
+  if (!seen.ok) fail(`Not posted. ${seen.error}${panelHint(seen.inPanel)}`);
   const images = [];
   for (const picture of seen.pictures) images.push(await uploadPicture(picture));
   return {
@@ -2215,8 +2214,6 @@ async function confirmCard(sent, comment, post) {
 /** `items recheck`: every open card's saved link and text again. Writes nothing to the hub. */
 async function recheckCards(path) {
   const out = NodePath.join(tempFolder(), "card.png");
-  const who = await call("/fleet/whoami");
-  const panelCards = who.body?.hubFlags?.panelCards === true;
   let failed = 0;
   let checked = 0;
   for (const item of await readItems(path))
@@ -2234,7 +2231,7 @@ async function recheckCards(path) {
         out,
         lands: card.check.lands ?? null,
         compareHome: false,
-        panel: panelCards && Boolean(card.screen),
+        panel: Boolean(card.screen),
       });
       if (!seen.ok) failed += 1;
       const ends = card.check.lands ? ` (lands on ${card.check.lands})` : "";
