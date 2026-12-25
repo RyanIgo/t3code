@@ -18,11 +18,6 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
-  // The Friday summary screen and its GET /fleet/summary.
-  fridaySummary: "9068b91c4acc",
-  // The developer agent makes, updates and deploys an app the command names as a sandbox with no
-  // release batch (the guard).
-  sandboxApps: "13531be5ebff",
   // no agent Waiting on Rigo with nothing asked; items already there show on his Me list.
 };
 

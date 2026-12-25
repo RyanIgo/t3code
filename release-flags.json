@@ -1,16 +1,6 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
-    "13531be5ebff": {
-      "stage": "everyone",
-      "what": "The developer agent (or its helper) makes, updates and resets a DigitalOcean app named as a sandbox with no release batch; production apps and every other agent still need one",
-      "item": "#213 The developer agent can create and reset its repo's sandbox without a release"
-    },
-    "9068b91c4acc": {
-      "stage": "everyone",
-      "what": "Friday summary: one screen with each goal green, amber or red and why, what shipped this week, spend and agent hours, and the decisions waiting on you",
-      "item": "#210 Friday executive summary: goals green, amber or red, what shipped, spend, your decisions"
-    },
     "7d8fb1a9be75": {
       "stage": "everyone",
       "what": "Deploys: while a deploy runs the button reads Deploy next and queues the batch (undo any time); a release is done once the hub is live, busy machines install after it; every gray button says why",

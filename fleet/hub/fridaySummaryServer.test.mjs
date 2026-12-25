@@ -1,4 +1,4 @@
-// The running hub answers the Friday summary and lists its screen, only with its flag on.
+// The running hub answers the Friday summary and lists its screen.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -25,7 +25,7 @@ afterEach(() => {
   for (const step of cleanup.splice(0)) step();
 });
 
-async function startHub(flag = "on") {
+async function startHub() {
   const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-210-"));
   NodeFS.writeFileSync(
     NodePath.join(data, "machine-keys.json"),
@@ -51,7 +51,6 @@ async function startHub(flag = "on") {
         HUB_CHAT_TOKENS: "off",
         HUB_GITHUB_TOKEN: "",
         HUB_STORE: "sqlite",
-        HUB_FLAG_9068b91c4acc: flag,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -122,11 +121,4 @@ it("answers a charter's goal and lists the Friday summary screen", async () => {
   const nav = JSON.parse((await hub.get("/fleet/nav")).body);
   expect(JSON.stringify(nav)).toContain("/fleet/summary");
   expect((await hub.get("/fleet/summary?from=bad&to=bad")).status).toBe(400);
-});
-
-it("keeps the screen and its data dark with the flag off", async () => {
-  const hub = await startHub("off");
-  const answer = await hub.get(`/fleet/summary?from=${today}&to=${today}`);
-  expect(answer.status === 404 || !answer.json).toBe(true);
-  expect((await hub.get("/fleet/nav")).body).not.toContain("/fleet/summary");
 });
