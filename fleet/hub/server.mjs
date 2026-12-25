@@ -4140,6 +4140,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         signedIn: rigoSignedIn(req),
         // A test card's check and picture are kept, on a replaced card too (desk.mjs asks first).
         cardChecks: true,
+        hubFlags: HUB_FLAGS,
       });
       return;
     }

@@ -284,6 +284,28 @@ console.log("SEEN " + (typeof answer === "string" ? answer : JSON.stringify(said
     });
   });
 
+  it("#215: checks the left panel only for a --screen card, once the hub's flag is on", async () => {
+    const screen = [...base, "--see", "Sheet A-101", "--screen", "the Me list itself changed"];
+    await desk(screen);
+    expect(looks()[0]).not.toContain("--panel");
+    hubAnswers.whoami = { ...hubAnswers.whoami, hubFlags: { panelCards: true } };
+    await desk(screen);
+    expect(looks()[1]).toContain("--panel");
+    await desk([...base, "--see", "Sheet A-101"]);
+    expect(looks()[2]).not.toContain("--panel");
+  });
+
+  it("#215: says how to test a text only the left panel shows, once the flag is on", async () => {
+    const answer = { ok: false, error: "Not readable", inPanel: ["Sheet A-101"] };
+    const dark = await desk([...base, "--see", "Sheet A-101"], answer);
+    expect(dark.stderr).not.toMatch(/side panel/);
+    hubAnswers.whoami = { ...hubAnswers.whoami, hubFlags: { panelCards: true } };
+    const lit = await desk([...base, "--see", "Sheet A-101"], answer);
+    expect(lit.code).toBe(1);
+    expect(lit.stderr).toMatch(/"Sheet A-101" only shows in a side panel.*--screen/);
+    expect(posts()).toEqual([]);
+  });
+
   it("checks a phone card at phone size", async () => {
     await desk([...base, "--see", "Sheet A-101", "--where", "phone"]);
     expect(looks()[0]).toContain("--phone");
@@ -516,6 +538,7 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
     "/vendors": `<h2>Vendors not found in Spectrum (2)</h2><h1>Sheet J-100</h1>${FULL}`,
     "/task": `<h1>Sheets</h1>${FULL}<aside><h2>Sheet J-100</h2></aside>`,
     "/task-rows": `<h1>Sheets</h1>${FULL}<aside><button>Sheet J-100</button><a href="/">Sheet J-100</a></aside>`,
+    "/panel": `<nav style="position:fixed;inset:0 auto 0 0;width:300px;overflow:auto"><h3>Waiting on you</h3><div style="height:3000px"></div><h3>Stuck with an agent</h3></nav><main><h1>Sheets</h1></main>`,
     "/far": `<body style="background:#fff"><h1>Sheet J-100</h1><h2>Right below</h2><div style="height:3000px"></div><h2>Far down</h2>`,
   };
   const site = () =>
@@ -616,6 +639,18 @@ describe.skipIf(chromium === null)("the browser check itself", () => {
     });
     // Breadcrumbs say which screen is open.
     expect(await look(`${base}/crumbs`, "--see", "Sheet H-800")).toMatchObject({ ok: true });
+  });
+
+  it("#215: checks text far down a side panel when the card tests that panel", async () => {
+    const base = await site();
+    const see = ["--see", "Stuck with an agent"];
+    expect(await look(`${base}/panel`, ...see)).toMatchObject({
+      ok: false,
+      inPanel: ["Stuck with an agent"],
+    });
+    const shot = await look(`${base}/panel`, ...see, "--panel");
+    expect(shot).toMatchObject({ ok: true, picture: true });
+    expect(await outlined(shot.pictures.at(-1))).toBeGreaterThan(500);
   });
 
   it("refuses a not-found page that names the example, unless that page is tested", async () => {

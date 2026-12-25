@@ -64,6 +64,7 @@ import {
   cardProblem,
   landsAddress,
   openAndSee,
+  panelHint,
   openCards,
   optionValues,
   withSignIn,
@@ -1058,7 +1059,7 @@ async function items(sub, allArgs) {
   items note <#n> "<text>"                      # what you did, with the link to look at
   items test <#n> "<what to check>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--lands "<where the link ends>"] [--pass "<what passing looks like>"] [--why "<what a Pass unblocks>"] [--background "<line> | <line> | <line>"] [--minutes <about how long>] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
     # --lands: only when the app uses up or rewrites the link's values (?open=7 goes away); same host, never a general page
-    # can't be opened from here (another app's login, Excel): --unchecked "<why>" instead of --see. A home or list page that is itself the thing tested: --screen "<why>". --signin adds the sign-in step
+    # can't be opened from here (another app's login, Excel): --unchecked "<why>" instead of --see. A home or list page that is itself the thing tested (also the fleet's left panel, Home's Me list): --screen "<why>". --signin adds the sign-in step
   items recheck                                  # opens every open card's link again and looks for its text; run it after a preview refresh. Failures are yours to fix, never Rigo's
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--where phone|computer]   # #109: waits in Rigo's review queue (not Needs you); never raise a markup as a question. Marks sent on the page close it
@@ -2139,7 +2140,9 @@ async function checkedCard(body, { path, options, args, signin }) {
   const lands =
     landsGiven === undefined || "unchecked" in options ? null : landsAddress(landsGiven, preview);
   if (lands?.error) fail(lands.error);
-  if (old || !("unchecked" in options)) await requireCardChecks();
+  const hub = old || !("unchecked" in options) ? await requireCardChecks() : null;
+  // A card about the left panel itself (Home's Me list) is checked there.
+  const panelCards = hub?.hubFlags?.panelCards === true;
   const card = {
     ...body,
     text: signin ? withSignIn(text, where) : text,
@@ -2155,8 +2158,9 @@ async function checkedCard(body, { path, options, args, signin }) {
     out,
     lands: lands?.url ?? null,
     screen: Boolean(screen),
+    panel: panelCards && Boolean(screen),
   });
-  if (!seen.ok) fail(`Not posted. ${seen.error}`);
+  if (!seen.ok) fail(`Not posted. ${seen.error}${panelCards ? panelHint(seen.inPanel) : ""}`);
   const images = [];
   for (const picture of seen.pictures) images.push(await uploadPicture(picture));
   return {
@@ -2177,7 +2181,7 @@ function tempFolder() {
 /** Stops before anything is opened on a hub that would drop a card's check or keep an old picture. */
 async function requireCardChecks() {
   const who = await call("/fleet/whoami");
-  if (who.status === 200 && who.body?.cardChecks === true) return;
+  if (who.status === 200 && who.body?.cardChecks === true) return who.body;
   fail(
     "Not posted: this hub can't keep a card's check and picture yet (a replaced card would keep the old screen's picture). It needs the hub release with test card checks first. Stop here and say so; don't work around it.",
   );
@@ -2211,6 +2215,8 @@ async function confirmCard(sent, comment, post) {
 /** `items recheck`: every open card's saved link and text again. Writes nothing to the hub. */
 async function recheckCards(path) {
   const out = NodePath.join(tempFolder(), "card.png");
+  const who = await call("/fleet/whoami");
+  const panelCards = who.body?.hubFlags?.panelCards === true;
   let failed = 0;
   let checked = 0;
   for (const item of await readItems(path))
@@ -2228,6 +2234,7 @@ async function recheckCards(path) {
         out,
         lands: card.check.lands ?? null,
         compareHome: false,
+        panel: panelCards && Boolean(card.screen),
       });
       if (!seen.ok) failed += 1;
       const ends = card.check.lands ? ` (lands on ${card.check.lands})` : "";

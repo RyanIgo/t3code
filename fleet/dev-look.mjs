@@ -15,10 +15,13 @@ const { chromium } = require("playwright");
 
 const USAGE = `Usage:
   node fleet/dev-look.mjs <path or url> <out.png> [--click "<button or link name>"]... [--wait <text>] [--text <click this text>] [--menu <menu checkbox>] [--tall] [--phone | --tablet]
-  node fleet/dev-look.mjs <url> <out.png> --see "<text>"... [--not-home [--home-is-it]] [--lands "<address>"] [--phone] [--within <ms>]
+  node fleet/dev-look.mjs <url> <out.png> --see "<text>"... [--not-home [--home-is-it]] [--panel] [--lands "<address>"] [--phone] [--within <ms>]
 --see: every text must be readable on the page the url names (menus, side lists and covered text don't
 count, nor a not-found or sign-in page); prints one SEEN {"ok":…,"pictures":[…]} line. On ok the first
 picture is <out.png>, and <out>.2.png on show the texts out of view in it, each text outlined.
+--panel: text in a side panel counts too (scrolled to, however far down), for a card that tests that
+panel itself (the fleet's left column with Home's Me list). A failed check names in "inPanel" the texts
+only a side panel or menu shows.
 --lands: the address the url ends on, when the app uses up or rewrites the url's values.
 --not-home: none may show on the site's home page, so a wrong page can't pass. --home-is-it: unless
 the home page is itself the page tested.`;
@@ -70,6 +73,7 @@ async function profileLock(profile) {
 
 const see = args.flatMap((arg, index) => (arg === "--see" ? [args[index + 1] ?? ""] : []));
 const lands = args.includes("--lands") ? args[args.indexOf("--lands") + 1] : null;
+const panel = args.includes("--panel");
 const SETTLE_MS = 2_000;
 // --within: how long to look for the texts (tests shorten it).
 const waitMs = args.includes("--within") ? Number(args[args.indexOf("--within") + 1]) : 45_000;
@@ -240,7 +244,7 @@ async function showsText(page, text, scroll = true) {
     const sides = await shown
       .evaluateAll((elements) => elements.map((element) => window.t3Card.inSideList(element)))
       .catch(() => []);
-    const own = sides.flatMap((side, index) => (side ? [] : [index])).slice(0, 30);
+    const own = sides.flatMap((side, index) => (side && !panel ? [] : [index])).slice(0, 30);
     for (const index of own) {
       const match = shown.nth(index);
       try {
@@ -338,6 +342,24 @@ async function missingTexts(page, texts, timeoutMs) {
   }
 }
 
+/** The texts that show only in a side panel or menu (in the page, maybe out of view). */
+async function onlyInPanel(page, texts) {
+  const found = [];
+  for (const text of texts)
+    for (const frame of page.frames()) {
+      const sides = await frame
+        .getByText(text)
+        .filter({ visible: true })
+        .evaluateAll((elements) => elements.map((element) => window.t3Card.inSideList(element)))
+        .catch(() => []);
+      if (sides.length > 0 && sides.every(Boolean)) {
+        found.push(text);
+        break;
+      }
+    }
+  return found;
+}
+
 const pageText = async (page) =>
   (
     await Promise.all(
@@ -387,8 +409,10 @@ async function checkCard(page) {
   }
   if (missing.length > 0) {
     const shown = await pageText(page);
+    const inPanel = panel ? [] : await onlyInPanel(page, missing);
     return {
       ok: false,
+      ...(inPanel.length > 0 ? { inPanel } : {}),
       error: `Not readable on the page itself (menus, side lists and covered text don't count): ${missing.map((text) => `"${text}"`).join(", ")}. ${page.url()} ("${await page.title()}") shows: ${shown.slice(0, 700) || "nothing"}`,
     };
   }

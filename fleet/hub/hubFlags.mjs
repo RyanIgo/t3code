@@ -21,6 +21,8 @@ export const HUB_FLAG_IDS = {
   // agents record what they proved on an item (items proof); Needs changes goes back to
   // its helper, which posts a new review on the same item.
   testing: "f29f7f1ab8ef",
+  // A card whose --screen says the left panel itself is tested (Home's Me list) checks text there.
+  panelCards: "d365bf10fe57",
   // no agent Waiting on Rigo with nothing asked; items already there show on his Me list.
 };
 

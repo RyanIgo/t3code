@@ -198,7 +198,12 @@ function readAnswer(raw, url, lands) {
   }
   if (typeof answer?.ok !== "boolean")
     return { ok: false, error: `The browser check's answer can't be read: ${raw.slice(0, 200)}` };
-  if (!answer.ok) return { ok: false, error: String(answer.error ?? "it didn't say why") };
+  if (!answer.ok)
+    return {
+      ok: false,
+      error: String(answer.error ?? "it didn't say why"),
+      inPanel: Array.isArray(answer.inPanel) ? answer.inPanel.map(String) : [],
+    };
   // Looked at here too: an older checkout's script passes a link that moved on.
   let moved;
   try {
@@ -213,8 +218,15 @@ function readAnswer(raw, url, lands) {
  * Opens `url` and looks for every `see` text: `{ ok: true, pictures }` (files, the first is `out`),
  * or `{ ok: false, error }` saying what the page showed or where else the link led. `lands` is where
  * the link may end; `compareHome` also refuses text the site's home page shows; `screen` lets the
- * home page itself be the thing tested.
+ * home page itself be the thing tested; `panel` counts text in a side panel (the card tests it).
  */
+/** What to add to a failed check whose texts only a side panel shows: how to test that panel. */
+export function panelHint(inPanel = []) {
+  if (inPanel.length === 0) return "";
+  const texts = inPanel.map((text) => `"${text}"`).join(", ");
+  return ` ${texts} only shows in a side panel or menu (on the fleet, the left column with Home's Me list). If that panel is what the card tests, add --screen "<why: the panel itself is tested>" and it is checked there, scrolled to however far down.`;
+}
+
 export function openAndSee({
   url,
   see,
@@ -223,6 +235,7 @@ export function openAndSee({
   lands = null,
   compareHome = true,
   screen = false,
+  panel = false,
 }) {
   const script = lookScript();
   if (!script)
@@ -242,6 +255,7 @@ export function openAndSee({
       ...(phone ? ["--phone"] : []),
       ...(compareHome ? ["--not-home"] : []),
       ...(screen ? ["--home-is-it"] : []),
+      ...(panel ? ["--panel"] : []),
     ],
     { encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 8 * 1024 * 1024 },
   );
