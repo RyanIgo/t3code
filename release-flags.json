@@ -6,16 +6,6 @@
       "what": "Testing on each item: what the agents proved (code tests, end-to-end runs with screenshots) and your review (Pass or Needs changes) on the item; Me and For your review show one line per item",
       "item": "#214 Testing you can follow: your reviews live on the item, and it's clear what's yours versus the agents'"
     },
-    "13531be5ebff": {
-      "stage": "everyone",
-      "what": "The developer agent (or its helper) makes, updates and resets a DigitalOcean app named as a sandbox with no release batch; production apps and every other agent still need one",
-      "item": "#213 The developer agent can create and reset its repo's sandbox without a release"
-    },
-    "9068b91c4acc": {
-      "stage": "everyone",
-      "what": "Friday summary: one screen with each goal green, amber or red and why, what shipped this week, spend and agent hours, and the decisions waiting on you",
-      "item": "#210 Friday executive summary: goals green, amber or red, what shipped, spend, your decisions"
-    },
     "7d8fb1a9be75": {
       "stage": "everyone",
       "what": "Deploys: while a deploy runs the button reads Deploy next and queues the batch (undo any time); a release is done once the hub is live, busy machines install after it; every gray button says why",

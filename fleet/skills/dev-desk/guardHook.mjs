@@ -735,12 +735,7 @@ export function findingCleared(finding, view, nowMs) {
   if (ROLE_RULES.has(finding.rule)) return roleCleared(finding, view);
   if (finding.rule === "secrets") return false;
   // The developer agent's own sandbox app (named in the command) needs no release batch.
-  if (
-    finding.rule === "release" &&
-    finding.sandbox === true &&
-    view.agentMode === "developer" &&
-    view.hubFlags?.sandboxApps
-  )
+  if (finding.rule === "release" && finding.sandbox === true && view.agentMode === "developer")
     return true;
   if (finding.rule === "reinstall")
     return batchCleared(view) !== null || recentlyDeployed(view, nowMs);

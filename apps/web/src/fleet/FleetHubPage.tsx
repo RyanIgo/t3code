@@ -19,8 +19,6 @@ import { DesktopHome } from "./desktopHome/DesktopHome";
 import { MachinesPage } from "./machines/MachineHealth";
 import { parseProgressSearch, type ProgressSearch } from "./progress/progress.logic";
 import { ProgressPage } from "./progress/ProgressPage";
-import { useReleaseFlag } from "./releaseFlags";
-import { FRIDAY_SUMMARY_FLAG } from "./summary/summary.logic";
 import { SummaryPage } from "./summary/SummaryPage";
 import { PhoneAnswerPage } from "./phoneNow/PhoneAnswerPage";
 import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
@@ -49,8 +47,7 @@ function ScheduledHubPage() {
 
 /** Hub pages T3 draws itself; the rest are the hub's own html in a frame. */
 function NativeHubPage({ page, search }: { page: string; search: FleetHubSearch }) {
-  const summary = useReleaseFlag(FRIDAY_SUMMARY_FLAG);
-  if (page === "summary") return summary ? <SummaryPage /> : null;
+  if (page === "summary") return <SummaryPage />;
   if (page === "machines") return <MachinesPage />;
   if (page === "scheduled") return <ScheduledHubPage />;
   if (page === "progress") return <ProgressPage search={search} />;

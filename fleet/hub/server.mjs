@@ -2116,9 +2116,7 @@ const HUB_PAGES = [
   // Drawn by T3 (progress/ProgressPage.tsx) from GET /fleet/history.
   { path: "/fleet/progress", nav: { label: "Progress", icon: "progress" } },
   // Drawn by T3 (summary/SummaryPage.tsx) from GET /fleet/summary.
-  ...(HUB_FLAGS.fridaySummary
-    ? [{ path: "/fleet/summary", nav: { label: "Friday summary", icon: "summary" } }]
-    : []),
+  { path: "/fleet/summary", nav: { label: "Friday summary", icon: "summary" } },
   // #99: drawn by T3 (machines/MachineHealth.tsx); the hub's old page forwards there.
   { path: "/fleet/machines", nav: { label: "Machines", icon: "machines" } },
   // #66: per chat, its mode, rules, helpers (running or not, from the machines) and releases.
@@ -4055,7 +4053,7 @@ const server = NodeHttp.createServer(async (req, res) => {
       await handleStore(pathname, req, res);
       return;
     }
-    if (pathname === "/fleet/summary" && owner && req.method === "GET" && HUB_FLAGS.fridaySummary) {
+    if (pathname === "/fleet/summary" && owner && req.method === "GET") {
       await handleSummary(req, res);
       return;
     }

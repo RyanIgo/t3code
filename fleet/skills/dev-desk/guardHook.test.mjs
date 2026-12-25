@@ -493,14 +493,7 @@ describe("#211: each repo agent's role rules", () => {
     expect(decide('psql -c "truncate jobs"', null)).toMatch(/hub couldn't be reached/);
   });
 
-  it("an app made with doctl still needs a release batch, even for the developer agent", () => {
-    expect(decide("doctl apps create --spec sandbox.yaml", view("developer"))).toMatch(
-      /needs Rigo's approval/,
-    );
-  });
-
   it("#213: the developer agent makes, updates and resets its sandbox app with no batch", () => {
-    const flagged = (agentMode) => ({ ...view(agentMode), hubFlags: { sandboxApps: true } });
     for (const command of [
       "doctl apps create --spec .do/sandbox.yaml",
       "doctl apps update abc123 --spec .do/warehouse-sandbox.yaml",
@@ -508,22 +501,18 @@ describe("#211: each repo agent's role rules", () => {
       "doctl databases db create c1 warehouse_sandbox",
       "doctl databases db delete c1 warehouse_sandbox --force",
     ])
-      expect(decide(command, flagged("developer")), command).toBeNull();
+      expect(decide(command, view("developer")), command).toBeNull();
     // Production apps still need a batch, and other agents still can't make environments.
-    expect(decide("doctl apps create --spec .do/app.yaml", flagged("developer"))).toMatch(
+    expect(decide("doctl apps create --spec .do/app.yaml", view("developer"))).toMatch(
       /needs Rigo's approval/,
     );
-    expect(decide("doctl apps update abc123 --spec .do/app.yaml", flagged("developer"))).toMatch(
+    expect(decide("doctl apps update abc123 --spec .do/app.yaml", view("developer"))).toMatch(
       /needs Rigo's approval/,
     );
-    expect(decide("doctl apps create --spec .do/sandbox.yaml", flagged("frontend"))).toMatch(
+    expect(decide("doctl apps create --spec .do/sandbox.yaml", view("frontend"))).toMatch(
       /developer agent's job/,
     );
-    expect(
-      decide("doctl apps update abc123 --spec .do/sandbox.yaml", flagged("maintenance")),
-    ).toMatch(/needs Rigo's approval/);
-    // Flag off: unchanged.
-    expect(decide("doctl apps create --spec .do/sandbox.yaml", view("developer"))).toMatch(
+    expect(decide("doctl apps update abc123 --spec .do/sandbox.yaml", view("maintenance"))).toMatch(
       /needs Rigo's approval/,
     );
   });

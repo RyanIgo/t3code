@@ -2,9 +2,6 @@ import { Option, Schema } from "effect";
 
 import { dayOf, presetRange } from "../progress/progress.logic";
 
-/** Fleet fork: the Friday summary's release flag and what GET /fleet/summary answers. */
-export const FRIDAY_SUMMARY_FLAG = "9068b91c4acc";
-
 const Status = Schema.Literals(["green", "amber", "red"]);
 export type GoalStatus = typeof Status.Type;
 const NullableString = Schema.NullOr(Schema.String);
