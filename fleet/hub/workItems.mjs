@@ -59,6 +59,7 @@ import {
 } from "./needTypes.mjs";
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { putReleaseAway, stepsOf } from "./settledAsks.mjs";
+import { isAskWrite, plainAskGap } from "./plainAsks.mjs";
 import { checkOp } from "./whoMay.mjs";
 import { cardCheck, isLoopback } from "./cardRules.mjs";
 import { allowFields, linkGap, namedLinks, prAskGap } from "./allowAsk.mjs";
@@ -1535,11 +1536,27 @@ function changeItemsOnce(current, body, context) {
   }
   if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { ...context, at, by, id });
   if (op === "entry-feedback") return entryFeedback(state, body, { at, by, id });
-  if (op === "reask") return reask(state, body, { at, by, steps: stepsOf(body) });
+  if (op === "reask") {
+    if (hubFlags.lessons217 && isAgent(by)) {
+      const unplain = plainAskGap(body);
+      if (unplain) return { error: unplain };
+    }
+    const steps = stepsOf(body);
+    if (hubFlags.lessons217 && steps.steps && body.agentCant)
+      steps.agentCant = clip(String(body.agentCant).trim(), 200);
+    return reask(state, body, { at, by, steps });
+  }
   if (op === "ask-settled") return askSettled(state, body, { at, by, id });
   // What Rigo does, step by step, on a new ask or a rewritten one.
   const checklist = isAgent(by) ? stepsOf(body) : {};
   if (checklist.error) return { error: checklist.error };
+  // Asks in plain language; commands only in a checklist that says why an agent can't.
+  if (hubFlags.lessons217 && isAgent(by) && isAskWrite(body)) {
+    const unplain = plainAskGap(body);
+    if (unplain) return { error: unplain };
+    const agentCant = String(body.agentCant ?? "").trim();
+    if (checklist.steps && agentCant) checklist.agentCant = clip(agentCant, 200);
+  }
   if (op === "ask-general")
     return askGeneral(state, body, { at, by, id, actor, helper, checklist });
 

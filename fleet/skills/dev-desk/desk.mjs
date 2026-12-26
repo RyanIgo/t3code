@@ -1064,7 +1064,7 @@ async function items(sub, allArgs) {
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--where phone|computer]   # #109: waits in Rigo's review queue (not Needs you); never raise a markup as a question. Marks sent on the page close it
   items review-done <#n> <card id> ["<why>"]     # #109: take a mockup or sheet out of the review queue (replaced, or marked another way)
-  items ask <#n> "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<the label you recommend>"] [--changes "<what the answer changes>"] [--background "<line> | <line> | <line>"] [--steps "<what to do> <url> | <what to do> | …"]   # steps: a checklist he works through, max 10, each with its link (ask-general and block take it too). entry rules: info = a status, onto the item's History
+  items ask <#n> "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<the label you recommend>"] [--changes "<what the answer changes>"] [--background "<line> | <line> | <line>"] [--steps "<what to do> <url> | <what to do> | …"] [--agent-cant "<why an agent can't do it>"]   # steps: a checklist he works through, max 10, each with its link (ask-general and block take it too). Plain words only (#217): a command or path goes in --steps, with --agent-cant. entry rules: info = a status, onto the item's History
   items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release] [--why "…"] [--rec "<label>"] [--changes "…"]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
   items reask <#n> <entry key> "<question>" "<label>: <what it does>" "<label>: <what it does>" [--rec "<label>"] [--changes "…"] [--why "…"]   # rewrite a question Rigo sent back (Fix this option); the key is in the hub's message
@@ -1827,6 +1827,7 @@ async function items(sub, allArgs) {
     ...(options.rec ? { rec: options.rec } : {}),
     ...(options.changes ? { changes: options.changes } : {}),
     ...(options.steps ? { steps: stepList(options.steps) } : {}),
+    ...(options["agent-cant"] ? { agentCant: options["agent-cant"] } : {}),
     ...context(),
   });
   // What the waiting block says around the ask: up to three lines of background, and the minutes.

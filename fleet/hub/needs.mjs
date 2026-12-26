@@ -43,6 +43,9 @@ function withType(need, type, raised) {
   if (Array.isArray(raised?.choices)) need.choices = raised.choices;
   if (raised?.changes) need.changes = raised.changes;
   if (Array.isArray(raised?.background)) need.background = raised.background;
+  // A checklist with commands says why only Rigo can do it.
+  if (raised?.agentCant)
+    need.background = [`Why you, not an agent: ${raised.agentCant}`, ...(need.background ?? [])];
   if (Array.isArray(raised?.steps)) need.steps = raised.steps;
   // Allow asks: the links to what it names (a commit, a page).
   const links = [...(Array.isArray(raised?.links) ? raised.links : []), ...itemLinks(need, raised)];
