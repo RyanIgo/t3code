@@ -52,7 +52,7 @@
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
     "23071b93e981": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a passed test card",
       "item": "#221 Unstick other repos' work: Precon's terminal step and SharePoint's items quiet since 11 Dec"
     }
