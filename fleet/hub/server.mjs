@@ -174,6 +174,7 @@ import {
   mergeWakesNow,
   planFailedCardWake,
   planHelperWake,
+  planNudgeWake,
   planStallWake,
   stallWakeDue,
 } from "./stalls.mjs";
@@ -3265,6 +3266,14 @@ function applyItemsWrite(
         comment: result.comment,
       },
     );
+  // A nudge from another chat on a stuck item wakes the chat that owns it, with the flag on.
+  if (HUB_FLAGS.answersClose)
+    planNudgeWake(result.state, { ...body, by }, result.item, {
+      at,
+      id,
+      actor: actorOf(body),
+      owner: threadId,
+    });
   // #85: a failed card on a helper's item goes back to that helper, through the dev thread.
   const helperThread = result.item?.helper?.thread;
   planFailedCardWake(result.state, body, result.item, result.comment ?? null, {

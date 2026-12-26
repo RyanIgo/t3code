@@ -1662,7 +1662,9 @@ function changeItemsOnce(current, body, context) {
   }
   // #85: the helper chat building this item, from its check-ins (the write's actor stamp), so a
   // failed card goes back to the same helper. Agent asks isn't built by anyone.
-  if (helper && !item.general) {
+  // A nudge from another chat (stalls.mjs) isn't building the item: it never becomes its helper.
+  const nudge = op === "comment" && body.nudge === true && answersClose;
+  if (helper && !item.general && !nudge) {
     noteHelper(item, actor, at);
     // #98 gap 6: helpers sharing an item each stay its helper.
     if (handoffs) noteSharedHelper(item, actor, at);

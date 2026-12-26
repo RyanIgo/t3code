@@ -1057,6 +1057,7 @@ async function items(sub, allArgs) {
   items status <#n> waiting|parked "<reason>"   # Waiting: on whom/what. Parked: when to pick it up.
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
   items note <#n> "<text>"                      # what you did, with the link to look at
+  items note <#n> "<one concrete next step>" --chat <its chat> --nudge   # #221: from another chat, wakes the chat that owns a stuck item once (at most every 12 hours)
   items test <#n> "<what to check>" --judge "<one sentence: what Rigo is judging>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--lands "<where the link ends>"] [--pass "<what passing looks like>"] [--why "<what a Pass unblocks>"] [--background "<line> | <line> | <line>"] [--minutes <about how long>] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
     # --lands: only when the app uses up or rewrites the link's values (?open=7 goes away); same host, never a general page
     # can't be opened from here (another app's login, Excel): --unchecked "<why>" instead of --see. A home or list page that is itself the thing tested (also the fleet's left panel, Home's Me list): --screen "<why>". --signin adds the sign-in step
@@ -1103,6 +1104,8 @@ async function items(sub, allArgs) {
   // --name value pairs are read.
   const fix = (allArgs ?? []).includes("--fix");
   const signin = (allArgs ?? []).includes("--signin");
+  // `--nudge` (items note from another chat) takes no value either.
+  const nudge = sub === "note" && (allArgs ?? []).includes("--nudge");
   // `--yes` and `--undo` (items move) take no value either.
   const yes = sub === "move" && (allArgs ?? []).includes("--yes");
   const undo = sub === "move" && (allArgs ?? []).includes("--undo");
@@ -1110,6 +1113,7 @@ async function items(sub, allArgs) {
     (arg) =>
       arg !== "--fix" &&
       arg !== "--signin" &&
+      !(sub === "note" && arg === "--nudge") &&
       !(sub === "move" && (arg === "--yes" || arg === "--undo")),
   );
   const options = flags(allArgs ?? []);
@@ -1857,7 +1861,13 @@ async function items(sub, allArgs) {
         if (key in options) body[key] = options[key];
       return body;
     },
-    note: () => ({ op: "comment", item: ref, kind: "note", text: positional.slice(1).join(" ") }),
+    note: () => ({
+      op: "comment",
+      item: ref,
+      kind: "note",
+      text: positional.slice(1).join(" "),
+      ...(nudge ? { nudge: true } : {}),
+    }),
     kind: () => ({ op: "kind", item: ref, kind: positional[1] }),
     verify: () => ({
       op: "verify",

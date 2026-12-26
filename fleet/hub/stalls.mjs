@@ -264,6 +264,32 @@ export function planHelperWake(state, body, item, { at, id, actor, owner, commen
   return true;
 }
 
+// One nudge per item in this long, so a sweep run twice never wakes the chat twice.
+export const NUDGE_EVERY_MS = 12 * 3600_000;
+
+/**
+ * Another chat's `items note … --nudge` on a stuck item: one wake on the chat that owns it with
+ * that next step. Not from the owner or the item's own helper (their notes have their own paths),
+ * not on a done item, and at most once per item every 12 hours. Returns whether it queued one.
+ */
+export function planNudgeWake(state, body, item, { at, id, actor, owner }) {
+  if (body?.op !== "comment" || (body.kind ?? "note") !== "note" || body.nudge !== true)
+    return false;
+  if (body.by !== "agent" || !actor || actor === owner || !state || !item || item.general)
+    return false;
+  if (item.status === "done" || item.helper?.thread === actor) return false;
+  if (item.nudgedAt && Date.parse(at) - Date.parse(item.nudgedAt) < NUDGE_EVERY_MS) return false;
+  item.nudgedAt = at;
+  queueWake(state, {
+    id: `fleet-wake:nudge-${owner}-${id}`,
+    at,
+    mode: "queue",
+    text: `[Hub] #${item.number} ${relayText(item.title)} looks stuck. Another chat's next step for it: ${relayText(body.text)}\nDo it, or say on #${item.number} why not (items note). Never ask Rigo to mark it Done.`,
+  });
+  hubActivity(state, item, at, "woke the chat: nudge from another chat");
+  return true;
+}
+
 /**
  * #76: whether the dev thread (the chat that owns the items, or an agent write with no calling
  * chat) posted a card or note on the item after `since`, by the chat's Activity log.
