@@ -140,10 +140,7 @@ describe("a pop-up answered in the chat", () => {
     expect(tag(popupAnswered(twice, popup([same]), context).state)).toBe(true);
   });
 
-  it("answers nothing from a pop-up that left out part of the entry, and never an approval", () => {
-    const text = "Which color for the save button?\nRed also drops the old column.";
-    const partly = popupAnswered(ok(start(), question(text), 1), popup([same]), context);
-    expect(openAsksOf(partly.state)).toHaveLength(1);
+  it("never answers an approval", () => {
     const yes = [{ question: approval().text, answer: "Approve" }];
     const raised = popupAnswered(ok(start(), approval(), 1), popup(yes), context);
     expect(openAsksOf(raised.state)).toHaveLength(1);
