@@ -327,7 +327,7 @@ function newAsksEntry(at, by) {
  * the end-of-turn check (`fromChat`). A helper's goes to its dev thread first (#74); an open
  * question with the same words isn't filed twice.
  */
-function askGeneral(state, body, { at, by, id, actor, helper, checklist = {}, settled = false }) {
+function askGeneral(state, body, { at, by, id, actor, helper, checklist = {} }) {
   if (!isAgent(by)) return { error: "Only an agent files a question on Agent asks." };
   const fromChat = body.fromChat === true;
   if (!fromChat && body.type === INFO_TYPE)
@@ -375,7 +375,7 @@ function askGeneral(state, body, { at, by, id, actor, helper, checklist = {}, se
     if (fromChat && openAsksOf(state).some((ask) => sameQuestion(ask.entry.text, question.text)))
       continue;
     // Nor one Rigo already answered or decided.
-    if (fromChat && settled && settledAlready(question.text, state, at)) continue;
+    if (fromChat && settledAlready(question.text, state, at)) continue;
     open.add(question.text);
     const comment = {
       id: questions.length > 1 ? `${id}-${index}` : id,
@@ -1365,8 +1365,7 @@ function changeItemsOnce(current, body, context) {
   const prGap = isAgent(by) ? prAskGapOf(body) : null;
   if (prGap) return { error: prGap };
   // No question only asks Rigo to confirm what he already settled.
-  const confirmGap =
-    hubFlags.settledInChat && isAgent(by) ? confirmGapOf(state, body, { at, rigoSpokeAt }) : null;
+  const confirmGap = isAgent(by) ? confirmGapOf(state, body, { at, rigoSpokeAt }) : null;
   if (confirmGap) return { error: confirmGap };
   // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
   // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.
@@ -1575,7 +1574,6 @@ function changeItemsOnce(current, body, context) {
       actor,
       helper,
       checklist,
-      settled: hubFlags.settledInChat === true,
     });
 
   const item = findItem(state, body?.item);
@@ -3175,7 +3173,7 @@ function changeChatAsks(state, body, context) {
     const added = questions
       .filter((text) => !open.has(text) && !asked.some((ask) => sameQuestion(ask.entry.text, text)))
       // Nothing Rigo already answered or decided, nor a filed question in other words.
-      .filter((text) => !(context.hubFlags?.settledInChat && settledAlready(text, state, at)))
+      .filter((text) => !settledAlready(text, state, at))
       .map((text, index) => ({ id: `${id}-${index}`, text, at, answeredAt: null }));
     if (added.length === 0) return { state };
     state.chatAsks = [...state.chatAsks, ...added].slice(-MAX_CHAT_ASKS);

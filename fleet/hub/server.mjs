@@ -1798,7 +1798,6 @@ async function takeSpoke(req, res) {
         at,
         by,
         id,
-        reworded: HUB_FLAGS.settledInChat,
       });
       if (result) doc.workItems[owner] = result.state;
       return result && { closed: result.closed };

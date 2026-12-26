@@ -15,7 +15,7 @@ const choices = (a, b) => ({
   changes: "What gets built",
 });
 let id = 0;
-const write = (state, body, minute, { flags = true, by = "agent", ...more } = {}) =>
+const write = (state, body, minute, { by = "agent", ...more } = {}) =>
   changeItems(state, body, {
     at: t(minute),
     by,
@@ -23,7 +23,6 @@ const write = (state, body, minute, { flags = true, by = "agent", ...more } = {}
     actor: DEV,
     owner: DEV,
     role: by === "agent" ? "dev" : "rigo",
-    hubFlags: { settledInChat: flags },
     ...more,
   });
 const ok = (...args) => {
@@ -45,8 +44,8 @@ const start = () =>
     0,
   );
 const popup = (questions) => ({ id: `popup:${(id += 1)}`, at: t(30), questions });
-const answered = (state, questions, reworded = true) =>
-  popupAnswered(state, popup(questions), { at: t(31), by: "Rigo", id: "pop", reworded });
+const answered = (state, questions) =>
+  popupAnswered(state, popup(questions), { at: t(31), by: "Rigo", id: "pop" });
 
 describe("a pop-up answer closes the item's reworded copy", () => {
   const filed = () =>
@@ -71,10 +70,8 @@ describe("a pop-up answer closes the item's reworded copy", () => {
     },
   ];
 
-  it("closes each copy as Rigo's answer, where exact words alone closed none", () => {
-    const before = filed();
-    expect(openAsksOf(answered(before, dialog, false).state)).toHaveLength(3);
-    const { state, closed } = answered(before, dialog);
+  it("closes each copy as Rigo's answer", () => {
+    const { state, closed } = answered(filed(), dialog);
     expect(closed).toHaveLength(3);
     expect(openAsksOf(state)).toHaveLength(0);
     const cards = state.items.flatMap((item) => item.comments).filter((c) => c.kind === "question");
@@ -129,7 +126,6 @@ describe("a confirm-only question is refused once the chat settled it", () => {
       6,
     );
     expect(result.error).toMatch(/Done comes from the hub/);
-    expect(write(start(), ask("#1", "Mark #1 Done?"), 6, { flags: false }).error).toBeUndefined();
   });
 
   it("refuses 'Build it?' after a Decided or while Rigo talks in the chat, saying to record it", () => {
@@ -139,7 +135,6 @@ describe("a confirm-only question is refused once the chat settled it", () => {
     const talking = write(start(), build, 6, { rigoSpokeAt: t(1) });
     expect(talking.error).toMatch(/Rigo is talking in this chat/);
     expect(write(start(), build, 6).error).toBeUndefined();
-    expect(write(decided(start()), build, 6, { flags: false }).error).toBeUndefined();
     // A real choice is still asked.
     expect(
       write(decided(start()), ask("#1", "Blue or red?", "Blue", "Red"), 6).error,
@@ -160,8 +155,7 @@ describe("a confirm-only question is refused once the chat settled it", () => {
 });
 
 describe("the reply backup skips what Rigo already answered", () => {
-  const backup = (state, questions, minute, flags = true) =>
-    ok(state, { op: "chat-asks", questions }, minute, { flags });
+  const backup = (state, questions, minute) => ok(state, { op: "chat-asks", questions }, minute);
   const chatAsks = (state) => (state.chatAsks ?? []).map((a) => a.text);
 
   it("leaves out a question he answered on the item, in other words", () => {
@@ -182,7 +176,6 @@ describe("the reply backup skips what Rigo already answered", () => {
       { by: "Rigo" },
     );
     const reply = ["#1: File the 8 Farmington packages with no trade yourself, or do I?"];
-    expect(chatAsks(backup(answer, reply, 3, false))).toEqual(reply);
     expect(chatAsks(backup(answer, reply, 3))).toEqual([]);
     expect(chatAsks(backup(answer, ["#2: Round or square corners?"], 3))).toHaveLength(1);
   });
@@ -204,7 +197,6 @@ describe("the reply backup skips what Rigo already answered", () => {
       "Release 10 still waits for your go, and it predates these merges. Either one goes out first, or both together?",
     ];
     expect(chatAsks(backup(filed, restated, 2))).toEqual([]);
-    expect(chatAsks(backup(filed, restated, 2, false))).toEqual(restated);
     // An hour later the same few words are a new question.
     expect(settledAlready(restated[0], filed, "2026-12-26T11:31:00.000Z")).toBe(false);
   });

@@ -20,9 +20,6 @@ export const HUB_FLAG_IDS = {
   cardRules: "aa01bc03123c_rules",
   // Asks in plain words, reviews ask for judgment, sketch rounds, one Your turn list.
   lessons217: "a8d60581af85",
-  // What Rigo settled in a chat never comes back as "waiting on you": a pop-up answer closes the
-  // item's reworded copy, confirm-only asks are refused, the reply backup skips settled questions.
-  settledInChat: "8a6842d6ce06",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */
