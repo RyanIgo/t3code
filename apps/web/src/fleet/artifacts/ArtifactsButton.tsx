@@ -4,7 +4,6 @@ import { useState } from "react";
 
 import { cn } from "~/lib/utils";
 
-import { useReleaseFlag } from "../releaseFlags";
 import { signInState } from "../signIn/signIn";
 import { activeCount } from "./chatArtifacts.logic";
 import { reloadMyNotes, useChatArtifacts, useMyNotes } from "./chatArtifactsData";
@@ -19,15 +18,8 @@ export function ArtifactsButton(props: {
   /** "outline": a bordered button of its own, beside Items in the narrow chat header. */
   readonly look?: "tab" | "outline";
 }) {
-  const on = useReleaseFlag("449c4d955d65");
-  return on ? <ArtifactsButtonOn threadRef={props.threadRef} look={props.look ?? "tab"} /> : null;
-}
-
-function ArtifactsButtonOn(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly look: "tab" | "outline";
-}) {
-  const { threadRef, look } = props;
+  const { threadRef } = props;
+  const look = props.look ?? "tab";
   const [open, setOpen] = useState(false);
   const artifacts = useChatArtifacts(threadRef.threadId);
   const signedIn = signInState.useSelect((state) => state.signedIn);
