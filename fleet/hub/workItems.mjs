@@ -982,14 +982,6 @@ export function doneAllLive(workItems, at) {
   return moved;
 }
 
-// Rigo's answer of Pass, Done or Close on the hub closes what it names, like a card pass.
-let answersClose = false;
-
-/** Whether Rigo's closing answers close items (the hub's flag, set once at start). */
-export function setAnswersClose(on) {
-  answersClose = on === true;
-}
-
 const cardAfter = (item, at) =>
   item.comments.some((c) => c.kind === "test" && !c.withdrawnAt && (c.editedAt ?? c.at) > at);
 
@@ -999,7 +991,7 @@ const cardAfter = (item, at) =>
  * him, a card newer than his answer, or that he reopened after it. Returns how many it closed.
  */
 export function closeByAnswer(state, question, item, at) {
-  if (!answersClose || !answerCloses(question)) return 0;
+  if (!answerCloses(question)) return 0;
   const answer = question.answer;
   const numbers = (state.items ?? []).map((entry) => entry.number);
   let closed = 0;
@@ -1662,7 +1654,7 @@ function changeItemsOnce(current, body, context) {
   // #85: the helper chat building this item, from its check-ins (the write's actor stamp), so a
   // failed card goes back to the same helper. Agent asks isn't built by anyone.
   // A nudge from another chat (stalls.mjs) isn't building the item: it never becomes its helper.
-  const nudge = op === "comment" && body.nudge === true && answersClose;
+  const nudge = op === "comment" && body.nudge === true;
   if (helper && !item.general && !nudge) {
     noteHelper(item, actor, at);
     // #98 gap 6: helpers sharing an item each stay its helper.

@@ -50,11 +50,6 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
-    },
-    "23071b93e981": {
-      "stage": "everyone",
-      "what": "Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a passed test card",
-      "item": "#221 Unstick other repos' work: Precon's terminal step and SharePoint's items quiet since 11 Dec"
     }
   }
 }

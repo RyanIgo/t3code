@@ -19,7 +19,6 @@ export const HUB_FLAG_IDS = {
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
-  answersClose: "23071b93e981",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */

@@ -1,11 +1,11 @@
 // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card
 // pass. Shapes from the items that sat open for days: SharePoint's "Close all four" on Agent
 // asks, Precon M3's "Pass" on a question (no card could be posted), Drawings' "Mark #14 done?".
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { answerCloses, closeTargets } from "./answerCloses.mjs";
 import { checkPassed } from "./releaseBatches.mjs";
-import { changeItems, closeAllAnswered, setAnswersClose } from "./workItems.mjs";
+import { changeItems, closeAllAnswered } from "./workItems.mjs";
 
 const DEV = "dev-thread-0221";
 const at = (minute) => `2026-12-22T13:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -66,9 +66,7 @@ const find = (state, number) => state.items.find((entry) => entry.number === num
 
 beforeEach(() => {
   next = 0;
-  setAnswersClose(true);
 });
-afterEach(() => setAnswersClose(false));
 
 describe("which answers close", () => {
   const answered = (text, options, answer, over = {}) =>
@@ -186,18 +184,6 @@ describe("the hub closes them", () => {
     });
     const state = chat([open, newerCard, wroteAfter]);
     expect(closeAllAnswered({ [DEV]: state }, at(30))).toBe(0);
-    setAnswersClose(false);
-    const off = chat([
-      item(15, {
-        comments: [
-          question("q15", "Mark #15 done?", ["Done"], {
-            answer: { text: "Done", by: "Rigo", at: at(5) },
-          }),
-        ],
-      }),
-    ]);
-    expect(closeAllAnswered({ [DEV]: off }, at(30))).toBe(0);
-    expect(find(off, 15).status).toBe("test");
   });
 
   it("a newer card is the check again: his answer no longer passes it", () => {

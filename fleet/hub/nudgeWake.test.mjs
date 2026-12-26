@@ -1,10 +1,10 @@
 // Another chat's `items note … --nudge` on a stuck item wakes the chat that owns it, once.
 // Before, nothing but Rigo, a helper or the auditor could wake a chat, so an item left at Test
 // with nothing for Rigo sat until he noticed it.
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { planNudgeWake } from "./stalls.mjs";
-import { changeItems, setAnswersClose } from "./workItems.mjs";
+import { changeItems } from "./workItems.mjs";
 
 const OWNER = "precon-dev-thread";
 const SWEEP = "dev-platform-helper";
@@ -46,9 +46,6 @@ const write = (state, body, hour, actor = SWEEP) => {
   });
   return { state: result.state, woke };
 };
-
-beforeEach(() => setAnswersClose(true));
-afterEach(() => setAnswersClose(false));
 
 describe("a nudge from another chat", () => {
   it("lands as a note and wakes the owning chat once with the next step", () => {
