@@ -20,6 +20,8 @@ export const HUB_FLAG_IDS = {
   cardRules: "aa01bc03123c_rules",
   // Asks in plain words, reviews ask for judgment, sketch rounds, one Your turn list.
   lessons217: "a8d60581af85",
+  // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
+  answersClose: "23071b93e981",
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */

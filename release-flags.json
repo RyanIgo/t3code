@@ -60,6 +60,11 @@
       "stage": "dev",
       "what": "iPad: Split View reviews work without a computer, finger-sized controls on touch, portrait uses the full width with the side list sliding over, no hover or right-click needed, Deploy asks to confirm, one waiting count and review pictures open large",
       "item": "#218 iPad Pro friendly: the hub and chats work well on an iPad Pro"
+    },
+    "23071b93e981": {
+      "stage": "dev",
+      "what": "Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a passed test card",
+      "item": "#221 Unstick other repos' work: Precon's terminal step and SharePoint's items quiet since 11 Dec"
     }
   }
 }

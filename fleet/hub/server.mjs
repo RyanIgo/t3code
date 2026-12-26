@@ -138,6 +138,8 @@ import {
   setStatusRule,
   setDoneWhenLive,
   doneAllLive,
+  setAnswersClose,
+  closeAllAnswered,
   wakeDue,
   MODE_ASK,
   modeOf,
@@ -318,6 +320,8 @@ setStatusRule({
 });
 // passed, live items go to Done by the hub, with the flag on.
 setDoneWhenLive(true);
+// Rigo's closing answers close items, with the flag on.
+setAnswersClose(HUB_FLAGS.answersClose);
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
 setAutoRelease(true);
@@ -4495,6 +4499,16 @@ if (doneAllLive(structuredClone(notesDocument().workItems ?? {}), "") > 0) {
     })
   )
     log("passed, live items moved to Done", { closed });
+}
+// Items Rigo already passed or closed by his answer, before the hub acted on one, close now.
+if (closeAllAnswered(structuredClone(notesDocument().workItems ?? {}), "") > 0) {
+  let closed = 0;
+  if (
+    await tidyAtStart("closed by his answer", (doc) => {
+      closed = closeAllAnswered(doc.workItems, new Date().toISOString());
+    })
+  )
+    log("items Rigo's answers closed", { closed });
 }
 if (
   HUB_FLAGS.ticketSettles &&

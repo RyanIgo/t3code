@@ -390,7 +390,12 @@ export const passedWaiting = (state, { leftOut = false, earlier = false } = {}) 
 export function passedAt(item) {
   const result = (item?.comments ?? []).findLast((comment) => comment.kind === "result");
   const check = agentPassed(item) ? item.check.at : null;
-  return [result?.at, check, item?.check?.audit?.at].filter(Boolean).toSorted().at(-1) ?? "";
+  return (
+    [result?.at, check, item?.check?.audit?.at, item?.answerPass?.at]
+      .filter(Boolean)
+      .toSorted()
+      .at(-1) ?? ""
+  );
 }
 
 /**
@@ -438,6 +443,8 @@ export function checkPassed(item) {
   const newest = comments
     .filter((c) => c.kind === "test" && !c.withdrawnAt)
     .reduce((last, c) => (!last || posted(c) >= posted(last) ? c : last), null);
+  // Rigo's answer that passed or closed it stands until a newer card.
+  if (item?.answerPass && (!newest || posted(newest) <= item.answerPass.at)) return true;
   if (!newest) return false;
   const result = comments.findLast((c) => c.kind === "result" && c.testId === newest.id);
   return result?.outcome === "pass" && (!newest.editedAt || result.at >= newest.editedAt);

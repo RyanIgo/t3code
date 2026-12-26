@@ -61,6 +61,7 @@ import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHisto
 import { putReleaseAway, stepsOf } from "./settledAsks.mjs";
 import { isAskWrite, plainAskGap } from "./plainAsks.mjs";
 import { confirmAskGap, settledAlready } from "./settledInChat.mjs";
+import { answerCloses, closeTargets } from "./answerCloses.mjs";
 import { reviewGap } from "./reviewRules.mjs";
 import { checkOp } from "./whoMay.mjs";
 import { cardCheck, isLoopback } from "./cardRules.mjs";
@@ -890,6 +891,8 @@ function settleAgentCheck(item) {
 function settleStatus(item) {
   // Waiting and Parked are set by hand (#7); the cards don't move an item off hold.
   if (isHeld(item)) return;
+  // Closed on Rigo's answer: only a card posted after it is a newer check.
+  if (item.status === "done" && item.answerPass && !cardAfter(item, item.answerPass.at)) return;
   if (settleAgentCheck(item)) return;
   // #91 + #83: a plumbing item the auditor confirmed reopens when Rigo comments on it after the
   // confirmation; it goes back to the agent for a new check.
@@ -977,6 +980,72 @@ export function doneAllLive(workItems, at) {
     for (const item of state?.items ?? [])
       if (doneByHub(state, item, { at, id: "live" })) moved += 1;
   return moved;
+}
+
+// Rigo's answer of Pass, Done or Close on the hub closes what it names, like a card pass.
+let answersClose = false;
+
+/** Whether Rigo's closing answers close items (the hub's flag, set once at start). */
+export function setAnswersClose(on) {
+  answersClose = on === true;
+}
+
+const cardAfter = (item, at) =>
+  item.comments.some((c) => c.kind === "test" && !c.withdrawnAt && (c.editedAt ?? c.at) > at);
+
+/**
+ * Closes the items Rigo's answer to `question` (on `item`, or on Agent asks) passed or closed,
+ * recorded as by the hub, with his answer as the pass. Skips one with something still open for
+ * him, a card newer than his answer, or that he reopened after it. Returns how many it closed.
+ */
+export function closeByAnswer(state, question, item, at) {
+  if (!answersClose || !answerCloses(question)) return 0;
+  const answer = question.answer;
+  const numbers = (state.items ?? []).map((entry) => entry.number);
+  let closed = 0;
+  for (const number of closeTargets(question, item, numbers)) {
+    if ((question.closed ?? []).includes(number)) continue;
+    const target = state.items.find((entry) => entry.number === number);
+    if (!target || target.general || target.status === "done") continue;
+    if (target.stashed || target.reverted || cardAfter(target, answer.at)) continue;
+    // He wrote on it after answering ("still off"): his newer word wins.
+    if (lastFeedbackAt(target) > answer.at) continue;
+    if (pendingTests(target).length > 0 || openQuestions(target) > 0) continue;
+    if (raisedToRigo(target) || openReviews(target) > 0) continue;
+    unhold(target, "done");
+    delete target.yourMoveAt;
+    target.answerPass = {
+      at: answer.at,
+      text: answer.text,
+      question: question.id,
+      on: item?.general ? ASKS_REF : (item?.number ?? null),
+    };
+    target.comments.push({
+      id: `${question.id}-closes-${number}`,
+      kind: "info",
+      by: "hub",
+      at,
+      text: `Done: Rigo answered "${quoteShort(answer.text, 40)}" to "${quoteShort(question.text)}", so the hub closed it.`,
+      images: [],
+    });
+    target.updatedAt = at;
+    target.updatedBy = "hub";
+    question.closed = [...(question.closed ?? []), number];
+    closed += 1;
+  }
+  if (closed > 0) state.version = (state.version ?? 0) + 1;
+  return closed;
+}
+
+/** Every answer Rigo already gave that closes items, applied once (at start). Returns how many. */
+export function closeAllAnswered(workItems, at) {
+  let closed = 0;
+  for (const state of Object.values(workItems ?? {}))
+    for (const item of withAsks(state))
+      for (const question of item?.comments ?? [])
+        if (question.kind === "question" && question.answer)
+          closed += closeByAnswer(state, question, item, at);
+  return closed;
 }
 
 // `what` is a short line for the agent ("failed: header overlaps"); Rigo's changes are kept on
@@ -1213,6 +1282,7 @@ function touch(state, item, at, by, what) {
     if (item.status !== "done") {
       delete item.wontDo;
       delete item.doneLive;
+      delete item.answerPass;
     }
     // "Your move" set by hand lasts while the item stays at Test.
     if (item.status !== "test") delete item.yourMoveAt;
@@ -1910,6 +1980,7 @@ function changeItemsOnce(current, body, context) {
         }),
       );
     settleStatus(item);
+    if (!isAgent(by)) closeByAnswer(state, question, item, at);
     touch(
       state,
       item,
