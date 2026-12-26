@@ -4,6 +4,7 @@
 // acted on the item; stall checks stop at the merge note. Pure.
 
 import { needsList } from "./needs.mjs";
+import { openReview } from "./reviewQueue.mjs";
 import { shortQuestionId } from "./questionIds.mjs";
 import { itemLive, typeOf } from "./needTypes.mjs";
 import { hiddenFromRigo, queueWake, relayText } from "./workItems.mjs";
@@ -31,7 +32,8 @@ export function lastMergeNoteAt(item) {
 
 /**
  * Whether a helper has the item and nothing else explains its silence: a raised block, #74 a
- * question waiting on its dev thread, or #76 its merge note with nothing after it.
+ * question waiting on its dev thread, a sketch waiting for Rigo's marks, or #76 its merge note
+ * with nothing after it.
  */
 const helperOn = (item) => {
   if (
@@ -41,6 +43,7 @@ const helperOn = (item) => {
     (item.comments ?? []).some(
       (c) => c.kind === "question" && c.routed && !c.answer && !c.withdrawnAt,
     ) ||
+    (item.comments ?? []).some(openReview) ||
     item.stashed
   )
     return false;

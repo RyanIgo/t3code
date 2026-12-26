@@ -45,6 +45,7 @@ describe("stalled helpers (#68, C11)", () => {
       { blocked: { kind: "question", text: "?", at: at("10:00") } },
       { status: "test" },
       { progress: { stage: "planned", text: "", at: at("10:00") } },
+      { comments: [{ id: "m", kind: "review", by: "agent", at: at("10:00"), text: "mark it" }] },
     ])
       expect(stallOf(helperItem(extra), ms("11:00")), JSON.stringify(extra)).toBeNull();
   });
