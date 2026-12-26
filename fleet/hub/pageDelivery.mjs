@@ -131,7 +131,11 @@ export function pageRound(html) {
 
 /** How many marked screens (`<section data-screen>`) a mockup page has. */
 export const pageScreens = (html) =>
-  (String(html ?? "").match(/<section\b[^>]*\bdata-screen=/gi) ?? []).length;
+  (
+    String(html ?? "")
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .match(/<section\b[^>]*\bdata-screen=/gi) ?? []
+  ).length;
 
 /**
  * Drops queued marks the lead already acted on (mutates): sent for an earlier round than the page

@@ -1,3 +1,5 @@
+import * as NodeFS from "node:fs";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -5,6 +7,7 @@ import {
   deliveryTarget,
   hasQueued,
   markDelivered,
+  pageScreens,
   recordSubmission,
 } from "./pageDelivery.mjs";
 
@@ -111,5 +114,18 @@ describe("deliveryJobs and markDelivered", () => {
     expect(
       deliveryJobs(artifact, () => true, Date.parse("2026-12-15T00:00:01.000Z"), null),
     ).toEqual([]);
+  });
+});
+
+describe("pageScreens", () => {
+  it("counts the page's screens, not the example in the marks snippet's comment", () => {
+    const marks = NodeFS.readFileSync(
+      new URL("../skills/t3-artifacts/mockup-marks.html", import.meta.url),
+      "utf8",
+    );
+    const screens = [1, 2, 3, 4]
+      .map((n) => `<section data-screen="s${n}" data-title="Screen ${n}"></section>`)
+      .join("");
+    expect(pageScreens(`<body data-round="1">${screens}${marks}</body>`)).toBe(4);
   });
 });

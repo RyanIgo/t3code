@@ -123,14 +123,16 @@ export function AnswerStack(props: {
           environmentId={props.environmentId}
           phone={phone}
           onOpenScreen={props.onOpenScreen}
+          lead={
+            lessons && ask.kind === "test" && ask.item ? (
+              <ReviewLead
+                item={ask.item}
+                judge={ask.card?.judge ?? null}
+                cantShow={ask.card?.cantShow ?? null}
+              />
+            ) : null
+          }
         >
-          {lessons && ask.kind === "test" && ask.item ? (
-            <ReviewLead
-              item={ask.item}
-              judge={ask.card?.judge ?? null}
-              cantShow={ask.card?.cantShow ?? null}
-            />
-          ) : null}
           {answerable(ask) ? (
             <AskForm
               key={ask.key}

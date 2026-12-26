@@ -41,6 +41,8 @@ export function WaitingBlock(props: {
   /** Its Work Item and chat, after the links the ask itself names. */
   readonly places?: ReactNode;
   readonly onOpenScreen?: ((url: string) => void) | undefined;
+  /** Shown just above the answer, scrolling with the ask so the sticky answer stays short. */
+  readonly lead?: ReactNode;
   readonly children: ReactNode;
 }) {
   const { ask } = props;
@@ -142,6 +144,7 @@ export function WaitingBlock(props: {
           </Part>
         ) : null}
       </div>
+      {props.lead ? <div className="px-3.5 pb-2.5">{props.lead}</div> : null}
       {/* A long ask scrolls; its answer stays in view while any of it is on screen. */}
       <div className="sticky bottom-0 border-y border-warning/40 bg-background px-3.5 py-2.5 last:rounded-b-xl last:border-b-0">
         {props.children}

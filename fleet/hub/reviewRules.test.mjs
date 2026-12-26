@@ -21,7 +21,7 @@ const JUDGE = "Whether a restored county reads clearly in the list";
 describe("review cards ask for judgment (#217)", () => {
   it("needs the agent's end-to-end proof with pictures first", () => {
     expect(reviewGap(item([]), { text: "Look at the county list", judge: JUDGE })).toMatch(
-      /Prove it works first/,
+      /Prove it works first: record .*items proof 1 e2e/,
     );
     expect(
       reviewGap(item([{ ...PROOF, images: [] }]), { text: "Look at it", judge: JUDGE }),

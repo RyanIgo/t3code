@@ -48,7 +48,7 @@ export function offTopic(title, said) {
  */
 export function reviewGap(item, { text, judge }) {
   if (!hasPictureProof(item))
-    return `Prove it works first: record an end-to-end proof with its pictures (items proof ${item.id} e2e "<the flow you walked>" --image <file>). Rigo's review is for judgment, not for finding out if it works.`;
+    return `Prove it works first: record an end-to-end proof with its pictures (items proof ${item.number ?? item.id} e2e "<the flow you walked>" --image <file>). Rigo's review is for judgment, not for finding out if it works.`;
   const sentence = String(judge ?? "").trim();
   if (!sentence)
     return 'Lead the card with what Rigo is judging, one sentence: --judge "<e.g. Whether the restored county reads clearly in the list>".';

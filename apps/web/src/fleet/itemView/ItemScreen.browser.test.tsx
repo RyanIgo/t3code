@@ -223,3 +223,25 @@ it("shows what the agents proved and his review in the Testing section, at half 
     .element(screen.getByRole("region", { name: "Thread" }).getByText("Monitor tests"))
     .not.toBeInTheDocument();
 });
+
+it("keeps what he's judging and the agent's pictures above the sticky answer, so it stays short", async () => {
+  using _hub = hub();
+  await page.viewport(720, 900);
+  await using screen = await show([
+    {
+      id: "p2",
+      kind: "proof",
+      by: "agent",
+      at: at(45),
+      level: "e2e",
+      text: "Opened the monitor with 2 bad files; both listed",
+      images: ["0123456789abcdef01234567.png"],
+    },
+    { ...test, judge: "Does the verdict read clearly next to each file?" },
+  ]);
+  const ask = screen.getByRole("region", { name: "Waiting on you" });
+  const judging = ask.getByText(/Does the verdict read clearly next to each file/).element();
+  const answer = ask.getByRole("button", { name: "Pass" }).element().closest(".sticky");
+  expect(answer).not.toBeNull();
+  expect(answer?.contains(judging)).toBe(false);
+});
