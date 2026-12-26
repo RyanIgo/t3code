@@ -13,13 +13,20 @@ import { ArtifactsPopup } from "./ArtifactsPopup";
  * Artifacts in the chat's Chat · Artifacts · Work Items switch, with how many are Active. It
  * opens the pop-up over the chat; the view under it doesn't change.
  */
-export function ArtifactsButton(props: { readonly threadRef: ScopedThreadRef }) {
+export function ArtifactsButton(props: {
+  readonly threadRef: ScopedThreadRef;
+  /** "outline": a bordered button of its own, beside Items in the narrow chat header. */
+  readonly look?: "tab" | "outline";
+}) {
   const on = useReleaseFlag("449c4d955d65");
-  return on ? <ArtifactsButtonOn threadRef={props.threadRef} /> : null;
+  return on ? <ArtifactsButtonOn threadRef={props.threadRef} look={props.look ?? "tab"} /> : null;
 }
 
-function ArtifactsButtonOn(props: { readonly threadRef: ScopedThreadRef }) {
-  const { threadRef } = props;
+function ArtifactsButtonOn(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly look: "tab" | "outline";
+}) {
+  const { threadRef, look } = props;
   const [open, setOpen] = useState(false);
   const artifacts = useChatArtifacts(threadRef.threadId);
   const signedIn = signInState.useSelect((state) => state.signedIn);
@@ -38,10 +45,14 @@ function ArtifactsButtonOn(props: { readonly threadRef: ScopedThreadRef }) {
           void reloadMyNotes(threadRef.threadId);
         }}
         className={cn(
-          "flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs font-medium",
-          open
-            ? "bg-background text-foreground shadow-xs"
-            : "text-muted-foreground hover:text-foreground",
+          look === "outline"
+            ? "relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-medium after:absolute after:inset-x-0 after:-inset-y-2"
+            : cn(
+                "flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs font-medium",
+                open
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              ),
         )}
       >
         Artifacts

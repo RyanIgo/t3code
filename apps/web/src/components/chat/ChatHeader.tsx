@@ -467,9 +467,7 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {isServerThread ? (
-        <PhoneItemsButton environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
-      ) : null}
+      {isServerThread ? <PhoneItemsButton threadRef={activeThreadRef} /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
       {trailing}
     </div>
