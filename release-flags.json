@@ -2,7 +2,7 @@
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
     "a8d60581af85": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Asks in plain words (no commands outside a setup checklist), reviews that ask for judgment after the agent's proof, sketch rounds of at most 4 screens, one Your turn list, and reviews of a chat on another machine",
       "item": "#217 Lessons learned 26 Dec: reviews that ask for judgment, and instructions that make sense"
     },
@@ -57,7 +57,7 @@
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
     "fd7528d7ef20": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "iPad: Split View reviews work without a computer, finger-sized controls on touch, portrait uses the full width with the side list sliding over, no hover or right-click needed, Deploy asks to confirm, one waiting count and review pictures open large",
       "item": "#218 iPad Pro friendly: the hub and chats work well on an iPad Pro"
     },
