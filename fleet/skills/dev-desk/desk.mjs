@@ -1814,7 +1814,6 @@ async function items(sub, allArgs) {
         branch: options.branch,
         dev: options.dev,
         fix,
-        testing: answer.body?.hubFlags?.testing === true,
       }),
     );
     if (fix && !item.comments.some((c) => c.kind === "result" && c.outcome === "fail"))

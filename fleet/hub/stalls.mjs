@@ -302,13 +302,7 @@ export function mergeWakesNow(state, owner, { busy }) {
  * #85: a failed card on a helper's item wakes the dev thread with that helper's chat (gone or
  * archived said so), the whole note and screenshots, and `items brief <n> --fix`.
  */
-export function planFailedCardWake(
-  state,
-  body,
-  item,
-  comment,
-  { at, id, helperChat = null, reviews = false },
-) {
+export function planFailedCardWake(state, body, item, comment, { at, id, helperChat = null }) {
   if (!state || !item?.helper || body?.op !== "result" || body.outcome !== "fail") return false;
   if (!comment || comment.kind !== "result") return false;
   const card = (item.comments ?? []).find((entry) => entry.id === comment.testId);
@@ -319,10 +313,8 @@ export function planFailedCardWake(
     ? `"${helperChat.title ?? "untitled"}"${helperChat.machine ? ` on ${helperChat.machine}` : ""}`
     : "";
   const text = [
-    reviews
-      ? `[Hub] Rigo marked his review of #${n} ${item.title} Needs changes.`
-      : `[Hub] Rigo failed a check on #${n} ${item.title}.`,
-    `${reviews ? "Review" : "Check"}: ${card?.text ?? "(withdrawn)"}`,
+    `[Hub] Rigo marked his review of #${n} ${item.title} Needs changes.`,
+    `Review: ${card?.text ?? "(withdrawn)"}`,
     ...(card?.pass ? [`Passing looks like: ${card.pass}`] : []),
     `His note: ${comment.text || "(no note)"}`,
     ...(comment.images?.length
@@ -334,7 +326,7 @@ export function planFailedCardWake(
       ? `Built by helper chat ${thread}, which is ${helperChat?.archived ? "archived" : "gone (no machine reports it)"}. Brief a fresh helper with the history: ${DESK} brief ${n} --fix, and hand it over as a new background helper.`
       : `Built by helper chat ${thread} ${where}. Send the fix back to that same chat: ${DESK} brief ${n} --fix, and send that brief to it.`,
     // his review stays on the item: the fix comes back as a new review there, not a new item.
-    ...(reviews && card
+    ...(card
       ? [
           `Once the fix is merged, post the new review on the same item in place of this one: ${DESK} test ${n} "<what to look at>" … --replace ${card.id}`,
         ]

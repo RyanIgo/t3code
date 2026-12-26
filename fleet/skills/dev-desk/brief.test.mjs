@@ -25,18 +25,15 @@ const item = {
 const chat = "mcp:launch:abc";
 
 describe("helperBrief", () => {
-  it("#214: with testing on, has the helper record its code tests and an end-to-end run with pictures", () => {
-    const text = helperBrief(item, { chat, testing: true });
+  it("#214: has the helper record its code tests and an end-to-end run with pictures", () => {
+    const text = helperBrief(item, { chat });
     expect(text).toContain(`items proof 9 code "<what the tests cover>"`);
     expect(text).toContain(
       `items proof 9 e2e "<the flow you walked and what you saw>" --image <file>`,
     );
     expect(text).toContain("never whether it works");
     // Plumbing has nothing to see: code tests only.
-    expect(helperBrief({ ...item, kind: "plumbing" }, { chat, testing: true })).not.toContain(
-      "proof 9 e2e",
-    );
-    expect(helperBrief(item, { chat })).not.toContain("items proof");
+    expect(helperBrief({ ...item, kind: "plumbing" }, { chat })).not.toContain("proof 9 e2e");
   });
 
   it("has the helper merge into the named dev branch, with no deploy or test cards", () => {

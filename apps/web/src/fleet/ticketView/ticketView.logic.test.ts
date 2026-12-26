@@ -98,7 +98,9 @@ describe("what is waiting on Rigo", () => {
         { label: "PR #121", url: "https://github.com/cfevans/x/pull/121" },
       ],
     });
-    expect(waitingKicker(ask!)).toBe("Waiting on you · a test · on your computer · about 3 min");
+    expect(waitingKicker(ask!)).toBe(
+      "Waiting on you · your review · on your computer · about 3 min",
+    );
   });
 
   it("falls back to what is on record for an older card, and never guesses the minutes", () => {

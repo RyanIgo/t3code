@@ -68,11 +68,8 @@ export function AnswerStack(props: {
   readonly onScreenshot?: (() => Promise<string | null>) | undefined;
   readonly onSaved?: (() => Promise<unknown>) | undefined;
   readonly renderUnderAsk?: ((ask: WaitingAsk) => ReactNode) | undefined;
-  /** a test card is his review: Pass or Needs changes. */
-  readonly testing?: boolean | undefined;
 }) {
   const { asks, turn, threadId, phone } = props;
-  const testing = props.testing === true;
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
   const [busy, setBusy] = useState(false);
   const [messaging, setMessaging] = useState(false);
@@ -134,7 +131,6 @@ export function AnswerStack(props: {
               onSend={press}
               onScreenshot={props.onScreenshot}
               onSaved={props.onSaved}
-              testing={testing}
             />
           ) : (
             <ResponseArea ask={ask} threadId={threadId} />
@@ -152,7 +148,6 @@ export function AnswerStack(props: {
                 ask={entry}
                 draft={drafts.get(entry.key)}
                 onOpen={() => props.onFocus(entry.key)}
-                testing={testing}
               />
             ))}
           </section>
@@ -177,9 +172,7 @@ export function AnswerStack(props: {
               Message the agent
             </Button>
             <span className="min-w-0 flex-1 text-end text-xs text-muted-foreground">
-              {testing
-                ? unfinished?.state.replace("Pass or Fail", "Pass or Needs changes")
-                : unfinished?.state}
+              {unfinished?.state.replace("Pass or Fail", "Pass or Needs changes")}
             </span>
             <Button
               size="sm"
@@ -200,7 +193,6 @@ function OtherAsk(props: {
   readonly ask: WaitingAsk;
   readonly draft: Draft | undefined;
   readonly onOpen: () => void;
-  readonly testing: boolean;
 }) {
   const { ask, draft } = props;
   const picked = draftState(ask, draft) === "ready";
@@ -222,9 +214,7 @@ function OtherAsk(props: {
           : ask.skipped
             ? "put off"
             : ask.kind === "test"
-              ? props.testing
-                ? "your review"
-                : "a test"
+              ? "your review"
               : ask.kind === "question"
                 ? "a question"
                 : null}
@@ -242,7 +232,6 @@ function AskForm(props: {
   readonly onSend: () => void;
   readonly onScreenshot?: (() => Promise<string | null>) | undefined;
   readonly onSaved?: (() => Promise<unknown>) | undefined;
-  readonly testing: boolean;
 }) {
   const { ask, draft, onDraft } = props;
   const [feedback, setFeedback] = useState(false);
@@ -324,7 +313,7 @@ function AskForm(props: {
                 </span>
                 <span className="min-w-0">
                   <span className="font-semibold">
-                    {props.testing && test && choice.label === FAIL ? NEEDS_CHANGES : choice.label}
+                    {test && choice.label === FAIL ? NEEDS_CHANGES : choice.label}
                   </span>
                   {choice.rec ? (
                     <span className="ms-2 rounded-full bg-primary/10 px-1.5 py-px text-2xs font-semibold whitespace-nowrap text-primary">
@@ -344,25 +333,13 @@ function AskForm(props: {
         <WriteBox
           rows={1}
           pictures={test || (ask.card === null && ask.need === null)}
-          label={
-            test
-              ? props.testing
-                ? "What to change"
-                : "What you saw"
-              : choices.length > 0
-                ? "Add a comment"
-                : "Your answer"
-          }
+          label={test ? "What to change" : choices.length > 0 ? "Add a comment" : "Your answer"}
           placeholder={
             draft.choice === FAIL
-              ? props.testing
-                ? "What should change? A pasted screenshot helps."
-                : "What did you see? A pasted screenshot helps."
+              ? "What should change? A pasted screenshot helps."
               : choices.length > 0
                 ? test
-                  ? props.testing
-                    ? "A note (Needs changes needs one)"
-                    : "What you saw (a Fail needs it)"
+                  ? "A note (Needs changes needs one)"
                   : "A comment, or your own answer"
                 : "Your answer, in your own words"
           }

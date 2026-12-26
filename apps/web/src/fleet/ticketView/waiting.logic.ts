@@ -367,17 +367,11 @@ export function waitingAsks(input: {
   ];
 }
 
-/** "Waiting on you · a test · on your computer · about 3 min". */
-export function waitingKicker(ask: WaitingAsk, review = false): string {
+/** "Waiting on you · your review · on your computer · about 3 min". */
+export function waitingKicker(ask: WaitingAsk): string {
   return [
     ask.skipped ? "You put this off" : "Waiting on you",
-    ask.kind === "test"
-      ? review
-        ? "your review"
-        : "a test"
-      : ask.kind === "question"
-        ? "a question"
-        : null,
+    ask.kind === "test" ? "your review" : ask.kind === "question" ? "a question" : null,
     ask.where === "computer" ? "on your computer" : ask.where === "phone" ? "on your phone" : null,
     ask.minutes ? `about ${ask.minutes} min` : null,
   ]

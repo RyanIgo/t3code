@@ -1683,9 +1683,7 @@ function changeItemsOnce(current, body, context) {
     return { state, item };
   }
   if (op === "comment") {
-    const allowed = isAgent(by)
-      ? [...AGENT_KINDS, ...(hubFlags.testing === true ? ["proof"] : [])]
-      : HUMAN_KINDS;
+    const allowed = isAgent(by) ? [...AGENT_KINDS, "proof"] : HUMAN_KINDS;
     const kind = body.kind ?? "note";
     if (!allowed.includes(kind))
       return { error: `${isAgent(by) ? "Agents" : "You"} can post ${allowed.join(", ")}.` };

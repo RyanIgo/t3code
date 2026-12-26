@@ -3090,7 +3090,6 @@ function applyItemsWrite(
     helperChat: helperThread
       ? (chatPresence(chatReports.values()).get(helperThread) ?? null)
       : null,
-    reviews: HUB_FLAGS.testing === true,
   });
   doc.workItems ??= {};
   result.state.app ??= chatAppFor(doc, threadId);

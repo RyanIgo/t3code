@@ -26,11 +26,7 @@ import { backAt, optionView, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { choiceOf } from "../phoneNow/answerCard.logic";
 import { shortLinks, ticketNext } from "../phoneNow/phoneNowData";
 import { failToast, ReplyBox } from "../phoneNow/phoneParts";
-import { TESTING_FLAG } from "../itemView/testing.logic";
-import { useReleaseFlag } from "../releaseFlags";
-import { cardLines } from "../reviewQueue/reviewQueueData";
 import { useScreenNow } from "../useScreenNow";
-import { CardScreen } from "../workItems/CardScreen";
 import { ItemClosePopover } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { usePhoneFixes } from "../phoneTabs/phoneFixes";
@@ -170,10 +166,9 @@ export function EntryCard(props: {
 
   const { source } = card;
   const need = source.kind === "need" ? source.need : null;
-  const testing = useReleaseFlag(TESTING_FLAG);
   // his review lives on the item; here it is one line that opens it.
   const ask =
-    testing && source.kind === "test"
+    source.kind === "test"
       ? { ...askOf(card), what: "Your review is waiting on the item" }
       : askOf(card);
   const inChat = source.kind === "chat" || need?.chatWaiting !== undefined;
@@ -314,20 +309,16 @@ export function EntryCard(props: {
           onDecide={(choice) => answerNeed(need, choice)}
         />
       ) : source.kind === "test" ? (
-        testing ? (
-          openItem ? (
-            <Button
-              size={computer ? "sm" : "lg"}
-              variant="outline"
-              className={computer ? "self-start" : "h-11"}
-              onClick={() => openItem(card)}
-            >
-              Open your review
-            </Button>
-          ) : null
-        ) : (
-          <TestBody card={card} computer={computer} onOpen={openItem} />
-        )
+        openItem ? (
+          <Button
+            size={computer ? "sm" : "lg"}
+            variant="outline"
+            className={computer ? "self-start" : "h-11"}
+            onClick={() => openItem(card)}
+          >
+            Open your review
+          </Button>
+        ) : null
       ) : (
         <>
           {skipped ? (
@@ -550,43 +541,6 @@ function Labelled(props: { readonly label: string; readonly children: ReactNode 
     <p className="text-xs leading-snug wrap-anywhere text-muted-foreground">
       <span className="font-semibold text-foreground">{props.label}:</span> {props.children}
     </p>
-  );
-}
-
-/** An item's test cards: each with its screen, then the item, where Pass and Fail are. */
-function TestBody(props: {
-  readonly card: MeCard;
-  readonly computer: boolean;
-  readonly onOpen: ((card: MeCard) => void) | null;
-}) {
-  const { card } = props;
-  if (card.source.kind !== "test") return null;
-  return (
-    <div className="flex flex-col gap-2">
-      {card.source.cards.map((test) => (
-        <div key={test.id} className="flex flex-col gap-1">
-          <p className="text-sm leading-snug">{cardLines(test.text).title}</p>
-          <CardScreen
-            link={test.link}
-            images={[]}
-            checkedAt={test.checkedAt ?? null}
-            unchecked={test.unchecked ?? null}
-            live={test.live === true}
-            environmentId={test.environmentId}
-          />
-        </div>
-      ))}
-      {props.onOpen ? (
-        <Button
-          size={props.computer ? "sm" : "lg"}
-          variant="outline"
-          className={props.computer ? undefined : "h-11"}
-          onClick={() => props.onOpen?.(card)}
-        >
-          Pass or fail it on the item
-        </Button>
-      ) : null}
-    </div>
   );
 }
 

@@ -91,10 +91,7 @@ export function proofRule(item, desk, at) {
  * dev thread's id; `worktree`, `branch` (the helper's own) and `dev` (the branch it merges into)
  * are optional.
  */
-export function helperBrief(
-  item,
-  { chat, worktree, branch, dev, fix = false, testing = false } = {},
-) {
+export function helperBrief(item, { chat, worktree, branch, dev, fix = false } = {}) {
   const desk = `node ~/.claude/skills/dev-desk/desk.mjs items`;
   const at = `--chat ${chat}`;
   // Commands take the bare number: an unquoted "#9" starts a shell comment.
@@ -131,7 +128,7 @@ export function helperBrief(
     "No deploy or release, and no test cards: the dev thread refreshes its preview, posts the cards and deploys only a release batch Rigo approved.",
     "Other helpers share this machine's memory: run checks one at a time (never in parallel), with few test workers (e.g. --maxWorkers=2), and never a full-repo lint (the pre-commit hook lints changed files); if one is killed for memory, wait and rerun it.",
     kindRule(item),
-    ...(testing ? proofRule(item, desk, at) : []),
+    ...proofRule(item, desk, at),
     ...(planned ? ["", ...autonomousRun(item, desk, at)] : []),
     "",
     "REQUIRED CHECK-INS (the item's page shows these to Rigo; skipping one makes the item look stalled):",

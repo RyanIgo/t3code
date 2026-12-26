@@ -18,7 +18,6 @@ import { cn } from "~/lib/utils";
 import { RepoBadge, useOpenItem } from "../desktopHome/desktopParts";
 import type { ReviewRow } from "../needs/needsData";
 import { failToast } from "../phoneNow/phoneParts";
-import { TESTING_FLAG } from "../itemView/testing.logic";
 import { useReleaseFlag } from "../releaseFlags";
 import { TipButton } from "../TipButton";
 import { CardScreen, EXACT_SCREEN_FLAG } from "../workItems/CardScreen";
@@ -61,10 +60,9 @@ const PHONE_FIRST = 3;
  */
 export function ReviewQueue(props: { readonly phone?: boolean; readonly app?: string }) {
   const everyRow = useReviewRows();
-  const testing = useReleaseFlag(TESTING_FLAG);
   const openItem = useOpenItem();
   const scoped = props.app ? everyRow.filter((row) => row.app === props.app) : everyRow;
-  const rows = testing ? oneReviewPerItem(scoped) : scoped;
+  const rows = oneReviewPerItem(scoped);
   const nowMs = useScreenNow().getTime();
   const counts = whereCounts(rows);
   // The phone starts on what can be done on the phone, when there is any.
@@ -156,9 +154,9 @@ export function ReviewQueue(props: { readonly phone?: boolean; readonly app?: st
                     <ReviewRowButton
                       row={row}
                       nowMs={nowMs}
-                      review={testing && row.kind === "test"}
+                      review={row.kind === "test"}
                       onOpen={() =>
-                        testing && row.kind === "test"
+                        row.kind === "test"
                           ? openItem(
                               { threadId: row.threadId, environmentId: row.environmentId },
                               row.item.number,

@@ -109,8 +109,7 @@ describe("itemTesting (#214)", () => {
 
   it("keeps proofs out of the thread when the Testing section shows them", () => {
     const withProof = item({ comments: [proof("p1", 10, "code")] });
-    expect(itemThread(withProof, { testing: true })).toEqual([]);
-    expect(itemThread(withProof)).toMatchObject([{ kind: "said", label: "Proved" }]);
+    expect(itemThread(withProof)).toEqual([]);
   });
 
   it("names a waiting card his review in the item's Next line and its kicker", () => {
@@ -122,8 +121,7 @@ describe("itemTesting (#214)", () => {
       ticket: null,
       now: new Date(at(14)),
     });
-    expect(itemLines(waiting, asks, { testing: true }).next).toBe("You: review it below.");
-    expect(itemLines(waiting, asks).next).toBe("You: try the test below.");
-    expect(waitingKicker(asks[0]!, true)).toMatch(/^Waiting on you · your review/);
+    expect(itemLines(waiting, asks).next).toBe("You: review it below.");
+    expect(waitingKicker(asks[0]!)).toMatch(/^Waiting on you · your review/);
   });
 });

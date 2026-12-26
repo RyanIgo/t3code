@@ -1,9 +1,6 @@
 import { cardLines } from "../reviewQueue/reviewQueueData";
 import { type ItemComment, openComments, type WorkItem } from "../workItems/workItems";
 
-/** Release flag: the Testing section, reviews on the item, and one line per item on Me. */
-export const TESTING_FLAG = "f29f7f1ab8ef";
-
 /** The testing ladder's agent rungs, in the order they're climbed. */
 export type Rung = "code" | "check" | "e2e" | "live";
 

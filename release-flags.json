@@ -1,11 +1,6 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
-    "f29f7f1ab8ef": {
-      "stage": "everyone",
-      "what": "Testing on each item: what the agents proved (code tests, end-to-end runs with screenshots) and your review (Pass or Needs changes) on the item; Me and For your review show one line per item",
-      "item": "#214 Testing you can follow: your reviews live on the item, and it's clear what's yours versus the agents'"
-    },
     "7d8fb1a9be75": {
       "stage": "everyone",
       "what": "Deploys: while a deploy runs the button reads Deploy next and queues the batch (undo any time); a release is done once the hub is live, busy machines install after it; every gray button says why",

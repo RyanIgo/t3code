@@ -261,7 +261,7 @@ describe("#85: a failed card goes back to the helper that built the item", () =>
     ).toBe(true);
     const wake = result.state.phoneWakes.at(-1);
     expect(wake.kind).toBe("failed-card");
-    expect(wake.text).toContain("Check: Open Home; the header sits above the list");
+    expect(wake.text).toContain("Review: Open Home; the header sits above the list");
     expect(wake.text).toContain("Passing looks like: No overlap");
     expect(wake.text).toContain(`His note: Still overlaps. ${"x".repeat(1500)}`);
     expect(wake.text).toContain("Screenshots: 0123456789abcdef01234567.png");
@@ -271,7 +271,7 @@ describe("#85: a failed card goes back to the helper that built the item", () =>
     expect(result.state.items[0].changes.at(-1).what).toContain("failed-card message");
   });
 
-  it("#214: with reviews on, it reads as Needs changes and the fix comes back as a new review on the same item", () => {
+  it("#214: it reads as Needs changes and the fix comes back as a new review on the same item", () => {
     const result = failCard(built());
     const card = result.state.items[0].comments.find((comment) => comment.kind === "test");
     planFailedCardWake(
@@ -283,7 +283,6 @@ describe("#85: a failed card goes back to the helper that built the item", () =>
         at: at("10:00:00"),
         id: "w1",
         helperChat: { title: "#1 Header fix", archived: false },
-        reviews: true,
       },
     );
     const { text } = result.state.phoneWakes.at(-1);

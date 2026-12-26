@@ -1,5 +1,5 @@
 // agents record what they proved on an item (code tests, an end-to-end run with pictures,
-// a live check), shown on its Testing section; only with the testing flag on.
+// a live check), shown on its Testing section.
 import { describe, expect, it } from "vite-plus/test";
 
 import { changeItems, emptyItems } from "./workItems.mjs";
@@ -9,7 +9,6 @@ const ctx = (extra = {}) => ({
   at: `2026-12-25T10:00:${String(n).padStart(2, "0")}Z`,
   by: "agent",
   id: `p${++n}`,
-  hubFlags: { testing: true },
   ...extra,
 });
 const item = () => changeItems(emptyItems(), { op: "create", title: "Header" }, ctx()).state;
@@ -60,9 +59,5 @@ describe("agent proofs (#214)", () => {
       "A comment needs text or a picture.",
     );
     expect(changeItems(item(), proof(), ctx({ by: "Rigo" })).error).toMatch(/^You can post/);
-  });
-
-  it("is refused while the testing flag is off", () => {
-    expect(changeItems(item(), proof(), ctx({ hubFlags: {} })).error).toMatch(/^Agents can post/);
   });
 });
