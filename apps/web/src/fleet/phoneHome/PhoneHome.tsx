@@ -18,6 +18,8 @@ import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { useScreenNow } from "../useScreenNow";
+import { LESSONS_FLAG } from "../itemView/Testing";
+import { useReleaseFlag } from "../releaseFlags";
 
 /**
  * Opens the left panel on its repos, which stands in for the retired Repos board. With the
@@ -49,6 +51,8 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
   const openRepos = useOpenReposPanel();
   const now = useScreenNow();
   const [newTicket, setNewTicket] = useState(false);
+  // Your turn carries reviews and sketches itself, so the review queue leaves.
+  const lessons = useReleaseFlag(LESSONS_FLAG);
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
   const openRow = openKey === null ? null : (listed.find((row) => rowKey(row) === openKey) ?? null);
 
@@ -77,7 +81,7 @@ export function PhoneHome(props: { readonly search: FleetHubSearch }) {
         <PhoneSignInCard />
         <PhoneAlertsCard />
         <MeList computer={false} rows={me.rows} snoozedRows={me.snoozedRows} />
-        <ReviewQueue phone />
+        {lessons ? null : <ReviewQueue phone />}
         <button
           type="button"
           onClick={openRepos}

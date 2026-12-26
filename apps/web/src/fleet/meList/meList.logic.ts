@@ -114,7 +114,7 @@ export interface MeFilter {
 
 export const NO_FILTER: MeFilter = { chat: null, word: null };
 
-const matches = (card: MeCard, filter: MeFilter) =>
+export const matches = (card: MeCard, filter: MeFilter) =>
   (filter.chat === null || card.chatKey === filter.chat) &&
   (filter.word === null || card.word === filter.word);
 

@@ -3,6 +3,7 @@
 // (findingRoutes.mjs). Stored as `accountability` in the desk notes. Pure.
 
 import { awaitsAuditor } from "./agentCheck.mjs";
+import { stuckSince, waitingOnRigo } from "./workItems.mjs";
 
 export const SEVERITIES = ["contract-break", "false-claim", "unkept-promise", "drift", "note"];
 /** The severities that can't wait: they wake the agent at once. */
@@ -228,7 +229,10 @@ const SINCE_DEFAULT_MS = 24 * 3_600_000;
  * release batches and deploys, plus what the hub knows of its own build. `since` defaults to the
  * last run's time (accountability.lastRunAt), else 24 hours ago.
  */
-export function auditContext(doc, { since = null, nowMs, chats = new Map(), roles = {} }) {
+export function auditContext(
+  doc,
+  { since = null, nowMs, chats = new Map(), roles = {}, stuck = false },
+) {
   const from = since ? Date.parse(since) : Date.parse(doc?.accountability?.lastRunAt ?? "");
   const start = Number.isFinite(from) ? from : nowMs - SINCE_DEFAULT_MS;
   const after = (at) => Number.isFinite(Date.parse(at ?? "")) && Date.parse(at) >= start;
@@ -305,6 +309,8 @@ export function auditContext(doc, { since = null, nowMs, chats = new Map(), role
     feedback,
     // #91: plumbing items with an agent check, each waiting on your confirm or dispute.
     awaitingAudit: awaitingAuditList(doc),
+    // Items held or stuck with their agent: off Rigo's list, the auditor's to chase.
+    ...(stuck ? { stuckWithAgents: stuckWithAgents(doc, nowMs, chats) } : {}),
     bypasses,
     bypassNote:
       "Deploy anyway (bypass) is Rigo's logged choice: count it as information, never file it as a contract break.",
@@ -335,4 +341,29 @@ export function auditContext(doc, { since = null, nowMs, chats = new Map(), role
       .slice(-30)
       .map(({ claim, origin, note }) => ({ claim, origin, note: note ?? null })),
   };
+}
+
+/**
+ * Items an agent left at Test with nothing for Rigo, or put at Waiting on him with nothing asked:
+ * not his to move, so they leave his list and the auditor chases their agent.
+ */
+export function stuckWithAgents(doc, nowMs, chats = new Map()) {
+  return Object.entries(doc?.workItems ?? {}).flatMap(([threadId, state]) =>
+    (state?.items ?? []).flatMap((item) => {
+      const quiet = stuckSince(item, nowMs);
+      const held = quiet ? null : waitingOnRigo(item);
+      if (!quiet && !held) return [];
+      return [
+        {
+          threadId,
+          chat: chats.get(threadId)?.title ?? null,
+          item: item.number,
+          title: item.title,
+          ...(quiet
+            ? { state: "at Test, nothing for Rigo", since: quiet }
+            : { state: "Waiting on Rigo, nothing asked", since: held.since, reason: held.reason }),
+        },
+      ];
+    }),
+  );
 }

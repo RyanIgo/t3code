@@ -25,6 +25,9 @@ import { type CardOpeners, EntryCard } from "./EntryCard";
 import { setMeFilter } from "./meFilter";
 import type { MeCard, MeGroup, MeView } from "./meList.logic";
 import { useMeView } from "./useMeView";
+import { YourTurnList } from "./YourTurn";
+import { LESSONS_FLAG } from "../itemView/Testing";
+import { useReleaseFlag } from "../releaseFlags";
 
 /**
  * A line that stays at the top of the scrolling list while its cards go by. It takes the panel's
@@ -50,7 +53,8 @@ export function MeList(props: {
   readonly onOpenLarge?: ((key: string) => void) | undefined;
 }) {
   const { computer } = props;
-  const { view, stuck } = useMeView(props.rows);
+  const { view, stuck, turn } = useMeView(props.rows);
+  const lessons = useReleaseFlag(LESSONS_FLAG);
   const waitingIn = new Set(
     props.rows.flatMap((row) => (row.kind === "chat" ? [row.threadId] : [])),
   );
@@ -107,8 +111,16 @@ export function MeList(props: {
       className="isolate flex min-w-0 flex-col gap-2 bg-inherit"
       aria-label={computer ? "Waiting on you" : "Needs you"}
     >
-      <MeHead view={view} computer={computer} snoozedRows={props.snoozedRows} />
-      {view.groups.length === 0 ? (
+      <MeHead
+        view={view}
+        computer={computer}
+        snoozedRows={props.snoozedRows}
+        title={lessons ? "Your turn" : null}
+        extra={lessons ? turn.filter((row) => row.kind === "sketch").length : 0}
+      />
+      {lessons ? (
+        <YourTurnList rows={turn} computer={computer} openKey={openKey} openers={openers} />
+      ) : view.groups.length === 0 ? (
         <Nothing view={view} />
       ) : (
         view.groups.map((group) => (
@@ -122,7 +134,7 @@ export function MeList(props: {
           />
         ))
       )}
-      {view.testsApart > 0 && view.groups.length > 0 ? (
+      {!lessons && view.testsApart > 0 && view.groups.length > 0 ? (
         <p className="pt-1 text-xs text-muted-foreground">
           {view.testsApart} to test: in For your review below.
         </p>
@@ -148,7 +160,7 @@ export function MeList(props: {
           ))}
         </div>
       ) : null}
-      {stuck.length > 0 ? <StuckSection rows={stuck} onOpen={openStuck} /> : null}
+      {stuck.length > 0 && !lessons ? <StuckSection rows={stuck} onOpen={openStuck} /> : null}
       {computer ? null : <ChatPopup chat={popup} onClose={() => setPopup(null)} />}
     </section>
   );
@@ -219,19 +231,22 @@ function MeHead(props: {
   readonly view: MeView;
   readonly computer: boolean;
   readonly snoozedRows: ReadonlyArray<RowSnooze>;
+  /** Your turn's name for the list, and the sketches it adds to the count. */
+  readonly title: string | null;
+  readonly extra: number;
 }) {
   const { view, computer } = props;
   // Filter chips a thumb can hit: 44px tall, 8px apart.
   const touch = usePhoneFixes() && !computer;
   const { filter } = view;
-  const everything = view.chats.reduce((sum, chat) => sum + chat.count, 0);
+  const everything = view.chats.reduce((sum, chat) => sum + chat.count, 0) + props.extra;
   const pick = (chat: string | null) => setMeFilter({ ...filter, chat });
   return (
     <>
       <h2
         className={cn("flex items-center gap-2 font-semibold", computer ? "text-sm" : "text-base")}
       >
-        {computer ? "Waiting on you" : "Needs you"}
+        {props.title ?? (computer ? "Waiting on you" : "Needs you")}
         <span
           className={cn(
             "rounded-full px-1.5 text-xs leading-5 tabular-nums",

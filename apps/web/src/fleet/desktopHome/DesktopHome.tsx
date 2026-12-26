@@ -58,6 +58,8 @@ import {
   repoPart,
 } from "../needs/oneList.logic";
 import { MeList } from "../meList/MeList";
+import { LESSONS_FLAG } from "../itemView/Testing";
+import { useReleaseFlag } from "../releaseFlags";
 import { askOfNeed, type MeCard, openCardKey } from "../meList/meList.logic";
 import { useMeView } from "../meList/useMeView";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
@@ -289,6 +291,8 @@ function ColumnViews(props: {
   readonly onOpen: (key: string) => void;
   readonly onShowRepo: (app: string) => void;
 }) {
+  // Your turn carries reviews and sketches itself, so the review lines leave.
+  const lessons = useReleaseFlag(LESSONS_FLAG);
   const { now } = props;
   const [view, setView] = useSidebarView();
   // The phone's drawer is this column too; its cards are the phone's.
@@ -328,7 +332,7 @@ function ColumnViews(props: {
               openKey={props.openKey}
               onOpenLarge={props.onOpen}
             />
-            <ReviewLines />
+            {lessons ? null : <ReviewLines />}
             <AgentsWorkingMeter count={agents}>
               <AgentsAtWork repos={home.repos} nowMs={now.getTime()} now={now} crew={crew} />
             </AgentsWorkingMeter>

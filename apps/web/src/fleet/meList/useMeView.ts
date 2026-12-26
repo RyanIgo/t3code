@@ -2,7 +2,8 @@ import { useNeeds } from "../needs/needsData";
 import type { WaitingChat } from "../phoneNeeds/phoneNeedsData";
 import type { UrgentRow } from "../phoneNow/phoneNowData";
 import { useMeFilter } from "./meFilter";
-import { meCards, meView, openCards } from "./meList.logic";
+import { matches, meCards, meView, openCards } from "./meList.logic";
+import { yourTurn } from "./yourTurn.logic";
 
 /** Chats their own machine says wait on a pop-up (an approval or a question). */
 const waitingChats = (rows: ReadonlyArray<UrgentRow>): ReadonlyArray<WaitingChat> =>
@@ -25,5 +26,15 @@ export function useMeView(rows: ReadonlyArray<UrgentRow>) {
   const stuck = (list.stuck ?? []).filter(
     (row) => view.filter.chat === null || row.threadId === view.filter.chat,
   );
-  return { cards, view, open, stuck };
+  // Your turn: the counted cards in the filter, and the sketches in its chat (they are reviews).
+  const sketches = (list.review ?? []).filter(
+    (row) =>
+      (view.filter.chat === null || row.threadId === view.filter.chat) &&
+      (view.filter.word === null || view.filter.word === "test"),
+  );
+  const turn = yourTurn(
+    cards.filter((card) => matches(card, view.filter)),
+    sketches,
+  );
+  return { cards, view, open, stuck, turn };
 }

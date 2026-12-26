@@ -3666,6 +3666,7 @@ async function handleAccountability(pathname, req, res, login) {
       nowMs: Date.now(),
       chats: reportedChats(),
       roles,
+      stuck: HUB_FLAGS.lessons217,
     });
     send(res, 200, {
       ...context,

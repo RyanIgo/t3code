@@ -74,6 +74,11 @@ Check facts yourself (git, the live build, the hub); never take an agent's word 
    (its notes, cards, questions, replies) follows them. Doing again what a Feedback entry corrected
    is `drift`, with the entry quoted as `--rule`. Answer and Other replies are not feedback.
 
+8. **Stuck with an agent (#217).** Every entry in `stuckWithAgents` (on hubs that send it) is an
+   item off Rigo's list because its agent holds it: at Test with nothing for him, or at Waiting on
+   him with nothing asked. Over a day old, file it as `unkept-promise` against that chat: it posts
+   the review, asks the question on the item, or moves the item.
+
 Only file what you can show. No finding is a fine result.
 
 ## 3. File

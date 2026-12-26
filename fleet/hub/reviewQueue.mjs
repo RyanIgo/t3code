@@ -43,6 +43,7 @@ export function reviewRows(workItems, chats, apps = new Map()) {
           kind: "test",
           card: card.id,
           text: card.text ?? "",
+          ...(card.judge ? { judge: card.judge } : {}),
           where: card.where ?? null,
           build: card.build ?? null,
           link: card.preview ?? null,

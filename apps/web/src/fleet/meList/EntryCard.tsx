@@ -34,6 +34,7 @@ import { canSnooze, isLong, laterChoices, type MeCard } from "./meList.logic";
 import { phoneCardActions } from "./phoneCard.logic";
 import { CardMoreButton, TypeAnswerButton } from "./PhoneCardParts";
 import { StepList } from "./StepList";
+import { reviewLine } from "./yourTurn.logic";
 
 /** Where a card's links go; null where the card is already there (a chat's own Agent asks). */
 export interface CardOpeners {
@@ -137,8 +138,10 @@ export function EntryCard(props: {
   /** Open in the main area, or where J / K is. */
   readonly active?: boolean;
   readonly openers: CardOpeners;
+  /** On Your turn: what kind of wait it is and what his answer unblocks. */
+  readonly turn?: { readonly label: string; readonly unblocks: string } | undefined;
 }) {
-  const { card, computer, openers } = props;
+  const { card, computer, openers, turn } = props;
   // On the phone, the choices first and the rest behind ⋯, with the chat link kept.
   const phone = usePhoneFixes() && !computer;
   const [busy, setBusy] = useState(false);
@@ -167,9 +170,14 @@ export function EntryCard(props: {
   const { source } = card;
   const need = source.kind === "need" ? source.need : null;
   // his review lives on the item; here it is one line that opens it.
+  const firstReview = source.kind === "test" ? source.cards[0] : undefined;
   const ask =
     source.kind === "test"
-      ? { ...askOf(card), what: "Your review is waiting on the item" }
+      ? {
+          ...askOf(card),
+          what:
+            turn && firstReview ? reviewLine(firstReview) : "Your review is waiting on the item",
+        }
       : askOf(card);
   const inChat = source.kind === "chat" || need?.chatWaiting !== undefined;
   // On the phone, a question raised as one for a computer is too big for a card: it opens the chat.
@@ -242,7 +250,7 @@ export function EntryCard(props: {
             WORD_TONE[card.word],
           )}
         >
-          {NEED_WORD[card.word]}
+          {turn ? turn.label : NEED_WORD[card.word]}
         </span>
         {card.ticket ? (
           <span className="rounded-full bg-muted px-1.5 text-2xs leading-4 font-semibold text-muted-foreground">
@@ -282,6 +290,11 @@ export function EntryCard(props: {
         ) : null}
         {ask.what}
       </p>
+      {turn ? (
+        <p className="text-xs leading-snug wrap-anywhere text-muted-foreground">
+          <span className="font-medium text-foreground">Unblocks:</span> {turn.unblocks}
+        </p>
+      ) : null}
       <NeedRelease release={need?.release} />
       {need?.rewriting ? (
         <p className="text-xs leading-snug text-muted-foreground">

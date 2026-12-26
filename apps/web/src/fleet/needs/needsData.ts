@@ -263,6 +263,8 @@ const ReviewRow = Schema.Struct({
   kind: Schema.Literals(["test", "mockup", "sheet"]),
   card: Schema.String,
   text: Schema.String,
+  /** A review's one sentence of what he judges; older hubs leave it out. */
+  judge: Schema.optional(Schema.String),
   where: Schema.NullOr(Schema.Literals(["phone", "computer"])),
   build: Schema.NullOr(Schema.String),
   link: Schema.NullOr(Schema.String),
