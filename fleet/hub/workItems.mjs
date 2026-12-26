@@ -1783,6 +1783,9 @@ function changeItemsOnce(current, body, context) {
         const gap = reviewGap(item, { text, judge: body.judge });
         if (gap) return { error: gap };
         comment.judge = clip(String(body.judge).trim(), 200);
+        // What the preview can't show (a chat on another machine it couldn't copy).
+        const cantShow = optional(body.cantShow, MAX.field);
+        if (cantShow) comment.cantShow = cantShow;
       }
       comment.build = target.build;
       comment.preview = target.preview;
@@ -2378,7 +2381,10 @@ function changeItemsOnce(current, body, context) {
         },
       ].slice(-10);
       test.text = text;
-      if (hubFlags.lessons217) test.judge = clip(String(judge).trim(), 200);
+      if (hubFlags.lessons217) {
+        test.judge = clip(String(judge).trim(), 200);
+        if ("cantShow" in body) test.cantShow = optional(body.cantShow, MAX.field);
+      }
       test.images = pictures;
       if (where) test.where = where;
       setCardCheck(test, checked);

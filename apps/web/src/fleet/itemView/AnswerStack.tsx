@@ -125,7 +125,11 @@ export function AnswerStack(props: {
           onOpenScreen={props.onOpenScreen}
         >
           {lessons && ask.kind === "test" && ask.item ? (
-            <ReviewLead item={ask.item} judge={ask.card?.judge ?? null} />
+            <ReviewLead
+              item={ask.item}
+              judge={ask.card?.judge ?? null}
+              cantShow={ask.card?.cantShow ?? null}
+            />
           ) : null}
           {answerable(ask) ? (
             <AskForm

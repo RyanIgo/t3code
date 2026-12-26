@@ -197,6 +197,7 @@ import {
   servedCatalog,
 } from "./catalogGuard.mjs";
 import { createDesk } from "./desk.mjs";
+import { chatSlice, copyError, isThreadId, putCopy } from "./previewCopy.mjs";
 import { hubFlags } from "./hubFlags.mjs";
 import { applyWorkAction, parseWorkAction, workActionError } from "./workActions.mjs";
 import { workReadError, workReadView } from "./workReads.mjs";
@@ -2683,7 +2684,9 @@ async function handleWorkItems(pathname, req, res, login) {
   const threadId = currentChat(notesDocument(), asked);
   const url = new URL(req.url, "http://hub");
   // Every answer about a chat whose items moved says so in one line; the desk tool prints it.
-  const notice = HUB_FLAGS.itemsMove ? movedNotice(notesDocument(), asked) : null;
+  const notice =
+    (HUB_FLAGS.itemsMove ? movedNotice(notesDocument(), asked) : null) ??
+    (HUB_FLAGS.lessons217 ? copyError(notesDocument(), currentChat(notesDocument(), asked)) : null);
   if (notice) res.setHeader("x-hub-notice", encodeURIComponent(notice));
   // A charter's milestones' agent time, from the run history (the desk's charter status).
   if (req.method === "GET" && url.searchParams.has("charterTime")) {
@@ -2955,6 +2958,15 @@ async function handleStore(pathname, req, res) {
   if (pathname === "/fleet/store-check") return send(res, 200, await notes.check());
   if (pathname === "/fleet/store-resolve") return resolveHold(req, res);
   const record = notes.read();
+  // One chat's slice, for a preview hub copying a chat it doesn't have (previewCopy.mjs).
+  const chat = new URL(req.url, "http://hub").searchParams.get("chat");
+  if (chat && HUB_FLAGS.lessons217) {
+    const doc = record.document ? JSON.parse(record.document) : {};
+    return send(res, 200, {
+      version: record.version,
+      chat: { workItems: doc.workItems?.[chat] ?? null, work: doc.work?.[chat] ?? null },
+    });
+  }
   return send(res, 200, {
     version: record.version,
     updatedAt: record.updatedAt,
@@ -3306,6 +3318,8 @@ async function writeWorkItems(threadId, rawBody, req, res, login, home = homeOf(
   }
   const readOnly = rigoFrom(req) ? null : movedError(sender ?? actorOf(body), threadId);
   if (readOnly) return (send(res, 403, { error: readOnly }), true);
+  const copied = HUB_FLAGS.lessons217 ? copyError(notesDocument(), threadId) : null;
+  if (copied) return (send(res, 403, { error: copied }), true);
   // #80: the auditor is read-only; it never changes a chat's Work Items.
   if (!RULES_ON && notesDocument().work?.[actorOf(body)]?.role === "auditor")
     return (send(res, 403, { error: "The auditor only files findings." }), true);
@@ -3743,6 +3757,45 @@ function namedWorkItems(doc) {
   return named;
 }
 
+/**
+ * POST /fleet/preview/copy-chat { threadId }: a preview hub copies one chat's Work Items from the
+ * live hub it mirrors, read-only, so a review about a chat on another machine can be shown.
+ */
+async function handlePreviewCopy(req, res, login) {
+  if (req.method !== "POST") return send(res, 405, { error: "POST { threadId }" });
+  if (HUB_ENVIRONMENT !== "preview" || !MIRROR_CHATS_FROM || !HUB_FLAGS.lessons217)
+    return send(res, 404, { error: "Only a preview hub copies a chat from the live hub." });
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    return send(res, 400, { error: "a JSON body is needed: { threadId }" });
+  }
+  const threadId = body?.threadId;
+  if (!isThreadId(threadId)) return send(res, 400, { error: "threadId names the chat to copy." });
+  let answer;
+  try {
+    const got = await fetch(
+      `${MIRROR_CHATS_FROM}/fleet/store-export?chat=${encodeURIComponent(threadId)}`,
+      { signal: AbortSignal.timeout(60_000) },
+    );
+    if (!got.ok) throw new Error(`answered ${got.status}`);
+    answer = await got.json();
+  } catch (error) {
+    return send(res, 502, {
+      error: `The live hub didn't answer: ${String(error.message ?? error)}`,
+    });
+  }
+  const slice = chatSlice(answer, threadId);
+  if (!slice) return send(res, 404, { error: "The live hub has no Work Items for that chat." });
+  await notes.change(
+    (doc, at) => putCopy(doc, threadId, slice, { from: MIRROR_CHATS_FROM, at }),
+    login,
+  );
+  statusChanged();
+  return send(res, 200, { threadId, items: slice.workItems.items?.length ?? 0, readOnly: true });
+}
+
 /** Thread id → { environmentId, title, machine }: the machines' reports, then repo-page records. */
 function reportedChats() {
   return chatPlaces(chatReports.values(), recordList(notesDocument()));
@@ -3754,6 +3807,8 @@ async function handleProjects(pathname, req, res, login) {
   if (pathname === "/fleet/items-move") return (await handleItemsMove(req, res, login), true);
   if (pathname.startsWith("/fleet/workpages/images")) return handlePageImages(pathname, req, res);
   if (pathname.startsWith("/fleet/workitems/")) return handleWorkItems(pathname, req, res, login);
+  if (pathname === "/fleet/preview/copy-chat")
+    return (await handlePreviewCopy(req, res, login), true);
   if (pathname.startsWith("/fleet/work/")) return handleWorkAction(pathname, req, res, login);
   if (pathname.startsWith("/fleet/accountability/"))
     return handleAccountability(pathname, req, res, login);
@@ -4251,6 +4306,7 @@ const server = NodeHttp.createServer(async (req, res) => {
         pathname === "/fleet/ping" ||
         pathname.startsWith("/fleet/workpages/images") ||
         pathname.startsWith("/fleet/workitems/") ||
+        pathname === "/fleet/preview/copy-chat" ||
         pathname.startsWith("/fleet/work/") ||
         pathname.startsWith("/fleet/accountability") ||
         pathname.startsWith("/fleet/machine-keys") ||

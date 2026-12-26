@@ -1060,6 +1060,7 @@ async function items(sub, allArgs) {
   items test <#n> "<what to check>" --judge "<one sentence: what Rigo is judging>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--lands "<where the link ends>"] [--pass "<what passing looks like>"] [--why "<what a Pass unblocks>"] [--background "<line> | <line> | <line>"] [--minutes <about how long>] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
     # --lands: only when the app uses up or rewrites the link's values (?open=7 goes away); same host, never a general page
     # can't be opened from here (another app's login, Excel): --unchecked "<why>" instead of --see. A home or list page that is itself the thing tested (also the fleet's left panel, Home's Me list): --screen "<why>". --signin adds the sign-in step
+  items preview-chat <thread id> --preview <the preview's address>   # #217: copy a chat on another machine (or newer than the preview's data) into the preview, read-only, so a review about it can show it. Can't? say so on the card: items test … --cant-show "<what the preview can't show>"
   items recheck                                  # opens every open card's link again and looks for its text; run it after a preview refresh. Failures are yours to fix, never Rigo's
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
   items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--where phone|computer]   # #109: waits in Rigo's review queue (not Needs you); never raise a markup as a question. Marks sent on the page close it
@@ -1874,6 +1875,7 @@ async function items(sub, allArgs) {
             text: positional[1],
             pass: options.pass,
             ...(options.judge ? { judge: options.judge } : {}),
+            ...(options["cant-show"] ? { cantShow: options["cant-show"] } : {}),
             ...(options.where ? { where: options.where } : {}),
             ...(options.build ? { build: options.build } : {}),
             ...(options.preview ? { preview: options.preview } : {}),
@@ -1888,6 +1890,7 @@ async function items(sub, allArgs) {
             build: options.build,
             preview: options.preview,
             ...(options.judge ? { judge: options.judge } : {}),
+            ...(options["cant-show"] ? { cantShow: options["cant-show"] } : {}),
             ...(options.where ? { where: options.where } : {}),
             ...context(),
           },
@@ -1998,6 +2001,7 @@ async function items(sub, allArgs) {
     return console.log("chat-ask-clear done.");
   }
   if (sub === "recheck") return recheckCards(path);
+  if (sub === "preview-chat") return previewChat(positional[0], options.preview);
   if (sub === "move") return moveToChat(chat, positional[0], { yes, undo });
   if (!bodies[sub]) fail(usage);
   if (sub === "add" && !["bug", "fix", "feature"].includes(positional[0])) fail(usage);
@@ -2214,6 +2218,37 @@ async function confirmCard(sent, comment, post) {
 }
 
 /** `items recheck`: every open card's saved link and text again. Writes nothing to the hub. */
+/** The preview copies one chat from the live hub (read-only), for a review about it. */
+async function previewChat(threadId, preview) {
+  if (!threadId || !preview)
+    fail("Usage: items preview-chat <thread id> --preview <the preview's address>");
+  let origin;
+  try {
+    origin = new URL(preview).origin;
+  } catch {
+    fail(`--preview is the preview's address (https://…), not "${preview}".`);
+  }
+  let answer;
+  try {
+    answer = await fetch(`${origin}/fleet/preview/copy-chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ threadId }),
+      signal: AbortSignal.timeout(90_000),
+    });
+  } catch (error) {
+    fail(`Couldn't reach the preview at ${origin} (${error.cause?.code ?? error.message}).`);
+  }
+  const body = await answer.json().catch(() => ({}));
+  if (!answer.ok)
+    fail(
+      `${body.error ?? `The preview answered ${answer.status}.`} If the preview can't show it, say what it can't show on the card: --cant-show "<what>".`,
+    );
+  console.log(
+    `Copied chat ${threadId} into the preview, read-only (${body.items} item${body.items === 1 ? "" : "s"}). Link the card to it on the preview.`,
+  );
+}
+
 async function recheckCards(path) {
   const out = NodePath.join(tempFolder(), "card.png");
   let failed = 0;

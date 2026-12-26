@@ -120,14 +120,20 @@ export function TestingSection(props: { readonly item: WorkItem; readonly now: D
 export function ReviewLead(props: {
   readonly item: Pick<WorkItem, "comments">;
   readonly judge: string | null;
+  readonly cantShow?: string | null;
 }) {
   const shots = reviewPictures(props.item);
-  if (!props.judge && !shots) return null;
+  if (!props.judge && !shots && !props.cantShow) return null;
   return (
     <div className="flex flex-col gap-1.5">
       {props.judge ? (
         <p className="text-sm">
           <span className="font-semibold">What you're judging:</span> {props.judge}
+        </p>
+      ) : null}
+      {props.cantShow ? (
+        <p className="rounded-md bg-warning/10 px-2 py-1 text-xs text-warning-foreground">
+          <span className="font-semibold">The preview can't show:</span> {props.cantShow}
         </p>
       ) : null}
       {shots ? (
