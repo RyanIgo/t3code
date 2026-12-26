@@ -6,6 +6,7 @@ import {
   closeFinding,
   fileFinding,
   findingsSummary,
+  stuckWithAgents,
   MAX_FINDINGS,
 } from "./accountability.mjs";
 import { actorKind, stampFilter } from "./activity.mjs";
@@ -271,5 +272,51 @@ describe("auditContext", () => {
       },
     ]);
     expect(context.bypassNote).toMatch(/information, never .*contract break/);
+  });
+});
+
+describe("stuck with an agent goes to the auditor (#217)", () => {
+  it("lists an item quiet at Test and one held on Rigo with nothing asked", () => {
+    const now = Date.parse("2026-12-26T12:00:00.000Z");
+    const doc = {
+      workItems: {
+        t1: {
+          items: [
+            {
+              id: "a",
+              number: 3,
+              title: "Retry failed loads",
+              status: "test",
+              comments: [],
+              updatedAt: "2026-12-26T06:00:00.000Z",
+            },
+            {
+              id: "b",
+              number: 4,
+              title: "Milestone M4",
+              status: "waiting",
+              comments: [],
+              hold: {
+                by: "agent",
+                at: "2026-12-26T07:00:00.000Z",
+                reason: "Rigo's approval of charter #8",
+              },
+            },
+            { id: "c", number: 5, title: "Fresh", status: "agent", comments: [] },
+          ],
+        },
+      },
+    };
+    const rows = stuckWithAgents(doc, now, new Map([["t1", { title: "Warehouse: sync" }]]));
+    expect(rows).toEqual([
+      expect.objectContaining({
+        item: 3,
+        chat: "Warehouse: sync",
+        state: "at Test, nothing for Rigo",
+      }),
+      expect.objectContaining({ item: 4, state: "Waiting on Rigo, nothing asked" }),
+    ]);
+    expect(auditContext(doc, { nowMs: now, stuck: true }).stuckWithAgents).toHaveLength(2);
+    expect(auditContext(doc, { nowMs: now }).stuckWithAgents).toBeUndefined();
   });
 });
