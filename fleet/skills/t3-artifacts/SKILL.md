@@ -54,9 +54,13 @@ theme variables, like `html_render` pages, and `window.t3artifact`:
 
 For a story's mockup round (dev-desk "Mockup first"), publish an HTML page with one
 `<section data-screen="<id>" data-title="<name>">` per screen and `<body data-round="<n>">`, and
-paste `mockup-marks.html` (next to this file) at the end of the body. Rigo marks each screen Right,
-Change this, Flag TODO or Not relevant, with a note, and "Send marks to the lead" sends them to you
-as one message; the page shows whether it reached you. Publish later rounds in place (same `id`, round + 1). Then put it in Rigo's review queue on its Work Item (dev-desk):
+paste `mockup-marks.html` (next to this file) at the end of the body. **At most 4 screens a round
+(#217):** the hub refuses more; show the ones that need his eye now and the rest next round. Rigo
+marks only what needs a change (Change this, Flag TODO, Not relevant, with a note): **an unmarked
+screen is fine, build it as shown.** "Looks good, build it" approves the whole round in one press;
+"Send marks to the lead" sends his marks as one message; the page shows whether it reached you.
+Publish later rounds in place (same `id`, round + 1). Marks for a round you already moved past, or
+that you already read with `artifact.mjs read`, are dropped instead of waking you. Then put it in Rigo's review queue on its Work Item (dev-desk):
 `items review <#n> mockup "<what to mark>" --link <url> --where phone|computer` (a sheet: `sheet`).
 It leaves the queue when he sends his marks; don't also ask him to mark it (#109).
 

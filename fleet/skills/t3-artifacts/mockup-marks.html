@@ -62,6 +62,11 @@
     color: var(--destructive, #c62828);
     font-weight: 600;
   }
+  .t3m-foot button.t3m-secondary {
+    background: transparent;
+    color: inherit;
+    border: 1px solid var(--border, #ccc);
+  }
   .t3m-foot button:disabled {
     opacity: 0.6;
     cursor: progress;
@@ -162,6 +167,8 @@
         return `Delivered to ${chatName(d)} at ${clock(d.deliveredAt || s.at)} (sent ${clock(s.at)}).`;
       if (d.status === "queued")
         return `Sent at ${clock(s.at)}; waiting for ${chatName(d)} to pick it up…`;
+      if (d.status === "dropped")
+        return `Saved here, not sent at ${clock(s.at)}: ${d.reason || "the lead already acted on this round"}.`;
       return `Not delivered: ${d.reason || "the hub couldn't reach the chat."} Your marks are saved on this page; tell the lead in the chat.`;
     };
     let last = null;
@@ -192,19 +199,35 @@
       };
       setTimeout(tick, 3000);
     };
+    // Hub flag on (api.sketchRounds): a screen left unmarked is fine, and "Looks good, build it"
+    // sends the round as approved in one press.
+    const rounds = Boolean(api && api.sketchRounds);
     const marksText = () => {
       const missing = screens.filter((s) => !(marks[s.dataset.screen] || {}).mark).length;
       const line = (s) => {
         const m = marks[s.dataset.screen] || {};
-        const label = (MARKS.find(([v]) => v === m.mark) || [null, "Not marked"])[1];
+        const label = (
+          MARKS.find(([v]) => v === m.mark) || [null, rounds ? "Fine (not marked)" : "Not marked"]
+        )[1];
         const where =
           m.mark === "irrelevant" ? (m.where === "backlog" ? " → Backlog" : " → dropped") : "";
         return `- ${s.dataset.title || s.dataset.screen}: ${label}${where}${m.note ? ` — ${m.note}` : ""}`;
       };
+      if (rounds)
+        return `Mockup round ${round} marks (unmarked screens are fine, build them as shown):\n${screens.map(line).join("\n")}`;
       return `Mockup round ${round} marks${missing ? ` (${missing} not marked)` : ""}:\n${screens.map(line).join("\n")}`;
     };
-    send.addEventListener("click", () => {
-      const text = marksText();
+    const approveText = () => {
+      const notes = screens
+        .map((s) => [s.dataset.title || s.dataset.screen, (marks[s.dataset.screen] || {}).note])
+        .filter(([, note]) => note)
+        .map(([title, note]) => `- ${title}: ${note}`);
+      return `Mockup round ${round}: Looks good, build it.${notes.length ? `\nNotes to keep in mind:\n${notes.join("\n")}` : ""}`;
+    };
+    const approve = document.createElement("button");
+    approve.type = "button";
+    approve.textContent = "Looks good, build it";
+    const sendText = (text, button, label) => {
       if (!api) {
         status.textContent = "This page isn't on the hub, so marks can't be sent.";
         return;
@@ -226,13 +249,13 @@
         !window.confirm(`These same marks went to the lead at ${clock(last.at)}. Send them again?`)
       )
         return;
-      send.disabled = true;
-      send.textContent = "Sending…";
+      button.disabled = true;
+      button.textContent = "Sending…";
       status.textContent = "";
       api.submit(text, { round, marks }).then(
         (result) => {
-          send.disabled = false;
-          send.textContent = "Send marks to the lead";
+          button.disabled = false;
+          button.textContent = label;
           if (!result.submission) {
             status.textContent = "Saved, but the hub didn't say where it went.";
             return;
@@ -242,12 +265,14 @@
           watch();
         },
         () => {
-          send.disabled = false;
-          send.textContent = "Send marks to the lead";
+          button.disabled = false;
+          button.textContent = label;
           status.textContent = "Didn't send: the hub didn't answer. Try again.";
         },
       );
-    });
+    };
+    send.addEventListener("click", () => sendText(marksText(), send, "Send marks to the lead"));
+    approve.addEventListener("click", () => sendText(approveText(), approve, approve.textContent));
     if (api && api.delivers)
       api.submissions().then(
         (list) => {
@@ -259,6 +284,10 @@
         },
         () => undefined,
       );
+    if (rounds) {
+      send.classList.add("t3m-secondary");
+      foot.append(approve);
+    }
     foot.append(send, status);
     document.body.append(foot);
     if (api)

@@ -106,7 +106,7 @@ async function publish(arg) {
 
 async function read(id) {
   if (!/^[a-z0-9]{12}$/.test(id ?? "")) fail("Usage: node artifact.mjs read <id>");
-  const { hub, body: artifact } = await call(`/fleet/artifacts/${id}`);
+  const { hub, body: artifact } = await call(`/fleet/artifacts/${id}?read=lead`);
   console.log(
     JSON.stringify(
       {

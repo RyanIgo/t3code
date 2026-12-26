@@ -65,7 +65,7 @@ export function deliveryText(artifact, submission, pageUrl) {
  *
  * @returns {{ submission: object, repeat: boolean }}
  */
-export function recordSubmission(artifact, { at, by, text, id, target }) {
+export function recordSubmission(artifact, { at, by, text, id, target, round = null }) {
   const last = artifact.submissions?.at(-1);
   if (
     last &&
@@ -79,6 +79,7 @@ export function recordSubmission(artifact, { at, by, text, id, target }) {
     at,
     by,
     text,
+    ...(typeof round === "number" ? { round } : {}),
     ...(target ? { delivery: { id: `fleet-wake:page-${id}`, ...target } } : {}),
   };
   artifact.submissions = [...(artifact.submissions ?? []), submission].slice(-50);
@@ -118,3 +119,39 @@ export function markDelivered(artifact, ids, at) {
 /** Whether the artifact still has a delivery waiting. */
 export const hasQueued = (artifact) =>
   (artifact?.submissions ?? []).some((submission) => submission.delivery?.status === "queued");
+
+/** A sketch round's most screens: Rigo marks a few at a time, not eight. */
+export const MAX_SKETCH_SCREENS = 4;
+
+/** The round a mockup page says on its body (`<body data-round="2">`), or null. */
+export function pageRound(html) {
+  const body = /<body\b[^>]*\bdata-round=["']?(\d+)/i.exec(String(html ?? ""));
+  return body ? Number(body[1]) : null;
+}
+
+/** How many marked screens (`<section data-screen>`) a mockup page has. */
+export const pageScreens = (html) =>
+  (String(html ?? "").match(/<section\b[^>]*\bdata-screen=/gi) ?? []).length;
+
+/**
+ * Drops queued marks the lead already acted on (mutates): sent for an earlier round than the page
+ * now shows, or sent before the lead read the page's marks. Returns whether anything changed.
+ */
+export function dropActedOn(artifact) {
+  let changed = false;
+  const round = artifact?.round ?? null;
+  const readAt = artifact?.leadReadAt ? Date.parse(artifact.leadReadAt) : null;
+  for (const submission of artifact?.submissions ?? []) {
+    if (submission.delivery?.status !== "queued") continue;
+    const reason =
+      round !== null && typeof submission.round === "number" && submission.round < round
+        ? `the lead already moved on to round ${round}`
+        : readAt !== null && Date.parse(submission.at) <= readAt
+          ? "the lead already read these marks"
+          : null;
+    if (!reason) continue;
+    submission.delivery = { ...submission.delivery, status: "dropped", reason };
+    changed = true;
+  }
+  return changed;
+}

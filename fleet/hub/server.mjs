@@ -80,6 +80,10 @@ import {
   hasQueued,
   markDelivered,
   recordSubmission,
+  dropActedOn,
+  MAX_SKETCH_SCREENS,
+  pageRound,
+  pageScreens,
 } from "./pageDelivery.mjs";
 import { historyRange, readHistoryReport } from "./history.mjs";
 import { modelPrices } from "./modelPrices.mjs";
@@ -837,6 +841,7 @@ function artifactPage(artifact) {
     state: artifact.state ?? null,
     submittedAt: artifact.submissions?.at(-1)?.at ?? null,
     delivers: true,
+    sketchRounds: HUB_FLAGS.lessons217 === true,
   }).replace(/</g, "\\u003c");
   const script = `<script>window.__T3_ARTIFACT__=${boot};</script><script>${ARTIFACT_BRIDGE}</script>`;
   let html = artifact.html;
@@ -869,8 +874,8 @@ document.addEventListener("contextmenu",function(e){if(!menuOn)return;var a=e.ta
 setInterval(function(){if(document.visibilityState==="visible")refresh();},15000);document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")refresh();});
 window.t3artifact={get state(){return A.state;},id:A.id,title:A.title,intro:A.intro,app:A.app,where:A.where,submittedAt:A.submittedAt,
 save:function(value){return call("/state","POST",{data:value}).then(function(a){A.state=a.state;return a.state;});},
-submit:function(text,data){return call("/submit","POST",{text:text}).then(function(r){var s=r&&r.submission||null;if(s&&s.delivery&&(r.repeat||s.delivery.status==="queued"))return{saved:true,chat:false,submission:s,repeat:r.repeat===true};return toChat(text,data).then(function(chat){return{saved:true,chat:chat,submission:s,repeat:false};});});},
-submissions:function(){return call("","GET").then(function(a){return a.submissions||[];});},delivers:A.delivers===true,
+submit:function(text,data){return call("/submit","POST",{text:text,round:data&&Number(data.round)||undefined}).then(function(r){var s=r&&r.submission||null;if(s&&s.delivery&&(r.repeat||s.delivery.status==="queued"))return{saved:true,chat:false,submission:s,repeat:r.repeat===true};return toChat(text,data).then(function(chat){return{saved:true,chat:chat,submission:s,repeat:false};});});},
+submissions:function(){return call("","GET").then(function(a){return a.submissions||[];});},delivers:A.delivers===true,sketchRounds:A.sketchRounds===true,
 onChange:function(f){fns.push(f);},
 upload:function(file){return fetch(base+"/files?type="+encodeURIComponent(file.type),{method:"POST",headers:{"content-type":"text/plain"},body:file}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j&&j.error||("hub "+r.status));return new URL(location.href).origin+j.path;});});}};})();`;
 
@@ -987,7 +992,19 @@ async function handleArtifacts(pathname, req, res, login, owner) {
   const [, id, action] = match;
   if (!action) {
     if (req.method === "GET") {
-      const artifact = await readArtifact(id);
+      // The lead reading its page's marks (artifact.mjs read): marks still queued are acted on.
+      const leadRead =
+        HUB_FLAGS.lessons217 && new URL(req.url, "http://hub").searchParams.get("read") === "lead";
+      const artifact = leadRead
+        ? await serialized(async () => {
+            const found = await readArtifact(id);
+            if (!found) return null;
+            found.leadReadAt = new Date().toISOString();
+            dropActedOn(found);
+            await writeArtifact(found);
+            return found;
+          })
+        : await readArtifact(id);
       if (!artifact) return (reply(404, { error: "not-found" }), true);
       reply(200, artifactSummary(artifact));
       return true;
@@ -1005,17 +1022,25 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     if (action === "submit") {
       const text = typeof body?.text === "string" ? body.text.slice(0, MAX_NOTE) : "";
       const target = deliveryTarget(artifact, pageChats());
+      const round = Number.isInteger(body?.round) && body.round > 0 ? body.round : null;
       const { submission, repeat } = recordSubmission(artifact, {
         at,
         by: login,
         text,
         id: NodeCrypto.randomBytes(6).toString("hex"),
         target,
+        round,
       });
       if (repeat) return { status: 200, body: { submission, repeat: true } };
       pushHistory(artifact, { at, by: login, change: "submitted" });
-      if (target.status === "queued") queuedPages.add(artifact.id);
-      else log("page send undeliverable", { id: artifact.id, reason: target.reason });
+      // Marks for a round the lead already moved past wake nobody.
+      if (HUB_FLAGS.lessons217) dropActedOn(artifact);
+      if (submission.delivery?.status === "queued") queuedPages.add(artifact.id);
+      else
+        log("page send not delivered", {
+          id: artifact.id,
+          reason: submission.delivery?.reason ?? target.reason,
+        });
       artifact.stateUpdatedAt = at;
       await writeArtifact(artifact);
       return { status: 200, body: { submission, repeat: false } };
@@ -1059,6 +1084,12 @@ async function publishArtifact(id, create, req, reply, login) {
     reply(400, { error: "an html artifact needs html" });
     return true;
   }
+  if (HUB_FLAGS.lessons217 && pageScreens(body.html) > MAX_SKETCH_SCREENS) {
+    reply(400, {
+      error: `A sketch round shows at most ${MAX_SKETCH_SCREENS} screens (this page has ${pageScreens(body.html)}). Show the ${MAX_SKETCH_SCREENS} that need Rigo's eye now; the rest go in the next round.`,
+    });
+    return true;
+  }
   const thread =
     typeof body.thread?.environmentId === "string" && typeof body.thread?.threadId === "string"
       ? { environmentId: body.thread.environmentId, threadId: body.thread.threadId }
@@ -1085,11 +1116,15 @@ async function publishArtifact(id, create, req, reply, login) {
       submissions: existing?.submissions ?? [],
       history: existing?.history ?? [],
       version: (existing?.version ?? 0) + 1,
+      ...(pageRound(body.html) !== null ? { round: pageRound(body.html) } : {}),
+      ...(existing?.leadReadAt ? { leadReadAt: existing.leadReadAt } : {}),
       createdAt: existing?.createdAt ?? at,
       createdBy: existing?.createdBy ?? login,
       updatedAt: at,
     };
     pushHistory(artifact, { at, by: login, change: create ? "published" : "updated" });
+    // A new round: marks still queued for an earlier one wake nobody.
+    if (HUB_FLAGS.lessons217) dropActedOn(artifact);
     await writeArtifact(artifact);
     return { status: create ? 201 : 200, body: { id, version: artifact.version } };
   });
