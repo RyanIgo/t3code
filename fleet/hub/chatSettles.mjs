@@ -6,6 +6,7 @@ import { recordActivity } from "./activity.mjs";
 import { chatAskKey, cardKey, blockKey, logEvent, recordHistory } from "./entryHistory.mjs";
 import { needsList } from "./needs.mjs";
 import { nextKey, nextReady, olderKey, olderReleases, releaseOffer } from "./nextRelease.mjs";
+import { dialogMatch } from "./settledInChat.mjs";
 import { releasePutAway } from "./settledAsks.mjs";
 import { typedApprovalError, typedDeployError, typedWord } from "./whoMay.mjs";
 import {
@@ -19,6 +20,7 @@ import {
 } from "./workItems.mjs";
 
 const MAX_SEEN = 50;
+const MAX_ANSWERS = 30;
 // A typed word is about what he sees now; one that took longer to get here may not be.
 const TYPED_FRESH_MS = 60_000;
 // How the message reached the agent, as its machine says; a queued one is never among these.
@@ -90,16 +92,25 @@ export function seenBefore(state, id) {
  * (`popupAt`). Never runs an Allow ask, and never answers an approval, a release or a held deploy.
  * Returns { state, closed: [keys] } or null when the report was handled before.
  */
-export function popupAnswered(before, report, { at, by, id }) {
+export function popupAnswered(before, report, { at, by, id, reworded = false }) {
   const state = structuredClone(before);
   if (seenBefore(state, report.id)) return null;
   const closed = [];
   let unclear = false;
   for (const [index, { question, answer }] of report.questions.entries()) {
     if (!String(answer ?? "").trim() || isSkip(answer)) continue;
-    const matches = openAsksOf(state).filter(
-      (found) => saidAt(found.entry) <= report.at && asksSame(found.entry, question),
-    );
+    // What he answered here, so the reply backup never files it again.
+    if (reworded)
+      state.chatAnswers = [
+        ...(state.chatAnswers ?? []),
+        { question: question.slice(0, 600), answer: answer.slice(0, 300), at: report.at },
+      ].slice(-MAX_ANSWERS);
+    const filed = openAsksOf(state).filter((found) => saidAt(found.entry) <= report.at);
+    // The pop-up rarely repeats the item's words ("#n Artifacts button: …"), so with its
+    // flag on a reworded copy on the item it names counts too.
+    const matches = reworded
+      ? [dialogMatch(question, answer, filed)].filter(Boolean)
+      : filed.filter((found) => asksSame(found.entry, question));
     const [found] = matches;
     if (matches.length !== 1 || isPressOnly(found) || isReleaseAsk(found)) {
       unclear = true;

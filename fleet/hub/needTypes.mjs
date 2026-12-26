@@ -154,7 +154,7 @@ const STOP = new Set(
   ),
 );
 
-const contentWords = (text) =>
+export const contentWords = (text) =>
   new Set(
     String(text ?? "")
       .toLowerCase()

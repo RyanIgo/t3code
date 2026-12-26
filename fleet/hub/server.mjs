@@ -1794,7 +1794,12 @@ async function takeSpoke(req, res) {
     const state = doc.workItems?.[owner];
     if (!state) return null;
     if (report.kind === "popup") {
-      const result = popupAnswered(state, report, { at, by, id });
+      const result = popupAnswered(state, report, {
+        at,
+        by,
+        id,
+        reworded: HUB_FLAGS.settledInChat,
+      });
       if (result) doc.workItems[owner] = result.state;
       return result && { closed: result.closed };
     }
@@ -3184,6 +3189,12 @@ async function handleItemsMove(req, res, login) {
  * One change to a chat's Work Items inside a save: the op, its Activity line and the wakes it plans.
  * Rigo's buttons, the chats' desk commands and what he types in a chat all end here.
  */
+/** When Rigo last wrote in this chat, as an ISO time, or null. */
+function spokeIso(threadId) {
+  const ms = rigoSpokeAt(reportedThreads().get(threadId));
+  return ms ? new Date(ms).toISOString() : null;
+}
+
 function applyItemsWrite(
   doc,
   at,
@@ -3209,6 +3220,7 @@ function applyItemsWrite(
     repo: proofSetup(doc, threadId).repo,
     handoffs: HANDOFFS_ON,
     hubFlags: HUB_FLAGS,
+    rigoSpokeAt: spokeIso(threadId),
   });
   if (result.error) {
     // A refused Deploy press still saves the stale batches it closed (deployPick.mjs).

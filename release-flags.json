@@ -1,6 +1,11 @@
 {
   "about": "Release flags: unfinished work ships hidden and is turned on stage by stage. dev = dev builds only; me = live for the hub owner only (with a dashed Flag mark on it); everyone = released. Changing a stage is a code change that ships with a deploy. Each flag's key is its Work Item's id (shown as Flag #<id> on the item's card).",
   "flags": {
+    "8a6842d6ce06": {
+      "stage": "dev",
+      "what": "What Rigo settled in a chat never comes back as waiting on him: a pop-up answer closes the item's copy, confirm-only questions are refused, the reply backup skips what he answered",
+      "item": "#220 Waiting on you never asks you to confirm what you already settled in chat"
+    },
     "a8d60581af85": {
       "stage": "dev",
       "what": "Asks in plain words (no commands outside a setup checklist), reviews that ask for judgment after the agent's proof, sketch rounds of at most 4 screens, one Your turn list, and reviews of a chat on another machine",
