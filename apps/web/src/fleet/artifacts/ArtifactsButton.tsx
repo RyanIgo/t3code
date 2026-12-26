@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { LibraryIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -55,7 +56,15 @@ function ArtifactsButtonOn(props: {
               ),
         )}
       >
-        Artifacts
+        {look === "outline" ? (
+          <>
+            <LibraryIcon className="size-4" />
+            {/* A phone keeps the chat's title readable: the icon and count say it there. */}
+            <span className="max-sm:hidden">Artifacts</span>
+          </>
+        ) : (
+          "Artifacts"
+        )}
         {count > 0 ? (
           <span className="min-w-4 rounded-full bg-muted-foreground/15 px-1 text-center text-2xs leading-4 tabular-nums">
             {count}
