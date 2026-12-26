@@ -1,0 +1,65 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useState } from "react";
+
+import { cn } from "~/lib/utils";
+
+import { useReleaseFlag } from "../releaseFlags";
+import { signInState } from "../signIn/signIn";
+import { activeCount } from "./chatArtifacts.logic";
+import { reloadMyNotes, useChatArtifacts, useMyNotes } from "./chatArtifactsData";
+import { ArtifactsPopup } from "./ArtifactsPopup";
+
+/**
+ * Artifacts in the chat's Chat · Artifacts · Work Items switch, with how many are Active. It
+ * opens the pop-up over the chat; the view under it doesn't change.
+ */
+export function ArtifactsButton(props: { readonly threadRef: ScopedThreadRef }) {
+  const on = useReleaseFlag("449c4d955d65");
+  return on ? <ArtifactsButtonOn threadRef={props.threadRef} /> : null;
+}
+
+function ArtifactsButtonOn(props: { readonly threadRef: ScopedThreadRef }) {
+  const { threadRef } = props;
+  const [open, setOpen] = useState(false);
+  const artifacts = useChatArtifacts(threadRef.threadId);
+  const signedIn = signInState.useSelect((state) => state.signedIn);
+  const mine = useMyNotes(threadRef.threadId, signedIn);
+  const count = activeCount(artifacts, mine.notes);
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Artifacts: ${count} active`}
+        data-artifacts-button=""
+        onClick={() => {
+          setOpen(true);
+          void reloadMyNotes(threadRef.threadId);
+        }}
+        className={cn(
+          "flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs font-medium",
+          open
+            ? "bg-background text-foreground shadow-xs"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        Artifacts
+        {count > 0 ? (
+          <span className="min-w-4 rounded-full bg-muted-foreground/15 px-1 text-center text-2xs leading-4 tabular-nums">
+            {count}
+          </span>
+        ) : null}
+      </button>
+      <ArtifactsPopup
+        open={open}
+        onClose={() => setOpen(false)}
+        threadRef={threadRef}
+        artifacts={artifacts}
+        notes={mine.notes}
+        notesRefused={mine.refused}
+        onNotesChanged={() => void reloadMyNotes(threadRef.threadId)}
+      />
+    </>
+  );
+}

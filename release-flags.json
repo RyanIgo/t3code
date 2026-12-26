@@ -50,6 +50,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "449c4d955d65": {
+      "stage": "dev",
+      "what": "Artifacts button in every chat's header: a pop-up of the chat's charter sets, feature write-ups and Rigo's private notes, each with its status steps and the chat's link menu",
+      "item": "#216 An Artifacts button on every chat: charter and plan, feature alignment pages, and your private notes"
     }
   }
 }

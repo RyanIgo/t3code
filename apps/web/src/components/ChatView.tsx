@@ -3819,9 +3819,13 @@ export default function ChatView(props: ChatViewProps) {
               {...(isReview
                 ? {
                     trailing: onePage.on ? (
-                      <ReviewViewSwitch view={shownView} onView={onePage.setView} />
+                      <ReviewViewSwitch
+                        view={shownView}
+                        onView={onePage.setView}
+                        threadRef={activeThreadRef ?? undefined}
+                      />
                     ) : (
-                      <ReviewViewSwitch />
+                      <ReviewViewSwitch threadRef={activeThreadRef ?? undefined} />
                     ),
                   }
                 : {})}

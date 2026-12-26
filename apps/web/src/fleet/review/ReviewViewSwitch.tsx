@@ -1,3 +1,6 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { Fragment } from "react";
+
 import { cn } from "~/lib/utils";
 
 import {
@@ -5,6 +8,7 @@ import {
   type ReviewView,
   useReviewView,
 } from "../../components/review/reviewWindow";
+import { ArtifactsButton } from "../artifacts/ArtifactsButton";
 import { useOnHub } from "../onHub";
 
 // One word list: Work Items.
@@ -21,18 +25,27 @@ export function ReviewViewSwitch(props: {
   /** The one Work Items page: the view it shows, and how it flips. */
   readonly view?: ReviewView;
   readonly onView?: (view: ReviewView) => void;
+  /** The chat, for its Artifacts button between Chat and Work Items. */
+  readonly threadRef?: ScopedThreadRef | undefined;
 }) {
   const stored = useReviewView();
   const onHub = useOnHub();
   if (!onHub) return null;
-  return <ViewTabs view={props.view ?? stored} onView={props.onView ?? setReviewView} />;
+  return (
+    <ViewTabs
+      view={props.view ?? stored}
+      onView={props.onView ?? setReviewView}
+      threadRef={props.threadRef}
+    />
+  );
 }
 
 function ViewTabs(props: {
   readonly view: ReviewView;
   readonly onView: (view: ReviewView) => void;
+  readonly threadRef: ScopedThreadRef | undefined;
 }) {
-  const { view } = props;
+  const { view, threadRef } = props;
   return (
     <div
       role="tablist"
@@ -41,22 +54,24 @@ function ViewTabs(props: {
     >
       {VIEWS.map(({ value, label }) => {
         return (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={view === value}
-            aria-label={`${label} (Alt+T)`}
-            onClick={() => props.onView(value)}
-            className={cn(
-              "cursor-pointer rounded px-2 py-0.5 text-xs font-medium",
-              view === value
-                ? "bg-background text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {label}
-          </button>
+          <Fragment key={value}>
+            {value === "items" && threadRef ? <ArtifactsButton threadRef={threadRef} /> : null}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === value}
+              aria-label={`${label} (Alt+T)`}
+              onClick={() => props.onView(value)}
+              className={cn(
+                "cursor-pointer rounded px-2 py-0.5 text-xs font-medium",
+                view === value
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+            </button>
+          </Fragment>
         );
       })}
     </div>
