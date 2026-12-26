@@ -58,7 +58,7 @@ const PHONE_FIRST = 3;
  * computer's left column and the phone's Home. Test cards, mockups and sheets waiting on Rigo,
  * grouped by chat; a row opens in a pop-up, and finishing it returns to the list.
  */
-export function ReviewQueue(props: { readonly phone?: boolean; readonly app?: string }) {
+function ReviewQueue(props: { readonly phone?: boolean; readonly app?: string }) {
   const everyRow = useReviewRows();
   const openItem = useOpenItem();
   const scoped = props.app ? everyRow.filter((row) => row.app === props.app) : everyRow;

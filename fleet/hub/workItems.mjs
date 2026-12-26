@@ -1616,13 +1616,12 @@ function changeItemsOnce(current, body, context) {
   if (op.startsWith("chat-ask")) return changeChatAsks(state, body, { ...context, at, by, id });
   if (op === "entry-feedback") return entryFeedback(state, body, { at, by, id });
   if (op === "reask") {
-    if (hubFlags.lessons217 && isAgent(by)) {
+    if (isAgent(by)) {
       const unplain = plainAskGap(body);
       if (unplain) return { error: unplain };
     }
     const steps = stepsOf(body);
-    if (hubFlags.lessons217 && steps.steps && body.agentCant)
-      steps.agentCant = clip(String(body.agentCant).trim(), 200);
+    if (steps.steps && body.agentCant) steps.agentCant = clip(String(body.agentCant).trim(), 200);
     return reask(state, body, { at, by, steps });
   }
   if (op === "ask-settled") return askSettled(state, body, { at, by, id });
@@ -1630,7 +1629,7 @@ function changeItemsOnce(current, body, context) {
   const checklist = isAgent(by) ? stepsOf(body) : {};
   if (checklist.error) return { error: checklist.error };
   // Asks in plain language; commands only in a checklist that says why an agent can't.
-  if (hubFlags.lessons217 && isAgent(by) && isAskWrite(body)) {
+  if (isAgent(by) && isAskWrite(body)) {
     const unplain = plainAskGap(body);
     if (unplain) return { error: unplain };
     const agentCant = String(body.agentCant ?? "").trim();
@@ -1866,7 +1865,7 @@ function changeItemsOnce(current, body, context) {
       const target = testTarget(state, item, body, null, productionHosts, testHosts);
       if (target.error) return { error: target.error };
       // Reviews ask for judgment, after the agent's own proof.
-      if (hubFlags.lessons217 && isAgent(by)) {
+      if (isAgent(by)) {
         const gap = reviewGap(item, { text, judge: body.judge });
         if (gap) return { error: gap };
         comment.judge = clip(String(body.judge).trim(), 200);
@@ -2440,10 +2439,8 @@ function changeItemsOnce(current, body, context) {
       if (target.error) return { error: target.error };
       const where = BLOCK_WHERE.includes(body.where) ? body.where : test.where;
       const judge = "judge" in body ? body.judge : test.judge;
-      if (hubFlags.lessons217) {
-        const gap = reviewGap(item, { text, judge });
-        if (gap) return { error: gap };
-      }
+      const gap = reviewGap(item, { text, judge });
+      if (gap) return { error: gap };
       // An older check says nothing about the new version: its record and picture go to history.
       const pictures =
         "images" in body || body.check || test.check ? images(body.images) : (test.images ?? []);
@@ -2469,10 +2466,8 @@ function changeItemsOnce(current, body, context) {
         },
       ].slice(-10);
       test.text = text;
-      if (hubFlags.lessons217) {
-        test.judge = clip(String(judge).trim(), 200);
-        if ("cantShow" in body) test.cantShow = optional(body.cantShow, MAX.field);
-      }
+      test.judge = clip(String(judge).trim(), 200);
+      if ("cantShow" in body) test.cantShow = optional(body.cantShow, MAX.field);
       test.images = pictures;
       if (where) test.where = where;
       setCardCheck(test, checked);

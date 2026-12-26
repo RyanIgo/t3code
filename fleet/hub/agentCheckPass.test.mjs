@@ -6,7 +6,8 @@ import { chatCrew } from "./chatCrew.mjs";
 import { setRollingSince } from "./deployPick.mjs";
 import { pressNext } from "./fixtures/releases.mjs";
 import { nextRelease } from "./nextRelease.mjs";
-import { auditCheck, changeItems, emptyItems, itemsView, resettleAll } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { auditCheck, emptyItems, itemsView, resettleAll } from "./workItems.mjs";
 
 const DEV = "dev-thread-1";
 const HELPER = "helper-chat-9";

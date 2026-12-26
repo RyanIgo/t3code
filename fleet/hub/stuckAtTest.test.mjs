@@ -83,8 +83,20 @@ describe("Stuck with an agent", () => {
     expect(
       needsView({ a: state }, chats, [], soon, {}, new Map(), [], { stuck: true }).stuck,
     ).toEqual([]);
-    const carded = step(
+    const proved = step(
       state,
+      {
+        op: "comment",
+        item: 1,
+        kind: "proof",
+        level: "e2e",
+        text: "Exported a bid with alternates",
+        images: ["0123456789abcdef01234567.png"],
+      },
+      "agent",
+    );
+    const carded = step(
+      proved,
       {
         op: "comment",
         item: 1,
@@ -92,6 +104,7 @@ describe("Stuck with an agent", () => {
         build: "abc1234",
         preview: "http://localhost:5173/",
         text: "Export a bid",
+        judge: "Whether the export keeps its alternates",
       },
       "agent",
     );

@@ -316,7 +316,6 @@ describe("stuck with an agent goes to the auditor (#217)", () => {
       }),
       expect.objectContaining({ item: 4, state: "Waiting on Rigo, nothing asked" }),
     ]);
-    expect(auditContext(doc, { nowMs: now, stuck: true }).stuckWithAgents).toHaveLength(2);
-    expect(auditContext(doc, { nowMs: now }).stuckWithAgents).toBeUndefined();
+    expect(auditContext(doc, { nowMs: now }).stuckWithAgents).toHaveLength(2);
   });
 });

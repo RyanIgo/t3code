@@ -2,11 +2,6 @@ import { useEffect } from "react";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 
-import { useReleaseFlag } from "../releaseFlags";
-
-/** Fleet fork: the iPad fixes, behind this release flag. */
-export const IPAD_FLAG = "fd7528d7ef20";
-
 const TOUCH_QUERY = "(pointer: coarse)";
 /** Portrait on an iPad (834 to 1032 wide): wider than the phone layout, narrower than landscape. */
 const PORTRAIT_TOUCH_QUERY = "(pointer: coarse) and (min-width: 768px) and (max-width: 1099px)";
@@ -23,35 +18,29 @@ export function isTabletScreen(
   return coarse && Math.min(screen.width, screen.height) >= 700;
 }
 
-/** This device is a tablet (an iPad, whatever its window's width), with the iPad fixes on. */
+/** This device is a tablet (an iPad, whatever its window's width). */
 export function useTablet(): boolean {
-  const on = useReleaseFlag(IPAD_FLAG);
   const coarse = useMediaQuery(TOUCH_QUERY);
-  return on && typeof window !== "undefined" && isTabletScreen(window.screen, coarse);
+  return typeof window !== "undefined" && isTabletScreen(window.screen, coarse);
 }
 
-/** A touch screen (a finger, not a mouse), with the iPad fixes on. */
+/** A touch screen (a finger, not a mouse). */
 export function useTouchScreen(): boolean {
-  const on = useReleaseFlag(IPAD_FLAG);
-  return useMediaQuery(TOUCH_QUERY) && on;
+  return useMediaQuery(TOUCH_QUERY);
 }
 
 /** An iPad in portrait: the side list slides over the page instead of squeezing it. */
 export function usePortraitTouch(): boolean {
-  const on = useReleaseFlag(IPAD_FLAG);
-  return useMediaQuery(PORTRAIT_TOUCH_QUERY) && on;
+  return useMediaQuery(PORTRAIT_TOUCH_QUERY);
 }
 
 /**
  * Marks the page for the `ipad:` style variant (index.css): finger-sized controls and no
- * hover-only parts on a touch screen, only while the flag is on.
+ * hover-only parts on a touch screen.
  */
 export function useIpadRoot(): void {
-  const on = useReleaseFlag(IPAD_FLAG);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the `ipad:` variant reads an attribute on <html>, outside React
   useEffect(() => {
-    const root = document.documentElement;
-    if (on) root.dataset.ipad = "";
-    else delete root.dataset.ipad;
-  }, [on]);
+    document.documentElement.dataset.ipad = "";
+  }, []);
 }

@@ -229,10 +229,7 @@ const SINCE_DEFAULT_MS = 24 * 3_600_000;
  * release batches and deploys, plus what the hub knows of its own build. `since` defaults to the
  * last run's time (accountability.lastRunAt), else 24 hours ago.
  */
-export function auditContext(
-  doc,
-  { since = null, nowMs, chats = new Map(), roles = {}, stuck = false },
-) {
+export function auditContext(doc, { since = null, nowMs, chats = new Map(), roles = {} }) {
   const from = since ? Date.parse(since) : Date.parse(doc?.accountability?.lastRunAt ?? "");
   const start = Number.isFinite(from) ? from : nowMs - SINCE_DEFAULT_MS;
   const after = (at) => Number.isFinite(Date.parse(at ?? "")) && Date.parse(at) >= start;
@@ -310,7 +307,7 @@ export function auditContext(
     // #91: plumbing items with an agent check, each waiting on your confirm or dispute.
     awaitingAudit: awaitingAuditList(doc),
     // Items held or stuck with their agent: off Rigo's list, the auditor's to chase.
-    ...(stuck ? { stuckWithAgents: stuckWithAgents(doc, nowMs, chats) } : {}),
+    stuckWithAgents: stuckWithAgents(doc, nowMs, chats),
     bypasses,
     bypassNote:
       "Deploy anyway (bypass) is Rigo's logged choice: count it as information, never file it as a contract break.",

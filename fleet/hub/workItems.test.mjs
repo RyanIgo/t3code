@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { setRollingSince } from "./deployPick.mjs";
 import { pressNext, pressRelease, proposed } from "./fixtures/releases.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
 import {
-  changeItems,
   deployMessage,
   emptyItems,
   itemSummary,
@@ -1317,6 +1317,7 @@ describe("messages from the phone (#8)", () => {
     );
   });
   it("a check can say it needs a computer, and Rigo can set a reminder on it", () => {
+    const card = (s) => s.items[0].comments.find((comment) => comment.id === "t1");
     let { state, item } = changeItems(null, { op: "create", title: "Export" }, rigo);
     ({ state } = changeItems(
       state,
@@ -1331,15 +1332,15 @@ describe("messages from the phone (#8)", () => {
       },
       { ...rigo, by: "agent", id: "t1" },
     ));
-    expect(state.items[0].comments[0].where).toBe("computer");
+    expect(card(state).where).toBe("computer");
     ({ state } = changeItems(state, { op: "not-phone", item: item.id, test: "t1" }, rigo));
-    expect(state.items[0].comments[0].notPhoneAt).toBe(rigo.at);
+    expect(card(state).notPhoneAt).toBe(rigo.at);
     ({ state } = changeItems(
       state,
       { op: "not-phone", item: item.id, test: "t1", on: false },
       rigo,
     ));
-    expect(state.items[0].comments[0].notPhoneAt).toBeUndefined();
+    expect(card(state).notPhoneAt).toBeUndefined();
   });
 });
 
@@ -1463,6 +1464,9 @@ describe("the For you box (#9)", () => {
   it("lists the agent's posts Rigo hasn't opened, newest first, until he opens the item", () => {
     let state = step(null, { op: "create", title: "Header" }, rigo, 1);
     state = step(state, { op: "comment", item: 1, text: "Fixed\nmore" }, "agent", 2, "n1");
+    const proof = { op: "comment", item: 1, kind: "proof", level: "e2e", text: "Walked it" };
+    const images = ["0123456789abcdef01234567.png"];
+    state = step(state, { ...proof, images }, "agent", 3, "p1");
     state = step(
       state,
       {
@@ -1474,14 +1478,15 @@ describe("the For you box (#9)", () => {
         text: "Fits",
       },
       "agent",
-      3,
+      4,
       "t1",
     );
     expect(view(state).unopened).toEqual([
-      { id: "t1", kind: "test", at: at(3), text: "Fits" },
+      { id: "t1", kind: "test", at: at(4), text: "Fits" },
+      { id: "p1", kind: "proof", at: at(3), text: "Walked it" },
       { id: "n1", kind: "note", at: at(2), text: "Fixed" },
     ]);
-    state = step(state, { op: "seen", item: 1 }, rigo, 4);
+    state = step(state, { op: "seen", item: 1 }, rigo, 5);
     expect(view(state).unopened).toEqual([]);
   });
 

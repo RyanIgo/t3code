@@ -2,7 +2,8 @@
 // unless the item went out in a deployed release batch.
 import { describe, expect, it } from "vite-plus/test";
 
-import { changeItems, emptyItems, isProductionUrl } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems, isProductionUrl } from "./workItems.mjs";
 
 let n = 0;
 const ctx = (extra = {}) => ({

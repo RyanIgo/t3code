@@ -21,7 +21,16 @@ const ctx = (rules, extra = {}) => ({
   hubFlags: { cardRules: rules },
   ...extra,
 });
-const start = () => changeItems(emptyItems(), { op: "create", title: "Cards" }, ctx(false)).state;
+const start = () => {
+  const made = changeItems(
+    emptyItems(),
+    { op: "create", title: "Rotate sheets" },
+    ctx(false),
+  ).state;
+  // A review comes after the agent's own proof (reviewRules.mjs).
+  const proof = { op: "comment", item: 1, kind: "proof", level: "e2e", text: "Rotated A-101" };
+  return changeItems(made, { ...proof, images: [PICTURE] }, ctx(false)).state;
+};
 const checked = (url = SCREEN, see = ["Rotate sheet A-101"]) => ({
   check: { url, see },
   images: [PICTURE],
@@ -31,6 +40,7 @@ const card = (extra) => ({
   item: 1,
   kind: "test",
   text: "Rotate sheet A-101",
+  judge: "Whether the rotated sheet reads clearly",
   build: "a1b2c3d",
   preview: SCREEN,
   ...extra,

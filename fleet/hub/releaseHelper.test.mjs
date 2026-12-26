@@ -6,7 +6,8 @@ import { proposed } from "./fixtures/releases.mjs";
 import { needsList } from "./needs.mjs";
 import { releaseHandoffs } from "./releaseBatches.mjs";
 import { planFailedCardWake } from "./stalls.mjs";
-import { changeItems, emptyItems, itemsView } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems, itemsView } from "./workItems.mjs";
 
 const DEV = "dev-thread-1";
 const HELPER = "release-helper-7";

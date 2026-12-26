@@ -40,7 +40,6 @@ async function startHub(env) {
         HUB_WHO_MAY: "off",
         HUB_GITHUB_TOKEN: "",
         HUB_STORE: "sqlite",
-        HUB_FLAG_a8d60581af85: "on",
         ...env,
       },
       stdio: ["ignore", "pipe", "pipe"],

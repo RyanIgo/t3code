@@ -19,7 +19,8 @@ import {
   updateRecord,
 } from "./records.mjs";
 import { chatAsks } from "./staleAsks.mjs";
-import { changeItems, emptyItems, planWake } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems, planWake } from "./workItems.mjs";
 
 const APP = "Dev platform (T3 + agents)";
 const BB = "13f73047-fb5b-4ef4-8ebc-eafb36fdee61";
@@ -197,7 +198,7 @@ describe("routing through the record (contract step 2)", () => {
       kind: "question",
       answeredAt: null,
     });
-    expect(state.items.find((i) => i.number === 30).comments[0].kind).toBe("test");
+    expect(state.items.find((i) => i.number === 30).comments.at(-1).kind).toBe("test");
     // The Needs you list and the chat's asks name the new chat.
     const chats = new Map([[HP, { environmentId: "fff682e6", title: "HP-ENVY", machine: "hp" }]]);
     const { needs } = needsList(doc.workItems, chats, Date.parse(at(20)));

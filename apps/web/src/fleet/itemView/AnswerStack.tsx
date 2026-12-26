@@ -24,9 +24,8 @@ import {
 } from "../ticketView/waiting.logic";
 import { WaitingBlock } from "../ticketView/WaitingBlock";
 import { WriteBox } from "../ticketView/WriteBox";
-import { useReleaseFlag } from "../releaseFlags";
 import { changeWorkItems } from "../workItems/workItemsStore";
-import { LESSONS_FLAG, ReviewLead } from "./Testing";
+import { ReviewLead } from "./Testing";
 
 /** An ask he can answer here; a chat stopped on a prompt of its own is answered in that chat. */
 const answerable = (ask: WaitingAsk) => ask.need?.chatWaiting === undefined;
@@ -103,7 +102,6 @@ export function AnswerStack(props: {
       .finally(() => setBusy(false));
   };
   const others = asks.filter((entry) => entry !== ask);
-  const lessons = useReleaseFlag(LESSONS_FLAG);
   return (
     <div
       className={cn(
@@ -124,7 +122,7 @@ export function AnswerStack(props: {
           phone={phone}
           onOpenScreen={props.onOpenScreen}
           lead={
-            lessons && ask.kind === "test" && ask.item ? (
+            ask.kind === "test" && ask.item ? (
               <ReviewLead
                 item={ask.item}
                 judge={ask.card?.judge ?? null}

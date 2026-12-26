@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { itemsHome } from "./itemsHome.mjs";
 import { needsList } from "./needs.mjs";
 import { needsView } from "./phoneNow.mjs";
-import { changeItems, emptyItems, itemMove, itemSummary, setStatusRule } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems, itemMove, itemSummary, setStatusRule } from "./workItems.mjs";
 
 // #7: whose move an item is, and Rigo (or the agent) moving it by hand.
 let n = 0;

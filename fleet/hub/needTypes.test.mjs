@@ -3,7 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { needsList } from "./needs.mjs";
 import { NEED_ORDER, itemLive } from "./needTypes.mjs";
 import { needsView } from "./phoneNow.mjs";
-import { changeItems, emptyItems } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems } from "./workItems.mjs";
 
 const run = (state, body, at, by = "agent") =>
   changeItems(state, body, { at, by, id: `n${at.slice(11, 19)}` });

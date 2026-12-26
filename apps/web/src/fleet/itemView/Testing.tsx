@@ -9,9 +9,6 @@ import { Linked } from "../workItems/LinkedText";
 import { imageUrl, type WorkItem } from "../workItems/workItems";
 import { itemTesting, type Proof, reviewPictures, RUNG_LABEL, testingLine } from "./testing.logic";
 
-/** Asks in plain words, reviews for judgment, sketch rounds, one Your turn list. */
-export const LESSONS_FLAG = "a8d60581af85";
-
 const RUNG_TONE: Record<Proof["rung"], string> = {
   code: "bg-muted text-muted-foreground",
   check: "bg-muted text-muted-foreground",

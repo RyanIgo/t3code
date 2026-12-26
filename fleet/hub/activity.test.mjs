@@ -14,7 +14,8 @@ import {
   writeStamp,
 } from "./activity.mjs";
 import { proposed } from "./fixtures/releases.mjs";
-import { changeItems, emptyItems } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems } from "./workItems.mjs";
 
 const OWNER = "mcp:launch:owner-thread";
 const HELPER = "mcp:launch:helper-thread";

@@ -211,23 +211,16 @@
       };
       setTimeout(tick, 3000);
     };
-    // Hub flag on (api.sketchRounds): a screen left unmarked is fine, and "Looks good, build it"
-    // sends the round as approved in one press.
-    const rounds = Boolean(api && api.sketchRounds);
+    // A screen left unmarked is fine, and "Looks good, build it" sends the round as approved.
     const marksText = () => {
-      const missing = screens.filter((s) => !(marks[s.dataset.screen] || {}).mark).length;
       const line = (s) => {
         const m = marks[s.dataset.screen] || {};
-        const label = (
-          MARKS.find(([v]) => v === m.mark) || [null, rounds ? "Fine (not marked)" : "Not marked"]
-        )[1];
+        const label = (MARKS.find(([v]) => v === m.mark) || [null, "Fine (not marked)"])[1];
         const where =
           m.mark === "irrelevant" ? (m.where === "backlog" ? " → Backlog" : " → dropped") : "";
         return `- ${s.dataset.title || s.dataset.screen}: ${label}${where}${m.note ? ` — ${m.note}` : ""}`;
       };
-      if (rounds)
-        return `Mockup round ${round} marks (unmarked screens are fine, build them as shown):\n${screens.map(line).join("\n")}`;
-      return `Mockup round ${round} marks${missing ? ` (${missing} not marked)` : ""}:\n${screens.map(line).join("\n")}`;
+      return `Mockup round ${round} marks (unmarked screens are fine, build them as shown):\n${screens.map(line).join("\n")}`;
     };
     const approveText = () => {
       const notes = screens
@@ -296,10 +289,8 @@
         },
         () => undefined,
       );
-    if (rounds) {
-      send.classList.add("t3m-secondary");
-      foot.append(approve);
-    }
+    send.classList.add("t3m-secondary");
+    foot.append(approve);
     foot.append(send, status);
     document.body.append(foot);
     if (api)

@@ -4,7 +4,8 @@ import { setRollingSince, supersedeStale, supersededBy } from "./deployPick.mjs"
 import { pressNext, pressRelease } from "./fixtures/releases.mjs";
 import { nextRelease } from "./nextRelease.mjs";
 import { approveForDeploy, deployGate } from "./releaseBatches.mjs";
-import { changeItems, deployMessage, emptyItems, itemsView } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { deployMessage, emptyItems, itemsView } from "./workItems.mjs";
 
 // on 2026-12-14 Rigo approved batch #11 and pressed Deploy now; the press reached the hub
 // before the approval, and the deploy message named batch #5 (approved 2026-12-10, never used,

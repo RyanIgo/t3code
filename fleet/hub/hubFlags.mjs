@@ -18,8 +18,6 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
-  // Asks in plain words, reviews ask for judgment, sketch rounds, one Your turn list.
-  lessons217: "a8d60581af85",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
   answersClose: "23071b93e981",
 };

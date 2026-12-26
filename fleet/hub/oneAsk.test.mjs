@@ -5,7 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { needsList } from "./needs.mjs";
 import { moveRetiredAsks, needsYouCount, retiredAskError, testCardsWaiting } from "./oneAsk.mjs";
 import { needsView } from "./phoneNow.mjs";
-import { changeItems, emptyItems } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems } from "./workItems.mjs";
 
 let n = 0;
 const ctx = () => ({

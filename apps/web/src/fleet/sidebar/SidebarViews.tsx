@@ -10,12 +10,9 @@ import { GripVerticalIcon, PinOffIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 
-import { useOpenItem } from "../desktopHome/desktopParts";
-import { reviewGroups, useReviewRows } from "../reviewQueue/reviewQueueData";
 import { type PinnedThreadRef, usePinnedChats } from "./pinnedChats";
 import { pinContext } from "./sidebarViews.logic";
 import { fleetChatOf, useHubSidebar } from "./fleetSidebarData";
@@ -220,54 +217,6 @@ function PinnedRow(props: {
         <PinOffIcon className="size-3" />
       </button>
     </li>
-  );
-}
-
-/** For your review: one line per chat with test cards or marks waiting, and how many. */
-export function ReviewLines(props: { readonly onOpen?: () => void }) {
-  const groups = reviewGroups(useReviewRows());
-  const openItem = useOpenItem();
-  if (groups.length === 0) return null;
-  return (
-    <section className="flex flex-col gap-0.5">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        For your review
-      </h3>
-      <ul className="flex flex-col">
-        {groups.map((group) => (
-          <li key={group.threadId}>
-            <SharedTooltipTrigger
-              side="right"
-              label={
-                <span className="whitespace-pre-line">
-                  {group.rows.map((row) => `#${row.item.number} ${row.item.title}`).join("\n")}
-                </span>
-              }
-              render={
-                <button
-                  type="button"
-                  onClick={() => {
-                    props.onOpen?.();
-                    openItem(group, group.rows[0]!.item.number);
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/60 in-data-[fleet-touch]:min-h-11"
-                />
-              }
-            >
-              <span className="min-w-0 flex-1 truncate">
-                {group.chat ?? group.app ?? "A chat"}
-                {group.chat && group.app ? (
-                  <span className="text-xs text-muted-foreground"> · {group.app}</span>
-                ) : null}
-              </span>
-              <span className="shrink-0 rounded-full bg-info/15 px-1.5 text-2xs leading-4 font-semibold text-info-foreground">
-                {group.rows.length}
-              </span>
-            </SharedTooltipTrigger>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

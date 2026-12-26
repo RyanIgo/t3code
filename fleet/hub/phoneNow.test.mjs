@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { isSnoozeWrite, needSnoozeBody, needsList } from "./needs.mjs";
 import { needsView, rowSnoozesOf, snoozeRow } from "./phoneNow.mjs";
-import { changeItems, emptyItems } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems } from "./workItems.mjs";
 
 const step = (state, body, at, by = "Rigo") => {
   const result = changeItems(state, body, { at, by, id: `n${at}` });

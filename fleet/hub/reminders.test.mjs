@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { activeReminders, changeReminder } from "./reminders.mjs";
-import { changeItems, emptyItems } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems } from "./workItems.mjs";
 
 let n = 0;
 const apply = (state, body, by = "Rigo") => {

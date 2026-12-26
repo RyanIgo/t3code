@@ -847,7 +847,7 @@ function artifactPage(artifact) {
     state: artifact.state ?? null,
     submittedAt: artifact.submissions?.at(-1)?.at ?? null,
     delivers: true,
-    sketchRounds: HUB_FLAGS.lessons217 === true,
+    sketchRounds: true,
   }).replace(/</g, "\\u003c");
   const script = `<script>window.__T3_ARTIFACT__=${boot};</script><script>${ARTIFACT_BRIDGE}</script>`;
   let html = artifact.html;
@@ -999,8 +999,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
   if (!action) {
     if (req.method === "GET") {
       // The lead reading its page's marks (artifact.mjs read): marks still queued are acted on.
-      const leadRead =
-        HUB_FLAGS.lessons217 && new URL(req.url, "http://hub").searchParams.get("read") === "lead";
+      const leadRead = new URL(req.url, "http://hub").searchParams.get("read") === "lead";
       const artifact = leadRead
         ? await serialized(async () => {
             const found = await readArtifact(id);
@@ -1040,7 +1039,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
       if (repeat) return { status: 200, body: { submission, repeat: true } };
       pushHistory(artifact, { at, by: login, change: "submitted" });
       // Marks for a round the lead already moved past wake nobody.
-      if (HUB_FLAGS.lessons217) dropActedOn(artifact);
+      dropActedOn(artifact);
       if (submission.delivery?.status === "queued") queuedPages.add(artifact.id);
       else
         log("page send not delivered", {
@@ -1090,7 +1089,7 @@ async function publishArtifact(id, create, req, reply, login) {
     reply(400, { error: "an html artifact needs html" });
     return true;
   }
-  if (HUB_FLAGS.lessons217 && pageScreens(body.html) > MAX_SKETCH_SCREENS) {
+  if (pageScreens(body.html) > MAX_SKETCH_SCREENS) {
     reply(400, {
       error: `A sketch round shows at most ${MAX_SKETCH_SCREENS} screens (this page has ${pageScreens(body.html)}). Show the ${MAX_SKETCH_SCREENS} that need Rigo's eye now; the rest go in the next round.`,
     });
@@ -1130,7 +1129,7 @@ async function publishArtifact(id, create, req, reply, login) {
     };
     pushHistory(artifact, { at, by: login, change: create ? "published" : "updated" });
     // A new round: marks still queued for an earlier one wake nobody.
-    if (HUB_FLAGS.lessons217) dropActedOn(artifact);
+    dropActedOn(artifact);
     await writeArtifact(artifact);
     return { status: create ? 201 : 200, body: { id, version: artifact.version } };
   });
@@ -2695,7 +2694,7 @@ async function handleWorkItems(pathname, req, res, login) {
   // Every answer about a chat whose items moved says so in one line; the desk tool prints it.
   const notice =
     (HUB_FLAGS.itemsMove ? movedNotice(notesDocument(), asked) : null) ??
-    (HUB_FLAGS.lessons217 ? copyError(notesDocument(), currentChat(notesDocument(), asked)) : null);
+    copyError(notesDocument(), currentChat(notesDocument(), asked));
   if (notice) res.setHeader("x-hub-notice", encodeURIComponent(notice));
   // A charter's milestones' agent time, from the run history (the desk's charter status).
   if (req.method === "GET" && url.searchParams.has("charterTime")) {
@@ -2969,7 +2968,7 @@ async function handleStore(pathname, req, res) {
   const record = notes.read();
   // One chat's slice, for a preview hub copying a chat it doesn't have (previewCopy.mjs).
   const chat = new URL(req.url, "http://hub").searchParams.get("chat");
-  if (chat && HUB_FLAGS.lessons217) {
+  if (chat) {
     const doc = record.document ? JSON.parse(record.document) : {};
     return send(res, 200, {
       version: record.version,
@@ -3342,7 +3341,7 @@ async function writeWorkItems(threadId, rawBody, req, res, login, home = homeOf(
   }
   const readOnly = rigoFrom(req) ? null : movedError(sender ?? actorOf(body), threadId);
   if (readOnly) return (send(res, 403, { error: readOnly }), true);
-  const copied = HUB_FLAGS.lessons217 ? copyError(notesDocument(), threadId) : null;
+  const copied = copyError(notesDocument(), threadId);
   if (copied) return (send(res, 403, { error: copied }), true);
   // #80: the auditor is read-only; it never changes a chat's Work Items.
   if (!RULES_ON && notesDocument().work?.[actorOf(body)]?.role === "auditor")
@@ -3704,7 +3703,6 @@ async function handleAccountability(pathname, req, res, login) {
       nowMs: Date.now(),
       chats: reportedChats(),
       roles,
-      stuck: HUB_FLAGS.lessons217,
     });
     send(res, 200, {
       ...context,
@@ -3787,7 +3785,7 @@ function namedWorkItems(doc) {
  */
 async function handlePreviewCopy(req, res, login) {
   if (req.method !== "POST") return send(res, 405, { error: "POST { threadId }" });
-  if (HUB_ENVIRONMENT !== "preview" || !MIRROR_CHATS_FROM || !HUB_FLAGS.lessons217)
+  if (HUB_ENVIRONMENT !== "preview" || !MIRROR_CHATS_FROM)
     return send(res, 404, { error: "Only a preview hub copies a chat from the live hub." });
   let body;
   try {

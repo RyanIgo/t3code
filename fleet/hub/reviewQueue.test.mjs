@@ -3,7 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { needsView } from "./phoneNow.mjs";
 import { closeReviewsForPage, pageIdOf, reviewRows } from "./reviewQueue.mjs";
-import { changeItems, emptyItems } from "./workItems.mjs";
+import { changeItems } from "./fixtures/reviewReady.mjs";
+import { emptyItems } from "./workItems.mjs";
 import { WHO_MAY } from "./whoMay.mjs";
 
 let n = 0;

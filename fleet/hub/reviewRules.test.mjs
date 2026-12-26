@@ -67,7 +67,7 @@ describe("review cards ask for judgment (#217)", () => {
     expect(offTopic("Parked counties can be restored", JUDGE)).toBe(false);
   });
 
-  it("the hub refuses a click-check card only with the flag on", () => {
+  it("the hub refuses a click-check card", () => {
     const made = changeItems(
       emptyItems(),
       { op: "create", type: "fix", title: "Parked counties can be restored" },
@@ -81,11 +81,8 @@ describe("review cards ask for judgment (#217)", () => {
       build: "abc1234",
       preview: "https://zbook.example.ts.net:8740/repos/x?item=1",
     };
-    const ctx = (hubFlags) => ({ at: "2026-12-26T10:01:00.000Z", by: "agent", id: "t1", hubFlags });
-    expect(changeItems(made.state, card, ctx({ lessons217: true })).error).toMatch(
-      /Prove it works first/,
-    );
-    expect(changeItems(made.state, card, ctx({})).error ?? "").not.toMatch(/Prove it works/);
+    const ctx = { at: "2026-12-26T10:01:00.000Z", by: "agent", id: "t1" };
+    expect(changeItems(made.state, card, ctx).error).toMatch(/Prove it works first/);
   });
 
   it("posts a review after the proof, with its judge line and what the preview can't show", () => {
@@ -93,7 +90,6 @@ describe("review cards ask for judgment (#217)", () => {
       at: "2026-12-26T10:01:00.000Z",
       by: "agent",
       id,
-      hubFlags: { lessons217: true },
     });
     let state = changeItems(
       emptyItems(),

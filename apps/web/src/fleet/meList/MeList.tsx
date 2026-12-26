@@ -1,34 +1,28 @@
-import { AlarmClockIcon, CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
+import { AlarmClockIcon, ChevronDownIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Sheet, SheetPopup } from "~/components/ui/sheet";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 
 import { ChatPopup, type PopupChat } from "../chatPopup/ChatPopup";
-import { repoInitials } from "../desktopHome/desktopHomeData";
 import { useOpenItem } from "../desktopHome/desktopParts";
-import { refreshNeeds, type RowSnooze, snooze, type StuckItem, useNeeds } from "../needs/needsData";
+import { refreshNeeds, type RowSnooze, snooze, useNeeds } from "../needs/needsData";
 import { NEED_WORD } from "../needs/oneList.logic";
 import { backAt, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { usePhoneFixes } from "../phoneTabs/phoneFixes";
 import { useScreenNow } from "../useScreenNow";
-import { timeAgo } from "../workItems/workItems";
 import { useRepoLinks } from "../useRepoLinks";
 import { type CardOpeners, EntryCard } from "./EntryCard";
 import { setMeFilter } from "./meFilter";
-import type { MeCard, MeGroup, MeView } from "./meList.logic";
+import type { MeCard, MeView } from "./meList.logic";
 import { useMeView } from "./useMeView";
 import { YourTurnList } from "./YourTurn";
-import { LESSONS_FLAG } from "../itemView/Testing";
-import { useReleaseFlag } from "../releaseFlags";
-import { IPAD_FLAG } from "../touch/ipad";
 import { useWaitingCount } from "./waitingCount";
 
 /**
@@ -39,7 +33,6 @@ import { useWaitingCount } from "./waitingCount";
  */
 const PINNED = "sticky -mx-1 bg-inherit px-1";
 const PINNED_CHAT = cn(PINNED, "top-0 z-20");
-const PINNED_ITEM = cn(PINNED, "top-10 z-10");
 /**
  * Fleet fork: the Me list. Everything waiting on Rigo as cards he answers in place, by chat and
  * then by work item, filtered by what to do (Fix, Approve, Answer, Test) or one chat. The phone's
@@ -55,14 +48,9 @@ export function MeList(props: {
   readonly onOpenLarge?: ((key: string) => void) | undefined;
 }) {
   const { computer } = props;
-  const { view, stuck, turn, sketchesInChat } = useMeView(props.rows);
+  const { view, turn, sketchesInChat } = useMeView(props.rows);
   // One waiting number: the heading and the All and Test chips count the sketches too.
-  const ipad = useReleaseFlag(IPAD_FLAG);
   const total = useWaitingCount();
-  const lessons = useReleaseFlag(LESSONS_FLAG);
-  const waitingIn = new Set(
-    props.rows.flatMap((row) => (row.kind === "chat" ? [row.threadId] : [])),
-  );
   const [popup, setPopup] = useState<PopupChat | null>(null);
   const openThread = useOpenChat();
   const openWorkItem = useOpenItem();
@@ -98,18 +86,6 @@ export function MeList(props: {
   const hasLarge = computer && onOpenLarge !== undefined;
   const openers: CardOpeners = { chat, item, ticket, large: hasLarge ? large : null };
   const openKey = props.openKey ?? null;
-  const openStuck = (row: StuckItem) => {
-    if (computer)
-      openWorkItem({ threadId: row.threadId, environmentId: row.environmentId }, row.item.number);
-    else
-      setPopup({
-        threadId: row.threadId,
-        environmentId: row.environmentId,
-        title: row.chat ?? row.app ?? "Chat",
-        item: { number: row.item.number, title: row.item.title },
-        start: "item",
-      });
-  };
 
   return (
     <section
@@ -120,31 +96,10 @@ export function MeList(props: {
         view={view}
         computer={computer}
         snoozedRows={props.snoozedRows}
-        title={lessons ? "Your turn" : null}
-        extra={lessons ? turn.filter((row) => row.kind === "sketch").length : 0}
-        {...(ipad ? { total, chipSketches: lessons ? sketchesInChat : 0 } : {})}
+        total={total}
+        chipSketches={sketchesInChat}
       />
-      {lessons ? (
-        <YourTurnList rows={turn} computer={computer} openKey={openKey} openers={openers} />
-      ) : view.groups.length === 0 ? (
-        <Nothing view={view} />
-      ) : (
-        view.groups.map((group) => (
-          <ChatSection
-            key={group.key}
-            group={group}
-            computer={computer}
-            waiting={group.threadId !== null && waitingIn.has(group.threadId)}
-            openKey={openKey}
-            openers={openers}
-          />
-        ))
-      )}
-      {!lessons && view.testsApart > 0 && view.groups.length > 0 ? (
-        <p className="pt-1 text-xs text-muted-foreground">
-          {view.testsApart} to test: in For your review below.
-        </p>
-      ) : null}
+      <YourTurnList rows={turn} computer={computer} openKey={openKey} openers={openers} />
       {view.open.length > 0 ? (
         <div className="flex flex-col gap-1.5 bg-inherit pt-2">
           <h3 className="text-xs font-semibold">
@@ -166,69 +121,8 @@ export function MeList(props: {
           ))}
         </div>
       ) : null}
-      {stuck.length > 0 && !lessons ? <StuckSection rows={stuck} onOpen={openStuck} /> : null}
       {computer ? null : <ChatPopup chat={popup} onClose={() => setPopup(null)} />}
     </section>
-  );
-}
-
-/**
- * items an agent left at Test, or at Waiting on Rigo, with nothing for him. Not counted:
- * they are the agent's to move. Each clears once its agent asks, posts a card or moves it.
- */
-function StuckSection(props: {
-  readonly rows: ReadonlyArray<StuckItem>;
-  readonly onOpen: (row: StuckItem) => void;
-}) {
-  const now = useScreenNow();
-  return (
-    <div className="flex flex-col gap-1.5 pt-2" data-me-section="stuck">
-      <h3 className="text-xs font-semibold">
-        Stuck with an agent{" "}
-        <span className="font-normal text-muted-foreground">· nothing asked of you</span>
-      </h3>
-      {props.rows.map((row) => (
-        <button
-          key={row.id}
-          type="button"
-          onClick={() => props.onOpen(row)}
-          className="flex min-w-0 cursor-pointer flex-col gap-0.5 rounded-xl border bg-card px-3 py-2 text-left text-sm hover:bg-muted"
-        >
-          <span className="flex min-w-0 gap-1">
-            <span className="shrink-0 font-semibold">#{row.item.number}</span>
-            <span className="min-w-0 truncate">{row.item.title}</span>
-          </span>
-          <span className="truncate text-xs text-muted-foreground">
-            {[
-              row.chat ?? row.app,
-              row.waiting === undefined
-                ? `at Test, no change ${timeAgo(row.since, now)}`
-                : `Waiting on you ${timeAgo(row.since, now)}, nothing asked`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-          {row.waiting === undefined ? null : (
-            <span className="truncate text-xs text-muted-foreground">“{row.waiting}”</span>
-          )}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Nothing(props: { readonly view: MeView }) {
-  const { view } = props;
-  const filtered = view.filter.chat !== null || view.filter.word !== null;
-  return (
-    <p className="flex items-center gap-2 rounded-xl border bg-card p-3 text-sm text-muted-foreground">
-      <CheckIcon className="size-4 shrink-0 text-success" aria-hidden />
-      {filtered
-        ? "Nothing here with these filters."
-        : view.testsApart > 0
-          ? `Nothing to answer. ${view.testsApart} to test: in For your review below.`
-          : "Nothing needs you."}
-    </p>
   );
 }
 
@@ -237,27 +131,23 @@ function MeHead(props: {
   readonly view: MeView;
   readonly computer: boolean;
   readonly snoozedRows: ReadonlyArray<RowSnooze>;
-  /** Your turn's name for the list, and the sketches it adds to the count. */
-  readonly title: string | null;
-  readonly extra: number;
   /** The one waiting number, and the sketches the All and Test chips add. */
-  readonly total?: number;
-  readonly chipSketches?: number;
+  readonly total: number;
+  readonly chipSketches: number;
 }) {
   const { view, computer } = props;
   // Filter chips a thumb can hit: 44px tall, 8px apart.
   const touch = usePhoneFixes() && !computer;
   const { filter } = view;
-  const everything =
-    props.total ?? view.chats.reduce((sum, chat) => sum + chat.count, 0) + props.extra;
-  const chipSketches = props.chipSketches ?? 0;
+  const everything = props.total;
+  const { chipSketches } = props;
   const pick = (chat: string | null) => setMeFilter({ ...filter, chat });
   return (
     <>
       <h2
         className={cn("flex items-center gap-2 font-semibold", computer ? "text-sm" : "text-base")}
       >
-        {props.title ?? (computer ? "Waiting on you" : "Needs you")}
+        Your turn
         <span
           className={cn(
             "rounded-full px-1.5 text-xs leading-5 tabular-nums",
@@ -404,117 +294,6 @@ function ChatFilter(props: {
         </SheetPopup>
       </Sheet>
     </>
-  );
-}
-
-function ChatSection(props: {
-  readonly group: MeGroup;
-  readonly computer: boolean;
-  /** Its chat is also stopped on a pop-up of its own. */
-  readonly waiting: boolean;
-  readonly openKey: string | null;
-  readonly openers: CardOpeners;
-}) {
-  const { group, computer, openers } = props;
-  const touch = usePhoneFixes() && !computer;
-  const first = group.items[0]!.cards[0]!;
-  const onPopup = group.items.some((item) =>
-    item.cards.some((card) => card.source.kind === "need" && card.source.need.chatWaiting),
-  );
-  const counts = [
-    group.count > 0 ? `${group.count} for you` : null,
-    group.tests > 0 ? `${group.tests} to test` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5 bg-inherit pt-2" data-needs-chat={group.key}>
-      <div
-        className={cn(PINNED_CHAT, "flex items-center gap-2", touch ? "h-13" : "h-10")}
-        data-me-pin="chat"
-      >
-        <span
-          aria-hidden
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground"
-        >
-          {repoInitials(group.app ?? group.name)}
-        </span>
-        <span className="min-w-0 flex-1">
-          <SharedTooltipTrigger
-            label={group.name}
-            render={<span className="block truncate text-sm leading-tight font-semibold" />}
-          >
-            {group.name}
-          </SharedTooltipTrigger>
-          <span className="flex min-w-0 text-xs whitespace-pre text-muted-foreground">
-            {group.app ? (
-              <span className="shrink-0">
-                {group.app}
-                {counts ? " · " : null}
-              </span>
-            ) : null}
-            <span className="min-w-0 truncate">{counts}</span>
-          </span>
-        </span>
-        {group.threadId && openers.chat ? (
-          <Button
-            size={touch ? "sm-touch" : "xs"}
-            variant="outline"
-            className="shrink-0 touch-manipulation"
-            onClick={() => openers.chat?.(first)}
-          >
-            Open chat
-          </Button>
-        ) : null}
-      </div>
-      {props.waiting && !onPopup ? (
-        <span className="text-xs text-warning-foreground">
-          The chat is also waiting for you on a pop-up
-        </span>
-      ) : null}
-      {group.items.map((entry) => (
-        <div
-          key={entry.key}
-          className={cn("flex min-w-0 flex-col gap-1.5 bg-inherit", computer ? "ps-2" : "ps-4")}
-        >
-          <div
-            className={cn(
-              PINNED_ITEM,
-              "flex h-6 items-center text-xs text-muted-foreground",
-              touch && "top-13",
-            )}
-            data-me-pin="item"
-          >
-            {entry.item === null ? (
-              <span className="font-semibold text-foreground">Not on a work item</span>
-            ) : entry.item.number === 0 ? (
-              <span className="truncate font-semibold text-foreground">{entry.item.title}</span>
-            ) : (
-              <>
-                <span className="shrink-0 pe-1 font-semibold text-foreground">
-                  #{entry.item.number}
-                </span>
-                <SharedTooltipTrigger
-                  label={entry.item.title}
-                  render={<span className="min-w-0 truncate" />}
-                >
-                  {entry.item.title}
-                </SharedTooltipTrigger>
-              </>
-            )}
-          </div>
-          {entry.cards.map((card) => (
-            <EntryCard
-              key={card.key}
-              card={card}
-              computer={computer}
-              active={card.key === props.openKey}
-              openers={openers}
-            />
-          ))}
-        </div>
-      ))}
-    </div>
   );
 }
 

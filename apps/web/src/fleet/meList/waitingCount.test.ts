@@ -12,7 +12,6 @@ describe("the one waiting number", () => {
 
   it("adds the sketches Your turn shows to the cards' own counts", () => {
     const cards = [{ count: 1 }, { count: 3 }];
-    expect(waitingTotal(cards, sketchCount(review), true)).toBe(6);
-    expect(waitingTotal(cards, sketchCount(review), false)).toBe(4);
+    expect(waitingTotal(cards, sketchCount(review))).toBe(6);
   });
 });

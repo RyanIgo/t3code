@@ -5,28 +5,15 @@ import { ZoomableImage } from "~/components/chat/ZoomableImage";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 
-import { useReleaseFlag } from "../releaseFlags";
-import { IPAD_FLAG } from "./ipad";
-
-/**
- * A review's picture opens large on a tap, to fill the screen and pinch to zoom. Before the
- * flag, it opens in a new tab as it always did.
- */
+/** A review's picture opens large on a tap, to fill the screen and pinch to zoom. */
 export function PictureZoom(props: {
   readonly src: string;
   readonly alt: string;
   readonly className: string;
   readonly linkClassName?: string;
 }) {
-  const on = useReleaseFlag(IPAD_FLAG);
   const [open, setOpen] = useState(false);
   const picture = <img src={props.src} alt={props.alt} className={props.className} />;
-  if (!on)
-    return (
-      <a href={props.src} target="_blank" rel="noreferrer" className={props.linkClassName}>
-        {picture}
-      </a>
-    );
   return (
     <>
       <button

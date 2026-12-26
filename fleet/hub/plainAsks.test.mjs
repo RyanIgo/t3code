@@ -4,9 +4,8 @@ import { needsList } from "./needs.mjs";
 import { commandIn, plainAskGap } from "./plainAsks.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
-const ON = { lessons217: true };
-const run = (state, body, hubFlags = ON) =>
-  changeItems(state, body, { at: "2026-12-26T10:00:00.000Z", by: "agent", id: "q1", hubFlags });
+const run = (state, body) =>
+  changeItems(state, body, { at: "2026-12-26T10:00:00.000Z", by: "agent", id: "q1" });
 const withItem = () => {
   const made = run(emptyItems(), { op: "create", type: "fix", title: "Precon sign-in" });
   if (made.error) throw new Error(made.error);
@@ -59,11 +58,6 @@ describe("plain-language asks (#217)", () => {
       run(withItem(), ask({ options: ["Run it: npm run sync", "Skip: no sync"] })).error,
     ).toBeTruthy();
     expect(run(withItem(), ask({ changes: "Whether ~/.ssh/config exists" })).error).toBeTruthy();
-  });
-
-  it("files the same question when the flag is off", () => {
-    const result = run(withItem(), ask({ text: "Can you run mkdir -p ~/.ssh in WSL?" }), {});
-    expect(result.error).toBeUndefined();
   });
 
   it("takes commands in setup steps only with why an agent can't", () => {
