@@ -34,6 +34,8 @@ export interface Proof {
 export interface ReviewCard {
   readonly id: string;
   readonly title: string;
+  /** The one sentence he is judging, when the card leads with one. */
+  readonly judge: string | null;
   readonly preview: string | null;
 }
 
@@ -99,6 +101,7 @@ export function itemTesting(
     .map((comment) => ({
       id: comment.id,
       title: cardLines(comment.text).title,
+      judge: comment.judge ?? null,
       preview: comment.preview,
     }));
   const reviewed = item.comments.flatMap((comment) =>
@@ -134,6 +137,17 @@ export function itemTesting(
     reviewed,
     yours,
   };
+}
+
+/** The pictures of the item's latest end-to-end proof, which a review shows above its answer. */
+export function reviewPictures(item: Pick<WorkItem, "comments">): {
+  readonly text: string;
+  readonly images: ReadonlyArray<string>;
+} | null {
+  const proof = item.comments.findLast(
+    (comment) => comment.kind === "proof" && comment.level === "e2e" && comment.images.length > 0,
+  );
+  return proof ? { text: proof.text, images: proof.images } : null;
 }
 
 /** The section's one line while folded: "Agents: 2 code tests, 1 end-to-end · Yours: a review". */

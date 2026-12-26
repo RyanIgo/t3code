@@ -218,6 +218,8 @@ export interface ItemComment {
   readonly images: ReadonlyArray<string>;
   /** test: what passing looks like */
   readonly pass: string | null;
+  /** test: the one sentence that leads a review, what Rigo is judging */
+  readonly judge?: string | null;
   /** test (#82): the commit it checks and the preview it runs on; null on cards before #82. */
   readonly build: string | null;
   readonly preview: string | null;
@@ -456,6 +458,7 @@ function parseComment(raw: unknown): ItemComment | null {
     text: str(entry.text),
     images: strings(entry.images),
     pass: strOrNull(entry.pass),
+    judge: strOrNull(entry.judge),
     build: strOrNull(entry.build),
     preview: strOrNull(entry.preview),
     checkedAt: strOrNull((entry.check as Record<string, unknown> | null | undefined)?.at),

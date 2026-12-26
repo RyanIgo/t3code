@@ -60,6 +60,7 @@ import {
 import { FEEDBACK_KINDS, findEntry, logEvent, recordHistory } from "./entryHistory.mjs";
 import { putReleaseAway, stepsOf } from "./settledAsks.mjs";
 import { isAskWrite, plainAskGap } from "./plainAsks.mjs";
+import { reviewGap } from "./reviewRules.mjs";
 import { checkOp } from "./whoMay.mjs";
 import { cardCheck, isLoopback } from "./cardRules.mjs";
 import { allowFields, linkGap, namedLinks, prAskGap } from "./allowAsk.mjs";
@@ -1777,6 +1778,12 @@ function changeItemsOnce(current, body, context) {
     if (kind === "test") {
       const target = testTarget(state, item, body, null, productionHosts, testHosts);
       if (target.error) return { error: target.error };
+      // Reviews ask for judgment, after the agent's own proof.
+      if (hubFlags.lessons217 && isAgent(by)) {
+        const gap = reviewGap(item, { text, judge: body.judge });
+        if (gap) return { error: gap };
+        comment.judge = clip(String(body.judge).trim(), 200);
+      }
       comment.build = target.build;
       comment.preview = target.preview;
       comment.pass = optional(body.pass, MAX.field);
@@ -2341,6 +2348,11 @@ function changeItemsOnce(current, body, context) {
       const target = testTarget(state, item, body, test, productionHosts, testHosts);
       if (target.error) return { error: target.error };
       const where = BLOCK_WHERE.includes(body.where) ? body.where : test.where;
+      const judge = "judge" in body ? body.judge : test.judge;
+      if (hubFlags.lessons217) {
+        const gap = reviewGap(item, { text, judge });
+        if (gap) return { error: gap };
+      }
       // An older check says nothing about the new version: its record and picture go to history.
       const pictures =
         "images" in body || body.check || test.check ? images(body.images) : (test.images ?? []);
@@ -2366,6 +2378,7 @@ function changeItemsOnce(current, body, context) {
         },
       ].slice(-10);
       test.text = text;
+      if (hubFlags.lessons217) test.judge = clip(String(judge).trim(), 200);
       test.images = pictures;
       if (where) test.where = where;
       setCardCheck(test, checked);

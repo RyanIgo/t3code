@@ -6,7 +6,10 @@ import { cn } from "~/lib/utils";
 import { dayLabel, webLinkLabel } from "../ticketView/waiting.logic";
 import { Linked } from "../workItems/LinkedText";
 import { imageUrl, type WorkItem } from "../workItems/workItems";
-import { itemTesting, type Proof, RUNG_LABEL, testingLine } from "./testing.logic";
+import { itemTesting, type Proof, reviewPictures, RUNG_LABEL, testingLine } from "./testing.logic";
+
+/** Asks in plain words, reviews for judgment, sketch rounds, one Your turn list. */
+export const LESSONS_FLAG = "a8d60581af85";
 
 const RUNG_TONE: Record<Proof["rung"], string> = {
   code: "bg-muted text-muted-foreground",
@@ -64,7 +67,7 @@ export function TestingSection(props: { readonly item: WorkItem; readonly now: D
               <ul className="flex flex-col gap-1">
                 {testing.review.map((card) => (
                   <li key={card.id} className="text-sm">
-                    <span className="font-medium">Your review:</span> {card.title}
+                    <span className="font-medium">Your review:</span> {card.judge ?? card.title}
                     {card.preview ? (
                       <a
                         href={card.preview}
@@ -107,6 +110,45 @@ export function TestingSection(props: { readonly item: WorkItem; readonly now: D
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * What leads a review above its Pass / Needs changes: the one sentence he is judging, and the
+ * agent's own end-to-end pictures, so he judges what it looks like knowing it already works.
+ */
+export function ReviewLead(props: {
+  readonly item: Pick<WorkItem, "comments">;
+  readonly judge: string | null;
+}) {
+  const shots = reviewPictures(props.item);
+  if (!props.judge && !shots) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {props.judge ? (
+        <p className="text-sm">
+          <span className="font-semibold">What you're judging:</span> {props.judge}
+        </p>
+      ) : null}
+      {shots ? (
+        <figure className="flex flex-col gap-1">
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {shots.images.map((id) => (
+              <a key={id} href={imageUrl(id)} target="_blank" rel="noreferrer" className="shrink-0">
+                <img
+                  src={imageUrl(id)}
+                  alt={`Agent's screenshot: ${shots.text}`}
+                  className="h-28 max-w-48 rounded-md border object-cover object-top"
+                />
+              </a>
+            ))}
+          </div>
+          <figcaption className="text-xs text-muted-foreground">
+            The agent walked it and it works: <Linked text={shots.text} label={webLinkLabel} />
+          </figcaption>
+        </figure>
+      ) : null}
+    </div>
   );
 }
 
