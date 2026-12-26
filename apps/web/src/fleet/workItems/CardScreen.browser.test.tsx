@@ -79,3 +79,15 @@ it("opens beside the item with the card's own link when the page has a place for
   await screen.getByText("Open the screen").click();
   expect(opened).toEqual(["http://localhost:5293/jobs/42"]);
 });
+
+it("opens the picture large on a tap, to fill the screen", async () => {
+  await page.viewport(1032, 1376);
+  await using screen = await render(<CardScreen {...card} />, { router: false });
+  await screen
+    .getByRole("button", { name: "Open larger: What you should see on the screen" })
+    .click();
+  const large = page.getByRole("dialog", { name: "What you should see on the screen" });
+  await expect.element(large).toBeVisible();
+  await page.getByRole("button", { name: "Close the picture" }).click();
+  await expect.element(large).not.toBeInTheDocument();
+});

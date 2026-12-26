@@ -60,6 +60,7 @@ import {
 import { SidebarMachineHealth } from "~/fleet/machines/MachineHealth";
 import { resetHomeView, showHomeChats } from "~/fleet/desktopHome/homeSidebar";
 import { useFleetSidebarView } from "~/fleet/sidebar/FleetSidebar";
+import { useTouchScreen } from "~/fleet/touch/ipad";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -287,8 +288,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
-  // On the phone's fleet drawer the icon row folds into one More button.
-  const moreOnly = isMobile && fleetPanel;
+  // On the phone's fleet drawer the icon row folds into one More button; on a touch screen too,
+  // where its icons had only hover tips: the menu names each one.
+  const touch = useTouchScreen();
+  const moreOnly = (isMobile || touch) && fleetPanel;
   const Item = moreOnly ? DrawerMoreItem : SidebarUtilityItem;
   const closeMobileSidebar = () => {
     if (isMobile) {

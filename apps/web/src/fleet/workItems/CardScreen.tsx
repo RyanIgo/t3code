@@ -6,6 +6,7 @@ import { cn } from "~/lib/utils";
 
 import { machineAppUrl } from "../review/appLinks";
 import { useMachineStatus } from "../review/useMachineStatus";
+import { PictureZoom } from "../touch/PictureZoom";
 import { imageUrl } from "./workItems";
 
 /** The release flag for cards that open the exact screen, with its picture and check. */
@@ -77,16 +78,16 @@ export function CardScreen(props: {
         <p className="text-xs text-muted-foreground">Opens only on {machine} itself.</p>
       ) : null}
       {props.images.map((id) => (
-        <a key={id} href={imageUrl(id)} target="_blank" rel="noreferrer" className="max-w-full">
-          <img
-            src={imageUrl(id)}
-            alt="What you should see on the screen"
-            className={cn(
-              "max-w-full rounded-md border object-contain",
-              props.large ? "max-h-56" : "max-h-32",
-            )}
-          />
-        </a>
+        <PictureZoom
+          key={id}
+          src={imageUrl(id)}
+          alt="What you should see on the screen"
+          linkClassName="max-w-full cursor-zoom-in"
+          className={cn(
+            "max-w-full rounded-md border object-contain",
+            props.large ? "max-h-56" : "max-h-32",
+          )}
+        />
       ))}
       <p className="text-xs text-muted-foreground">{checkedLabel(props)}</p>
     </div>

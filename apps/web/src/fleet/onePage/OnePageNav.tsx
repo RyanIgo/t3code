@@ -61,13 +61,13 @@ export function OnePageNav(props: {
     <div className="shrink-0 px-2 pb-2">
       <Button
         size="xs"
-        className="w-full"
+        className="w-full ipad:h-11"
         disabled={next === null}
         onClick={() => next && go(next)}
         aria-label="Next item to test (N)"
       >
         <FlaskConicalIcon /> Next to test
-        <kbd className="rounded border border-current/40 px-1 text-2xs">N</kbd>
+        <kbd className="rounded border border-current/40 px-1 text-2xs ipad:hidden">N</kbd>
       </Button>
     </div>
   );

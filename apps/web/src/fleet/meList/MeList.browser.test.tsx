@@ -548,3 +548,73 @@ it("is one Your turn list, the most blocked first, each saying what it unblocks 
   // Stuck with an agent is the auditor's now, not on his list.
   await expect.element(screen.getByText(/Stuck with an agent/)).not.toBeInTheDocument();
 });
+
+const IPAD = "fd7528d7ef20";
+const RELEASE = need("rel", {
+  item: null,
+  kind: "approval",
+  type: "pre-release",
+  text: "Release 57 is ready to deploy",
+  options: ["Deploy"],
+  release: { number: 57, items: [{ number: 4, title: "Bulk edit for requisitions" }] },
+});
+
+it("asks to confirm a deploy, saying what goes out, before it starts", async () => {
+  flags.add(IPAD);
+  using stub = await hub([RELEASE]);
+  await using screen = await render(list());
+  const deploy = screen.getByRole("group", { name: "Choices" }).getByRole("button", {
+    name: /Deploy/,
+  });
+  await deploy.click();
+  const dialog = screen.getByRole("alertdialog", { name: "Deploy Release 57?" });
+  await expect.element(dialog.getByText("#4 Bulk edit for requisitions")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(stub.posted).toEqual([]);
+  await deploy.click();
+  await screen.getByRole("button", { name: "Confirm" }).click();
+  await expect
+    .poll(() => stub.posted[0]?.body)
+    .toMatchObject({ op: "deploy-request", release: 57, items: [4] });
+});
+
+it("deploys on the press itself before the iPad flag", async () => {
+  using stub = await hub([RELEASE]);
+  await using screen = await render(list());
+  await screen
+    .getByRole("group", { name: "Choices" })
+    .getByRole("button", { name: /Deploy/ })
+    .click();
+  await expect.poll(() => stub.posted[0]?.body).toMatchObject({ op: "deploy-request" });
+});
+
+it("counts a sketch in Your turn's number and on the All and Test chips alike", async () => {
+  flags.add(IPAD);
+  flags.add(LESSONS);
+  using _stub = await hub([CHOICES], [], {
+    review: [
+      {
+        id: "t1:i5:m1",
+        threadId: "t1",
+        environmentId: "e1",
+        chat: "Materials: bulk edit",
+        app: "Materials",
+        item: { id: "i5", number: 5, title: "Yard view" },
+        kind: "mockup",
+        card: "m1",
+        text: "Mark the yard view sketch",
+        where: null,
+        build: null,
+        link: null,
+        pass: null,
+        at: "2026-12-17T09:30:00.000Z",
+      },
+    ],
+  });
+  await using screen = await render(list());
+  await expect.element(screen.getByRole("heading", { name: "Your turn 2" })).toBeVisible();
+  const chips = screen.getByRole("group", { name: "What to do" });
+  await expect.element(chips.getByRole("button", { name: "All 2" })).toBeVisible();
+  await expect.element(chips.getByRole("button", { name: "Test 1" })).toBeVisible();
+});

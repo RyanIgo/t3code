@@ -6,6 +6,8 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 
+import { useDeployConfirm } from "../needs/DeployConfirm";
+import { useTablet } from "../touch/ipad";
 import { EntryFeedback, EntryHistoryList, RewritingTag } from "../needs/EntryFeedback";
 import { MaybeSettledTag } from "../needs/MaybeSettledTag";
 import { NeedLinks } from "../needs/NeedLinks";
@@ -124,7 +126,8 @@ function answersOf(need: Need | null) {
   return { words, gotIt, skip };
 }
 
-const LINK = "cursor-pointer underline underline-offset-2 hover:text-foreground";
+const LINK =
+  "cursor-pointer underline underline-offset-2 hover:text-foreground ipad:inline-flex ipad:min-h-11 ipad:items-center ipad:rounded-md ipad:border ipad:bg-card ipad:px-3 ipad:text-sm ipad:text-foreground ipad:no-underline";
 
 /**
  * Fleet fork: one thing waiting on Rigo, the same card on the phone, in the computer's Me list and
@@ -144,6 +147,8 @@ export function EntryCard(props: {
   const { card, computer, openers, turn } = props;
   // On the phone, the choices first and the rest behind ⋯, with the chat link kept.
   const phone = usePhoneFixes() && !computer;
+  // An iPad does what a computer does, even at a phone's width (Split View).
+  const tablet = useTablet();
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [skipped, setSkipped] = useState(false);
@@ -183,6 +188,7 @@ export function EntryCard(props: {
   // On the phone, a question raised as one for a computer is too big for a card: it opens the chat.
   const needsChat =
     !computer &&
+    !tablet &&
     need?.where === "computer" &&
     (need.kind === "question" || need.kind === "approval");
   const can = answersOf(needsChat ? null : need);
@@ -201,6 +207,7 @@ export function EntryCard(props: {
       : [];
   const answer = (text: string, label = text) =>
     need && run(answerNeed(need, text), () => setSent(label));
+  const deploy = useDeployConfirm(need?.release);
   const tag = need
     ? need.chatWaiting !== undefined
       ? null
@@ -273,6 +280,7 @@ export function EntryCard(props: {
           {settleKey !== undefined && !phone ? (
             <Button
               size={computer ? "xs" : "sm"}
+              className="ipad:h-11"
               variant="outline"
               disabled={busy}
               onClick={settle}
@@ -326,7 +334,7 @@ export function EntryCard(props: {
           <Button
             size={computer ? "sm" : "lg"}
             variant="outline"
-            className={computer ? "self-start" : "h-11"}
+            className={computer ? "self-start ipad:h-11" : "h-11"}
             onClick={() => openItem(card)}
           >
             Open your review
@@ -352,6 +360,7 @@ export function EntryCard(props: {
               <p className="text-xs text-muted-foreground">Answer it in the chat itself.</p>
             )
           ) : null}
+          {deploy.dialog}
           {options.length > 0 ? (
             <div className="flex flex-col gap-1.5" role="group" aria-label="Choices">
               {options.map((entry, index) => (
@@ -359,16 +368,16 @@ export function EntryCard(props: {
                   key={entry.option}
                   type="button"
                   disabled={busy}
-                  onClick={() => answer(entry.option, entry.label)}
+                  onClick={() => deploy.ask(() => answer(entry.option, entry.label))}
                   className={cn(
                     "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-2.5 text-left text-sm hover:bg-muted/60 active:bg-muted disabled:opacity-60",
-                    computer ? "min-h-8 py-1.5" : "min-h-11 py-2",
+                    computer ? "min-h-8 py-1.5 ipad:min-h-11" : "min-h-11 py-2",
                     entry.recommended && "border-success/60 bg-success/6",
                   )}
                 >
                   <span
                     aria-hidden
-                    className="inline-flex size-5 shrink-0 items-center justify-center rounded border text-xs text-muted-foreground"
+                    className="inline-flex size-5 shrink-0 items-center justify-center rounded border text-xs text-muted-foreground ipad:hidden"
                   >
                     {index + 1}
                   </span>
@@ -442,7 +451,7 @@ export function EntryCard(props: {
           />
         </span>
       ) : (
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-muted-foreground">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs text-muted-foreground ipad:gap-2">
           {openChat && !inChat ? (
             <button type="button" className={LINK} onClick={() => openChat(card)}>
               Open chat
@@ -511,6 +520,7 @@ export function EntryCard(props: {
             {giveFeedback && sent === null && !feedback ? (
               <Button
                 size="xs"
+                className="ipad:h-11"
                 variant="outline"
                 disabled={busy}
                 onClick={() => {
@@ -522,13 +532,20 @@ export function EntryCard(props: {
               </Button>
             ) : null}
             {settleKey !== undefined && need.maybeSettled !== true && sent === null ? (
-              <Button size="xs" variant="outline" disabled={busy} onClick={settle}>
+              <Button
+                size="xs"
+                className="ipad:h-11"
+                variant="outline"
+                disabled={busy}
+                onClick={settle}
+              >
                 Already answered
               </Button>
             ) : null}
             {need.chatAsk !== undefined && sent === null ? (
               <Button
                 size="xs"
+                className="ipad:h-11"
                 variant="outline"
                 disabled={busy}
                 onClick={() => answer("got it", "Dismissed")}
@@ -587,12 +604,15 @@ function LaterButton(props: {
     void putLater(props.target, until).finally(() => setBusy(false));
   };
   const times = openedAt ? laterChoices(openedAt, props.computer).slice(1) : [];
-  const height = props.computer ? "min-h-6" : "min-h-8";
+  const height = props.computer ? "min-h-6 ipad:min-h-11" : "min-h-8 ipad:min-h-11";
   const arrow = (
     <button
       type="button"
       aria-label="More Later times"
-      className={cn("flex cursor-pointer items-center border-s px-1.5 hover:bg-muted/60", height)}
+      className={cn(
+        "flex cursor-pointer items-center border-s px-1.5 hover:bg-muted/60 ipad:px-3",
+        height,
+      )}
     >
       <ChevronDownIcon className={cn("size-3.5", choosing && "rotate-180")} />
     </button>

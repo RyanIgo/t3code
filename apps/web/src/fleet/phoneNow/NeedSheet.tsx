@@ -29,6 +29,7 @@ import {
 } from "../needs/needsData";
 import { useSeenOnScreen } from "../needs/seenOnScreen";
 import { NeedLinks } from "../needs/NeedLinks";
+import { useDeployConfirm } from "../needs/DeployConfirm";
 import { NeedChoices, NeedTypeBadge, NeedWhyRec, NeedRelease } from "../needs/NeedTypeBadge";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { PhoneSignInCard } from "../signIn/PhoneSignIn";
@@ -578,6 +579,7 @@ function NeedSheetBody({
     );
   });
   const answer = (text: string) => act(answerNeed(need, text));
+  const deploy = useDeployConfirm(need.release);
   const dismiss = () =>
     act(answerNeed(need, need.chatAsk !== undefined ? "got it" : "Dismissed from the phone"));
   return (
@@ -635,6 +637,7 @@ function NeedSheetBody({
       ) : null}
       {need.options.length > 0 ? (
         <div className="flex flex-col gap-2">
+          {deploy.dialog}
           {need.options.map((option) => (
             <Button
               key={option}
@@ -642,7 +645,7 @@ function NeedSheetBody({
               className="h-12 justify-start"
               variant={computer ? "outline" : "default"}
               disabled={busy || computer}
-              onClick={() => answer(option)}
+              onClick={() => deploy.ask(() => answer(option))}
             >
               {option}
             </Button>

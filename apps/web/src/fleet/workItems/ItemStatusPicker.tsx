@@ -16,6 +16,7 @@ import {
   STATUS_CHOICES,
 } from "./workItems";
 import { changeWorkItems } from "./workItemsStore";
+import { useTouchScreen } from "../touch/ipad";
 
 /**
  * Fleet fork (#7): whose move an item is, as a chip, and the picker Rigo moves it with (Your move,
@@ -292,8 +293,13 @@ export function ItemStatusPopover(props: {
   readonly onChanged?: (() => void) | undefined;
   /** Shown above the choices (the slim card's step trail). */
   readonly trail?: ReactNode;
+  /** A list row's pill keeps its size: the row itself is the finger's target. */
+  readonly compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // A finger-sized pill and choices on a touch screen.
+  const touch = useTouchScreen();
+  const fingerPill = touch && props.compact !== true;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -310,6 +316,7 @@ export function ItemStatusPopover(props: {
           wontDo={props.target.wontDo ?? null}
           toTest={props.target.toTest}
           label={props.target.shown?.label}
+          {...(fingerPill ? { size: "touch" as const } : {})}
         />
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="compact">
@@ -317,7 +324,7 @@ export function ItemStatusPopover(props: {
         {open ? (
           <StatusChoices
             target={props.target}
-            touch={false}
+            touch={touch}
             onDone={() => {
               setOpen(false);
               props.onChanged?.();

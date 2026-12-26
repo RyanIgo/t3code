@@ -29,6 +29,18 @@
     padding: 3px 9px;
     cursor: pointer;
   }
+  /* A finger on a tablet or phone: marks a thumb can hit, with room between them. */
+  @media (pointer: coarse) {
+    .t3m-bar {
+      gap: 10px;
+    }
+    .t3m-bar button,
+    .t3m-bar select,
+    .t3m-foot button {
+      min-height: 44px;
+      padding-inline: 14px;
+    }
+  }
   .t3m-bar button[aria-pressed="true"] {
     background: var(--primary, #2f5bd3);
     border-color: var(--primary, #2f5bd3);

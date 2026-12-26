@@ -27,14 +27,15 @@ export function useMeView(rows: ReadonlyArray<UrgentRow>) {
     (row) => view.filter.chat === null || row.threadId === view.filter.chat,
   );
   // Your turn: the counted cards in the filter, and the sketches in its chat (they are reviews).
-  const sketches = (list.review ?? []).filter(
-    (row) =>
-      (view.filter.chat === null || row.threadId === view.filter.chat) &&
-      (view.filter.word === null || view.filter.word === "test"),
+  const inChat = (list.review ?? []).filter(
+    (row) => view.filter.chat === null || row.threadId === view.filter.chat,
   );
+  const sketches = inChat.filter(() => view.filter.word === null || view.filter.word === "test");
   const turn = yourTurn(
     cards.filter((card) => matches(card, view.filter)),
     sketches,
   );
-  return { cards, view, open, stuck, turn };
+  // The sketches in the chat picked, counted on the All and Test chips with the cards.
+  const sketchesInChat = inChat.filter((row) => row.kind !== "test").length;
+  return { cards, view, open, stuck, turn, sketchesInChat };
 }

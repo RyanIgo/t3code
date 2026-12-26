@@ -11,6 +11,7 @@ import { useVisibleThreadShells } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
+import { useTablet } from "../touch/ipad";
 import { openSignIn, refusalToast, signInOffered, signInState } from "../signIn/signIn";
 import { useDictation } from "../workItems/dictation";
 import { Tip } from "../TipButton";
@@ -25,8 +26,15 @@ export function AtComputerProvider(props: { readonly children: ReactNode }) {
   return <AtComputer value>{props.children}</AtComputer>;
 }
 
-/** Drawn on the desktop (a computer), not on the phone. */
-export const useAtComputer = () => use(AtComputer);
+/**
+ * Drawn on the desktop (a computer), not on the phone. An iPad counts as a computer, even in
+ * Split View's phone layout: its browser opens the preview, so nothing waits for a computer.
+ */
+export function useAtComputer(): boolean {
+  const desktop = use(AtComputer);
+  const tablet = useTablet();
+  return desktop || tablet;
+}
 
 /**
  * Fleet fork (#13): the machine a chat runs on, for every chat link in the panel: what the hub

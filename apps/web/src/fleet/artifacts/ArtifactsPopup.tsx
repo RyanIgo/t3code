@@ -443,7 +443,13 @@ function ArtifactCard(props: {
           {rowStatus(row)}
         </span>
         {href ? (
-          <TipButton size="icon-xs" variant="ghost" label="Open in…" onClick={menuAt}>
+          <TipButton
+            size="icon-xs"
+            variant="ghost"
+            label="Open in…"
+            className="ipad:size-11"
+            onClick={menuAt}
+          >
             <EllipsisIcon />
           </TipButton>
         ) : null}

@@ -294,7 +294,7 @@ function ItemsBody(props: {
         >
           <FlaskConicalIcon /> Next to test
           {isMobile ? null : (
-            <kbd className="rounded border border-current/40 px-1 text-2xs">N</kbd>
+            <kbd className="rounded border border-current/40 px-1 text-2xs ipad:hidden">N</kbd>
           )}
         </Button>
       </WorkspacePageHeader>

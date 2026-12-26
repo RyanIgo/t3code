@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
+import { useTablet } from "../touch/ipad";
 import { CardScreen } from "../workItems/CardScreen";
 import { Linked, RichText } from "../workItems/LinkedText";
 import { type WaitingAsk, type WaitingLink, waitingKicker, webLinkLabel } from "./waiting.logic";
@@ -46,6 +47,8 @@ export function WaitingBlock(props: {
   readonly children: ReactNode;
 }) {
   const { ask } = props;
+  // An iPad opens the preview itself, so a review never waits for a computer there.
+  const tablet = useTablet();
   const screen =
     ask.card?.kind === "test" ? (
       <CardScreen
@@ -66,7 +69,9 @@ export function WaitingBlock(props: {
     >
       <div className="flex flex-col gap-3 p-3.5">
         <div className="flex items-center gap-2 text-xs font-semibold text-warning-foreground">
-          <span className="min-w-0 flex-1">{waitingKicker(ask)}</span>
+          <span className="min-w-0 flex-1">
+            {waitingKicker(tablet ? { ...ask, where: null } : ask)}
+          </span>
           {props.count > 1 ? (
             <Button size="xs" variant="ghost" onClick={props.onNext}>
               {props.turn + 1} of {props.count} · Next <ChevronRightIcon />
@@ -77,7 +82,7 @@ export function WaitingBlock(props: {
         <h2 className="text-base leading-snug font-semibold">
           <Linked text={ask.ask} label={webLinkLabel} />
         </h2>
-        {props.phone && ask.where === "computer" ? (
+        {props.phone && !tablet && ask.where === "computer" ? (
           <p className="flex gap-2 rounded-md border bg-background p-2.5">
             <MonitorIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             {ask.kind === "test"

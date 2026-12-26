@@ -341,7 +341,7 @@ function AgentCard(props: {
               <button
                 type="button"
                 onClick={open}
-                className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-muted/60 in-data-[fleet-touch]:min-h-12 in-data-[fleet-touch]:justify-center in-data-[fleet-touch]:py-2"
+                className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-muted/60 in-data-[fleet-touch]:min-h-12 in-data-[fleet-touch]:justify-center in-data-[fleet-touch]:py-2 ipad:pe-10"
               />
             }
           >
@@ -418,7 +418,7 @@ function AgentCard(props: {
                   type="button"
                   aria-label={`Edit ${titled.name}'s title`}
                   onClick={() => setEditing(true)}
-                  className="absolute top-1 right-1 flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 group-hover/agent:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 in-data-[fleet-touch]:opacity-100"
+                  className="absolute top-1 right-1 flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 group-hover/agent:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 in-data-[fleet-touch]:opacity-100 ipad:size-9 ipad:opacity-100"
                 />
               }
             >

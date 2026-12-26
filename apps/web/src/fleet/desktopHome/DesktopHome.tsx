@@ -58,6 +58,8 @@ import {
   repoPart,
 } from "../needs/oneList.logic";
 import { MeList } from "../meList/MeList";
+import { usePortraitTouch } from "../touch/ipad";
+import { useSketchesCounted, useWaitingCount } from "../meList/waitingCount";
 import { LESSONS_FLAG } from "../itemView/Testing";
 import { useReleaseFlag } from "../releaseFlags";
 import { askOfNeed, type MeCard, openCardKey } from "../meList/meList.logic";
@@ -168,8 +170,11 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   // Once a row is dealt with, the next one opens (the summary after the last).
   const onDone = (key: string) => openByKey(nextAfter(keys, key), true);
   // For you lives in the left panel; with the panel closed the home draws it itself.
-  const { open: sidebarOpen } = useSidebar();
-  const columnInPage = !sidebarOpen;
+  const { open: sidebarOpen, overlay } = useSidebar();
+  // A side list sliding over the page (iPad portrait) leaves the home its own column.
+  const columnInPage = !sidebarOpen || overlay;
+  // In portrait the list, or what is open from it, has the whole width, one at a time.
+  const oneAtATime = usePortraitTouch() && columnInPage;
 
   // J / K step through For you. They replace the address so Back leaves the home's walk-through
   // in one step.
@@ -219,6 +224,23 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       onDone={onDone}
     />
   );
+  if (oneAtATime)
+    return (
+      <AtComputerProvider>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/30">
+          {open === null ? (
+            <div
+              data-side-list=""
+              className="flex min-h-0 flex-1 flex-col bg-background pt-(--workspace-topbar-height)"
+            >
+              <FleetHomeColumn />
+            </div>
+          ) : (
+            rightPane
+          )}
+        </main>
+      </AtComputerProvider>
+    );
   return (
     <AtComputerProvider>
       <main
@@ -253,12 +275,14 @@ export function FleetHomeColumn() {
   const search = useLocation({
     select: (location) => columnSearch(location.pathname, location.search as FleetHubSearch),
   });
-  const { chats, list, me, openKey, show, openByKey } = useHomeWalk(search);
+  const { chats, me, openKey, show, openByKey } = useHomeWalk(search);
   // New ticket opens beside the page you are on, not on the home.
   const [filing, setFiling] = useState(false);
   const machines = useMachines();
   const now = useScreenNow();
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
+  // The Me tab says the same number as Your turn.
+  const waiting = useWaitingCount();
   return (
     <AtComputerProvider>
       <LeftHeader
@@ -267,7 +291,7 @@ export function FleetHomeColumn() {
         onNewTicket={() => setFiling(true)}
       />
       <ColumnViews
-        waiting={list.total}
+        waiting={waiting}
         me={me}
         now={now}
         openKey={openKey}
@@ -540,11 +564,11 @@ const WORD_TEXT: Record<NeedWord, string> = {
 };
 
 /** The summary's tiles on the one list: one per word with something, opening its first row. */
-function wordTiles(list: OneList, cards: ReadonlyArray<MeCard>) {
+function wordTiles(list: OneList, cards: ReadonlyArray<MeCard>, sketches: number) {
   const firstOf = (word: NeedWord) => cards.find((card) => card.word === word)?.key ?? null;
   return wordChips(list.words).map((chip) => ({
     label: NEED_WORD[chip.word],
-    count: chip.n,
+    count: chip.word === "test" ? chip.n + sketches : chip.n,
     tone: WORD_TEXT[chip.word],
     first: chip.word === "test" ? null : firstOf(chip.word),
   }));
@@ -563,7 +587,8 @@ function HomeSummary(props: {
   readonly nowMs: number;
   readonly onOpenRepo: (app: string) => void;
 }) {
-  const waiting = props.list.total;
+  const waiting = useWaitingCount();
+  const sketches = useSketchesCounted();
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
       <div className="flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
@@ -573,12 +598,12 @@ function HomeSummary(props: {
           </h2>
           <p className="text-sm text-muted-foreground">
             {props.working} chat{props.working === 1 ? "" : "s"} working on {props.machines} machine
-            {props.machines === 1 ? "" : "s"}. Pick something on the left, or press J to start at
-            the top.
+            {props.machines === 1 ? "" : "s"}. Pick something on the left
+            <span className="ipad:hidden">, or press J to start at the top</span>.
           </p>
         </div>
         <div className="grid grid-cols-4 gap-3">
-          {wordTiles(props.list, props.cards).map((tile) => (
+          {wordTiles(props.list, props.cards, sketches).map((tile) => (
             <button
               key={tile.label}
               type="button"
@@ -611,7 +636,7 @@ function HomeSummary(props: {
           </button>
           <DeveloperAgents repos={props.repos} nowMs={props.nowMs} onOpenRepo={props.onOpenRepo} />
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground ipad:hidden">
           <span>
             <kbd className="rounded border px-1">J</kbd> /{" "}
             <kbd className="rounded border px-1">K</kbd> next and previous

@@ -25,7 +25,11 @@ export function YourTurnList(props: {
       </p>
     );
   return (
-    <ol aria-label="Your turn" className="flex min-w-0 flex-col gap-3">
+    <ol
+      aria-label="Your turn"
+      // Two columns once the list has a page's width (an iPad in portrait).
+      className="flex min-w-0 flex-col gap-3 ipad:@2xl:grid ipad:@2xl:grid-cols-2 ipad:@2xl:items-start"
+    >
       {props.rows.map((row) => (
         <li key={row.key} className="flex min-w-0 flex-col gap-1">
           <p className="px-1 text-xs leading-snug wrap-anywhere text-muted-foreground">
@@ -85,7 +89,7 @@ function SketchCard(props: { readonly row: TurnRow }) {
         <Button
           size="sm"
           variant="outline"
-          className="self-start"
+          className="self-start ipad:h-11"
           render={<a href={sketch.link} target="_blank" rel="noreferrer" />}
         >
           Open the sketch <ExternalLinkIcon aria-hidden />

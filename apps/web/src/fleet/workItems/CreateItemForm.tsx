@@ -386,10 +386,10 @@ export function CreateItemForm(props: {
               disabled={busy}
               onClick={() => void submit(true)}
             >
-              Create + another <Kbd className="ms-1">{MOD}⇧↵</Kbd>
+              Create + another <Kbd className="ms-1 ipad:hidden">{MOD}⇧↵</Kbd>
             </Button>
             <Button type="submit" disabled={busy}>
-              Create <Kbd className="ms-1">{MOD}↵</Kbd>
+              Create <Kbd className="ms-1 ipad:hidden">{MOD}↵</Kbd>
             </Button>
           </div>
         </div>

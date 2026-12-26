@@ -63,7 +63,7 @@ function ViewTabs(props: {
               aria-label={`${label} (Alt+T)`}
               onClick={() => props.onView(value)}
               className={cn(
-                "cursor-pointer rounded px-2 py-0.5 text-xs font-medium",
+                "cursor-pointer rounded px-2 py-0.5 text-xs font-medium ipad:min-h-11 ipad:px-3 ipad:text-sm",
                 view === value
                   ? "bg-background text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",

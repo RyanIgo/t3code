@@ -45,6 +45,8 @@ type SidebarContextProps = {
   setMobileSheetMounted: (mounted: boolean) => void;
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
+  /** Wide enough for the page's own layout, but the sidebar slides over it (fleet: iPad portrait). */
+  overlay: boolean;
   toggleSidebar: () => void;
   /** Runs before the desktop sidebar collapses. */
   onCollapse: (listener: () => void) => () => void;
@@ -113,8 +115,8 @@ function useSidebarMobile() {
 }
 
 function useSidebarVisibility() {
-  const { isMobile, open, openMobile } = useSidebar();
-  return isMobile ? openMobile : open;
+  const { isMobile, overlay, open, openMobile } = useSidebar();
+  return isMobile || overlay ? openMobile : open;
 }
 
 /** Whether the mobile sidebar sheet covers the page; false outside a SidebarProvider. */
@@ -207,6 +209,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
 function SidebarProvider({
   defaultOpen = true,
   storageKey,
+  overlay: overlayWanted = false,
   className,
   style,
   children,
@@ -214,8 +217,11 @@ function SidebarProvider({
 }: React.ComponentProps<"div"> & {
   defaultOpen?: boolean;
   storageKey?: string;
+  /** Slide over the page, closed until asked for, without touching the saved open state. */
+  overlay?: boolean;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
+  const overlay = overlayWanted && !isMobile;
   const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey));
   const { open, openMobile } = React.useSyncExternalStore(
     store.subscribe,
@@ -231,10 +237,11 @@ function SidebarProvider({
     setMobileSheetMounted(false);
   }
 
-  const state = resolveSidebarState({ isMobile, open, openMobile });
+  const state = resolveSidebarState({ isMobile: isMobile || overlay, open, openMobile });
 
   const contextValue: SidebarContextProps = {
     isMobile,
+    overlay,
     open,
     openMobile,
     mobileSheetMounted,
@@ -242,7 +249,9 @@ function SidebarProvider({
     setOpen: store.setOpen,
     setOpenMobile: store.setOpenMobile,
     state,
-    toggleSidebar: store.toggle,
+    toggleSidebar: overlay
+      ? () => store.setOpenMobile(!store.getSnapshot().openMobile)
+      : store.toggle,
     onCollapse: store.onCollapse,
   };
   const mobileContextValue = { isMobile, setOpenMobile: store.setOpenMobile };
@@ -314,7 +323,8 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none";
   resizable?: boolean | SidebarResizableOptions;
 }) {
-  const { isMobile, state, openMobile, setOpenMobile, setMobileSheetMounted } = useSidebar();
+  const { isMobile, overlay, state, openMobile, setOpenMobile, setMobileSheetMounted } =
+    useSidebar();
   const gt = useGT();
   // Not usePanelAnimationSettings: its navigation suppression would snap the sheet shut mid-exit when an item navigates.
   const panelAnimationDurationMs = useClientSettings(
@@ -324,7 +334,11 @@ function Sidebar({
   const panelAnimationsActive = panelAnimationDurationMs > 0 && !prefersReducedMotion;
   const offcanvasCollapsed = !isMobile && collapsible === "offcanvas" && state === "collapsed";
 
-  const resolvedResizable = resolveSidebarResizable({ collapsible, isMobile, resizable });
+  const resolvedResizable = resolveSidebarResizable({
+    collapsible,
+    isMobile: isMobile || overlay,
+    resizable,
+  });
   const instanceContextValue: SidebarInstanceContextProps = { side, resizable: resolvedResizable };
 
   if (collapsible === "none") {
@@ -410,6 +424,7 @@ function Sidebar({
         <div
           className={cn(
             "relative w-(--sidebar-width) bg-transparent",
+            overlay && "w-0",
             "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
             "group-data-[collapsible=offcanvas]:w-0",
             "group-data-[side=right]:rotate-180",
@@ -422,6 +437,7 @@ function Sidebar({
         <div
           className={cn(
             "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) md:flex",
+            overlay && "z-50 shadow-xl",
             "[[data-panel-animations=true]_&]:transition-[left,right,width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
             side === "left"
               ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
@@ -443,6 +459,14 @@ function Sidebar({
           </div>
         </div>
       </div>
+      {overlay && state === "expanded" ? (
+        <button
+          type="button"
+          aria-label={gt("Toggle Sidebar")}
+          className="fixed inset-0 z-40 cursor-default bg-black/20"
+          onClick={() => setOpenMobile(false)}
+        />
+      ) : null}
       {offcanvasCollapsed && side === "left" && resolvedResizable?.collapseOnResize && (
         <SidebarRestoreHandle options={resolvedResizable} />
       )}
@@ -498,6 +522,10 @@ function commitSidebarWidth(
   }
   options.onResize?.(width);
 }
+
+/** Fleet fork: on a touch screen the handle always shows, so a tap on it opens the sidebar. */
+const shownForTouch = () =>
+  "ipad" in document.documentElement.dataset && window.matchMedia("(pointer: coarse)").matches;
 
 function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOptions }) {
   const { setOpen } = useSidebar();
@@ -563,7 +591,7 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
         aria-label={gt("Show sidebar")}
         className={cn(
           "absolute inset-0 cursor-e-resize before:absolute before:inset-y-0 before:left-0 before:w-1/2 before:rounded-md before:bg-sidebar-border",
-          !near && "opacity-0",
+          !near && "opacity-0 ipad:opacity-100",
         )}
         data-slot="sidebar-restore-handle"
         tabIndex={-1}
@@ -579,7 +607,7 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
             suppressClick.current = false;
             return;
           }
-          if (event.detail !== 0 && !near) return;
+          if (event.detail !== 0 && !near && !shownForTouch()) return;
           setOpen(true);
         }}
       />

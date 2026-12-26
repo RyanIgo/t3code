@@ -52,6 +52,7 @@ import { ItemScreen } from "../itemView/ItemScreen";
 import { WriteBox } from "../ticketView/WriteBox";
 import { upFromWorkItems } from "../navRules";
 import { useReleaseFlag } from "../releaseFlags";
+import { useTablet } from "../touch/ipad";
 import {
   liveGroups,
   liveTags,
@@ -175,6 +176,8 @@ function ItemView(props: {
 }) {
   const { item, threadId, environmentId } = props;
   const history = useWholeItem(threadId, item);
+  // An iPad opens the preview itself: no Remind me at my computer there.
+  const tablet = useTablet();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the agent's replies read when the item opens
   useEffect(() => {
     void changeWorkItems(threadId, { op: "seen", item: item.id }).catch(() => undefined);
@@ -207,7 +210,7 @@ function ItemView(props: {
         changeWorkItems(threadId, { op: "handover", item: item.id }).catch(() => undefined)
       }
       renderUnderAsk={(ask) =>
-        ask.card?.kind === "test" && ask.where === "computer" ? (
+        ask.card?.kind === "test" && ask.where === "computer" && !tablet ? (
           <div className="mt-2">
             <RemindAtComputer
               reminder={{

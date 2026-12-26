@@ -76,6 +76,8 @@ import { SignInOfferHost } from "../fleet/signIn/PhoneSignIn";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
 import { useLinkMenu } from "../fleet/linkMenu";
 import { isHubDocumentPath } from "../fleet/HubDocumentPage";
+import { useIpadRoot, usePortraitTouch } from "../fleet/touch/ipad";
+import { CloseOverlayOnNavigate } from "../fleet/touch/CloseOverlayOnNavigate";
 
 /** Home side panel and Work Items get their own soft tint; a pink line opens the right panel. */
 const VISUAL_SEPARATION_ATTRIBUTE = "data-visual-separation";
@@ -450,6 +452,9 @@ export function AppSidebarLayout({
   // #34: right-click on a fleet link offers Open in your browser and Copy link.
   useLinkMenu();
   useVisualSeparation();
+  // On an iPad in portrait the side list slides over the page instead of squeezing it.
+  useIpadRoot();
+  const sidebarOverlay = usePortraitTouch();
   const pathname = useLocation({ select: (location) => location.pathname });
   // A hub page (/a/<id>) opens full width, with no side panel.
   const hubPageFullWidth = isHubDocumentPath(pathname);
@@ -494,7 +499,10 @@ export function AppSidebarLayout({
       : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
-    "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
+    // Sliding over the page, the side list needn't leave the page room beside it.
+    "--sidebar-width": sidebarOverlay
+      ? "min(380px, 85vw)"
+      : `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
   } as CSSProperties;
@@ -505,8 +513,10 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
+        overlay={sidebarOverlay}
         style={sidebarProviderStyle}
       >
+        <CloseOverlayOnNavigate />
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />

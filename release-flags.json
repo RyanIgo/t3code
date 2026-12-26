@@ -55,6 +55,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "fd7528d7ef20": {
+      "stage": "dev",
+      "what": "iPad: Split View reviews work without a computer, finger-sized controls on touch, portrait uses the full width with the side list sliding over, no hover or right-click needed, Deploy asks to confirm, one waiting count and review pictures open large",
+      "item": "#218 iPad Pro friendly: the hub and chats work well on an iPad Pro"
     }
   }
 }

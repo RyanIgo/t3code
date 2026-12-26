@@ -15,6 +15,15 @@
 @custom-variant wco (&:is(.wco, .wco *));
 
 /* Secondary hovering pointers reveal sidebar actions on touch-primary devices. */
+/* Fleet fork: a touch screen with the iPad fixes on (useIpadRoot sets the attribute). */
+@custom-variant ipad {
+  @media (pointer: coarse) {
+    :root[data-ipad] & {
+      @slot;
+    }
+  }
+}
+
 @custom-variant any-hover {
   @media (any-hover: hover) {
     &:hover {

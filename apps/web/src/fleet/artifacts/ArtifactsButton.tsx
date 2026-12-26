@@ -39,9 +39,9 @@ export function ArtifactsButton(props: {
         }}
         className={cn(
           look === "outline"
-            ? "relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-medium after:absolute after:inset-x-0 after:-inset-y-2"
+            ? "relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-medium after:absolute after:inset-x-0 after:-inset-y-2 ipad:h-11 ipad:px-3"
             : cn(
-                "flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs font-medium",
+                "flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs font-medium ipad:min-h-11 ipad:px-3 ipad:text-sm",
                 open
                   ? "bg-background text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",

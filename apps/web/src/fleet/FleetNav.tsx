@@ -147,7 +147,7 @@ export function DrawerMore(props: { readonly more: boolean; readonly children: R
       <Menu>
         <MenuTrigger
           render={
-            <SidebarMenuButton aria-label="More">
+            <SidebarMenuButton aria-label="More" className="ipad:min-h-11">
               <EllipsisIcon />
               <span>More</span>
             </SidebarMenuButton>

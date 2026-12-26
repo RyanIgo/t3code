@@ -25,6 +25,7 @@ import { PhoneItemsPage } from "./phoneItems/PhoneItemsPage";
 import { PhoneChatsPage } from "./phoneChats/PhoneChatsPage";
 import { PhoneRepoListPage } from "./phoneRepos/PhoneRepoListPage";
 import { usePhoneFixes } from "./phoneTabs/phoneFixes";
+import { useTablet } from "./touch/ipad";
 import { useHubHomeStatus } from "./phoneRepos/phoneReposData";
 import { homeForward } from "./homeForwards";
 import { installFrameLinksInPlace } from "./fleetLinks";
@@ -137,6 +138,7 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
   const item = useFleetNavItem(page);
   const { isMobile } = useSidebar();
   const fixes = usePhoneFixes();
+  const tablet = useTablet();
   const path = search.path;
   // #95: an older repo page address (bookmark, notification, past chat) forwards to /repos/<name>,
   // once the repo list says the page's name.
@@ -161,7 +163,10 @@ export function FleetHubPage({ page, search }: { page: string; search: FleetHubS
     );
   // #95: the retired homes' addresses open the one home (a link naming a repo went above).
   const phoneRepos = page === "repos" && !path && isMobile && fixes;
-  const homeTo = phoneRepos ? null : homeForward(page, search);
+  // An iPad leaving Split View widens past the phone's Answer and Chats tabs; those are
+  // phone-only pages, so it returns to the home.
+  const leftSplitView = tablet && !isMobile && (page === "answer" || page === "chats");
+  const homeTo = phoneRepos ? null : leftSplitView ? {} : homeForward(page, search);
   if (homeTo)
     return <Navigate to="/hub/$page" params={{ page: "overview" }} search={homeTo} replace />;
   // #2, #8: the phone's own Now, Answer, Repos and Work Items; the bottom bar is their

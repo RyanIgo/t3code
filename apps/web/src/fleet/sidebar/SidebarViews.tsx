@@ -54,7 +54,7 @@ export function SidebarViewSwitch(props: {
           aria-selected={props.view === view.id}
           onClick={() => props.onChange(view.id)}
           className={cn(
-            "flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors in-data-[fleet-touch]:min-h-10 in-data-[fleet-touch]:text-sm",
+            "flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors in-data-[fleet-touch]:min-h-10 in-data-[fleet-touch]:text-sm ipad:min-h-11 ipad:text-sm",
             props.view === view.id
               ? "bg-background text-foreground shadow-xs dark:in-data-[fleet-touch]:bg-foreground/12"
               : "text-muted-foreground hover:text-foreground",
@@ -215,7 +215,7 @@ function PinnedRow(props: {
         type="button"
         aria-label={`Unpin ${title}`}
         onClick={props.onUnpin}
-        className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground max-md:opacity-100 in-data-[fleet-touch]:size-10"
+        className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground max-md:opacity-100 in-data-[fleet-touch]:size-10 ipad:size-10 ipad:opacity-100"
       >
         <PinOffIcon className="size-3" />
       </button>

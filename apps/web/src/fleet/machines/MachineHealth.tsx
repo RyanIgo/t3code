@@ -110,7 +110,7 @@ function SidebarMachine(props: {
           type="button"
           aria-label={`${props.label}: ${stale ? "not connected right now" : health.problems.join(", ") || "fine"}`}
           onClick={props.onOpen}
-          className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-0.5 text-left text-sidebar-foreground/70 text-xs hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+          className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-0.5 text-left ipad:min-h-9 text-sidebar-foreground/70 text-xs hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
         />
       }
     >

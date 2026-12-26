@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { cn } from "~/lib/utils";
 
+import { PictureZoom } from "../touch/PictureZoom";
 import { dayLabel, webLinkLabel } from "../ticketView/waiting.logic";
 import { Linked } from "../workItems/LinkedText";
 import { imageUrl, type WorkItem } from "../workItems/workItems";
@@ -140,13 +141,13 @@ export function ReviewLead(props: {
         <figure className="flex flex-col gap-1">
           <div className="flex gap-1.5 overflow-x-auto pb-0.5">
             {shots.images.map((id) => (
-              <a key={id} href={imageUrl(id)} target="_blank" rel="noreferrer" className="shrink-0">
-                <img
-                  src={imageUrl(id)}
-                  alt={`Agent's screenshot: ${shots.text}`}
-                  className="h-28 max-w-48 rounded-md border object-cover object-top"
-                />
-              </a>
+              <PictureZoom
+                key={id}
+                src={imageUrl(id)}
+                alt={`Agent's screenshot: ${shots.text}`}
+                linkClassName="shrink-0 cursor-zoom-in"
+                className="h-28 max-w-48 rounded-md border object-cover object-top"
+              />
             ))}
           </div>
           <figcaption className="text-xs text-muted-foreground">
@@ -183,13 +184,13 @@ function ProofRow(props: { readonly proof: Proof; readonly now: Date }) {
       {proof.images.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {proof.images.map((id) => (
-            <a key={id} href={imageUrl(id)} target="_blank" rel="noreferrer">
-              <img
-                src={imageUrl(id)}
-                alt={`Screenshot: ${proof.text}`}
-                className="h-24 max-w-40 rounded-md border object-cover object-top"
-              />
-            </a>
+            <PictureZoom
+              key={id}
+              src={imageUrl(id)}
+              alt={`Screenshot: ${proof.text}`}
+              linkClassName="cursor-zoom-in"
+              className="h-24 max-w-40 rounded-md border object-cover object-top"
+            />
           ))}
         </div>
       ) : null}

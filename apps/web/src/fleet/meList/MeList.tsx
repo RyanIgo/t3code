@@ -28,6 +28,8 @@ import { useMeView } from "./useMeView";
 import { YourTurnList } from "./YourTurn";
 import { LESSONS_FLAG } from "../itemView/Testing";
 import { useReleaseFlag } from "../releaseFlags";
+import { IPAD_FLAG } from "../touch/ipad";
+import { useWaitingCount } from "./waitingCount";
 
 /**
  * A line that stays at the top of the scrolling list while its cards go by. It takes the panel's
@@ -53,7 +55,10 @@ export function MeList(props: {
   readonly onOpenLarge?: ((key: string) => void) | undefined;
 }) {
   const { computer } = props;
-  const { view, stuck, turn } = useMeView(props.rows);
+  const { view, stuck, turn, sketchesInChat } = useMeView(props.rows);
+  // One waiting number: the heading and the All and Test chips count the sketches too.
+  const ipad = useReleaseFlag(IPAD_FLAG);
+  const total = useWaitingCount();
   const lessons = useReleaseFlag(LESSONS_FLAG);
   const waitingIn = new Set(
     props.rows.flatMap((row) => (row.kind === "chat" ? [row.threadId] : [])),
@@ -108,7 +113,7 @@ export function MeList(props: {
 
   return (
     <section
-      className="isolate flex min-w-0 flex-col gap-2 bg-inherit"
+      className="isolate @container flex min-w-0 flex-col gap-2 bg-inherit"
       aria-label={computer ? "Waiting on you" : "Needs you"}
     >
       <MeHead
@@ -117,6 +122,7 @@ export function MeList(props: {
         snoozedRows={props.snoozedRows}
         title={lessons ? "Your turn" : null}
         extra={lessons ? turn.filter((row) => row.kind === "sketch").length : 0}
+        {...(ipad ? { total, chipSketches: lessons ? sketchesInChat : 0 } : {})}
       />
       {lessons ? (
         <YourTurnList rows={turn} computer={computer} openKey={openKey} openers={openers} />
@@ -234,12 +240,17 @@ function MeHead(props: {
   /** Your turn's name for the list, and the sketches it adds to the count. */
   readonly title: string | null;
   readonly extra: number;
+  /** The one waiting number, and the sketches the All and Test chips add. */
+  readonly total?: number;
+  readonly chipSketches?: number;
 }) {
   const { view, computer } = props;
   // Filter chips a thumb can hit: 44px tall, 8px apart.
   const touch = usePhoneFixes() && !computer;
   const { filter } = view;
-  const everything = view.chats.reduce((sum, chat) => sum + chat.count, 0) + props.extra;
+  const everything =
+    props.total ?? view.chats.reduce((sum, chat) => sum + chat.count, 0) + props.extra;
+  const chipSketches = props.chipSketches ?? 0;
   const pick = (chat: string | null) => setMeFilter({ ...filter, chat });
   return (
     <>
@@ -275,38 +286,41 @@ function MeHead(props: {
         aria-label="What to do"
         className={cn(
           "flex",
-          computer ? "flex-wrap gap-1.5" : "overflow-x-auto pb-0.5",
+          computer ? "flex-wrap gap-1.5 ipad:gap-2" : "overflow-x-auto pb-0.5",
           touch ? "gap-2 overscroll-x-contain" : !computer && "gap-1.5",
         )}
       >
-        {[{ word: null, n: view.total }, ...view.words].map(({ word, n }) => (
-          <button
-            key={word ?? "all"}
-            type="button"
-            aria-pressed={filter.word === word}
-            onClick={() => setMeFilter({ ...filter, word })}
-            className={cn(
-              "shrink-0 cursor-pointer rounded-full border text-xs whitespace-nowrap",
-              computer
-                ? "px-2 py-0.5"
-                : touch
-                  ? "min-h-11 touch-manipulation px-4 text-sm"
-                  : "px-3 py-1",
-              filter.word === word
-                ? "border-primary bg-primary text-primary-foreground"
-                : "bg-card text-foreground hover:bg-muted",
-            )}
-          >
-            {word === null ? "All" : NEED_WORD[word]} {n}
-          </button>
-        ))}
+        {[{ word: null, n: view.total }, ...view.words].map(({ word, n: cardCount }) => {
+          const n = word === null || word === "test" ? cardCount + chipSketches : cardCount;
+          return (
+            <button
+              key={word ?? "all"}
+              type="button"
+              aria-pressed={filter.word === word}
+              onClick={() => setMeFilter({ ...filter, word })}
+              className={cn(
+                "shrink-0 cursor-pointer rounded-full border text-xs whitespace-nowrap",
+                computer
+                  ? "px-2 py-0.5 ipad:min-h-11 ipad:px-4 ipad:text-sm"
+                  : touch
+                    ? "min-h-11 touch-manipulation px-4 text-sm"
+                    : "px-3 py-1",
+                filter.word === word
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "bg-card text-foreground hover:bg-muted",
+              )}
+            >
+              {word === null ? "All" : NEED_WORD[word]} {n}
+            </button>
+          );
+        })}
       </div>
     </>
   );
 }
 
 const PILL =
-  "flex min-w-0 cursor-pointer items-center gap-1 rounded-full border bg-card text-xs hover:bg-muted active:bg-muted";
+  "flex min-w-0 cursor-pointer items-center gap-1 rounded-full border bg-card text-xs hover:bg-muted active:bg-muted ipad:min-h-11 ipad:px-4 ipad:text-sm";
 
 /** One chat or all: a menu at a computer, a sheet on the phone. */
 function ChatFilter(props: {

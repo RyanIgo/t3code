@@ -350,7 +350,7 @@ export function NeedsAlert(props: {
         aria-label={`Needs you: ${label}`}
         onClick={() => setOpen(true)}
         className={cn(
-          "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium",
+          "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium ipad:h-11",
           count > 0
             ? "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/15"
             : "border-border bg-background text-muted-foreground hover:text-foreground",

@@ -38,6 +38,7 @@ import {
 
 import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import { linkClick } from "../fleetLinks";
+import { useTouchScreen } from "../touch/ipad";
 import { type ReviewView, useIsReview } from "../../components/review/reviewWindow";
 import { ChatPlaceLine } from "../chatPage/PlaceCrumbs";
 import {
@@ -455,13 +456,14 @@ function WorkItemsOnHub(props: {
               onePage && props.listFolded === true && "hidden",
             )}
           >
-            <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2">
+            <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2 ipad:h-14 ipad:in-data-[sidebar-state=collapsed]:ps-11">
               <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Work Items
               </span>
               <Tip tip="Create a work item (Alt+N)">
                 <Button
                   size="xs"
+                  className="ipad:h-11"
                   onClick={() => {
                     setCreating(true);
                     picked();
@@ -966,7 +968,7 @@ function ModeSwitch(props: {
               aria-checked={props.mode === mode.id}
               onClick={() => props.mode !== mode.id && props.onChange(mode.id)}
               className={cn(
-                "cursor-pointer border-r py-1 last:border-r-0",
+                "cursor-pointer border-r py-1 last:border-r-0 ipad:min-h-11 ipad:text-sm",
                 props.mode === mode.id
                   ? "bg-foreground font-medium text-background"
                   : "bg-background text-muted-foreground hover:text-foreground",
@@ -1289,6 +1291,7 @@ function ListRow(props: {
           }}
           // The open item stays open when its new status moves it to another group (#7).
           onChanged={props.active ? props.onSelect : undefined}
+          compact
         />
       </div>
       <button
@@ -2019,6 +2022,7 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
     onTextChange: setText,
     disabled: busy,
   });
+  const touch = useTouchScreen();
   const dictation = useDictation((heard) =>
     setText((current) =>
       current && !current.endsWith(" ") ? `${current} ${heard}` : current + heard,
@@ -2113,9 +2117,14 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
           }
         }}
         placeholder={
-          listening
-            ? "Listening… speak, then press the mic (or Alt+V) again"
-            : "Message the agent, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
+          // Keyboard keys mean nothing on a touch screen.
+          touch
+            ? listening
+              ? "Listening… speak, then press the mic again"
+              : "Message the agent, or paste a screenshot…"
+            : listening
+              ? "Listening… speak, then press the mic (or Alt+V) again"
+              : "Message the agent, or paste a screenshot… (Ctrl+Enter sends, Alt+V dictates)"
         }
         rows={2}
         className="mt-1"
@@ -2178,7 +2187,7 @@ function FeedbackBox(props: { readonly threadRef: ScopedThreadRef; readonly item
             onClick={() => void send()}
             disabled={busy || (!text.trim() && pictures.length === 0)}
           >
-            <SendIcon /> Send <Kbd className="ms-1">{MOD}↵</Kbd>
+            <SendIcon /> Send <Kbd className="ms-1 ipad:hidden">{MOD}↵</Kbd>
           </Button>
         </Tip>
       </div>

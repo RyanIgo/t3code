@@ -10,7 +10,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
 import { showHomeChats } from "../desktopHome/homeSidebar";
-import { useOneList } from "../needs/OneList";
+import { useWaitingCount } from "../meList/waitingCount";
 import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
@@ -39,7 +39,7 @@ export function PhoneTabBar() {
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const openRepos = useOpenReposPanel();
   // The badge is the one list's number, the same as Me, and the only number on the bar.
-  const badge = useOneList().total;
+  const badge = useWaitingCount();
   const typing = usePhoneTyping();
   const fixes = usePhoneFixes();
   // In a chat the composer owns the bottom, however the chat was opened; Quick look's

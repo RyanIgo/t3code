@@ -36,6 +36,35 @@ function Harness(props: { readonly onResize?: (width: number) => void }) {
 }
 
 describe("Sidebar", () => {
+  it("slides over the page when it is an overlay, closed until asked for and closed by a tap beside it", async () => {
+    await page.viewport(1000, 800);
+    await using screen = await render(
+      <SidebarProvider defaultOpen overlay>
+        <Sidebar collapsible="offcanvas">
+          <p>Side list</p>
+        </Sidebar>
+        <SidebarTrigger />
+      </SidebarProvider>,
+      { router: false /* no routes involved */ },
+    );
+    const sidebar = screen.container.querySelector<HTMLElement>('[data-slot="sidebar"]')!;
+    const gap = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-gap"]')!;
+    // Open on a computer by default, an overlay starts closed and never takes the page's width.
+    expect(sidebar.dataset.state).toBe("collapsed");
+    expect(gap.getBoundingClientRect().width).toBe(0);
+    await userEvent.click(
+      screen.container.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')!,
+    );
+    await vi.waitFor(() => expect(sidebar.dataset.state).toBe("expanded"));
+    expect(gap.getBoundingClientRect().width).toBe(0);
+    const beside = screen.container.querySelector<HTMLElement>(
+      'button.inset-0[aria-label="Toggle Sidebar"]',
+    );
+    expect(beside).not.toBeNull();
+    await userEvent.click(beside!);
+    await vi.waitFor(() => expect(sidebar.dataset.state).toBe("collapsed"));
+  });
+
   it("hands focus to the outside trigger when it collapses around the focused control", async () => {
     await page.viewport(1280, 800);
     await using screen = await render(<Harness />, { router: false /* no routes involved */ });
