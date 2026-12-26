@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { parseWorkItems, type WorkItem } from "../workItems/workItems";
 import { waitingAsks, waitingKicker } from "../ticketView/waiting.logic";
 import { itemLines, itemThread } from "./itemScreen.logic";
-import { itemTesting, testingLine } from "./testing.logic";
+import { itemTesting, reviewPictures, testingLine } from "./testing.logic";
 
 const at = (hour: number) => `2026-12-25T${String(hour).padStart(2, "0")}:00:00.000Z`;
 const item = (over: Record<string, unknown> = {}): WorkItem =>
@@ -81,7 +81,12 @@ describe("itemTesting (#214)", () => {
   it("an open card is his review, with its screen; a Needs changes says the agent is fixing it", () => {
     const waiting = itemTesting(item({ status: "test", comments: [card] }));
     expect(waiting.review).toEqual([
-      { id: "t1", title: "The Testing section", preview: "https://preview.example/items/214" },
+      {
+        id: "t1",
+        title: "The Testing section",
+        judge: null,
+        preview: "https://preview.example/items/214",
+      },
     ]);
     expect(testingLine(waiting)).toBe("Agents: nothing yet · Yours: 1 review");
     const failed = itemTesting(
@@ -123,5 +128,26 @@ describe("itemTesting (#214)", () => {
     });
     expect(itemLines(waiting, asks).next).toBe("You: review it below.");
     expect(waitingKicker(asks[0]!)).toMatch(/^Waiting on you · your review/);
+  });
+
+  it("a review shows the agent's latest end-to-end pictures and leads with what he judges (#217)", () => {
+    const shot = (id: string, images: string[], level = "e2e") => ({
+      id,
+      kind: "proof",
+      level,
+      by: "agent",
+      at: "2026-12-26T10:00:00.000Z",
+      text: `walked ${id}`,
+      images,
+    });
+    const judged = { ...card, judge: "Whether the restored county reads clearly" };
+    const withProofs = item({
+      comments: [shot("p1", ["a.png"]), shot("p2", ["b.png"], "code"), shot("p3", []), judged],
+    });
+    expect(reviewPictures(withProofs)).toEqual({ text: "walked p1", images: ["a.png"] });
+    expect(itemTesting(withProofs).review[0]?.judge).toBe(
+      "Whether the restored county reads clearly",
+    );
+    expect(reviewPictures(item({ comments: [card] }))).toBeNull();
   });
 });
