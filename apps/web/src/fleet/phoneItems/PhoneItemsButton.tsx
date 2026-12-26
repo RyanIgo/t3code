@@ -1,26 +1,33 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ListChecksIcon } from "lucide-react";
 
+import type { ScopedThreadRef } from "@t3tools/contracts";
+
 import { useSidebar } from "~/components/ui/sidebar";
 
+import { ArtifactsButton } from "../artifacts/ArtifactsButton";
 import { useOnHub } from "../onHub";
 import { useWorkItems } from "../workItems/workItemsStore";
 
 /** Fleet fork (#8): "Items" in a chat's header on the phone, opening its Work Items. */
-export function PhoneItemsButton(props: {
-  readonly environmentId: string;
-  readonly threadId: string;
-}) {
+export function PhoneItemsButton(props: { readonly threadRef: ScopedThreadRef }) {
   // Off the hub nothing mounts, so the header never needs the sidebar the button reads.
   return useOnHub() ? <PhoneOnlyItemsButton {...props} /> : null;
 }
 
-function PhoneOnlyItemsButton(props: {
-  readonly environmentId: string;
-  readonly threadId: string;
-}) {
+function PhoneOnlyItemsButton(props: { readonly threadRef: ScopedThreadRef }) {
   const { isMobile } = useSidebar();
-  return isMobile ? <ItemsButton {...props} /> : null;
+  if (!isMobile) return null;
+  // The narrow layout has no Chat · Artifacts · Work Items switch, so Artifacts sits beside Items.
+  return (
+    <>
+      <ArtifactsButton look="outline" threadRef={props.threadRef} />
+      <ItemsButton
+        environmentId={props.threadRef.environmentId}
+        threadId={props.threadRef.threadId}
+      />
+    </>
+  );
 }
 
 function ItemsButton(props: { readonly environmentId: string; readonly threadId: string }) {
