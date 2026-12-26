@@ -862,6 +862,7 @@ function ChatHeader(props: {
           countClassName="hidden @max-[38rem]/chat-bar:inline"
         />
         <ReviewViewSwitch
+          threadRef={props.threadRef}
           {...(props.view ? { view: props.view } : {})}
           {...(props.onView ? { onView: props.onView } : {})}
         />

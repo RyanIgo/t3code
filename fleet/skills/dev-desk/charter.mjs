@@ -43,6 +43,7 @@ export function charterPrompt(feature, { chat } = {}) {
     "Out of scope: <what this does not do, and when it might>",
     "Milestones: M1 <name> (~<hours>h) | M2 <name> (~<hours>h) | ...",
     "Assumptions, concerns, clarifications: <a few short lines; this is the risk list>",
+    "Definitions: <the terms and rules every agent on this charter works by, as Term: meaning | Rule · <name>: what it says>",
     "",
     `Status at any time: ${DESK} charter <n> status ${at}. Off: ${DESK} charter <n> off ${at} (every item stays a normal Work Item).`,
   ].join("\n");

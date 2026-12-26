@@ -225,7 +225,13 @@ export function rulesOn({ override } = {}) {
 
 // The notes document's sections only the hub's own routes change (#93): an agent's raw notes
 // write never touches them.
-export const GUARDED_SECTIONS = ["workItems", "records", "hubSettings", "accountability"];
+export const GUARDED_SECTIONS = [
+  "workItems",
+  "records",
+  "hubSettings",
+  "accountability",
+  "chatArtifacts",
+];
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 

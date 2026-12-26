@@ -268,6 +268,8 @@ import {
 } from "./projects.mjs";
 import { settleTickets, ticketOnYou } from "./ticketAsk.mjs";
 import { feedbackCounts } from "./entryHistory.mjs";
+import { chatArtifacts, setArtifactStatus } from "./chatArtifacts.mjs";
+import { deleteNote, notesAccessError, notesOf, openNotesStore, saveNote } from "./myNotes.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
 // The Dev Desk connector's own port, published by `tailscale funnel`; only connector paths answer.
@@ -399,7 +401,11 @@ function send(res, status, body, headers = {}) {
 // Open Boards listen here (Server-Sent Events) and refetch what changed instead of polling.
 const listeners = new Set();
 /** Every artifact (hub pages: reports, mockups, alignment pages). */
+// Artifact summaries kept in memory after the first read, updated on every write, so a chat's
+// Artifacts pop-up doesn't read every page's HTML.
+let artifactIndex = null;
 async function artifactSummaries() {
+  if (artifactIndex) return [...artifactIndex.values()];
   await NodeFSP.mkdir(ARTIFACT_DIR, { recursive: true, mode: 0o700 });
   const files = (await NodeFSP.readdir(ARTIFACT_DIR)).filter((f) => f.endsWith(".json"));
   const list = [];
@@ -416,6 +422,7 @@ async function artifactSummaries() {
       updatedAt: artifact.updatedAt,
     });
   }
+  artifactIndex = new Map(list.map((summary) => [summary.id, summary]));
   return list;
 }
 
@@ -750,6 +757,14 @@ async function writeArtifact(artifact) {
   const tmp = `${file}.${process.pid}.tmp`;
   await NodeFSP.writeFile(tmp, JSON.stringify(artifact), { mode: 0o600 });
   await NodeFSP.rename(tmp, file);
+  artifactIndex?.set(artifact.id, {
+    id: artifact.id,
+    title: artifact.title,
+    kind: artifact.kind,
+    thread: artifact.thread,
+    version: artifact.version,
+    updatedAt: artifact.updatedAt,
+  });
   broadcast("sheets", { id: artifact.id });
   statusChanged();
 }
@@ -849,6 +864,8 @@ const ARTIFACT_BRIDGE = `(function(){var A=window.__T3_ARTIFACT__,base=new URL(l
 function call(path,method,body){return fetch(base+path,{method:method,headers:{"content-type":"text/plain"},body:body===undefined?undefined:JSON.stringify(body)}).then(function(r){if(!r.ok)throw new Error("hub "+r.status);return r.json();});}
 function toChat(text,data){if(window.parent===window)return Promise.resolve(false);return new Promise(function(done){var id="t3a-"+(++n);function on(e){var m=e.data;if(m&&m.type==="t3-page:result"&&m.id===id){removeEventListener("message",on);done(m.ok===true);}}addEventListener("message",on);parent.postMessage({type:"t3-page:send",id:id,text:text,data:data},"*");setTimeout(function(){removeEventListener("message",on);done(false);},8000);});}
 function refresh(){return call("","GET").then(function(a){if(a.version!==A.version){location.reload();return;}if(JSON.stringify(a.state)!==JSON.stringify(A.state)){A.state=a.state;fns.forEach(function(f){f(A.state);});}}).catch(function(){});}
+var menuOn=false;addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.type==="t3-page:link-menu-on")menuOn=true;});
+document.addEventListener("contextmenu",function(e){if(!menuOn)return;var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var u;try{u=new URL(a.getAttribute("href"),location.href);}catch(x){return;}if(u.protocol!=="https:"&&u.protocol!=="http:")return;e.preventDefault();parent.postMessage({type:"t3-page:link-menu",url:u.href,x:e.clientX,y:e.clientY},"*");});
 setInterval(function(){if(document.visibilityState==="visible")refresh();},15000);document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")refresh();});
 window.t3artifact={get state(){return A.state;},id:A.id,title:A.title,intro:A.intro,app:A.app,where:A.where,submittedAt:A.submittedAt,
 save:function(value){return call("/state","POST",{data:value}).then(function(a){A.state=a.state;return a.state;});},
@@ -2431,6 +2448,110 @@ async function handleSignIn(pathname, req, res) {
     },
   );
   return true;
+}
+
+// A chat's Artifacts pop-up. GET ?thread=<id>: its charter sets and pages with their
+// statuses. POST { thread, artifact | charter, status, group? }: Rigo's page, or the chat itself
+// with its token (Reviewed only from Rigo).
+async function handleChatArtifacts(pathname, req, res, login) {
+  if (pathname !== "/fleet/chat-artifacts") return false;
+  if (req.method === "GET") {
+    const thread = new URL(req.url, "http://hub").searchParams.get("thread") ?? "";
+    if (!thread) return (send(res, 400, { error: "Name the chat: ?thread=<id>" }), true);
+    const doc = notesDocument();
+    const artifacts = (await artifactSummaries()).filter(
+      (artifact) => artifact.kind === "html" && artifact.thread?.threadId === thread,
+    );
+    const view = chatArtifacts({
+      state: doc.workItems?.[thread],
+      artifacts,
+      stored: doc.chatArtifacts?.[thread],
+      nowMs: Date.now(),
+    });
+    return (send(res, 200, view), true);
+  }
+  if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
+  const body = (await readJsonBody(req)) ?? {};
+  const rigo = rigoFrom(req);
+  if (!rigo) {
+    const untrusted = chatTrustError(req, "chat-artifacts");
+    if (untrusted) return (send(res, 403, { error: untrusted }), true);
+    const sender = senderOf(req.headers);
+    if (CHAT_TOKENS_ON && sender !== body.thread)
+      return (send(res, 403, { error: "A chat sets only its own artifacts' statuses." }), true);
+  }
+  let refused = null;
+  // A refused status changes nothing, so nothing is saved.
+  await notes.change((doc, at) => {
+    refused = setArtifactStatus(doc, body, {
+      rigo,
+      by: rigo ? "Rigo" : cleanBy(body.by, login),
+      at,
+    });
+  }, login);
+  if (refused) return (send(res, 400, { error: refused }), true);
+  return (send(res, 200, { ok: true }), true);
+}
+
+// Rigo's notes, only for his signed-in page (myNotes.mjs says why and where they live).
+const myNotes = openNotesStore(DATA_ROOT);
+async function handleMyNotes(pathname, req, res) {
+  if (pathname !== "/fleet/my-notes" && !pathname.startsWith("/fleet/my-notes/")) return false;
+  const refused = notesAccessError({
+    passwordSet: Boolean(rigoAuth.hash),
+    signedIn: rigoSignedIn(req),
+    sender: senderOf(req.headers),
+    token: chatTokenOf(req.headers),
+  });
+  if (refused) {
+    log("refused notes read", { path: pathname, sender: senderOf(req.headers) });
+    return (send(res, 403, { error: refused }), true);
+  }
+  const url = new URL(req.url, "http://hub");
+  const image = pathname.match(/^\/fleet\/my-notes\/images(?:\/([\w.]+))?$/);
+  if (image && req.method === "POST" && !image[1]) {
+    const body = JSON.parse(await readBody(req, Math.ceil(5 * 1024 * 1024 * 1.4)));
+    const stored = await myNotes.addImage(Buffer.from(String(body?.data ?? ""), "base64"));
+    return (send(res, stored.error ? 413 : 200, stored), true);
+  }
+  if (image && req.method === "GET" && image[1]) {
+    const found = await myNotes.readImage(image[1]);
+    if (!found) return (send(res, 404, { error: "not-found" }), true);
+    res.writeHead(200, {
+      "content-type": found.mime,
+      "content-length": found.bytes.length,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    });
+    res.end(found.bytes);
+    return true;
+  }
+  if (pathname !== "/fleet/my-notes") return (send(res, 404, { error: "not-found" }), true);
+  if (req.method === "GET") {
+    const thread = url.searchParams.get("thread");
+    res.setHeader("cache-control", "private, no-store");
+    return (send(res, 200, { notes: notesOf(myNotes.read(), thread || null) }), true);
+  }
+  if (req.method === "POST") {
+    const body = (await readJsonBody(req)) ?? {};
+    const at = new Date().toISOString();
+    const outcome = await myNotes.change((store) => saveNote(store, body, { at }));
+    return (send(res, outcome.error ? 400 : 200, outcome), true);
+  }
+  if (req.method === "DELETE") {
+    const id = url.searchParams.get("id") ?? "";
+    let orphans = [];
+    const outcome = await myNotes.change((store) => {
+      const gone = deleteNote(store, id);
+      if (gone === null) return { error: "No such note." };
+      orphans = gone;
+      return { ok: true };
+    });
+    for (const image of orphans) await myNotes.removeImage(image);
+    return (send(res, outcome.error ? 404 : 200, outcome), true);
+  }
+  return (send(res, 405, { error: "method-not-allowed" }), true);
 }
 
 const fromHubPage = (req) =>
@@ -4034,6 +4155,8 @@ const server = NodeHttp.createServer(async (req, res) => {
     }
     if (await handleArtifacts(pathname, req, res, login, owner)) return;
     if (owner && (await handleSignIn(pathname, req, res))) return;
+    if (owner && (await handleChatArtifacts(pathname, req, res, login))) return;
+    if (owner && (await handleMyNotes(pathname, req, res))) return;
     const retired =
       req.method === "GET" && retiredPageForward(pathname, new URL(req.url, "http://hub").search);
     if (retired) {
