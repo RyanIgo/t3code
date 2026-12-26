@@ -13,6 +13,14 @@ import { setMeFilter } from "./meFilter";
 import { MeList } from "./MeList";
 import { NO_FILTER } from "./meList.logic";
 
+// Release flags this list reads: off unless a test turns one on.
+const flags = vi.hoisted(() => new Set<string>());
+vi.mock("../releaseFlags", async (original) => ({
+  ...(await original<typeof import("../releaseFlags")>()),
+  useReleaseFlag: (name: string) => flags.has(name),
+}));
+const LESSONS = "a8d60581af85";
+
 const need = (id: string, fields: Partial<Need> = {}): Need => ({
   id,
   threadId: "t1",
@@ -102,6 +110,7 @@ async function hub(
   return {
     posted,
     [Symbol.dispose]: () => {
+      flags.clear();
       vi.unstubAllGlobals();
       localStorage.clear();
       setMeFilter(NO_FILTER);
@@ -456,4 +465,86 @@ it("lists an item an agent left waiting on Rigo with nothing asked (#206)", asyn
     .element(row.getByText(/Precon: charters · Waiting on you .*nothing asked/))
     .toBeVisible();
   await expect.element(row.getByText("“Rigo's approval of charter #8”")).toBeVisible();
+});
+
+it("is one Your turn list, the most blocked first, each saying what it unblocks (#217)", async () => {
+  flags.add(LESSONS);
+  const stopped = need("stopped", {
+    threadId: "t2",
+    chat: "Precon: close out",
+    app: "Precon",
+    item: { id: "i7", number: 7, title: "Leveling export" },
+    type: "blocking",
+    kind: "stuck",
+    text: "Which sheet does the export start from?",
+  });
+  using _stub = await hub([CHOICES, stopped], TESTS, {
+    review: [
+      {
+        id: "t1:i4:c1",
+        threadId: "t1",
+        environmentId: "e1",
+        chat: "Materials: bulk edit",
+        app: "Materials",
+        item: { id: "i4", number: 4, title: "Bulk edit for requisitions" },
+        kind: "test",
+        card: "c1",
+        text: "Bulk edit\n1. Open requisition 12",
+        judge: "Whether the bulk edit bar reads clearly next to the grid",
+        where: null,
+        build: null,
+        link: null,
+        pass: null,
+        at: "2026-12-17T09:00:00.000Z",
+      },
+      {
+        id: "t1:i5:m1",
+        threadId: "t1",
+        environmentId: "e1",
+        chat: "Materials: bulk edit",
+        app: "Materials",
+        item: { id: "i5", number: 5, title: "Yard view" },
+        kind: "mockup",
+        card: "m1",
+        text: "Mark the yard view sketch https://hub.example/a/abc123def456",
+        where: null,
+        build: null,
+        link: "https://hub.example/a/abc123def456",
+        pass: null,
+        at: "2026-12-17T09:30:00.000Z",
+      },
+    ],
+    stuck: [
+      {
+        id: "t7:i9",
+        threadId: "t7",
+        environmentId: "e1",
+        chat: "Warehouse: nightly sync",
+        app: "Warehouse",
+        item: { id: "i9", number: 9, title: "Retry failed loads" },
+        since: "2026-12-17T08:00:00.000Z",
+      },
+    ],
+  });
+  await using screen = await render(list());
+  await expect.element(screen.getByRole("heading", { name: /^Your turn/ })).toBeVisible();
+  const turn = screen.getByRole("list", { name: "Your turn" });
+  const rows = turn.getByRole("listitem");
+  await expect.element(rows.nth(0).getByText("Agent stopped")).toBeVisible();
+  await expect
+    .element(rows.nth(0).getByText("Precon: close out · #7 Leveling export"))
+    .toBeVisible();
+  await expect
+    .element(rows.nth(1).getByText("Whether the bulk edit bar reads clearly next to the grid"))
+    .toBeVisible();
+  await expect
+    .element(rows.nth(1).getByText(/Shipping #4 Bulk edit for requisitions/))
+    .toBeVisible();
+  await expect.element(rows.nth(2).getByText(/Building #5 Yard view/)).toBeVisible();
+  await expect.element(rows.nth(2).getByRole("link", { name: /Open the sketch/ })).toBeVisible();
+  await expect
+    .element(rows.nth(3).getByText(/Unblocks:.*What the yard sees on Monday/))
+    .toBeVisible();
+  // Stuck with an agent is the auditor's now, not on his list.
+  await expect.element(screen.getByText(/Stuck with an agent/)).not.toBeInTheDocument();
 });
