@@ -50,6 +50,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "fb399cfc7faa": {
+      "stage": "dev",
+      "what": "The chat and item line above each Your turn card opens its work item",
+      "item": "#225 Your turn cards open their work item from the top line"
     }
   }
 }

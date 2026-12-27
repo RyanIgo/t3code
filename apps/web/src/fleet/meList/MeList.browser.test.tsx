@@ -420,3 +420,17 @@ it("counts a sketch in Your turn's number and on the All and Test chips alike", 
   await expect.element(chips.getByRole("button", { name: "All 2" })).toBeVisible();
   await expect.element(chips.getByRole("button", { name: "Test 1" })).toBeVisible();
 });
+
+it("opens a card's work item from the line above it (#225)", async () => {
+  using _stub = await hub([CHOICES], []);
+  flags.add("fb399cfc7faa");
+  await using screen = await render(list());
+  const rows = screen.getByRole("list", { name: "Your turn" }).getByRole("listitem");
+  await expect
+    .element(
+      rows
+        .nth(0)
+        .getByRole("button", { name: "Materials: bulk edit · #4 Bulk edit for requisitions" }),
+    )
+    .toBeVisible();
+});
