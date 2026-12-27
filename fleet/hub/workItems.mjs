@@ -1435,7 +1435,9 @@ function changeItemsOnce(current, body, context) {
   if (confirmGap) return { error: confirmGap };
   // An ask or review reaches Rigo with its context lines, or not at all.
   const unexplained =
-    hubFlags.askContext === true && isAgent(by) && needsContext(body) ? contextGap(body) : null;
+    hubFlags.askContextRules === true && isAgent(by) && needsContext(body)
+      ? contextGap(body)
+      : null;
   if (unexplained) return { error: unexplained };
   // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
   // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.
@@ -1453,6 +1455,12 @@ function changeItemsOnce(current, body, context) {
       op === "create" &&
       role !== "rigo" &&
       String(state.record ?? "").split("|")[1] === "frontend";
+    // A proposal says what led to it; the hub builds what Allow starts.
+    const unled =
+      proposal && hubFlags.askContextRules === true
+        ? contextGap({ ...body, changes: "Allow creates the item" })
+        : null;
+    if (unled) return { error: unled };
     if (verdict?.ask || proposal)
       return askRigoFirst(state, body, {
         at,
@@ -1462,6 +1470,7 @@ function changeItemsOnce(current, body, context) {
         item: findItem(state, body?.item) ?? null,
         proof,
         repo,
+        background: proposal ? proposalBackground(state, body) : null,
       });
     if (op === "auditor-request") {
       // Rigo's own: the chat named (or, from his Allow, the chat that asked) becomes the auditor.
@@ -1885,6 +1894,7 @@ function changeItemsOnce(current, body, context) {
       comment.preview = target.preview;
       comment.pass = optional(body.pass, MAX.field);
       Object.assign(comment, cardContext(body));
+      if (body.changes) comment.changes = clip(body.changes, 300);
       const checked = cardCheck(body, {
         preview: target.preview,
         where: body.where,
@@ -2484,7 +2494,14 @@ function changeItemsOnce(current, body, context) {
       test.preview = target.preview;
       setPostRelease(test, productionHosts, testHosts);
       if ("pass" in body) test.pass = optional(body.pass, MAX.field);
+      const unexplained =
+        hubFlags.askContextRules === true
+          ? contextGap({ ...test, ...cardContext(body), changes: body.changes ?? test.changes })
+          : null;
+      if (unexplained) return { error: unexplained };
       Object.assign(test, cardContext(body));
+      if (body.changes) test.changes = clip(body.changes, 300);
+      if (hubFlags.askContext === true) withWhere(test, whereItSits(item, state.items));
       test.editedAt = at;
     }
     settleStatus(item);
@@ -3153,7 +3170,19 @@ function filedEntries(state, body, { id, at }) {
   return { item, entries };
 }
 
-/** the hub's own context line on what an agent filed for Rigo: where it sits. */
+/** A Front-end proposal's background: where the new item would sit, then what led to it. */
+function proposalBackground(state, body) {
+  const planned = {
+    number: state.nextNumber,
+    title: clip(body.title, MAX.title),
+    details: body.details,
+  };
+  const entry = cardContext(body);
+  withWhere(entry, whereItSits(planned, state.items));
+  return entry.background;
+}
+
+/** The hub's own context line on what an agent filed for Rigo: where it sits. */
 function addWhere(state, body, { id, at }) {
   const { item, entries } = filedEntries(state, body, { id, at });
   const where = whereItSits(item, state.items, { general: body.op === "ask-general" });
@@ -3164,13 +3193,14 @@ function addWhere(state, body, { id, at }) {
  * #93: an op an agent may run only with Rigo's OK. It waits as an Allow / Decline ask on his
  * Needs you list (a chat ask carrying the op); it runs, as his, when he taps Allow.
  */
-function askRigoFirst(state, body, { at, id, actor, item, proof, repo }) {
+function askRigoFirst(state, body, { at, id, actor, item, proof, repo, background = null }) {
   state.chatAsks ??= [];
   const pendingBody =
     body.op === "auditor-request" ? { ...body, thread: actor ?? body.thread } : { ...body };
   delete pendingBody.by;
   delete pendingBody.why;
   delete pendingBody.rec;
+  delete pendingBody.background;
   const fields = allowFields(body, { item, proof, repo, items: itemNumbers(state) });
   if (fields.error) return { error: fields.error };
   const same = openChatAsks(state).find(
@@ -3204,6 +3234,7 @@ function askRigoFirst(state, body, { at, id, actor, item, proof, repo }) {
     changes: fields.changes,
     links: fields.links,
     ...(fields.item ? { item: fields.item } : {}),
+    ...(background ? { background } : {}),
   };
   state.chatAsks = [...state.chatAsks, entry].slice(-MAX_CHAT_ASKS);
   touch(state, null, at, "agent");

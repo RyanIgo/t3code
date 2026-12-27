@@ -5,9 +5,9 @@
 import { milestoneOf } from "./charters.mjs";
 import { isAskWrite } from "./plainAsks.mjs";
 
-/** Whether this write reaches Rigo and so needs its context: an ask, a block, a review. */
+/** Whether this write reaches Rigo and so needs its context: an ask, a block, a review, a card. */
 export function needsContext(body) {
-  if (body?.op === "comment" && body.kind === "review") return true;
+  if (body?.op === "comment" && (body.kind === "review" || body.kind === "test")) return true;
   return isAskWrite(body);
 }
 

@@ -447,39 +447,9 @@ const REVIEW_FORM =
 const ITEM_REF = /#\d+\b/;
 const CARD_WAITING = /\btest card\b|\bto (?:test|review)\b/i;
 
-// "Doing: <the change> · on #<item> (<milestone>)", the reply's very last line.
-const DOING_LINE = /^\s*(?:[-*•]\s+)?(?:\*\*)?doing(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.*)$/i;
-const DOING_FORM = /^(?:nothing\b.*|.+\s·\s+on\s+#\d+\b.*)$/i;
-
-/** The reply without its closing Doing line, so the Next line above it is read as before. */
-function withoutDoing(reply) {
-  const lines = String(reply ?? "")
-    .trimEnd()
-    .split("\n");
-  return DOING_LINE.test(lines.at(-1) ?? "") ? lines.slice(0, -1).join("\n") : String(reply ?? "");
-}
-
-/**
- * What is wrong with the reply's closing Doing line: "missing" (the last line isn't one),
- * "unclear" (not "<the change> · on #<item> (<milestone>)", nor "nothing …") or null. An empty
- * reply is left alone.
- */
-export function doingLineProblem(reply) {
-  const text = String(reply ?? "").trim();
-  if (!text) return null;
-  const last = DOING_LINE.exec(text.split("\n").at(-1) ?? "");
-  if (!last) return "missing";
-  return DOING_FORM.test(withoutMarkdown(last[1]).trim()) ? null : "unclear";
-}
-
-const DOING_FORMS = [
-  'End the reply with one last line: "Doing: <the change in plain words> · on #<item> (<milestone>)", e.g. "Doing: the item opens from the line above each card · on #225 (Your turn, M1)". Leave out the milestone when the item has none.',
-  'With nothing under way: "Doing: nothing until you say". Keep working after it; don\'t wait for a reply.',
-].join("\n");
-
 /** Where the reply's Next line starts in its last non-empty paragraph, or null. */
 function nextLineAt(reply) {
-  const paragraphs = withoutDoing(reply)
+  const paragraphs = String(reply ?? "")
     .trim()
     .split(/\n\s*\n/)
     .filter((part) => part.trim());
@@ -546,7 +516,7 @@ export function nextLineProblem({ reply, backed = null }) {
 const NEXT_FORMS = [
   'End the reply with a last paragraph that starts "Next:" and prompts Rigo in one of three ways:',
   '(a) a Work Item for him to review or test: "Next: test #<n> <title> on the preview";',
-  `(b) the item this work ties back to and what you're doing: "Next: #<n> <title>: <what I'm doing>, you'll hear when <when>" (only while a helper or release you started is running);`,
+  `(b) the item this work ties back to and what you're doing: "Next: #<n> <title> (<milestone>): <what I'm doing>, you'll hear when <when>" (leave out the milestone when the item has none; only while a helper or release you started is running, or the milestone you build yourself);`,
   '(c) when nothing is in flight: "Next: Our current work items are done. How would you like me to proceed?", optionally offering the top New item ("Start #<n> <title>? (rec: …)").',
 ].join("\n");
 
@@ -569,7 +539,6 @@ export function stopHookDecision({
   parent = null,
   filed = null,
   nextLine = null,
-  doingLine = null,
 }) {
   if (!threadId || input?.stop_hook_active) return null;
   const older = asksToRemind({ asks, startedAt, rigoSpokeAt });
@@ -588,8 +557,7 @@ export function stopHookDecision({
       });
   // With the hub's flag on (`nextLine` from its /fleet/asks answer).
   const next = nextLine?.on && !helper ? nextLineProblem({ reply, backed: nextLine.backed }) : null;
-  const doing = doingLine?.on && !helper ? doingLineProblem(reply) : null;
-  if (older.length === 0 && unfiled.length === 0 && !next && !doing) return null;
+  if (older.length === 0 && unfiled.length === 0 && !next) return null;
   const reason = [];
   if (unfiled.length > 0)
     reason.push(
@@ -616,10 +584,6 @@ export function stopHookDecision({
       `${lead()}: your Next line says work is under way, but no helper or release is running for this chat, so nothing will bring it back. Start what backs it (a helper, or a scheduled task named on the line), or use another form.`,
       NEXT_FORMS,
     );
-  if (doing === "missing")
-    reason.push(`${lead()}: your reply doesn't end with its Doing line.`, DOING_FORMS);
-  if (doing === "unclear")
-    reason.push(`${lead()}: your Doing line isn't in its form.`, DOING_FORMS);
   reason.push("Then finish; don't mention this check.");
   return { decision: "block", reason: reason.join("\n") };
 }

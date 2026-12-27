@@ -42,6 +42,7 @@ import {
   isCharter,
   milestonesOf,
   scopeAddLine,
+  scopeAddQuestion,
   withScopeAdd,
   skepticBrief,
 } from "./charter.mjs";
@@ -436,7 +437,6 @@ async function asks(options) {
       parent = null,
       filed = null,
       nextLine = null,
-      doingLine = null,
     } = await response.json();
     const list = Array.isArray(open) ? open : [];
     if (input.stop_hook_active) {
@@ -495,7 +495,6 @@ async function asks(options) {
       parent,
       filed,
       nextLine,
-      doingLine,
     });
     if (decision) {
       // #76: record what this check reminded of, so it (and the hub's settle check) stays quiet
@@ -1062,7 +1061,7 @@ async function items(sub, allArgs) {
   items update <#n> [--title "…"] [--type bug|fix|feature] [--details "…"] [--link <url>]
   items note <#n> "<text>"                      # what you did, with the link to look at
   items note <#n> "<one concrete next step>" --chat <its chat> --nudge   # #221: from another chat, wakes the chat that owns a stuck item once (at most every 12 hours)
-  items test <#n> "<what to check>" --judge "<one sentence: what Rigo is judging>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--lands "<where the link ends>"] [--pass "<what passing looks like>"] [--why "<what a Pass unblocks>"] [--background "<line> | <line> | <line>"] [--minutes <about how long>] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
+  items test <#n> "<what to check>" --judge "<one sentence: what Rigo is judging>" --build <commit sha> --preview <the exact screen> --see "<text on that screen>" [--see "<more>"] [--lands "<where the link ends>"] [--pass "<what passing looks like>"] [--why "<what a Pass unblocks>"] [--background "<line> | <line> | <line>"] [--changes "<what his Pass starts>"] [--minutes <about how long>] [--where phone|computer] [--signin] [--replace <card id>]   # opens the link, requires each --see text, takes the picture, then posts. Layout: a title line, then one numbered step per line (max 6), no links; title or step 1 names the example, in a --see text's words; --pass as "- " bullets
     # --lands: only when the app uses up or rewrites the link's values (?open=7 goes away); same host, never a general page
     # can't be opened from here (another app's login, Excel): --unchecked "<why>" instead of --see. A home or list page that is itself the thing tested (also the fleet's left panel, Home's Me list): --screen "<why>". --signin adds the sign-in step
   items preview-chat <thread id> --preview <the preview's address>   # #217: copy a chat on another machine (or newer than the preview's data) into the preview, read-only, so a review about it can show it. Can't? say so on the card: items test … --cant-show "<what the preview can't show>"
@@ -1082,7 +1081,7 @@ async function items(sub, allArgs) {
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer] [--type blocking|question|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<what you recommend>"] [--changes "<what the answer changes>"]   |   items unblock <#n>
     # #107 Needs you types: blocking (you can't go on), question (a choice), pre-release (approve or acknowledge before it ships), post-release (test once live: stays hidden until the item's deploy is live). Defaults: block = blocking, ask = question.
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
-  items charter "<feature>" | charter <#n> status|off | charter <#n> add "<what>" --to M<n> --effect "<schedule effect>" [--rec Accept|Move|Drop]   # pilot: the charter prompt for a long-term feature (one item in this chat, milestones point to it); add: a proposed scope line in its plan, Rigo accepts, moves or drops it; status in a manager and a technical view, with agent and review times; off keeps every item
+  items charter "<feature>" | charter <#n> status|off | charter <#n> add "<what>" --to M<n> --effect "<schedule effect>" [--rec Accept|Move|Drop] [--background "<what led to it> | <more>"]   # pilot: the charter prompt for a long-term feature (one item in this chat, milestones point to it); add: a proposed scope line in its plan, Rigo accepts, moves or drops it; status in a manager and a technical view, with agent and review times; off keeps every item
   items skeptic <#n>   # pilot: the skeptic's brief for a charter (before work) or a milestone (after its merge); start it as a background child; advises, never blocks
   items plan <#n> [off]   # off: drop the plan (Rigo's text stays), back to the usual brief. Without off: the dev thread's planning prompt: split the item into deliverables with checks a helper runs itself, settle Rigo's questions first, save the plan in the item's details; items brief then tells the helper to work it to the end
   items evaluate <#n> --build <merged sha> [--worktree <path>] [--dev <dev branch>]   # pilot: a planned item's evaluator brief; start it as a background child after the helper merges. Read-only, one shot, no gate
@@ -1730,6 +1729,20 @@ async function items(sub, allArgs) {
       if (!what || !/^M\d+$/.test(options.to ?? ""))
         fail(`items charter <#n> add "<what>" --to M<n> --effect "<schedule effect>"\n${usage}`);
       const line = scopeAddLine(what, { to: options.to, effect: options.effect });
+      // The question and the plan line land together or not at all: ask first, and take the
+      // question back if the line can't be saved.
+      const question = scopeAddQuestion(item, what, {
+        to: options.to,
+        effect: options.effect,
+        rec: options.rec,
+        background: options.background ? backgroundLines(options.background) : null,
+      });
+      const asked = await call(path, {
+        method: "POST",
+        body: JSON.stringify({ ...question, by: "agent", actor }),
+      });
+      if (asked.status !== 200)
+        fail(`Nothing was added: ${asked.body?.error ?? `the hub answered ${asked.status}`}.`);
       const added = await call(path, {
         method: "POST",
         body: JSON.stringify({
@@ -1740,31 +1753,25 @@ async function items(sub, allArgs) {
           actor,
         }),
       });
-      if (added.status !== 200) fail(added.body?.error ?? `The hub answered ${added.status}.`);
-      const asked = await call(path, {
-        method: "POST",
-        body: JSON.stringify({
-          op: "comment",
-          item: ref,
-          kind: "question",
-          text: `Add ${what} to ${options.to}? Schedule: ${options.effect || "no change"}.`,
-          options: [
-            `Accept: it joins ${options.to}`,
-            "Move: say which milestone",
-            "Drop: leave it out",
-          ],
-          type: "question",
-          rec: options.rec || "Accept",
-          why: "Rigo decides what joins the plan.",
-          changes: `Accept puts it in ${options.to} and moves the schedule as stated.`,
-          by: "agent",
-          actor,
-        }),
-      });
-      if (asked.status !== 200)
+      if (added.status !== 200) {
+        const askedId = asked.body?.comment?.id;
+        const undone = askedId
+          ? await call(path, {
+              method: "POST",
+              body: JSON.stringify({
+                op: "withdraw-question",
+                item: ref,
+                question: askedId,
+                reason: "the plan line couldn't be saved",
+                by: "agent",
+                actor,
+              }),
+            })
+          : null;
         fail(
-          `The line is in the plan, but the question failed: ${asked.body?.error ?? asked.status}. Ask it with items ask ${item.number}.`,
+          `Nothing was added: ${added.body?.error ?? `the hub answered ${added.status}`}.${undone?.status === 200 ? " The question was taken back." : ` Take the question back with items unask ${item.number} ${askedId ?? "<id>"}.`}`,
         );
+      }
       return say(`Proposed on charter #${item.number}'s plan: ${line}`);
     }
     if (positional[1] === "off") {
@@ -1900,6 +1907,8 @@ async function items(sub, allArgs) {
       type: positional[0],
       title: positional.slice(1).join(" "),
       details: options.details,
+      // A Front-end chat's item waits as Rigo's Allow ask: it shows what happened so far.
+      ...context(),
       area: options.area,
       link: options.link,
     }),
@@ -1943,6 +1952,7 @@ async function items(sub, allArgs) {
             ...(options.where ? { where: options.where } : {}),
             ...(options.build ? { build: options.build } : {}),
             ...(options.preview ? { preview: options.preview } : {}),
+            ...(options.changes ? { changes: options.changes } : {}),
             ...context(),
           }
         : {
@@ -1956,6 +1966,7 @@ async function items(sub, allArgs) {
             ...(options.judge ? { judge: options.judge } : {}),
             ...(options["cant-show"] ? { cantShow: options["cant-show"] } : {}),
             ...(options.where ? { where: options.where } : {}),
+            ...(options.changes ? { changes: options.changes } : {}),
             ...context(),
           },
     // a mockup or sheet for Rigo to mark waits in his review queue, not Needs you.

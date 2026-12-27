@@ -68,7 +68,7 @@ export function settleTickets(doc, at) {
  * ({ text, options, rec, changes, why }) is filed on its chat's Agent asks; without one, a chat
  * already asking him keeps it "you"; otherwise the line becomes a step and the state stays.
  */
-export function ticketOnYou(doc, id, change, at, newId) {
+export function ticketOnYou(doc, id, change, at, newId, { hubFlags = {} } = {}) {
   const ticket = doc.tickets?.[id];
   if (!ticket) return { error: "no such ticket" };
   const { ask, ...rest } = change;
@@ -92,7 +92,7 @@ export function ticketOnYou(doc, id, change, at, newId) {
         ...(ask.why ? { why: ask.why } : {}),
         ...(ask.background ? { background: ask.background } : {}),
       },
-      { at, by: "agent", id: newId, actor: chat, owner: chat },
+      { at, by: "agent", id: newId, actor: chat, owner: chat, hubFlags },
     );
     if (filed.error) return { error: filed.error };
     doc.workItems ??= {};

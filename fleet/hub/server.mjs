@@ -36,7 +36,13 @@ import {
   replyFinding,
   stillOpen,
 } from "./findingRoutes.mjs";
-import { activeCheckInTimes, charterSpans, checkinChats, planCheckin } from "./charters.mjs";
+import {
+  activeCheckInTimes,
+  buildsMilestone,
+  charterSpans,
+  checkinChats,
+  planCheckin,
+} from "./charters.mjs";
 import { earlyFinishes, planCheckInAlerts, withCheckIns } from "./checkIns.mjs";
 import { fridaySummary } from "./fridaySummary.mjs";
 import { idleItemsChats, planIdleItems } from "./idleItems.mjs";
@@ -3953,8 +3959,6 @@ async function handleProjects(pathname, req, res, login) {
       ...(parent ? { parent } : {}),
       // Each thing filed for Rigo from this chat, so the check matches a reply line by line.
       filed: filedForRigo(doc?.workItems?.[threadId], Date.now()),
-      // Ask for a Doing line at the very end of each reply.
-      doingLine: { on: HUB_FLAGS.askContext },
       // Ask for a Next line, and whether a helper or release backs one that names work under way.
       nextLine: {
         on: true,
@@ -3966,6 +3970,7 @@ async function handleProjects(pathname, req, res, login) {
             threads: threadIndex(reportsNow(), Date.now()),
           }),
           deploys: doc.workItems?.[threadId]?.deploys ?? [],
+          building: buildsMilestone(doc.workItems?.[threadId]?.items),
         }),
       },
       // #98 gap 8: release batches already on Rigo's list for his Approve; a reply line about
@@ -4274,7 +4279,7 @@ async function handleProjects(pathname, req, res, login) {
         : (doc, at) => addBacklogItem(doc, { ...body, app }, at, newId),
     tickets: itemId
       ? body?.state === "you"
-        ? (doc, at) => ticketOnYou(doc, itemId, body, at, newId)
+        ? (doc, at) => ticketOnYou(doc, itemId, body, at, newId, { hubFlags: HUB_FLAGS })
         : (doc, at) => updateTicket(doc, itemId, body, at, newId)
       : (doc, at) => addTicket(doc, { ...body, app }, at, newId),
   };

@@ -44,7 +44,7 @@ desk items status <#n> agent|test                 # added → sorted → agent �
 desk items status <#n> waiting|parked "<reason>"   # refused while a question to Rigo is open on it (#115): unask/unblock it first, or leave the item where he sees it
 desk items progress <#n> planned|helper|building|merged "<one line>" [--stands "<line> | <line>"] [--next "<what Rigo does next>"] [--asked "<line> | <line>"]   # merged: "<sha>: <what>"; helper part: "<chat id>: <part>"
 desk items note <#n> "Fixed in <sha>: <what to look at, link>"
-desk items test <#n> "<what to check>" --build <sha> --preview <url> --pass "<what passing looks like>" [--where phone|computer] [--replace <card id>]
+desk items test <#n> "<what to check>" --build <sha> --preview <url> --pass "<what passing looks like>" --why "<what this is>" --background "<so far> | <more>" --changes "<what his Pass starts>" [--where phone|computer] [--replace <card id>]
 desk items withdraw <#n> <card id> "<why>"
 desk items review <#n> mockup|sheet "<what to mark>" --link <hub page url> --why "<what this is>" --background "<so far> | <more>" --changes "<what his marks start>" [--where phone|computer]   # #109: Rigo's review queue, not Needs you; marks sent on the page close it
 desk items review-done <#n> <card id> "<why>"   # #109: take a mockup or sheet out of the queue (replaced, or marked another way)

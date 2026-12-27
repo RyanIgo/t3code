@@ -339,10 +339,12 @@ const OPEN_DEPLOY = new Set(["requested", "running"]);
 
 /**
  * Whether something runs for the chat that will bring a promised follow-up back: one of its
- * helpers (howItWorks.mjs helpersOf) is running, or a release of its own is under way.
+ * helpers (howItWorks.mjs helpersOf) is running, a release of its own is under way, or it builds
+ * one of its charter's milestones itself.
  */
-export function nextBacked({ helpers = [], deploys = [] } = {}) {
+export function nextBacked({ helpers = [], deploys = [], building = false } = {}) {
   return (
+    building ||
     helpers.some((helper) => helper?.run?.state === "running") ||
     deploys.some((deploy) => OPEN_DEPLOY.has(deploy?.status))
   );

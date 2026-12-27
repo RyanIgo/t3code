@@ -59,6 +59,31 @@ export function scopeAddLine(what, { to, effect, at = new Date() }) {
   return `- ${SHORT_DATE.format(new Date(at))} PROPOSED: add ${what} to ${to} · schedule: ${effect || "no change"} · Rigo: accept, move or drop`;
 }
 
+/**
+ * Rigo's question on a scope add, with its context lines: what led to it (`background`, else the
+ * charter and the milestone it would join) and what each answer starts.
+ */
+export function scopeAddQuestion(charter, what, { to, effect, rec, background = null }) {
+  const led = background?.length
+    ? background
+    : [
+        `Charter #${charter.number} ${charter.title}: a scope add was proposed for ${to}`,
+        `Schedule effect: ${effect || "no change"}`,
+      ];
+  return {
+    op: "comment",
+    item: `#${charter.number}`,
+    kind: "question",
+    text: `Add ${what} to ${to}? Schedule: ${effect || "no change"}.`,
+    options: [`Accept: it joins ${to}`, "Move: say which milestone", "Drop: leave it out"],
+    type: "question",
+    rec: rec || "Accept",
+    why: "Rigo decides what joins the plan.",
+    background: led,
+    changes: `Accept puts it in ${to} and moves the schedule as stated.`,
+  };
+}
+
 /** Puts `line` under the plan's "Scope adds:" heading (added at the end when missing). */
 export function withScopeAdd(details, line) {
   const lines = String(details ?? "").split("\n");

@@ -11,6 +11,7 @@ import {
   milestoneLabel,
   milestonesOf,
   scopeAddLine,
+  scopeAddQuestion,
   skepticBrief,
   withScopeAdd,
 } from "./charter.mjs";
@@ -153,5 +154,32 @@ describe("charters", () => {
   it("#228: an item's milestone label comes from its title", () => {
     expect(milestoneLabel(m1)).toBe("M1");
     expect(milestoneLabel(other)).toBe(null);
+  });
+});
+
+describe("a scope add's question carries its context lines", () => {
+  const charter = { number: 226, title: "Rework the feedback cycle" };
+
+  it("says what led to it and what Accept starts, so the hub takes it with its context rules on", () => {
+    const question = scopeAddQuestion(charter, "bid exports", { to: "M3", effect: "+1 day" });
+    expect(question).toMatchObject({
+      op: "comment",
+      item: "#226",
+      kind: "question",
+      why: "Rigo decides what joins the plan.",
+      changes: "Accept puts it in M3 and moves the schedule as stated.",
+      background: [
+        "Charter #226 Rework the feedback cycle: a scope add was proposed for M3",
+        "Schedule effect: +1 day",
+      ],
+    });
+  });
+
+  it("takes the agent's own background when given", () => {
+    const question = scopeAddQuestion(charter, "bid exports", {
+      to: "M3",
+      background: ["27 Dec: Rigo asked for it in the chat"],
+    });
+    expect(question.background).toEqual(["27 Dec: Rigo asked for it in the chat"]);
   });
 });

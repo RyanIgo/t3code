@@ -47,6 +47,18 @@ export function milestoneOf(item, items) {
   };
 }
 
+/**
+ * Whether the chat builds one of its charter's milestones itself: an item of a charter, with the
+ * agent and its latest check-in "building". That backs a Next line saying work is under way.
+ */
+export const buildsMilestone = (items) =>
+  (items ?? []).some(
+    (item) =>
+      item.status === "agent" &&
+      item.progress?.stage === "building" &&
+      milestoneOf(item, items) !== null,
+  );
+
 const startOf = (item) =>
   (item.comments ?? []).find((c) => c.by === "agent" && /^building:/.test(c.text ?? ""))?.at ??
   null;
