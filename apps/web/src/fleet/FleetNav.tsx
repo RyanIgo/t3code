@@ -21,6 +21,7 @@ import type { ComponentType, ReactNode } from "react";
 import { type FleetNavItem, useFleetNav } from "./fleetNavData";
 import { QuickTicketButton } from "./quickTicket/QuickTicketButton";
 import { SignInButton } from "./signIn/SignInButton";
+import { YourTurnCount } from "./yourTurn/YourTurnDrawer";
 
 const ICONS: Record<string, ReactNode> = {
   home: <HomeIcon />,
@@ -73,6 +74,7 @@ export function FleetHeaderLinks() {
   // Fleet fork: + Ticket sits with the hub links (only on the hub).
   return shown ? (
     <>
+      {desktop ? <YourTurnCount /> : null}
       <QuickTicketButton />
       {links}
       <SignInButton />

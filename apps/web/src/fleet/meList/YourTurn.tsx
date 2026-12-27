@@ -52,7 +52,7 @@ export function YourTurnList(props: {
   );
 }
 
-function placeOf(row: TurnRow): string {
+export function placeOf(row: TurnRow): string {
   const item = row.card?.item ?? row.sketch?.item ?? null;
   const chat = row.card
     ? row.card.chatName
@@ -65,7 +65,7 @@ function placeOf(row: TurnRow): string {
 }
 
 /** A sketch round to mark: what to look at, what it unblocks, and the page. */
-function SketchCard(props: { readonly row: TurnRow }) {
+export function SketchCard(props: { readonly row: TurnRow }) {
   const sketch = props.row.sketch!;
   const text = sketch.link ? sketch.text.replace(sketch.link, "").trim() : sketch.text;
   return (

@@ -73,6 +73,7 @@ import { FleetPanel } from "../fleet/panel/FleetPanel";
 import { PhoneStatusBar } from "../fleet/phoneTabs/PhoneStatusBar";
 import { PhoneTabBar } from "../fleet/phoneTabs/PhoneTabBar";
 import { SignInOfferHost } from "../fleet/signIn/PhoneSignIn";
+import { YourTurnDrawerHost } from "../fleet/yourTurn/YourTurnDrawer";
 import { isChatPopup } from "../fleet/chatPopup/chatPopupMode";
 import { useLinkMenu } from "../fleet/linkMenu";
 import { isHubDocumentPath } from "../fleet/HubDocumentPage";
@@ -552,6 +553,7 @@ export function AppSidebarLayout({
         <PhoneTabBar />
         <PhoneStatusBar />
         <SignInOfferHost />
+        <YourTurnDrawerHost />
         <BackgroundThreadAnnouncer />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}

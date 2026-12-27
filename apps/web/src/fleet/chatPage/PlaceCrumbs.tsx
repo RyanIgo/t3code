@@ -8,6 +8,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "~/components/WorkspaceBreadcrumb";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { useSidebarMobile } from "~/components/ui/sidebar";
 import { useEnvironmentIdentities } from "~/state/environments";
 import { cn } from "~/lib/utils";
 
@@ -17,6 +18,7 @@ import { useReleaseFlag } from "../releaseFlags";
 import { useFleetChat } from "../sidebar/fleetSidebarData";
 import { TICKET_SCREEN_FLAG } from "../ticketView/ticketScreen.logic";
 import { useRepoLinks } from "../useRepoLinks";
+import { YourTurnCount } from "../yourTurn/YourTurnDrawer";
 import { chatTicketOf } from "./chatTicket";
 
 /** One step of where a page belongs: its label and, when it has one, its page's address. */
@@ -255,10 +257,23 @@ function ChatCrumbsOf(
  * Items), so nothing else in a bar squeezes it.
  */
 export function ChatPlaceLine(props: Parameters<typeof ChatPlaceCrumbs>[0]) {
-  return (
+  // A chat on the phone has no tab bar, so Your turn's count sits on its place line.
+  const phone = useSidebarMobile().isMobile;
+  const crumbs = (
     <ChatPlaceCrumbs
       {...props}
-      className={cn("h-9 shrink-0 border-b bg-background px-3", props.className)}
+      className={cn(
+        "h-9 shrink-0 border-b bg-background px-3",
+        phone && "min-w-0 flex-1 border-b-0",
+        props.className,
+      )}
     />
+  );
+  if (!phone) return crumbs;
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b bg-background pe-2">
+      {crumbs}
+      <YourTurnCount />
+    </div>
   );
 }

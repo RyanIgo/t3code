@@ -123,6 +123,8 @@ const Need = Schema.Struct({
       threadId: Schema.optional(Schema.String),
     }),
   ),
+  /** The check-in it waits for ("12:30"); left out, it is a Now ask. */
+  checkIn: Schema.optional(Schema.String),
   ...EntryRuleFields,
   ...EntryHistoryFields,
 });
@@ -254,6 +256,8 @@ const ToTest = Schema.Struct({
   toTest: Schema.Number,
   /** The item's status (#7); older hubs leave it out. */
   status: Schema.optional(Schema.String),
+  /** The check-in it waits for ("12:30"); left out, it is a Now ask. */
+  checkIn: Schema.optional(Schema.String),
 });
 /** one row of the review queue: a test card, or a mockup or sheet to mark. */
 const ReviewRow = Schema.Struct({
@@ -274,6 +278,8 @@ const ReviewRow = Schema.Struct({
   checkedAt: Schema.optional(Schema.NullOr(Schema.String)),
   unchecked: Schema.optional(Schema.NullOr(Schema.String)),
   live: Schema.optional(Schema.Boolean),
+  /** The check-in it waits for ("12:30"); left out, it is a Now ask. */
+  checkIn: Schema.optional(Schema.String),
   at: Schema.String,
 });
 /** An item waiting on someone else or parked (#7), with its reason. */
