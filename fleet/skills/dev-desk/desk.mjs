@@ -436,6 +436,7 @@ async function asks(options) {
       parent = null,
       filed = null,
       nextLine = null,
+      doingLine = null,
     } = await response.json();
     const list = Array.isArray(open) ? open : [];
     if (input.stop_hook_active) {
@@ -494,6 +495,7 @@ async function asks(options) {
       parent,
       filed,
       nextLine,
+      doingLine,
     });
     if (decision) {
       // #76: record what this check reminded of, so it (and the hub's settle check) stays quiet
@@ -1066,10 +1068,10 @@ async function items(sub, allArgs) {
   items preview-chat <thread id> --preview <the preview's address>   # #217: copy a chat on another machine (or newer than the preview's data) into the preview, read-only, so a review about it can show it. Can't? say so on the card: items test … --cant-show "<what the preview can't show>"
   items recheck                                  # opens every open card's link again and looks for its text; run it after a preview refresh. Failures are yours to fix, never Rigo's
   items withdraw <#n> <card id> ["<why>"]        # take back a card Rigo hasn't tested (ids in items show)
-  items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--where phone|computer]   # #109: waits in Rigo's review queue (not Needs you); never raise a markup as a question. Marks sent on the page close it
+  items review <#n> mockup|sheet "<what to mark>" --link <hub page url> --why "<what this is>" --background "<what happened so far> | <more>" --changes "<what his marks start>" [--where phone|computer]   # #109: waits in Rigo's review queue (not Needs you); never raise a markup as a question. Marks sent on the page close it
   items review-done <#n> <card id> ["<why>"]     # #109: take a mockup or sheet out of the review queue (replaced, or marked another way)
   items ask <#n> "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<the label you recommend>"] [--changes "<what the answer changes>"] [--background "<line> | <line> | <line>"] [--steps "<what to do> <url> | <what to do> | …"] [--agent-cant "<why an agent can't do it>"]   # steps: a checklist he works through, max 10, each with its link (ask-general and block take it too). Plain words only (#217): a command or path goes in --steps, with --agent-cant. entry rules: info = a status, onto the item's History
-  items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release] [--why "…"] [--rec "<label>"] [--changes "…"]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>
+  items ask-general "<question>" "<label>: <what it does>" "<label>: <what it does>" [...] [--type question|blocking|pre-release] [--why "…"] [--rec "<label>"] [--changes "…"] [--background "<line> | <line>"]   # #90: a question not about one item ("push to production?"), on the pinned Agent asks entry; unask/answer/escalate/decided take "asks" for <#n>
   items unask <#n> <question id> ["<why>"]       # take back a question the chat settled (ids in items show)
   items reask <#n> <entry key> "<question>" "<label>: <what it does>" "<label>: <what it does>" [--rec "<label>"] [--changes "…"] [--why "…"]   # rewrite a question Rigo sent back (Fix this option); the key is in the hub's message
   items answer <#n> <question id> "<answer>"     # dev thread (#74): answer a helper's question that is yours to decide; never Rigo's
@@ -1965,6 +1967,8 @@ async function items(sub, allArgs) {
       text: positional.slice(2).join(" "),
       link: options.link,
       ...(options.where ? { where: options.where } : {}),
+      ...(options.changes ? { changes: options.changes } : {}),
+      ...context(),
     }),
     "review-done": () => ({
       op: "review-done",

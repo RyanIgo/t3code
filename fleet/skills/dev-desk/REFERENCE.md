@@ -46,7 +46,7 @@ desk items progress <#n> planned|helper|building|merged "<one line>" [--stands "
 desk items note <#n> "Fixed in <sha>: <what to look at, link>"
 desk items test <#n> "<what to check>" --build <sha> --preview <url> --pass "<what passing looks like>" [--where phone|computer] [--replace <card id>]
 desk items withdraw <#n> <card id> "<why>"
-desk items review <#n> mockup|sheet "<what to mark>" --link <hub page url> [--where phone|computer]   # #109: Rigo's review queue, not Needs you; marks sent on the page close it
+desk items review <#n> mockup|sheet "<what to mark>" --link <hub page url> --why "<what this is>" --background "<so far> | <more>" --changes "<what his marks start>" [--where phone|computer]   # #109: Rigo's review queue, not Needs you; marks sent on the page close it
 desk items review-done <#n> <card id> "<why>"   # #109: take a mockup or sheet out of the queue (replaced, or marked another way)
 desk items ask <#n> "<question>" "<label>: <what it does>" "<label>: <what it does>" [--type question|blocking|pre-release|post-release|info] [--why "…"] [--rec "<label>"] [--changes "…"]
 # --steps "<what to do> <url> | <what to do>" on ask, ask-general and block: a checklist of up to 10 steps, each with its own link

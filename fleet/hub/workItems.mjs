@@ -3,6 +3,7 @@
 // a change before saving it.
 import { agentPassed, disputedAfterCut, standingCheck } from "./agentCheck.mjs";
 import { cardContext } from "./cardContext.mjs";
+import { contextGap, needsContext, whereItSits, withWhere } from "./askContext.mjs";
 import { milestoneOf } from "./charters.mjs";
 import {
   approveForDeploy,
@@ -1371,6 +1372,8 @@ export function changeItems(current, body, context) {
   if (body.keepRaised === true && !isAgent(context?.by)) keepRaised(current, result.item, body.op);
   // Allow asks: a question let through because the hub links its commits carries those links.
   if (isAgent(context?.by)) addBuiltLinks(result.state, body, context);
+  if (isAgent(context?.by) && context.hubFlags?.askContext === true && needsContext(body))
+    addWhere(result.state, body, context);
   // "Already answered" writes its own line.
   if (body.op === "ask-settled") return result;
   recordHistory(current, result.state, body, context);
@@ -1430,6 +1433,10 @@ function changeItemsOnce(current, body, context) {
   // No question only asks Rigo to confirm what he already settled.
   const confirmGap = isAgent(by) ? confirmGapOf(state, body, { at, rigoSpokeAt }) : null;
   if (confirmGap) return { error: confirmGap };
+  // An ask or review reaches Rigo with its context lines, or not at all.
+  const unexplained =
+    hubFlags.askContext === true && isAgent(by) && needsContext(body) ? contextGap(body) : null;
+  if (unexplained) return { error: unexplained };
   // #93: with the who-may-do-what rules on, the hub names the sender's role and the table is
   // checked before anything runs. "Only with Rigo's OK" becomes an Allow / Decline ask for him.
   if (role) {
@@ -1440,7 +1447,13 @@ function changeItemsOnce(current, body, context) {
       handoffs,
     });
     if (verdict?.error) return { error: verdict.error };
-    if (verdict?.ask)
+    // The Front-end agent only proposes items; Rigo's Allow creates one.
+    const proposal =
+      hubFlags.askContext === true &&
+      op === "create" &&
+      role !== "rigo" &&
+      String(state.record ?? "").split("|")[1] === "frontend";
+    if (verdict?.ask || proposal)
       return askRigoFirst(state, body, {
         at,
         id,
@@ -1850,6 +1863,8 @@ function changeItemsOnce(current, body, context) {
       if (!text) return { error: "A review card needs what to mark." };
       comment.review = body.review;
       comment.link = link;
+      Object.assign(comment, cardContext(body));
+      if (body.changes) comment.changes = clip(body.changes, 300);
       // The link rides in the text too, so the item's thread shows it as a plain note.
       if (!text.includes(link)) comment.text = clip(`${text} ${link}`, MAX.text);
       if (BLOCK_WHERE.includes(body.where)) comment.where = body.where;
@@ -2301,6 +2316,7 @@ function changeItemsOnce(current, body, context) {
         rec: ruled.rec,
         changes: ruled.changes,
       });
+    if (!ruled && body.changes) item.blocked.changes = clip(body.changes, 300);
     if (body.where) item.blocked.where = body.where;
     // #74: a helper's question goes to its dev thread first; Rigo sees it once escalated.
     if (helper && body.kind === "question" && !role) item.blocked.routed = actor;
@@ -3114,20 +3130,34 @@ function addBuiltLinks(state, body, { id, at, repo = null }) {
   if (!texts) return;
   const { built, items } = namedLinks(texts, { repo, items: itemNumbers(state) });
   if (built.length === 0 && items.length === 0) return;
-  const item = body.op === "ask-general" ? state.generalAsks : findItem(state, body.item);
-  const entries =
-    body.op === "reask"
-      ? [findEntry(state, body.entry)?.entry]
-      : body.op === "block"
-        ? [item?.blocked?.at === at ? item.blocked : null]
-        : (item?.comments ?? []).filter(
-            (comment) => comment.id === id || String(comment.id).startsWith(`${id}-`),
-          );
-  for (const entry of entries) {
+  for (const entry of filedEntries(state, body, { id, at }).entries) {
     if (!entry) continue;
     if (built.length) entry.links = built;
     if (items.length) entry.itemRefs = items;
   }
+}
+
+/** The item and the entries this write filed (a question, a block, a review, a rewrite). */
+function filedEntries(state, body, { id, at }) {
+  if (body.op === "reask") {
+    const found = findEntry(state, body.entry);
+    return { item: found?.item ?? null, entries: [found?.entry] };
+  }
+  const item = body.op === "ask-general" ? state.generalAsks : findItem(state, body.item);
+  const entries =
+    body.op === "block"
+      ? [item?.blocked?.at === at ? item.blocked : null]
+      : (item?.comments ?? []).filter(
+          (comment) => comment.id === id || String(comment.id).startsWith(`${id}-`),
+        );
+  return { item, entries };
+}
+
+/** the hub's own context line on what an agent filed for Rigo: where it sits. */
+function addWhere(state, body, { id, at }) {
+  const { item, entries } = filedEntries(state, body, { id, at });
+  const where = whereItSits(item, state.items, { general: body.op === "ask-general" });
+  for (const entry of entries) if (entry) withWhere(entry, where);
 }
 
 /**

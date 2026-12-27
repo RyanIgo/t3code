@@ -60,6 +60,11 @@
       "stage": "dev",
       "what": "Charters follow one shape: ten parts with the outcome left for Rigo, a plan of milestones under it, scope adds as proposed plan lines, and each item names its milestone and charter",
       "item": "#228 M1 Charter and plan templates: every new charter and plan follows one shape, and each item shows its milestone"
+    },
+    "77167126df2c": {
+      "stage": "dev",
+      "what": "Context on everything that reaches Rigo: asks and reviews without why, background and what the answer starts are refused (the hub adds where it sits); agent replies end with a Doing line; the Front-end agent's new items wait for Rigo's Allow",
+      "item": "#229 M2 Context on everything that reaches you: four context lines on every ask and review, a Doing line on every reply, Front-end only proposes items"
     }
   }
 }

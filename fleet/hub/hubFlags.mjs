@@ -20,6 +20,9 @@ export const HUB_FLAG_IDS = {
   cardRules: "aa01bc03123c_rules",
   // Each item's data names its milestone and charter.
   charterShape: "ec820743c945",
+  // Asks and reviews carry their context lines, replies end with a Doing line, and the
+  // Front-end agent only proposes items.
+  askContext: "77167126df2c",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
 };
 

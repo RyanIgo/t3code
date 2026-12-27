@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { nextLineOf, nextLineProblem, replyForAsks, stopHookDecision } from "./asksHook.mjs";
+import {
+  doingLineProblem,
+  nextLineOf,
+  nextLineProblem,
+  replyForAsks,
+  stopHookDecision,
+} from "./asksHook.mjs";
 
 const THREAD = "thread-dev";
 const on = (backed = false) => ({ on: true, backed });
@@ -81,5 +87,34 @@ describe("the prompt is not an unfiled question", () => {
     expect(
       decide(`Should the export include alternates?\n\n${REVIEW.split("\n\n")[1]}`)?.reason,
     ).toContain("nothing reached him");
+  });
+});
+
+describe("the reply's Doing line (#229)", () => {
+  const doing = (reply, extra = {}) => decide(reply, { doingLine: { on: true }, ...extra });
+  const DOING = "Doing: the item opens from the line above each card · on #225 (Your turn, M1)";
+
+  it("accepts a closing Doing line under the Next line, which is still read", () => {
+    expect(doingLineProblem(`${REVIEW}\n${DOING}`)).toBeNull();
+    expect(doingLineProblem(`${REVIEW}\n\n**Doing:** the export · on #12`)).toBeNull();
+    expect(doingLineProblem(`${DONE}\nDoing: nothing until you say`)).toBeNull();
+    expect(doing(`${REVIEW}\n\n${DOING}`)).toBeNull();
+    expect(nextLineOf(`${REVIEW}\n${DOING}`)?.kind).toBe("review");
+  });
+
+  it("sends back a reply without it, or with one off its form", () => {
+    expect(doingLineProblem(REVIEW)).toBe("missing");
+    expect(doingLineProblem(`${DOING}\n\n${REVIEW}`)).toBe("missing");
+    expect(doingLineProblem(`${REVIEW}\nDoing: the export`)).toBe("unclear");
+    expect(doing(REVIEW)?.reason).toContain("doesn't end with its Doing line");
+    expect(doing(`${REVIEW}\nDoing: stuff`)?.reason).toContain(
+      "Doing: <the change in plain words>",
+    );
+  });
+
+  it("asks nothing with the flag off, of helpers, or of an empty reply", () => {
+    expect(decide(REVIEW)).toBeNull();
+    expect(doing(REVIEW, { parent: "thread-dev-parent" })).toBeNull();
+    expect(doingLineProblem("  ")).toBeNull();
   });
 });
