@@ -2750,7 +2750,7 @@ async function handleWorkItems(pathname, req, res, login) {
       // as its repo page names it (#61: not the raw T3 project name).
       app: chatAppFor(doc, threadId) ?? itemsApp(doc.workItems?.[threadId], projectAppsNow()),
       agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
-      ...itemsView(doc.workItems?.[threadId]),
+      ...itemsView(doc.workItems?.[threadId], { charterShape: HUB_FLAGS.charterShape }),
       // What is really running for the items now (the chat, each item's helpers).
       runs: itemRuns(threadId, doc.workItems?.[threadId], threads),
       // Which repo agent this chat (or a helper's dev thread) is, for the guard's role rules.

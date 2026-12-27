@@ -20,9 +20,59 @@ export const milestonesOf = (charter, items) =>
 /** Turn a charter off: the mark changes, so nothing treats it as a charter; every item stays. */
 export const dropCharter = (details) => String(details ?? "").replace(CHARTER_MARK, DROPPED_MARK);
 
+/** The charter's ten parts, in order. The outcome is Rigo's to write. */
+export const CHARTER_PARTS = [
+  "Outcome: (Rigo writes this: what becomes true for the people who use it)",
+  "Why now: <what makes this the right time>",
+  "Who it's for: <the people who use it>",
+  "In scope: <the parts>",
+  "Out of scope: <what this does not do, and when it might>",
+  "How we'll know it worked: <what Rigo or the users will see>",
+  "Limits: <what agents may not touch: systems, data, cost>",
+  "Lead agent: <the chat that carries it>",
+  "Defaults: check-ins at 9:00, 12:30 and 4:00 | tell Rigo when a milestone finishes early",
+  "Approval: (Rigo, dated) | each change a dated line",
+];
+
+/** The plan's shape, kept under the charter on the same item. */
+export const PLAN_PARTS = [
+  "PLAN",
+  "Milestones (in order):",
+  "- M1 <name> (~2-3h) · done when: <line> | <line> · tests: Contract, Feature or Integration (one work item each) · review: Whole feature, Screens, Contract only or a mix · release: straight away, held or gradual",
+  "Assumptions: <a few short lines>",
+  "Risks: <a few short lines>",
+  "Scope adds: (proposed lines; Rigo accepts, moves or drops each)",
+  "Change log: <date> <what changed>",
+];
+
+/** The milestone label an item's title starts with ("M3 …" → "M3"), or null. */
+export const milestoneLabel = (item) => /^(M\d+)\b/.exec(String(item?.title ?? ""))?.[1] ?? null;
+
+const SHORT_DATE = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  timeZone: "America/New_York",
+});
+
+/** A scope add as a proposed plan line, with its schedule effect, waiting on Rigo. */
+export function scopeAddLine(what, { to, effect, at = new Date() }) {
+  return `- ${SHORT_DATE.format(new Date(at))} PROPOSED: add ${what} to ${to} · schedule: ${effect || "no change"} · Rigo: accept, move or drop`;
+}
+
+/** Puts `line` under the plan's "Scope adds:" heading (added at the end when missing). */
+export function withScopeAdd(details, line) {
+  const lines = String(details ?? "").split("\n");
+  const head = lines.findIndex((l) => /^Scope adds:/.test(l));
+  if (head === -1) return [...lines, "Scope adds:", line].join("\n");
+  let end = head + 1;
+  while (end < lines.length && lines[end].startsWith("- ")) end += 1;
+  return [...lines.slice(0, end), line, ...lines.slice(end)].join("\n");
+}
+
 /** The dev thread's instructions for drafting a charter for one long-term feature. */
-export function charterPrompt(feature, { chat } = {}) {
+export function charterPrompt(feature, { chat, shape = false } = {}) {
   const at = `--chat ${chat}`;
+  if (shape) return shapedCharterPrompt(feature, at);
   return [
     `Charter the feature: ${feature}`,
     "Goal: one page Rigo reads in two minutes, then milestones an agent works through with three check-ins for him a day (9:00, 12:30, 4:00).",
@@ -45,6 +95,33 @@ export function charterPrompt(feature, { chat } = {}) {
     "Assumptions, concerns, clarifications: <a few short lines; this is the risk list>",
     "Definitions: <the terms and rules every agent on this charter works by, as Term: meaning | Rule · <name>: what it says>",
     "",
+    `Status at any time: ${DESK} charter <n> status ${at}. Off: ${DESK} charter <n> off ${at} (every item stays a normal Work Item).`,
+  ].join("\n");
+}
+
+/** The charter in its ten parts with the plan under it, the outcome left for Rigo. */
+function shapedCharterPrompt(feature, at) {
+  return [
+    `Charter the feature: ${feature}`,
+    "Goal: a one-page charter Rigo reads in two minutes, then a plan of 2-3 hour milestones an agent works through, with three check-ins for him a day.",
+    "",
+    "Steps:",
+    "1. Read the repo's CLAUDE.md, its page (objectives, backlog) and the code the feature touches.",
+    "2. Fill in the charter and plan below in plain words a manager reads: no file names, commands or code. Leave the Outcome line as it is: Rigo writes it. Leave Approval for him too.",
+    "3. Cut the work into milestones of about 2-3 hours of agent work, each ending in something Rigo can check.",
+    "4. Make one Claude doc for it (Claude Docs connector), the charter and the plan as written below; Rigo reads it there.",
+    `5. Save it as one item, linked to the doc: ${DESK} add feature "Charter: ${feature}" --details "<the charter and plan>" --link "<the Claude doc's link>" --status sorted ${at}`,
+    `6. Add each milestone as its own item, titled "M<n> <name>", its details starting with "Charter: #<charter number>": ${DESK} add feature "M1 <name>" --details "Charter: #<n>\\nDone when: <line> | <line>\\nTests: <types>\\nReview: <shape>\\nRelease: <straight away|held|gradual>" ${at}. Each test type is its own work item. Plan each milestone with items plan when you start it.`,
+    `7. Start the skeptic on the charter as a background child, prompted with exactly: ${DESK} skeptic <charter number> ${at}`,
+    `8. Then ask Rigo to write the outcome and approve it, with the skeptic's open points in --background: ${DESK} ask <charter number> "Write the outcome and approve the charter for ${feature}?" "Approve: start M1" "Change it: say what" --rec "Approve" ${at}`,
+    "",
+    "The charter (its first line exactly as shown):",
+    CHARTER_MARK,
+    ...CHARTER_PARTS,
+    "",
+    ...PLAN_PARTS,
+    "",
+    `Scope added later ("add X to M3"): ${DESK} charter <n> add "<X>" --to M3 --effect "<what it does to the schedule>" ${at}. It lands as a proposed line in the plan and asks Rigo to accept, move or drop it; write his answer in the change log, and keep the Claude doc in step.`,
     `Status at any time: ${DESK} charter <n> status ${at}. Off: ${DESK} charter <n> off ${at} (every item stays a normal Work Item).`,
   ].join("\n");
 }

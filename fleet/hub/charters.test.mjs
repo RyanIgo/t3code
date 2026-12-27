@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { CHARTER_MARK as DESK_MARK } from "../skills/dev-desk/charter.mjs";
-import { CHARTER_MARK, charterSpans, checkinChats, checkinDue, planCheckin } from "./charters.mjs";
+import {
+  CHARTER_MARK,
+  charterSpans,
+  checkinChats,
+  checkinDue,
+  milestoneOf,
+  planCheckin,
+} from "./charters.mjs";
+import { hubFlags } from "./hubFlags.mjs";
+import { itemsView } from "./workItems.mjs";
 
 const DEV = "thread:dev-0001";
 const HELPER = "thread:helper-0002";
@@ -109,5 +118,34 @@ describe("charters on the hub", () => {
       due([charter(), milestone(5, { status: "test" }), milestone(6, { status: "done" })]),
     ).toEqual([]);
     expect(due([charter({ details: "CHARTER (dropped)" }), milestone(5)])).toEqual([]);
+  });
+});
+
+describe("#228: each item names its milestone and charter", () => {
+  const items = [
+    charter(),
+    milestone(5),
+    { id: "x", number: 9, title: "M2 loose", details: "Charter: #44", comments: [] },
+  ];
+
+  it("reads the charter from the details and the label from the title", () => {
+    expect(milestoneOf(items[1], items)).toEqual({
+      label: "M1",
+      charter: { number: 4, title: "Charter: Precon split" },
+    });
+    expect(milestoneOf(items[0], items)).toBe(null);
+    expect(milestoneOf(items[2], items)).toBe(null);
+  });
+
+  it("is in the hub's item data only with the flag on", () => {
+    const state = { items };
+    expect(itemsView(state, { charterShape: true }).items.map((i) => i.milestone)).toEqual([
+      null,
+      { label: "M1", charter: { number: 4, title: "Charter: Precon split" } },
+      null,
+    ]);
+    expect(itemsView(state).items.every((i) => !("milestone" in i))).toBe(true);
+    expect(hubFlags({ environment: "preview" }).charterShape).toBe(true);
+    expect(hubFlags({ flags: { flags: {} } }).charterShape).toBe(false);
   });
 });

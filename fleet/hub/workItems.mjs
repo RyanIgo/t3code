@@ -3,6 +3,7 @@
 // a change before saving it.
 import { agentPassed, disputedAfterCut, standingCheck } from "./agentCheck.mjs";
 import { cardContext } from "./cardContext.mjs";
+import { milestoneOf } from "./charters.mjs";
 import {
   approveForDeploy,
   bindBatch,
@@ -3720,7 +3721,7 @@ export function forYouView(item) {
   };
 }
 
-export function itemsView(state) {
+export function itemsView(state, { charterShape = false } = {}) {
   const current = state ?? emptyItems();
   const agentSeen = current.agentSeen ?? 0;
   return {
@@ -3744,7 +3745,10 @@ export function itemsView(state) {
     // Passed items no release carried yet: what the Deploys card counts as ready.
     releaseReady: passedWaiting(current),
     lastPickupAt: current.lastPickupAt ?? null,
-    items: (current.items ?? []).map((item) => viewItem(current, item, agentSeen)),
+    items: (current.items ?? []).map((item) => ({
+      ...viewItem(current, item, agentSeen),
+      ...(charterShape ? { milestone: milestoneOf(item, current.items) } : {}),
+    })),
     // #90: the pinned Agent asks entry (null until an agent files a question there).
     asks: current.generalAsks ? viewItem(current, current.generalAsks, agentSeen) : null,
   };

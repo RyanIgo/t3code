@@ -2,13 +2,17 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   CHARTER_MARK,
+  CHARTER_PARTS,
   charterPrompt,
   charterStatus,
   dropCharter,
   isCharter,
   milestoneTimes,
+  milestoneLabel,
   milestonesOf,
+  scopeAddLine,
   skepticBrief,
+  withScopeAdd,
 } from "./charter.mjs";
 
 const chat = "mcp:launch:abc";
@@ -95,5 +99,59 @@ describe("charters", () => {
     const onMilestone = skepticBrief(m1, { chat, charter });
     expect(onMilestone).toContain("is it really done against its plan and charter?");
     expect(onMilestone).toContain(`items note 5 "Skeptic:`);
+  });
+
+  it("#228: the shaped prompt gives the ten parts, the outcome left for Rigo, and the plan", () => {
+    const text = charterPrompt("Precon split", { chat, shape: true });
+    expect(CHARTER_PARTS).toHaveLength(10);
+    for (const part of CHARTER_PARTS) expect(text).toContain(part);
+    expect(text).toContain("Outcome: (Rigo writes this");
+    expect(text).toContain("Leave the Outcome line as it is: Rigo writes it.");
+    for (const part of [
+      "Why now:",
+      "Who it's for:",
+      "How we'll know it worked:",
+      "Limits:",
+      "Lead agent:",
+      "Defaults:",
+      "Approval:",
+    ])
+      expect(text).toContain(part);
+    for (const part of [
+      "PLAN",
+      "done when:",
+      "tests: Contract, Feature or Integration",
+      "review: Whole feature, Screens, Contract only or a mix",
+      "release: straight away, held or gradual",
+      "Assumptions:",
+      "Risks:",
+      "Scope adds:",
+      "Change log:",
+    ])
+      expect(text).toContain(part);
+    expect(text).toContain("Claude doc");
+    expect(text).toContain(`items charter <n> add "<X>" --to M3`);
+    expect(charterPrompt("Precon split", { chat })).not.toContain("Why now:");
+  });
+
+  it("#228: a scope add is a dated proposed line under Scope adds, with its schedule effect", () => {
+    const line = scopeAddLine("bid exports", {
+      to: "M3",
+      effect: "+2h, M4 a day later",
+      at: "2026-12-27T15:00:00Z",
+    });
+    expect(line).toBe(
+      "- 27 Dec PROPOSED: add bid exports to M3 · schedule: +2h, M4 a day later · Rigo: accept, move or drop",
+    );
+    const plan = "PLAN\nRisks: none\nScope adds:\n- 20 Dec ACCEPTED: x\nChange log: 21 Dec y";
+    expect(withScopeAdd(plan, line)).toBe(
+      `PLAN\nRisks: none\nScope adds:\n- 20 Dec ACCEPTED: x\n${line}\nChange log: 21 Dec y`,
+    );
+    expect(withScopeAdd("CHARTER (feature)", line)).toBe(`CHARTER (feature)\nScope adds:\n${line}`);
+  });
+
+  it("#228: an item's milestone label comes from its title", () => {
+    expect(milestoneLabel(m1)).toBe("M1");
+    expect(milestoneLabel(other)).toBe(null);
   });
 });

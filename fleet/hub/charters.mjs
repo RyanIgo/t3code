@@ -31,6 +31,22 @@ export const milestonesOf = (charter, items) =>
     )
     .toSorted((a, b) => a.number - b.number);
 
+/**
+ * The milestone an item is and the charter it belongs to, from "Charter: #n" in its details
+ * and the "M<n>" its title starts with; null for an item on no charter in this chat.
+ */
+export function milestoneOf(item, items) {
+  const number = Number(/Charter: #(\d+)\b/.exec(String(item?.details ?? ""))?.[1]);
+  const charter = (items ?? []).find(
+    (entry) => entry.number === number && entry.id !== item.id && isCharter(entry),
+  );
+  if (!charter) return null;
+  return {
+    label: /^(M\d+)\b/.exec(String(item.title ?? ""))?.[1] ?? null,
+    charter: { number: charter.number, title: charter.title },
+  };
+}
+
 const startOf = (item) =>
   (item.comments ?? []).find((c) => c.by === "agent" && /^building:/.test(c.text ?? ""))?.at ??
   null;

@@ -41,6 +41,8 @@ import {
   dropCharter,
   isCharter,
   milestonesOf,
+  scopeAddLine,
+  withScopeAdd,
   skepticBrief,
 } from "./charter.mjs";
 import {
@@ -1078,7 +1080,7 @@ async function items(sub, allArgs) {
   items block <#n> stuck|approval|question|issue "<what you need from Rigo>" [--options "A|B"] [--where phone|computer] [--type blocking|question|pre-release|post-release|info] [--why "<one sentence>"] [--rec "<what you recommend>"] [--changes "<what the answer changes>"]   |   items unblock <#n>
     # #107 Needs you types: blocking (you can't go on), question (a choice), pre-release (approve or acknowledge before it ships), post-release (test once live: stays hidden until the item's deploy is live). Defaults: block = blocking, ask = question.
   items chat-ask-clear <id>   # a question from your reply (end-of-turn check) that you filed on an item or that is settled
-  items charter "<feature>" | charter <#n> status|off   # pilot: the charter prompt for a long-term feature (one item in this chat, milestones point to it); status in a manager and a technical view, with agent and review times; off keeps every item
+  items charter "<feature>" | charter <#n> status|off | charter <#n> add "<what>" --to M<n> --effect "<schedule effect>" [--rec Accept|Move|Drop]   # pilot: the charter prompt for a long-term feature (one item in this chat, milestones point to it); add: a proposed scope line in its plan, Rigo accepts, moves or drops it; status in a manager and a technical view, with agent and review times; off keeps every item
   items skeptic <#n>   # pilot: the skeptic's brief for a charter (before work) or a milestone (after its merge); start it as a background child; advises, never blocks
   items plan <#n> [off]   # off: drop the plan (Rigo's text stays), back to the usual brief. Without off: the dev thread's planning prompt: split the item into deliverables with checks a helper runs itself, settle Rigo's questions first, save the plan in the item's details; items brief then tells the helper to work it to the end
   items evaluate <#n> --build <merged sha> [--worktree <path>] [--dev <dev branch>]   # pilot: a planned item's evaluator brief; start it as a background child after the helper merges. Read-only, one shot, no gate
@@ -1187,6 +1189,9 @@ async function items(sub, allArgs) {
             ? `shared by ${item.helpers.map((h) => `${h.thread}${h.part ? ` (${h.part})` : ""}`).join(", ")}`
             : "",
           item.urgent ? "urgent" : "",
+          item.milestone
+            ? `${item.milestone.label ?? "milestone"} of charter #${item.milestone.charter.number}`
+            : "",
           flagMark(item),
           hasPlan(item) ? "PLANNED: autonomous run (items plan <#n> off to drop it)" : "",
           item.kind === "plumbing" ? `plumbing${auditMark(item)}` : "",
@@ -1685,7 +1690,9 @@ async function items(sub, allArgs) {
     if (sub === "charter" && !item) {
       const feature = positional.join(" ").trim();
       if (!feature) fail(usage);
-      return say(charterPrompt(feature, { chat }));
+      return say(
+        charterPrompt(feature, { chat, shape: answer.body.hubFlags?.charterShape === true }),
+      );
     }
     if (!item) fail(`No item ${ref} in this chat.\n${usage}`);
     const charterOf = (entry) =>
@@ -1712,6 +1719,51 @@ async function items(sub, allArgs) {
           ? { agentMs: times.body?.agentMs ?? {} }
           : { runTimeError: times.body?.error ?? `the hub answered ${times.status}` };
       return say(charterStatus(item, milestonesOf(item, items), runTimes));
+    }
+    if (positional[1] === "add") {
+      // A scope add lands as a proposed line in the plan; Rigo accepts, moves or drops it.
+      if (answer.body.hubFlags?.charterShape !== true)
+        fail("Scope adds come with release flag ec820743c945, not on for this hub yet.");
+      const what = positional.slice(2).join(" ").trim();
+      if (!what || !/^M\d+$/.test(options.to ?? ""))
+        fail(`items charter <#n> add "<what>" --to M<n> --effect "<schedule effect>"\n${usage}`);
+      const line = scopeAddLine(what, { to: options.to, effect: options.effect });
+      const added = await call(path, {
+        method: "POST",
+        body: JSON.stringify({
+          op: "update",
+          item: ref,
+          details: withScopeAdd(item.details, line),
+          by: "agent",
+          actor,
+        }),
+      });
+      if (added.status !== 200) fail(added.body?.error ?? `The hub answered ${added.status}.`);
+      const asked = await call(path, {
+        method: "POST",
+        body: JSON.stringify({
+          op: "comment",
+          item: ref,
+          kind: "question",
+          text: `Add ${what} to ${options.to}? Schedule: ${options.effect || "no change"}.`,
+          options: [
+            `Accept: it joins ${options.to}`,
+            "Move: say which milestone",
+            "Drop: leave it out",
+          ],
+          type: "question",
+          rec: options.rec || "Accept",
+          why: "Rigo decides what joins the plan.",
+          changes: `Accept puts it in ${options.to} and moves the schedule as stated.`,
+          by: "agent",
+          actor,
+        }),
+      });
+      if (asked.status !== 200)
+        fail(
+          `The line is in the plan, but the question failed: ${asked.body?.error ?? asked.status}. Ask it with items ask ${item.number}.`,
+        );
+      return say(`Proposed on charter #${item.number}'s plan: ${line}`);
     }
     if (positional[1] === "off") {
       const off = await call(path, {
