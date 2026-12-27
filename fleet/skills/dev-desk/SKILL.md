@@ -84,6 +84,7 @@ Everything else (asks, cards, flags, releases) is the same for all three. A new 
 5. **A failed card or a disputed check goes back to the same helper (#85, #98):** send it `items brief <#n> --fix` as a follow-up message. Fix items you built yourself.
 6. Re-read `items show` between items, so his newest changes come first.
 7. **Never sit idle on New items (Rigo, 17 Dec).** In Realtime or Hands-on, before you end a turn with nothing running, go through every `added` and `sorted` item: start it, or `items ask` the one question that holds it up. If its work is already finished, record that (card, check or status) so it stops reading New. Leave one untouched only when it is waiting or parked with its reason.
+8. **Stay on the milestone (Rigo, 27 Dec):** while a charter's milestone is building, don't offer him other work or ask what's next. Spend the time on that milestone: the skeptic, proof, and getting its review ready. New work waits for its review; this overrides 7.
 
 ## Release life cycle
 
