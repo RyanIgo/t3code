@@ -52,12 +52,12 @@
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
     "46ec97d1239f": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Your turn on every screen: one count in the sidebar top bar (a chat's place line on the phone) opens a drawer of every ask, Now and At the next check-in; each ask says what to do with its button; an item shows the ask first and folds the rest",
       "item": "#222 Answering you faster: Your turn on every screen, answer in place, non-urgent asks at check-ins"
     },
     "1e8f181797a5": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Check-ins: only asks where work has stopped (a stopped chat, a release to approve, a blocking setup step) alert at once; reviews, sketches and questions the agent goes on past come in one phone alert at 9:00, 12:30 and 4:00 his time on weekdays, open ones rolling to the next check-in",
       "item": "#224 Non-urgent asks reach you together at 9:00, 12:30 and 4:00"
     }
