@@ -61,6 +61,12 @@ const EntryRuleFields = {
   /** The key "Already answered" closes it by; left out where it can't be put away. */
   settleKey: Schema.optional(Schema.String),
 };
+/** whether it alerts now (work has stopped) or waits for the next check-in; older hubs leave it out. */
+const CheckInFields = {
+  when: Schema.optional(Schema.Literals(["now", "checkin"])),
+  /** Open at a check-in on an earlier day (4:00 rolls to 9:00 the next weekday). */
+  carriedOver: Schema.optional(Schema.Boolean),
+};
 const Need = Schema.Struct({
   id: Schema.String,
   threadId: Schema.String,
@@ -123,10 +129,9 @@ const Need = Schema.Struct({
       threadId: Schema.optional(Schema.String),
     }),
   ),
-  /** The check-in it waits for ("12:30"); left out, it is a Now ask. */
-  checkIn: Schema.optional(Schema.String),
   ...EntryRuleFields,
   ...EntryHistoryFields,
+  ...CheckInFields,
 });
 /** "Remind me at my computer" (#8): a check or need saved on the hub until Rigo is at one. */
 const Reminder = Schema.Struct({
@@ -197,6 +202,7 @@ const Ask = Schema.Struct({
   chatAsk: Schema.optional(Schema.String),
   ...EntryRuleFields,
   ...EntryHistoryFields,
+  ...CheckInFields,
 });
 const TicketSummary = Schema.Struct({
   issue: Schema.NullOr(Schema.String),
@@ -256,8 +262,6 @@ const ToTest = Schema.Struct({
   toTest: Schema.Number,
   /** The item's status (#7); older hubs leave it out. */
   status: Schema.optional(Schema.String),
-  /** The check-in it waits for ("12:30"); left out, it is a Now ask. */
-  checkIn: Schema.optional(Schema.String),
 });
 /** one row of the review queue: a test card, or a mockup or sheet to mark. */
 const ReviewRow = Schema.Struct({
@@ -278,9 +282,8 @@ const ReviewRow = Schema.Struct({
   checkedAt: Schema.optional(Schema.NullOr(Schema.String)),
   unchecked: Schema.optional(Schema.NullOr(Schema.String)),
   live: Schema.optional(Schema.Boolean),
-  /** The check-in it waits for ("12:30"); left out, it is a Now ask. */
-  checkIn: Schema.optional(Schema.String),
   at: Schema.String,
+  ...CheckInFields,
 });
 /** An item waiting on someone else or parked (#7), with its reason. */
 const Held = Schema.Struct({
@@ -304,6 +307,29 @@ const Stuck = Schema.Struct({
   waiting: Schema.optional(Schema.String),
 });
 
+const CheckIn = Schema.Struct({
+  zone: Schema.String,
+  times: Schema.Array(Schema.String),
+  /** The next check-in: its instant and its label ("12:30"). */
+  next: Schema.Struct({ at: Schema.String, time: Schema.String }),
+  /** How many alert now, and how many wait for the check-in (reviews and sketches included). */
+  now: Schema.Number,
+  checkin: Schema.Number,
+  carriedOver: Schema.Number,
+  /** About how long the check-in takes, and what it holds ("1 review, 1 sketch, 2 questions"). */
+  minutes: Schema.Number,
+  summary: Schema.String,
+  weekend: Schema.Boolean,
+  lastAlert: Schema.NullOr(
+    Schema.Struct({
+      kind: Schema.Literals(["now", "checkin"]),
+      time: Schema.optional(Schema.String),
+      at: Schema.String,
+    }),
+  ),
+});
+export type CheckIn = typeof CheckIn.Type;
+
 /**
  * #99: the one Needs you read, for the computer and the phone. Everything past the list itself
  * is what the phone shows around it (phoneNowData); older hubs leave those out.
@@ -326,6 +352,8 @@ const Needs = Schema.Struct({
   stuck: Schema.optional(Schema.Array(Stuck)),
   /** the review queue; older hubs leave it out. */
   review: Schema.optional(Schema.Array(ReviewRow)),
+  /** the next check-in (9:00, 12:30, 4:00 his time, weekdays) and what waits for it. */
+  checkIn: Schema.optional(CheckIn),
 });
 export type Need = typeof Need.Type;
 export type LaterNeed = typeof LaterNeed.Type;

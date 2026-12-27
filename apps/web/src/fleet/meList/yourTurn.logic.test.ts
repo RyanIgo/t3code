@@ -77,6 +77,28 @@ describe("Your turn (#217)", () => {
     );
   });
 
+  it("says which rows alert now and which wait for the next check-in (#224)", () => {
+    const needs = [
+      need("stopped", { type: "blocking" }),
+      need("approve", { kind: "approval", type: "pre-release" }),
+      need("choice"),
+      // The hub's own word wins: an Allow ask the chat waits on alerts now.
+      need("allow", { when: "now", text: "Allow? push to main" }),
+    ];
+    const reviews = [review("card", "test"), review("sketch", "mockup")];
+    const rows = yourTurn(meCards({ needs, toTest: [toTest], review: reviews }), reviews);
+    expect(rows.filter((row) => row.when === "now").map((row) => row.kind)).toEqual([
+      "stopped",
+      "release",
+      "choice",
+    ]);
+    expect(rows.filter((row) => row.when === "checkin").map((row) => row.kind)).toEqual([
+      "review",
+      "sketch",
+      "choice",
+    ]);
+  });
+
   it("orders the same kind oldest first", () => {
     const needs = [
       need("new", { at: "2026-12-26T11:00:00.000Z" }),
@@ -100,41 +122,32 @@ describe("Your turn (#217)", () => {
 });
 
 describe("Your turn's drawer (#222)", () => {
-  it("shows everything under Now until the hub says which check-in an ask waits for", () => {
+  it("shows everything under Now while the hub sends no check-in", () => {
     const rows = yourTurn(meCards({ needs: [need("a"), need("b")], toTest: [toTest] }), [
       review("sketch", "mockup"),
     ]);
-    const groups = turnGroups(rows);
+    const groups = turnGroups(rows, null);
     expect(groups.later).toEqual([]);
     expect(groups.nowCount).toBe(4);
     expect(turnCountLabel(groups)).toBe("4 now");
   });
 
-  it("puts asks the hub holds for a check-in in their own group, oldest first in each", () => {
+  it("puts what waits for the hub's next check-in in its own group, oldest first in each", () => {
     const needs = [
       need("stopped", { type: "blocking", at: "2026-12-26T11:00:00.000Z" }),
-      need("question", { checkIn: "12:30", at: "2026-12-26T10:30:00.000Z" }),
+      need("question", { when: "checkin", at: "2026-12-26T10:30:00.000Z" }),
       need("release", { kind: "approval", type: "pre-release", at: "2026-12-26T08:00:00.000Z" }),
     ];
-    const rows = yourTurn(meCards({ needs, toTest: [{ ...toTest, checkIn: "12:30" }] }), [
-      review("sketch", "mockup", { checkIn: "12:30", at: "2026-12-26T07:00:00.000Z" }),
+    const rows = yourTurn(meCards({ needs, toTest: [toTest] }), [
+      review("sketch", "mockup", { at: "2026-12-26T07:00:00.000Z" }),
     ]);
-    const groups = turnGroups(rows);
+    const groups = turnGroups(rows, "12:30");
     expect(groups.now.map((row) => row.kind)).toEqual(["release", "stopped"]);
     expect(groups.later.map((row) => row.kind)).toEqual(["sketch", "choice", "review"]);
-    expect(groups.slot).toBe("12:30");
     expect(turnCountLabel(groups)).toBe("2 now · 3 at 12:30");
   });
 
-  it("names the earliest check-in and says all clear as nothing", () => {
-    expect(
-      turnGroups(
-        yourTurn(
-          meCards({ needs: [need("a", { checkIn: "16:00" }), need("b", { checkIn: "9:00" })] }),
-          [],
-        ),
-      ).slot,
-    ).toBe("9:00");
+  it("says nothing when nothing waits, and only the check-in when that's all", () => {
     expect(turnCountLabel({ nowCount: 0, laterCount: 0, slot: null })).toBeNull();
     expect(turnCountLabel({ nowCount: 0, laterCount: 4, slot: "12:30" })).toBe("4 at 12:30");
   });

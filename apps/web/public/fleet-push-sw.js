@@ -11,7 +11,21 @@ self.addEventListener("push", (event) => {
       .then((response) => (response.ok ? response.json() : { needs: [] }))
       .catch(() => ({ needs: [] }))
       .then((data) => {
-        const needs = Array.isArray(data.needs) ? data.needs : [];
+        const checkIn = data.checkIn;
+        // a check-in alert is one notification for everything that waited for it.
+        const alert = checkIn?.lastAlert;
+        if (alert?.kind === "checkin" && Date.now() - Date.parse(alert.at) < 10 * 60_000)
+          return self.registration.showNotification(`T3 · ${alert.time} check-in`, {
+            body: `${checkIn.checkin} for you, about ${checkIn.minutes} min: ${checkIn.summary}${checkIn.carriedOver ? ` (${checkIn.carriedOver} carried over)` : ""}`,
+            tag: "fleet-checkin",
+            renotify: true,
+            icon: "/icon-192x192.png",
+            badge: "/favicon-32x32.png",
+            data: { url: "/hub/overview" },
+          });
+        const all = Array.isArray(data.needs) ? data.needs : [];
+        // With check-ins, only what stopped work alerts between them.
+        const needs = checkIn ? all.filter((need) => need.when === "now") : all;
         const newest = needs.toSorted((a, b) => String(b.at).localeCompare(String(a.at)))[0];
         const title = needs.length > 1 ? `${needs.length} things need you` : "Something needs you";
         // Who is asking first (repo › agent › Work Item), then the ask itself.

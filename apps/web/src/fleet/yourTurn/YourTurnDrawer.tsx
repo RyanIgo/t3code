@@ -43,7 +43,7 @@ export const closeTurnDrawer = () => setOpen(false);
 /** Every row on Your turn, with its Now and check-in groups. */
 function useTurnGroups() {
   const needs = useNeeds();
-  return turnGroups(yourTurn(meCards(needs), needs.review ?? []));
+  return turnGroups(yourTurn(meCards(needs), needs.review ?? []), needs.checkIn?.next.time ?? null);
 }
 
 /**

@@ -55,7 +55,7 @@ const LATER = need("later", {
   question: "q2",
   item: { id: "i9", number: 9, title: "Nightly exports" },
   text: "Keep nightly exports 14 or 30 days?",
-  checkIn: "12:30",
+  when: "checkin",
 });
 const SKETCH: ReviewRow = {
   id: "s1",
@@ -72,17 +72,34 @@ const SKETCH: ReviewRow = {
   link: "https://hub.example/a/2255311db5c2",
   pass: null,
   at: "2026-12-27T07:00:00.000Z",
-  checkIn: "12:30",
+  when: "checkin",
 };
 
-async function hub(needs: ReadonlyArray<Need>, review: ReadonlyArray<ReviewRow> = []) {
+const CHECK_IN = {
+  zone: "America/New_York",
+  times: ["9:00", "12:30", "4:00"],
+  next: { at: "2026-12-27T17:30:00.000Z", time: "12:30" },
+  now: 2,
+  checkin: 2,
+  carriedOver: 0,
+  minutes: 5,
+  summary: "1 sketch, 1 question",
+  weekend: false,
+  lastAlert: null,
+};
+
+async function hub(
+  needs: ReadonlyArray<Need>,
+  review: ReadonlyArray<ReviewRow> = [],
+  checkIn: unknown = undefined,
+) {
   flags.add(TURN_DRAWER_FLAG);
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/fleet/whoami")) return json({ login: "x", owner: true });
-    if (url.includes("/fleet/needs")) return json({ needs, snoozed: 0, review });
+    if (url.includes("/fleet/needs")) return json({ needs, snoozed: 0, review, checkIn });
     return new Response("no", { status: 404 });
   });
   await refreshNeeds();
@@ -116,7 +133,11 @@ const shot = async (name: string) => {
 
 it("counts Now and the next check-in, and opens the drawer on them", async () => {
   await page.viewport(720, 900);
-  using _hub = await hub([need("stopped"), RELEASE, LATER], [SKETCH]);
+  using _hub = await hub(
+    [need("stopped", { type: "blocking" }), RELEASE, LATER],
+    [SKETCH],
+    CHECK_IN,
+  );
   await using screen = await render(shell);
   const count = screen.getByRole("button", { name: "Your turn: 2 now · 2 at 12:30" });
   await expect.element(count).toBeVisible();
@@ -136,11 +157,11 @@ it("counts Now and the next check-in, and opens the drawer on them", async () =>
   await shot("drawer-720-open");
 });
 
-it("puts everything under Now until the hub says a check-in, and says all clear", async () => {
+it("puts everything under Now while the hub sends no check-in", async () => {
   await page.viewport(390, 844);
-  using _hub = await hub([need("stopped")]);
+  using _hub = await hub([need("stopped"), LATER]);
   await using screen = await render(shell);
-  await screen.getByRole("button", { name: "Your turn: 1 now" }).click();
+  await screen.getByRole("button", { name: "Your turn: 2 now" }).click();
   await expect
     .element(screen.getByRole("region", { name: "Now" }).getByText(/Keep alternates/))
     .toBeVisible();

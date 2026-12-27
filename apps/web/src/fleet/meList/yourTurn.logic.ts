@@ -32,19 +32,11 @@ export interface TurnRow {
   /** What his answer unblocks, in a line. */
   readonly unblocks: string;
   readonly at: string;
+  /** "now" where work has stopped, else it waits for the next check-in. */
+  readonly when: "now" | "checkin";
   /** A Me list card (a question, an approval, an item's review), or a sketch to mark. */
   readonly card: MeCard | null;
   readonly sketch: ReviewRow | null;
-  /** The check-in it waits for ("12:30"), or null for a Now ask. */
-  readonly checkIn: string | null;
-}
-
-/** The check-in the hub put a card off to; anything it doesn't say is Now. */
-function checkInOf(card: MeCard): string | null {
-  const { source } = card;
-  if (source.kind === "need") return source.need.checkIn ?? null;
-  if (source.kind === "test") return source.row.checkIn ?? null;
-  return null;
 }
 
 function kindOf(card: MeCard): TurnKind {
@@ -58,6 +50,12 @@ function kindOf(card: MeCard): TurnKind {
     return "release";
   if (need.type === "blocking" || need.kind === "stuck" || need.kind === "issue") return "stopped";
   return "choice";
+}
+
+/** The hub's word when it sends one; else what stopped work (an agent, a release) is now. */
+function whenOf(card: MeCard, kind: TurnKind): "now" | "checkin" {
+  if (card.source.kind === "need" && card.source.need.when) return card.source.need.when;
+  return kind === "stopped" || kind === "release" ? "now" : "checkin";
 }
 
 const itemName = (item: { readonly number: number; readonly title: string } | null) =>
@@ -101,9 +99,9 @@ export function yourTurn(
       kind,
       unblocks: unblocksOf(card, kind),
       at,
+      when: whenOf(card, kind),
       card,
       sketch: null,
-      checkIn: checkInOf(card),
     };
   });
   for (const row of review) {
@@ -113,9 +111,9 @@ export function yourTurn(
       kind: "sketch",
       unblocks: `Building ${itemName(row.item)}`,
       at: row.at,
+      when: row.when ?? "checkin",
       card: null,
       sketch: row,
-      checkIn: row.checkIn ?? null,
     });
   }
   return rows.toSorted((a, b) => RANK[a.kind] - RANK[b.kind] || time(a.at) - time(b.at));
@@ -134,29 +132,23 @@ export interface TurnGroups {
   readonly laterCount: number;
 }
 
-/** Your turn split as the drawer shows it: Now, then the next check-in, oldest first in each. */
-export function turnGroups(rows: ReadonlyArray<TurnRow>): TurnGroups {
+/**
+ * Your turn split as the drawer shows it: Now, then the next check-in (`slot`, "12:30"), oldest
+ * first in each. A hub that sends no check-in has none: everything is Now.
+ */
+export function turnGroups(rows: ReadonlyArray<TurnRow>, slot: string | null): TurnGroups {
   const byAge = rows.toSorted((a, b) => time(a.at) - time(b.at));
-  const now = byAge.filter((row) => row.checkIn === null);
-  const later = byAge.filter((row) => row.checkIn !== null);
+  const now = slot === null ? byAge : byAge.filter((row) => row.when === "now");
+  const later = slot === null ? [] : byAge.filter((row) => row.when !== "now");
   const count = (list: ReadonlyArray<TurnRow>) =>
     list.reduce((sum, row) => sum + turnWeight(row), 0);
   return {
     now,
     later,
-    slot: later.map((row) => row.checkIn!).toSorted(bySlot)[0] ?? null,
+    slot,
     nowCount: count(now),
     laterCount: count(later),
   };
-}
-
-/** Check-in labels in the day's order ("9:00" before "12:30"). */
-function bySlot(a: string, b: string): number {
-  const minutes = (label: string) => {
-    const match = /^(\d{1,2}):(\d{2})/.exec(label);
-    return match ? Number(match[1]) * 60 + Number(match[2]) : Number.MAX_SAFE_INTEGER;
-  };
-  return minutes(a) - minutes(b) || a.localeCompare(b);
 }
 
 /** The count's words: "2 now · 4 at 12:30", "4 at 12:30", or null when nothing waits. */
