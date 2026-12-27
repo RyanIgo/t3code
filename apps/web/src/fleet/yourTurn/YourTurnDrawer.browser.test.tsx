@@ -161,3 +161,39 @@ it("reads All clear when nothing waits", async () => {
   await using screen = await render(shell);
   await expect.element(screen.getByRole("button", { name: "Your turn: all clear" })).toBeVisible();
 });
+
+it("shows a milestone that finished ahead of its check-in, without counting it as an ask", async () => {
+  await page.viewport(720, 900);
+  using _hub = await hub([LATER], [], {
+    ...CHECK_IN,
+    now: 0,
+    checkin: 1,
+    times: ["09:00", "12:30", "16:00", "18:00"],
+    next: { at: "2026-12-27T21:00:00.000Z", time: "4:00" },
+    early: [
+      {
+        id: "t2:m4",
+        threadId: "t2",
+        environmentId: "e1",
+        item: { number: 231, title: "M4 Milestone check-ins" },
+        milestone: "M4",
+        charter: { number: 226, title: "Rework the feedback cycle" },
+        at: "2026-12-27T18:40:00.000Z",
+        checkIn: { at: "2026-12-27T21:00:00.000Z", time: "4:00" },
+        fresh: true,
+      },
+    ],
+  });
+  await using screen = await render(shell);
+  const count = screen.getByRole("button", { name: "Your turn: 1 at 4:00" });
+  await count.click();
+  const early = screen.getByRole("region", { name: "Finished early" });
+  await expect
+    .element(early.getByText("M4 finished at 1:40, ahead of the 4:00 check-in"))
+    .toBeVisible();
+  await expect.element(early.getByText("Charter #226 · Rework the feedback cycle")).toBeVisible();
+  await expect.element(early.getByText("#231 M4 Milestone check-ins")).toBeVisible();
+  await shot("drawer-early-720");
+  await page.viewport(390, 844);
+  await shot("drawer-early-phone");
+});
