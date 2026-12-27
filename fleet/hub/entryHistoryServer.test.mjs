@@ -85,12 +85,24 @@ it("says it keeps a test card's check, and answers with the check and picture it
   expect((await hubCall("/fleet/whoami")).body.cardChecks).toBe(true);
   const chat = "thread:card-checks-0003";
   await items(chat, { op: "create", type: "fix", title: "Sheets", by: "agent" }, fromChat(chat));
+  // A review card follows the agent's own end-to-end proof with a picture.
+  const proof = {
+    op: "comment",
+    item: 1,
+    kind: "proof",
+    level: "e2e",
+    text: "Rotated sheet A-101 on the preview",
+    images: [`${"b".repeat(24)}.png`],
+    by: "agent",
+  };
+  expect((await items(chat, proof, fromChat(chat))).status).toBe(200);
   const preview = "http://localhost:5293/sheets/A-101";
   const sent = {
     op: "comment",
     item: 1,
     kind: "test",
     text: "Rotate sheet A-101",
+    judge: "Whether the rotated sheet reads clearly",
     build: "a1b2c3d",
     preview,
     check: { url: preview, see: ["Sheet A-101"] },
@@ -103,6 +115,7 @@ it("says it keeps a test card's check, and answers with the check and picture it
     preview,
     images: sent.images,
     check: { see: ["Sheet A-101"] },
+    judge: sent.judge,
   });
 });
 
