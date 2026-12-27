@@ -144,14 +144,16 @@ describe("#231: a milestone that finishes early on the running hub", () => {
         op: "create",
         type: "feature",
         title: "M4 Milestone check-ins",
-        details: `Charter: #${charter.number}\nCheck-ins: 9:00, 12:30, 4:00, 6:00 pm`,
+        // Due well ahead, so the merge below is always before its planned check-in.
+        details: `Charter: #${charter.number}\nDue: 2099-01-05 12:30\nCheck-ins: 9:00, 12:30, 16:00, 18:00`,
       },
       fromChat(MILESTONES),
     );
     const milestone = made.body.item;
     let view = (await hubCall("/fleet/needs")).body;
     expect(view.checkIn.early).toEqual([]);
-    expect(view.checkIn.times).toContain("18:00");
+    // A milestone's own times never become everyone's phone check-ins.
+    expect(view.checkIn.times).toEqual(["09:00", "12:30", "16:00"]);
     const noted = await items(
       MILESTONES,
       {

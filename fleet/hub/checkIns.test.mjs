@@ -127,15 +127,15 @@ describe("#231: milestone check-in times and early finishes", () => {
     number: 226,
     title: "Charter: feedback cycle",
     status: "sorted",
-    details: "CHARTER (feature)\nDefaults: check-ins at 9:00, 12:30 and 4:00 | tell Rigo",
+    details: "CHARTER (feature)\nDefaults: check-ins at 9:00 am, 12:30 pm and 4:00 pm",
     comments: [],
   };
-  const milestone = (over = {}) => ({
+  const milestone = (due, over = {}) => ({
     id: "m4",
     number: 231,
     title: "M4 Milestone check-ins",
     status: "agent",
-    details: "Charter: #226\nDone when: early finish reaches him",
+    details: `Charter: #226\n${due ? `Due: ${due}\n` : ""}Done when: early finish reaches him`,
     comments: [],
     ...over,
   });
@@ -146,40 +146,32 @@ describe("#231: milestone check-in times and early finishes", () => {
     at: iso(ms),
   });
   const doc = (items) => ({ workItems: { "thread:dev": { items } } });
-  const EVENING = ["09:00", "12:30", "16:00", "18:00", "19:00"];
+  const merged = (due, ms, over = {}) => [
+    CHARTER,
+    milestone(due, { comments: [mergedAt(ms)], ...over }),
+  ];
+  const plan = (state, early, nowMs) =>
+    planCheckInAlerts(state, { nowIds: [], checkinCount: 0, nowMs, planNow: planAlert, early });
 
-  it("a milestone's own times add evening check-ins", () => {
+  it("a milestone's own times are its next check-ins, weekdays only", () => {
+    const EVENING = ["09:00", "12:30", "16:00", "19:00"];
     expect(nextCheckIn(ny(WED, "16:30"), EVENING)).toEqual({
-      slot: ny(WED, "18:00"),
-      time: "18:00",
-    });
-    expect(checkInDue(ny(WED, "19:10"), EVENING)).toEqual({
       slot: ny(WED, "19:00"),
       time: "19:00",
     });
-    // still weekdays only
     expect(nextCheckIn(ny(FRI, "19:30"), EVENING).slot).toBe(ny(MON, "09:00"));
-    const checkIn = withCheckIns({ needs: [], review: [] }, ny(WED, "16:30"), null, EVENING);
-    expect(checkIn.next.time).toBe("6:00");
-    expect(checkIn.times).toEqual(EVENING);
   });
 
-  it("an evening check-in alerts the phone once when something waits", () => {
-    const first = planCheckInAlerts(
-      { now: null, checkinSlot: ny(WED, "16:00") },
-      { nowIds: [], checkinCount: 2, nowMs: ny(WED, "18:01"), planNow: planAlert, times: EVENING },
-    );
-    expect(first.checkin).toEqual({ slot: ny(WED, "18:00"), time: "6:00" });
-    // Without the milestone's times, 6:00 is no check-in.
-    const plain = planCheckInAlerts(
-      { now: null, checkinSlot: ny(WED, "16:00") },
-      { nowIds: [], checkinCount: 2, nowMs: ny(WED, "18:01"), planNow: planAlert },
-    );
-    expect(plain.checkin).toBeNull();
+  it("the phone's check-ins stay 9:00, 12:30 and 4:00 for every chat", () => {
+    const checkIn = withCheckIns({ needs: [], review: [] }, ny(WED, "16:30"));
+    expect(checkIn.times).toEqual(["09:00", "12:30", "16:00"]);
+    const at7 = plan({ now: null, checkinSlot: ny(WED, "16:00") }, [], ny(WED, "19:01"));
+    expect(at7.checkin).toBeNull();
   });
 
-  it("a milestone merged between check-ins shows until its check-in and alerts once, at once", () => {
-    const items = [CHARTER, milestone({ status: "test", comments: [mergedAt(ny(WED, "13:40"))] })];
+  it("is early only when it merges before its planned check-in, and alerts once, at once", () => {
+    // Due Thursday 12:30, merged Wednesday 1:40 pm: early.
+    const items = merged(`2026-12-24 12:30`, ny(WED, "13:40"));
     const at1345 = earlyFinishes(doc(items), ny(WED, "13:45"));
     expect(at1345).toEqual([
       {
@@ -189,47 +181,58 @@ describe("#231: milestone check-in times and early finishes", () => {
         milestone: "M4",
         charter: { number: 226, title: "Charter: feedback cycle" },
         at: iso(ny(WED, "13:40")),
-        checkIn: { at: iso(ny(WED, "16:00")), time: "4:00" },
+        checkIn: { at: iso(ny("24", "12:30")), time: "12:30" },
         fresh: true,
       },
     ]);
-    const plan = (state, early, nowMs) =>
-      planCheckInAlerts(state, { nowIds: [], checkinCount: 0, nowMs, planNow: planAlert, early });
     const first = plan({ now: null, checkinSlot: ny(WED, "12:30") }, at1345, ny(WED, "13:45"));
     expect(first.early.map((finish) => finish.id)).toEqual(["thread:dev:m4"]);
-    expect(first.state.early).toEqual(["thread:dev:m4"]);
-    // Told once.
     const again = plan(first.state, earlyFinishes(doc(items), ny(WED, "13:46")), ny(WED, "13:46"));
     expect(again.early).toEqual([]);
-    // Past half an hour it only shows; at 4:00 it is gone, and so is its memory.
-    const later = earlyFinishes(doc(items), ny(WED, "15:00"));
-    expect(later[0].fresh).toBe(false);
+    expect(earlyFinishes(doc(items), ny(WED, "15:00"))[0].fresh).toBe(false);
+    // The next check-in after the merge (4:00) clears it, before its planned one.
     expect(earlyFinishes(doc(items), ny(WED, "16:00"))).toEqual([]);
     expect(plan(again.state, [], ny(WED, "16:01")).state.early).toEqual([]);
   });
 
-  it("an old finish never floods the phone after a restart", () => {
-    const items = [CHARTER, milestone({ comments: [mergedAt(ny(WED, "09:30"))] })];
-    const early = earlyFinishes(doc(items), ny(WED, "11:00"));
-    expect(early).toHaveLength(1);
-    const plan = planCheckInAlerts(null, {
-      nowIds: [],
-      checkinCount: 0,
-      nowMs: ny(WED, "11:00"),
-      planNow: planAlert,
-      early,
-    });
-    expect(plan.early).toEqual([]);
+  it("a merge at 3:59 pm due at 4:00 that day is early; one past its due check-in is not", () => {
+    expect(
+      earlyFinishes(doc(merged("2026-12-23 16:00", ny(WED, "15:59"))), ny(WED, "15:59")),
+    ).toHaveLength(1);
+    // Due at 12:30 and merged at 3:59: late, so it never shows or alerts.
+    expect(
+      earlyFinishes(doc(merged("2026-12-23 12:30", ny(WED, "15:59"))), ny(WED, "15:59")),
+    ).toEqual([]);
   });
 
-  it("follows the milestone's own check-in times, and skips items on no charter", () => {
-    const own = milestone({
-      details: "Charter: #226\nCheck-ins: 9:00, 6:00 pm",
+  it("a milestone without a Due line never finishes early", () => {
+    expect(earlyFinishes(doc(merged(null, ny(WED, "13:40"))), ny(WED, "13:45"))).toEqual([]);
+  });
+
+  it("a Friday merge due Monday clears at Monday 9:00, not sitting all weekend past it", () => {
+    const items = merged("2026-12-28 12:30", ny(FRI, "16:30"));
+    expect(earlyFinishes(doc(items), ny(SAT, "10:00"))).toHaveLength(1);
+    expect(earlyFinishes(doc(items), ny(MON, "09:00"))).toEqual([]);
+    // Due Monday 9:00 and merged Friday 2 pm: gone at Friday's 4:00 check-in.
+    const friday = merged("2026-12-28 09:00", ny(FRI, "14:00"));
+    expect(earlyFinishes(doc(friday), ny(FRI, "15:00"))).toHaveLength(1);
+    expect(earlyFinishes(doc(friday), ny(SAT, "10:00"))).toEqual([]);
+  });
+
+  it("an old finish never floods the phone after a restart", () => {
+    const early = earlyFinishes(
+      doc(merged("2026-12-23 16:00", ny(WED, "09:30"))),
+      ny(WED, "11:00"),
+    );
+    expect(early).toHaveLength(1);
+    expect(plan(null, early, ny(WED, "11:00")).early).toEqual([]);
+  });
+
+  it("skips items on no charter", () => {
+    const loose = milestone("2026-12-24 12:30", {
+      details: "no charter\nDue: 2026-12-24 12:30",
       comments: [mergedAt(ny(WED, "13:40"))],
     });
-    expect(earlyFinishes(doc([CHARTER, own]), ny(WED, "17:00"))[0].checkIn.time).toBe("6:00");
-    const loose = milestone({ details: "no charter", comments: [mergedAt(ny(WED, "13:40"))] });
     expect(earlyFinishes(doc([CHARTER, loose]), ny(WED, "13:45"))).toEqual([]);
-    expect(earlyFinishes(doc([CHARTER, milestone()]), ny(WED, "13:45"))).toEqual([]);
   });
 });

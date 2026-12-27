@@ -94,53 +94,50 @@ export function charterSpans(state, chatThread, number, nowMs) {
     .filter(Boolean);
 }
 
+const CLOCK = /\b(\d{1,2}):(\d{2})(?:\s*(am|pm)\b)?/gi;
+
+/** "H:MM am|pm" or 24-hour "HH:MM" as "HH:MM"; no am/pm is read as 24-hour, never guessed. */
+function clockTime(h, m, half) {
+  let hour = Number(h);
+  const noon = half?.toLowerCase();
+  if (Number(m) > 59 || hour > 23 || (noon && (hour < 1 || hour > 12))) return null;
+  if (noon === "pm" && hour < 12) hour += 12;
+  else if (noon === "am" && hour === 12) hour = 0;
+  return `${String(hour).padStart(2, "0")}:${m}`;
+}
+
 /**
- * the check-in times a text sets ("Check-ins: 9:00, 12:30, 4:00, 6:00 pm", or the charter's
- * "Defaults: check-ins at 9:00, 12:30 and 4:00 | …"), as sorted "HH:MM"; null when it sets none.
- * A bare 1:00-7:59 is afternoon (the working day), as Rigo writes "4:00" for 4 pm.
+ * The check-in times a "Check-ins:" line sets ("Check-ins: 9:00, 12:30, 4:00 pm, 19:00"), as
+ * sorted "HH:MM"; null when there is none. Only clock times count: "2 hours" is no time.
  */
 export function checkInTimesIn(text) {
-  const line = /^(?:Check-ins:|Defaults:\s*check-ins at)\s*([^|\n]*)/im.exec(String(text ?? ""));
+  const line = /^Check-ins:\s*(.*)$/im.exec(String(text ?? ""));
   if (!line) return null;
   const times = new Set();
-  for (const [, h, m = "00", half] of line[1].matchAll(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/gi)) {
-    let hour = Number(h);
-    const noon = half?.toLowerCase();
-    if (hour > 23 || Number(m) > 59) continue;
-    if (noon === "pm" && hour < 12) hour += 12;
-    else if (noon === "am" && hour === 12) hour = 0;
-    else if (!noon && hour >= 1 && hour <= 7) hour += 12;
-    times.add(`${String(hour).padStart(2, "0")}:${m}`);
+  for (const [, h, m, half] of line[1].matchAll(CLOCK)) {
+    const time = clockTime(h, m, half);
+    if (time) times.add(time);
   }
   return times.size > 0 ? [...times].toSorted() : null;
 }
 
-/** A milestone's check-in times: its own, else its charter's defaults, else 9:00, 12:30, 4:00. */
+/** A milestone's check-in times: its own, else its charter's, else 9:00, 12:30, 4:00. */
 export const checkInTimesOf = (milestone, charter) =>
   checkInTimesIn(milestone?.details) ?? checkInTimesIn(charter?.details) ?? CHECKIN_TIMES;
 
-/** The charter each open milestone of a chat's Work Items belongs to: [{ milestone, charter }]. */
-function openMilestones(state) {
-  const items = state?.items ?? [];
-  return items
-    .filter((item) => isCharter(item) && !item.stashed && !CLOSED.has(item.status))
-    .flatMap((charter) =>
-      milestonesOf(charter, items)
-        .filter((m) => !CLOSED.has(m.status))
-        .map((milestone) => ({ milestone, charter })),
-    );
-}
-
 /**
- * The check-in times in effect across every chat: 9:00, 12:30 and 4:00 plus any an open
- * milestone or its charter adds (6:00 and 7:00 pm, say), sorted.
+ * The check-in a milestone is planned to land by, from its "Due: 2026-12-28 12:30" line (New York
+ * time): { slot, time }, or null when it has none (then it never finishes early).
  */
-export function activeCheckInTimes(doc) {
-  const times = new Set(CHECKIN_TIMES);
-  for (const state of Object.values(doc?.workItems ?? {}))
-    for (const { milestone, charter } of openMilestones(state))
-      for (const time of checkInTimesOf(milestone, charter)) times.add(time);
-  return [...times].toSorted();
+export function plannedCheckIn(milestone) {
+  const due = /^Due:\s*(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})(?:\s*(am|pm)\b)?/im.exec(
+    String(milestone?.details ?? ""),
+  );
+  if (!due) return null;
+  const time = clockTime(due[2], due[3], due[4]);
+  const noon = Date.parse(`${due[1]}T17:00:00Z`);
+  if (!time || !Number.isFinite(noon)) return null;
+  return { slot: pickupSlot(time, CHECKIN_ZONE, noon), time };
 }
 
 /** The check-in due now (its slot's time in ms and label), or null outside every grace window. */

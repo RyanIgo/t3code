@@ -30,7 +30,7 @@ export const CHARTER_PARTS = [
   "How we'll know it worked: <what Rigo or the users will see>",
   "Limits: <what agents may not touch: systems, data, cost>",
   "Lead agent: <the chat that carries it>",
-  "Defaults: check-ins at 9:00, 12:30 and 4:00 | tell Rigo when a milestone finishes early",
+  "Defaults: check-ins at 9:00 am, 12:30 pm and 4:00 pm | tell Rigo when a milestone lands before its due check-in",
   "Approval: (Rigo, dated) | each change a dated line",
 ];
 
@@ -38,7 +38,7 @@ export const CHARTER_PARTS = [
 export const PLAN_PARTS = [
   "PLAN",
   "Milestones (in order):",
-  "- M1 <name> (~2-3h) · done when: <line> | <line> · tests: Contract, Feature or Integration (one work item each) · review: Whole feature, Screens, Contract only or a mix · release: straight away, held or gradual",
+  "- M1 <name> (~2-3h) · due: <the check-in it should land by, YYYY-MM-DD HH:MM> · done when: <line> | <line> · tests: Contract, Feature or Integration (one work item each) · review: Whole feature, Screens, Contract only or a mix · release: straight away, held or gradual",
   "Assumptions: <a few short lines>",
   "Risks: <a few short lines>",
   "Scope adds: (proposed lines; Rigo accepts, moves or drops each)",
@@ -136,7 +136,7 @@ function shapedCharterPrompt(feature, at) {
     "3. Cut the work into milestones of about 2-3 hours of agent work, each ending in something Rigo can check.",
     "4. Make one Claude doc for it (Claude Docs connector), the charter and the plan as written below; Rigo reads it there.",
     `5. Save it as one item, linked to the doc: ${DESK} add feature "Charter: ${feature}" --details "<the charter and plan>" --link "<the Claude doc's link>" --status sorted ${at}`,
-    `6. Add each milestone as its own item, titled "M<n> <name>", its details starting with "Charter: #<charter number>": ${DESK} add feature "M1 <name>" --details "Charter: #<n>\\nDone when: <line> | <line>\\nTests: <types>\\nReview: <shape>\\nRelease: <straight away|held|gradual>" ${at}. Each test type is its own work item. Plan each milestone with items plan when you start it.`,
+    `6. Add each milestone as its own item, titled "M<n> <name>", its details starting with "Charter: #<charter number>": ${DESK} add feature "M1 <name>" --details "Charter: #<n>\\nDue: <YYYY-MM-DD HH:MM, the check-in it should land by, 24-hour New York time>\\nDone when: <line> | <line>\\nTests: <types>\\nReview: <shape>\\nRelease: <straight away|held|gradual>" ${at}. Each test type is its own work item. A milestone that merges before its Due check-in tells Rigo at once; without a Due line it never does. Its own check-in times (only for this charter's chat) go on a line like "Check-ins: 9:00, 12:30, 16:00, 19:00". Plan each milestone with items plan when you start it.`,
     `7. Start the skeptic on the charter as a background child, prompted with exactly: ${DESK} skeptic <charter number> ${at}`,
     `8. Then ask Rigo to write the outcome and approve it, with the skeptic's open points in --background: ${DESK} ask <charter number> "Write the outcome and approve the charter for ${feature}?" "Approve: start M1" "Change it: say what" --rec "Approve" ${at}`,
     "",

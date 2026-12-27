@@ -36,13 +36,7 @@ import {
   replyFinding,
   stillOpen,
 } from "./findingRoutes.mjs";
-import {
-  activeCheckInTimes,
-  buildsMilestone,
-  charterSpans,
-  checkinChats,
-  planCheckin,
-} from "./charters.mjs";
+import { buildsMilestone, charterSpans, checkinChats, planCheckin } from "./charters.mjs";
 import { earlyFinishes, planCheckInAlerts, withCheckIns } from "./checkIns.mjs";
 import { fridaySummary } from "./fridaySummary.mjs";
 import { idleItemsChats, planIdleItems } from "./idleItems.mjs";
@@ -1721,7 +1715,6 @@ function checkInAlerts(subscriptions) {
     checkinCount: view.checkIn.checkin,
     nowMs,
     planNow: planAlert,
-    times: view.checkIn.times,
     early: view.checkIn.early ?? [],
   });
   alertState = plan.state;
@@ -2904,12 +2897,9 @@ function needsBody() {
   };
   // each ask's Now or check-in, and when the next check-in is.
   const nowMs = Date.now();
-  if (!HUB_FLAGS.milestoneCheckIns) {
-    body.checkIn = withCheckIns(body, nowMs, lastAlert);
-    return body;
-  }
-  // a milestone's own check-in times count too, and early finishes show until their check-in.
-  body.checkIn = withCheckIns(body, nowMs, lastAlert, activeCheckInTimes(doc));
+  body.checkIn = withCheckIns(body, nowMs, lastAlert);
+  if (!HUB_FLAGS.milestoneCheckIns) return body;
+  // milestones that merged before their planned check-in show until it.
   body.checkIn.early = earlyFinishes(doc, nowMs).map((finish) => ({
     ...finish,
     environmentId: chats.get(finish.threadId)?.environmentId ?? null,

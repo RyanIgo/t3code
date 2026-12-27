@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { CHARTER_MARK as DESK_MARK } from "../skills/dev-desk/charter.mjs";
 import {
-  activeCheckInTimes,
   CHARTER_MARK,
   charterSpans,
   checkInTimesIn,
@@ -11,6 +10,7 @@ import {
   checkinDue,
   milestoneOf,
   planCheckin,
+  plannedCheckIn,
 } from "./charters.mjs";
 import { hubFlags } from "./hubFlags.mjs";
 import { itemsView } from "./workItems.mjs";
@@ -154,58 +154,60 @@ describe("#228: each item names its milestone and charter", () => {
 });
 
 describe("#231: check-ins follow each milestone's times", () => {
-  it("reads the times a milestone or charter sets, afternoon unless it says am", () => {
-    expect(checkInTimesIn("Defaults: check-ins at 9:00, 12:30 and 4:00 | tell Rigo early")).toEqual(
-      ["09:00", "12:30", "16:00"],
-    );
-    expect(checkInTimesIn("Charter: #4\nCheck-ins: 9:00, 12:30, 4:00, 6:00 pm, 7:00 pm")).toEqual([
+  it("reads clock times from a Check-ins line only, never guessing pm", () => {
+    expect(checkInTimesIn("Charter: #4\nCheck-ins: 9:00, 12:30, 4:00 pm, 6:00, 19:00")).toEqual([
+      "06:00",
       "09:00",
       "12:30",
       "16:00",
-      "18:00",
       "19:00",
     ]);
-    expect(checkInTimesIn("Check-ins: 7 am, 6")).toEqual(["07:00", "18:00"]);
-    expect(checkInTimesIn("Charter: #4\nwhat it delivers")).toBeNull();
+    // Rigo's note: "6:00 and 19:00" is 6 am and 7 pm.
+    expect(checkInTimesIn("Check-ins: 6:00 and 19:00")).toEqual(["06:00", "19:00"]);
+    expect(checkInTimesIn("Check-ins: every 2 hours, 7 pm")).toBeNull();
+    expect(checkInTimesIn("Check-ins: 12:00 am, 25:00, 13:00 pm")).toEqual(["00:00"]);
+    expect(checkInTimesIn("Defaults: check-ins at 9:00, 12:30 and 4:00 | tell Rigo")).toBeNull();
+    expect(checkInTimesIn("Done when: lands in 2 hours")).toBeNull();
+  });
+
+  it("reads the planned check-in from the Due line, New York time", () => {
+    expect(plannedCheckIn({ details: "Charter: #4\nDue: 2026-12-28 12:30" })).toEqual({
+      slot: Date.parse("2026-12-28T17:30:00Z"),
+      time: "12:30",
+    });
+    expect(plannedCheckIn({ details: "Due: 2026-12-28 4:00 pm" })?.time).toBe("16:00");
+    expect(plannedCheckIn({ details: "Charter: #4" })).toBeNull();
+    expect(plannedCheckIn({ details: "Due: soon" })).toBeNull();
   });
 
   it("a milestone's own times win over its charter's, and the charter's over the default", () => {
-    const own = milestone(5, { details: "Charter: #4\nCheck-ins: 9:00, 6:00 pm" });
-    const withDefaults = charter({
-      details: `${CHARTER_MARK}\nDefaults: check-ins at 9:00 and 4:00 | tell Rigo`,
-    });
-    expect(checkInTimesOf(own, withDefaults)).toEqual(["09:00", "18:00"]);
-    expect(checkInTimesOf(milestone(5), withDefaults)).toEqual(["09:00", "16:00"]);
+    const own = milestone(5, { details: "Charter: #4\nCheck-ins: 9:00, 18:00" });
+    const withTimes = charter({ details: `${CHARTER_MARK}\nCheck-ins: 9:00, 16:00` });
+    expect(checkInTimesOf(own, withTimes)).toEqual(["09:00", "18:00"]);
+    expect(checkInTimesOf(milestone(5), withTimes)).toEqual(["09:00", "16:00"]);
     expect(checkInTimesOf(milestone(5), charter())).toEqual(["09:00", "12:30", "16:00"]);
   });
 
-  it("adds an open milestone's evening times to the hub's check-ins, not a closed one's", () => {
-    const evening = (status) =>
-      milestone(5, { status, details: "Charter: #4\nCheck-ins: 9:00, 12:30, 4:00, 6:00 pm" });
-    const times = (items) => activeCheckInTimes({ workItems: { [DEV]: { items } } });
-    expect(times([charter(), evening("agent")])).toEqual(["09:00", "12:30", "16:00", "18:00"]);
-    expect(times([charter(), evening("done")])).toEqual(["09:00", "12:30", "16:00"]);
-    expect(times([charter({ status: "done" }), evening("agent")])).toEqual([
-      "09:00",
-      "12:30",
-      "16:00",
-    ]);
-  });
-
-  it("wakes the charter's chat at its next milestone's times only with the flag", () => {
+  it("wakes only that charter's chat at its milestone's evening time, and only with the flag", () => {
     // 6:05 pm New York.
     const at605 = Date.parse("2026-12-23T23:05:00Z");
-    const items = [
-      charter(),
-      milestone(5, { details: "Charter: #4\nCheck-ins: 9:00, 4:00, 6:00 pm" }),
-    ];
-    const doc = { workItems: { [DEV]: { items } } };
+    const doc = {
+      workItems: {
+        [DEV]: {
+          items: [
+            charter(),
+            milestone(5, { details: "Charter: #4\nCheck-ins: 9:00, 16:00, 18:00" }),
+          ],
+        },
+        [HELPER]: { items: [charter(), milestone(5)] },
+      },
+    };
     const options = { nowMs: at605, canWake: () => true };
     expect(checkinChats(doc, options)).toEqual([]);
     expect(checkinChats(doc, { ...options, ownTimes: true })).toEqual([DEV]);
     expect(planCheckin(doc, DEV, { ...options, ownTimes: true }, iso(at605))).toBe(true);
     expect(doc.workItems[DEV].phoneWakes[0].text).toContain("Charter check-in (6:00)");
-    // Its times leave out 12:30, so 12:40 wakes nobody.
-    expect(checkinChats(doc, { ...options, nowMs: AT_1240, ownTimes: true })).toEqual([]);
+    // Its times leave out 12:30, so 12:40 wakes nobody there.
+    expect(checkinChats(doc, { ...options, nowMs: AT_1240, ownTimes: true })).toEqual([HELPER]);
   });
 });

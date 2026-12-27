@@ -13,6 +13,7 @@ import {
   mergedAt,
   milestoneOf,
   milestonesOf,
+  plannedCheckIn,
 } from "./charters.mjs";
 import { pickupSlot } from "./workItems.mjs";
 
@@ -40,7 +41,7 @@ const isWeekend = (ms) => ["Sat", "Sun"].includes(weekday(ms));
 
 /**
  * The weekday check-in slots from `fromDay` days to `toDay` days around `nowMs`, in time order.
- * `times`: 9:00, 12:30 and 4:00 unless a milestone sets its own.
+ * `times`: 9:00, 12:30 and 4:00 unless a milestone sets its own (its charter's chat only).
  */
 function slots(nowMs, fromDay, toDay, times = CHECKIN_TIMES) {
   const noon = pickupSlot("12:00", CHECKIN_ZONE, nowMs);
@@ -61,21 +62,21 @@ export function nextCheckIn(nowMs, times = CHECKIN_TIMES) {
 }
 
 /** The newest check-in at or before `nowMs`: { slot, time }. */
-export function lastCheckIn(nowMs, times = CHECKIN_TIMES) {
-  return slots(nowMs, -4, 0, times).findLast((entry) => entry.slot <= nowMs);
+export function lastCheckIn(nowMs) {
+  return slots(nowMs, -4, 0).findLast((entry) => entry.slot <= nowMs);
 }
 
 /** The check-in whose alert is due now (within the grace after its time), or null. */
-export function checkInDue(nowMs, times = CHECKIN_TIMES) {
-  const last = lastCheckIn(nowMs, times);
+export function checkInDue(nowMs) {
+  const last = lastCheckIn(nowMs);
   return last && nowMs - last.slot < CHECKIN_GRACE_MS ? last : null;
 }
 
 /** Whether something raised at `at` was open at a check-in on an earlier day than the next one. */
-export function carriedOver(at, nextSlot, times = CHECKIN_TIMES) {
+export function carriedOver(at, nextSlot) {
   const atMs = Date.parse(String(at ?? ""));
   if (!Number.isFinite(atMs)) return false;
-  const first = nextCheckIn(atMs, times);
+  const first = nextCheckIn(atMs);
   return Boolean(first) && first.slot < nextSlot && dateOf(first.slot) !== dateOf(nextSlot);
 }
 
@@ -85,11 +86,11 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
  * Tags `needs`, `asks` and `review` rows with `when` (and check-in rows with `carriedOver`), in
  * place, and returns the check-in summary the screens and the phone alert read.
  */
-export function withCheckIns(view, nowMs, lastAlert = null, times = CHECKIN_TIMES) {
-  const next = nextCheckIn(nowMs, times);
+export function withCheckIns(view, nowMs, lastAlert = null) {
+  const next = nextCheckIn(nowMs);
   const tag = (row, when) => {
     row.when = when;
-    if (when === "checkin" && carriedOver(row.at, next.slot, times)) row.carriedOver = true;
+    if (when === "checkin" && carriedOver(row.at, next.slot)) row.carriedOver = true;
     return row;
   };
   for (const need of view.needs ?? []) tag(need, whenOf(need));
@@ -113,7 +114,7 @@ export function withCheckIns(view, nowMs, lastAlert = null, times = CHECKIN_TIME
   const minutes = Math.max(1, Math.round(reviews * 2 + sketches * 2 + questions + after * 2));
   return {
     zone: CHECKIN_ZONE,
-    times,
+    times: CHECKIN_TIMES,
     next: { at: new Date(next.slot).toISOString(), time: clock(next.time) },
     now: (view.needs ?? []).filter((need) => need.when === "now").length,
     checkin: waiting.length,
@@ -131,12 +132,9 @@ export function withCheckIns(view, nowMs, lastAlert = null, times = CHECKIN_TIME
  * that finished early (`early`, from earlyFinishes) alerts at once, once.
  * `planNow` is push.mjs's planAlert.
  */
-export function planCheckInAlerts(
-  state,
-  { nowIds, checkinCount, nowMs, planNow, times = CHECKIN_TIMES, early = [] },
-) {
+export function planCheckInAlerts(state, { nowIds, checkinCount, nowMs, planNow, early = [] }) {
   const plannedNow = planNow(state?.now ?? null, nowIds, nowMs);
-  const due = checkInDue(nowMs, times);
+  const due = checkInDue(nowMs);
   let sentSlot = state?.checkinSlot ?? 0;
   let checkin = null;
   if (due && due.slot > sentSlot) {
@@ -164,9 +162,9 @@ export function planCheckInAlerts(
 export const EARLY_FRESH_MS = 30 * 60_000;
 
 /**
- * the milestones that finished (merged) ahead of their next check-in, while that check-in
- * is still to come: [{ id, threadId, item, milestone, charter, at, checkIn: { at, time }, fresh }].
- * `fresh`: it finished in the last half hour, so the phone hears of it now.
+ * Milestones merged before their planned ("Due:") check-in; no Due line, never early. Each shows
+ * until that check-in or the first weekday check-in after its merge, so a Friday merge never sits
+ * all weekend. `fresh` (merged in the last half hour) alerts the phone now.
  */
 export function earlyFinishes(doc, nowMs) {
   const list = [];
@@ -175,9 +173,11 @@ export function earlyFinishes(doc, nowMs) {
     for (const charter of items.filter((item) => isCharter(item) && !item.stashed)) {
       for (const milestone of milestonesOf(charter, items)) {
         const at = Date.parse(String(mergedAt(milestone) ?? ""));
-        if (!Number.isFinite(at) || at > nowMs) continue;
+        const planned = plannedCheckIn(milestone);
+        if (!planned || !Number.isFinite(at) || at > nowMs || at >= planned.slot) continue;
         const next = nextCheckIn(at, checkInTimesOf(milestone, charter));
-        if (!next || next.slot <= nowMs) continue;
+        const until = Math.min(planned.slot, next?.slot ?? planned.slot);
+        if (nowMs >= until) continue;
         list.push({
           id: `${threadId}:${milestone.id}`,
           threadId,
@@ -185,7 +185,7 @@ export function earlyFinishes(doc, nowMs) {
           milestone: milestoneOf(milestone, items)?.label ?? null,
           charter: { number: charter.number, title: charter.title },
           at: new Date(at).toISOString(),
-          checkIn: { at: new Date(next.slot).toISOString(), time: clock(next.time) },
+          checkIn: { at: new Date(planned.slot).toISOString(), time: clock(planned.time) },
           fresh: nowMs - at < EARLY_FRESH_MS,
         });
       }
