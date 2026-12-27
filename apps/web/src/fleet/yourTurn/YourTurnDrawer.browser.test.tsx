@@ -7,14 +7,7 @@ import { SidebarProvider } from "~/components/ui/sidebar";
 
 import { render } from "../../../test/render";
 import { type Need, refreshNeeds, type ReviewRow } from "../needs/needsData";
-import { TURN_DRAWER_FLAG } from "./turnFlag";
 import { closeTurnDrawer, YourTurnCount, YourTurnDrawerHost } from "./YourTurnDrawer";
-
-const flags = vi.hoisted(() => new Set<string>());
-vi.mock("../releaseFlags", async (original) => ({
-  ...(await original<typeof import("../releaseFlags")>()),
-  useReleaseFlag: (name: string) => flags.has(name),
-}));
 
 const need = (id: string, fields: Partial<Need> = {}): Need => ({
   id,
@@ -89,7 +82,6 @@ async function hub(
   review: ReadonlyArray<ReviewRow> = [],
   checkIn: unknown = undefined,
 ) {
-  flags.add(TURN_DRAWER_FLAG);
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
@@ -102,7 +94,6 @@ async function hub(
   return {
     [Symbol.dispose]: () => {
       closeTurnDrawer();
-      flags.clear();
       vi.unstubAllGlobals();
     },
   };
@@ -169,11 +160,4 @@ it("reads All clear when nothing waits", async () => {
   using _hub = await hub([]);
   await using screen = await render(shell);
   await expect.element(screen.getByRole("button", { name: "Your turn: all clear" })).toBeVisible();
-});
-
-it("shows nothing while the flag is off", async () => {
-  using _hub = await hub([need("stopped")]);
-  flags.clear();
-  await using screen = await render(shell);
-  expect(screen.getByRole("button", { name: /Your turn/ }).elements()).toHaveLength(0);
 });

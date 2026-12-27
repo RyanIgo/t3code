@@ -9,9 +9,7 @@ import { cn } from "~/lib/utils";
 import { useOpenItem } from "../desktopHome/desktopParts";
 import { useNeeds } from "../needs/needsData";
 import { useOpenChat } from "../phoneNow/phoneParts";
-import { useReleaseFlag } from "../releaseFlags";
 import { useRepoLinks } from "../useRepoLinks";
-import { TURN_DRAWER_FLAG } from "./turnFlag";
 import { type CardOpeners, EntryCard } from "../meList/EntryCard";
 import { meCards } from "../meList/meList.logic";
 import { placeOf, SketchCard } from "../meList/YourTurn";
@@ -49,9 +47,7 @@ function useTurnGroups() {
  * opens the drawer. `size` "touch" is the phone's 44px target.
  */
 export function YourTurnCount(props: { readonly size?: "bar" | "touch" }) {
-  const on = useReleaseFlag(TURN_DRAWER_FLAG);
   const groups = useTurnGroups();
-  if (!on) return null;
   const label = turnCountLabel(groups);
   const urgent = groups.nowCount > 0;
   return (
@@ -81,9 +77,7 @@ export function YourTurnCount(props: { readonly size?: "bar" | "touch" }) {
 
 /** Mounted once in the app shell: the drawer over the left side, opened by any count. */
 export function YourTurnDrawerHost() {
-  const on = useReleaseFlag(TURN_DRAWER_FLAG);
   const shown = useSyncExternalStore(subscribe, () => open);
-  if (!on) return null;
   return (
     <Sheet open={shown} onOpenChange={setOpen}>
       <SheetPopup side="left" className="max-w-[min(28rem,100vw)]">

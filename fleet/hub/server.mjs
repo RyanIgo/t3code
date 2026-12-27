@@ -107,7 +107,6 @@ import {
   isSnoozeWrite,
   itemsApp,
   needSnoozeBody,
-  needsList,
   twinAnswers,
   twinSettles,
 } from "./needs.mjs";
@@ -1689,7 +1688,7 @@ const readCheckInSent = () => {
   }
 };
 // What the last alert was, so the phone shows a check-in or a Now alert (the push has no data).
-let lastAlert = HUB_FLAGS.checkIns ? readCheckInSent().alert : null;
+let lastAlert = readCheckInSent().alert;
 
 function pushNow(subscriptions) {
   pushVapid ??= loadVapid(DATA_ROOT);
@@ -1734,25 +1733,7 @@ setInterval(() => {
   try {
     const subscriptions = readSubscriptions(DATA_ROOT);
     if (subscriptions.length === 0) return;
-    if (HUB_FLAGS.checkIns) return checkInAlerts(subscriptions);
-    const doc = notesDocument();
-    const chats = reportedChats();
-    const { needs } = needsList(
-      doc.workItems,
-      chats,
-      Date.now(),
-      projectAppsNow(),
-      hubNeeds(),
-      needsOptions(doc),
-    );
-    const plan = planAlert(
-      alertState,
-      needs.map((need) => need.id),
-      Date.now(),
-    );
-    alertState = plan.state;
-    if (!plan.send) return;
-    pushNow(subscriptions);
+    checkInAlerts(subscriptions);
   } catch (error) {
     log("phone alert failed", { error: String(error) });
   }
@@ -2908,7 +2889,7 @@ function needsBody() {
     reminders: activeReminders(doc, chats),
   };
   // each ask's Now or check-in, and when the next check-in is.
-  if (HUB_FLAGS.checkIns) body.checkIn = withCheckIns(body, Date.now(), lastAlert);
+  body.checkIn = withCheckIns(body, Date.now(), lastAlert);
   return body;
 }
 

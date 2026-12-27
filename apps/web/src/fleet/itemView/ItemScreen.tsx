@@ -12,7 +12,6 @@ import { chatTicketOf } from "../chatPage/chatTicket";
 import { chatHref, linkClick } from "../fleetLinks";
 import { needsOfChat, useNeeds } from "../needs/needsData";
 import { useRepoPage } from "../phoneRepos/phoneReposData";
-import { useReleaseFlag } from "../releaseFlags";
 import { Tip } from "../TipButton";
 import { useRepoLinks } from "../useRepoLinks";
 import { useScreenNow } from "../useScreenNow";
@@ -34,13 +33,18 @@ import { changeWorkItems } from "../workItems/workItemsStore";
 import { AnswerStack } from "./AnswerStack";
 import { itemLines, itemThread, plainStart, type ThreadEntry } from "./itemScreen.logic";
 import { TestingSection } from "./Testing";
-import { TURN_DRAWER_FLAG } from "../yourTurn/turnFlag";
 
 /** What one item waits on Rigo for; its own name is left off, since it is the screen's subject. */
 function useItemWaiting(threadId: string, item: WorkItem, now: Date): ReadonlyArray<WaitingAsk> {
   const needs = needsOfChat(useNeeds(), threadId).needs.filter((need) => need.item?.id === item.id);
   const own = `${itemName(item)}: `;
-  return waitingAsks({ items: [item], asks: null, needs, ticket: null, now }).map((ask) => ({
+  return waitingAsks({
+    items: [item],
+    asks: null,
+    needs,
+    ticket: null,
+    now,
+  }).map((ask) => ({
     ...ask,
     ask: ask.ask.startsWith(own) ? ask.ask.slice(own.length) : ask.ask,
     // Only what the agent wrote: the summary and thread above already say what's on record.
@@ -77,10 +81,9 @@ export function ItemScreen(props: {
   const { item, threadId, phone } = props;
   const now = useScreenNow();
   const asks = useItemWaiting(threadId, item, now);
-  const asksLead = useReleaseFlag(TURN_DRAWER_FLAG);
   const sketches = useNeeds().review;
-  const page = asksLead ? itemPageLink(item, sketches ?? []) : null;
-  const buttonOf = asksLead ? (entry: WaitingAsk) => askButton(entry, page) : undefined;
+  const page = itemPageLink(item, sketches ?? []);
+  const buttonOf = (entry: WaitingAsk) => askButton(entry, page);
   const [picked, setPicked] = useState<string | null>(null);
   const turn = Math.max(
     0,
@@ -96,100 +99,14 @@ export function ItemScreen(props: {
     if (place >= 0 && place !== shown) onTurn?.(place);
   }, [place, shown, onTurn]);
   const folds = useFolds(item.id, ask === undefined);
-  if (asksLead)
-    return (
-      <div
-        data-item-screen=""
-        className="group/item flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-background text-sm"
-      >
-        <header
-          className={cn(
-            "flex shrink-0 flex-col gap-1 border-b px-3.5 py-2.5",
-            phone && "group-has-[textarea:focus]/item:hidden",
-          )}
-        >
-          <div className={cn("flex gap-2", phone ? "flex-wrap items-center" : "items-start")}>
-            <div className={cn("min-w-0 flex-1", phone && "contents")}>
-              <h2
-                className={cn(
-                  "text-base leading-snug font-semibold",
-                  phone && "line-clamp-2 basis-full",
-                )}
-              >
-                {item.title}
-                {item.urgent ? (
-                  <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
-                ) : null}
-              </h2>
-              <PlaceLine {...props} />
-            </div>
-            {props.status}
-            {props.menu}
-          </div>
-          {ask ? null : (
-            <p className="text-xs">
-              <span className="font-semibold">With the agent:</span>{" "}
-              <span className="text-muted-foreground">{itemLines(item, asks).next}</span>
-            </p>
-          )}
-        </header>
-        {ask ? (
-          <AnswerStack
-            flow
-            asks={asks}
-            turn={turn}
-            onFocus={setPicked}
-            threadId={threadId}
-            environmentId={props.environmentId}
-            phone={phone}
-            box={props.box}
-            onOpenScreen={props.onOpenScreen}
-            onScreenshot={props.onScreenshot}
-            onSaved={props.onSaved}
-            renderUnderAsk={props.renderUnderAsk}
-            buttonOf={buttonOf}
-          />
-        ) : null}
-        <div className="flex shrink-0 flex-col divide-y border-b">
-          <Fold
-            title="The story"
-            line={storyLine(item)}
-            open={folds.open("story")}
-            onToggle={() => folds.toggle("story")}
-          >
-            <Brief item={item} asks={asks} phone={phone} />
-          </Fold>
-          {!item.general ? (
-            <div className="px-3.5 py-2.5">
-              <TestingSection
-                item={item}
-                now={now}
-                open={folds.open("testing")}
-                onToggle={() => folds.toggle("testing")}
-              />
-            </div>
-          ) : null}
-          <Fold
-            title="Progress"
-            line={itemLines(item, asks).stands}
-            open={folds.open("progress")}
-            onToggle={() => folds.toggle("progress")}
-          >
-            <Thread key={item.id} {...props} now={now} flow />
-          </Fold>
-        </div>
-        {ask ? null : <div className="shrink-0 px-3.5 py-2.5">{props.box}</div>}
-      </div>
-    );
   return (
     <div
       data-item-screen=""
-      className="group/item flex min-h-0 w-full min-w-0 flex-1 flex-col bg-background text-sm"
+      className="group/item flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-background text-sm"
     >
       <header
         className={cn(
-          "flex shrink-0 flex-col gap-2 border-b px-3.5 py-2.5",
-          // The keyboard takes half a phone: the thread and what he is answering keep the rest.
+          "flex shrink-0 flex-col gap-1 border-b px-3.5 py-2.5",
           phone && "group-has-[textarea:focus]/item:hidden",
         )}
       >
@@ -211,12 +128,16 @@ export function ItemScreen(props: {
           {props.status}
           {props.menu}
         </div>
-        <Brief item={item} asks={asks} phone={phone} />
-        {!item.general ? <TestingSection item={item} now={now} /> : null}
+        {ask ? null : (
+          <p className="text-xs">
+            <span className="font-semibold">With the agent:</span>{" "}
+            <span className="text-muted-foreground">{itemLines(item, asks).next}</span>
+          </p>
+        )}
       </header>
-      <Thread key={item.id} {...props} now={now} />
       {ask ? (
         <AnswerStack
+          flow
           asks={asks}
           turn={turn}
           onFocus={setPicked}
@@ -230,12 +151,36 @@ export function ItemScreen(props: {
           renderUnderAsk={props.renderUnderAsk}
           buttonOf={buttonOf}
         />
-      ) : (
-        <div className="flex shrink-0 flex-col gap-2 border-t px-3.5 py-2.5">
-          <p className="text-muted-foreground">Nothing here is waiting on you.</p>
-          {props.box}
-        </div>
-      )}
+      ) : null}
+      <div className="flex shrink-0 flex-col divide-y border-b">
+        <Fold
+          title="The story"
+          line={storyLine(item)}
+          open={folds.open("story")}
+          onToggle={() => folds.toggle("story")}
+        >
+          <Brief item={item} asks={asks} phone={phone} />
+        </Fold>
+        {!item.general ? (
+          <div className="px-3.5 py-2.5">
+            <TestingSection
+              item={item}
+              now={now}
+              open={folds.open("testing")}
+              onToggle={() => folds.toggle("testing")}
+            />
+          </div>
+        ) : null}
+        <Fold
+          title="Progress"
+          line={itemLines(item, asks).stands}
+          open={folds.open("progress")}
+          onToggle={() => folds.toggle("progress")}
+        >
+          <Thread key={item.id} {...props} now={now} flow />
+        </Fold>
+      </div>
+      {ask ? null : <div className="shrink-0 px-3.5 py-2.5">{props.box}</div>}
     </div>
   );
 }

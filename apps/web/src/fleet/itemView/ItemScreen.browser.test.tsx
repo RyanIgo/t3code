@@ -5,15 +5,7 @@ import "../../index.css";
 
 import { render } from "../../../test/render";
 import { parseWorkItems } from "../workItems/workItems";
-import { TURN_DRAWER_FLAG } from "../yourTurn/turnFlag";
 import { ItemScreen } from "./ItemScreen";
-
-// Release flags this screen reads: off unless a test turns one on.
-const flags = vi.hoisted(() => new Set<string>());
-vi.mock("../releaseFlags", async (original) => ({
-  ...(await original<typeof import("../releaseFlags")>()),
-  useReleaseFlag: (name: string) => flags.has(name),
-}));
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 16, 8, minute)).toISOString();
 const wall = "A long paragraph about what was found and why it matters to the team. ".repeat(20);
@@ -62,7 +54,6 @@ function hub() {
   return {
     posted,
     [Symbol.dispose]: () => {
-      flags.clear();
       localStorage.clear();
       vi.unstubAllGlobals();
     },
@@ -105,30 +96,6 @@ function show(comments: ReadonlyArray<Record<string, unknown>>, phone = false) {
   );
 }
 
-it.each([
-  [390, 844],
-  [720, 900],
-  [1440, 900],
-])("opens at the newest message with the question in view at %ipx", async (width, height) => {
-  using _hub = hub();
-  await page.viewport(width, height);
-  await using screen = await show([...talk, question], width === 390);
-  const thread = screen.getByRole("region", { name: "Thread" });
-  const box = thread.element().getBoundingClientRect();
-  const newest = thread.getByText("Message 23.").element().getBoundingClientRect();
-  expect(newest.top).toBeGreaterThanOrEqual(box.top);
-  expect(newest.bottom).toBeLessThanOrEqual(box.bottom);
-  // The thread keeps a readable share of the screen, between the summary and the question.
-  expect(box.height).toBeGreaterThan(height * 0.15);
-  const ask = screen.getByRole("region", { name: "Waiting on you" }).element();
-  expect(ask.getBoundingClientRect().top).toBeGreaterThanOrEqual(box.bottom);
-  const answer = screen.getByRole("button", { name: /^Flag them/ }).element();
-  expect(answer.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
-  const send = screen.getByRole("button", { name: "Send" }).element();
-  expect(send.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
-  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
-});
-
 it("folds a long message to its first line, and older ones behind Earlier", async () => {
   using _hub = hub();
   await page.viewport(720, 900);
@@ -155,6 +122,7 @@ it("sends feedback with one tap, on a question or a message, without answering",
   await ask.getByRole("button", { name: "Feedback" }).click();
   await ask.getByRole("button", { name: "Wrong direction" }).click();
   await vi.waitFor(() => expect(sent.posted.at(-1)?.text).toMatch(/Wrong direction/));
+  await screen.getByRole("button", { name: /Progress/ }).click();
   const thread = screen.getByRole("region", { name: "Thread" });
   await thread.getByRole("button", { name: "Feedback" }).click();
   await thread.getByRole("button", { name: "Too long" }).click();
@@ -184,17 +152,6 @@ it("takes picks on several and sends them all at once", async () => {
     { op: "answer", question: "q1", answer: "Flag them. Both", keepRaised: true },
     { op: "result", test: "t1", outcome: "fail", text: "Only one file", keepRaised: true },
   ]);
-});
-
-it("says in one line that nothing waits, and leaves a box to write in", async () => {
-  using _hub = hub();
-  await page.viewport(390, 844);
-  await using screen = await show([], true);
-  await expect.element(screen.getByText("Nothing here is waiting on you.")).toBeVisible();
-  // While he types, the summary makes room for the keyboard.
-  await expect.element(screen.getByLabelText("Summary")).toBeVisible();
-  await userEvent.click(screen.getByLabelText("Message the agent"));
-  await expect.element(screen.getByLabelText("Summary")).not.toBeVisible();
 });
 
 it("shows what the agents proved and his review in the Testing section, at half width", async () => {
@@ -263,7 +220,6 @@ it("keeps what he's judging and the agent's pictures above the sticky answer, so
 
 it("leads a 'mark the page' ask with the page an agent note linked (#222)", async () => {
   using _hub = hub();
-  flags.add(TURN_DRAWER_FLAG);
   await page.viewport(720, 900);
   const sketch = "https://t3-hub.tail0392d7.ts.net/a/2255311db5c2";
   await using screen = await show([
@@ -297,7 +253,6 @@ it.each([
   "puts his ask first at full height and folds the rest, one page scroll, at %ipx (#222)",
   async (width, height) => {
     using _hub = hub();
-    flags.add(TURN_DRAWER_FLAG);
     await page.viewport(width, height);
     await using screen = await show([...talk, test, question], width === 390);
     const ask = screen.getByRole("region", { name: "Waiting on you" });
@@ -331,7 +286,6 @@ it.each([
 
 it("opens Progress by itself when nothing waits, and remembers what he opened (#222)", async () => {
   using _hub = hub();
-  flags.add(TURN_DRAWER_FLAG);
   await page.viewport(720, 900);
   {
     await using screen = await show(talk);

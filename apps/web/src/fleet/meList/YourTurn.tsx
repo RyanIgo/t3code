@@ -3,9 +3,7 @@ import { CheckIcon, ExternalLinkIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 
 import { chatName } from "../phoneNeeds/phoneNeedsData";
-import { useReleaseFlag } from "../releaseFlags";
 import { Linked } from "../workItems/LinkedText";
-import { TURN_DRAWER_FLAG } from "../yourTurn/turnFlag";
 import { type CardOpeners, EntryCard } from "./EntryCard";
 import { TURN_LABEL, type TurnRow } from "./yourTurn.logic";
 
@@ -69,7 +67,6 @@ export function placeOf(row: TurnRow): string {
 /** A sketch round to mark: what to look at, what it unblocks, and the page. */
 export function SketchCard(props: { readonly row: TurnRow }) {
   const sketch = props.row.sketch!;
-  const leads = useReleaseFlag(TURN_DRAWER_FLAG);
   const text = sketch.link ? sketch.text.replace(sketch.link, "").trim() : sketch.text;
   return (
     <article
@@ -91,7 +88,6 @@ export function SketchCard(props: { readonly row: TurnRow }) {
       {sketch.link ? (
         <Button
           size="sm"
-          variant={leads ? "default" : "outline"}
           className="self-start ipad:h-11"
           render={<a href={sketch.link} target="_blank" rel="noreferrer" />}
         >

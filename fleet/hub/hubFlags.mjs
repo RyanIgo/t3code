@@ -18,8 +18,6 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
-  // asks that can wait come together at the 9:00, 12:30 and 4:00 check-ins.
-  checkIns: "1e8f181797a5",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
 };
 
