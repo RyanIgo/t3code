@@ -50,6 +50,11 @@
       "stage": "everyone",
       "what": "A repo's Work Items, releases and history move to its new chat on any machine in one step, with a preview, a backup and an undo",
       "item": "#189 A project's Work Items move to its new chat, on any machine"
+    },
+    "1e8f181797a5": {
+      "stage": "dev",
+      "what": "Check-ins: only asks where work has stopped (a stopped chat, a release to approve, a blocking setup step) alert at once; reviews, sketches and questions the agent goes on past come in one phone alert at 9:00, 12:30 and 4:00 his time on weekdays, open ones rolling to the next check-in",
+      "item": "#224 Non-urgent asks reach you together at 9:00, 12:30 and 4:00"
     }
   }
 }

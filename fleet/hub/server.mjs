@@ -37,6 +37,7 @@ import {
   stillOpen,
 } from "./findingRoutes.mjs";
 import { charterSpans, checkinChats, planCheckin } from "./charters.mjs";
+import { planCheckInAlerts, withCheckIns } from "./checkIns.mjs";
 import { fridaySummary } from "./fridaySummary.mjs";
 import { idleItemsChats, planIdleItems } from "./idleItems.mjs";
 import {
@@ -1678,12 +1679,62 @@ setInterval(() => {
 let pushVapid = null;
 let alertState = null;
 let alerting = false;
+// the last check-in alerted survives a restart, so a check-in alerts once.
+const CHECKIN_SENT_FILE = NodePath.join(DATA_ROOT, "push-checkin.json");
+const readCheckInSent = () => {
+  try {
+    return JSON.parse(NodeFS.readFileSync(CHECKIN_SENT_FILE, "utf8"));
+  } catch {
+    return { slot: 0, alert: null };
+  }
+};
+// What the last alert was, so the phone shows a check-in or a Now alert (the push has no data).
+let lastAlert = HUB_FLAGS.checkIns ? readCheckInSent().alert : null;
+
+function pushNow(subscriptions) {
+  pushVapid ??= loadVapid(DATA_ROOT);
+  alerting = true;
+  void sendAlerts({
+    dataRoot: DATA_ROOT,
+    vapid: pushVapid,
+    subject: subscriptions.at(-1).subject ?? "https://localhost",
+    log,
+  }).finally(() => {
+    alerting = false;
+  });
+}
+
+/** Now asks alert at once; the rest wait for one alert at the next check-in. */
+function checkInAlerts(subscriptions) {
+  const nowMs = Date.now();
+  const view = needsBody();
+  const state = alertState ?? { now: null, checkinSlot: readCheckInSent().slot };
+  const plan = planCheckInAlerts(state, {
+    nowIds: view.needs.filter((need) => need.when === "now").map((need) => need.id),
+    checkinCount: view.checkIn.checkin,
+    nowMs,
+    planNow: planAlert,
+  });
+  alertState = plan.state;
+  const at = new Date(nowMs).toISOString();
+  if (plan.checkin) lastAlert = { kind: "checkin", time: plan.checkin.time, at };
+  else if (plan.now) lastAlert = { kind: "now", at };
+  if (plan.state.checkinSlot !== state.checkinSlot || plan.checkin || plan.now)
+    NodeFS.writeFileSync(
+      CHECKIN_SENT_FILE,
+      JSON.stringify({ slot: plan.state.checkinSlot, alert: lastAlert }),
+      { mode: 0o600 },
+    );
+  if (plan.checkin || plan.now) pushNow(subscriptions);
+}
+
 setInterval(() => {
   // #92: the preview hub runs on a copy of live data; it never alerts Rigo's real phone.
   if (alerting || HUB_ENVIRONMENT === "preview") return;
   try {
     const subscriptions = readSubscriptions(DATA_ROOT);
     if (subscriptions.length === 0) return;
+    if (HUB_FLAGS.checkIns) return checkInAlerts(subscriptions);
     const doc = notesDocument();
     const chats = reportedChats();
     const { needs } = needsList(
@@ -1701,16 +1752,7 @@ setInterval(() => {
     );
     alertState = plan.state;
     if (!plan.send) return;
-    pushVapid ??= loadVapid(DATA_ROOT);
-    alerting = true;
-    void sendAlerts({
-      dataRoot: DATA_ROOT,
-      vapid: pushVapid,
-      subject: subscriptions.at(-1).subject ?? "https://localhost",
-      log,
-    }).finally(() => {
-      alerting = false;
-    });
+    pushNow(subscriptions);
   } catch (error) {
     log("phone alert failed", { error: String(error) });
   }
@@ -2859,12 +2901,15 @@ function needsBody() {
   // #6: "may be settled" when the chat moved on since the ask. #8: "At your computer" reminders.
   const threads = reportedThreads();
   const popupAt = (threadId) => doc.workItems?.[threadId]?.popupAt ?? null;
-  return {
+  const body = {
     ...view,
     needs: tagMaybeSettled(view.needs, threads, popupAt),
     asks: tagMaybeSettled(view.asks, threads, popupAt),
     reminders: activeReminders(doc, chats),
   };
+  // each ask's Now or check-in, and when the next check-in is.
+  if (HUB_FLAGS.checkIns) body.checkIn = withCheckIns(body, Date.now(), lastAlert);
+  return body;
 }
 
 /**

@@ -30,6 +30,8 @@ export interface TurnRow {
   /** What his answer unblocks, in a line. */
   readonly unblocks: string;
   readonly at: string;
+  /** "now" where work has stopped, else it waits for the next check-in. */
+  readonly when: "now" | "checkin";
   /** A Me list card (a question, an approval, an item's review), or a sketch to mark. */
   readonly card: MeCard | null;
   readonly sketch: ReviewRow | null;
@@ -46,6 +48,12 @@ function kindOf(card: MeCard): TurnKind {
     return "release";
   if (need.type === "blocking" || need.kind === "stuck" || need.kind === "issue") return "stopped";
   return "choice";
+}
+
+/** The hub's word when it sends one; else what stopped work (an agent, a release) is now. */
+function whenOf(card: MeCard, kind: TurnKind): "now" | "checkin" {
+  if (card.source.kind === "need" && card.source.need.when) return card.source.need.when;
+  return kind === "stopped" || kind === "release" ? "now" : "checkin";
 }
 
 const itemName = (item: { readonly number: number; readonly title: string } | null) =>
@@ -84,7 +92,15 @@ export function yourTurn(
       card.source.kind === "test"
         ? (card.source.cards.map((row) => row.at).toSorted()[0] ?? card.at)
         : card.at;
-    return { key: card.key, kind, unblocks: unblocksOf(card, kind), at, card, sketch: null };
+    return {
+      key: card.key,
+      kind,
+      unblocks: unblocksOf(card, kind),
+      at,
+      when: whenOf(card, kind),
+      card,
+      sketch: null,
+    };
   });
   for (const row of review) {
     if (row.kind === "test") continue;
@@ -93,6 +109,7 @@ export function yourTurn(
       kind: "sketch",
       unblocks: `Building ${itemName(row.item)}`,
       at: row.at,
+      when: "checkin",
       card: null,
       sketch: row,
     });

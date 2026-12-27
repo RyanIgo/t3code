@@ -77,6 +77,28 @@ describe("Your turn (#217)", () => {
     );
   });
 
+  it("says which rows alert now and which wait for the next check-in (#224)", () => {
+    const needs = [
+      need("stopped", { type: "blocking" }),
+      need("approve", { kind: "approval", type: "pre-release" }),
+      need("choice"),
+      // The hub's own word wins: an Allow ask the chat waits on alerts now.
+      need("allow", { when: "now", text: "Allow? push to main" }),
+    ];
+    const reviews = [review("card", "test"), review("sketch", "mockup")];
+    const rows = yourTurn(meCards({ needs, toTest: [toTest], review: reviews }), reviews);
+    expect(rows.filter((row) => row.when === "now").map((row) => row.kind)).toEqual([
+      "stopped",
+      "release",
+      "choice",
+    ]);
+    expect(rows.filter((row) => row.when === "checkin").map((row) => row.kind)).toEqual([
+      "review",
+      "sketch",
+      "choice",
+    ]);
+  });
+
   it("orders the same kind oldest first", () => {
     const needs = [
       need("new", { at: "2026-12-26T11:00:00.000Z" }),
