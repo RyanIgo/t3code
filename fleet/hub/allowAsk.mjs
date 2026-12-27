@@ -45,9 +45,11 @@ const numbersOf = (prose, pattern) => [
   ...new Set([...prose.matchAll(pattern)].flatMap((match) => match[1].match(/\d+/g) ?? [])),
 ];
 
+// Hex-looking words that are not commits: the SSH key type in a key's description.
+const NOT_SHAS = new Set(["ed25519"]);
 const shasIn = (text) =>
   [...new Set((text.match(SHA) ?? []).map((sha) => sha.toLowerCase()))].filter(
-    (sha) => /\d/.test(sha) && /[a-f]/.test(sha) && !/^\d+$/.test(sha),
+    (sha) => /\d/.test(sha) && /[a-f]/.test(sha) && !/^\d+$/.test(sha) && !NOT_SHAS.has(sha),
   );
 
 /**

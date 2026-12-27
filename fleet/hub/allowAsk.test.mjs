@@ -157,6 +157,12 @@ describe("a question that names something to look at carries its link", () => {
       { label: "Commit b9e8673", url: `https://github.com/${REPO}/commit/b9e8673` },
     ]);
   });
+
+  it("doesn't take an SSH key's ED25519 type for a commit", () => {
+    expect(namedLinks(["Key trusted (bb-igo ED25519 SHA256:abc)"], { repo: REPO }).built).toEqual(
+      [],
+    );
+  });
 });
 
 describe("each thing a question names has its own link", () => {
