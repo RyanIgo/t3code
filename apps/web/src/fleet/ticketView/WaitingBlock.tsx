@@ -1,4 +1,4 @@
-import { ChevronRightIcon, MonitorIcon } from "lucide-react";
+import { ChevronRightIcon, ExternalLinkIcon, MonitorIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -7,6 +7,7 @@ import { cn } from "~/lib/utils";
 import { useTablet } from "../touch/ipad";
 import { CardScreen } from "../workItems/CardScreen";
 import { Linked, RichText } from "../workItems/LinkedText";
+import type { AskButton } from "./askButton.logic";
 import { type WaitingAsk, type WaitingLink, waitingKicker, webLinkLabel } from "./waiting.logic";
 
 function Part(props: { readonly title: string; readonly children: ReactNode }) {
@@ -42,6 +43,8 @@ export function WaitingBlock(props: {
   /** Its Work Item and chat, after the links the ask itself names. */
   readonly places?: ReactNode;
   readonly onOpenScreen?: ((url: string) => void) | undefined;
+  /** The page the ask is about, as the button it leads with. */
+  readonly button?: AskButton | null;
   /** Shown just above the answer, scrolling with the ask so the sticky answer stays short. */
   readonly lead?: ReactNode;
   readonly children: ReactNode;
@@ -82,6 +85,15 @@ export function WaitingBlock(props: {
         <h2 className="text-base leading-snug font-semibold">
           <Linked text={ask.ask} label={webLinkLabel} />
         </h2>
+        {props.button ? (
+          <Button
+            size={props.phone ? "lg" : "sm"}
+            className="self-start ipad:h-11"
+            render={<a href={props.button.url} target="_blank" rel="noreferrer" />}
+          >
+            {props.button.label} <ExternalLinkIcon aria-hidden />
+          </Button>
+        ) : null}
         {props.phone && !tablet && ask.where === "computer" ? (
           <p className="flex gap-2 rounded-md border bg-background p-2.5">
             <MonitorIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />

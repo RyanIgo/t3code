@@ -245,3 +245,26 @@ it("keeps what he's judging and the agent's pictures above the sticky answer, so
   expect(answer).not.toBeNull();
   expect(answer?.contains(judging)).toBe(false);
 });
+
+it("leads a 'mark the page' ask with the page an agent note linked (#222)", async () => {
+  using _hub = hub();
+  await page.viewport(720, 900);
+  const sketch = "https://t3-hub.tail0392d7.ts.net/a/2255311db5c2";
+  await using screen = await show([
+    { id: "n1", kind: "note", by: "agent", at: at(1), text: `Round 2 is up: ${sketch}` },
+    {
+      id: "q2",
+      kind: "question",
+      by: "agent",
+      at: at(2),
+      text: "Mark the page the agent sent",
+      options: [],
+    },
+  ]);
+  const ask = screen.getByRole("region", { name: "Waiting on you" });
+  const open = ask.getByRole("link", { name: "Open the sketch" });
+  await expect.element(open).toBeVisible();
+  expect(open.element().getAttribute("href")).toBe(sketch);
+  const shots = import.meta.env.VITE_SHOTS as string | undefined;
+  if (shots) await page.screenshot({ path: `${shots}/item-mark-page-720.png` });
+});

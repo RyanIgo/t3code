@@ -12,9 +12,11 @@ import { chatTicketOf } from "../chatPage/chatTicket";
 import { chatHref, linkClick } from "../fleetLinks";
 import { needsOfChat, useNeeds } from "../needs/needsData";
 import { useRepoPage } from "../phoneRepos/phoneReposData";
+import { useReleaseFlag } from "../releaseFlags";
 import { Tip } from "../TipButton";
 import { useRepoLinks } from "../useRepoLinks";
 import { useScreenNow } from "../useScreenNow";
+import { askButton, itemPageLink } from "../ticketView/askButton.logic";
 import { FeedbackForm } from "../ticketView/FeedbackForm";
 import {
   dayLabel,
@@ -32,6 +34,7 @@ import { changeWorkItems } from "../workItems/workItemsStore";
 import { AnswerStack } from "./AnswerStack";
 import { itemLines, itemThread, plainStart, type ThreadEntry } from "./itemScreen.logic";
 import { TestingSection } from "./Testing";
+import { TURN_DRAWER_FLAG } from "../yourTurn/turnFlag";
 
 /** What one item waits on Rigo for; its own name is left off, since it is the screen's subject. */
 function useItemWaiting(threadId: string, item: WorkItem, now: Date): ReadonlyArray<WaitingAsk> {
@@ -74,6 +77,10 @@ export function ItemScreen(props: {
   const { item, threadId, phone } = props;
   const now = useScreenNow();
   const asks = useItemWaiting(threadId, item, now);
+  const asksLead = useReleaseFlag(TURN_DRAWER_FLAG);
+  const sketches = useNeeds().review;
+  const page = asksLead ? itemPageLink(item, sketches ?? []) : null;
+  const buttonOf = asksLead ? (entry: WaitingAsk) => askButton(entry, page) : undefined;
   const [picked, setPicked] = useState<string | null>(null);
   const turn = Math.max(
     0,
@@ -135,6 +142,7 @@ export function ItemScreen(props: {
           onScreenshot={props.onScreenshot}
           onSaved={props.onSaved}
           renderUnderAsk={props.renderUnderAsk}
+          buttonOf={buttonOf}
         />
       ) : (
         <div className="flex shrink-0 flex-col gap-2 border-t px-3.5 py-2.5">

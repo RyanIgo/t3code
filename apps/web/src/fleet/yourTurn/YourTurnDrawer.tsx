@@ -11,6 +11,7 @@ import { useNeeds } from "../needs/needsData";
 import { useOpenChat } from "../phoneNow/phoneParts";
 import { useReleaseFlag } from "../releaseFlags";
 import { useRepoLinks } from "../useRepoLinks";
+import { TURN_DRAWER_FLAG } from "./turnFlag";
 import { type CardOpeners, EntryCard } from "../meList/EntryCard";
 import { meCards } from "../meList/meList.logic";
 import { placeOf, SketchCard } from "../meList/YourTurn";
@@ -22,9 +23,6 @@ import {
   turnTitle,
   yourTurn,
 } from "../meList/yourTurn.logic";
-
-/** Your turn's count on every screen and the drawer it opens: its release flag. */
-export const TURN_DRAWER_FLAG = "46ec97d1239f";
 
 let open = false;
 const listeners = new Set<() => void>();

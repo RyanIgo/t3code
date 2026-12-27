@@ -7,12 +7,8 @@ import { SidebarProvider } from "~/components/ui/sidebar";
 
 import { render } from "../../../test/render";
 import { type Need, refreshNeeds, type ReviewRow } from "../needs/needsData";
-import {
-  closeTurnDrawer,
-  TURN_DRAWER_FLAG,
-  YourTurnCount,
-  YourTurnDrawerHost,
-} from "./YourTurnDrawer";
+import { TURN_DRAWER_FLAG } from "./turnFlag";
+import { closeTurnDrawer, YourTurnCount, YourTurnDrawerHost } from "./YourTurnDrawer";
 
 const flags = vi.hoisted(() => new Set<string>());
 vi.mock("../releaseFlags", async (original) => ({

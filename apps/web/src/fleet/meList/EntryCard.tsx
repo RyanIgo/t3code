@@ -1,4 +1,4 @@
-import { AlarmClockIcon, ChevronDownIcon, MessageSquareIcon } from "lucide-react";
+import { AlarmClockIcon, ChevronDownIcon, ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -28,7 +28,10 @@ import { backAt, optionView, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { choiceOf } from "../phoneNow/answerCard.logic";
 import { shortLinks, ticketNext } from "../phoneNow/phoneNowData";
 import { failToast, ReplyBox } from "../phoneNow/phoneParts";
+import { useReleaseFlag } from "../releaseFlags";
+import { entryButton } from "../ticketView/askButton.logic";
 import { useScreenNow } from "../useScreenNow";
+import { TURN_DRAWER_FLAG } from "../yourTurn/turnFlag";
 import { ItemClosePopover } from "../workItems/ItemStatusPicker";
 import { timeAgo } from "../workItems/workItems";
 import { usePhoneFixes } from "../phoneTabs/phoneFixes";
@@ -192,6 +195,9 @@ export function EntryCard(props: {
     need?.where === "computer" &&
     (need.kind === "question" || need.kind === "approval");
   const can = answersOf(needsChat ? null : need);
+  // The page a "mark the page" ask is about leads the card, never left under More.
+  const leads = useReleaseFlag(TURN_DRAWER_FLAG);
+  const lead = leads && need && !inChat ? entryButton(need) : null;
   const options =
     need && !needsChat && !inChat
       ? need.options.map((option) => {
@@ -302,6 +308,15 @@ export function EntryCard(props: {
         <p className="text-xs leading-snug wrap-anywhere text-muted-foreground">
           <span className="font-medium text-foreground">Unblocks:</span> {turn.unblocks}
         </p>
+      ) : null}
+      {lead && sent === null ? (
+        <Button
+          size={computer ? "sm" : "lg"}
+          className={computer ? "self-start ipad:h-11" : "h-11 self-start"}
+          render={<a href={lead.url} target="_blank" rel="noreferrer" />}
+        >
+          {lead.label} <ExternalLinkIcon aria-hidden />
+        </Button>
       ) : null}
       <NeedRelease release={need?.release} />
       {need?.rewriting ? (

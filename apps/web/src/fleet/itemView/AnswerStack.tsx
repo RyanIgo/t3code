@@ -22,6 +22,7 @@ import {
   takesWords,
   type WaitingAsk,
 } from "../ticketView/waiting.logic";
+import type { AskButton } from "../ticketView/askButton.logic";
 import { WaitingBlock } from "../ticketView/WaitingBlock";
 import { WriteBox } from "../ticketView/WriteBox";
 import { changeWorkItems } from "../workItems/workItemsStore";
@@ -69,6 +70,8 @@ export function AnswerStack(props: {
   readonly onScreenshot?: (() => Promise<string | null>) | undefined;
   readonly onSaved?: (() => Promise<unknown>) | undefined;
   readonly renderUnderAsk?: ((ask: WaitingAsk) => ReactNode) | undefined;
+  /** The button each ask leads with, when it has one. */
+  readonly buttonOf?: ((ask: WaitingAsk) => AskButton | null) | undefined;
 }) {
   const { asks, turn, threadId, phone } = props;
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
@@ -121,6 +124,7 @@ export function AnswerStack(props: {
           environmentId={props.environmentId}
           phone={phone}
           onOpenScreen={props.onOpenScreen}
+          button={props.buttonOf?.(ask) ?? null}
           lead={
             ask.kind === "test" && ask.item ? (
               <ReviewLead
