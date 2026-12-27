@@ -2,6 +2,7 @@ import { CheckIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 
+import { useOpenItem } from "../desktopHome/desktopParts";
 import { chatName } from "../phoneNeeds/phoneNeedsData";
 import { useReleaseFlag } from "../releaseFlags";
 import { Linked } from "../workItems/LinkedText";
@@ -19,7 +20,8 @@ export function YourTurnList(props: {
   readonly openers: CardOpeners;
 }) {
   const placeOpens = useReleaseFlag("fb399cfc7faa");
-  const openItem = props.openers.item;
+  // Always the item's own page, where the decision is made; never the phone's pop-up.
+  const goToItem = useOpenItem();
   if (props.rows.length === 0)
     return (
       <p className="flex items-center gap-2 rounded-xl border bg-card p-3 text-sm text-muted-foreground">
@@ -35,15 +37,16 @@ export function YourTurnList(props: {
     >
       {props.rows.map((row) => (
         <li key={row.key} className="flex min-w-0 flex-col gap-1">
-          {placeOpens &&
-          openItem &&
-          row.card?.item &&
-          row.card.item.number > 0 &&
-          row.card.threadId ? (
+          {placeOpens && row.card?.item && row.card.item.number > 0 && row.card.threadId ? (
             <button
               type="button"
               className="flex items-start gap-1 px-1 text-left text-xs leading-snug wrap-anywhere text-muted-foreground hover:text-foreground hover:underline"
-              onClick={() => openItem(row.card!)}
+              onClick={() =>
+                goToItem(
+                  { threadId: row.card!.threadId!, environmentId: row.card!.environmentId },
+                  row.card!.item!.number,
+                )
+              }
             >
               <span className="min-w-0">{placeOf(row)}</span>
               <ChevronRightIcon className="mt-px size-3.5 shrink-0" aria-hidden />
