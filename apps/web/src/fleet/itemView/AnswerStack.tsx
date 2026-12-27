@@ -70,6 +70,8 @@ export function AnswerStack(props: {
   readonly onScreenshot?: (() => Promise<string | null>) | undefined;
   readonly onSaved?: (() => Promise<unknown>) | undefined;
   readonly renderUnderAsk?: ((ask: WaitingAsk) => ReactNode) | undefined;
+  /** In the page's one scroll (the item view's ask first): no scroll box of its own. */
+  readonly flow?: boolean;
   /** The button each ask leads with, when it has one. */
   readonly buttonOf?: ((ask: WaitingAsk) => AskButton | null) | undefined;
 }) {
@@ -108,12 +110,19 @@ export function AnswerStack(props: {
   return (
     <div
       className={cn(
-        "flex max-h-[60%] min-h-0 flex-col border-t bg-background",
-        phone && "max-h-[68%]",
-        phone && "group-has-[textarea:focus]/item:max-h-[80%]",
+        props.flow
+          ? "flex shrink-0 flex-col border-b bg-background"
+          : "flex max-h-[60%] min-h-0 flex-col border-t bg-background",
+        !props.flow && phone && "max-h-[68%]",
+        !props.flow && phone && "group-has-[textarea:focus]/item:max-h-[80%]",
       )}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2.5 pt-2.5 *:last:mb-2.5">
+      <div
+        className={cn(
+          "flex flex-col gap-2 px-2.5 pt-2.5 *:last:mb-2.5",
+          !props.flow && "min-h-0 flex-1 overflow-y-auto",
+        )}
+      >
         <WaitingBlock
           key={ask.key}
           ask={ask}

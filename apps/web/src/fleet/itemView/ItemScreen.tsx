@@ -95,6 +95,92 @@ export function ItemScreen(props: {
   useEffect(() => {
     if (place >= 0 && place !== shown) onTurn?.(place);
   }, [place, shown, onTurn]);
+  const folds = useFolds(item.id, ask === undefined);
+  if (asksLead)
+    return (
+      <div
+        data-item-screen=""
+        className="group/item flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-background text-sm"
+      >
+        <header
+          className={cn(
+            "flex shrink-0 flex-col gap-1 border-b px-3.5 py-2.5",
+            phone && "group-has-[textarea:focus]/item:hidden",
+          )}
+        >
+          <div className={cn("flex gap-2", phone ? "flex-wrap items-center" : "items-start")}>
+            <div className={cn("min-w-0 flex-1", phone && "contents")}>
+              <h2
+                className={cn(
+                  "text-base leading-snug font-semibold",
+                  phone && "line-clamp-2 basis-full",
+                )}
+              >
+                {item.title}
+                {item.urgent ? (
+                  <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
+                ) : null}
+              </h2>
+              <PlaceLine {...props} />
+            </div>
+            {props.status}
+            {props.menu}
+          </div>
+          {ask ? null : (
+            <p className="text-xs">
+              <span className="font-semibold">With the agent:</span>{" "}
+              <span className="text-muted-foreground">{itemLines(item, asks).next}</span>
+            </p>
+          )}
+        </header>
+        {ask ? (
+          <AnswerStack
+            flow
+            asks={asks}
+            turn={turn}
+            onFocus={setPicked}
+            threadId={threadId}
+            environmentId={props.environmentId}
+            phone={phone}
+            box={props.box}
+            onOpenScreen={props.onOpenScreen}
+            onScreenshot={props.onScreenshot}
+            onSaved={props.onSaved}
+            renderUnderAsk={props.renderUnderAsk}
+            buttonOf={buttonOf}
+          />
+        ) : null}
+        <div className="flex shrink-0 flex-col divide-y border-b">
+          <Fold
+            title="The story"
+            line={storyLine(item)}
+            open={folds.open("story")}
+            onToggle={() => folds.toggle("story")}
+          >
+            <Brief item={item} asks={asks} phone={phone} />
+          </Fold>
+          {!item.general ? (
+            <div className="px-3.5 py-2.5">
+              <TestingSection
+                item={item}
+                now={now}
+                open={folds.open("testing")}
+                onToggle={() => folds.toggle("testing")}
+              />
+            </div>
+          ) : null}
+          <Fold
+            title="Progress"
+            line={itemLines(item, asks).stands}
+            open={folds.open("progress")}
+            onToggle={() => folds.toggle("progress")}
+          >
+            <Thread key={item.id} {...props} now={now} flow />
+          </Fold>
+        </div>
+        {ask ? null : <div className="shrink-0 px-3.5 py-2.5">{props.box}</div>}
+      </div>
+    );
   return (
     <div
       data-item-screen=""
@@ -275,6 +361,8 @@ function Thread(props: {
   readonly now: Date;
   readonly history: { readonly failed: boolean; readonly retry: () => void };
   readonly onResult: (test: string, outcome: "pass" | "fail") => void;
+  /** In a fold of the page's one scroll, not a scroll box of its own. */
+  readonly flow?: boolean;
 }) {
   const { item, now } = props;
   const [all, setAll] = useState(false);
@@ -284,7 +372,10 @@ function Thread(props: {
     // Reversed, so it opens at its newest entry and stays there as new ones arrive.
     <section
       aria-label="Thread"
-      className="flex min-h-24 flex-1 flex-col-reverse overflow-y-auto px-3.5 py-3"
+      className={cn(
+        "flex flex-col-reverse px-3.5 py-3",
+        !props.flow && "min-h-24 flex-1 overflow-y-auto",
+      )}
     >
       <div className="mb-auto flex max-w-3xl flex-col gap-2.5">
         {props.history.failed ? (
@@ -512,5 +603,73 @@ function Pictures(props: { readonly ids: ReadonlyArray<string> }) {
         </a>
       ))}
     </div>
+  );
+}
+
+type FoldKey = "story" | "testing" | "progress";
+const FOLDS_KEY = (itemId: string) => `fleet:item-folds:${itemId}`;
+
+function readFolds(itemId: string): Partial<Record<FoldKey, boolean>> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(FOLDS_KEY(itemId)) ?? "{}");
+    return saved && typeof saved === "object" ? (saved as Partial<Record<FoldKey, boolean>>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Which folds he opened, per item, kept across visits. Progress opens by itself while nothing
+ * waits on him, since then it is the news.
+ */
+function useFolds(itemId: string, nothingWaits: boolean) {
+  const [all, setAll] = useState<Record<string, Partial<Record<FoldKey, boolean>>>>({});
+  const mine = all[itemId] ?? readFolds(itemId);
+  const open = (key: FoldKey) => mine[key] ?? (key === "progress" && nothingWaits);
+  const toggle = (key: FoldKey) => {
+    const next = { ...mine, [key]: !open(key) };
+    setAll((was) => ({ ...was, [itemId]: next }));
+    try {
+      localStorage.setItem(FOLDS_KEY(itemId), JSON.stringify(next));
+    } catch {
+      // A full or blocked storage only forgets the folds.
+    }
+  };
+  return { open, toggle };
+}
+
+/** "Asked · 2 decisions": what The story holds, in a line. */
+function storyLine(item: WorkItem): string {
+  const decided = item.comments.filter((comment) => comment.kind === "decided").length;
+  return decided === 0 ? "Asked" : `Asked · ${decided} decision${decided === 1 ? "" : "s"}`;
+}
+
+/** One section of the item, folded to a line; a real heading, so Tab and a reader find it. */
+function Fold(props: {
+  readonly title: string;
+  readonly line: string;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <section aria-label={props.title}>
+      <h3>
+        <button
+          type="button"
+          aria-expanded={props.open}
+          onClick={props.onToggle}
+          className="flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-1.5 px-3.5 text-start text-xs text-muted-foreground hover:text-foreground"
+        >
+          <ChevronRightIcon
+            aria-hidden
+            className={cn("size-3.5 shrink-0", props.open && "rotate-90")}
+          />
+          <span className="font-semibold text-foreground">{props.title}</span>
+          <span className="min-w-0 truncate">{props.line}</span>
+        </button>
+      </h3>
+      {props.open ? <div className="px-3.5 pb-3">{props.children}</div> : null}
+    </section>
   );
 }

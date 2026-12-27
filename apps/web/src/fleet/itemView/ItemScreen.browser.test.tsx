@@ -5,7 +5,15 @@ import "../../index.css";
 
 import { render } from "../../../test/render";
 import { parseWorkItems } from "../workItems/workItems";
+import { TURN_DRAWER_FLAG } from "../yourTurn/turnFlag";
 import { ItemScreen } from "./ItemScreen";
+
+// Release flags this screen reads: off unless a test turns one on.
+const flags = vi.hoisted(() => new Set<string>());
+vi.mock("../releaseFlags", async (original) => ({
+  ...(await original<typeof import("../releaseFlags")>()),
+  useReleaseFlag: (name: string) => flags.has(name),
+}));
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 16, 8, minute)).toISOString();
 const wall = "A long paragraph about what was found and why it matters to the team. ".repeat(20);
@@ -51,7 +59,14 @@ function hub() {
     if (init?.method === "POST") posted.push(JSON.parse(String(init.body)));
     return json({ items: [] });
   });
-  return { posted, [Symbol.dispose]: () => void vi.unstubAllGlobals() };
+  return {
+    posted,
+    [Symbol.dispose]: () => {
+      flags.clear();
+      localStorage.clear();
+      vi.unstubAllGlobals();
+    },
+  };
 }
 
 let chat = 0;
@@ -248,6 +263,7 @@ it("keeps what he's judging and the agent's pictures above the sticky answer, so
 
 it("leads a 'mark the page' ask with the page an agent note linked (#222)", async () => {
   using _hub = hub();
+  flags.add(TURN_DRAWER_FLAG);
   await page.viewport(720, 900);
   const sketch = "https://t3-hub.tail0392d7.ts.net/a/2255311db5c2";
   await using screen = await show([
@@ -267,4 +283,73 @@ it("leads a 'mark the page' ask with the page an agent note linked (#222)", asyn
   expect(open.element().getAttribute("href")).toBe(sketch);
   const shots = import.meta.env.VITE_SHOTS as string | undefined;
   if (shots) await page.screenshot({ path: `${shots}/item-mark-page-720.png` });
+});
+
+const shoot = async (name: string) => {
+  const shots = import.meta.env.VITE_SHOTS as string | undefined;
+  if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
+};
+
+it.each([
+  [390, 844],
+  [720, 900],
+])(
+  "puts his ask first at full height and folds the rest, one page scroll, at %ipx (#222)",
+  async (width, height) => {
+    using _hub = hub();
+    flags.add(TURN_DRAWER_FLAG);
+    await page.viewport(width, height);
+    await using screen = await show([...talk, test, question], width === 390);
+    const ask = screen.getByRole("region", { name: "Waiting on you" });
+    await expect.element(ask).toBeVisible();
+    // The ask comes right under the header, before any of the story.
+    const story = screen.getByRole("region", { name: "The story" }).element();
+    expect(ask.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      story.getBoundingClientRect().top + 1,
+    );
+    // Folded: one line each, the thread out of the way.
+    await expect
+      .element(screen.getByRole("button", { name: /The story/ }))
+      .toHaveAttribute("aria-expanded", "false");
+    await expect
+      .element(screen.getByRole("button", { name: /Progress/ }))
+      .toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("region", { name: "Thread" }).elements()).toHaveLength(0);
+    // Nothing scrolls in a box of its own: only the page does.
+    const scrollers = [...document.querySelectorAll("[data-item-screen] *")].filter((element) => {
+      const { overflowY } = getComputedStyle(element);
+      return (
+        (overflowY === "auto" || overflowY === "scroll") &&
+        element.scrollHeight > element.clientHeight
+      );
+    });
+    expect(scrollers).toEqual([]);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    await shoot(`item-ask-first-${width}`);
+  },
+);
+
+it("opens Progress by itself when nothing waits, and remembers what he opened (#222)", async () => {
+  using _hub = hub();
+  flags.add(TURN_DRAWER_FLAG);
+  await page.viewport(720, 900);
+  {
+    await using screen = await show(talk);
+    await expect.element(screen.getByText(/With the agent:/)).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /Progress/ }))
+      .toHaveAttribute("aria-expanded", "true");
+    await expect
+      .element(screen.getByRole("region", { name: "Thread" }).getByText("Message 23."))
+      .toBeVisible();
+    await screen.getByRole("button", { name: /The story/ }).click();
+    await expect
+      .element(screen.getByRole("region", { name: "The story" }).getByText("Where it stands"))
+      .toBeVisible();
+    await shoot("item-nothing-waits-720");
+  }
+  await using again = await show(talk);
+  await expect
+    .element(again.getByRole("button", { name: /The story/ }))
+    .toHaveAttribute("aria-expanded", "true");
 });

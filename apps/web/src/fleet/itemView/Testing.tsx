@@ -20,8 +20,16 @@ const RUNG_TONE: Record<Proof["rung"], string> = {
  * the item's Testing section: what the agents proved, with their pictures, and what is his
  * (a review of how a new screen looks, reads and fits; its Pass / Needs changes is below).
  */
-export function TestingSection(props: { readonly item: WorkItem; readonly now: Date }) {
-  const [open, setOpen] = useState(false);
+export function TestingSection(props: {
+  readonly item: WorkItem;
+  readonly now: Date;
+  /** Held by the item screen when it remembers its folds. */
+  readonly open?: boolean;
+  readonly onToggle?: () => void;
+}) {
+  const [own, setOwn] = useState(false);
+  const open = props.open ?? own;
+  const toggle = props.onToggle ?? (() => setOwn((value) => !value));
   const testing = itemTesting(props.item);
   const { now } = props;
   return (
@@ -29,7 +37,7 @@ export function TestingSection(props: { readonly item: WorkItem; readonly now: D
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={toggle}
         className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 text-start text-muted-foreground hover:text-foreground"
       >
         <ChevronRightIcon
