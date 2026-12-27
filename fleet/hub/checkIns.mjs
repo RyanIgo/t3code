@@ -3,7 +3,17 @@
 // Anything still open simply rolls to the next check-in; open at 4:00 means 9:00 the next weekday,
 // marked carried over. Weekends have no check-ins, so only Now items alert. Pure.
 
-import { CHECKIN_GRACE_MS, CHECKIN_TIMES, CHECKIN_ZONE } from "./charters.mjs";
+import {
+  CHECKIN_GRACE_MS,
+  CHECKIN_TIMES,
+  CHECKIN_ZONE,
+  checkInTimesOf,
+  clock,
+  isCharter,
+  mergedAt,
+  milestoneOf,
+  milestonesOf,
+} from "./charters.mjs";
 import { pickupSlot } from "./workItems.mjs";
 
 const DAY_MS = 86_400_000;
@@ -28,56 +38,58 @@ const weekday = (ms) =>
 const dateOf = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: CHECKIN_ZONE }).format(ms);
 const isWeekend = (ms) => ["Sat", "Sun"].includes(weekday(ms));
 
-/** The weekday check-in slots from `fromDay` days to `toDay` days around `nowMs`, in time order. */
-function slots(nowMs, fromDay, toDay) {
+/**
+ * The weekday check-in slots from `fromDay` days to `toDay` days around `nowMs`, in time order.
+ * `times`: 9:00, 12:30 and 4:00 unless a milestone sets its own.
+ */
+function slots(nowMs, fromDay, toDay, times = CHECKIN_TIMES) {
   const noon = pickupSlot("12:00", CHECKIN_ZONE, nowMs);
   const list = [];
   for (let day = fromDay; day <= toDay; day += 1) {
     // Noon keeps a DST day's ±1 hour on the same date.
     const dayNoon = noon + day * DAY_MS;
     if (isWeekend(dayNoon)) continue;
-    for (const time of CHECKIN_TIMES)
+    for (const time of times.toSorted())
       list.push({ slot: pickupSlot(time, CHECKIN_ZONE, dayNoon), time });
   }
   return list;
 }
 
 /** The first check-in after `nowMs`: { slot, time } (a weekend waits for Monday 9:00). */
-export function nextCheckIn(nowMs) {
-  return slots(nowMs, 0, 4).find((entry) => entry.slot > nowMs);
+export function nextCheckIn(nowMs, times = CHECKIN_TIMES) {
+  return slots(nowMs, 0, 4, times).find((entry) => entry.slot > nowMs);
 }
 
 /** The newest check-in at or before `nowMs`: { slot, time }. */
-export function lastCheckIn(nowMs) {
-  return slots(nowMs, -4, 0).findLast((entry) => entry.slot <= nowMs);
+export function lastCheckIn(nowMs, times = CHECKIN_TIMES) {
+  return slots(nowMs, -4, 0, times).findLast((entry) => entry.slot <= nowMs);
 }
 
 /** The check-in whose alert is due now (within the grace after its time), or null. */
-export function checkInDue(nowMs) {
-  const last = lastCheckIn(nowMs);
+export function checkInDue(nowMs, times = CHECKIN_TIMES) {
+  const last = lastCheckIn(nowMs, times);
   return last && nowMs - last.slot < CHECKIN_GRACE_MS ? last : null;
 }
 
 /** Whether something raised at `at` was open at a check-in on an earlier day than the next one. */
-export function carriedOver(at, nextSlot) {
+export function carriedOver(at, nextSlot, times = CHECKIN_TIMES) {
   const atMs = Date.parse(String(at ?? ""));
   if (!Number.isFinite(atMs)) return false;
-  const first = nextCheckIn(atMs);
+  const first = nextCheckIn(atMs, times);
   return Boolean(first) && first.slot < nextSlot && dateOf(first.slot) !== dateOf(nextSlot);
 }
 
-const LABEL = { "09:00": "9:00", "12:30": "12:30", "16:00": "4:00" };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * Tags `needs`, `asks` and `review` rows with `when` (and check-in rows with `carriedOver`), in
  * place, and returns the check-in summary the screens and the phone alert read.
  */
-export function withCheckIns(view, nowMs, lastAlert = null) {
-  const next = nextCheckIn(nowMs);
+export function withCheckIns(view, nowMs, lastAlert = null, times = CHECKIN_TIMES) {
+  const next = nextCheckIn(nowMs, times);
   const tag = (row, when) => {
     row.when = when;
-    if (when === "checkin" && carriedOver(row.at, next.slot)) row.carriedOver = true;
+    if (when === "checkin" && carriedOver(row.at, next.slot, times)) row.carriedOver = true;
     return row;
   };
   for (const need of view.needs ?? []) tag(need, whenOf(need));
@@ -101,8 +113,8 @@ export function withCheckIns(view, nowMs, lastAlert = null) {
   const minutes = Math.max(1, Math.round(reviews * 2 + sketches * 2 + questions + after * 2));
   return {
     zone: CHECKIN_ZONE,
-    times: CHECKIN_TIMES,
-    next: { at: new Date(next.slot).toISOString(), time: LABEL[next.time] },
+    times,
+    next: { at: new Date(next.slot).toISOString(), time: clock(next.time) },
     now: (view.needs ?? []).filter((need) => need.when === "now").length,
     checkin: waiting.length,
     carriedOver: waiting.filter((row) => row.carriedOver).length,
@@ -114,22 +126,70 @@ export function withCheckIns(view, nowMs, lastAlert = null) {
 }
 
 /**
- * The phone alerts due now: { now, checkin, state }. Now items alert as before (planAlert, on
- * the now ids only); a check-in alerts once per slot when something waits for it.
+ * The phone alerts due now: { now, checkin, early, state }. Now items alert as before (planAlert,
+ * on the now ids only); a check-in alerts once per slot when something waits for it; a milestone
+ * that finished early (`early`, from earlyFinishes) alerts at once, once.
  * `planNow` is push.mjs's planAlert.
  */
-export function planCheckInAlerts(state, { nowIds, checkinCount, nowMs, planNow }) {
+export function planCheckInAlerts(
+  state,
+  { nowIds, checkinCount, nowMs, planNow, times = CHECKIN_TIMES, early = [] },
+) {
   const plannedNow = planNow(state?.now ?? null, nowIds, nowMs);
-  const due = checkInDue(nowMs);
+  const due = checkInDue(nowMs, times);
   let sentSlot = state?.checkinSlot ?? 0;
   let checkin = null;
   if (due && due.slot > sentSlot) {
     sentSlot = due.slot;
-    if (checkinCount > 0) checkin = { slot: due.slot, time: LABEL[due.time] };
+    if (checkinCount > 0) checkin = { slot: due.slot, time: clock(due.time) };
   }
+  const told = new Set(state?.early ?? []);
+  const fresh = early.filter((finish) => finish.fresh && !told.has(finish.id));
   return {
     now: plannedNow.send,
     checkin,
-    state: { now: plannedNow.state, checkinSlot: sentSlot },
+    early: fresh,
+    state: {
+      now: plannedNow.state,
+      checkinSlot: sentSlot,
+      // only what still shows needs remembering
+      early: early
+        .filter((finish) => finish.fresh || told.has(finish.id))
+        .map((finish) => finish.id),
+    },
   };
+}
+
+/** A finish newer than this alerts the phone; older ones only show (a restart never floods it). */
+export const EARLY_FRESH_MS = 30 * 60_000;
+
+/**
+ * the milestones that finished (merged) ahead of their next check-in, while that check-in
+ * is still to come: [{ id, threadId, item, milestone, charter, at, checkIn: { at, time }, fresh }].
+ * `fresh`: it finished in the last half hour, so the phone hears of it now.
+ */
+export function earlyFinishes(doc, nowMs) {
+  const list = [];
+  for (const [threadId, state] of Object.entries(doc?.workItems ?? {})) {
+    const items = state?.items ?? [];
+    for (const charter of items.filter((item) => isCharter(item) && !item.stashed)) {
+      for (const milestone of milestonesOf(charter, items)) {
+        const at = Date.parse(String(mergedAt(milestone) ?? ""));
+        if (!Number.isFinite(at) || at > nowMs) continue;
+        const next = nextCheckIn(at, checkInTimesOf(milestone, charter));
+        if (!next || next.slot <= nowMs) continue;
+        list.push({
+          id: `${threadId}:${milestone.id}`,
+          threadId,
+          item: { number: milestone.number, title: milestone.title },
+          milestone: milestoneOf(milestone, items)?.label ?? null,
+          charter: { number: charter.number, title: charter.title },
+          at: new Date(at).toISOString(),
+          checkIn: { at: new Date(next.slot).toISOString(), time: clock(next.time) },
+          fresh: nowMs - at < EARLY_FRESH_MS,
+        });
+      }
+    }
+  }
+  return list.toSorted((a, b) => a.at.localeCompare(b.at));
 }

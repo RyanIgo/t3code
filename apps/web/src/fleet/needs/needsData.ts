@@ -307,6 +307,19 @@ const Stuck = Schema.Struct({
   waiting: Schema.optional(Schema.String),
 });
 
+/** a milestone that finished ahead of its check-in; it shows until that check-in. */
+const EarlyFinish = Schema.Struct({
+  id: Schema.String,
+  threadId: Schema.String,
+  environmentId: Schema.NullOr(Schema.String),
+  item: Schema.Struct({ number: Schema.Number, title: Schema.String }),
+  milestone: Schema.NullOr(Schema.String),
+  charter: Schema.Struct({ number: Schema.Number, title: Schema.String }),
+  at: Schema.String,
+  checkIn: Schema.Struct({ at: Schema.String, time: Schema.String }),
+});
+export type EarlyFinish = typeof EarlyFinish.Type;
+
 const CheckIn = Schema.Struct({
   zone: Schema.String,
   times: Schema.Array(Schema.String),
@@ -327,6 +340,8 @@ const CheckIn = Schema.Struct({
       at: Schema.String,
     }),
   ),
+  /** milestones that finished ahead of their check-in; hubs without the flag leave it out. */
+  early: Schema.optional(Schema.Array(EarlyFinish)),
 });
 export type CheckIn = typeof CheckIn.Type;
 

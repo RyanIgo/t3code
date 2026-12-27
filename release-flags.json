@@ -65,6 +65,11 @@
       "stage": "dev",
       "what": "Context on everything that reaches Rigo: asks and reviews without why, background and what the answer starts are refused (the hub adds where it sits); agent replies end with a Doing line; the Front-end agent's new items wait for Rigo's Allow",
       "item": "#229 M2 Context on everything that reaches you: four context lines on every ask and review, a Doing line on every reply, Front-end only proposes items"
+    },
+    "306f395d7de6": {
+      "stage": "dev",
+      "what": "Check-ins follow each milestone's own times (9:00, 12:30, 4:00 unless its charter or milestone sets others, 6:00 and 7:00 pm allowed), and a milestone that finishes ahead of its check-in tells Rigo at once and shows under Finished early on Your turn",
+      "item": "#231 M4 Milestone check-ins: check-ins follow each milestone's times, and a milestone that finishes early tells you straight away"
     }
   }
 }

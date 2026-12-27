@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, FlagIcon } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
@@ -7,7 +7,8 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 
 import { useOpenItem } from "../desktopHome/desktopParts";
-import { useNeeds } from "../needs/needsData";
+import { type EarlyFinish, useNeeds } from "../needs/needsData";
+import { useReleaseFlag } from "../releaseFlags";
 import { useOpenChat } from "../phoneNow/phoneParts";
 import { useRepoLinks } from "../useRepoLinks";
 import { type CardOpeners, EntryCard } from "../meList/EntryCard";
@@ -21,6 +22,9 @@ import {
   turnTitle,
   yourTurn,
 } from "../meList/yourTurn.logic";
+
+/** milestone check-ins and early finishes. */
+const MILESTONE_CHECKINS_FLAG = "306f395d7de6";
 
 let open = false;
 const listeners = new Set<() => void>();
@@ -113,6 +117,9 @@ function DrawerBody() {
   const openers: CardOpeners = { chat, item, ticket, large: null };
   const toggle = (key: string) => setExpanded((was) => (was === key ? null : key));
   const empty = groups.now.length === 0 && groups.later.length === 0;
+  const earlyOn = useReleaseFlag(MILESTONE_CHECKINS_FLAG);
+  const checkIn = useNeeds().checkIn;
+  const early = earlyOn ? (checkIn?.early ?? []) : [];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b px-4 py-3 pe-12">
@@ -138,6 +145,24 @@ function DrawerBody() {
                 onToggle={() => toggle(row.key)}
                 computer={computer}
                 openers={openers}
+              />
+            ))}
+          </Group>
+        ) : null}
+        {early.length > 0 ? (
+          <Group
+            title="Finished early"
+            note={`${early.length}`}
+            footer="Ready before their check-in. Nothing to answer; open one to look now, or see it at its check-in."
+          >
+            {early.map((finish) => (
+              <EarlyRow
+                key={finish.id}
+                finish={finish}
+                onOpen={() => {
+                  close();
+                  openWorkItem(finish, finish.item.number);
+                }}
               />
             ))}
           </Group>
@@ -179,6 +204,43 @@ function Group(props: {
       <ol className="flex flex-col gap-1.5">{props.children}</ol>
       {props.footer ? <p className="px-1 text-xs text-muted-foreground">{props.footer}</p> : null}
     </section>
+  );
+}
+
+const clockOf = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "America/New_York",
+  })
+    .format(new Date(iso))
+    .replace(/\s?[AP]M$/, "");
+
+/** a milestone that merged ahead of its check-in; pressed, its work item opens. */
+function EarlyRow(props: { readonly finish: EarlyFinish; readonly onOpen: () => void }) {
+  const { finish } = props;
+  return (
+    <li className="flex min-w-0">
+      <button
+        type="button"
+        onClick={props.onOpen}
+        className="flex min-h-11 w-full min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-success/40 bg-success/6 px-2.5 py-2 text-start hover:bg-success/12"
+      >
+        <FlagIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-xs text-muted-foreground">
+            Charter #{finish.charter.number} · {finish.charter.title}
+          </span>
+          <span className="min-w-0 text-sm leading-snug font-medium wrap-anywhere">
+            {finish.milestone ? `${finish.milestone} finished` : `#${finish.item.number} finished`}{" "}
+            at {clockOf(finish.at)}, ahead of the {finish.checkIn.time} check-in
+          </span>
+          <span className="truncate text-xs text-muted-foreground">
+            #{finish.item.number} {finish.item.title}
+          </span>
+        </span>
+      </button>
+    </li>
   );
 }
 

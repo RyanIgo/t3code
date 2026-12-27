@@ -36,8 +36,8 @@ import {
   replyFinding,
   stillOpen,
 } from "./findingRoutes.mjs";
-import { charterSpans, checkinChats, planCheckin } from "./charters.mjs";
-import { planCheckInAlerts, withCheckIns } from "./checkIns.mjs";
+import { activeCheckInTimes, charterSpans, checkinChats, planCheckin } from "./charters.mjs";
+import { earlyFinishes, planCheckInAlerts, withCheckIns } from "./checkIns.mjs";
 import { fridaySummary } from "./fridaySummary.mjs";
 import { idleItemsChats, planIdleItems } from "./idleItems.mjs";
 import {
@@ -1586,9 +1586,10 @@ async function planAgentNudges() {
     nowMs,
     canWake: hubWakes,
     collectedMs: (threadId) => wakeTakenAt.get(threadId) ?? 0,
+    ownTimes: HUB_FLAGS.milestoneCheckIns,
   };
   const idleChats = idleItemsChats(notesDocument(), threads, options);
-  // At 9:00, 12:30 and 4:00 each open charter's chat carries on with its next milestone.
+  // At 9:00, 12:30 and 4:00 (or its next milestone's own times) each open charter's chat carries on.
   const checkins = checkinChats(notesDocument(), options);
   if (due.routes.length + due.wakes.length + idleChats.length + checkins.length === 0) return;
   await notes.change((doc, at) => {
@@ -1684,7 +1685,7 @@ const readCheckInSent = () => {
   try {
     return JSON.parse(NodeFS.readFileSync(CHECKIN_SENT_FILE, "utf8"));
   } catch {
-    return { slot: 0, alert: null };
+    return { slot: 0, alert: null, early: [] };
   }
 };
 // What the last alert was, so the phone shows a check-in or a Now alert (the push has no data).
@@ -1707,24 +1708,31 @@ function pushNow(subscriptions) {
 function checkInAlerts(subscriptions) {
   const nowMs = Date.now();
   const view = needsBody();
-  const state = alertState ?? { now: null, checkinSlot: readCheckInSent().slot };
+  const sent = readCheckInSent();
+  const state = alertState ?? { now: null, checkinSlot: sent.slot, early: sent.early ?? [] };
   const plan = planCheckInAlerts(state, {
     nowIds: view.needs.filter((need) => need.when === "now").map((need) => need.id),
     checkinCount: view.checkIn.checkin,
     nowMs,
     planNow: planAlert,
+    times: view.checkIn.times,
+    early: view.checkIn.early ?? [],
   });
   alertState = plan.state;
   const at = new Date(nowMs).toISOString();
-  if (plan.checkin) lastAlert = { kind: "checkin", time: plan.checkin.time, at };
-  else if (plan.now) lastAlert = { kind: "now", at };
-  if (plan.state.checkinSlot !== state.checkinSlot || plan.checkin || plan.now)
+  // an early finish rides on the alert; earlyOnly when nothing else is new.
+  const early = plan.early.length > 0 ? { early: plan.early } : {};
+  if (plan.checkin) lastAlert = { kind: "checkin", time: plan.checkin.time, at, ...early };
+  else if (plan.now) lastAlert = { kind: "now", at, ...early };
+  else if (plan.early.length > 0) lastAlert = { kind: "now", at, ...early, earlyOnly: true };
+  const earlyChanged = (plan.state.early ?? []).join() !== (state.early ?? []).join();
+  if (plan.state.checkinSlot !== state.checkinSlot || plan.checkin || plan.now || earlyChanged)
     NodeFS.writeFileSync(
       CHECKIN_SENT_FILE,
-      JSON.stringify({ slot: plan.state.checkinSlot, alert: lastAlert }),
+      JSON.stringify({ slot: plan.state.checkinSlot, alert: lastAlert, early: plan.state.early }),
       { mode: 0o600 },
     );
-  if (plan.checkin || plan.now) pushNow(subscriptions);
+  if (plan.checkin || plan.now || plan.early.length > 0) pushNow(subscriptions);
 }
 
 setInterval(() => {
@@ -2889,7 +2897,17 @@ function needsBody() {
     reminders: activeReminders(doc, chats),
   };
   // each ask's Now or check-in, and when the next check-in is.
-  body.checkIn = withCheckIns(body, Date.now(), lastAlert);
+  const nowMs = Date.now();
+  if (!HUB_FLAGS.milestoneCheckIns) {
+    body.checkIn = withCheckIns(body, nowMs, lastAlert);
+    return body;
+  }
+  // a milestone's own check-in times count too, and early finishes show until their check-in.
+  body.checkIn = withCheckIns(body, nowMs, lastAlert, activeCheckInTimes(doc));
+  body.checkIn.early = earlyFinishes(doc, nowMs).map((finish) => ({
+    ...finish,
+    environmentId: chats.get(finish.threadId)?.environmentId ?? null,
+  }));
   return body;
 }
 

@@ -56,6 +56,7 @@ beforeAll(async () => {
         HUB_GITHUB_TOKEN: "",
         HUB_WHO_MAY: "on",
         HUB_FLAG_4abcd79b80d9: "on",
+        HUB_FLAG_306f395d7de6: "on",
         // Not a chat-token test: tokens are off here (chatTokensServer covers them).
         HUB_CHAT_TOKENS: "off",
       },
@@ -119,5 +120,59 @@ describe("check-ins on the running hub", () => {
     expect(view.checkIn).toMatchObject({ zone: "America/New_York", now: 1, checkin: 1 });
     expect(["9:00", "12:30", "4:00"]).toContain(view.checkIn.next.time);
     expect(view.checkIn.next.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+});
+
+describe("#231: a milestone that finishes early on the running hub", () => {
+  it("shows under the check-in until its check-in, with its charter", async () => {
+    const MILESTONES = "thread:dev-thread-0002";
+    const charter = (
+      await items(
+        MILESTONES,
+        {
+          op: "create",
+          type: "feature",
+          title: "Charter: feedback cycle",
+          details: "CHARTER (feature)\nDefaults: check-ins at 9:00, 12:30 and 4:00 | tell Rigo",
+        },
+        fromChat(MILESTONES),
+      )
+    ).body.item;
+    const made = await items(
+      MILESTONES,
+      {
+        op: "create",
+        type: "feature",
+        title: "M4 Milestone check-ins",
+        details: `Charter: #${charter.number}\nCheck-ins: 9:00, 12:30, 4:00, 6:00 pm`,
+      },
+      fromChat(MILESTONES),
+    );
+    const milestone = made.body.item;
+    let view = (await hubCall("/fleet/needs")).body;
+    expect(view.checkIn.early).toEqual([]);
+    expect(view.checkIn.times).toContain("18:00");
+    const noted = await items(
+      MILESTONES,
+      {
+        op: "comment",
+        item: milestone.id,
+        kind: "note",
+        text: "Merged into the dev branch at abc1234: check-ins follow milestone times",
+      },
+      fromChat(MILESTONES),
+    );
+    expect(noted.status).toBe(200);
+    view = (await hubCall("/fleet/needs")).body;
+    expect(view.checkIn.early).toHaveLength(1);
+    expect(view.checkIn.early[0]).toMatchObject({
+      threadId: MILESTONES,
+      item: { number: milestone.number, title: "M4 Milestone check-ins" },
+      milestone: "M4",
+      charter: { number: charter.number },
+      fresh: true,
+    });
+    const [finish] = view.checkIn.early;
+    expect(Date.parse(finish.checkIn.at)).toBeGreaterThan(Date.parse(finish.at));
   });
 });
