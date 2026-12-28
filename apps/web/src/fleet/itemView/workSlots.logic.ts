@@ -101,75 +101,31 @@ export interface SideGroup {
   readonly pages: ReadonlyArray<SlotPage>;
 }
 
-const ENDED = new Set(["done", "replaced", "dropped"]);
-
 /**
- * The Work Items side bar's Charter & artifacts slot: the chat's open charters with their doc,
- * page and sketches (the open item's charter first), then the open item's own pages that the
- * charter rows don't already list. Empty: the slot doesn't show. `itemOnly`: the chat's doc
- * button holds the charter, so the slot lists only the open item's pages.
+ * The Work Items side bar's Charter & artifacts slot: the open item's own pages. The chat's doc
+ * button holds the charter, so its charter rows stay out. Empty: the slot doesn't show.
  */
 export function sideArtifacts(
   artifacts: ChatArtifacts,
   items: ReadonlyArray<WorkItem>,
   active: WorkItem | null,
-  itemOnly = false,
 ): ReadonlyArray<SideGroup> {
-  const found = active ? charterOf(active, artifacts) : null;
-  const charters = (itemOnly ? [] : artifacts.charters)
-    .filter((charter) => !ENDED.has(charter.status) || charter.number === found?.charter.number)
-    .toSorted(
-      (a, b) =>
-        Number(b.number === found?.charter.number) - Number(a.number === found?.charter.number),
-    );
+  if (!active || active.general) return [];
+  const found = charterOf(active, artifacts);
+  if (active.number === found?.charter.number) return [];
+  const charterItem = found
+    ? (items.find((entry) => entry.number === found.charter.number) ?? null)
+    : null;
   const seen = new Set<string>();
-  const fresh = (pages: ReadonlyArray<SlotPage>) =>
-    pages.filter((page) => {
-      const id = pageId(page.href) ?? page.href;
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
-  const groups: SideGroup[] = charters.flatMap((charter) => {
-    const own = items.find((entry) => entry.number === charter.number);
-    const asCharter = { charter, label: null, place: null };
-    const pages = own
-      ? pagesOf(own, artifacts, asCharter)
-      : charter.page
-        ? [
-            {
-              key: `charter:${charter.page}`,
-              href: `/a/${charter.page}`,
-              title: `Charter: ${charter.title}`,
-              note: null,
-              tone: null,
-            },
-          ]
-        : [];
-    const shown = fresh(pages);
-    return shown.length > 0
-      ? [
-          {
-            key: `charter:${charter.number}`,
-            heading: `Charter #${charter.number} ${charter.title}`,
-            pages: shown,
-          },
-        ]
-      : [];
+  const pages = pagesOf(active, artifacts, found, charterItem).filter((page) => {
+    const id = pageId(page.href) ?? page.href;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
   });
-  if (active && active.number !== found?.charter.number && !active.general) {
-    const charterItem = found
-      ? (items.find((entry) => entry.number === found.charter.number) ?? null)
-      : null;
-    const pages = fresh(pagesOf(active, artifacts, found, charterItem));
-    if (pages.length > 0)
-      groups.push({
-        key: `item:${active.number}`,
-        heading: `#${active.number} ${active.title}`,
-        pages,
-      });
-  }
-  return groups;
+  return pages.length > 0
+    ? [{ key: `item:${active.number}`, heading: `#${active.number} ${active.title}`, pages }]
+    : [];
 }
 const STATUS_WORDS: Record<string, string> = {
   draft: "Draft",

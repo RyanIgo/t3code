@@ -232,24 +232,10 @@ describe("sideArtifacts", () => {
     ],
   });
 
-  it("lists the charter's doc and pages first, then only the open item's own pages", () => {
+  it("lists only the open item's own pages: the chat's doc button holds the charter (#237)", () => {
     const groups = sideArtifacts(artifacts, [charterItem, open], open);
-    expect(groups.map((group) => [group.heading, group.pages.map((page) => page.title)])).toEqual([
-      [
-        "Charter #226 Rework the feedback cycle",
-        ["Charter and plan doc", "Charter: Rework the feedback cycle"],
-      ],
-      ["#230 M3 One work screen", ["Sketch round 1", "Sketch: one work screen"]],
-    ]);
-  });
-
-  it("shows just the chat's charter with no item open, and nothing for a chat without one", () => {
-    expect(sideArtifacts(artifacts, [charterItem], null)).toHaveLength(1);
-    expect(sideArtifacts({ charters: [], artifacts: [] }, [open], null)).toEqual([]);
-  });
-  it("lists only the open item's own pages once the chat's doc button holds the charter (#237)", () => {
-    const groups = sideArtifacts(artifacts, [charterItem, open], open, true);
     expect(groups.map((group) => group.heading)).toEqual(["#230 M3 One work screen"]);
-    expect(sideArtifacts(artifacts, [charterItem], null, true)).toEqual([]);
+    expect(sideArtifacts(artifacts, [charterItem], null)).toEqual([]);
+    expect(sideArtifacts({ charters: [], artifacts: [] }, [open], null)).toEqual([]);
   });
 });

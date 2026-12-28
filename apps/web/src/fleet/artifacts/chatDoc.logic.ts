@@ -5,9 +5,6 @@ import type { CharterSet, ChatDoc } from "./chatArtifacts.logic";
  * click opens on, and the button's name. Pure; what was read is kept per doc on this device.
  */
 
-/** Release flag: one doc button per chat in place of the Artifacts pop-up. */
-export const CHAT_DOC_FLAG = "0e167dfcad94-ok";
-
 /** What was read of one doc: the version first opened, each tab's version when last read. */
 export interface DocSeen {
   readonly opened: number;

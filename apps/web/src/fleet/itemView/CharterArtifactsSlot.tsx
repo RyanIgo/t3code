@@ -3,9 +3,7 @@ import { useState } from "react";
 
 import { cn } from "~/lib/utils";
 
-import { CHAT_DOC_FLAG } from "../artifacts/chatDoc.logic";
 import { useChatArtifacts } from "../artifacts/chatArtifactsData";
-import { useReleaseFlag } from "../releaseFlags";
 import type { WorkItem } from "../workItems/workItems";
 import { ArtifactRow } from "./ArtifactOpen";
 import { sideArtifacts } from "./workSlots.logic";
@@ -19,13 +17,7 @@ export function CharterArtifactsSlot(props: {
   readonly items: ReadonlyArray<WorkItem>;
   readonly active: WorkItem | null;
 }) {
-  const itemOnly = useReleaseFlag(CHAT_DOC_FLAG);
-  const groups = sideArtifacts(
-    useChatArtifacts(props.threadId),
-    props.items,
-    props.active,
-    itemOnly,
-  );
+  const groups = sideArtifacts(useChatArtifacts(props.threadId), props.items, props.active);
   // Open by default whenever there is something in it; a fold lasts this visit only.
   const [open, setOpen] = useState(true);
   if (groups.length === 0) return null;
