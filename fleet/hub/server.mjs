@@ -1064,8 +1064,7 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     }
     return true;
   }
-  if (HUB_FLAGS.livingDocs && (await handleDocRoutes(pathname, req, res, reply, login, owner)))
-    return true;
+  if (await handleDocRoutes(pathname, req, res, reply, login, owner)) return true;
   const match = pathname.match(/^\/fleet\/artifacts\/([a-z0-9]{12})(?:\/(state|submit))?$/);
   if (!match || !ARTIFACT_ID.test(match[1])) return (reply(404, { error: "not-found" }), true);
   const [, id, action] = match;
@@ -1154,8 +1153,7 @@ async function publishArtifact(id, create, req, reply, login) {
     });
     return true;
   }
-  if (kind === "doc" && HUB_FLAGS.livingDocs)
-    return publishDoc(id, create, body, title, reply, login);
+  if (kind === "doc") return publishDoc(id, create, body, title, reply, login);
   if (kind !== "html" || !title) {
     reply(400, { error: "expected { kind: 'html', title, html }" });
     return true;

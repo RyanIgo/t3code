@@ -60,11 +60,6 @@
       "stage": "dev",
       "what": "Maintenance review at 5:00 am and 5:00 pm on the ZBook: security and health checks, small fixes merged into fleet/dev, the rest on the backlog; its two scheduled tasks stay paused until this flag is on",
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
-    },
-    "a8d2673e2932-ok": {
-      "stage": "everyone",
-      "what": "Living docs: a charter as one hub page with tabs (Charter, Plan, Sketches, Notes) that agents edit in place; it updates on screen within seconds, and every change is a version you can read and restore",
-      "item": "#234 M8 Artifacts like Claude's: one living doc with tabs that agents update in place, open beside the chat and updating live, with versions"
     }
   }
 }

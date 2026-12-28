@@ -1,5 +1,5 @@
 // Living docs through the real hub: tabs edited in place, each change a version file,
-// restore, the doc's live stream, and nothing of it while the flag is off.
+// restore, and the doc's live stream.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -21,7 +21,7 @@ const freePort = () =>
 const HEADERS = { "content-type": "application/json", "tailscale-user-login": "rigo@example.com" };
 const hubs = [];
 
-async function startHub(flag) {
+async function startHub() {
   const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-234-"));
   const port = await freePort();
   const child = NodeChildProcess.spawn(
@@ -38,7 +38,6 @@ async function startHub(flag) {
         HUB_WHO_MAY: "off",
         HUB_CHAT_TOKENS: "off",
         HUB_GITHUB_TOKEN: "",
-        "HUB_FLAG_a8d2673e2932-ok": flag,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -63,10 +62,8 @@ async function startHub(flag) {
 }
 
 let on;
-let off;
 beforeAll(async () => {
-  on = await startHub("on");
-  off = await startHub("off");
+  on = await startHub();
 });
 afterAll(() => {
   for (const hub of hubs) {
@@ -77,7 +74,7 @@ afterAll(() => {
 
 const post = (body) => ({ method: "POST", body: JSON.stringify(body) });
 
-describe("living docs, flag on", () => {
+describe("living docs", () => {
   let id;
   it("publishes a doc with the four charter tabs and keeps version 1 as its own file", async () => {
     const made = await on.json("/fleet/artifacts", post({ kind: "doc", title: "Charter #226" }));
@@ -168,12 +165,5 @@ describe("living docs, flag on", () => {
     );
     const tab = await on.json(`/fleet/artifacts/${made.body.id}/tabs/plan`, post({ html: "y" }));
     expect(tab.status).toBe(404);
-  });
-});
-
-describe("living docs, flag off", () => {
-  it("refuses a doc, as before the change", async () => {
-    const made = await off.json("/fleet/artifacts", post({ kind: "doc", title: "Charter" }));
-    expect(made.status).toBe(400);
   });
 });
