@@ -1,10 +1,8 @@
-import { GlobeIcon, PanelTopIcon, XIcon } from "lucide-react";
 import { createContext, use } from "react";
 
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
-import { Tip } from "../TipButton";
 import { defaultPlace, type SlotPage } from "./workSlots.logic";
 
 /**
@@ -21,57 +19,59 @@ export const ArtifactOpenContext = createContext<ArtifactOpener | null>(null);
 
 const absolute = (href: string) => new URL(href, window.location.origin).href;
 
+/** The two ways to open a page, always in this order. */
+const PLACES = [
+  { label: "Open here", here: true },
+  { label: "Open in browser", here: false },
+] as const;
+
 /**
- * One page as a row: its title opens it where it opens first (defaultPlace), the small button
- * beside it opens it the other way. Without the panel's opener: the title alone, opened by
- * `onOpen` or as a new tab.
+ * One page as a row: its name, then two labelled buttons: Open here (the Work Item panel) and
+ * Open in browser (the browser panel); `stacked` puts them one under the other, full width, for the
+ * narrow side bar. Without the panel's opener (the phone, the hub's item page): one Open button.
  */
 export function ArtifactRow(props: {
   readonly page: SlotPage;
   readonly onOpen?: ((url: string) => void) | undefined;
   readonly className?: string;
+  readonly stacked?: boolean;
   readonly children?: React.ReactNode;
 }) {
   const opener = use(ArtifactOpenContext);
   const { page } = props;
-  const first = defaultPlace(page.href);
-  const open = (place: "panel" | "browser") => {
-    if (!opener) return props.onOpen?.(absolute(page.href));
-    if (place === "panel") opener.inPanel(page);
-    else opener.inBrowser(absolute(page.href));
-  };
-  const other = first === "panel" ? "browser" : "panel";
+  const url = absolute(page.href);
   return (
-    <li className={cn("flex min-w-0 items-center gap-1.5 text-xs", props.className)}>
-      <a
-        href={absolute(page.href)}
-        target="_blank"
-        rel="noreferrer"
-        onClick={(event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-          if (!opener && !props.onOpen) return;
-          event.preventDefault();
-          open(first);
-        }}
-        className="min-w-0 flex-1 truncate py-0.5 text-info underline-offset-2 hover:underline"
-      >
-        {page.title}
-      </a>
-      {props.children}
-      {opener ? (
-        <Tip
-          tip={other === "browser" ? "Open in the browser panel" : "Open in the Work Item panel"}
-        >
+    <li className={cn("flex min-w-0 flex-col gap-1 py-1 text-xs", props.className)}>
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <span className="min-w-0 flex-1 truncate font-medium">{page.title}</span>
+        {props.children}
+      </span>
+      <span className={props.stacked ? "grid gap-1" : "flex flex-wrap gap-1.5"}>
+        {opener ? (
+          PLACES.map((place) => (
+            <Button
+              key={place.label}
+              size="sm"
+              variant="outline"
+              aria-label={`${page.title}: ${place.label}`}
+              onClick={() => (place.here ? opener.inPanel(page) : opener.inBrowser(url))}
+            >
+              {place.label}
+            </Button>
+          ))
+        ) : (
           <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={`${page.title}: ${other === "browser" ? "open in the browser panel" : "open in the Work Item panel"}`}
-            onClick={() => open(other)}
+            size="sm"
+            variant="outline"
+            aria-label={`${page.title}: Open`}
+            onClick={() =>
+              props.onOpen ? props.onOpen(url) : window.open(url, "_blank", "noopener")
+            }
           >
-            {other === "browser" ? <GlobeIcon /> : <PanelTopIcon />}
+            Open
           </Button>
-        </Tip>
-      ) : null}
+        )}
+      </span>
     </li>
   );
 }
@@ -91,19 +91,12 @@ export function ArtifactFrame(props: {
     >
       <header className="flex shrink-0 items-center gap-2 border-b px-3.5 py-2">
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{page.title}</h2>
-        <Button size="xs" variant="outline" onClick={() => props.onBrowser(absolute(page.href))}>
-          <GlobeIcon /> Open in the browser panel
+        <Button size="sm" variant="outline" onClick={() => props.onBrowser(absolute(page.href))}>
+          Open in browser
         </Button>
-        <Tip tip="Close the page">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="Close the page"
-            onClick={props.onClose}
-          >
-            <XIcon />
-          </Button>
-        </Tip>
+        <Button size="sm" variant="outline" onClick={props.onClose}>
+          Close
+        </Button>
       </header>
       {hub ? null : (
         <p className="shrink-0 border-b px-3.5 py-1.5 text-xs text-muted-foreground">

@@ -108,34 +108,45 @@ it("lists the charter's doc and the item's sketch in the side bar, each opened e
   await using screen = await render(panel("side-artifacts"));
   const slot = screen.getByRole("region", { name: "Charter & artifacts" });
   await expect.element(slot.getByText("Charter #226 Rework the feedback cycle")).toBeVisible();
-  await expect.element(slot.getByRole("link", { name: "Charter and plan doc" })).toBeVisible();
+  // Every row has its two labelled buttons in view, in the same order.
+  const buttons = (name: string) =>
+    [...slot.element().querySelectorAll("li")]
+      .find((row) => row.textContent?.startsWith(name))
+      ?.querySelectorAll("button");
   // The item's sketch is listed once, under the item; its doc is the charter's, already above.
   await expect.element(slot.getByText("#230 M3 One work screen")).toBeVisible();
-  await expect.element(slot.getByRole("link", { name: "Sketch round 1" })).toBeVisible();
   expect(slot.element().querySelectorAll("li")).toHaveLength(2);
+  expect([...(buttons("Sketch round 1") ?? [])].map((b) => b.textContent)).toEqual([
+    "Open here",
+    "Open in browser",
+  ]);
+  expect([...(buttons("Charter and plan doc") ?? [])].map((b) => b.textContent)).toEqual([
+    "Open here",
+    "Open in browser",
+  ]);
+  for (const button of slot.element().querySelectorAll("button[aria-label$='Open here']"))
+    expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
   await shoot("side-slot-720");
 
-  // A sketch opens in the Work Item panel first, with the browser panel a press away.
-  await slot.getByRole("link", { name: "Sketch round 1" }).click();
+  // A sketch opened here, then sent to the browser panel from the page's header.
+  await slot.getByRole("button", { name: "Sketch round 1: Open here" }).click();
   const framed = screen.getByRole("region", { name: "Sketch round 1" });
   await expect.element(framed.getByTitle("Sketch round 1")).toBeVisible();
   expect(framed.element().querySelector("iframe")?.getAttribute("src")).toBe(SKETCH);
+  await expect.element(framed.getByRole("button", { name: "Close" })).toBeVisible();
   await shoot("side-sketch-in-panel-720");
-  await framed.getByRole("button", { name: "Open in the browser panel" }).click();
+  await framed.getByRole("button", { name: "Open in browser" }).click();
   await vi.waitFor(() => expect(sent.opened).toEqual([SKETCH]));
   await expect
     .element(screen.getByRole("region", { name: "Sketch round 1" }))
     .not.toBeInTheDocument();
 
-  // A Claude doc opens in the browser panel first; the small button puts it in the panel.
-  await slot.getByRole("link", { name: "Charter and plan doc" }).click();
+  // The Claude doc in the browser panel, then here; Close brings the item back.
+  await slot.getByRole("button", { name: "Charter and plan doc: Open in browser" }).click();
   await vi.waitFor(() => expect(sent.opened).toEqual([SKETCH, DOC]));
-  await slot
-    .getByRole("button", { name: "Charter and plan doc: open in the Work Item panel" })
-    .click();
+  await slot.getByRole("button", { name: "Charter and plan doc: Open here" }).click();
   await expect.element(screen.getByText(/signs in on its own site/)).toBeVisible();
-  // Picking the item again shows the item.
-  await screen.getByRole("button", { name: "Close the page" }).click();
+  await screen.getByRole("button", { name: "Close", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: /^Artifacts Charter/ })).toBeVisible();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(720);
 });
@@ -148,11 +159,12 @@ it("keeps the item screen's Artifacts slot to the same two ways, in dark", async
     await using screen = await render(panel("item-artifacts"));
     await screen.getByRole("button", { name: /^Artifacts Charter/ }).click();
     const pages = screen.getByRole("region", { name: "Artifacts" });
-    await pages.getByRole("button", { name: "Sketch round 1: open in the browser panel" }).click();
-    await vi.waitFor(() => expect(sent.opened).toEqual([SKETCH]));
-    await pages.getByRole("link", { name: "Sketch round 1" }).click();
-    await expect.element(screen.getByRole("region", { name: "Sketch round 1" })).toBeVisible();
     await shoot("side-dark-720");
+    await pages.getByRole("button", { name: "Sketch round 1: Open in browser" }).click();
+    await vi.waitFor(() => expect(sent.opened).toEqual([SKETCH]));
+    await pages.getByRole("button", { name: "Sketch round 1: Open here" }).click();
+    await expect.element(screen.getByRole("region", { name: "Sketch round 1" })).toBeVisible();
+    await shoot("side-dark-open-here-720");
   } finally {
     document.documentElement.classList.remove("dark");
   }

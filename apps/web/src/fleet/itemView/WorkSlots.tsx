@@ -95,7 +95,7 @@ export function PagesSlot(props: {
     <div className="flex flex-col gap-1">
       <ul className="flex flex-col">
         {props.pages.map((page) => (
-          <ArtifactRow key={page.key} page={page} onOpen={props.onOpenScreen} className="py-0.5">
+          <ArtifactRow key={page.key} page={page} onOpen={props.onOpenScreen}>
             {page.note ? <Pill tone={page.tone ?? undefined}>{page.note}</Pill> : null}
           </ArtifactRow>
         ))}

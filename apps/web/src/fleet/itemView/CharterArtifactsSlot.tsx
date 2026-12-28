@@ -8,16 +8,6 @@ import type { WorkItem } from "../workItems/workItems";
 import { ArtifactRow } from "./ArtifactOpen";
 import { sideArtifacts } from "./workSlots.logic";
 
-const FOLD_KEY = "fleet:side-artifacts-open";
-
-const savedOpen = () => {
-  try {
-    return localStorage.getItem(FOLD_KEY) !== "0";
-  } catch {
-    return true;
-  }
-};
-
 /**
  * Fleet fork: the Work Items side bar's Charter & artifacts slot: the chat's charter with its doc
  * and sketches, and the open item's pages, each opened in the Work Item panel or the browser panel.
@@ -28,17 +18,11 @@ export function CharterArtifactsSlot(props: {
   readonly active: WorkItem | null;
 }) {
   const groups = sideArtifacts(useChatArtifacts(props.threadId), props.items, props.active);
-  const [open, setOpen] = useState(savedOpen);
+  // Open by default whenever there is something in it; a fold lasts this visit only.
+  const [open, setOpen] = useState(true);
   if (groups.length === 0) return null;
   const count = groups.reduce((sum, group) => sum + group.pages.length, 0);
-  const toggle = () => {
-    setOpen(!open);
-    try {
-      localStorage.setItem(FOLD_KEY, open ? "0" : "1");
-    } catch {
-      // A blocked storage only forgets the fold.
-    }
-  };
+  const toggle = () => setOpen(!open);
   return (
     <section aria-label="Charter & artifacts" className="mb-2 rounded-lg border bg-background">
       <h3>
@@ -65,7 +49,7 @@ export function CharterArtifactsSlot(props: {
               </p>
               <ul className="flex flex-col">
                 {group.pages.map((page) => (
-                  <ArtifactRow key={page.key} page={page}>
+                  <ArtifactRow key={page.key} page={page} stacked>
                     {page.note ? (
                       <span
                         className={cn(
