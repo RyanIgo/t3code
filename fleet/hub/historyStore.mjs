@@ -247,6 +247,35 @@ export function historyStore(db) {
         }
         return out;
       }),
+    /** The runs on `threads` that may overlap from..to, with their times in ms and tokens. */
+    runsOn: (
+      /** @type {string[]} */ threads,
+      /** @type {number} */ from,
+      /** @type {number} */ to,
+    ) =>
+      inTurn(async () => {
+        const { at, ms } = db;
+        const out = [];
+        for (let start = 0; start < threads.length; start += ROWS_PER_STATEMENT) {
+          const part = threads.slice(start, start + ROWS_PER_STATEMENT);
+          const rows = await db.query(
+            `SELECT thread_id, model, ${ms("started_at")} AS started_ms,
+                CASE WHEN ended_at IS NULL THEN NULL ELSE ${ms("ended_at")} END AS ended_ms,
+                ${TOKEN_COLUMNS.join(", ")}
+              FROM ${RUNS}
+              WHERE started_at >= ${at(1)} AND started_at < ${at(2)}
+                AND thread_id IN (${part.map((_, index) => `$${index + 3}`).join(", ")})`,
+            [new Date(from - MAX_RUN_MS).toISOString(), new Date(to).toISOString(), ...part],
+          );
+          for (const row of rows)
+            out.push({
+              ...row,
+              started_ms: Number(row.started_ms),
+              ended_ms: row.ended_ms === null ? null : Number(row.ended_ms),
+            });
+        }
+        return out;
+      }),
     close: () => db.close?.(),
   };
 

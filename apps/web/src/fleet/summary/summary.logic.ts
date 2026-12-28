@@ -6,7 +6,54 @@ const Status = Schema.Literals(["green", "amber", "red"]);
 export type GoalStatus = typeof Status.Type;
 const NullableString = Schema.NullOr(Schema.String);
 
+const Case = Schema.Struct({
+  item: Schema.String,
+  number: Schema.Number,
+  text: Schema.String,
+  at: Schema.String,
+});
+
+const AgentLogEntry = Schema.Struct({
+  title: Schema.String,
+  app: NullableString,
+  threadId: Schema.String,
+  environmentId: NullableString,
+  number: Schema.Number,
+  milestones: Schema.Struct({ done: Schema.Number, total: Schema.Number }),
+  windows: Schema.Array(Schema.Struct({ key: Schema.String, label: Schema.String })),
+  agentMs: Schema.Number,
+  costUsd: Schema.NullOr(Schema.Number),
+  byWindow: Schema.Record(Schema.String, Schema.Number),
+  week: Schema.String,
+  rows: Schema.Array(
+    Schema.Struct({
+      label: Schema.String,
+      name: Schema.String,
+      number: Schema.Number,
+      status: Schema.String,
+      outcome: Schema.String,
+      landed: Schema.Boolean,
+      agentMs: Schema.Number,
+      costUsd: Schema.NullOr(Schema.Number),
+      byWindow: Schema.Record(Schema.String, Schema.Number),
+    }),
+  ),
+  review: Schema.NullOr(Schema.Struct({ averageMs: Schema.Number, cards: Schema.Number })),
+  context: Schema.Struct({
+    answered: Schema.Number,
+    fromHub: Schema.Number,
+    inChat: Schema.Array(Schema.Struct({ ...Case.fields, where: Schema.optional(Schema.String) })),
+    corrections: Schema.Array(Schema.Struct({ ...Case.fields, fixed: Schema.Boolean })),
+    reAsks: Schema.Array(Case),
+    held: Schema.NullOr(Schema.Boolean),
+  }),
+});
+export type AgentLogEntry = typeof AgentLogEntry.Type;
+export type AgentLogContext = AgentLogEntry["context"];
+
 const Summary = Schema.Struct({
+  /** Only from a hub with the agent log's flag on. */
+  agentLog: Schema.optional(Schema.Array(AgentLogEntry)),
   goals: Schema.Array(
     Schema.Struct({
       kind: Schema.Literals(["charter", "objective"]),
@@ -78,3 +125,42 @@ export function weekRange(week: WeekId, now: Date = new Date()): { from: string;
 /** "3 of 5 milestones done" */
 export const milestonesText = (milestones: { done: number; total: number }): string =>
   `${milestones.done} of ${milestones.total} milestone${milestones.total === 1 ? "" : "s"} done`;
+
+/** Agent time as a reader says it: "41m", "2.6h", "–" for none. */
+export function agentTimeText(ms: number): string {
+  if (ms <= 0) return "–";
+  const minutes = ms / 60_000;
+  if (minutes < 60) return `${Math.max(1, Math.round(minutes))}m`;
+  return `${(minutes / 60).toFixed(1)}h`;
+}
+
+/** The context tile: its headline and the line under it. */
+export function contextText(context: AgentLogContext): {
+  headline: string;
+  tone: "good" | "warn" | "none";
+  line: string;
+} {
+  if (context.held === null)
+    return { headline: "No asks", tone: "none", line: "nothing asked or checked this week" };
+  if (context.held)
+    return {
+      headline: "Held",
+      tone: "good",
+      line:
+        context.answered > 0
+          ? `${context.fromHub} of ${context.answered} answered without opening the chat`
+          : "no corrections or re-asks",
+    };
+  const parts = [
+    context.inChat.length
+      ? `${context.inChat.length} of ${context.answered} answered outside the hub`
+      : null,
+    context.corrections.length
+      ? `${context.corrections.length} correction${context.corrections.length === 1 ? "" : "s"}`
+      : null,
+    context.reAsks.length
+      ? `${context.reAsks.length} re-ask${context.reAsks.length === 1 ? "" : "s"}`
+      : null,
+  ].filter(Boolean);
+  return { headline: "Slipped", tone: "warn", line: parts.join(", ") };
+}

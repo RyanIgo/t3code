@@ -65,6 +65,11 @@
       "stage": "dev",
       "what": "One work screen: each Work Item opens with Waiting on you on top, then The item, Milestone & charter, Artifacts, and Agent & helpers as slots you open",
       "item": "#230 M3 One work screen with expandable slots: the item, its milestone and charter, artifacts, the agent and helpers, and what's waiting on you"
+    },
+    "b00990575d9d-ok": {
+      "stage": "dev",
+      "what": "Agent log on the Friday summary: per charter, the week's outcomes, agent time in Rigo's check-in windows, AI spend, and whether the context held",
+      "item": "#233 M5 Agent log review: a week's agent time and outcomes per charter in one place, and whether the context held"
     }
   }
 }

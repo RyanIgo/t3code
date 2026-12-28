@@ -58,7 +58,7 @@ export function outcomeLines(summary) {
 }
 
 /** A charter's name: its title without the "Charter:" prefix or any details pasted into it. */
-const charterName = (title) =>
+export const charterName = (title) =>
   plain(
     String(title ?? "")
       .split(CHARTER_MARK)[0]

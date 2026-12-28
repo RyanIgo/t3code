@@ -25,7 +25,7 @@ afterEach(() => {
   for (const step of cleanup.splice(0)) step();
 });
 
-async function startHub() {
+async function startHub(env = {}) {
   const data = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-210-"));
   NodeFS.writeFileSync(
     NodePath.join(data, "machine-keys.json"),
@@ -51,6 +51,7 @@ async function startHub() {
         HUB_CHAT_TOKENS: "off",
         HUB_GITHUB_TOKEN: "",
         HUB_STORE: "sqlite",
+        ...env,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -77,6 +78,14 @@ async function startHub() {
         json: r.headers.get("content-type")?.includes("application/json") === true,
         body: await r.text(),
       })),
+    history: async (runs) => {
+      const response = await fetch(`${base}/fleet/history`, {
+        method: "POST",
+        headers: { ...HEADERS, authorization: `Bearer ${KEY}` },
+        body: JSON.stringify({ environmentId: "env-1", machine: "ZBook", runs, moments: [] }),
+      });
+      expect(response.status).toBeLessThan(300);
+    },
     write: async (body) => {
       const response = await fetch(`${base}/fleet/workitems/${DEV}`, {
         method: "POST",
@@ -121,4 +130,50 @@ it("answers a charter's goal and lists the Friday summary screen", async () => {
   const nav = JSON.parse((await hub.get("/fleet/nav")).body);
   expect(JSON.stringify(nav)).toContain("/fleet/summary");
   expect((await hub.get("/fleet/summary?from=bad&to=bad")).status).toBe(400);
+});
+
+// The agent log rides on the summary only with its release flag on.
+it("adds the agent log per charter, with the run history's time on its milestone", async () => {
+  const setUp = async (hub) => {
+    await hub.write({
+      op: "create",
+      title: "Charter: Precon split",
+      details: "CHARTER (feature)\nOutcome: Precon runs on its own.",
+    });
+    await hub.write({ op: "create", title: "M1 Bids on their own screen", details: "Charter: #1" });
+    await hub.write({ op: "progress", item: 2, stage: "building", text: "on it" });
+    // The run starts right after the hub stamped the check-in, so it falls in the milestone.
+    const { items } = JSON.parse((await hub.get(`/fleet/workitems/${DEV}`)).body);
+    const building = items
+      .find((item) => item.number === 2)
+      .comments.find((c) => c.text.startsWith("building:"));
+    const start = Date.parse(building.at) + 1;
+    await hub.history([
+      {
+        id: "run-1",
+        threadId: DEV,
+        startedBy: "person",
+        startedAt: new Date(start).toISOString(),
+        endedAt: new Date(start + 1).toISOString(),
+        status: "completed",
+        model: "opus",
+      },
+    ]);
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(start);
+  };
+  const on = await startHub({ "HUB_FLAG_b00990575d9d-ok": "on" });
+  const day = await setUp(on);
+  const summary = JSON.parse((await on.get(`/fleet/summary?from=${day}&to=${day}`)).body);
+  expect(summary.agentLog).toEqual([
+    expect.objectContaining({
+      title: "Precon split",
+      number: 1,
+      agentMs: 1,
+      rows: [expect.objectContaining({ label: "M1", agentMs: 1, outcome: "in progress" })],
+    }),
+  ]);
+  const off = await startHub();
+  const offDay = await setUp(off);
+  const plain = JSON.parse((await off.get(`/fleet/summary?from=${offDay}&to=${offDay}`)).body);
+  expect(plain.agentLog).toBeUndefined();
 });

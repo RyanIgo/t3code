@@ -1,14 +1,16 @@
 import { RefreshCwIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 
 import { itemHref } from "../fleetLinks";
+import { useReleaseFlag } from "../releaseFlags";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { costText, hoursText, rangeText } from "../progress/progress.logic";
 import {
+  type AgentLogEntry,
   type Goal,
   type GoalStatus,
   milestonesText,
@@ -18,6 +20,7 @@ import {
   weekRange,
 } from "./summary.logic";
 import { useFridaySummary } from "./summaryData";
+import { AgentLogContextView, AgentLogSection, type AgentLogView, AgentLogWeek } from "./AgentLog";
 
 const DOT: Record<GoalStatus, string> = {
   green: "bg-success",
@@ -94,7 +97,15 @@ function Spend({ spend }: { spend: Summary["spend"] }) {
   );
 }
 
-function Report({ summary }: { summary: Summary }) {
+type Opened = { readonly key: string; readonly view: AgentLogView };
+const logKey = (entry: AgentLogEntry) => `${entry.threadId}#${entry.number}`;
+
+function Report(props: {
+  readonly summary: Summary;
+  readonly onOpen: (entry: AgentLogEntry, view: AgentLogView) => void;
+}) {
+  const { summary } = props;
+  const agentLogOn = useReleaseFlag("b00990575d9d-ok");
   return (
     <>
       <Section title="Goals">
@@ -108,6 +119,11 @@ function Report({ summary }: { summary: Summary }) {
           <Empty>No charters or Now objectives set.</Empty>
         )}
       </Section>
+      {agentLogOn && summary.agentLog ? (
+        <Section title="Agent log">
+          <AgentLogSection entries={summary.agentLog} onOpen={props.onOpen} />
+        </Section>
+      ) : null}
       <Section title="What shipped">
         {summary.shipped.length ? (
           <ul className="flex flex-col gap-2">
@@ -167,8 +183,18 @@ export function SummaryPage() {
   const range = weekRange(week);
   const report = useFridaySummary(range);
   const answer = report.data;
+  const [opened, setOpenedState] = useState<Opened | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const setOpened = (next: Opened | null) => {
+    setOpenedState(next);
+    scroller.current?.scrollTo({ top: 0 });
+  };
+  const openedEntry =
+    opened && answer?.kind === "summary"
+      ? (answer.summary.agentLog?.find((entry) => logKey(entry) === opened.key) ?? null)
+      : null;
   return (
-    <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+    <div ref={scroller} className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
       <div className="flex max-w-3xl flex-col gap-5 p-4 text-sm">
         <div className="flex flex-col gap-2">
           <h1 className="font-semibold text-lg">Friday summary</h1>
@@ -188,8 +214,24 @@ export function SummaryPage() {
           </ToggleGroup>
           <p className="text-muted-foreground">{rangeText(range)}</p>
         </div>
-        {answer?.kind === "summary" ? (
-          <Report summary={answer.summary} />
+        {opened && openedEntry ? (
+          opened.view === "week" ? (
+            <AgentLogWeek
+              entry={openedEntry}
+              onBack={() => setOpened(null)}
+              onContext={() => setOpened({ key: opened.key, view: "context" })}
+            />
+          ) : (
+            <AgentLogContextView
+              entry={openedEntry}
+              onBack={() => setOpened({ key: opened.key, view: "week" })}
+            />
+          )
+        ) : answer?.kind === "summary" ? (
+          <Report
+            summary={answer.summary}
+            onOpen={(entry, view) => setOpened({ key: logKey(entry), view })}
+          />
         ) : answer?.kind === "missing" ? (
           <Empty>This hub doesn't have the Friday summary yet.</Empty>
         ) : report.error ? (

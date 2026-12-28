@@ -38,6 +38,7 @@ import {
 } from "./findingRoutes.mjs";
 import { buildsMilestone, charterSpans, checkinChats, planCheckin } from "./charters.mjs";
 import { earlyFinishes, planCheckInAlerts, withCheckIns } from "./checkIns.mjs";
+import { agentLog, agentLogThreads } from "./agentLog.mjs";
 import { fridaySummary } from "./fridaySummary.mjs";
 import { idleItemsChats, planIdleItems } from "./idleItems.mjs";
 import {
@@ -1901,21 +1902,35 @@ async function handleSummary(req, res) {
   const apps = projectAppsNow();
   const chats = reportedChats();
   const report = await historyReport(range);
-  return send(
-    res,
-    200,
-    fridaySummary({
-      workItems: namedWorkItems(doc),
+  const workItems = namedWorkItems(doc);
+  const appOf = (threadId, state) => chatAppFor(doc, threadId) ?? itemsApp(state, apps);
+  const environmentOf = (threadId) => chats.get(threadId)?.environmentId ?? null;
+  const nowMs = Date.now();
+  const agentLogBody = HUB_FLAGS.agentLog
+    ? agentLog({
+        workItems,
+        appOf,
+        environmentOf,
+        runs: await history.runsOn(agentLogThreads(workItems, nowMs), range.from, range.to),
+        costOf: await prices.costOf(),
+        range,
+        nowMs,
+      })
+    : undefined;
+  return send(res, 200, {
+    ...fridaySummary({
+      workItems,
       pages: doc.projects ?? {},
       needs: needsBody().needs,
-      appOf: (threadId, state) => chatAppFor(doc, threadId) ?? itemsApp(state, apps),
-      environmentOf: (threadId) => chats.get(threadId)?.environmentId ?? null,
+      appOf,
+      environmentOf,
       totals: report.totals ?? null,
       pricesKnown: report.pricesKnown !== false,
       range,
-      nowMs: Date.now(),
+      nowMs,
     }),
-  );
+    ...(agentLogBody ? { agentLog: agentLogBody } : {}),
+  });
 }
 
 async function handleHistory(req, res) {
