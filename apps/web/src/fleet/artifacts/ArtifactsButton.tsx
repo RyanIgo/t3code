@@ -4,20 +4,34 @@ import { useState } from "react";
 
 import { cn } from "~/lib/utils";
 
+import { useReleaseFlag } from "../releaseFlags";
 import { signInState } from "../signIn/signIn";
 import { activeCount } from "./chatArtifacts.logic";
 import { reloadMyNotes, useChatArtifacts, useMyNotes } from "./chatArtifactsData";
 import { ArtifactsPopup } from "./ArtifactsPopup";
+import { ChatDocButton } from "./ChatDocButton";
+import { CHAT_DOC_FLAG } from "./chatDoc.logic";
+
+type ButtonProps = {
+  readonly threadRef: ScopedThreadRef;
+  /** "outline": a bordered button of its own, beside Items in the narrow chat header. */
+  readonly look?: "tab" | "outline";
+};
+
+/** The chat's button left of Work Items: its doc's button, or Artifacts before that. */
+export function ArtifactsButton(props: ButtonProps) {
+  return useReleaseFlag(CHAT_DOC_FLAG) ? (
+    <ChatDocButton {...props} />
+  ) : (
+    <ArtifactsListButton {...props} />
+  );
+}
 
 /**
  * Artifacts in the chat's Chat · Artifacts · Work Items switch, with how many are Active. It
  * opens the pop-up over the chat; the view under it doesn't change.
  */
-export function ArtifactsButton(props: {
-  readonly threadRef: ScopedThreadRef;
-  /** "outline": a bordered button of its own, beside Items in the narrow chat header. */
-  readonly look?: "tab" | "outline";
-}) {
+function ArtifactsListButton(props: ButtonProps) {
   const { threadRef } = props;
   const look = props.look ?? "tab";
   const [open, setOpen] = useState(false);

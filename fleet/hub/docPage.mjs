@@ -19,6 +19,7 @@ button:hover{background:var(--accent,rgba(127,127,127,.12))}
 button.primary{background:var(--primary,#2f5bd3);color:var(--primary-foreground,#fff);border-color:var(--primary,#2f5bd3)}
 button[aria-pressed=true]{background:var(--accent,rgba(127,127,127,.14))}
 .tabs{display:flex;gap:2px;padding:0 8px;overflow-x:auto}
+body.embed .tabs.cur{display:none}
 .tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:7px 10px;font-size:13px;color:var(--muted-foreground,#59636e);white-space:nowrap}
 .tabs button.on{color:var(--foreground,#1f2328);border-bottom-color:var(--primary,#2f5bd3);font-weight:600}
 .tabs button.dot::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--success,#1a7f37);margin-left:6px;vertical-align:middle}
@@ -51,7 +52,7 @@ ins{text-decoration:none;color:var(--success-foreground,#1a7f37);background:colo
 // current from the doc's event stream (a 15-second check while the stream is down).
 const SHELL = `(function(){
 var D=window.__DOC__,base=new URL(location.href).origin+"/fleet/artifacts/"+D.id;
-var doc=D.doc,active=(doc.tabs[0]||{}).key,unseen={},view=null,toast=null,live=false,error="";
+var q=new URL(location.href).searchParams,doc=D.doc,active=tabOf(doc.tabs,q.get("tab")).key,unseen={},view=null,toast=null,live=false,error="";
 var app=document.getElementById("doc");
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
 function when(at){var d=new Date(at),now=new Date();var t=d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});return d.toDateString()===now.toDateString()?t:d.toLocaleDateString([],{day:"numeric",month:"short"})+" "+t;}
@@ -67,7 +68,7 @@ function tagOf(html){var m=/^<([a-z0-9]+)/i.exec(html);return m&&/^(p|h[1-6]|li|
 function marked(before,after){var parts=align(blocks(before),blocks(after)),out="";for(var k=0;k<parts.length;k++){var p=parts[k];if(p.op==="same"){out+=p.html;continue;}if(p.op==="del"&&parts[k+1]&&parts[k+1].op==="ins"){var tag=tagOf(parts[k+1].html),ops=wordDiff(textOf(p.html),textOf(parts[k+1].html)),s="";for(var w=0;w<ops.length;w++)s+=ops[w].op==="same"?esc(ops[w].text):"<"+ops[w].op+">"+esc(ops[w].text)+"</"+ops[w].op+">";out+="<"+tag+">"+s+"</"+tag+">";k++;continue;}out+=p.op==="ins"?'<div class="added">'+p.html+"</div>":'<div class="gone">'+p.html+"</div>";}return out||'<p class="empty">Empty</p>';}
 function head(){var v=view;var h='<div class="head"><div class="bar"><h1>'+esc(doc.title)+'</h1><span class="live'+(live?" on":"")+'"><i></i>'+(live?"Live":"Reconnecting…")+'</span><button id="ver" aria-pressed="'+(v?"true":"false")+'" title="Versions">v'+doc.version+" ▾</button></div>";
 if(v&&v.snap){h+='<div class="banner">'+(v.snap.version===doc.version?"This is the current version ("+v.snap.version+"), "+esc(who(v.snap))+", "+when(v.snap.at)+".":"You're reading version "+v.snap.version+" ("+esc(who(v.snap))+", "+when(v.snap.at)+").")+'<span class="btns">'+(v.snap.version===doc.version?"":'<button class="primary" id="restore">Restore this version</button>')+'<button id="back">Back to current</button><span class="err">'+esc(error)+"</span></span></div>";}
-var tabs=v&&v.snap?v.snap.tabs:doc.tabs;h+='<div class="tabs" role="tablist">';for(var i=0;i<tabs.length;i++){var t=tabs[i];var dot=v?(v.prev&&tabOf(v.prev.tabs,t.key).html!==t.html):unseen[t.key];h+='<button role="tab" data-tab="'+esc(t.key)+'" class="'+(t.key===active?"on":"")+(dot?" dot":"")+'">'+esc(t.title)+"</button>";}h+="</div>";
+var tabs=v&&v.snap?v.snap.tabs:doc.tabs;h+='<div class="tabs'+(v?"":" cur")+'" role="tablist">';for(var i=0;i<tabs.length;i++){var t=tabs[i];var dot=v?(v.prev&&tabOf(v.prev.tabs,t.key).html!==t.html):unseen[t.key];h+='<button role="tab" data-tab="'+esc(t.key)+'" class="'+(t.key===active?"on":"")+(dot?" dot":"")+'">'+esc(t.title)+"</button>";}h+="</div>";
 if(!v&&toast)h+='<div class="toast"><span class="grow">'+esc(toast.text)+'</span><a id="what">What changed</a><button class="x" id="close" title="Dismiss">×</button></div>';return h+"</div>";}
 function render(flash){var y=window.scrollY;var h=head();
 if(view){var list='<div class="list">';for(var i=doc.versions.length-1;i>=0;i--){var s=doc.versions[i];list+='<button data-v="'+s.version+'" class="'+(view.snap&&view.snap.version===s.version?"sel":"")+'">v'+s.version+" · "+esc(what(s))+"<small>"+esc(who(s))+" · "+when(s.at)+"</small></button>";}list+="</div>";
@@ -93,6 +94,8 @@ if(!tabOf(doc.tabs,active)||tabOf(doc.tabs,active).key!==active)active=(doc.tabs
 var poll=null;function startPoll(){if(!poll)poll=setInterval(function(){if(document.visibilityState==="visible")refresh();},15000);}
 function stopPoll(){if(poll){clearInterval(poll);poll=null;}}
 if(window.EventSource){var es=new EventSource(base+"/events");es.addEventListener("open",function(){live=true;stopPoll();refresh();render();});es.addEventListener("version",function(){refresh();});es.addEventListener("error",function(){if(live){live=false;render();}startPoll();});}else startPoll();
+/* The chat's doc panel (#237) holds the tab strip itself: it names the tab to show. */
+if(q.has("embed")){document.body.classList.add("embed");window.addEventListener("message",function(e){var d=e.data;if(e.source!==window.parent||!d||d.type!=="t3-doc:tab"||typeof d.key!=="string")return;if(tabOf(doc.tabs,d.key).key!==d.key)return;active=d.key;delete unseen[active];render();});}
 render();})();`;
 
 /** The doc's page, with T3's theme head (`themeHead`) so it follows light and dark. */

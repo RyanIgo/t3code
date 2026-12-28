@@ -106,15 +106,17 @@ const ENDED = new Set(["done", "replaced", "dropped"]);
 /**
  * The Work Items side bar's Charter & artifacts slot: the chat's open charters with their doc,
  * page and sketches (the open item's charter first), then the open item's own pages that the
- * charter rows don't already list. Empty: the slot doesn't show.
+ * charter rows don't already list. Empty: the slot doesn't show. `itemOnly`: the chat's doc
+ * button holds the charter, so the slot lists only the open item's pages.
  */
 export function sideArtifacts(
   artifacts: ChatArtifacts,
   items: ReadonlyArray<WorkItem>,
   active: WorkItem | null,
+  itemOnly = false,
 ): ReadonlyArray<SideGroup> {
   const found = active ? charterOf(active, artifacts) : null;
-  const charters = artifacts.charters
+  const charters = (itemOnly ? [] : artifacts.charters)
     .filter((charter) => !ENDED.has(charter.status) || charter.number === found?.charter.number)
     .toSorted(
       (a, b) =>

@@ -54,9 +54,22 @@ export interface ArtifactPage {
   readonly items: ReadonlyArray<number>;
 }
 
+/** The chat's living doc (its newest), with the version that last changed each tab. */
+export interface ChatDoc {
+  readonly id: string;
+  readonly title: string;
+  readonly version: number;
+  readonly tabs: ReadonlyArray<{
+    readonly key: string;
+    readonly title: string;
+    readonly version: number;
+  }>;
+}
+
 export interface ChatArtifacts {
   readonly charters: ReadonlyArray<CharterSet>;
   readonly artifacts: ReadonlyArray<ArtifactPage>;
+  readonly doc?: ChatDoc | null;
 }
 
 export interface MyNote {
@@ -193,7 +206,19 @@ export function parseChatArtifacts(body: unknown): ChatArtifacts {
         },
       ];
     });
-  return { charters, artifacts };
+  return { charters, artifacts, doc: parseChatDoc(body.doc) };
+}
+
+function parseChatDoc(entry: unknown): ChatDoc | null {
+  if (!isObject(entry)) return null;
+  const id = text(entry.id);
+  const version = numberOr(entry.version);
+  if (!/^[a-z0-9]{12}$/.test(id) || version === null) return null;
+  const tabs = (Array.isArray(entry.tabs) ? entry.tabs : []).filter(isObject).flatMap((tab) => {
+    const key = text(tab.key);
+    return key ? [{ key, title: text(tab.title) || key, version: numberOr(tab.version) ?? 0 }] : [];
+  });
+  return { id, title: text(entry.title) || "Doc", version, tabs };
 }
 
 export function parseMyNotes(body: unknown): ReadonlyArray<MyNote> {

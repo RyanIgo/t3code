@@ -267,3 +267,26 @@ export function setArtifactStatus(doc, body, { rigo, by, at }) {
   section[charter ?? artifact] = { status, at, by };
   return null;
 }
+
+/**
+ * The chat's living doc: the newest doc published from it (its charter and plan), as the chat's
+ * doc button shows it, with each tab's key, title and the version that last changed it. Null: none.
+ */
+export function chatDoc(summaries, thread) {
+  const docs = (summaries ?? []).filter(
+    (summary) => summary.kind === "doc" && summary.thread?.threadId === thread,
+  );
+  const newest = docs.toSorted((a, b) =>
+    String(b.createdAt ?? b.updatedAt ?? "").localeCompare(
+      String(a.createdAt ?? a.updatedAt ?? ""),
+    ),
+  )[0];
+  if (!newest) return null;
+  return {
+    id: newest.id,
+    title: newest.title,
+    version: newest.version,
+    updatedAt: newest.updatedAt ?? null,
+    tabs: (newest.tabs ?? []).map(({ key, title, version }) => ({ key, title, version })),
+  };
+}

@@ -161,6 +161,7 @@ import { OnePageNav } from "../fleet/onePage/OnePageNav";
 import { RepoOthers } from "../fleet/onePage/RepoOthers";
 import { useOnePage } from "../fleet/onePage/useOnePage";
 import { useOnePageFit } from "../fleet/onePage/useOnePageFit";
+import { ChatDocPane } from "../fleet/artifacts/ChatDocPanel";
 import { ReviewViewSwitch } from "../fleet/review/ReviewViewSwitch";
 import { ChatPlaceLine } from "../fleet/chatPage/PlaceCrumbs";
 import { useReleaseFlag } from "../fleet/releaseFlags";
@@ -4498,6 +4499,9 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
       </div>
+      {isReview && !embedded && activeThreadRef ? (
+        <ChatDocPane threadRef={activeThreadRef} />
+      ) : null}
       {ticketPage.shown && activeThreadRef ? (
         <TicketPane
           key={activeThreadKey}

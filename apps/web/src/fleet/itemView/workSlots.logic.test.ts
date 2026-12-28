@@ -247,4 +247,9 @@ describe("sideArtifacts", () => {
     expect(sideArtifacts(artifacts, [charterItem], null)).toHaveLength(1);
     expect(sideArtifacts({ charters: [], artifacts: [] }, [open], null)).toEqual([]);
   });
+  it("lists only the open item's own pages once the chat's doc button holds the charter (#237)", () => {
+    const groups = sideArtifacts(artifacts, [charterItem, open], open, true);
+    expect(groups.map((group) => group.heading)).toEqual(["#230 M3 One work screen"]);
+    expect(sideArtifacts(artifacts, [charterItem], null, true)).toEqual([]);
+  });
 });

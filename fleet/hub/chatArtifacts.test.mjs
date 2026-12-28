@@ -5,6 +5,7 @@ import {
   listOf,
   charterStatus,
   chatArtifacts,
+  chatDoc,
   derivedCharterStatus,
   isActive,
   setArtifactStatus,
@@ -232,5 +233,51 @@ describe("charter lists (#216)", () => {
       "Decided: one cutover; a window",
       "Reader on WSL",
     ]);
+  });
+});
+
+describe("the chat's living doc (#237)", () => {
+  const thread = { environmentId: "e1", threadId: "t1" };
+  const doc = (id, createdAt, extra = {}) => ({
+    id,
+    kind: "doc",
+    title: `Doc ${id}`,
+    thread,
+    version: 3,
+    createdAt,
+    updatedAt: "2026-12-28T10:00:00.000Z",
+    tabs: [
+      { key: "charter", title: "Charter", version: 1 },
+      { key: "plan", title: "Plan", version: 3 },
+    ],
+    ...extra,
+  });
+
+  it("is the newest doc published from the chat, with each tab's last-changed version", () => {
+    const view = chatDoc(
+      [
+        doc("aaaaaaaaaaaa", "2026-12-20T10:00:00.000Z"),
+        doc("bbbbbbbbbbbb", "2026-12-27T10:00:00.000Z"),
+        doc("cccccccccccc", "2026-12-28T10:00:00.000Z", {
+          thread: { environmentId: "e1", threadId: "other" },
+        }),
+        { id: "dddddddddddd", kind: "html", title: "A page", thread, createdAt: "2026-12-29" },
+      ],
+      "t1",
+    );
+    expect(view).toEqual({
+      id: "bbbbbbbbbbbb",
+      title: "Doc bbbbbbbbbbbb",
+      version: 3,
+      updatedAt: "2026-12-28T10:00:00.000Z",
+      tabs: [
+        { key: "charter", title: "Charter", version: 1 },
+        { key: "plan", title: "Plan", version: 3 },
+      ],
+    });
+  });
+
+  it("is null for a chat with no doc", () => {
+    expect(chatDoc([doc("aaaaaaaaaaaa", "2026-12-20")], "t2")).toBeNull();
   });
 });

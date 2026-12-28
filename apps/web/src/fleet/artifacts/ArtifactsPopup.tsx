@@ -69,15 +69,33 @@ export function ArtifactsPopup(props: {
   );
 }
 
-function PopupBody(props: Parameters<typeof ArtifactsPopup>[0]) {
-  const { threadRef, artifacts, notes } = props;
+/**
+ * The list on its own, for a tab of the chat's doc panel: Pages (charters, write-ups and
+ * other pages) or My notes, with their Active and Inactive switch and + New.
+ */
+export function ArtifactsList(
+  props: Omit<Parameters<typeof ArtifactsPopup>[0], "open" | "onClose"> & {
+    readonly scope: "pages" | "notes";
+  },
+) {
+  return <PopupBody {...props} open onClose={() => undefined} />;
+}
+
+function PopupBody(
+  props: Parameters<typeof ArtifactsPopup>[0] & { readonly scope?: "pages" | "notes" },
+) {
+  const { threadRef, artifacts, notes, scope } = props;
   const [tab, setTab] = useState<"active" | "inactive">("active");
   const [open, setOpen] = useState<Open | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [naming, setNaming] = useState<"charter" | "writeup" | null>(null);
   const linkMenu = useArtifactLinkMenu(threadRef);
-  const active = artifactSections(artifacts, notes, true);
-  const inactive = artifactSections(artifacts, notes, false);
+  const inScope = (list: ReturnType<typeof artifactSections>) =>
+    scope === undefined
+      ? list
+      : list.filter((section) => (section.title === "My notes") === (scope === "notes"));
+  const active = inScope(artifactSections(artifacts, notes, true));
+  const inactive = inScope(artifactSections(artifacts, notes, false));
   const count = (sections: typeof active) =>
     sections.reduce((total, section) => total + section.rows.length, 0);
   const sections = tab === "active" ? active : inactive;
@@ -112,7 +130,7 @@ function PopupBody(props: Parameters<typeof ArtifactsPopup>[0]) {
           </Button>
         ) : (
           <>
-            <h2 className="text-sm font-semibold">Artifacts</h2>
+            {scope ? null : <h2 className="text-sm font-semibold">Artifacts</h2>}
             <div
               role="tablist"
               aria-label="Active or Inactive"
@@ -150,34 +168,42 @@ function PopupBody(props: Parameters<typeof ArtifactsPopup>[0]) {
               <PlusIcon /> New
             </MenuTrigger>
             <MenuPopup align="end">
-              <MenuItem onClick={() => setNaming("charter")}>
-                <span className="flex flex-col">
-                  <span>Charter</span>
-                  <span className="text-xs text-muted-foreground">
-                    Long term: charter, plan, schedule, definitions
+              {scope === "notes" ? null : (
+                <>
+                  <MenuItem onClick={() => setNaming("charter")}>
+                    <span className="flex flex-col">
+                      <span>Charter</span>
+                      <span className="text-xs text-muted-foreground">
+                        Long term: charter, plan, schedule, definitions
+                      </span>
+                    </span>
+                  </MenuItem>
+                  <MenuItem onClick={() => setNaming("writeup")}>
+                    <span className="flex flex-col">
+                      <span>Feature write-up</span>
+                      <span className="text-xs text-muted-foreground">
+                        Short term: agree on a feature set before it's built
+                      </span>
+                    </span>
+                  </MenuItem>
+                </>
+              )}
+              {scope === "pages" ? null : (
+                <MenuItem onClick={() => void newNote()}>
+                  <span className="flex flex-col">
+                    <span>Note</span>
+                    <span className="text-xs text-muted-foreground">Only you see it</span>
                   </span>
-                </span>
-              </MenuItem>
-              <MenuItem onClick={() => setNaming("writeup")}>
-                <span className="flex flex-col">
-                  <span>Feature write-up</span>
-                  <span className="text-xs text-muted-foreground">
-                    Short term: agree on a feature set before it's built
-                  </span>
-                </span>
-              </MenuItem>
-              <MenuItem onClick={() => void newNote()}>
-                <span className="flex flex-col">
-                  <span>Note</span>
-                  <span className="text-xs text-muted-foreground">Only you see it</span>
-                </span>
-              </MenuItem>
+                </MenuItem>
+              )}
             </MenuPopup>
           </Menu>
         )}
-        <TipButton size="icon-sm" variant="ghost" label="Close (Esc)" onClick={props.onClose}>
-          <XIcon />
-        </TipButton>
+        {scope ? null : (
+          <TipButton size="icon-sm" variant="ghost" label="Close (Esc)" onClick={props.onClose}>
+            <XIcon />
+          </TipButton>
+        )}
       </div>
       {naming ? (
         <NameNew
@@ -229,9 +255,15 @@ function PopupBody(props: Parameters<typeof ArtifactsPopup>[0]) {
           <div className="flex flex-col gap-4 p-3">
             {sections.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                {tab === "active"
-                  ? "Nothing active in this chat yet. Use + New for a charter, a feature write-up or a note."
-                  : "Nothing inactive yet. Reviewed write-ups, finished charters and archived notes go here."}
+                {scope === "notes"
+                  ? tab === "active"
+                    ? "No notes in this chat yet. + New starts one; only you see it."
+                    : "No archived notes."
+                  : tab === "active"
+                    ? scope === "pages"
+                      ? "No pages in this chat yet. Review pages and other pages published from it show here."
+                      : "Nothing active in this chat yet. Use + New for a charter, a feature write-up or a note."
+                    : "Nothing inactive yet. Reviewed write-ups, finished charters and archived notes go here."}
               </p>
             ) : null}
             {sections.map((section) => (
@@ -259,7 +291,7 @@ function PopupBody(props: Parameters<typeof ArtifactsPopup>[0]) {
                 ))}
               </section>
             ))}
-            {props.notesRefused ? (
+            {props.notesRefused && scope !== "pages" ? (
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <LockIcon className="size-3" /> Your notes show once you're signed in to the hub.
                 <button

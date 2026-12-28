@@ -285,7 +285,7 @@ import {
 } from "./projects.mjs";
 import { settleTickets, ticketOnYou } from "./ticketAsk.mjs";
 import { feedbackCounts } from "./entryHistory.mjs";
-import { chatArtifacts, setArtifactStatus } from "./chatArtifacts.mjs";
+import { chatArtifacts, chatDoc, setArtifactStatus } from "./chatArtifacts.mjs";
 import { deleteNote, notesAccessError, notesOf, openNotesStore, saveNote } from "./myNotes.mjs";
 
 const PORT = Number(process.env.HUB_PORT ?? 3790);
@@ -422,6 +422,19 @@ const listeners = new Set();
 // Artifact summaries kept in memory after the first read, updated on every write, so a chat's
 // Artifacts pop-up doesn't read every page's HTML.
 let artifactIndex = null;
+/** What the index keeps beyond id, title and kind; a living doc adds its tabs (no contents). */
+const artifactSummaryExtras = (artifact) => ({
+  thread: artifact.thread,
+  version: artifact.version,
+  createdAt: artifact.createdAt,
+  updatedAt: artifact.updatedAt,
+  ...(artifact.kind === "doc"
+    ? {
+        tabs: (artifact.tabs ?? []).map(({ key, title, version }) => ({ key, title, version })),
+      }
+    : {}),
+});
+
 async function artifactSummaries() {
   if (artifactIndex) return [...artifactIndex.values()];
   await NodeFSP.mkdir(ARTIFACT_DIR, { recursive: true, mode: 0o700 });
@@ -435,9 +448,7 @@ async function artifactSummaries() {
       id: artifact.id,
       title: artifact.title,
       kind: artifact.kind,
-      thread: artifact.thread,
-      version: artifact.version,
-      updatedAt: artifact.updatedAt,
+      ...artifactSummaryExtras(artifact),
     });
   }
   artifactIndex = new Map(list.map((summary) => [summary.id, summary]));
@@ -782,9 +793,7 @@ async function writeArtifact(artifact) {
     id: artifact.id,
     title: artifact.title,
     kind: artifact.kind,
-    thread: artifact.thread,
-    version: artifact.version,
-    updatedAt: artifact.updatedAt,
+    ...artifactSummaryExtras(artifact),
   });
   broadcast("sheets", { id: artifact.id });
   if (artifact.kind === "doc") docChanged(artifact);
@@ -2761,7 +2770,8 @@ async function handleChatArtifacts(pathname, req, res, login) {
     const thread = new URL(req.url, "http://hub").searchParams.get("thread") ?? "";
     if (!thread) return (send(res, 400, { error: "Name the chat: ?thread=<id>" }), true);
     const doc = notesDocument();
-    const artifacts = (await artifactSummaries()).filter(
+    const summaries = await artifactSummaries();
+    const artifacts = summaries.filter(
       (artifact) => artifact.kind === "html" && artifact.thread?.threadId === thread,
     );
     const view = chatArtifacts({
@@ -2770,7 +2780,7 @@ async function handleChatArtifacts(pathname, req, res, login) {
       stored: doc.chatArtifacts?.[thread],
       nowMs: Date.now(),
     });
-    return (send(res, 200, view), true);
+    return (send(res, 200, { ...view, doc: chatDoc(summaries, thread) }), true);
   }
   if (req.method !== "POST") return (send(res, 405, { error: "method-not-allowed" }), true);
   const body = (await readJsonBody(req)) ?? {};
