@@ -52,7 +52,7 @@
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
     "306f395d7de6": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Check-ins follow each milestone's own times (9:00, 12:30, 4:00 unless its charter or milestone sets others, 6:00 and 7:00 pm allowed), and a milestone that finishes ahead of its check-in tells Rigo at once and shows under Finished early on Your turn",
       "item": "#231 M4 Milestone check-ins: check-ins follow each milestone's times, and a milestone that finishes early tells you straight away"
     },
@@ -62,7 +62,7 @@
       "item": "#229 Hub rule: turn on after every machine is updated"
     },
     "7ea6366161f3": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "One work screen: each Work Item opens with Waiting on you on top, then The item, Milestone & charter, Artifacts, and Agent & helpers as slots you open",
       "item": "#230 M3 One work screen with expandable slots: the item, its milestone and charter, artifacts, the agent and helpers, and what's waiting on you"
     }
