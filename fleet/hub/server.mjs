@@ -1905,17 +1905,15 @@ async function handleSummary(req, res) {
   const appOf = (threadId, state) => chatAppFor(doc, threadId) ?? itemsApp(state, apps);
   const environmentOf = (threadId) => chats.get(threadId)?.environmentId ?? null;
   const nowMs = Date.now();
-  const agentLogBody = HUB_FLAGS.agentLog
-    ? agentLog({
-        workItems,
-        appOf,
-        environmentOf,
-        runs: await history.runsOn(agentLogThreads(workItems, nowMs), range.from, range.to),
-        costOf: await prices.costOf(),
-        range,
-        nowMs,
-      })
-    : undefined;
+  const agentLogBody = agentLog({
+    workItems,
+    appOf,
+    environmentOf,
+    runs: await history.runsOn(agentLogThreads(workItems, nowMs), range.from, range.to),
+    costOf: await prices.costOf(),
+    range,
+    nowMs,
+  });
   return send(res, 200, {
     ...fridaySummary({
       workItems,
@@ -1928,7 +1926,7 @@ async function handleSummary(req, res) {
       range,
       nowMs,
     }),
-    ...(agentLogBody ? { agentLog: agentLogBody } : {}),
+    agentLog: agentLogBody,
   });
 }
 

@@ -6,7 +6,6 @@ import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 
 import { itemHref } from "../fleetLinks";
-import { useReleaseFlag } from "../releaseFlags";
 import { OpenNeedLink } from "../needs/OpenNeedLink";
 import { costText, hoursText, rangeText } from "../progress/progress.logic";
 import {
@@ -105,7 +104,6 @@ function Report(props: {
   readonly onOpen: (entry: AgentLogEntry, view: AgentLogView) => void;
 }) {
   const { summary } = props;
-  const agentLogOn = useReleaseFlag("b00990575d9d-ok");
   return (
     <>
       <Section title="Goals">
@@ -119,7 +117,7 @@ function Report(props: {
           <Empty>No charters or Now objectives set.</Empty>
         )}
       </Section>
-      {agentLogOn && summary.agentLog ? (
+      {summary.agentLog ? (
         <Section title="Agent log">
           <AgentLogSection entries={summary.agentLog} onOpen={props.onOpen} />
         </Section>

@@ -132,7 +132,7 @@ it("answers a charter's goal and lists the Friday summary screen", async () => {
   expect((await hub.get("/fleet/summary?from=bad&to=bad")).status).toBe(400);
 });
 
-// The agent log rides on the summary only with its release flag on.
+// The agent log rides on the summary, one entry per charter.
 it("adds the agent log per charter, with the run history's time on its milestone", async () => {
   const setUp = async (hub) => {
     await hub.write({
@@ -161,9 +161,9 @@ it("adds the agent log per charter, with the run history's time on its milestone
     ]);
     return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(start);
   };
-  const on = await startHub({ "HUB_FLAG_b00990575d9d-ok": "on" });
-  const day = await setUp(on);
-  const summary = JSON.parse((await on.get(`/fleet/summary?from=${day}&to=${day}`)).body);
+  const hub = await startHub();
+  const day = await setUp(hub);
+  const summary = JSON.parse((await hub.get(`/fleet/summary?from=${day}&to=${day}`)).body);
   expect(summary.agentLog).toEqual([
     expect.objectContaining({
       title: "Precon split",
@@ -172,8 +172,4 @@ it("adds the agent log per charter, with the run history's time on its milestone
       rows: [expect.objectContaining({ label: "M1", agentMs: 1, outcome: "in progress" })],
     }),
   ]);
-  const off = await startHub();
-  const offDay = await setUp(off);
-  const plain = JSON.parse((await off.get(`/fleet/summary?from=${offDay}&to=${offDay}`)).body);
-  expect(plain.agentLog).toBeUndefined();
 });
