@@ -62,7 +62,7 @@
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
     },
     "b00990575d9d-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Agent log on the Friday summary: per charter, the week's outcomes, agent time in Rigo's check-in windows, AI spend, and whether the context held",
       "item": "#233 M5 Agent log review: a week's agent time and outcomes per charter in one place, and whether the context held"
     }
