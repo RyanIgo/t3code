@@ -92,6 +92,86 @@ export interface SlotPage {
 
 const HUB_PAGE = /\/a\/([a-z0-9]{12})\b/;
 const pageId = (link: string) => HUB_PAGE.exec(link)?.[1] ?? null;
+
+/** Where a page opens first: a hub page (sketch, sheet, charter page) in the Work Item panel; a
+ * Claude doc or any other site, which needs its own sign-in, in the browser panel. */
+export const defaultPlace = (href: string): "panel" | "browser" =>
+  href.startsWith("/a/") || pageId(href) !== null ? "panel" : "browser";
+
+export interface SideGroup {
+  readonly key: string;
+  readonly heading: string;
+  readonly pages: ReadonlyArray<SlotPage>;
+}
+
+const ENDED = new Set(["done", "replaced", "dropped"]);
+
+/**
+ * The Work Items side bar's Charter & artifacts slot: the chat's open charters with their doc,
+ * page and sketches (the open item's charter first), then the open item's own pages that the
+ * charter rows don't already list. Empty: the slot doesn't show.
+ */
+export function sideArtifacts(
+  artifacts: ChatArtifacts,
+  items: ReadonlyArray<WorkItem>,
+  active: WorkItem | null,
+): ReadonlyArray<SideGroup> {
+  const found = active ? charterOf(active, artifacts) : null;
+  const charters = artifacts.charters
+    .filter((charter) => !ENDED.has(charter.status) || charter.number === found?.charter.number)
+    .toSorted(
+      (a, b) =>
+        Number(b.number === found?.charter.number) - Number(a.number === found?.charter.number),
+    );
+  const seen = new Set<string>();
+  const fresh = (pages: ReadonlyArray<SlotPage>) =>
+    pages.filter((page) => {
+      const id = pageId(page.href) ?? page.href;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  const groups: SideGroup[] = charters.flatMap((charter) => {
+    const own = items.find((entry) => entry.number === charter.number);
+    const asCharter = { charter, label: null, place: null };
+    const pages = own
+      ? pagesOf(own, artifacts, asCharter)
+      : charter.page
+        ? [
+            {
+              key: `charter:${charter.page}`,
+              href: `/a/${charter.page}`,
+              title: `Charter: ${charter.title}`,
+              note: null,
+              tone: null,
+            },
+          ]
+        : [];
+    const shown = fresh(pages);
+    return shown.length > 0
+      ? [
+          {
+            key: `charter:${charter.number}`,
+            heading: `Charter #${charter.number} ${charter.title}`,
+            pages: shown,
+          },
+        ]
+      : [];
+  });
+  if (active && active.number !== found?.charter.number && !active.general) {
+    const charterItem = found
+      ? (items.find((entry) => entry.number === found.charter.number) ?? null)
+      : null;
+    const pages = fresh(pagesOf(active, artifacts, found, charterItem));
+    if (pages.length > 0)
+      groups.push({
+        key: `item:${active.number}`,
+        heading: `#${active.number} ${active.title}`,
+        pages,
+      });
+  }
+  return groups;
+}
 const STATUS_WORDS: Record<string, string> = {
   draft: "Draft",
   "for-review": "For review",

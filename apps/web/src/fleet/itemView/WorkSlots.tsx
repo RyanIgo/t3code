@@ -8,6 +8,7 @@ import type { CrewMember } from "../home/itemsHomeData";
 import { itemHref, linkClick } from "../fleetLinks";
 import { crewKind, crewText } from "../sidebar/repoAgentCards.logic";
 import type { WorkItem } from "../workItems/workItems";
+import { ArtifactRow } from "./ArtifactOpen";
 import { type ItemCharter, type MilestoneRow, type SlotPage, stateWord } from "./workSlots.logic";
 
 const Pill = (props: {
@@ -93,28 +94,11 @@ export function PagesSlot(props: {
   return (
     <div className="flex flex-col gap-1">
       <ul className="flex flex-col">
-        {props.pages.map((page) => {
-          const href = new URL(page.href, window.location.origin).href;
-          return (
-            <li key={page.key} className="flex items-baseline gap-2 py-0.5 text-xs">
-              <a
-                href={href}
-                target="_blank"
-                rel="noreferrer"
-                onClick={(event) => {
-                  // Claude docs open in their own tab; hub pages open beside the item.
-                  if (!props.onOpenScreen || !/\/a\/[a-z0-9]{12}\b/.test(page.href)) return;
-                  event.preventDefault();
-                  props.onOpenScreen(href);
-                }}
-                className="min-w-0 flex-1 truncate text-info underline-offset-2 hover:underline"
-              >
-                {page.title}
-              </a>
-              {page.note ? <Pill tone={page.tone ?? undefined}>{page.note}</Pill> : null}
-            </li>
-          );
-        })}
+        {props.pages.map((page) => (
+          <ArtifactRow key={page.key} page={page} onOpen={props.onOpenScreen} className="py-0.5">
+            {page.note ? <Pill tone={page.tone ?? undefined}>{page.note}</Pill> : null}
+          </ArtifactRow>
+        ))}
       </ul>
       <p className="text-2xs text-muted-foreground">Pages only; test cards stay under Testing.</p>
     </div>

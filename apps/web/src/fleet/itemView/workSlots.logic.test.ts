@@ -7,10 +7,12 @@ import {
   charterOf,
   crewOf,
   crewSummary,
+  defaultPlace,
   milestoneName,
   milestoneRows,
   pagesLine,
   pagesOf,
+  sideArtifacts,
   withoutOwnPlace,
 } from "./workSlots.logic";
 
@@ -182,5 +184,57 @@ describe("crew", () => {
   it("counts only this item's helpers in the line", () => {
     expect(crewSummary("Dev platform", item(), crew)).toBe("Dev platform · 1 helper working");
     expect(crewSummary(null, item({ number: 9 }), crew)).toBe("no helper on it");
+  });
+});
+
+describe("defaultPlace", () => {
+  it("opens hub pages in the Work Item panel and other sites in the browser panel", () => {
+    expect(defaultPlace("/a/fa6c7cd8c238")).toBe("panel");
+    expect(defaultPlace("https://t3-hub.example/a/fa6c7cd8c238")).toBe("panel");
+    expect(defaultPlace("https://claude.ai/artifact/FcJopJDXPso3VkC8QebAxD")).toBe("browser");
+    expect(defaultPlace("https://example.com/report")).toBe("browser");
+  });
+});
+
+describe("sideArtifacts", () => {
+  const doc = "https://claude.ai/artifact/FcJopJDXPso3VkC8QebAxD#ff198941-df00";
+  const sketch = "https://hub.example/a/dddddddddddd";
+  const charterItem = item({
+    id: "c226",
+    number: 226,
+    title: "Rework the feedback cycle",
+    details: "CHARTER (feature)",
+    link: doc,
+  });
+  const open = item({
+    link: doc,
+    comments: [
+      {
+        id: "r1",
+        kind: "review",
+        by: "agent",
+        at: "2026-12-27T10:00:00.000Z",
+        text: "Mark it",
+        review: "mockup",
+        link: sketch,
+        doneAt: null,
+      },
+    ],
+  });
+
+  it("lists the charter's doc and pages first, then only the open item's own pages", () => {
+    const groups = sideArtifacts(artifacts, [charterItem, open], open);
+    expect(groups.map((group) => [group.heading, group.pages.map((page) => page.title)])).toEqual([
+      [
+        "Charter #226 Rework the feedback cycle",
+        ["Charter and plan doc", "Charter: Rework the feedback cycle"],
+      ],
+      ["#230 M3 One work screen", ["Sketch round 1", "Sketch: one work screen"]],
+    ]);
+  });
+
+  it("shows just the chat's charter with no item open, and nothing for a chat without one", () => {
+    expect(sideArtifacts(artifacts, [charterItem], null)).toHaveLength(1);
+    expect(sideArtifacts({ charters: [], artifacts: [] }, [open], null)).toEqual([]);
   });
 });

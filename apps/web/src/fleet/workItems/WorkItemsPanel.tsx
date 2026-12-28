@@ -133,6 +133,9 @@ import { EXACT_SCREEN_FLAG } from "./CardScreen";
 import { useItemsNotifier } from "./useItemsNotifier";
 import { useRepoHref } from "../useRepoLinks";
 import { ItemScreen } from "../itemView/ItemScreen";
+import { ArtifactFrame, ArtifactOpenContext } from "../itemView/ArtifactOpen";
+import { CharterArtifactsSlot } from "../itemView/CharterArtifactsSlot";
+import { type SlotPage, WORK_SCREEN_FLAG } from "../itemView/workSlots.logic";
 import { settle } from "../settle";
 import { Tip } from "../TipButton";
 
@@ -321,6 +324,18 @@ function WorkItemsOnHub(props: {
           cardKey !== null && url === cardUrl
             ? cardInBrowser(threadId, cardKey, url, true)
             : openInBrowser(url));
+  // A charter's or item's page opened in the panel stays until another item or view is picked.
+  const workScreen = useReleaseFlag(WORK_SCREEN_FLAG);
+  // Tied to the pick it opened on: any new pick in the list (even the same item) shows the item.
+  const [framed, setFramed] = useState<{
+    readonly on: ItemPickState | null;
+    readonly page: SlotPage;
+  } | null>(null);
+  const framedPage =
+    workScreen && !creating && framed !== null && framed.on === pick ? framed.page : null;
+  const opener = workScreen
+    ? { inPanel: (page: SlotPage) => setFramed({ on: pick, page }), inBrowser: openLink }
+    : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the chat's browser is another part of the window: it is told which card is on screen
   useEffect(() => {
     if (exactScreen && inBrowser && loaded) cardInBrowser(threadId, cardKey, cardUrl, false);
@@ -391,320 +406,339 @@ function WorkItemsOnHub(props: {
 
   return (
     <OpenLinkContext value={openLink}>
-      <div
-        data-work-items=""
-        className={cn(
-          "flex min-h-0 min-w-0 flex-1 flex-col border-l bg-muted/40",
-          // The one page: the list full height on the left; up to three bars, then the item, beside it.
-          onePage && "grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto_auto_minmax(0,1fr)]",
-          listOnly && "order-first flex-none grid-cols-[auto]",
-        )}
-      >
-        {placeLine && !bare && !listOnly ? (
-          <BarSlot beside={onePage}>
-            <ChatPlaceLine
-              environmentId={props.threadRef.environmentId}
-              threadId={props.threadRef.threadId}
-              title={props.title}
-              // The one page keeps the same line over the item and the chat.
-              item={active && !onePage ? { number: active.number, title: active.title } : null}
-            />
-          </BarSlot>
-        ) : null}
-        {bare || listOnly ? null : (
-          <BarSlot beside={onePage}>
-            <ChatHeader
-              threadRef={props.threadRef}
-              title={props.title}
-              working={props.working}
-              app={app}
-              now={now}
-              offline={offline}
-              named={placeLine}
-              {...(props.view ? { view: props.view } : {})}
-              {...(props.onView ? { onView: props.onView } : {})}
-            />
-          </BarSlot>
-        )}
-        {listOnly || (offline && props.quietOffline === true) ? null : offline ? (
-          <p
-            className={cn(
-              "shrink-0 border-b bg-warning/10 px-3 py-1.5 text-xs text-muted-foreground",
-              onePage && "col-start-2",
-            )}
-          >
-            {OFFLINE_REASON}: the chat, sending to its agent and the app are off. Items, notes,
-            status and Pass/Fail still work.
-          </p>
-        ) : bare ? null : (
-          <BarSlot beside={onePage}>
-            <ItemsAppBar
-              threadRef={props.threadRef}
-              itemLink={active?.link ?? null}
-              agentWorking={props.working}
-              linksBeside={props.linksBeside === true}
-            />
-          </BarSlot>
-        )}
-        <div className={cn("flex min-h-0 flex-1", onePage && "contents")}>
-          <div
-            data-side-list=""
-            className={cn(
-              "flex w-56 shrink-0 flex-col border-r bg-background",
-              bare && "hidden",
-              onePage && "col-start-1 row-span-full min-h-0",
-              onePage && props.listFolded === true && "hidden",
-            )}
-          >
-            <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2 ipad:h-14 ipad:in-data-[sidebar-state=collapsed]:ps-11">
-              <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Work Items
-              </span>
-              <Tip tip="Create a work item (Alt+N)">
-                <Button
-                  size="xs"
-                  className="ipad:h-11"
-                  onClick={() => {
-                    setCreating(true);
-                    picked();
-                  }}
-                  aria-label="Create a work item (Alt+N)"
-                >
-                  <PlusIcon /> Create
-                </Button>
-              </Tip>
-            </div>
-            <ModeSwitch
-              saved={notifier.saved}
-              pickup={pickupLabel(notifier.pickupAt, notifier.now)}
-              canSend={notifier.canSend}
-              onSendAll={() => notifier.handOver().catch((error: unknown) => void fail(error))}
-              mode={meta.mode}
-              onChange={(mode) =>
-                void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
-                  toastManager.add({
-                    type: "error",
-                    title: "Couldn't switch how the agent works",
-                    description: error instanceof Error ? error.message : String(error),
-                  }),
-                )
-              }
-            />
-            {props.renderListTop?.(
-              creating || selected === DEPLOYS_ID || selected === AGENT_ASKS_ID
-                ? null
-                : (active?.number ?? null),
-            )}
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-              <HubLoadState
-                className="px-1 py-2 text-xs"
-                status={itemsLoadStatus({ loaded, error, lastOkAt, misses })}
-                onRetry={() => void retryWorkItems(threadId)}
+      <ArtifactOpenContext value={opener}>
+        <div
+          data-work-items=""
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col border-l bg-muted/40",
+            // The one page: the list full height on the left; up to three bars, then the item, beside it.
+            onePage &&
+              "grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto_auto_minmax(0,1fr)]",
+            listOnly && "order-first flex-none grid-cols-[auto]",
+          )}
+        >
+          {placeLine && !bare && !listOnly ? (
+            <BarSlot beside={onePage}>
+              <ChatPlaceLine
+                environmentId={props.threadRef.environmentId}
+                threadId={props.threadRef.threadId}
+                title={props.title}
+                // The one page keeps the same line over the item and the chat.
+                item={active && !onePage ? { number: active.number, title: active.title } : null}
               />
-              {meta.notice ? (
-                <p className="px-1 py-2 text-xs text-muted-foreground">{meta.notice}</p>
-              ) : null}
-              {loaded ? (
-                <DeploysRow
-                  deploys={meta.deploys}
-                  batches={meta.batches}
+            </BarSlot>
+          ) : null}
+          {bare || listOnly ? null : (
+            <BarSlot beside={onePage}>
+              <ChatHeader
+                threadRef={props.threadRef}
+                title={props.title}
+                working={props.working}
+                app={app}
+                now={now}
+                offline={offline}
+                named={placeLine}
+                {...(props.view ? { view: props.view } : {})}
+                {...(props.onView ? { onView: props.onView } : {})}
+              />
+            </BarSlot>
+          )}
+          {listOnly || (offline && props.quietOffline === true) ? null : offline ? (
+            <p
+              className={cn(
+                "shrink-0 border-b bg-warning/10 px-3 py-1.5 text-xs text-muted-foreground",
+                onePage && "col-start-2",
+              )}
+            >
+              {OFFLINE_REASON}: the chat, sending to its agent and the app are off. Items, notes,
+              status and Pass/Fail still work.
+            </p>
+          ) : bare ? null : (
+            <BarSlot beside={onePage}>
+              <ItemsAppBar
+                threadRef={props.threadRef}
+                itemLink={active?.link ?? null}
+                agentWorking={props.working}
+                linksBeside={props.linksBeside === true}
+              />
+            </BarSlot>
+          )}
+          <div className={cn("flex min-h-0 flex-1", onePage && "contents")}>
+            <div
+              data-side-list=""
+              className={cn(
+                "flex w-56 shrink-0 flex-col border-r bg-background",
+                bare && "hidden",
+                onePage && "col-start-1 row-span-full min-h-0",
+                onePage && props.listFolded === true && "hidden",
+              )}
+            >
+              <div className="flex h-10 shrink-0 items-center justify-between gap-1 px-2 ipad:h-14 ipad:in-data-[sidebar-state=collapsed]:ps-11">
+                <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  Work Items
+                </span>
+                <Tip tip="Create a work item (Alt+N)">
+                  <Button
+                    size="xs"
+                    className="ipad:h-11"
+                    onClick={() => {
+                      setCreating(true);
+                      picked();
+                    }}
+                    aria-label="Create a work item (Alt+N)"
+                  >
+                    <PlusIcon /> Create
+                  </Button>
+                </Tip>
+              </div>
+              <ModeSwitch
+                saved={notifier.saved}
+                pickup={pickupLabel(notifier.pickupAt, notifier.now)}
+                canSend={notifier.canSend}
+                onSendAll={() => notifier.handOver().catch((error: unknown) => void fail(error))}
+                mode={meta.mode}
+                onChange={(mode) =>
+                  void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
+                    toastManager.add({
+                      type: "error",
+                      title: "Couldn't switch how the agent works",
+                      description: error instanceof Error ? error.message : String(error),
+                    }),
+                  )
+                }
+              />
+              {props.renderListTop?.(
+                creating || selected === DEPLOYS_ID || selected === AGENT_ASKS_ID
+                  ? null
+                  : (active?.number ?? null),
+              )}
+              <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+                <HubLoadState
+                  className="px-1 py-2 text-xs"
+                  status={itemsLoadStatus({ loaded, error, lastOkAt, misses })}
+                  onRetry={() => void retryWorkItems(threadId)}
+                />
+                {meta.notice ? (
+                  <p className="px-1 py-2 text-xs text-muted-foreground">{meta.notice}</p>
+                ) : null}
+                {loaded ? (
+                  <DeploysRow
+                    deploys={meta.deploys}
+                    batches={meta.batches}
+                    items={items}
+                    releaseReady={meta.releaseReady ?? null}
+                    oneRelease={nextRelease !== null}
+                    now={now}
+                    active={!creating && selected === DEPLOYS_ID}
+                    onSelect={() => {
+                      setCreating(false);
+                      setSelected(DEPLOYS_ID);
+                      picked();
+                    }}
+                  />
+                ) : null}
+                {loaded ? (
+                  <AgentAsksRow
+                    asks={meta.asks}
+                    findings={meta.findings}
+                    threadId={threadId}
+                    active={!creating && selected === AGENT_ASKS_ID}
+                    onSelect={() => {
+                      setCreating(false);
+                      setSelected(AGENT_ASKS_ID);
+                      picked();
+                    }}
+                  />
+                ) : null}
+                {loaded && workScreen ? (
+                  <CharterArtifactsSlot
+                    threadId={threadId}
+                    items={items}
+                    active={creating || onEntry ? null : (active ?? null)}
+                  />
+                ) : null}
+                {loaded && calmLine ? (
+                  <p className="mt-2 px-1 text-sm text-muted-foreground">{calmLine}</p>
+                ) : null}
+                {loaded && items.length === 0 ? (
+                  <p className="px-1 py-4 text-sm text-muted-foreground">
+                    No items yet. Create one (Alt+N); a screenshot can start it.
+                  </p>
+                ) : null}
+                <ItemGroups
                   items={items}
-                  releaseReady={meta.releaseReady ?? null}
-                  oneRelease={nextRelease !== null}
+                  threadId={props.threadRef.threadId}
                   now={now}
-                  active={!creating && selected === DEPLOYS_ID}
-                  onSelect={() => {
+                  activeId={creating || onEntry ? null : (active?.id ?? null)}
+                  working={props.working}
+                  runs={meta.runs ?? null}
+                  onSelect={(id) => {
                     setCreating(false);
-                    setSelected(DEPLOYS_ID);
+                    setSelected(id);
                     picked();
                   }}
                 />
-              ) : null}
-              {loaded ? (
-                <AgentAsksRow
+                {props.listFooter}
+              </div>
+            </div>
+            <div
+              className={cn(
+                "flex min-h-0 min-w-72 flex-1 p-2.5",
+                onePage && "col-start-2 row-start-4",
+                listOnly && "hidden",
+              )}
+            >
+              {framedPage ? (
+                <ArtifactFrame
+                  page={framedPage}
+                  onBrowser={(url) => {
+                    openLink(url);
+                    setFramed(null);
+                  }}
+                  onClose={() => setFramed(null)}
+                />
+              ) : creating ? (
+                <CreateItemForm
+                  threadRef={props.threadRef}
+                  onClose={() => setCreating(false)}
+                  onCreated={(id) => setSelected(id)}
+                />
+              ) : selected === AGENT_ASKS_ID ? (
+                <AgentAsksView
                   asks={meta.asks}
                   findings={meta.findings}
                   threadId={threadId}
-                  active={!creating && selected === AGENT_ASKS_ID}
-                  onSelect={() => {
-                    setCreating(false);
-                    setSelected(AGENT_ASKS_ID);
+                  onOpenItem={(number) => {
+                    const item = items.find((entry) => entry.number === number);
+                    if (!item) return;
+                    setSelected(item.id);
                     picked();
                   }}
-                />
-              ) : null}
-              {loaded && calmLine ? (
-                <p className="mt-2 px-1 text-sm text-muted-foreground">{calmLine}</p>
-              ) : null}
-              {loaded && items.length === 0 ? (
-                <p className="px-1 py-4 text-sm text-muted-foreground">
-                  No items yet. Create one (Alt+N); a screenshot can start it.
-                </p>
-              ) : null}
-              <ItemGroups
-                items={items}
-                threadId={props.threadRef.threadId}
-                now={now}
-                activeId={creating || onEntry ? null : (active?.id ?? null)}
-                working={props.working}
-                runs={meta.runs ?? null}
-                onSelect={(id) => {
-                  setCreating(false);
-                  setSelected(id);
-                  picked();
-                }}
-              />
-              {props.listFooter}
-            </div>
-          </div>
-          <div
-            className={cn(
-              "flex min-h-0 min-w-72 flex-1 p-2.5",
-              onePage && "col-start-2 row-start-4",
-              listOnly && "hidden",
-            )}
-          >
-            {creating ? (
-              <CreateItemForm
-                threadRef={props.threadRef}
-                onClose={() => setCreating(false)}
-                onCreated={(id) => setSelected(id)}
-              />
-            ) : selected === AGENT_ASKS_ID ? (
-              <AgentAsksView
-                asks={meta.asks}
-                findings={meta.findings}
-                threadId={threadId}
-                onOpenItem={(number) => {
-                  const item = items.find((entry) => entry.number === number);
-                  if (!item) return;
-                  setSelected(item.id);
-                  picked();
-                }}
-                onAnswer={(question, answer) =>
-                  changeWorkItems(threadId, {
-                    op: "answer",
-                    item: AGENT_ASKS_ID,
-                    question,
-                    answer,
-                  }).then(
-                    () => undefined,
-                    (error: unknown) => void fail(error),
-                  )
-                }
-              />
-            ) : selected === DEPLOYS_ID && nextRelease ? (
-              <NextReleaseView
-                next={nextRelease}
-                deploys={meta.deploys}
-                batches={meta.batches}
-                items={items}
-                now={now}
-                onPress={(press) => sendDeploy({ urgency: "now", ...press })}
-                onUndo={() => change({ op: "deploy-cancel" })}
-                onLeaveOut={(item) => change({ op: "release-leave-out", item })}
-                onAdd={(item) => change({ op: "release-add", item })}
-                onPutBack={(item) => change({ op: "release-put-back", item })}
-                onMoveToNext={(batch) =>
-                  change({ op: "release-withdraw", batch, reason: "moved to the next release" })
-                }
-                onOpenItem={(id) => setSelected(id)}
-              />
-            ) : selected === DEPLOYS_ID ? (
-              <DeploysView
-                deploys={meta.deploys}
-                batches={meta.batches}
-                gate={meta.deployGate}
-                deployNext={meta.deployNext}
-                onDecide={(batch, decision) =>
-                  changeWorkItems(threadId, { op: `release-${decision}`, batch }).then(
-                    () => undefined,
-                    (error: unknown) => void fail(error),
-                  )
-                }
-                onOverride={(reason) =>
-                  changeWorkItems(threadId, { op: "release-override", reason }).then(
-                    () => undefined,
-                    (error: unknown) => void fail(error),
-                  )
-                }
-                items={items}
-                releaseReady={meta.releaseReady ?? null}
-                now={now}
-                onRequest={requestDeploy}
-                onCancel={() =>
-                  changeWorkItems(threadId, { op: "deploy-cancel" }).then(
-                    () => undefined,
-                    (error: unknown) => void fail(error),
-                  )
-                }
-                onOpenItem={(id) => setSelected(id)}
-              />
-            ) : active ? (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-                <ItemBanner
-                  item={active}
-                  mode={meta.mode}
-                  laterTime={meta.laterTime}
-                  pickup={pickupLabel(notifier.pickupAt, notifier.now)}
-                  canSend={notifier.canSend}
-                  onAskStatus={() =>
-                    notifier.ask(
-                      `Status check on Work Item #${active.number} ${active.title}: there's been no check-in for a while. Post where it stands with \`items progress\`, or raise what's blocking it with \`items block\`.`,
+                  onAnswer={(question, answer) =>
+                    changeWorkItems(threadId, {
+                      op: "answer",
+                      item: AGENT_ASKS_ID,
+                      question,
+                      answer,
+                    }).then(
+                      () => undefined,
+                      (error: unknown) => void fail(error),
                     )
                   }
-                  onSendNow={() =>
-                    notifier.handOver(active.id).catch((error: unknown) => void fail(error))
-                  }
-                  onSetTime={(time) =>
-                    void changeWorkItems(threadId, {
-                      op: "later",
-                      time,
-                      zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                    }).catch(fail)
-                  }
                 />
-                <CardTurnContext value={cardTurn}>
-                  <ItemCard
-                    key={active.id}
-                    threadRef={props.threadRef}
+              ) : selected === DEPLOYS_ID && nextRelease ? (
+                <NextReleaseView
+                  next={nextRelease}
+                  deploys={meta.deploys}
+                  batches={meta.batches}
+                  items={items}
+                  now={now}
+                  onPress={(press) => sendDeploy({ urgency: "now", ...press })}
+                  onUndo={() => change({ op: "deploy-cancel" })}
+                  onLeaveOut={(item) => change({ op: "release-leave-out", item })}
+                  onAdd={(item) => change({ op: "release-add", item })}
+                  onPutBack={(item) => change({ op: "release-put-back", item })}
+                  onMoveToNext={(batch) =>
+                    change({ op: "release-withdraw", batch, reason: "moved to the next release" })
+                  }
+                  onOpenItem={(id) => setSelected(id)}
+                />
+              ) : selected === DEPLOYS_ID ? (
+                <DeploysView
+                  deploys={meta.deploys}
+                  batches={meta.batches}
+                  gate={meta.deployGate}
+                  deployNext={meta.deployNext}
+                  onDecide={(batch, decision) =>
+                    changeWorkItems(threadId, { op: `release-${decision}`, batch }).then(
+                      () => undefined,
+                      (error: unknown) => void fail(error),
+                    )
+                  }
+                  onOverride={(reason) =>
+                    changeWorkItems(threadId, { op: "release-override", reason }).then(
+                      () => undefined,
+                      (error: unknown) => void fail(error),
+                    )
+                  }
+                  items={items}
+                  releaseReady={meta.releaseReady ?? null}
+                  now={now}
+                  onRequest={requestDeploy}
+                  onCancel={() =>
+                    changeWorkItems(threadId, { op: "deploy-cancel" }).then(
+                      () => undefined,
+                      (error: unknown) => void fail(error),
+                    )
+                  }
+                  onOpenItem={(id) => setSelected(id)}
+                />
+              ) : active ? (
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+                  <ItemBanner
                     item={active}
-                    tag={oneStatus ? tags.get(active.id) : null}
-                    activity={itemActivityRows(meta, active.number)}
-                    helperTitle={
-                      active.helper
-                        ? (meta.activityChats[active.helper.thread]?.title ?? null)
-                        : null
-                    }
-                    onKeep={() => setSelected(active.id)}
                     mode={meta.mode}
-                    onDeleted={() => setSelected(next?.id ?? null)}
+                    laterTime={meta.laterTime}
+                    pickup={pickupLabel(notifier.pickupAt, notifier.now)}
+                    canSend={notifier.canSend}
+                    onAskStatus={() =>
+                      notifier.ask(
+                        `Status check on Work Item #${active.number} ${active.title}: there's been no check-in for a while. Post where it stands with \`items progress\`, or raise what's blocking it with \`items block\`.`,
+                      )
+                    }
+                    onSendNow={() =>
+                      notifier.handOver(active.id).catch((error: unknown) => void fail(error))
+                    }
+                    onSetTime={(time) =>
+                      void changeWorkItems(threadId, {
+                        op: "later",
+                        time,
+                        zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                      }).catch(fail)
+                    }
                   />
-                </CardTurnContext>
-              </div>
-            ) : (
-              <div
-                className="m-auto max-w-sm text-center text-sm text-muted-foreground"
-                data-not-found={missing !== null ? "" : undefined}
-              >
-                {missing !== null
-                  ? `Work Item #${missing} isn't in this chat's list on this hub. It may belong to another chat, or have been removed. Pick an item, or create one.`
-                  : loaded || linked === null
-                    ? "Pick an item, or create one."
-                    : `Opening #${linked}…`}
-              </div>
-            )}
+                  <CardTurnContext value={cardTurn}>
+                    <ItemCard
+                      key={active.id}
+                      threadRef={props.threadRef}
+                      item={active}
+                      tag={oneStatus ? tags.get(active.id) : null}
+                      activity={itemActivityRows(meta, active.number)}
+                      helperTitle={
+                        active.helper
+                          ? (meta.activityChats[active.helper.thread]?.title ?? null)
+                          : null
+                      }
+                      onKeep={() => setSelected(active.id)}
+                      mode={meta.mode}
+                      onDeleted={() => setSelected(next?.id ?? null)}
+                    />
+                  </CardTurnContext>
+                </div>
+              ) : (
+                <div
+                  className="m-auto max-w-sm text-center text-sm text-muted-foreground"
+                  data-not-found={missing !== null ? "" : undefined}
+                >
+                  {missing !== null
+                    ? `Work Item #${missing} isn't in this chat's list on this hub. It may belong to another chat, or have been removed. Pick an item, or create one.`
+                    : loaded || linked === null
+                      ? "Pick an item, or create one."
+                      : `Opening #${linked}…`}
+                </div>
+              )}
+            </div>
+            {paneUrl !== null && !bare ? (
+              <ItemsBrowserPane
+                key={`${pane.opens}:${pane.card === cardKey ? "" : cardKey}`}
+                threadRef={props.threadRef}
+                url={paneUrl}
+                onClose={() => setPaneUrl(null)}
+              />
+            ) : null}
           </div>
-          {paneUrl !== null && !bare ? (
-            <ItemsBrowserPane
-              key={`${pane.opens}:${pane.card === cardKey ? "" : cardKey}`}
-              threadRef={props.threadRef}
-              url={paneUrl}
-              onClose={() => setPaneUrl(null)}
-            />
-          ) : null}
         </div>
-      </div>
+      </ArtifactOpenContext>
     </OpenLinkContext>
   );
 }
