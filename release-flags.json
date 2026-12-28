@@ -60,6 +60,11 @@
       "stage": "dev",
       "what": "Maintenance review at 5:00 am and 5:00 pm on the ZBook: security and health checks, small fixes merged into fleet/dev, the rest on the backlog; its two scheduled tasks stay paused until this flag is on",
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
+    },
+    "0ec97c3994b4-ok": {
+      "stage": "dev",
+      "what": "A chat's ask list drops answered asks first and never an ask still waiting on Rigo, so Allow requests no longer fall off his Needs you list after 20 newer questions",
+      "item": "#238 Requests waiting on Rigo fall off his list after 20 newer questions in a chat"
     }
   }
 }
