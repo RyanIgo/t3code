@@ -56,7 +56,6 @@ beforeAll(async () => {
         HUB_GITHUB_TOKEN: "",
         HUB_WHO_MAY: "on",
         HUB_FLAG_4abcd79b80d9: "on",
-        HUB_FLAG_306f395d7de6: "on",
         // Not a chat-token test: tokens are off here (chatTokensServer covers them).
         HUB_CHAT_TOKENS: "off",
       },

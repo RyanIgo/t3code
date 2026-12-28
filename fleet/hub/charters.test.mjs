@@ -183,7 +183,7 @@ describe("#231: check-ins follow each milestone's times", () => {
     expect(checkInTimesOf(milestone(5), charter())).toEqual(["09:00", "12:30", "16:00"]);
   });
 
-  it("wakes only that charter's chat at its milestone's evening time, and only with the flag", () => {
+  it("wakes only that charter's chat at its milestone's evening time", () => {
     // 6:05 pm New York.
     const at605 = Date.parse("2026-12-23T23:05:00Z");
     const doc = {
@@ -198,11 +198,10 @@ describe("#231: check-ins follow each milestone's times", () => {
       },
     };
     const options = { nowMs: at605, canWake: () => true };
-    expect(checkinChats(doc, options)).toEqual([]);
-    expect(checkinChats(doc, { ...options, ownTimes: true })).toEqual([DEV]);
-    expect(planCheckin(doc, DEV, { ...options, ownTimes: true }, iso(at605))).toBe(true);
+    expect(checkinChats(doc, options)).toEqual([DEV]);
+    expect(planCheckin(doc, DEV, options, iso(at605))).toBe(true);
     expect(doc.workItems[DEV].phoneWakes[0].text).toContain("Charter check-in (6:00)");
     // Its times leave out 12:30, so 12:40 wakes nobody there.
-    expect(checkinChats(doc, { ...options, nowMs: AT_1240, ownTimes: true })).toEqual([HELPER]);
+    expect(checkinChats(doc, { ...options, nowMs: AT_1240 })).toEqual([HELPER]);
   });
 });

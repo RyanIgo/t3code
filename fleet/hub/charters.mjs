@@ -156,10 +156,10 @@ const openAsk = (item) =>
 /**
  * The charters in a chat to carry on at this check-in, each with its next milestone and the
  * check-in due for it: open, not waiting on a question to Rigo (one not yet approved waits), with a
- * milestone neither done nor at his test, and not already woken for this slot. With `ownTimes`
- * each follows its next milestone's times; otherwise 9:00, 12:30 and 4:00.
+ * milestone neither done nor at his test, and not already woken for this slot. Each follows its
+ * next milestone's times (9:00, 12:30 and 4:00 unless it or its charter sets others).
  */
-export function chartersDue(state, nowMs, { ownTimes = false } = {}) {
+export function chartersDue(state, nowMs) {
   const items = state?.items ?? [];
   return items
     .filter(
@@ -169,21 +169,16 @@ export function chartersDue(state, nowMs, { ownTimes = false } = {}) {
       const next = milestonesOf(charter, items).find(
         (m) => !CLOSED.has(m.status) && m.status !== "test" && !openAsk(m),
       );
-      const due = next
-        ? checkinDue(nowMs, ownTimes ? checkInTimesOf(next, charter) : CHECKIN_TIMES)
-        : null;
+      const due = next ? checkinDue(nowMs, checkInTimesOf(next, charter)) : null;
       return { charter, next, due };
     })
     .filter(({ charter, due }) => due && (state.charterWoke?.[charter.id] ?? 0) < due.slot);
 }
 
 /** The chats that have a charter due at this check-in. `canWake(threadId)`: its machine collects. */
-export function checkinChats(doc, { nowMs, canWake, ownTimes = false }) {
+export function checkinChats(doc, { nowMs, canWake }) {
   return Object.entries(doc.workItems ?? {})
-    .filter(
-      ([threadId, state]) =>
-        canWake(threadId) && chartersDue(state, nowMs, { ownTimes }).length > 0,
-    )
+    .filter(([threadId, state]) => canWake(threadId) && chartersDue(state, nowMs).length > 0)
     .map(([threadId]) => threadId);
 }
 
@@ -193,10 +188,10 @@ export const clock = (time) => {
 };
 
 /** Queues the check-in on the chat's state and remembers the slot per charter. Returns whether. */
-export function planCheckin(doc, threadId, { nowMs, ownTimes = false }, at) {
+export function planCheckin(doc, threadId, { nowMs }, at) {
   const state = doc.workItems?.[threadId];
   if (!state) return false;
-  const charters = chartersDue(state, nowMs, { ownTimes });
+  const charters = chartersDue(state, nowMs);
   if (charters.length === 0) return false;
   const due = charters.reduce(
     (latest, { due: one }) => (one.slot > latest.slot ? one : latest),

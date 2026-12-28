@@ -8,9 +8,6 @@ import type { WorkItem } from "../workItems/workItems";
  * hub already sends (the chat's artifacts and the home summary's crew).
  */
 
-/** The flag the one work screen ships behind. */
-export const WORK_SCREEN_FLAG = "7ea6366161f3";
-
 export interface ItemCharter {
   readonly charter: CharterSet;
   /** "M3", from the milestone row or the item's title; null when it names none. */
@@ -186,8 +183,11 @@ const toneOf = (status: string | null): SlotPage["tone"] =>
 
 /** A plain name for a link a Work Item carries. */
 function linkTitle(link: string, onCharter: boolean, artifacts: ChatArtifacts): string {
-  const page = artifacts.artifacts.find((entry) => entry.id === pageId(link));
+  const id = pageId(link);
+  const page = artifacts.artifacts.find((entry) => entry.id === id);
   if (page) return page.title;
+  const charter = id ? artifacts.charters.find((entry) => entry.page === id) : undefined;
+  if (charter) return `Charter: ${charter.title}`;
   if (/^https:\/\/claude\.ai\/artifact\//.test(link))
     return onCharter ? "Charter and plan doc" : "Doc";
   try {

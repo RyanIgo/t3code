@@ -151,6 +151,16 @@ describe("pagesOf", () => {
     ]);
   });
 
+  it("names a charter's own page by the charter when the item links it", () => {
+    const own = { charters: artifacts.charters, artifacts: [] };
+    const it = item({
+      number: 226,
+      details: "CHARTER (feature): pilot",
+      link: "https://h/a/aaaaaaaaaaaa",
+    });
+    expect(pagesOf(it, own, null)[0]?.title).toBe("Charter: Rework the feedback cycle");
+  });
+
   it("reads None yet with nothing linked", () => {
     expect(pagesLine(pagesOf(item({ number: 5, details: null }), artifacts, null))).toBe(
       "None yet",
