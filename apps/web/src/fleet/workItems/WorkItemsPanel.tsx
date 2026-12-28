@@ -131,6 +131,8 @@ import {
 } from "./workItemsStore";
 import { EXACT_SCREEN_FLAG } from "./CardScreen";
 import { useItemsNotifier } from "./useItemsNotifier";
+import { WorkLineBar } from "./WorkLineBar";
+import { WORK_LINE_FLAG } from "./workLine";
 import { useRepoHref } from "../useRepoLinks";
 import { ItemScreen } from "../itemView/ItemScreen";
 import { ArtifactFrame, ArtifactOpenContext } from "../itemView/ArtifactOpen";
@@ -390,6 +392,18 @@ function WorkItemsOnHub(props: {
     }
   };
 
+  const workLineOn = useReleaseFlag(WORK_LINE_FLAG);
+  const switchMode = (mode: WorkMode) =>
+    void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
+      toastManager.add({
+        type: "error",
+        title: workLineOn
+          ? "Couldn't pause or resume the agent"
+          : "Couldn't switch how the agent works",
+        description: error instanceof Error ? error.message : String(error),
+      }),
+    );
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Alt+N opens Create wherever focus is in this window
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -490,22 +504,29 @@ function WorkItemsOnHub(props: {
                   </Button>
                 </Tip>
               </div>
-              <ModeSwitch
-                saved={notifier.saved}
-                pickup={pickupLabel(notifier.pickupAt, notifier.now)}
-                canSend={notifier.canSend}
-                onSendAll={() => notifier.handOver().catch((error: unknown) => void fail(error))}
-                mode={meta.mode}
-                onChange={(mode) =>
-                  void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
-                    toastManager.add({
-                      type: "error",
-                      title: "Couldn't switch how the agent works",
-                      description: error instanceof Error ? error.message : String(error),
-                    }),
-                  )
-                }
-              />
+              {workLineOn ? (
+                <WorkLineBar
+                  app={app}
+                  threadId={threadId}
+                  mode={meta.mode}
+                  onMode={switchMode}
+                  saved={notifier.saved}
+                  pickup={pickupLabel(notifier.pickupAt, notifier.now)}
+                  sendAll={{
+                    canSend: notifier.canSend,
+                    run: () => notifier.handOver().catch((error: unknown) => void fail(error)),
+                  }}
+                />
+              ) : (
+                <ModeSwitch
+                  saved={notifier.saved}
+                  pickup={pickupLabel(notifier.pickupAt, notifier.now)}
+                  canSend={notifier.canSend}
+                  onSendAll={() => notifier.handOver().catch((error: unknown) => void fail(error))}
+                  mode={meta.mode}
+                  onChange={switchMode}
+                />
+              )}
               {props.renderListTop?.(
                 creating || selected === DEPLOYS_ID || selected === AGENT_ASKS_ID
                   ? null
