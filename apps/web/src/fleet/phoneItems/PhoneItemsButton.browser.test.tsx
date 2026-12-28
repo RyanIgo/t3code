@@ -30,20 +30,18 @@ import { PhoneItemsButton } from "./PhoneItemsButton";
 
 const threadRef = { environmentId: EnvironmentId.make("e1"), threadId: ThreadId.make("t1") };
 
-it("puts Artifacts beside Items in the narrow chat header and opens the pop-up", async () => {
+it("puts the chat's Pages button beside Items in the narrow header and opens it full screen", async () => {
   phone.isMobile = true;
   await using screen = await render(<PhoneItemsButton threadRef={threadRef} />);
   await expect.element(screen.getByRole("button", { name: "Work Items" })).toBeVisible();
-  const artifacts = screen.getByRole("button", { name: "Artifacts: 0 active" });
-  await expect.element(artifacts).toBeVisible();
-  await artifacts.click();
-  await expect.element(screen.getByRole("heading", { name: "Artifacts" })).toBeVisible();
+  const pages = screen.getByRole("button", { name: "Pages" });
+  await expect.element(pages).toBeVisible();
+  await pages.click();
+  await expect.poll(() => document.querySelector("[data-chat-doc-phone]")).not.toBeNull();
 });
 
-it("leaves the wide header to the Chat · Artifacts · Work Items switch", async () => {
+it("leaves the wide header to the Chat · Work Items switch", async () => {
   phone.isMobile = false;
   await using screen = await render(<PhoneItemsButton threadRef={threadRef} />);
-  await expect
-    .element(screen.getByRole("button", { name: "Artifacts: 0 active" }))
-    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Pages" })).not.toBeInTheDocument();
 });
