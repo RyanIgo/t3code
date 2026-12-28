@@ -5,13 +5,11 @@ import { page } from "vite-plus/test/browser";
 import "../../index.css";
 
 import { render } from "../../../test/render";
-import { WORK_SCREEN_FLAG } from "../itemView/workSlots.logic";
 import { WorkItemsPanel } from "./WorkItemsPanel";
 
-const flags = new Set<string>([WORK_SCREEN_FLAG]);
 vi.mock("../releaseFlags", async (original) => ({
   ...(await original<typeof import("../releaseFlags")>()),
-  useReleaseFlag: (name: string) => flags.has(name),
+  useReleaseFlag: () => false,
 }));
 
 const DOC = "https://claude.ai/artifact/FcJopJDXPso3VkC8QebAxD#ff198941-df00";

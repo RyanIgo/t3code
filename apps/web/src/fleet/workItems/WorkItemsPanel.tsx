@@ -135,7 +135,7 @@ import { useRepoHref } from "../useRepoLinks";
 import { ItemScreen } from "../itemView/ItemScreen";
 import { ArtifactFrame, ArtifactOpenContext } from "../itemView/ArtifactOpen";
 import { CharterArtifactsSlot } from "../itemView/CharterArtifactsSlot";
-import { type SlotPage, WORK_SCREEN_FLAG } from "../itemView/workSlots.logic";
+import type { SlotPage } from "../itemView/workSlots.logic";
 import { settle } from "../settle";
 import { Tip } from "../TipButton";
 
@@ -325,17 +325,16 @@ function WorkItemsOnHub(props: {
             ? cardInBrowser(threadId, cardKey, url, true)
             : openInBrowser(url));
   // A charter's or item's page opened in the panel stays until another item or view is picked.
-  const workScreen = useReleaseFlag(WORK_SCREEN_FLAG);
   // Tied to the pick it opened on: any new pick in the list (even the same item) shows the item.
   const [framed, setFramed] = useState<{
     readonly on: ItemPickState | null;
     readonly page: SlotPage;
   } | null>(null);
-  const framedPage =
-    workScreen && !creating && framed !== null && framed.on === pick ? framed.page : null;
-  const opener = workScreen
-    ? { inPanel: (page: SlotPage) => setFramed({ on: pick, page }), inBrowser: openLink }
-    : null;
+  const framedPage = !creating && framed !== null && framed.on === pick ? framed.page : null;
+  const opener = {
+    inPanel: (page: SlotPage) => setFramed({ on: pick, page }),
+    inBrowser: openLink,
+  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the chat's browser is another part of the window: it is told which card is on screen
   useEffect(() => {
     if (exactScreen && inBrowser && loaded) cardInBrowser(threadId, cardKey, cardUrl, false);
@@ -550,7 +549,7 @@ function WorkItemsOnHub(props: {
                     }}
                   />
                 ) : null}
-                {loaded && workScreen ? (
+                {loaded ? (
                   <CharterArtifactsSlot
                     threadId={threadId}
                     items={items}

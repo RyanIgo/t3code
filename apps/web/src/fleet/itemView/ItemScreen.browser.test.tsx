@@ -6,13 +6,6 @@ import "../../index.css";
 import { render } from "../../../test/render";
 import { parseWorkItems } from "../workItems/workItems";
 import { ItemScreen } from "./ItemScreen";
-import { WORK_SCREEN_FLAG } from "./workSlots.logic";
-
-const flags = new Set<string>();
-vi.mock("../releaseFlags", async (original) => ({
-  ...(await original<typeof import("../releaseFlags")>()),
-  useReleaseFlag: (name: string) => flags.has(name),
-}));
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 16, 8, minute)).toISOString();
 const wall = "A long paragraph about what was found and why it matters to the team. ".repeat(20);
@@ -64,11 +57,13 @@ function hub(reads: Record<string, unknown> = {}) {
     posted,
     [Symbol.dispose]: () => {
       localStorage.clear();
-      flags.clear();
       vi.unstubAllGlobals();
     },
   };
 }
+
+type Shown = Awaited<ReturnType<typeof show>>;
+const openTheItem = (screen: Shown) => screen.getByRole("button", { name: /^The item/ }).click();
 
 let chat = 0;
 function show(
@@ -115,6 +110,7 @@ it("folds a long message to its first line, and older ones behind Earlier", asyn
   using _hub = hub();
   await page.viewport(720, 900);
   await using screen = await show(talk);
+  await openTheItem(screen);
   const thread = screen.getByRole("region", { name: "Thread" });
   expect(thread.element().querySelectorAll("article")).toHaveLength(6);
   const message = screen
@@ -137,6 +133,7 @@ it("sends feedback with one tap, on a question or a message, without answering",
   await ask.getByRole("button", { name: "Feedback" }).click();
   await ask.getByRole("button", { name: "Wrong direction" }).click();
   await vi.waitFor(() => expect(sent.posted.at(-1)?.text).toMatch(/Wrong direction/));
+  await openTheItem(screen);
   await screen.getByRole("button", { name: /Progress/ }).click();
   const thread = screen.getByRole("region", { name: "Thread" });
   await thread.getByRole("button", { name: "Feedback" }).click();
@@ -193,6 +190,7 @@ it("shows what the agents proved and his review in the Testing section, at half 
     },
     test,
   ]);
+  await openTheItem(screen);
   const section = screen.getByRole("region", { name: "Testing" });
   await expect
     .element(
@@ -270,19 +268,12 @@ it.each([
     using _hub = hub();
     await page.viewport(width, height);
     await using screen = await show([...talk, test, question], width === 390);
-    const ask = screen.getByRole("region", { name: "Waiting on you" });
-    await expect.element(ask).toBeVisible();
-    // The ask comes right under the header, before any of the story.
-    const story = screen.getByRole("region", { name: "The story" }).element();
-    expect(ask.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      story.getBoundingClientRect().top + 1,
-    );
-    // Folded: one line each, the thread out of the way.
     await expect
-      .element(screen.getByRole("button", { name: /The story/ }))
-      .toHaveAttribute("aria-expanded", "false");
+      .element(screen.getByRole("button", { name: /^Waiting on you/ }))
+      .toHaveAttribute("aria-expanded", "true");
+    // Folded: the item is one line, the thread out of the way.
     await expect
-      .element(screen.getByRole("button", { name: /Progress/ }))
+      .element(screen.getByRole("button", { name: /^The item/ }))
       .toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("region", { name: "Thread" }).elements()).toHaveLength(0);
     // Nothing scrolls in a box of its own: only the page does.
@@ -304,7 +295,7 @@ it("opens Progress by itself when nothing waits, and remembers what he opened (#
   await page.viewport(720, 900);
   {
     await using screen = await show(talk);
-    await expect.element(screen.getByText(/With the agent:/)).toBeVisible();
+    await openTheItem(screen);
     await expect
       .element(screen.getByRole("button", { name: /Progress/ }))
       .toHaveAttribute("aria-expanded", "true");
@@ -382,9 +373,8 @@ const slotReads = (thread: string) => ({
   },
 });
 
-it("with the one work screen on, opens with every slot closed to a line, at half width", async () => {
+it("opens with every slot closed to a line, at half width", async () => {
   using _hub = hub(slotReads("slots-closed"));
-  flags.add(WORK_SCREEN_FLAG);
   await page.viewport(480, 900);
   await using screen = await show(talk, false, {
     thread: "slots-closed",
@@ -410,9 +400,8 @@ it("with the one work screen on, opens with every slot closed to a line, at half
   await shoot("work-screen-closed-480");
 });
 
-it("with the one work screen on, opens the charter, pages and helpers on a tap", async () => {
+it("opens the charter, pages and helpers on a tap", async () => {
   using _hub = hub(slotReads("slots-open"));
-  flags.add(WORK_SCREEN_FLAG);
   await page.viewport(480, 1100);
   await using screen = await show(talk, false, {
     thread: "slots-open",
@@ -437,9 +426,8 @@ it("with the one work screen on, opens the charter, pages and helpers on a tap",
   await shoot("work-screen-context-480");
 });
 
-it("with the one work screen on, opens Waiting on you by itself and says it once", async () => {
+it("opens Waiting on you by itself and says it once", async () => {
   using sent = hub(slotReads("slots-ask"));
-  flags.add(WORK_SCREEN_FLAG);
   await page.viewport(390, 844);
   const where =
     "Where it sits: Charter #226 Rework the feedback cycle › M3 › #7 Flag unreadable files";
@@ -469,9 +457,8 @@ it("with the one work screen on, opens Waiting on you by itself and says it once
   expect(sent.posted.some((body) => body.op === "answer")).toBe(false);
 });
 
-it("with the one work screen on, lists the item's doc and sketch, in dark, on the phone", async () => {
+it("lists the item's doc and sketch, in dark, on the phone", async () => {
   using _hub = hub(slotReads("slots-dark"));
-  flags.add(WORK_SCREEN_FLAG);
   document.documentElement.classList.add("dark");
   try {
     await page.viewport(390, 844);

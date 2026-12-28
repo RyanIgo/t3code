@@ -34,16 +34,10 @@ import { AnswerStack } from "./AnswerStack";
 import { itemLines, itemThread, plainStart, type ThreadEntry } from "./itemScreen.logic";
 import { TestingSection } from "./Testing";
 import { CharterPlace, ContextSlots } from "./WorkSlotFolds";
-import { WORK_SCREEN_FLAG, withoutOwnPlace } from "./workSlots.logic";
-import { useReleaseFlag } from "../releaseFlags";
+import { withoutOwnPlace } from "./workSlots.logic";
 
 /** What one item waits on Rigo for; its own name is left off, since it is the screen's subject. */
-function useItemWaiting(
-  threadId: string,
-  item: WorkItem,
-  now: Date,
-  slots: boolean,
-): ReadonlyArray<WaitingAsk> {
+function useItemWaiting(threadId: string, item: WorkItem, now: Date): ReadonlyArray<WaitingAsk> {
   const needs = needsOfChat(useNeeds(), threadId).needs.filter((need) => need.item?.id === item.id);
   const own = `${itemName(item)}: `;
   return waitingAsks({
@@ -57,9 +51,7 @@ function useItemWaiting(
     ask: ask.ask.startsWith(own) ? ask.ask.slice(own.length) : ask.ask,
     // Only what the agent wrote: the summary and thread above already say what's on record.
     why: ask.card ? (ask.card.why ?? ask.card.changes ?? null) : ask.why,
-    background: slots
-      ? withoutOwnPlace((ask.card ?? ask.need)?.background ?? [], item)
-      : ((ask.card ?? ask.need)?.background ?? []),
+    background: withoutOwnPlace((ask.card ?? ask.need)?.background ?? [], item),
   }));
 }
 
@@ -90,8 +82,7 @@ export function ItemScreen(props: {
 }) {
   const { item, threadId, phone } = props;
   const now = useScreenNow();
-  const slots = useReleaseFlag(WORK_SCREEN_FLAG);
-  const asks = useItemWaiting(threadId, item, now, slots);
+  const asks = useItemWaiting(threadId, item, now);
   const sketches = useNeeds().review;
   const page = itemPageLink(item, sketches ?? []);
   const buttonOf = (entry: WaitingAsk) => askButton(entry, page);
@@ -110,11 +101,11 @@ export function ItemScreen(props: {
     if (place >= 0 && place !== shown) onTurn?.(place);
   }, [place, shown, onTurn]);
   const folds = useFolds(item.id, ask === undefined);
-  const waitingOpen = slots ? folds.open("waiting") : true;
+  const waitingOpen = folds.open("waiting");
   const answers = ask ? (
     <AnswerStack
       flow
-      inSlot={slots}
+      inSlot
       asks={asks}
       turn={turn}
       onFocus={setPicked}
@@ -183,77 +174,57 @@ export function ItemScreen(props: {
                 <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
               ) : null}
             </h2>
-            <PlaceLine {...props} slots={slots} />
+            <PlaceLine {...props} />
           </div>
           {props.status}
           {props.menu}
         </div>
-        {ask || slots ? null : (
-          <p className="text-xs">
-            <span className="font-semibold">With the agent:</span>{" "}
-            <span className="text-muted-foreground">{itemLines(item, asks).next}</span>
-          </p>
-        )}
       </header>
-      {slots ? (
-        <div className="shrink-0 border-b">
-          <Fold
-            title={asks.length > 0 ? `Waiting on you · ${asks.length}` : "Waiting on you"}
-            line={asks.length > 0 ? "" : "Nothing right now"}
-            hot={asks.length > 0}
-            open={waitingOpen}
-            onToggle={() => folds.toggle("waiting")}
-          >
-            {answers ? (
-              <div className="-mx-3.5 -mb-3">{answers}</div>
-            ) : (
-              <p className="text-xs text-muted-foreground">Nothing is waiting on you here.</p>
-            )}
-          </Fold>
-        </div>
-      ) : (
-        answers
-      )}
+      <div className="shrink-0 border-b">
+        <Fold
+          title={asks.length > 0 ? `Waiting on you · ${asks.length}` : "Waiting on you"}
+          line={asks.length > 0 ? "" : "Nothing right now"}
+          hot={asks.length > 0}
+          open={waitingOpen}
+          onToggle={() => folds.toggle("waiting")}
+        >
+          {answers ? (
+            <div className="-mx-3.5 -mb-3">{answers}</div>
+          ) : (
+            <p className="text-xs text-muted-foreground">Nothing is waiting on you here.</p>
+          )}
+        </Fold>
+      </div>
       <div className="flex shrink-0 flex-col divide-y border-b">
-        {slots ? (
-          <>
-            <Fold
-              title="The item"
-              line={ask ? itemLines(item, asks).stands : `Next: ${itemLines(item, asks).next}`}
-              open={folds.open("item")}
-              onToggle={() => folds.toggle("item")}
-            >
-              <div className="-mx-3.5 -mb-3 flex flex-col divide-y border-t">
-                {story}
-                {testing}
-                {progress}
-              </div>
-            </Fold>
-            <ContextSlots
-              item={item}
-              threadId={threadId}
-              environmentId={props.environmentId}
-              onOpenScreen={props.onOpenScreen}
-              renderFold={(key, title, line, body) => (
-                <Fold
-                  key={key}
-                  title={title}
-                  line={line}
-                  open={folds.open(key)}
-                  onToggle={() => folds.toggle(key)}
-                >
-                  {body}
-                </Fold>
-              )}
-            />
-          </>
-        ) : (
-          <>
+        <Fold
+          title="The item"
+          line={ask ? itemLines(item, asks).stands : `Next: ${itemLines(item, asks).next}`}
+          open={folds.open("item")}
+          onToggle={() => folds.toggle("item")}
+        >
+          <div className="-mx-3.5 -mb-3 flex flex-col divide-y border-t">
             {story}
             {testing}
             {progress}
-          </>
-        )}
+          </div>
+        </Fold>
+        <ContextSlots
+          item={item}
+          threadId={threadId}
+          environmentId={props.environmentId}
+          onOpenScreen={props.onOpenScreen}
+          renderFold={(key, title, line, body) => (
+            <Fold
+              key={key}
+              title={title}
+              line={line}
+              open={folds.open(key)}
+              onToggle={() => folds.toggle(key)}
+            >
+              {body}
+            </Fold>
+          )}
+        />
       </div>
       {ask && waitingOpen ? null : <div className="shrink-0 px-3.5 py-2.5">{props.box}</div>}
     </div>
@@ -267,7 +238,6 @@ function PlaceLine(props: {
   readonly environmentId: string | null;
   readonly app: string | null;
   readonly phone: boolean;
-  readonly slots: boolean;
 }) {
   const threads = useVisibleThreadShells();
   const chat = threads.find((thread) => thread.id === props.threadId)?.title;
@@ -275,13 +245,11 @@ function PlaceLine(props: {
   return (
     <p className={cn("text-xs text-muted-foreground", props.phone && "min-w-0 flex-1 truncate")}>
       Work Item #{props.item.number}
-      {props.slots ? (
-        <CharterPlace
-          item={props.item}
-          threadId={props.threadId}
-          environmentId={props.environmentId}
-        />
-      ) : null}
+      <CharterPlace
+        item={props.item}
+        threadId={props.threadId}
+        environmentId={props.environmentId}
+      />
       {props.app ? <TicketPlace app={props.app} threadId={props.threadId} /> : null}
       {chat ? (
         <>

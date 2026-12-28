@@ -8,9 +8,6 @@ import type { WorkItem } from "../workItems/workItems";
  * hub already sends (the chat's artifacts and the home summary's crew).
  */
 
-/** The flag the one work screen ships behind. */
-export const WORK_SCREEN_FLAG = "7ea6366161f3";
-
 export interface ItemCharter {
   readonly charter: CharterSet;
   /** "M3", from the milestone row or the item's title; null when it names none. */

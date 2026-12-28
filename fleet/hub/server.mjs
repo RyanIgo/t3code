@@ -1586,7 +1586,6 @@ async function planAgentNudges() {
     nowMs,
     canWake: hubWakes,
     collectedMs: (threadId) => wakeTakenAt.get(threadId) ?? 0,
-    ownTimes: HUB_FLAGS.milestoneCheckIns,
   };
   const idleChats = idleItemsChats(notesDocument(), threads, options);
   // At 9:00, 12:30 and 4:00 (or its next milestone's own times) each open charter's chat carries on.
@@ -2898,7 +2897,6 @@ function needsBody() {
   // each ask's Now or check-in, and when the next check-in is.
   const nowMs = Date.now();
   body.checkIn = withCheckIns(body, nowMs, lastAlert);
-  if (!HUB_FLAGS.milestoneCheckIns) return body;
   // milestones that merged before their planned check-in show until it.
   body.checkIn.early = earlyFinishes(doc, nowMs).map((finish) => ({
     ...finish,

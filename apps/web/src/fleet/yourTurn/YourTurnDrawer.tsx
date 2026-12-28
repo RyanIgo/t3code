@@ -8,7 +8,6 @@ import { cn } from "~/lib/utils";
 
 import { useOpenItem } from "../desktopHome/desktopParts";
 import { type EarlyFinish, useNeeds } from "../needs/needsData";
-import { useReleaseFlag } from "../releaseFlags";
 import { useOpenChat } from "../phoneNow/phoneParts";
 import { useRepoLinks } from "../useRepoLinks";
 import { type CardOpeners, EntryCard } from "../meList/EntryCard";
@@ -22,9 +21,6 @@ import {
   turnTitle,
   yourTurn,
 } from "../meList/yourTurn.logic";
-
-/** milestone check-ins and early finishes. */
-const MILESTONE_CHECKINS_FLAG = "306f395d7de6";
 
 let open = false;
 const listeners = new Set<() => void>();
@@ -117,9 +113,7 @@ function DrawerBody() {
   const openers: CardOpeners = { chat, item, ticket, large: null };
   const toggle = (key: string) => setExpanded((was) => (was === key ? null : key));
   const empty = groups.now.length === 0 && groups.later.length === 0;
-  const earlyOn = useReleaseFlag(MILESTONE_CHECKINS_FLAG);
-  const checkIn = useNeeds().checkIn;
-  const early = earlyOn ? (checkIn?.early ?? []) : [];
+  const early = useNeeds().checkIn?.early ?? [];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b px-4 py-3 pe-12">
