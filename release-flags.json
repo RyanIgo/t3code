@@ -65,6 +65,11 @@
       "stage": "dev",
       "what": "One work screen: each Work Item opens with Waiting on you on top, then The item, Milestone & charter, Artifacts, and Agent & helpers as slots you open",
       "item": "#230 M3 One work screen with expandable slots: the item, its milestone and charter, artifacts, the agent and helpers, and what's waiting on you"
+    },
+    "1b4bd353d846-ok": {
+      "stage": "dev",
+      "what": "Maintenance review at 5:00 am and 5:00 pm on the ZBook: security and health checks, small fixes merged into fleet/dev, the rest on the backlog; its two scheduled tasks stay paused until this flag is on",
+      "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
     }
   }
 }
