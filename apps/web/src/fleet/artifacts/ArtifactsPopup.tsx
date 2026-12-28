@@ -253,7 +253,7 @@ function PopupBody(
           />
         ) : (
           <div className="flex flex-col gap-4 p-3">
-            {sections.length === 0 ? (
+            {sections.length === 0 && !(scope === "notes" && props.notesRefused) ? (
               <p className="text-sm text-muted-foreground">
                 {scope === "notes"
                   ? tab === "active"

@@ -12,6 +12,8 @@ export const hubKeys = {
   all: ALL_HUB,
   workitems: (thread?: string): HubKey =>
     thread === undefined ? ["hub", "workitems"] : ["hub", "workitems", thread],
+  chatArtifacts: (thread?: string): HubKey =>
+    thread === undefined ? ["hub", "chat-artifacts"] : ["hub", "chat-artifacts", thread],
   needs: ["hub", "needs"] as HubKey,
   sidebar: ["hub", "sidebar"] as HubKey,
   home: ["hub", "home"] as HubKey,
@@ -59,6 +61,8 @@ export function keyForPath(path: string): HubKey {
     const thread = parts[2] ?? new URLSearchParams(search).get("thread") ?? undefined;
     return hubKeys.workitems(thread);
   }
+  if (pathname === "/fleet/chat-artifacts")
+    return hubKeys.chatArtifacts(new URLSearchParams(search).get("thread") ?? undefined);
   return ["hub", "path", path];
 }
 
@@ -110,8 +114,10 @@ export function keysFor(change: HubChange): HubKey[] {
       ];
     case "status":
       // The Work Items home and repo home show which helpers are running, so they re-read too;
-      // the hub status carries whether saves are refused (the read-only banner).
+      // the hub status carries whether saves are refused (the read-only banner). A page or doc
+      // published or edited also announces itself here, so a chat's pages and doc re-read.
       return [
+        hubKeys.chatArtifacts(),
         hubKeys.sidebar,
         hubKeys.needs,
         hubKeys.workitems(),

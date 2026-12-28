@@ -55,7 +55,9 @@ function ViewTabs(props: {
       {VIEWS.map(({ value, label }) => {
         return (
           <Fragment key={value}>
-            {value === "items" && threadRef ? <ArtifactsButton threadRef={threadRef} /> : null}
+            {value === "items" && threadRef ? (
+              <ArtifactsButton threadRef={threadRef} onBeside={() => props.onView("chat")} />
+            ) : null}
             <button
               type="button"
               role="tab"

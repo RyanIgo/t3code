@@ -22,6 +22,11 @@ describe("keyForPath", () => {
     ]);
     expect(keyForPath("/fleet/projects/precon/tickets")).toEqual(["hub", "tickets", "precon"]);
     expect(keyForPath("/fleet/workitems/t-1")).toEqual(["hub", "workitems", "t-1"]);
+    expect(keyForPath("/fleet/chat-artifacts?thread=t-1")).toEqual([
+      "hub",
+      "chat-artifacts",
+      "t-1",
+    ]);
     expect(keyForPath("/fleet/whoami")).toEqual(["hub", "whoami"]);
     expect(keyForPath("/fleet/status")).toEqual(["hub", "status"]);
   });
@@ -71,8 +76,9 @@ describe("keysFor", () => {
     }
   });
 
-  it("a chat's state re-reads the views that show running helpers", () => {
+  it("a chat's state re-reads the views that show running helpers, and its pages and doc", () => {
     expect(keysFor({ resource: "status" })).toEqual([
+      ["hub", "chat-artifacts"],
       hubKeys.sidebar,
       hubKeys.needs,
       ["hub", "workitems"],

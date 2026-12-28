@@ -4499,7 +4499,7 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
       </div>
-      {isReview && !embedded && activeThreadRef ? (
+      {isReview && !embedded && !itemsView && activeThreadRef ? (
         <ChatDocPane threadRef={activeThreadRef} />
       ) : null}
       {ticketPage.shown && activeThreadRef ? (

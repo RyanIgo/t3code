@@ -28,6 +28,7 @@ type MenuAnchor = Element | { readonly getBoundingClientRect: () => DOMRect };
 export function ChatDocButton(props: {
   readonly threadRef: ScopedThreadRef;
   readonly look?: "tab" | "outline";
+  readonly onBeside?: (() => void) | undefined;
 }) {
   const { threadRef } = props;
   const phone = props.look === "outline";
@@ -47,8 +48,11 @@ export function ChatDocButton(props: {
   const url = doc ? new URL(`/a/${doc.id}`, window.location.origin).href : null;
   const firstTab = doc ? openingTab(doc, seen) : PAGES_TAB;
 
-  const openHere = () =>
-    phone ? setPhoneTab(firstTab) : showDocPanel(threadRef.threadId, firstTab);
+  const openHere = () => {
+    if (phone) return setPhoneTab(firstTab);
+    props.onBeside?.();
+    showDocPanel(threadRef.threadId, firstTab);
+  };
   const toggle = () =>
     open ? (phone ? setPhoneTab(null) : showDocPanel(threadRef.threadId, null)) : openHere();
   const inBrowser = async () => {

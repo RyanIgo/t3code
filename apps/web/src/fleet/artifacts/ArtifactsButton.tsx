@@ -16,6 +16,8 @@ type ButtonProps = {
   readonly threadRef: ScopedThreadRef;
   /** "outline": a bordered button of its own, beside Items in the narrow chat header. */
   readonly look?: "tab" | "outline";
+  /** The doc opens beside the chat: show the chat if Work Items fill the view. */
+  readonly onBeside?: () => void;
 };
 
 /** The chat's button left of Work Items: its doc's button, or Artifacts before that. */
