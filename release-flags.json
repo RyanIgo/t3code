@@ -52,17 +52,17 @@
       "item": "#189 A project's Work Items move to its new chat, on any machine"
     },
     "fb399cfc7faa": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "The chat and item line above each Your turn card opens its work item",
       "item": "#225 Your turn cards open their work item from the top line"
     },
     "ec820743c945": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Charters follow one shape: ten parts with the outcome left for Rigo, a plan of milestones under it, scope adds as proposed plan lines, and each item names its milestone and charter",
       "item": "#228 M1 Charter and plan templates: every new charter and plan follows one shape, and each item shows its milestone"
     },
     "77167126df2c": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Context on everything that reaches Rigo: asks, reviews and test cards without why, background and what the answer starts are refused (the hub adds where it sits), from machines on the new desk tool; the Front-end agent's new items wait for Rigo's Allow",
       "item": "#229 M2 Context on everything that reaches you: four context lines on every ask and review, the Next line names the milestone, Front-end only proposes items"
     },
