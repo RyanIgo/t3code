@@ -52,9 +52,10 @@ theme variables, like `html_render` pages, and `window.t3artifact`:
 
 ## Living docs (a charter's doc)
 
-Where the hub has living docs on (it answers 400 to a doc otherwise), a charter is one doc with
-tabs (Charter, Plan, Sketches, Notes) that you edit in place. Rigo sees each edit beside the chat
-within a second or two, and every change is a version he can read and restore.
+A charter is one doc with tabs (Charter, Plan, Sketches, Notes) that you edit in place, never a
+claude.ai Claude doc. Set its `/a/<id>` link as the charter item's link (dev-desk `items charter`).
+Rigo sees each edit beside the chat within a second or two, and every change is a version he can
+read and restore.
 
 - Make it: publish a spec with `tabs` instead of `html`:
   `{ "title": "Charter #<n> <name>", "author": "<who you are>", "tabs": [{ "key": "charter", "title": "Charter", "htmlFile": "charter.html" }, …] }`

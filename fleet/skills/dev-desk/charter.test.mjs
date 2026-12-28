@@ -121,7 +121,11 @@ describe("charters", () => {
       "Change log:",
     ])
       expect(text).toContain(part);
-    expect(text).toContain("Claude doc");
+    expect(text).toContain("living doc on the hub");
+    expect(text).toContain("Charter, Plan, Sketches and Notes");
+    expect(text).toContain("artifact.mjs tab <id> <tab>");
+    expect(text).toContain('--link "<the living doc\'s /a/<id> link>"');
+    expect(text).not.toContain("Claude doc");
     expect(text).toContain(`items charter <n> add "<X>" --to M3`);
   });
 

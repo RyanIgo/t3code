@@ -6,6 +6,7 @@ export const CHARTER_MARK = "CHARTER (feature)";
 export const DROPPED_MARK = "CHARTER (dropped)";
 
 const DESK = "node ~/.claude/skills/dev-desk/desk.mjs items";
+const ARTIFACT = "node ~/.claude/skills/t3-artifacts/artifact.mjs";
 
 export const isCharter = (item) => String(item.details ?? "").includes(CHARTER_MARK);
 
@@ -105,8 +106,8 @@ export function charterPrompt(feature, { chat } = {}) {
     "1. Read the repo's CLAUDE.md, its page (objectives, backlog) and the code the feature touches.",
     "2. Fill in the charter and plan below in plain words a manager reads: no file names, commands or code. Leave the Outcome line as it is: Rigo writes it. Leave Approval for him too.",
     "3. Cut the work into milestones of about 2-3 hours of agent work, each ending in something Rigo can check.",
-    "4. Make one Claude doc for it (Claude Docs connector), the charter and the plan as written below; Rigo reads it there.",
-    `5. Save it as one item, linked to the doc: ${DESK} add feature "Charter: ${feature}" --details "<the charter and plan>" --link "<the Claude doc's link>" --status sorted ${at}`,
+    `4. Make it one living doc on the hub (t3-artifacts skill, Living docs): ${ARTIFACT} publish <spec.json> with "title": "Charter: ${feature}" and the tabs Charter, Plan, Sketches and Notes, the charter and the plan as written below in the first two. Keep its id and its /a/<id> link; Rigo reads it there, beside the chat. Change it later one tab at a time: ${ARTIFACT} tab <id> <tab> <file.html> --author "<who you are>" --base <version you read>.`,
+    `5. Save it as one item, linked to the doc: ${DESK} add feature "Charter: ${feature}" --details "<the charter and plan>" --link "<the living doc's /a/<id> link>" --status sorted ${at}`,
     `6. Add each milestone as its own item, titled "M<n> <name>", its details starting with "Charter: #<charter number>": ${DESK} add feature "M1 <name>" --details "Charter: #<n>\\nDue: <YYYY-MM-DD HH:MM, the check-in it should land by, 24-hour New York time>\\nDone when: <line> | <line>\\nTests: <types>\\nReview: <shape>\\nRelease: <straight away|held|gradual>" ${at}. Each test type is its own work item. A milestone that merges before its Due check-in tells Rigo at once; without a Due line it never does. Its own check-in times (only for this charter's chat) go on a line like "Check-ins: 9:00, 12:30, 16:00, 19:00". Plan each milestone with items plan when you start it.`,
     `7. Start the skeptic on the charter as a background child, prompted with exactly: ${DESK} skeptic <charter number> ${at}`,
     `8. Then ask Rigo to write the outcome and approve it, with the skeptic's open points in --background: ${DESK} ask <charter number> "Write the outcome and approve the charter for ${feature}?" "Approve: start M1" "Change it: say what" --rec "Approve" ${at}`,
@@ -117,7 +118,7 @@ export function charterPrompt(feature, { chat } = {}) {
     "",
     ...PLAN_PARTS,
     "",
-    `Scope added later ("add X to M3"): ${DESK} charter <n> add "<X>" --to M3 --effect "<what it does to the schedule>" ${at}. It lands as a proposed line in the plan and asks Rigo to accept, move or drop it; write his answer in the change log, and keep the Claude doc in step.`,
+    `Scope added later ("add X to M3"): ${DESK} charter <n> add "<X>" --to M3 --effect "<what it does to the schedule>" ${at}. It lands as a proposed line in the plan and asks Rigo to accept, move or drop it; write his answer in the change log, and keep the living doc's Plan tab in step (artifact.mjs tab).`,
     `Status at any time: ${DESK} charter <n> status ${at}. Off: ${DESK} charter <n> off ${at} (every item stays a normal Work Item).`,
   ].join("\n");
 }
