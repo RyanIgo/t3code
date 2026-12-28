@@ -398,7 +398,7 @@ it("with the one work screen on, opens with every slot closed to a line, at half
     ["Waiting on you", /Nothing right now/],
     ["The item", /./],
     ["Milestone & charter", /M3 of 4 · M1 done · M2 done · M4 in progress/],
-    ["Artifacts", /Sketch · 1 for review/],
+    ["Artifacts", /Charter · Sketch · 1 waiting on you/],
     ["Agent & helpers", /1 helper working/],
   ] as const) {
     const button = screen.getByRole("button", { name: new RegExp(`^${slot}`) });
@@ -437,12 +437,17 @@ it("with the one work screen on, opens the charter, pages and helpers on a tap",
   await shoot("work-screen-context-480");
 });
 
-it("with the one work screen on, opens Waiting on you by itself and answers from there", async () => {
+it("with the one work screen on, opens Waiting on you by itself and says it once", async () => {
   using sent = hub(slotReads("slots-ask"));
   flags.add(WORK_SCREEN_FLAG);
   await page.viewport(390, 844);
-  await using screen = await show([talk[1]!, question], true, { thread: "slots-ask" });
-  await expect.element(screen.getByText("1 for you")).toBeVisible();
+  const where =
+    "Where it sits: Charter #226 Rework the feedback cycle › M3 › #7 Flag unreadable files";
+  await using screen = await show(
+    [talk[1]!, { ...question, background: [where, "Two files can't be read"] }],
+    true,
+    { thread: "slots-ask", details: "Charter: #226." },
+  );
   await expect
     .element(screen.getByRole("button", { name: /^Waiting on you · 1/ }))
     .toHaveAttribute("aria-expanded", "true");
@@ -450,10 +455,53 @@ it("with the one work screen on, opens Waiting on you by itself and answers from
     .element(screen.getByRole("button", { name: /^The item/ }))
     .toHaveAttribute("aria-expanded", "false");
   await expect.element(screen.getByText("Two files can't be read")).toBeVisible();
+  // Said once, by the slot's heading: no count mark, the card leads with what it is.
+  expect(screen.container.textContent).not.toMatch(/for you/);
+  expect(screen.container.textContent?.match(/Waiting on you/g)).toHaveLength(1);
+  await expect.element(screen.getByText(/^A question/)).toBeVisible();
+  // The header already says where it sits.
+  expect(screen.container.textContent).not.toMatch(/Where it sits:/);
   await screen.getByRole("button", { name: /^Flag them/ }).click();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
   await shoot("work-screen-ask-390");
   await screen.getByRole("button", { name: /^Waiting on you · 1/ }).click();
   await expect.element(screen.getByLabelText("Message the agent")).toBeVisible();
   expect(sent.posted.some((body) => body.op === "answer")).toBe(false);
+});
+
+it("with the one work screen on, lists the item's doc and sketch, in dark, on the phone", async () => {
+  using _hub = hub(slotReads("slots-dark"));
+  flags.add(WORK_SCREEN_FLAG);
+  document.documentElement.classList.add("dark");
+  try {
+    await page.viewport(390, 844);
+    await using screen = await show(talk, true, {
+      thread: "slots-dark",
+      details: "Charter: #226.",
+      link: "https://claude.ai/artifact/FcJopJDXPso3VkC8QebAxD#ff198941-df00",
+      comments: [
+        ...talk.slice(0, 3),
+        {
+          id: "r1",
+          kind: "review",
+          by: "agent",
+          at: at(30),
+          text: "Mark the sketch https://hub.example/a/fa6c7cd8c238",
+          review: "mockup",
+          link: "https://hub.example/a/fa6c7cd8c238",
+          doneAt: at(40),
+        },
+      ],
+    });
+    await screen.getByRole("button", { name: /^Artifacts/ }).click();
+    const pages = screen.getByRole("region", { name: "Artifacts" });
+    await expect.element(pages.getByRole("link", { name: "Charter and plan doc" })).toBeVisible();
+    await expect.element(pages.getByRole("link", { name: "Sketch round 1" })).toBeVisible();
+    await expect.element(pages.getByText("marked")).toBeVisible();
+    await screen.getByRole("button", { name: /^Milestone & charter/ }).click();
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+    await shoot("work-screen-dark-390");
+  } finally {
+    document.documentElement.classList.remove("dark");
+  }
 });

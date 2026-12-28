@@ -101,6 +101,9 @@ describe("what is waiting on Rigo", () => {
     expect(waitingKicker(ask!)).toBe(
       "Waiting on you · your review · on your computer · about 3 min",
     );
+    // Under the item screen's own Waiting on you heading, it says only what it is.
+    expect(waitingKicker(ask!, true)).toBe("A review · on your computer · about 3 min");
+    expect(waitingKicker({ ...ask!, kind: "question" }, true)).toMatch(/^A question · /);
   });
 
   it("falls back to what is on record for an older card, and never guesses the minutes", () => {

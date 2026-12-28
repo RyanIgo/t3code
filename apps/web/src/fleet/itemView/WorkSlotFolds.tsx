@@ -7,6 +7,7 @@ import { useChatArtifacts } from "../artifacts/chatArtifactsData";
 import { itemHref, linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
 import type { WorkItem } from "../workItems/workItems";
+import { useWorkItems } from "../workItems/workItemsStore";
 import type { FoldKey } from "./ItemScreen";
 import { CharterSlot, CrewSlot, PagesSlot } from "./WorkSlots";
 import {
@@ -15,6 +16,7 @@ import {
   crewOf,
   crewSummary,
   milestoneName,
+  milestoneRows,
   pagesLine,
   pagesOf,
 } from "./workSlots.logic";
@@ -57,8 +59,13 @@ export function ContextSlots(props: {
   const artifacts = useChatArtifacts(threadId);
   const home = useItemsHome();
   const chat = useVisibleThreadShells().find((thread) => thread.id === threadId)?.title ?? null;
+  const { items } = useWorkItems(threadId);
   const found = charterOf(item, artifacts);
-  const pages = pagesOf(item, artifacts, found);
+  const rows = found ? milestoneRows(found, items) : [];
+  const charterItem = found
+    ? (items.find((entry) => entry.number === found.charter.number) ?? null)
+    : null;
+  const pages = pagesOf(item, artifacts, found, charterItem);
   const homeChat = home?.repos.flatMap((repo) => repo.chats).find((c) => c.threadId === threadId);
   const crew = crewOf(item, homeChat?.crew ?? []);
   return (
@@ -66,10 +73,11 @@ export function ContextSlots(props: {
       {props.renderFold(
         "charter",
         "Milestone & charter",
-        charterLine(found, item),
+        charterLine(found, item, rows),
         found ? (
           <CharterSlot
             found={found}
+            rows={rows}
             item={item}
             threadId={threadId}
             environmentId={environmentId}

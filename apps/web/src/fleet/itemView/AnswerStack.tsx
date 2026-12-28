@@ -72,6 +72,8 @@ export function AnswerStack(props: {
   readonly renderUnderAsk?: ((ask: WaitingAsk) => ReactNode) | undefined;
   /** In the page's one scroll (the item view's ask first): no scroll box of its own. */
   readonly flow?: boolean;
+  /** Under the item screen's Waiting on you heading (the one work screen). */
+  readonly inSlot?: boolean;
   /** The button each ask leads with, when it has one. */
   readonly buttonOf?: ((ask: WaitingAsk) => AskButton | null) | undefined;
 }) {
@@ -128,6 +130,7 @@ export function AnswerStack(props: {
           ask={ask}
           turn={turn}
           count={asks.length}
+          inSlot={props.inSlot === true}
           onNext={() => props.onFocus(asks[(turn + 1) % asks.length]?.key ?? null)}
           choicesBelow={answerable(ask)}
           environmentId={props.environmentId}

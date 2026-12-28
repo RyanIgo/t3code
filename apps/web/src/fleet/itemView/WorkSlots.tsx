@@ -8,7 +8,7 @@ import type { CrewMember } from "../home/itemsHomeData";
 import { itemHref, linkClick } from "../fleetLinks";
 import { crewKind, crewText } from "../sidebar/repoAgentCards.logic";
 import type { WorkItem } from "../workItems/workItems";
-import { type ItemCharter, type SlotPage, stateWord } from "./workSlots.logic";
+import { type ItemCharter, type MilestoneRow, type SlotPage, stateWord } from "./workSlots.logic";
 
 const Pill = (props: {
   readonly tone?: "ok" | "warn" | undefined;
@@ -42,6 +42,7 @@ function AppLink(props: { readonly href: string; readonly children: ReactNode })
 /** The charter and its milestones, this one in bold; each other milestone opens its item. */
 export function CharterSlot(props: {
   readonly found: ItemCharter;
+  readonly rows: ReadonlyArray<MilestoneRow>;
   readonly item: WorkItem;
   readonly threadId: string;
   readonly environmentId: string | null;
@@ -56,7 +57,7 @@ export function CharterSlot(props: {
         <Pill>{STATUS_LABELS[charter.status]}</Pill>
       </p>
       <ul className="flex flex-col">
-        {charter.milestones.map((milestone) => {
+        {props.rows.map((milestone) => {
           const own = milestone.number === props.item.number;
           return (
             <li
@@ -93,35 +94,24 @@ export function PagesSlot(props: {
     <div className="flex flex-col gap-1">
       <ul className="flex flex-col">
         {props.pages.map((page) => {
-          const href = `/a/${page.id}`;
+          const href = new URL(page.href, window.location.origin).href;
           return (
-            <li key={page.id} className="flex items-baseline gap-2 py-0.5 text-xs">
+            <li key={page.key} className="flex items-baseline gap-2 py-0.5 text-xs">
               <a
                 href={href}
                 target="_blank"
                 rel="noreferrer"
                 onClick={(event) => {
-                  if (!props.onOpenScreen) return;
+                  // Claude docs open in their own tab; hub pages open beside the item.
+                  if (!props.onOpenScreen || !/\/a\/[a-z0-9]{12}\b/.test(page.href)) return;
                   event.preventDefault();
-                  props.onOpenScreen(new URL(href, window.location.origin).href);
+                  props.onOpenScreen(href);
                 }}
                 className="min-w-0 flex-1 truncate text-info underline-offset-2 hover:underline"
               >
                 {page.title}
               </a>
-              {page.status ? (
-                <Pill
-                  tone={
-                    page.status === "for-review"
-                      ? "warn"
-                      : page.status === "reviewed" || page.status === "done"
-                        ? "ok"
-                        : undefined
-                  }
-                >
-                  {STATUS_LABELS[page.status]}
-                </Pill>
-              ) : null}
+              {page.note ? <Pill tone={page.tone ?? undefined}>{page.note}</Pill> : null}
             </li>
           );
         })}

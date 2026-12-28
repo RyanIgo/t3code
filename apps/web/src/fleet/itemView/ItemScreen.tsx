@@ -34,11 +34,16 @@ import { AnswerStack } from "./AnswerStack";
 import { itemLines, itemThread, plainStart, type ThreadEntry } from "./itemScreen.logic";
 import { TestingSection } from "./Testing";
 import { CharterPlace, ContextSlots } from "./WorkSlotFolds";
-import { WORK_SCREEN_FLAG } from "./workSlots.logic";
+import { WORK_SCREEN_FLAG, withoutOwnPlace } from "./workSlots.logic";
 import { useReleaseFlag } from "../releaseFlags";
 
 /** What one item waits on Rigo for; its own name is left off, since it is the screen's subject. */
-function useItemWaiting(threadId: string, item: WorkItem, now: Date): ReadonlyArray<WaitingAsk> {
+function useItemWaiting(
+  threadId: string,
+  item: WorkItem,
+  now: Date,
+  slots: boolean,
+): ReadonlyArray<WaitingAsk> {
   const needs = needsOfChat(useNeeds(), threadId).needs.filter((need) => need.item?.id === item.id);
   const own = `${itemName(item)}: `;
   return waitingAsks({
@@ -52,7 +57,9 @@ function useItemWaiting(threadId: string, item: WorkItem, now: Date): ReadonlyAr
     ask: ask.ask.startsWith(own) ? ask.ask.slice(own.length) : ask.ask,
     // Only what the agent wrote: the summary and thread above already say what's on record.
     why: ask.card ? (ask.card.why ?? ask.card.changes ?? null) : ask.why,
-    background: (ask.card ?? ask.need)?.background ?? [],
+    background: slots
+      ? withoutOwnPlace((ask.card ?? ask.need)?.background ?? [], item)
+      : ((ask.card ?? ask.need)?.background ?? []),
   }));
 }
 
@@ -83,7 +90,8 @@ export function ItemScreen(props: {
 }) {
   const { item, threadId, phone } = props;
   const now = useScreenNow();
-  const asks = useItemWaiting(threadId, item, now);
+  const slots = useReleaseFlag(WORK_SCREEN_FLAG);
+  const asks = useItemWaiting(threadId, item, now, slots);
   const sketches = useNeeds().review;
   const page = itemPageLink(item, sketches ?? []);
   const buttonOf = (entry: WaitingAsk) => askButton(entry, page);
@@ -102,11 +110,11 @@ export function ItemScreen(props: {
     if (place >= 0 && place !== shown) onTurn?.(place);
   }, [place, shown, onTurn]);
   const folds = useFolds(item.id, ask === undefined);
-  const slots = useReleaseFlag(WORK_SCREEN_FLAG);
   const waitingOpen = slots ? folds.open("waiting") : true;
   const answers = ask ? (
     <AnswerStack
       flow
+      inSlot={slots}
       asks={asks}
       turn={turn}
       onFocus={setPicked}
@@ -177,15 +185,10 @@ export function ItemScreen(props: {
             </h2>
             <PlaceLine {...props} slots={slots} />
           </div>
-          {slots && asks.length > 0 ? (
-            <span className="shrink-0 self-center rounded-full bg-warning/15 px-1.5 text-2xs leading-5 font-semibold text-warning-foreground">
-              {asks.length} for you
-            </span>
-          ) : null}
           {props.status}
           {props.menu}
         </div>
-        {ask ? null : (
+        {ask || slots ? null : (
           <p className="text-xs">
             <span className="font-semibold">With the agent:</span>{" "}
             <span className="text-muted-foreground">{itemLines(item, asks).next}</span>

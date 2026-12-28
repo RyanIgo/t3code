@@ -30,6 +30,8 @@ export function WaitingBlock(props: {
   /** Its place among everything waiting, and how to see the next one. */
   readonly turn: number;
   readonly count: number;
+  /** Under the item screen's Waiting on you heading: the kicker leaves those words out. */
+  readonly inSlot?: boolean;
   readonly onNext: () => void;
   /**
    * The choices are picked in `children`, so they aren't listed here as well, and a test's screen
@@ -73,7 +75,7 @@ export function WaitingBlock(props: {
       <div className="flex flex-col gap-3 p-3.5">
         <div className="flex items-center gap-2 text-xs font-semibold text-warning-foreground">
           <span className="min-w-0 flex-1">
-            {waitingKicker(tablet ? { ...ask, where: null } : ask)}
+            {waitingKicker(tablet ? { ...ask, where: null } : ask, props.inSlot === true)}
           </span>
           {props.count > 1 ? (
             <Button size="xs" variant="ghost" onClick={props.onNext}>

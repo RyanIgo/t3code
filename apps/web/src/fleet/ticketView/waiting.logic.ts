@@ -367,11 +367,20 @@ export function waitingAsks(input: {
   ];
 }
 
-/** "Waiting on you · your review · on your computer · about 3 min". */
-export function waitingKicker(ask: WaitingAsk): string {
+/**
+ * "Waiting on you · your review · on your computer · about 3 min". `inSlot`: under a heading
+ * that already says Waiting on you, so it leads with what it is ("A review · …").
+ */
+export function waitingKicker(ask: WaitingAsk, inSlot = false): string {
+  const what = ask.kind === "test" ? "review" : ask.kind === "question" ? "question" : null;
+  const lead = inSlot
+    ? [ask.skipped ? "You put this off" : null, what ? `A ${what}` : ask.skipped ? null : "For you"]
+    : [
+        ask.skipped ? "You put this off" : "Waiting on you",
+        what ? `${what === "review" ? "your" : "a"} ${what}` : null,
+      ];
   return [
-    ask.skipped ? "You put this off" : "Waiting on you",
-    ask.kind === "test" ? "your review" : ask.kind === "question" ? "a question" : null,
+    ...lead,
     ask.where === "computer" ? "on your computer" : ask.where === "phone" ? "on your phone" : null,
     ask.minutes ? `about ${ask.minutes} min` : null,
   ]

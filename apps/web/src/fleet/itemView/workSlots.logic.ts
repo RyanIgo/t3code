@@ -1,5 +1,5 @@
 import type { CrewMember } from "../home/itemsHomeData";
-import type { ArtifactPage, CharterSet, ChatArtifacts } from "../artifacts/chatArtifacts.logic";
+import type { CharterSet, ChatArtifacts } from "../artifacts/chatArtifacts.logic";
 import type { WorkItem } from "../workItems/workItems";
 
 /**
@@ -27,8 +27,28 @@ export function charterOf(item: WorkItem, artifacts: ChatArtifacts): ItemCharter
     artifacts.charters.find((entry) => entry.milestones.some((m) => m.number === item.number));
   if (!charter || charter.number === item.number) return null;
   const index = charter.milestones.findIndex((m) => m.number === item.number);
-  const label = charter.milestones[index]?.label ?? /^(M\d+)\b/.exec(item.title)?.[1] ?? null;
+  const label = charter.milestones[index]?.label ?? labelIn(item.title);
   return { charter, label, place: index >= 0 ? index + 1 : null };
+}
+
+const labelIn = (title: string | undefined): string | null =>
+  /^(M\d+)\b/.exec(title ?? "")?.[1] ?? null;
+
+export type MilestoneRow = CharterSet["milestones"][number];
+
+/**
+ * The charter's milestones, each with its "M<n>" label: the plan's, else the one its Work Item's
+ * title starts with (the hub leaves a plan row's label empty when the plan didn't write one).
+ */
+export function milestoneRows(
+  found: ItemCharter,
+  items: ReadonlyArray<Pick<WorkItem, "number" | "title">>,
+): ReadonlyArray<MilestoneRow> {
+  return found.charter.milestones.map((m) => {
+    const label =
+      m.label ?? labelIn(m.title) ?? labelIn(items.find((i) => i.number === m.number)?.title);
+    return { ...m, label, title: m.title.replace(/^M\d+\s+/, "") };
+  });
 }
 
 /** "M3 of 6", "M3", or "Milestone 3 of 6"; null with nothing to say. */
@@ -39,9 +59,13 @@ export function milestoneName(found: ItemCharter): string | null {
 }
 
 /** The closed slot's line: "M3 of 6 · M1 done · M2 in progress"; others' states, not its own. */
-export function charterLine(found: ItemCharter | null, item: WorkItem): string {
+export function charterLine(
+  found: ItemCharter | null,
+  item: WorkItem,
+  rows: ReadonlyArray<MilestoneRow> = found?.charter.milestones ?? [],
+): string {
   if (!found) return "Not part of a charter";
-  const others = found.charter.milestones
+  const others = rows
     .filter((m) => m.number !== item.number && m.state !== "planned")
     .map((m) => `${m.label ?? `#${m.number ?? "?"}`} ${stateWord(m.state)}`);
   return [milestoneName(found), ...others].filter(Boolean).slice(0, 4).join(" · ");
@@ -58,35 +82,117 @@ const STATE_WORDS: Record<string, string> = {
 export const stateWord = (state: string): string => STATE_WORDS[state] ?? state;
 
 export interface SlotPage {
-  readonly id: string;
+  readonly key: string;
+  readonly href: string;
   readonly title: string;
-  readonly status: ArtifactPage["status"];
+  /** Its state in a word or two ("For review", "marked"); null with none. */
+  readonly note: string | null;
+  readonly tone: "ok" | "warn" | null;
 }
 
-/** The pages this item works from: its charter's own page first, then any page linking it. */
-export function pagesOf(item: WorkItem, artifacts: ChatArtifacts, found: ItemCharter | null) {
-  const charterPage = found?.charter.page
-    ? [
-        {
-          id: found.charter.page,
-          title: `Charter: ${found.charter.title}`,
-          status: found.charter.status,
-        },
-      ]
-    : [];
+const HUB_PAGE = /\/a\/([a-z0-9]{12})\b/;
+const pageId = (link: string) => HUB_PAGE.exec(link)?.[1] ?? null;
+const STATUS_WORDS: Record<string, string> = {
+  draft: "Draft",
+  "for-review": "For review",
+  reviewed: "Reviewed",
+  "in-progress": "In progress",
+  done: "Done",
+  replaced: "Replaced",
+  dropped: "Dropped",
+};
+const toneOf = (status: string | null): SlotPage["tone"] =>
+  status === "for-review" ? "warn" : status === "reviewed" || status === "done" ? "ok" : null;
+
+/** A plain name for a link a Work Item carries. */
+function linkTitle(link: string, onCharter: boolean, artifacts: ChatArtifacts): string {
+  const page = artifacts.artifacts.find((entry) => entry.id === pageId(link));
+  if (page) return page.title;
+  if (/^https:\/\/claude\.ai\/artifact\//.test(link))
+    return onCharter ? "Charter and plan doc" : "Doc";
+  try {
+    return new URL(link).hostname;
+  } catch {
+    return link;
+  }
+}
+
+/**
+ * What this item works from, each once: its own link and its charter's, its sketch and sheet
+ * reviews ("Sketch round 2 · marked"), the charter's page, then any other page linking it.
+ */
+export function pagesOf(
+  item: WorkItem,
+  artifacts: ChatArtifacts,
+  found: ItemCharter | null,
+  charterItem: Pick<WorkItem, "link"> | null = null,
+): ReadonlyArray<SlotPage> {
+  const pages: SlotPage[] = [];
+  const seen = new Set<string>();
+  const add = (page: SlotPage) => {
+    const id = pageId(page.href) ?? page.href;
+    if (seen.has(id)) return;
+    seen.add(id);
+    pages.push(page);
+  };
+  const onCharter = found !== null || /CHARTER \(feature\)/.test(item.details ?? "");
+  for (const link of [item.link, charterItem?.link]) {
+    if (!link || !/^https?:\/\//.test(link)) continue;
+    const page = artifacts.artifacts.find((entry) => entry.id === pageId(link));
+    add({
+      key: `link:${link}`,
+      href: link,
+      title: linkTitle(link, onCharter, artifacts),
+      note: page?.status ? (STATUS_WORDS[page.status] ?? null) : null,
+      tone: toneOf(page?.status ?? null),
+    });
+  }
+  const reviews = item.comments.flatMap((comment) => (comment.review ? [comment.review] : []));
+  for (const review of reviews.toReversed()) {
+    const round = reviews.filter((entry) => entry.link === review.link).length;
+    add({
+      key: `review:${review.link}`,
+      href: review.link,
+      title: `${review.kind === "sheet" ? "Sheet" : "Sketch"} round ${round}`,
+      note: review.marked ? "marked" : "to mark",
+      tone: review.marked ? "ok" : "warn",
+    });
+  }
+  if (found?.charter.page)
+    add({
+      key: `charter:${found.charter.page}`,
+      href: `/a/${found.charter.page}`,
+      title: `Charter: ${found.charter.title}`,
+      note: STATUS_WORDS[found.charter.status] ?? null,
+      tone: toneOf(found.charter.status),
+    });
   const related = new Set([item.number, ...(found ? [found.charter.number] : [])]);
-  const linked = artifacts.artifacts
-    .filter((page) => page.items.some((n) => related.has(n)) && page.id !== found?.charter.page)
-    .map((page) => ({ id: page.id, title: page.title, status: page.status }));
-  return [...charterPage, ...linked] satisfies ReadonlyArray<SlotPage>;
+  for (const page of artifacts.artifacts.filter((entry) => entry.items.some((n) => related.has(n))))
+    add({
+      key: `page:${page.id}`,
+      href: `/a/${page.id}`,
+      title: page.title,
+      note: page.status ? (STATUS_WORDS[page.status] ?? null) : null,
+      tone: toneOf(page.status),
+    });
+  return pages;
 }
 
-/** "Charter · Plan: … · 1 for review"; "None yet" with none. */
+/** "Charter and plan doc · Sketch round 1 · 1 to mark"; "None yet" with none. */
 export function pagesLine(pages: ReadonlyArray<SlotPage>): string {
   if (pages.length === 0) return "None yet";
-  const review = pages.filter((page) => page.status === "for-review").length;
+  const waiting = pages.filter((page) => page.tone === "warn").length;
   const names = pages.map((page) => page.title.split(":")[0]?.trim() || page.title).slice(0, 3);
-  return [...names, review > 0 ? `${review} for review` : null].filter(Boolean).join(" · ");
+  return [...names, waiting > 0 ? `${waiting} waiting on you` : null].filter(Boolean).join(" · ");
+}
+
+/**
+ * An ask's background without the hub's "Where it sits: … › #n …" line when it names this item:
+ * the item screen's header already says it.
+ */
+export function withoutOwnPlace(lines: ReadonlyArray<string>, item: Pick<WorkItem, "number">) {
+  const own = new RegExp(`(?:: |› )#${item.number}\\b`);
+  return lines.filter((line) => !(line.startsWith("Where it sits:") && own.test(line)));
 }
 
 /** The chat's crew, this item's helpers first. */

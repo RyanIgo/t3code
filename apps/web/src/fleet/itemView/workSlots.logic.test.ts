@@ -8,8 +8,10 @@ import {
   crewOf,
   crewSummary,
   milestoneName,
+  milestoneRows,
   pagesLine,
   pagesOf,
+  withoutOwnPlace,
 } from "./workSlots.logic";
 
 const item = (over: Record<string, unknown> = {}): WorkItem =>
@@ -85,17 +87,85 @@ describe("charterLine", () => {
   });
 });
 
+describe("milestoneRows", () => {
+  it("labels a plan row the hub left unlabelled from its Work Item's title", () => {
+    const bare = parseChatArtifacts({
+      charters: [
+        {
+          number: 226,
+          title: "Rework the feedback cycle",
+          status: "in-progress",
+          milestones: [
+            { title: "Templates", number: 228, state: "done" },
+            { title: "One work screen", number: 230, state: "in-progress" },
+          ],
+        },
+      ],
+    });
+    const found = charterOf(item(), bare)!;
+    const rows = milestoneRows(found, [{ number: 228, title: "M1 Charter and plan templates" }]);
+    expect(rows.map((row) => row.label)).toEqual(["M1", null]);
+    expect(charterLine(found, item(), rows)).toBe("M3 of 2 · M1 done");
+  });
+});
+
 describe("pagesOf", () => {
-  it("lists the charter's page once, then pages linking the item or its charter", () => {
-    const pages = pagesOf(item(), artifacts, charterOf(item(), artifacts));
-    expect(pages.map((page) => page.id)).toEqual(["aaaaaaaaaaaa", "bbbbbbbbbbbb"]);
-    expect(pagesLine(pages)).toBe("Charter · Sketch · 1 for review");
+  const doc = "https://claude.ai/artifact/FcJopJDXPso3VkC8QebAxD#ff198941-df00";
+  const review = (id: string, link: string, doneAt: string | null) => ({
+    id,
+    kind: "review",
+    by: "agent",
+    at: "2026-12-27T10:00:00.000Z",
+    text: `Mark the sketch ${link}`,
+    review: "mockup",
+    link,
+    doneAt,
   });
 
-  it("reads None yet with no pages", () => {
+  it("lists the item's doc, its sketch reviews by round, then the charter's page and linked pages", () => {
+    const sketch = "https://t3-hub.tail0392d7.ts.net/a/fa6c7cd8c238";
+    const it = item({
+      link: doc,
+      comments: [review("r1", sketch, "2026-12-27T11:00:00.000Z"), review("r2", sketch, null)],
+    });
+    const pages = pagesOf(it, artifacts, charterOf(it, artifacts), { link: doc });
+    expect(pages.map((page) => [page.title, page.note])).toEqual([
+      ["Charter and plan doc", null],
+      ["Sketch round 2", "to mark"],
+      ["Charter: Rework the feedback cycle", "In progress"],
+      ["Sketch: one work screen", "For review"],
+    ]);
+    expect(pagesLine(pages)).toBe(
+      "Charter and plan doc · Sketch round 2 · Charter · 2 waiting on you",
+    );
+  });
+
+  it("shows a marked review as marked", () => {
+    const it = item({
+      comments: [review("r1", "https://h/a/fa6c7cd8c238", "2026-12-27T11:00:00Z")],
+    });
+    expect(pagesOf(it, { charters: [], artifacts: [] }, null)).toMatchObject([
+      { title: "Sketch round 1", note: "marked", tone: "ok" },
+    ]);
+  });
+
+  it("reads None yet with nothing linked", () => {
     expect(pagesLine(pagesOf(item({ number: 5, details: null }), artifacts, null))).toBe(
       "None yet",
     );
+  });
+});
+
+describe("withoutOwnPlace", () => {
+  const where =
+    "Where it sits: Charter #226 Rework the feedback cycle › M3 › #230 M3 One work screen";
+  it("drops the hub's place line when it names this item, and keeps the rest", () => {
+    expect(withoutOwnPlace([where, "Plan approved"], { number: 230 })).toEqual(["Plan approved"]);
+  });
+
+  it("keeps a place line about another item, even one naming this number as its charter", () => {
+    expect(withoutOwnPlace([where], { number: 226 })).toEqual([where]);
+    expect(withoutOwnPlace([where], { number: 23 })).toEqual([where]);
   });
 });
 

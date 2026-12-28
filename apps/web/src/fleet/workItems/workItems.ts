@@ -258,6 +258,12 @@ export interface ItemComment {
   readonly withDev?: boolean;
   /** question: Rigo put it off ("Skip / decide later"); not a decision, it stays open (#75). */
   readonly skipped?: boolean;
+  /** A mockup or sheet Rigo marks (the hub's review card), still open or marked; read as a note. */
+  readonly review?: {
+    readonly kind: "mockup" | "sheet";
+    readonly link: string;
+    readonly marked: boolean;
+  };
   /** Rigo's reply type (note, shot, voice); null on untyped and older entries. */
   readonly reply?: ReplyType | null;
   /** test: earlier wordings, oldest first, when the agent replaced the card */
@@ -489,6 +495,15 @@ function parseComment(raw: unknown): ItemComment | null {
     testId: strOrNull(entry.testId),
     outcome: entry.outcome === "pass" || entry.outcome === "fail" ? entry.outcome : null,
     withdrawnAt: strOrNull(entry.withdrawnAt),
+    ...(entry.kind === "review" && typeof entry.link === "string" && !entry.withdrawnAt
+      ? {
+          review: {
+            kind: entry.review === "sheet" ? ("sheet" as const) : ("mockup" as const),
+            link: entry.link,
+            marked: Boolean(entry.doneAt),
+          },
+        }
+      : {}),
     withdrawReason: strOrNull(entry.withdrawReason),
     source: strOrNull(entry.source),
     level:
