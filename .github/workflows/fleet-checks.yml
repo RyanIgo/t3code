@@ -4,6 +4,8 @@
 name: Fleet checks
 
 on:
+  # Run by hand (gh workflow run "Fleet checks" --ref fleet/dev) when pushes stop starting it.
+  workflow_dispatch:
   pull_request:
     branches:
       - "fleet/**"
