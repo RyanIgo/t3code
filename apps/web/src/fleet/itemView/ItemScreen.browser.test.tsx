@@ -6,6 +6,13 @@ import "../../index.css";
 import { render } from "../../../test/render";
 import { parseWorkItems } from "../workItems/workItems";
 import { ItemScreen } from "./ItemScreen";
+import { WORK_SCREEN_FLAG } from "./workSlots.logic";
+
+const flags = new Set<string>();
+vi.mock("../releaseFlags", async (original) => ({
+  ...(await original<typeof import("../releaseFlags")>()),
+  useReleaseFlag: (name: string) => flags.has(name),
+}));
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 16, 8, minute)).toISOString();
 const wall = "A long paragraph about what was found and why it matters to the team. ".repeat(20);
@@ -40,13 +47,15 @@ const talk = Array.from({ length: 24 }, (_, index) => ({
 }));
 
 /** A stand-in hub that keeps what is posted to it. */
-function hub() {
+function hub(reads: Record<string, unknown> = {}) {
   const posted: Array<Record<string, unknown>> = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
     if (url.includes("/fleet/whoami")) return json({ login: "x", owner: true });
+    const read = Object.entries(reads).find(([path]) => url.includes(path));
+    if (read) return json(read[1]);
     if (!url.includes("/fleet/workitems/")) return new Response("no", { status: 404 });
     if (init?.method === "POST") posted.push(JSON.parse(String(init.body)));
     return json({ items: [] });
@@ -55,13 +64,18 @@ function hub() {
     posted,
     [Symbol.dispose]: () => {
       localStorage.clear();
+      flags.clear();
       vi.unstubAllGlobals();
     },
   };
 }
 
 let chat = 0;
-function show(comments: ReadonlyArray<Record<string, unknown>>, phone = false) {
+function show(
+  comments: ReadonlyArray<Record<string, unknown>>,
+  phone = false,
+  over: Record<string, unknown> = {},
+) {
   const open = comments.some((card) => card.kind === "test" || card.kind === "question");
   const item = parseWorkItems({
     items: [
@@ -74,6 +88,7 @@ function show(comments: ReadonlyArray<Record<string, unknown>>, phone = false) {
         status: open ? "test" : "agent",
         comments,
         summary: { needsYou: open, move: open ? "you" : "agent" },
+        ...over,
       },
     ],
   })[0]!;
@@ -82,7 +97,7 @@ function show(comments: ReadonlyArray<Record<string, unknown>>, phone = false) {
     <div style={{ height: "100dvh", display: "flex" }}>
       <ItemScreen
         item={item}
-        threadId={`item-screen-${chat}`}
+        threadId={(over.thread as string | undefined) ?? `item-screen-${chat}`}
         environmentId={null}
         app={null}
         phone={phone}
@@ -306,4 +321,139 @@ it("opens Progress by itself when nothing waits, and remembers what he opened (#
   await expect
     .element(again.getByRole("button", { name: /The story/ }))
     .toHaveAttribute("aria-expanded", "true");
+});
+
+const counts = { needsYou: 0, test: 0, agent: 1, added: 0, done: 0, toDeploy: 0 };
+const slotReads = (thread: string) => ({
+  "/fleet/chat-artifacts": {
+    charters: [
+      {
+        number: 226,
+        title: "Rework the feedback cycle",
+        status: "in-progress",
+        page: "aaaaaaaaaaaa",
+        milestones: [
+          { label: "M1", title: "Charter and plan templates", number: 228, state: "done" },
+          { label: "M2", title: "Asks carry their context", number: 229, state: "done" },
+          { label: "M3", title: "One work screen", number: 7, state: "in-progress" },
+          { label: "M4", title: "Milestone check-ins", number: 231, state: "in-progress" },
+        ],
+      },
+    ],
+    artifacts: [
+      {
+        id: "bbbbbbbbbbbb",
+        title: "Sketch: one work screen",
+        group: "short",
+        status: "for-review",
+        items: [7],
+      },
+    ],
+  },
+  "/fleet/items-home": {
+    repos: [
+      {
+        app: null,
+        chats: [
+          {
+            threadId: thread,
+            environmentId: null,
+            chat: "Dev platform",
+            app: null,
+            counts,
+            needsYou: [],
+            deploy: null,
+            lastAt: null,
+            crew: [
+              { thread: "h2", kind: "helper", item: 231, on: "Check-ins", state: "working" },
+              {
+                thread: "h1",
+                kind: "helper",
+                item: 7,
+                on: "Building the screen",
+                state: "working",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    totals: { needsYou: 0, test: 0, agent: 1, toDeploy: 0 },
+  },
+});
+
+it("with the one work screen on, opens with every slot closed to a line, at half width", async () => {
+  using _hub = hub(slotReads("slots-closed"));
+  flags.add(WORK_SCREEN_FLAG);
+  await page.viewport(480, 900);
+  await using screen = await show(talk, false, {
+    thread: "slots-closed",
+    details: "Charter: #226. Pilot plan M3.",
+  });
+  await expect
+    .element(screen.getByRole("link", { name: "Charter #226 Rework the feedback cycle" }))
+    .toBeVisible();
+  await expect.element(screen.getByText(/› M3 of 4/)).toBeVisible();
+  for (const [slot, line] of [
+    ["Waiting on you", /Nothing right now/],
+    ["The item", /./],
+    ["Milestone & charter", /M3 of 4 · M1 done · M2 done · M4 in progress/],
+    ["Artifacts", /Sketch · 1 for review/],
+    ["Agent & helpers", /1 helper working/],
+  ] as const) {
+    const button = screen.getByRole("button", { name: new RegExp(`^${slot}`) });
+    await expect.element(button).toHaveAttribute("aria-expanded", "false");
+    expect(button.element().textContent).toMatch(line);
+  }
+  expect(screen.container.querySelector('[aria-label="Thread"]')).toBeNull();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(480);
+  await shoot("work-screen-closed-480");
+});
+
+it("with the one work screen on, opens the charter, pages and helpers on a tap", async () => {
+  using _hub = hub(slotReads("slots-open"));
+  flags.add(WORK_SCREEN_FLAG);
+  await page.viewport(480, 1100);
+  await using screen = await show(talk, false, {
+    thread: "slots-open",
+    details: "Charter: #226.",
+  });
+  await screen.getByRole("button", { name: /^Milestone & charter/ }).click();
+  const charter = screen.getByRole("region", { name: "Milestone & charter" });
+  await expect.element(charter.getByText("One work screen (this one)")).toBeVisible();
+  await expect.element(charter.getByRole("link", { name: "Milestone check-ins" })).toBeVisible();
+  await screen.getByRole("button", { name: /^Artifacts/ }).click();
+  const pages = screen.getByRole("region", { name: "Artifacts" });
+  await expect
+    .element(pages.getByRole("link", { name: "Charter: Rework the feedback cycle" }))
+    .toBeVisible();
+  await expect.element(pages.getByText("For review")).toBeVisible();
+  await screen.getByRole("button", { name: /^Agent & helpers/ }).click();
+  const crew = screen.getByRole("region", { name: "Agent & helpers" });
+  await expect.element(crew.getByRole("link", { name: "Helper on this item" })).toBeVisible();
+  const rows = crew.element().querySelectorAll("li");
+  expect(rows[1]?.textContent).toMatch(/Building the screen/);
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(480);
+  await shoot("work-screen-context-480");
+});
+
+it("with the one work screen on, opens Waiting on you by itself and answers from there", async () => {
+  using sent = hub(slotReads("slots-ask"));
+  flags.add(WORK_SCREEN_FLAG);
+  await page.viewport(390, 844);
+  await using screen = await show([talk[1]!, question], true, { thread: "slots-ask" });
+  await expect.element(screen.getByText("1 for you")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^Waiting on you · 1/ }))
+    .toHaveAttribute("aria-expanded", "true");
+  await expect
+    .element(screen.getByRole("button", { name: /^The item/ }))
+    .toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText("Two files can't be read")).toBeVisible();
+  await screen.getByRole("button", { name: /^Flag them/ }).click();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  await shoot("work-screen-ask-390");
+  await screen.getByRole("button", { name: /^Waiting on you · 1/ }).click();
+  await expect.element(screen.getByLabelText("Message the agent")).toBeVisible();
+  expect(sent.posted.some((body) => body.op === "answer")).toBe(false);
 });

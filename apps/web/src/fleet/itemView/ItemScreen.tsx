@@ -33,6 +33,9 @@ import { changeWorkItems } from "../workItems/workItemsStore";
 import { AnswerStack } from "./AnswerStack";
 import { itemLines, itemThread, plainStart, type ThreadEntry } from "./itemScreen.logic";
 import { TestingSection } from "./Testing";
+import { CharterPlace, ContextSlots } from "./WorkSlotFolds";
+import { WORK_SCREEN_FLAG } from "./workSlots.logic";
+import { useReleaseFlag } from "../releaseFlags";
 
 /** What one item waits on Rigo for; its own name is left off, since it is the screen's subject. */
 function useItemWaiting(threadId: string, item: WorkItem, now: Date): ReadonlyArray<WaitingAsk> {
@@ -99,6 +102,55 @@ export function ItemScreen(props: {
     if (place >= 0 && place !== shown) onTurn?.(place);
   }, [place, shown, onTurn]);
   const folds = useFolds(item.id, ask === undefined);
+  const slots = useReleaseFlag(WORK_SCREEN_FLAG);
+  const waitingOpen = slots ? folds.open("waiting") : true;
+  const answers = ask ? (
+    <AnswerStack
+      flow
+      asks={asks}
+      turn={turn}
+      onFocus={setPicked}
+      threadId={threadId}
+      environmentId={props.environmentId}
+      phone={phone}
+      box={props.box}
+      onOpenScreen={props.onOpenScreen}
+      onScreenshot={props.onScreenshot}
+      onSaved={props.onSaved}
+      renderUnderAsk={props.renderUnderAsk}
+      buttonOf={buttonOf}
+    />
+  ) : null;
+  const story = (
+    <Fold
+      title="The story"
+      line={storyLine(item)}
+      open={folds.open("story")}
+      onToggle={() => folds.toggle("story")}
+    >
+      <Brief item={item} asks={asks} phone={phone} />
+    </Fold>
+  );
+  const testing = !item.general ? (
+    <div className="px-3.5 py-2.5">
+      <TestingSection
+        item={item}
+        now={now}
+        open={folds.open("testing")}
+        onToggle={() => folds.toggle("testing")}
+      />
+    </div>
+  ) : null;
+  const progress = (
+    <Fold
+      title="Progress"
+      line={itemLines(item, asks).stands}
+      open={folds.open("progress")}
+      onToggle={() => folds.toggle("progress")}
+    >
+      <Thread key={item.id} {...props} now={now} flow />
+    </Fold>
+  );
   return (
     <div
       data-item-screen=""
@@ -123,8 +175,13 @@ export function ItemScreen(props: {
                 <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
               ) : null}
             </h2>
-            <PlaceLine {...props} />
+            <PlaceLine {...props} slots={slots} />
           </div>
+          {slots && asks.length > 0 ? (
+            <span className="shrink-0 self-center rounded-full bg-warning/15 px-1.5 text-2xs leading-5 font-semibold text-warning-foreground">
+              {asks.length} for you
+            </span>
+          ) : null}
           {props.status}
           {props.menu}
         </div>
@@ -135,52 +192,67 @@ export function ItemScreen(props: {
           </p>
         )}
       </header>
-      {ask ? (
-        <AnswerStack
-          flow
-          asks={asks}
-          turn={turn}
-          onFocus={setPicked}
-          threadId={threadId}
-          environmentId={props.environmentId}
-          phone={phone}
-          box={props.box}
-          onOpenScreen={props.onOpenScreen}
-          onScreenshot={props.onScreenshot}
-          onSaved={props.onSaved}
-          renderUnderAsk={props.renderUnderAsk}
-          buttonOf={buttonOf}
-        />
-      ) : null}
+      {slots ? (
+        <div className="shrink-0 border-b">
+          <Fold
+            title={asks.length > 0 ? `Waiting on you · ${asks.length}` : "Waiting on you"}
+            line={asks.length > 0 ? "" : "Nothing right now"}
+            hot={asks.length > 0}
+            open={waitingOpen}
+            onToggle={() => folds.toggle("waiting")}
+          >
+            {answers ? (
+              <div className="-mx-3.5 -mb-3">{answers}</div>
+            ) : (
+              <p className="text-xs text-muted-foreground">Nothing is waiting on you here.</p>
+            )}
+          </Fold>
+        </div>
+      ) : (
+        answers
+      )}
       <div className="flex shrink-0 flex-col divide-y border-b">
-        <Fold
-          title="The story"
-          line={storyLine(item)}
-          open={folds.open("story")}
-          onToggle={() => folds.toggle("story")}
-        >
-          <Brief item={item} asks={asks} phone={phone} />
-        </Fold>
-        {!item.general ? (
-          <div className="px-3.5 py-2.5">
-            <TestingSection
+        {slots ? (
+          <>
+            <Fold
+              title="The item"
+              line={ask ? itemLines(item, asks).stands : `Next: ${itemLines(item, asks).next}`}
+              open={folds.open("item")}
+              onToggle={() => folds.toggle("item")}
+            >
+              <div className="-mx-3.5 -mb-3 flex flex-col divide-y border-t">
+                {story}
+                {testing}
+                {progress}
+              </div>
+            </Fold>
+            <ContextSlots
               item={item}
-              now={now}
-              open={folds.open("testing")}
-              onToggle={() => folds.toggle("testing")}
+              threadId={threadId}
+              environmentId={props.environmentId}
+              onOpenScreen={props.onOpenScreen}
+              renderFold={(key, title, line, body) => (
+                <Fold
+                  key={key}
+                  title={title}
+                  line={line}
+                  open={folds.open(key)}
+                  onToggle={() => folds.toggle(key)}
+                >
+                  {body}
+                </Fold>
+              )}
             />
-          </div>
-        ) : null}
-        <Fold
-          title="Progress"
-          line={itemLines(item, asks).stands}
-          open={folds.open("progress")}
-          onToggle={() => folds.toggle("progress")}
-        >
-          <Thread key={item.id} {...props} now={now} flow />
-        </Fold>
+          </>
+        ) : (
+          <>
+            {story}
+            {testing}
+            {progress}
+          </>
+        )}
       </div>
-      {ask ? null : <div className="shrink-0 px-3.5 py-2.5">{props.box}</div>}
+      {ask && waitingOpen ? null : <div className="shrink-0 px-3.5 py-2.5">{props.box}</div>}
     </div>
   );
 }
@@ -192,6 +264,7 @@ function PlaceLine(props: {
   readonly environmentId: string | null;
   readonly app: string | null;
   readonly phone: boolean;
+  readonly slots: boolean;
 }) {
   const threads = useVisibleThreadShells();
   const chat = threads.find((thread) => thread.id === props.threadId)?.title;
@@ -199,6 +272,13 @@ function PlaceLine(props: {
   return (
     <p className={cn("text-xs text-muted-foreground", props.phone && "min-w-0 flex-1 truncate")}>
       Work Item #{props.item.number}
+      {props.slots ? (
+        <CharterPlace
+          item={props.item}
+          threadId={props.threadId}
+          environmentId={props.environmentId}
+        />
+      ) : null}
       {props.app ? <TicketPlace app={props.app} threadId={props.threadId} /> : null}
       {chat ? (
         <>
@@ -551,13 +631,24 @@ function Pictures(props: { readonly ids: ReadonlyArray<string> }) {
   );
 }
 
-type FoldKey = "story" | "testing" | "progress";
+export type FoldKey =
+  | "story"
+  | "testing"
+  | "progress"
+  | "waiting"
+  | "item"
+  | "charter"
+  | "pages"
+  | "crew";
 const FOLDS_KEY = (itemId: string) => `fleet:item-folds:${itemId}`;
 
 function readFolds(itemId: string): Partial<Record<FoldKey, boolean>> {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(FOLDS_KEY(itemId)) ?? "{}");
-    return saved && typeof saved === "object" ? (saved as Partial<Record<FoldKey, boolean>>) : {};
+    if (!saved || typeof saved !== "object") return {};
+    // Waiting on you opens by itself whenever something waits; a close lasts this visit only.
+    const { waiting: _waiting, ...kept } = saved as Partial<Record<FoldKey, boolean>>;
+    return kept;
   } catch {
     return {};
   }
@@ -570,7 +661,8 @@ function readFolds(itemId: string): Partial<Record<FoldKey, boolean>> {
 function useFolds(itemId: string, nothingWaits: boolean) {
   const [all, setAll] = useState<Record<string, Partial<Record<FoldKey, boolean>>>>({});
   const mine = all[itemId] ?? readFolds(itemId);
-  const open = (key: FoldKey) => mine[key] ?? (key === "progress" && nothingWaits);
+  const open = (key: FoldKey) =>
+    mine[key] ?? ((key === "progress" && nothingWaits) || (key === "waiting" && !nothingWaits));
   const toggle = (key: FoldKey) => {
     const next = { ...mine, [key]: !open(key) };
     setAll((was) => ({ ...was, [itemId]: next }));
@@ -596,6 +688,8 @@ function Fold(props: {
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly children: ReactNode;
+  /** Something waits on him in it: its title in the warning color. */
+  readonly hot?: boolean;
 }) {
   return (
     <section aria-label={props.title}>
@@ -610,7 +704,14 @@ function Fold(props: {
             aria-hidden
             className={cn("size-3.5 shrink-0", props.open && "rotate-90")}
           />
-          <span className="font-semibold text-foreground">{props.title}</span>
+          <span
+            className={cn(
+              "shrink-0 font-semibold",
+              props.hot ? "text-warning-foreground" : "text-foreground",
+            )}
+          >
+            {props.title}
+          </span>
           <span className="min-w-0 truncate">{props.line}</span>
         </button>
       </h3>
