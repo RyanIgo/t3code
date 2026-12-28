@@ -46,6 +46,8 @@ import { Tip } from "../TipButton";
 import { settle } from "../settle";
 import { Field } from "../formParts";
 import { useScreenNow } from "../useScreenNow";
+import { useReleaseFlag } from "../releaseFlags";
+import { WORK_LINE_FLAG } from "../workItems/workLine";
 
 /** What Steer steers: a whole repo, or one of its chats. */
 export interface SteerTarget {
@@ -237,8 +239,11 @@ export function SteerBody({
   const chosen = kept
     .filter((entry) => entry.on && sendable(entry.chip))
     .map((entry) => entry.chip);
+  const twoButtons = useReleaseFlag(WORK_LINE_FLAG);
+  // Send now and Save for later are two buttons; the chips read as Send now until one is pressed.
   const current: SteerMode =
-    props.part?.mode ?? mode ?? (props.meta?.mode === "later" ? "later" : "realtime");
+    props.part?.mode ??
+    (twoButtons ? "realtime" : (mode ?? (props.meta?.mode === "later" ? "later" : "realtime")));
   const pickup = props.meta
     ? pickupLabel(nextPickup(props.meta.laterTime, props.meta.lastPickupAt, now), now)
     : null;
@@ -279,22 +284,24 @@ export function SteerBody({
     onCount?.(chosen.length);
   }, [onCount, chosen.length]);
 
-  const send = async () => {
+  const send = async (how: SteerMode = current) => {
     if (chosen.length === 0 || busy) return;
     setBusy(true);
     await settle(
       async () => {
-        const outcome = await run(current);
+        const outcome = await run(how);
         if (outcome.failed.length === 0) {
           toastManager.add({
             type: "success",
             title:
-              current === "later"
+              how === "later"
                 ? `Saved ${outcome.sent} for the pickup`
                 : `Sent ${outcome.sent} to ${props.chat?.name ?? props.app}`,
             ...(outcome.switched > 0
               ? {
-                  description: `${outcome.switched} chat${outcome.switched === 1 ? "" : "s"} switched to Later.`,
+                  description: twoButtons
+                    ? `${outcome.switched} chat${outcome.switched === 1 ? "" : "s"} paused.`
+                    : `${outcome.switched} chat${outcome.switched === 1 ? "" : "s"} switched to Later.`,
                 }
               : {}),
           });
@@ -393,7 +400,35 @@ export function SteerBody({
           until Friday"), answer ("front-end, ship it"), or tell an agent anything.
         </p>
       )}
-      {part ? null : (
+      {part ? null : twoButtons ? (
+        <>
+          <p className="text-xs text-muted-foreground">
+            Send now: the agents get it now. Save for later: held, no tokens used, until the chat's
+            daily pickup{pickup ? ` (${pickup})` : ""}; the chats it goes to are paused.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              size="xl"
+              variant="outline"
+              disabled={chosen.length === 0 || busy}
+              onClick={() => void send("later")}
+            >
+              Save for later
+            </Button>
+            <Button
+              size="xl"
+              disabled={chosen.length === 0 || busy}
+              onClick={() => void send("realtime")}
+            >
+              <SendIcon />
+              Send now{chosen.length > 0 ? ` (${chosen.length})` : ""}
+            </Button>
+          </div>
+          <Button variant="ghost" onClick={props.onClose}>
+            Cancel
+          </Button>
+        </>
+      ) : (
         <>
           <div className="flex flex-col gap-1">
             <span className="text-xs font-semibold text-muted-foreground uppercase">
@@ -421,7 +456,11 @@ export function SteerBody({
             <Button size="xl" variant="outline" onClick={props.onClose}>
               Cancel
             </Button>
-            <Button size="xl" disabled={chosen.length === 0 || busy} onClick={() => void send()}>
+            <Button
+              size="xl"
+              disabled={chosen.length === 0 || busy}
+              onClick={() => void send(current)}
+            >
               <SendIcon />
               {current === "later" ? "Save" : "Send now"}
               {chosen.length > 0 ? ` (${chosen.length})` : ""}

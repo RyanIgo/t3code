@@ -14,6 +14,8 @@ import {
 } from "../phoneRepos/SteerSheet";
 import type { SteerMode } from "../phoneRepos/steerSend";
 import { splitSteer } from "./desktopHomeData";
+import { useReleaseFlag } from "../releaseFlags";
+import { WORK_LINE_FLAG } from "../workItems/workLine";
 
 /**
  * Fleet fork: Steer, drawn in the desktop home's right-hand area. What was said is split by repo;
@@ -80,6 +82,7 @@ function PanelBody(props: {
   const [counts, setCounts] = useState<ReadonlyMap<number, number>>(new Map());
   const [results, setResults] = useState<ReadonlyArray<SteerPartResult>>([]);
   const [busy, setBusy] = useState(false);
+  const twoButtons = useReleaseFlag(WORK_LINE_FLAG);
   const handles = useRef(new Map<number, SteerPartHandle>());
   // A repo picked and nothing said yet: one part for that repo, to type into.
   const segments =
@@ -101,8 +104,9 @@ function PanelBody(props: {
     );
 
   /** One Send for every repo's part, in order; what went through leaves, failures stay. */
-  const sendAll = async () => {
+  const sendAll = async (how: SteerMode = mode) => {
     if (busy || ticked === 0) return;
+    setMode(how);
     setBusy(true);
     const done: SteerPartResult[] = [];
     const sentIn = new Set<number>();
@@ -110,7 +114,7 @@ function PanelBody(props: {
       const handle = handles.current.get(index);
       if (!handle || (counts.get(index) ?? 0) === 0) continue;
       try {
-        const result = await handle.send(mode);
+        const result = await handle.send(how);
         done.push(result);
         if (result.failed.length === 0) sentIn.add(index);
       } catch (error) {
@@ -146,7 +150,9 @@ function PanelBody(props: {
           }}
         />
       </div>
-      {results.length > 0 ? <SteerResults results={results} mode={mode} /> : null}
+      {results.length > 0 ? (
+        <SteerResults results={results} mode={mode} pausedWord={twoButtons} />
+      ) : null}
       {!text.trim() && !picked ? (
         <form
           className="flex flex-col gap-2"
@@ -224,6 +230,37 @@ function PanelBody(props: {
           <Button size="xl" onClick={props.onClose}>
             Done
           </Button>
+        ) : twoButtons ? (
+          <div className="flex flex-col gap-2 border-t pt-3">
+            <p className="text-xs text-muted-foreground">
+              Send now: the agents get it now. Save for later: held, no tokens used, until each
+              chat's daily pickup; the chats it goes to are paused.
+              {unpicked > 0
+                ? ` ${unpicked} part${unpicked === 1 ? " has" : "s have"} no repo yet and won't be sent.`
+                : ""}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                size="xl"
+                variant="outline"
+                disabled={ticked === 0 || busy}
+                onClick={() => void sendAll("later")}
+              >
+                Save for later
+              </Button>
+              <Button
+                size="xl"
+                disabled={ticked === 0 || busy}
+                onClick={() => void sendAll("realtime")}
+              >
+                <SendIcon />
+                Send now{ticked > 0 ? ` (${ticked})` : ""}
+              </Button>
+            </div>
+            <Button variant="ghost" onClick={props.onClose}>
+              Cancel
+            </Button>
+          </div>
         ) : (
           <div className="flex flex-col gap-2 border-t pt-3">
             <Segmented
@@ -264,6 +301,8 @@ function PanelBody(props: {
 function SteerResults(props: {
   readonly results: ReadonlyArray<SteerPartResult>;
   readonly mode: SteerMode;
+  /** A chat Save for later held reads as paused, not switched to Later. */
+  readonly pausedWord: boolean;
 }) {
   return (
     <ul
@@ -290,7 +329,7 @@ function SteerResults(props: {
                 ? `${result.sent > 0 ? " · " : ""}${result.failed.length} didn't go through, left below`
                 : ""}
               {result.switched > 0
-                ? ` · ${result.switched} chat${result.switched === 1 ? "" : "s"} switched to Later`
+                ? ` · ${result.switched} chat${result.switched === 1 ? "" : "s"} ${props.pausedWord ? "paused" : "switched to Later"}`
                 : ""}
             </span>
           </span>

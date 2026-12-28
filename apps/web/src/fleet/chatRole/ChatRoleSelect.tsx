@@ -13,9 +13,19 @@ import {
 import { type ChatRole, ROLE_CHOICES, chatRoleOf, plainLabel, roleHint } from "./chatRole";
 import { chatHref, linkClick } from "../fleetLinks";
 import { Tip } from "../TipButton";
+import { useReleaseFlag } from "../releaseFlags";
+import { modeForRole, WORK_LINE_FLAG } from "../workItems/workLine";
+import { changeWorkItems, freshWorkItems } from "../workItems/workItemsStore";
 import { useScreenNow } from "../useScreenNow";
 
 const PLAIN = "plain";
+
+/** A new type changes how the chat works, so the agent hears the matching mode word. */
+async function followRole(threadId: string, role: ChatRoleType | null) {
+  const { meta } = await freshWorkItems(threadId);
+  const mode = modeForRole(role, meta.mode);
+  if (mode !== null) await changeWorkItems(threadId, { op: "mode", mode });
+}
 
 /**
  * Fleet fork (#16): a chat's role on its repo as a dropdown — Front-end, Developer, Maintenance
@@ -28,12 +38,14 @@ function ChatRoleSelect(props: {
   readonly className?: string;
 }) {
   const [pending, setPending] = useState<ChatRoleType | null | undefined>(undefined);
+  const workLineOn = useReleaseFlag(WORK_LINE_FLAG);
   const current = pending === undefined ? props.role.role : pending;
   const change = (value: string) => {
     const role = value === PLAIN ? null : (value as ChatRoleType);
     if (role === props.role.role) return;
     setPending(role);
     void setChatRole(props.app, props.threadId, role)
+      .then(() => (workLineOn ? followRole(props.threadId, role) : undefined))
       .catch(failToast)
       .finally(() => setPending(undefined));
   };
