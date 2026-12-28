@@ -49,7 +49,7 @@ export function CharterArtifactsSlot(props: {
               </p>
               <ul className="flex flex-col">
                 {group.pages.map((page) => (
-                  <ArtifactRow key={page.key} page={page} stacked>
+                  <ArtifactRow key={page.key} page={page}>
                     {page.note ? (
                       <span
                         className={cn(

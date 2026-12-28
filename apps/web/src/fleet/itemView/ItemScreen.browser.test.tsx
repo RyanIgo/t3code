@@ -425,7 +425,7 @@ it("with the one work screen on, opens the charter, pages and helpers on a tap",
   await screen.getByRole("button", { name: /^Artifacts/ }).click();
   const pages = screen.getByRole("region", { name: "Artifacts" });
   await expect
-    .element(pages.getByRole("button", { name: "Charter: Rework the feedback cycle: Open" }))
+    .element(pages.getByRole("button", { name: /^Charter: Rework the feedback cycle/ }))
     .toBeVisible();
   await expect.element(pages.getByText("For review")).toBeVisible();
   await screen.getByRole("button", { name: /^Agent & helpers/ }).click();
@@ -497,10 +497,10 @@ it("with the one work screen on, lists the item's doc and sketch, in dark, on th
     const pages = screen.getByRole("region", { name: "Artifacts" });
     // The phone keeps one open action per page.
     await expect
-      .element(pages.getByRole("button", { name: "Charter and plan doc: Open" }))
+      .element(pages.getByRole("button", { name: /^Charter and plan doc/ }))
       .toBeVisible();
-    await expect.element(pages.getByRole("button", { name: "Sketch round 1: Open" })).toBeVisible();
-    expect(pages.element().querySelectorAll("button[aria-label$='Open here']")).toHaveLength(0);
+    await expect.element(pages.getByRole("button", { name: /^Sketch round 1/ })).toBeVisible();
+    expect(pages.element().querySelectorAll("button[aria-haspopup]")).toHaveLength(0);
     await expect.element(pages.getByText("marked")).toBeVisible();
     await screen.getByRole("button", { name: /^Milestone & charter/ }).click();
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);

@@ -101,57 +101,64 @@ const panel = (thread: string) => (
   />
 );
 
-it("lists the charter's doc and the item's sketch in the side bar, each opened either way", async () => {
+const rightClick = (target: Element, keyboard = false) => {
+  const box = target.getBoundingClientRect();
+  target.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+      clientX: keyboard ? 0 : box.left + 20,
+      clientY: keyboard ? 0 : box.top + box.height / 2,
+    }),
+  );
+};
+
+it("lists the charter's doc and the item's sketch in the side bar, one named button each", async () => {
   using sent = hub();
   // Half of a laptop window.
   await page.viewport(720, 900);
   await using screen = await render(panel("side-artifacts"));
   const slot = screen.getByRole("region", { name: "Charter & artifacts" });
   await expect.element(slot.getByText("Charter #226 Rework the feedback cycle")).toBeVisible();
-  // Every row has its two labelled buttons in view, in the same order.
-  const buttons = (name: string) =>
-    [...slot.element().querySelectorAll("li")]
-      .find((row) => row.textContent?.startsWith(name))
-      ?.querySelectorAll("button");
   // The item's sketch is listed once, under the item; its doc is the charter's, already above.
   await expect.element(slot.getByText("#230 M3 One work screen")).toBeVisible();
-  expect(slot.element().querySelectorAll("li")).toHaveLength(2);
-  expect([...(buttons("Sketch round 1") ?? [])].map((b) => b.textContent)).toEqual([
-    "Open here",
-    "Open in browser",
-  ]);
-  expect([...(buttons("Charter and plan doc") ?? [])].map((b) => b.textContent)).toEqual([
-    "Open here",
-    "Open in browser",
-  ]);
-  for (const button of slot.element().querySelectorAll("button[aria-label$='Open here']"))
-    expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+  const rows = slot.element().querySelectorAll("li");
+  expect(rows).toHaveLength(2);
+  // One button per page, its name (and the marked tag) on it; no other controls.
+  for (const row of rows) expect(row.querySelectorAll("button")).toHaveLength(1);
+  const sketch = slot.getByRole("button", { name: /^Sketch round 1/ });
+  expect(sketch.element().textContent).toMatch(/^Sketch round 1\s*marked$/);
   await shoot("side-slot-720");
 
-  // A sketch opened here, then sent to the browser panel from the page's header.
-  await slot.getByRole("button", { name: "Sketch round 1: Open here" }).click();
+  // A click opens it in the Work Item panel; its header sends it to the browser panel.
+  await sketch.click();
   const framed = screen.getByRole("region", { name: "Sketch round 1" });
-  await expect.element(framed.getByTitle("Sketch round 1")).toBeVisible();
   expect(framed.element().querySelector("iframe")?.getAttribute("src")).toBe(SKETCH);
   await expect.element(framed.getByRole("button", { name: "Close" })).toBeVisible();
-  await shoot("side-sketch-in-panel-720");
   await framed.getByRole("button", { name: "Open in browser" }).click();
   await vi.waitFor(() => expect(sent.opened).toEqual([SKETCH]));
-  await expect
-    .element(screen.getByRole("region", { name: "Sketch round 1" }))
-    .not.toBeInTheDocument();
 
-  // The Claude doc in the browser panel, then here; Close brings the item back.
-  await slot.getByRole("button", { name: "Charter and plan doc: Open in browser" }).click();
+  // A right-click offers the other ways.
+  rightClick(slot.getByRole("button", { name: /^Charter and plan doc/ }).element());
+  const menu = page.getByRole("menu");
+  for (const name of ["Open here", "Open in the browser panel", "Open in a new tab", "Copy link"])
+    await expect.element(menu.getByRole("menuitem", { name })).toBeVisible();
+  await shoot("side-menu-720");
+  await menu.getByRole("menuitem", { name: "Open in the browser panel" }).click();
   await vi.waitFor(() => expect(sent.opened).toEqual([SKETCH, DOC]));
-  await slot.getByRole("button", { name: "Charter and plan doc: Open here" }).click();
-  await expect.element(screen.getByText(/signs in on its own site/)).toBeVisible();
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+
+  // From the keyboard (Shift+F10 / the menu key fire the same event, with no pointer position).
+  rightClick(slot.getByRole("button", { name: /^Sketch round 1/ }).element(), true);
+  await page.getByRole("menuitem", { name: "Open here" }).click();
+  await expect.element(screen.getByRole("region", { name: "Sketch round 1" })).toBeVisible();
   await screen.getByRole("button", { name: "Close", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: /^Artifacts Charter/ })).toBeVisible();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(720);
 });
 
-it("keeps the item screen's Artifacts slot to the same two ways, in dark", async () => {
+it("gives the item screen's Artifacts slot the same named button and menu, in dark", async () => {
   using sent = hub();
   document.documentElement.classList.add("dark");
   try {
@@ -160,11 +167,13 @@ it("keeps the item screen's Artifacts slot to the same two ways, in dark", async
     await screen.getByRole("button", { name: /^Artifacts Charter/ }).click();
     const pages = screen.getByRole("region", { name: "Artifacts" });
     await shoot("side-dark-720");
-    await pages.getByRole("button", { name: "Sketch round 1: Open in browser" }).click();
+    rightClick(pages.getByRole("button", { name: /^Sketch round 1/ }).element());
+    await expect.element(page.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+    await shoot("side-dark-menu-720");
+    await page.getByRole("menuitem", { name: "Open in the browser panel" }).click();
     await vi.waitFor(() => expect(sent.opened).toEqual([SKETCH]));
-    await pages.getByRole("button", { name: "Sketch round 1: Open here" }).click();
+    await pages.getByRole("button", { name: /^Sketch round 1/ }).click();
     await expect.element(screen.getByRole("region", { name: "Sketch round 1" })).toBeVisible();
-    await shoot("side-dark-open-here-720");
   } finally {
     document.documentElement.classList.remove("dark");
   }

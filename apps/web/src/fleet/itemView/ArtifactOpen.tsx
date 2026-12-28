@@ -1,7 +1,10 @@
-import { createContext, use } from "react";
+import { createContext, use, useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import { cn } from "~/lib/utils";
+import { Menu, MenuItem, MenuPopup, MenuSeparator } from "~/components/ui/menu";
+import { toastManager } from "~/components/ui/toast";
+
+import { Tip } from "../TipButton";
 
 import { defaultPlace, type SlotPage } from "./workSlots.logic";
 
@@ -19,59 +22,74 @@ export const ArtifactOpenContext = createContext<ArtifactOpener | null>(null);
 
 const absolute = (href: string) => new URL(href, window.location.origin).href;
 
-/** The two ways to open a page, always in this order. */
-const PLACES = [
-  { label: "Open here", here: true },
-  { label: "Open in browser", here: false },
-] as const;
+type MenuAnchor = Element | { readonly getBoundingClientRect: () => DOMRect };
 
 /**
- * One page as a row: its name, then two labelled buttons: Open here (the Work Item panel) and
- * Open in browser (the browser panel); `stacked` puts them one under the other, full width, for the
- * narrow side bar. Without the panel's opener (the phone, the hub's item page): one Open button.
+ * One page as one button showing its name: a click opens it in the Work Item panel; a right-click
+ * (or Shift+F10 / the menu key) offers the other ways: here, the browser panel, a new tab, its
+ * link. Without the panel's opener (the phone, the hub's item page) a click opens it through
+ * `onOpen`, or in a new tab, and there is no menu.
  */
 export function ArtifactRow(props: {
   readonly page: SlotPage;
   readonly onOpen?: ((url: string) => void) | undefined;
-  readonly className?: string;
-  readonly stacked?: boolean;
   readonly children?: React.ReactNode;
 }) {
   const opener = use(ArtifactOpenContext);
   const { page } = props;
   const url = absolute(page.href);
+  const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
+  const newTab = () => window.open(url, "_blank", "noopener");
+  const open = () => {
+    if (opener) opener.inPanel(page);
+    else if (props.onOpen) props.onOpen(url);
+    else newTab();
+  };
+  const copy = () =>
+    void navigator.clipboard.writeText(url).then(
+      () => toastManager.add({ type: "success", title: "Link copied" }),
+      () => toastManager.add({ type: "error", title: "Couldn't copy the link" }),
+    );
+  const button = (
+    <button
+      type="button"
+      aria-haspopup={opener ? "menu" : undefined}
+      onClick={open}
+      onContextMenu={(event) => {
+        if (!opener) return;
+        event.preventDefault();
+        const { clientX: x, clientY: y } = event;
+        // From the keyboard the event has no pointer position: open it under the row.
+        setAnchor(
+          x === 0 && y === 0
+            ? event.currentTarget
+            : { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) },
+        );
+      }}
+      className="flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-start text-xs hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+    >
+      <span className="min-w-0 flex-1 truncate font-medium text-info">{page.title}</span>
+      {props.children}
+    </button>
+  );
   return (
-    <li className={cn("flex min-w-0 flex-col gap-1 py-1 text-xs", props.className)}>
-      <span className="flex min-w-0 items-baseline gap-1.5">
-        <span className="min-w-0 flex-1 truncate font-medium">{page.title}</span>
-        {props.children}
-      </span>
-      <span className={props.stacked ? "grid gap-1" : "flex flex-wrap gap-1.5"}>
-        {opener ? (
-          PLACES.map((place) => (
-            <Button
-              key={place.label}
-              size="sm"
-              variant="outline"
-              aria-label={`${page.title}: ${place.label}`}
-              onClick={() => (place.here ? opener.inPanel(page) : opener.inBrowser(url))}
-            >
-              {place.label}
-            </Button>
-          ))
-        ) : (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={`${page.title}: Open`}
-            onClick={() =>
-              props.onOpen ? props.onOpen(url) : window.open(url, "_blank", "noopener")
-            }
-          >
-            Open
-          </Button>
-        )}
-      </span>
+    <li className="flex min-w-0">
+      {opener ? (
+        <Tip tip="Opens here. Right-click for other ways to open it.">{button}</Tip>
+      ) : (
+        button
+      )}
+      {opener ? (
+        <Menu open={anchor !== null} onOpenChange={(next) => (next ? null : setAnchor(null))}>
+          <MenuPopup anchor={anchor} align="start" side="bottom" sideOffset={2}>
+            <MenuItem onClick={() => opener.inPanel(page)}>Open here</MenuItem>
+            <MenuItem onClick={() => opener.inBrowser(url)}>Open in the browser panel</MenuItem>
+            <MenuItem onClick={newTab}>Open in a new tab</MenuItem>
+            <MenuSeparator />
+            <MenuItem onClick={copy}>Copy link</MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : null}
     </li>
   );
 }
