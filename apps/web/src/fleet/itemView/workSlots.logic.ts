@@ -183,8 +183,11 @@ const toneOf = (status: string | null): SlotPage["tone"] =>
 
 /** A plain name for a link a Work Item carries. */
 function linkTitle(link: string, onCharter: boolean, artifacts: ChatArtifacts): string {
-  const page = artifacts.artifacts.find((entry) => entry.id === pageId(link));
+  const id = pageId(link);
+  const page = artifacts.artifacts.find((entry) => entry.id === id);
   if (page) return page.title;
+  const charter = id ? artifacts.charters.find((entry) => entry.page === id) : undefined;
+  if (charter) return `Charter: ${charter.title}`;
   if (/^https:\/\/claude\.ai\/artifact\//.test(link))
     return onCharter ? "Charter and plan doc" : "Doc";
   try {
