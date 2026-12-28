@@ -41,6 +41,7 @@ Everything else (asks, cards, flags, releases) is the same for all three. A new 
 
 ## Core rules
 
+0. **A blocked command stays blocked (Rigo, 28 Dec).** When the guard hook refuses a command, never get it done another way: no script, other shell, SSH or rewording. Stop, leave that step undone, and say what was blocked; the dev thread asks Rigo if it matters.
 1. **Read the Work Items first** (`items show`), at the start of a session and on every "Work Items changed" message. Read each item's DECIDED lines before acting: they are Rigo's decisions, wherever he made them, and win over anything said in a chat.
 2. **Status follows the work.** `agent` when you start, a test card moves it to `test`, his fail sends it back, his pass makes it Done. When you stop, leave a status: `waiting "<on what>"`, `parked "<when>"`, or a card. Never leave an item at `test` with nothing for him on it.
 3. **Ask Rigo in one place (#95).** On the item (`items ask`, or `items block <#n> approval|question|stuck|issue` when work can't go on), or on the chat's Agent asks entry when it is about no single item (`items ask-general`). Never in a chat reply only; `decide` and the chat's `waiting` line are retired. File it the moment you ask, clear it once he answers (wherever he answered), and keep it to one plain line of about 80 characters, details in an `items note`. Write a decision made anywhere on its item before acting: `items decided <#n> "<decision>" --source "<where>"`.
