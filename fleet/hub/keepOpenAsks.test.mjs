@@ -5,9 +5,8 @@ import { changeItems, emptyItems, openChatAsks } from "./workItems.mjs";
 // A chat keeps its 20 newest asks, but an ask still waiting on Rigo is never dropped.
 const DEV = "dev-thread-0001";
 const at = (minute) => `2026-12-28T17:${String(minute).padStart(2, "0")}:00.000Z`;
-const on = { keepOpenAsks: true };
 
-function run(state, body, minute, role, hubFlags = on) {
+function run(state, body, minute, role) {
   return changeItems(state, body, {
     at: at(minute),
     by: role === "rigo" ? "Rigo" : "agent",
@@ -17,7 +16,6 @@ function run(state, body, minute, role, hubFlags = on) {
     role,
     repo: "cfevans/t3code",
     proof: { error: "no health page", unchecked: true },
-    hubFlags,
   });
 }
 
@@ -73,12 +71,5 @@ describe("asks waiting on Rigo stay on his list (#238)", () => {
     );
     const { state } = run(start, { op: "chat-asks", questions: ["One more?"] }, 4, "dev");
     expect(openChatAsks(state)).toHaveLength(22);
-  });
-
-  it("with the flag off, the list keeps the 20 newest as before", () => {
-    const { state: start, allow } = withOpenAllow();
-    start.chatAsks.push(...answered(20, 0));
-    const { state } = run(start, { op: "chat-asks", questions: ["Pick a colour?"] }, 4, "dev", {});
-    expect(state.chatAsks.some((ask) => ask.id === allow.id)).toBe(false);
   });
 });

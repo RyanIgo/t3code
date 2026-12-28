@@ -1467,7 +1467,6 @@ function changeItemsOnce(current, body, context) {
         proof,
         repo,
         background: proposal ? proposalBackground(state, body) : null,
-        keepOpen: hubFlags.keepOpenAsks === true,
       });
     if (op === "auditor-request") {
       // Rigo's own: the chat named (or, from his Allow, the chat that asked) becomes the auditor.
@@ -3081,8 +3080,7 @@ export function deployMessage(state, deploy) {
 const MAX_CHAT_ASKS = 20;
 
 /** A chat's asks held to MAX_CHAT_ASKS, oldest answered dropped first; an open one never. */
-function trimChatAsks(asks, keepOpen) {
-  if (!keepOpen) return asks.slice(-MAX_CHAT_ASKS);
+function trimChatAsks(asks) {
   let extra = asks.length - MAX_CHAT_ASKS;
   if (extra <= 0) return asks;
   return asks.filter((ask) => !(ask.answeredAt && extra-- > 0));
@@ -3198,11 +3196,7 @@ function addWhere(state, body, { id, at }) {
  * #93: an op an agent may run only with Rigo's OK. It waits as an Allow / Decline ask on his
  * Needs you list (a chat ask carrying the op); it runs, as his, when he taps Allow.
  */
-function askRigoFirst(
-  state,
-  body,
-  { at, id, actor, item, proof, repo, background = null, keepOpen = false },
-) {
+function askRigoFirst(state, body, { at, id, actor, item, proof, repo, background = null }) {
   state.chatAsks ??= [];
   const pendingBody =
     body.op === "auditor-request" ? { ...body, thread: actor ?? body.thread } : { ...body };
@@ -3245,7 +3239,7 @@ function askRigoFirst(
     ...(fields.item ? { item: fields.item } : {}),
     ...(background ? { background } : {}),
   };
-  state.chatAsks = trimChatAsks([...state.chatAsks, entry], keepOpen);
+  state.chatAsks = trimChatAsks([...state.chatAsks, entry]);
   touch(state, null, at, "agent");
   return { state, pending: entry };
 }
@@ -3307,10 +3301,7 @@ function changeChatAsks(state, body, context) {
       .filter((text) => !settledAlready(text, state, at))
       .map((text, index) => ({ id: `${id}-${index}`, text, at, answeredAt: null }));
     if (added.length === 0) return { state };
-    state.chatAsks = trimChatAsks(
-      [...state.chatAsks, ...added],
-      context.hubFlags?.keepOpenAsks === true,
-    );
+    state.chatAsks = trimChatAsks([...state.chatAsks, ...added]);
     touch(state, null, at, by);
     return { state };
   }
