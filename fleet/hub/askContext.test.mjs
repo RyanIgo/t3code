@@ -9,7 +9,7 @@ import { ticketOnYou } from "./ticketAsk.mjs";
 import { changeItems, emptyItems } from "./workItems.mjs";
 
 const AT = "2026-12-27T10:00:00.000Z";
-const on = { askContext: true, askContextRules: true };
+const on = { askContextRules: true };
 const run = (state, body, extra = {}) =>
   changeItems(state, body, { at: AT, by: "agent", id: "q1", hubFlags: on, ...extra });
 const made = (state, body) => {
@@ -128,20 +128,12 @@ describe("context lines on everything that reaches Rigo (#229)", () => {
     expect(whereItSits(null, [], { general: true })).toMatch(/Agent asks/);
   });
 
-  it("refuses nothing while only the item's flag is on: older desk tools send no context", () => {
-    const result = run(withMilestone(), ask({ background: undefined, why: undefined }), {
-      hubFlags: { askContext: true },
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.state.items[1].comments.at(-1).background[0]).toMatch(/^Where it sits/);
-  });
-
-  it("asks as before with the flag off", () => {
+  it("refuses nothing while the rule's flag is off: older desk tools send no context", () => {
     const result = run(withMilestone(), ask({ background: undefined, why: undefined }), {
       hubFlags: {},
     });
     expect(result.error).toBeUndefined();
-    expect(result.state.items[1].comments.at(-1).background).toBeUndefined();
+    expect(result.state.items[1].comments.at(-1).background[0]).toMatch(/^Where it sits/);
   });
 
   it("a status (--type info) needs no context", () => {
@@ -198,28 +190,12 @@ describe("the Front-end agent only proposes items (#229)", () => {
     const result = run({ ...emptyItems(), record: "Precon|developer" }, create, { role: "dev" });
     expect(result.state.items).toHaveLength(1);
   });
-
-  it("the Front-end agent creates as before with the flag off", () => {
-    const result = run(frontEnd(), create, { role: "dev", hubFlags: {} });
-    expect(result.state.items).toHaveLength(1);
-  });
 });
 
-describe("its flags", () => {
-  it("are on in the preview, off on live until released", () => {
-    expect(hubFlags({ environment: "preview" })).toMatchObject({
-      askContext: true,
-      askContextRules: true,
-    });
-    expect(hubFlags({ flags: { flags: {} } })).toMatchObject({
-      askContext: false,
-      askContextRules: false,
-    });
-  });
-
-  it("the refusal has its own flag, held until every machine has the new desk tool", () => {
-    const flags = { flags: { "77167126df2c": { stage: "everyone" } } };
-    expect(hubFlags({ flags })).toMatchObject({ askContext: true, askContextRules: false });
+describe("its refusal's flag", () => {
+  it("is on in the preview, off on live until every machine has the new desk tool", () => {
+    expect(hubFlags({ environment: "preview" }).askContextRules).toBe(true);
+    expect(hubFlags({ flags: { flags: {} } }).askContextRules).toBe(false);
   });
 });
 

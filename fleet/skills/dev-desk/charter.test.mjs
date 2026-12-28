@@ -58,15 +58,6 @@ describe("charters", () => {
     expect(isCharter({ details: off })).toBe(false);
   });
 
-  it("the prompt cuts work into 2-3 hour milestones Rigo can check, in plain words", () => {
-    const text = charterPrompt("Precon split", { chat });
-    expect(text).toContain("about 2-3 hours of agent work");
-    expect(text).toContain("no file names, commands or code");
-    expect(text).toContain(`items add feature "Charter: Precon split"`);
-    expect(text).toContain(`items skeptic <charter number> --chat ${chat}`);
-    expect(text).toContain("Assumptions, concerns, clarifications:");
-  });
-
   it("measures agent time to the merge and review time from card to result", () => {
     expect(milestoneTimes(m1)).toEqual({ agent: 2.5, review: 1 });
     expect(milestoneTimes({ comments: [] })).toEqual({ agent: null, review: null });
@@ -102,8 +93,8 @@ describe("charters", () => {
     expect(onMilestone).toContain(`items note 5 "Skeptic:`);
   });
 
-  it("#228: the shaped prompt gives the ten parts, the outcome left for Rigo, and the plan", () => {
-    const text = charterPrompt("Precon split", { chat, shape: true });
+  it("#228: the prompt gives the ten parts, the outcome left for Rigo, and the plan", () => {
+    const text = charterPrompt("Precon split", { chat });
     expect(CHARTER_PARTS).toHaveLength(10);
     for (const part of CHARTER_PARTS) expect(text).toContain(part);
     expect(text).toContain("Outcome: (Rigo writes this");
@@ -132,7 +123,6 @@ describe("charters", () => {
       expect(text).toContain(part);
     expect(text).toContain("Claude doc");
     expect(text).toContain(`items charter <n> add "<X>" --to M3`);
-    expect(charterPrompt("Precon split", { chat })).not.toContain("Why now:");
   });
 
   it("#228: a scope add is a dated proposed line under Scope adds, with its schedule effect", () => {

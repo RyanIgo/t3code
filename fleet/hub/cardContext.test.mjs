@@ -35,7 +35,7 @@ it("a question on Agent asks carries its background", () => {
   );
   expect(error).toBeUndefined();
   expect(state.generalAsks.comments[0]).toMatchObject({
-    background: ["Both reads fail partway."],
+    background: ["Where it sits: this chat's Agent asks (no one item)", "Both reads fail partway."],
     rec: "Flag them",
   });
 });

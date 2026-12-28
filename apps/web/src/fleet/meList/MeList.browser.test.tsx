@@ -423,7 +423,6 @@ it("counts a sketch in Your turn's number and on the All and Test chips alike", 
 
 it("goes to a card's work item page from the line above it, on the phone too (#225)", async () => {
   using _stub = await hub([CHOICES], []);
-  flags.add("fb399cfc7faa");
   await using screen = await render(list(false));
   const rows = screen.getByRole("list", { name: "Your turn" }).getByRole("listitem");
   await rows

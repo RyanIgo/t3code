@@ -1372,8 +1372,7 @@ export function changeItems(current, body, context) {
   if (body.keepRaised === true && !isAgent(context?.by)) keepRaised(current, result.item, body.op);
   // Allow asks: a question let through because the hub links its commits carries those links.
   if (isAgent(context?.by)) addBuiltLinks(result.state, body, context);
-  if (isAgent(context?.by) && context.hubFlags?.askContext === true && needsContext(body))
-    addWhere(result.state, body, context);
+  if (isAgent(context?.by) && needsContext(body)) addWhere(result.state, body, context);
   // "Already answered" writes its own line.
   if (body.op === "ask-settled") return result;
   recordHistory(current, result.state, body, context);
@@ -1451,10 +1450,7 @@ function changeItemsOnce(current, body, context) {
     if (verdict?.error) return { error: verdict.error };
     // The Front-end agent only proposes items; Rigo's Allow creates one.
     const proposal =
-      hubFlags.askContext === true &&
-      op === "create" &&
-      role !== "rigo" &&
-      String(state.record ?? "").split("|")[1] === "frontend";
+      op === "create" && role !== "rigo" && String(state.record ?? "").split("|")[1] === "frontend";
     // A proposal says what led to it; the hub builds what Allow starts.
     const unled =
       proposal && hubFlags.askContextRules === true
@@ -2501,7 +2497,7 @@ function changeItemsOnce(current, body, context) {
       if (unexplained) return { error: unexplained };
       Object.assign(test, cardContext(body));
       if (body.changes) test.changes = clip(body.changes, 300);
-      if (hubFlags.askContext === true) withWhere(test, whereItSits(item, state.items));
+      withWhere(test, whereItSits(item, state.items));
       test.editedAt = at;
     }
     settleStatus(item);
@@ -3782,7 +3778,7 @@ export function forYouView(item) {
   };
 }
 
-export function itemsView(state, { charterShape = false } = {}) {
+export function itemsView(state) {
   const current = state ?? emptyItems();
   const agentSeen = current.agentSeen ?? 0;
   return {
@@ -3808,7 +3804,7 @@ export function itemsView(state, { charterShape = false } = {}) {
     lastPickupAt: current.lastPickupAt ?? null,
     items: (current.items ?? []).map((item) => ({
       ...viewItem(current, item, agentSeen),
-      ...(charterShape ? { milestone: milestoneOf(item, current.items) } : {}),
+      milestone: milestoneOf(item, current.items),
     })),
     // #90: the pinned Agent asks entry (null until an agent files a question there).
     asks: current.generalAsks ? viewItem(current, current.generalAsks, agentSeen) : null,

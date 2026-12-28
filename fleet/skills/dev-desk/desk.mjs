@@ -1691,9 +1691,7 @@ async function items(sub, allArgs) {
     if (sub === "charter" && !item) {
       const feature = positional.join(" ").trim();
       if (!feature) fail(usage);
-      return say(
-        charterPrompt(feature, { chat, shape: answer.body.hubFlags?.charterShape === true }),
-      );
+      return say(charterPrompt(feature, { chat }));
     }
     if (!item) fail(`No item ${ref} in this chat.\n${usage}`);
     const charterOf = (entry) =>
@@ -1723,8 +1721,6 @@ async function items(sub, allArgs) {
     }
     if (positional[1] === "add") {
       // A scope add lands as a proposed line in the plan; Rigo accepts, moves or drops it.
-      if (answer.body.hubFlags?.charterShape !== true)
-        fail("Scope adds come with release flag ec820743c945, not on for this hub yet.");
       const what = positional.slice(2).join(" ").trim();
       if (!what || !/^M\d+$/.test(options.to ?? ""))
         fail(`items charter <#n> add "<what>" --to M<n> --effect "<schedule effect>"\n${usage}`);

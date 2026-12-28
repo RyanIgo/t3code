@@ -4,7 +4,6 @@ import { Button } from "~/components/ui/button";
 
 import { useOpenItem } from "../desktopHome/desktopParts";
 import { chatName } from "../phoneNeeds/phoneNeedsData";
-import { useReleaseFlag } from "../releaseFlags";
 import { Linked } from "../workItems/LinkedText";
 import { type CardOpeners, EntryCard } from "./EntryCard";
 import { TURN_LABEL, type TurnRow } from "./yourTurn.logic";
@@ -19,7 +18,6 @@ export function YourTurnList(props: {
   readonly openKey: string | null;
   readonly openers: CardOpeners;
 }) {
-  const placeOpens = useReleaseFlag("fb399cfc7faa");
   // Always the item's own page, where the decision is made; never the phone's pop-up.
   const goToItem = useOpenItem();
   if (props.rows.length === 0)
@@ -37,7 +35,7 @@ export function YourTurnList(props: {
     >
       {props.rows.map((row) => (
         <li key={row.key} className="flex min-w-0 flex-col gap-1">
-          {placeOpens && row.card?.item && row.card.item.number > 0 && row.card.threadId ? (
+          {row.card?.item && row.card.item.number > 0 && row.card.threadId ? (
             <button
               type="button"
               className="flex items-start gap-1 px-1 text-left text-xs leading-snug wrap-anywhere text-muted-foreground hover:text-foreground hover:underline"

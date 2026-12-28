@@ -94,38 +94,9 @@ export function withScopeAdd(details, line) {
   return [...lines.slice(0, end), line, ...lines.slice(end)].join("\n");
 }
 
-/** The dev thread's instructions for drafting a charter for one long-term feature. */
-export function charterPrompt(feature, { chat, shape = false } = {}) {
+/** The dev thread's instructions for drafting a charter: its ten parts with the plan under it, the outcome left for Rigo. */
+export function charterPrompt(feature, { chat } = {}) {
   const at = `--chat ${chat}`;
-  if (shape) return shapedCharterPrompt(feature, at);
-  return [
-    `Charter the feature: ${feature}`,
-    "Goal: one page Rigo reads in two minutes, then milestones an agent works through with three check-ins for him a day (9:00, 12:30, 4:00).",
-    "",
-    "Steps:",
-    "1. Read the repo's CLAUDE.md, its page (objectives, backlog) and the code the feature touches.",
-    "2. Draft the charter below in plain words a manager reads: no file names, commands or code.",
-    "3. Cut the work into milestones of about 2-3 hours of agent work, each ending in something Rigo can check (a test card, or a check for plumbing). Estimate each in hours.",
-    `4. Save it: ${DESK} add feature "Charter: ${feature}" --details "<the charter>" --status sorted ${at}`,
-    `5. Add each milestone as its own item, its details starting with "Charter: #<charter number>": ${DESK} add feature "M1 <name>" --details "Charter: #<n>\\n<what it delivers>" ${at}. Plan each one with items plan when you start it.`,
-    `6. Start the skeptic on the charter as a background child, prompted with exactly: ${DESK} skeptic <charter number> ${at}`,
-    `7. Then ask Rigo to approve it, with the skeptic's open points in --background: ${DESK} ask <charter number> "Approve the charter for ${feature}?" "Approve: start M1" "Change it: say what" --rec "Approve" ${at}`,
-    "",
-    "The charter (its first line exactly as shown):",
-    CHARTER_MARK,
-    "Outcome: <what becomes true for the people who use it, one or two sentences>",
-    "In scope: <the parts>",
-    "Out of scope: <what this does not do, and when it might>",
-    "Milestones: M1 <name> (~<hours>h) | M2 <name> (~<hours>h) | ...",
-    "Assumptions, concerns, clarifications: <a few short lines; this is the risk list>",
-    "Definitions: <the terms and rules every agent on this charter works by, as Term: meaning | Rule · <name>: what it says>",
-    "",
-    `Status at any time: ${DESK} charter <n> status ${at}. Off: ${DESK} charter <n> off ${at} (every item stays a normal Work Item).`,
-  ].join("\n");
-}
-
-/** The charter in its ten parts with the plan under it, the outcome left for Rigo. */
-function shapedCharterPrompt(feature, at) {
   return [
     `Charter the feature: ${feature}`,
     "Goal: a one-page charter Rigo reads in two minutes, then a plan of 2-3 hour milestones an agent works through, with three check-ins for him a day.",

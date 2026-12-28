@@ -18,11 +18,6 @@ export const HUB_FLAG_IDS = {
   // Test cards without an exact screen or a check are refused. Its own flag, not its item's: it
   // goes on only once every machine has the desk.mjs that checks cards.
   cardRules: "aa01bc03123c_rules",
-  // Each item's data names its milestone and charter.
-  charterShape: "ec820743c945",
-  // Asks, reviews and test cards carry their context lines, and the
-  // Front-end agent only proposes items.
-  askContext: "77167126df2c",
   // Refuses an ask, review or test card without its context lines. Its own flag, like cardRules:
   // on only once every machine has the desk.mjs that sends them.
   askContextRules: "77167126df2c_rules",
@@ -32,7 +27,7 @@ export const HUB_FLAG_IDS = {
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */
-export const SHIPPED_FLAGS = { nextRelease: true };
+export const SHIPPED_FLAGS = { nextRelease: true, charterShape: true };
 
 /**
  * Whether flag `id` is on for this hub.

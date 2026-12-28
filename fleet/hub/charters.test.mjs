@@ -12,7 +12,6 @@ import {
   planCheckin,
   plannedCheckIn,
 } from "./charters.mjs";
-import { hubFlags } from "./hubFlags.mjs";
 import { itemsView } from "./workItems.mjs";
 
 const DEV = "thread:dev-0001";
@@ -140,16 +139,12 @@ describe("#228: each item names its milestone and charter", () => {
     expect(milestoneOf(items[2], items)).toBe(null);
   });
 
-  it("is in the hub's item data only with the flag on", () => {
-    const state = { items };
-    expect(itemsView(state, { charterShape: true }).items.map((i) => i.milestone)).toEqual([
+  it("is in the hub's item data", () => {
+    expect(itemsView({ items }).items.map((i) => i.milestone)).toEqual([
       null,
       { label: "M1", charter: { number: 4, title: "Charter: Precon split" } },
       null,
     ]);
-    expect(itemsView(state).items.every((i) => !("milestone" in i))).toBe(true);
-    expect(hubFlags({ environment: "preview" }).charterShape).toBe(true);
-    expect(hubFlags({ flags: { flags: {} } }).charterShape).toBe(false);
   });
 });
 
