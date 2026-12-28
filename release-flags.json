@@ -62,7 +62,7 @@
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
     },
     "0e167dfcad94-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "One doc button per chat: named for the chat's living doc (Pages without one), opens it beside the chat with tabs for its parts, Pages and private My notes; full screen on the phone",
       "item": "#237 M10 One artifact button per chat: one click opens the chat's living doc to review its parts"
     }
