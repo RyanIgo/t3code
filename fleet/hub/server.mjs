@@ -76,6 +76,15 @@ import { repoCompare, savedRepoOrder, setRepoOrder } from "./repoOrder.mjs";
 import { isTailnetUrl, pingApp } from "./appPing.mjs";
 import { IMAGE_ID, IMAGE_MIME, MAX_IMAGE_BYTES, sniffImage } from "./pageImages.mjs";
 import { artifactResponse } from "./artifactRoute.mjs";
+import { docPage } from "./docPage.mjs";
+import {
+  cleanAuthor,
+  cleanTabs,
+  editTab,
+  restoredTabs,
+  versionRecord,
+  versionSummary,
+} from "./livingDocs.mjs";
 import {
   deliveryJobs,
   deliveryTarget,
@@ -743,7 +752,10 @@ const MAX_NOTE = 4000;
 
 const isGuestPath = (pathname) =>
   /^\/a\/[a-z0-9]{12}$/.test(pathname) ||
-  /^\/fleet\/artifacts\/[a-z0-9]{12}(?:\/(?:state|submit|files))?$/.test(pathname) ||
+  /^\/fleet\/artifacts\/[a-z0-9]{12}(?:\/(?:state|submit|files|events|versions|restore))?$/.test(
+    pathname,
+  ) ||
+  /^\/fleet\/artifacts\/[a-z0-9]{12}\/versions\/\d{1,9}$/.test(pathname) ||
   /^\/fleet\/artifacts\/[a-z0-9]{12}\/files\/[a-f0-9]{18}\.(?:png|jpg|gif|webp|heic)$/.test(
     pathname,
   ) ||
@@ -775,7 +787,64 @@ async function writeArtifact(artifact) {
     updatedAt: artifact.updatedAt,
   });
   broadcast("sheets", { id: artifact.id });
+  if (artifact.kind === "doc") docChanged(artifact);
   statusChanged();
+}
+
+// Living docs: each open doc page listens on its own stream and re-reads on "version".
+const docListeners = new Map();
+function docChanged(doc) {
+  const last = doc.versions?.at(-1);
+  const line = `event: version\ndata: ${JSON.stringify({ version: doc.version, tab: last?.tab ?? null })}\n\n`;
+  for (const res of docListeners.get(doc.id) ?? []) res.write(line);
+}
+function handleDocEvents(id, req, res) {
+  res.writeHead(200, {
+    ...CORS,
+    "content-type": "text/event-stream",
+    "cache-control": "no-store, no-transform",
+    "x-accel-buffering": "no",
+  });
+  res.write("retry: 5000\nevent: hello\ndata: {}\n\n");
+  const set = docListeners.get(id) ?? new Set();
+  docListeners.set(id, set);
+  set.add(res);
+  const beat = setInterval(() => res.write("event: beat\ndata: {}\n\n"), BEAT_MS);
+  req.on("close", () => {
+    clearInterval(beat);
+    set.delete(res);
+    if (set.size === 0) docListeners.delete(id);
+  });
+}
+
+const docVersionsDir = (id) => NodePath.join(ARTIFACT_DIR, `${id}-versions`);
+async function readDocVersion(id, version) {
+  try {
+    return JSON.parse(
+      await NodeFSP.readFile(NodePath.join(docVersionsDir(id), `${version}.json`), "utf8"),
+    );
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** A doc's new version: its own file first (whole, for import as-is), then the doc itself. */
+async function writeDocVersion(doc, change) {
+  const record = versionRecord(doc, change);
+  const dir = docVersionsDir(doc.id);
+  await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+  const file = NodePath.join(dir, `${doc.version}.json`);
+  const tmp = `${file}.${process.pid}.tmp`;
+  await NodeFSP.writeFile(tmp, JSON.stringify(record), { mode: 0o600 });
+  await NodeFSP.rename(tmp, file);
+  doc.versions = [...(doc.versions ?? []), versionSummary(record)];
+  pushHistory(doc, {
+    at: change.at,
+    by: change.by,
+    change: change.change === "tab" ? `edited ${change.tab}` : change.change,
+  });
+  await writeArtifact(doc);
 }
 
 // Pages may be opened from a chat on another origin, so the artifact API answers any origin.
@@ -913,7 +982,10 @@ async function handleArtifacts(pathname, req, res, login, owner) {
       await serveStatic(req, res);
       return true;
     }
-    const body = artifactPage(artifact);
+    const body =
+      artifact.kind === "doc"
+        ? docPage(artifact, ARTIFACT_ASSETS.themeHead)
+        : artifactPage(artifact);
     res.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
@@ -992,6 +1064,8 @@ async function handleArtifacts(pathname, req, res, login, owner) {
     }
     return true;
   }
+  if (HUB_FLAGS.livingDocs && (await handleDocRoutes(pathname, req, res, reply, login, owner)))
+    return true;
   const match = pathname.match(/^\/fleet\/artifacts\/([a-z0-9]{12})(?:\/(state|submit))?$/);
   if (!match || !ARTIFACT_ID.test(match[1])) return (reply(404, { error: "not-found" }), true);
   const [, id, action] = match;
@@ -1080,6 +1154,8 @@ async function publishArtifact(id, create, req, reply, login) {
     });
     return true;
   }
+  if (kind === "doc" && HUB_FLAGS.livingDocs)
+    return publishDoc(id, create, body, title, reply, login);
   if (kind !== "html" || !title) {
     reply(400, { error: "expected { kind: 'html', title, html }" });
     return true;
@@ -1130,7 +1206,151 @@ async function publishArtifact(id, create, req, reply, login) {
     // A new round: marks still queued for an earlier one wake nobody.
     dropActedOn(artifact);
     await writeArtifact(artifact);
-    return { status: create ? 201 : 200, body: { id, version: artifact.version } };
+    return {
+      status: create ? 201 : 200,
+      body: { id, version: artifact.version },
+    };
+  });
+  reply(outcome.status, outcome.body);
+  return true;
+}
+
+/** A living doc published whole (new, or every tab replaced): one new version. */
+async function publishDoc(id, create, body, title, reply, login) {
+  if (!title) return (reply(400, { error: "expected { kind: 'doc', title, tabs }" }), true);
+  const thread =
+    typeof body.thread?.environmentId === "string" && typeof body.thread?.threadId === "string"
+      ? {
+          environmentId: body.thread.environmentId,
+          threadId: body.thread.threadId,
+        }
+      : null;
+  const outcome = await serialized(async () => {
+    const existing = create ? null : await readArtifact(id);
+    if (!create && !existing) return { status: 404, body: { error: "not-found" } };
+    if (existing && existing.kind !== "doc")
+      return {
+        status: 400,
+        body: { error: `this artifact is a ${existing.kind}` },
+      };
+    const version = (existing?.version ?? 0) + 1;
+    const cleaned = cleanTabs(body.tabs, version);
+    if (cleaned.error) return { status: 400, body: { error: cleaned.error } };
+    const at = new Date().toISOString();
+    const doc = {
+      id,
+      kind: "doc",
+      title,
+      thread: thread ?? existing?.thread ?? null,
+      tabs: existing ? restoredTabs(existing, { tabs: cleaned.tabs }, version) : cleaned.tabs,
+      versions: existing?.versions ?? [],
+      state: existing?.state ?? null,
+      submissions: existing?.submissions ?? [],
+      history: existing?.history ?? [],
+      version,
+      createdAt: existing?.createdAt ?? at,
+      createdBy: existing?.createdBy ?? login,
+      updatedAt: at,
+    };
+    await writeDocVersion(doc, {
+      change: create ? "published" : "updated",
+      by: login,
+      author: cleanAuthor(body.author),
+      at,
+    });
+    return { status: create ? 201 : 200, body: { id, version } };
+  });
+  reply(outcome.status, outcome.body);
+  return true;
+}
+
+/** A living doc's own routes: its event stream, versions, one-tab edits and restore. */
+async function handleDocRoutes(pathname, req, res, reply, login, owner) {
+  const route = pathname.match(
+    /^\/fleet\/artifacts\/([a-z0-9]{12})\/(events|versions|restore|tabs)(?:\/([a-z0-9-]{1,32}))?$/,
+  );
+  if (!route) return false;
+  const [, id, action, sub] = route;
+  if (action === "events" && req.method === "GET" && !sub) {
+    const doc = await readArtifact(id);
+    if (doc?.kind !== "doc") return (reply(404, { error: "not-found" }), true);
+    handleDocEvents(id, req, res);
+    return true;
+  }
+  if (action === "versions" && req.method === "GET") {
+    const doc = await readArtifact(id);
+    if (doc?.kind !== "doc") return (reply(404, { error: "not-found" }), true);
+    if (!sub) return (reply(200, { versions: doc.versions ?? [] }), true);
+    if (!/^\d+$/.test(sub)) return (reply(404, { error: "not-found" }), true);
+    const record = await readDocVersion(id, Number(sub));
+    return (reply(record ? 200 : 404, record ?? { error: "not-found" }), true);
+  }
+  if (req.method !== "POST" || (action !== "tabs" && action !== "restore")) {
+    reply(405, { error: "method-not-allowed" });
+    return true;
+  }
+  if (!owner) return (reply(403, { error: "Only the hub's owners can change this doc." }), true);
+  if (action === "tabs" && !sub) return (reply(404, { error: "not-found" }), true);
+  const body = await readJsonBody(req);
+  const outcome = await serialized(async () => {
+    const doc = await readArtifact(id);
+    if (doc?.kind !== "doc") return { status: 404, body: { error: "not-found" } };
+    const version = doc.version + 1;
+    const at = new Date().toISOString();
+    const author = cleanAuthor(body?.author);
+    if (action === "tabs") {
+      const edited = editTab(
+        doc,
+        {
+          key: sub,
+          html: body?.html,
+          title: body?.title,
+          baseVersion: body?.baseVersion,
+        },
+        version,
+      );
+      if (edited.error)
+        return {
+          status: edited.status,
+          body: { error: edited.error, version: doc.version },
+        };
+      const current = doc.tabs.find((tab) => tab.key === sub);
+      if (current && current.html === body.html && (!body.title || body.title === current.title))
+        return {
+          status: 200,
+          body: { id, version: doc.version, unchanged: true },
+        };
+      Object.assign(doc, { tabs: edited.tabs, version, updatedAt: at });
+      await writeDocVersion(doc, {
+        change: "tab",
+        tab: sub,
+        by: login,
+        author,
+        at,
+      });
+      return { status: 200, body: { id, version } };
+    }
+    const from = Number(body?.version);
+    if (!Number.isInteger(from) || from < 1 || from >= doc.version)
+      return {
+        status: 400,
+        body: { error: "expected { version } of an earlier version" },
+      };
+    const snapshot = await readDocVersion(id, from);
+    if (!snapshot) return { status: 404, body: { error: `version ${from} isn't kept` } };
+    Object.assign(doc, {
+      tabs: restoredTabs(doc, snapshot, version),
+      version,
+      updatedAt: at,
+    });
+    await writeDocVersion(doc, {
+      change: "restored",
+      restoredFrom: from,
+      by: login,
+      author,
+      at,
+    });
+    return { status: 200, body: { id, version, restoredFrom: from } };
   });
   reply(outcome.status, outcome.body);
   return true;

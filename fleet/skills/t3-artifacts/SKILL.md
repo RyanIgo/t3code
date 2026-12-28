@@ -50,6 +50,21 @@ theme variables, like `html_render` pages, and `window.t3artifact`:
   twice within 10 seconds is one send (`repeat: true`).
 - `t3artifact.onChange(fn)`: called when someone else's save arrives.
 
+## Living docs (a charter's doc)
+
+Where the hub has living docs on (it answers 400 to a doc otherwise), a charter is one doc with
+tabs (Charter, Plan, Sketches, Notes) that you edit in place. Rigo sees each edit beside the chat
+within a second or two, and every change is a version he can read and restore.
+
+- Make it: publish a spec with `tabs` instead of `html`:
+  `{ "title": "Charter #<n> <name>", "author": "<who you are>", "tabs": [{ "key": "charter", "title": "Charter", "htmlFile": "charter.html" }, …] }`
+  (without `tabs` it starts with the four charter tabs, empty). Keep its id.
+- Change one tab, never the whole doc:
+  `node artifact.mjs tab <id> <tab> <file.html | -> --author "<who you are, e.g. M8 helper>" --base <version you read>`.
+  A refusal means someone changed that tab after the version you read: `read <id>`, redo your
+  edit on top, send again. Each tab is an HTML fragment (headings, paragraphs, lists, tables).
+- `versions <id>` lists the changes; `restore <id> <version>` puts an old one back as the newest.
+
 ## Mockups
 
 For a story's mockup round (dev-desk "Mockup first"), publish an HTML page with one
