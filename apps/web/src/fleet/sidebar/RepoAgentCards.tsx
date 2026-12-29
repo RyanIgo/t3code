@@ -41,6 +41,8 @@ import {
   titleSetter,
 } from "./repoAgentCards.logic";
 import { useScreenNow } from "../useScreenNow";
+import { AGENT_STATUS_WORD, ONE_AGENT_STATUS_FLAG } from "../agentStatus";
+import { useReleaseFlag } from "../releaseFlags";
 
 const TITLE_MAX = 60;
 
@@ -59,6 +61,14 @@ const STATE_WORD: Record<PanelCardState, string> = {
   working: "Working",
   idle: "Idle",
   none: "No live chat",
+};
+
+/** The one agent status wording ("Stopped" for an agent with no live chat). */
+const ONE_WORD: Record<PanelCardState, string> = {
+  you: AGENT_STATUS_WORD.you,
+  working: AGENT_STATUS_WORD.working,
+  idle: AGENT_STATUS_WORD.idle,
+  none: AGENT_STATUS_WORD.stopped,
 };
 
 const GROUPS: ReadonlyArray<{ readonly kind: PanelCard["kind"]; readonly title: string }> = [
@@ -228,11 +238,13 @@ function RepoCards(props: {
 }) {
   // Only the hub's Needs you list puts a card on Rigo.
   const list = useOneList();
+  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
   const cards = repoAgentCards(
     props.repo,
     useItemsHome(),
     props.now.getTime(),
     repoPart(list, props.repo.app),
+    oneStatus,
   );
   if (cards.length === 0)
     return <p className="px-2 py-4 text-xs text-muted-foreground">No agent chats in this repo.</p>;
@@ -252,6 +264,7 @@ function RepoCards(props: {
                   <AgentCard
                     app={props.repo.app}
                     card={card}
+                    words={oneStatus ? ONE_WORD : STATE_WORD}
                     now={props.now}
                     onOpenRepo={props.onOpenRepo}
                     onPicked={props.onPicked}
@@ -269,6 +282,7 @@ function RepoCards(props: {
 function AgentCard(props: {
   readonly app: string;
   readonly card: PanelCard;
+  readonly words: Record<PanelCardState, string>;
   readonly now: Date;
   readonly onOpenRepo: () => void;
   readonly onPicked: (() => void) | undefined;
@@ -304,7 +318,7 @@ function AgentCard(props: {
     titled?.title && setter
       ? `Title set by ${setter} ${timeAgo(titled.title.at, props.now)}`
       : null,
-    STATE_WORD[card.state] + (when ? ` · ${when}` : ""),
+    props.words[card.state] + (when ? ` · ${when}` : ""),
     card.on ? `On: ${card.on}` : null,
     stages,
     building ? `Building: ${building}` : null,
@@ -347,7 +361,7 @@ function AgentCard(props: {
           >
             <span className={cn("flex gap-1.5", titled?.title ? "items-start" : "items-center")}>
               <span
-                aria-label={STATE_WORD[card.state]}
+                aria-label={props.words[card.state]}
                 className={cn(
                   "size-2 shrink-0 rounded-full",
                   DOT[card.state],
@@ -405,7 +419,7 @@ function AgentCard(props: {
             ) : null}
             {!card.on && !stages && !question ? (
               <span className="truncate ps-3.5 text-xs text-muted-foreground">
-                {STATE_WORD[card.state]}
+                {props.words[card.state]}
               </span>
             ) : null}
           </SharedTooltipTrigger>

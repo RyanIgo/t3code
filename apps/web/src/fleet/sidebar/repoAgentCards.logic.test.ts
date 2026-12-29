@@ -538,3 +538,26 @@ describe("a chat with no title (#186)", () => {
     expect(cards.find((card) => card.threadId === "old")?.title).toBe("A chat");
   });
 });
+
+describe("side panel agent cards with one agent status (#242)", () => {
+  it("reads the agent's state by the one rule: a run going is Working, no live chat is Stopped", () => {
+    const repo = repoOf({
+      roster: [
+        agentOf("frontend", "Front-end developer", [
+          chatOf({ threadId: "fe", state: "idle", running: true }),
+        ]),
+        agentOf("developer", "Developer", [chatOf({ threadId: "dev", state: "idle" })]),
+        agentOf("maintenance", "Maintenance", []),
+      ],
+    });
+    // Items with the developer agent don't make it Working; only its chat does.
+    const items = itemsOf([homeChat({ threadId: "dev", counts: counts({ agent: 3 }) })]);
+    const list = repoPart(
+      oneList([], [], { repos: [repo], chats: items.repos[0]!.chats }),
+      "Precon",
+    );
+    const cards = repoAgentCards(repo, items, NOW, list, true);
+    expect(cards.map((card) => card.state)).toEqual(["working", "idle", "none"]);
+    expect(repoAgentCards(repo, items, NOW, list)[0]!.state).toBe("idle");
+  });
+});

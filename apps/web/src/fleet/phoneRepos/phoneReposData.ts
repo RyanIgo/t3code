@@ -6,6 +6,7 @@ import { repoCompare } from "../../../../../fleet/hub/repoOrder.mjs";
 import { hubRepos } from "../quickTicket/hubRepos";
 import { postHub } from "../hubPost";
 import { bestChat, chatWhere } from "./chatPresence";
+import { type AgentStatus, agentStatus } from "../agentStatus";
 import { type Hotfix, TicketSummarySchema } from "../phoneNow/phoneNowData";
 import { changeWorkItems } from "../workItems/workItemsStore";
 
@@ -427,6 +428,10 @@ export const agentLook = (agent: Agent, nowMs = Date.now()): AgentLook => {
   const state = agentChat(agent, nowMs)?.state;
   return state === "waiting" || state === "working" || state === "idle" ? state : "none";
 };
+
+/** The agent's status by the one rule (asks: its entries on the one list). */
+export const repoAgentStatus = (agent: Agent, nowMs: number, asks: number | null): AgentStatus =>
+  agentStatus(agentChat(agent, nowMs), asks);
 
 /** "Waiting on you", "On: alternates export", "Idle", "No live chat", "No chat set as this agent". */
 export function agentLine(agent: Agent, nowMs = Date.now()): string {
