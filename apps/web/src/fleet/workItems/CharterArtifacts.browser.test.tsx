@@ -112,15 +112,17 @@ const rightClick = (target: Element, keyboard = false) => {
   );
 };
 
-it("lists the charter's doc and the item's sketch in the side bar, one named button each", async () => {
+it("lists the open item's pages in the side bar, one named button each", async () => {
   using sent = hub();
   // Half of a laptop window.
   await page.viewport(720, 900);
   await using screen = await render(panel("side-artifacts"));
   const slot = screen.getByRole("region", { name: "Charter & artifacts" });
-  await expect.element(slot.getByText("Charter #226 Rework the feedback cycle")).toBeVisible();
-  // The item's sketch is listed once, under the item; its doc is the charter's, already above.
+  // The chat's doc button holds the charter, so the slot lists only the open item's own pages.
   await expect.element(slot.getByText("#230 M3 One work screen")).toBeVisible();
+  await expect
+    .element(slot.getByText("Charter #226 Rework the feedback cycle"))
+    .not.toBeInTheDocument();
   const rows = slot.element().querySelectorAll("li");
   expect(rows).toHaveLength(2);
   // One button per page, its name (and the marked tag) on it; no other controls.
