@@ -6,6 +6,8 @@ import { useVisibleThreadShells } from "~/state/entities";
 import { useChatArtifacts } from "../artifacts/chatArtifactsData";
 import { itemHref, linkClick } from "../fleetLinks";
 import { useItemsHome } from "../home/itemsHomeData";
+import { PHONE_ITEMS_TAB_FLAG } from "../phoneTabs/phoneTabs";
+import { useReleaseFlag } from "../releaseFlags";
 import type { WorkItem } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
 import type { FoldKey } from "./ItemScreen";
@@ -61,7 +63,8 @@ export function ContextSlots(props: {
   const chat = useVisibleThreadShells().find((thread) => thread.id === threadId)?.title ?? null;
   const { items } = useWorkItems(threadId);
   const found = charterOf(item, artifacts);
-  const rows = found ? milestoneRows(found, items) : [];
+  const inOrder = useReleaseFlag(PHONE_ITEMS_TAB_FLAG);
+  const rows = found ? milestoneRows(found, items, inOrder) : [];
   const charterItem = found
     ? (items.find((entry) => entry.number === found.charter.number) ?? null)
     : null;

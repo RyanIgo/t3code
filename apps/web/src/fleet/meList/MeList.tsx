@@ -16,6 +16,8 @@ import { backAt, splitAsk } from "../phoneNeeds/phoneNeedsData";
 import { shortLinks, type UrgentRow } from "../phoneNow/phoneNowData";
 import { failToast, useOpenChat } from "../phoneNow/phoneParts";
 import { usePhoneFixes } from "../phoneTabs/phoneFixes";
+import { PHONE_ITEMS_TAB_FLAG } from "../phoneTabs/phoneTabs";
+import { useReleaseFlag } from "../releaseFlags";
 import { useScreenNow } from "../useScreenNow";
 import { useRepoLinks } from "../useRepoLinks";
 import { type CardOpeners, EntryCard } from "./EntryCard";
@@ -138,6 +140,8 @@ function MeHead(props: {
   const { view, computer } = props;
   // Filter chips a thumb can hit: 44px tall, 8px apart.
   const touch = usePhoneFixes() && !computer;
+  // On the phone the chips wrap, so the last one is never cut off at the edge.
+  const wrapChips = useReleaseFlag(PHONE_ITEMS_TAB_FLAG);
   const { filter } = view;
   const everything = props.total;
   const { chipSketches } = props;
@@ -176,7 +180,7 @@ function MeHead(props: {
         aria-label="What to do"
         className={cn(
           "flex",
-          computer ? "flex-wrap gap-1.5 ipad:gap-2" : "overflow-x-auto pb-0.5",
+          computer || wrapChips ? "flex-wrap gap-1.5 ipad:gap-2" : "overflow-x-auto pb-0.5",
           touch ? "gap-2 overscroll-x-contain" : !computer && "gap-1.5",
         )}
       >
