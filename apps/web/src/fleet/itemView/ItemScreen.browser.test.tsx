@@ -7,6 +7,12 @@ import { render } from "../../../test/render";
 import { parseWorkItems } from "../workItems/workItems";
 import { ItemScreen } from "./ItemScreen";
 
+// The item as it was, its trimmed view off (ItemOnly.browser.test.tsx has it on).
+vi.mock("../releaseFlags", async (original) => ({
+  ...(await original<typeof import("../releaseFlags")>()),
+  useReleaseFlag: () => false,
+}));
+
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 16, 8, minute)).toISOString();
 const wall = "A long paragraph about what was found and why it matters to the team. ".repeat(20);
 const test = {

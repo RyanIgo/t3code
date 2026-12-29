@@ -1,4 +1,5 @@
 import type { WorkItem } from "../workItems/workItems";
+import type { AgentStatus } from "../agentStatus";
 import type { AgentGlance } from "./repoGlance.logic";
 
 /**
@@ -115,3 +116,10 @@ export function lastActive(
   if (times.length === 0) return null;
   return times.reduce((newest, at) => (Date.parse(at) > Date.parse(newest) ? at : newest));
 }
+
+/**
+ * Which line a card shows under the one agent status. Checks to test still say so (they show
+ * as chips, not as Rigo's move); Working comes only from its chat, never from items with the agent.
+ */
+export const summaryStatus = (one: AgentStatus, tests: number): CardStatus =>
+  one === "you" ? "you" : one === "working" ? "working" : tests > 0 ? "test" : "idle";

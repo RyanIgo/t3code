@@ -14,6 +14,7 @@ import {
   pagesOf,
   sideArtifacts,
   withoutOwnPlace,
+  workingHelper,
 } from "./workSlots.logic";
 
 const item = (over: Record<string, unknown> = {}): WorkItem =>
@@ -109,6 +110,54 @@ describe("milestoneRows", () => {
     expect(rows.map((row) => row.label)).toEqual(["M1", null]);
     expect(charterLine(found, item(), rows)).toBe("M3 of 2 · M1 done");
   });
+
+  it("#240: lists milestones by number, M12a before M12b, unlabelled rows last", () => {
+    const plan = parseChatArtifacts({
+      charters: [
+        {
+          number: 226,
+          title: "Rework the feedback cycle",
+          status: "in-progress",
+          milestones: [
+            { label: "M4", title: "Four", number: 230, state: "done" },
+            { label: "M6", title: "Six", number: 232, state: "in-progress" },
+            { label: "M5", title: "Five", number: 231, state: "done" },
+            { title: "Loose end", number: 250, state: "planned" },
+            { label: "M10", title: "Ten", number: 237, state: "planned" },
+            { title: "Phone", number: 240, state: "planned" },
+            { label: "M7", title: "Seven", number: 236, state: "planned" },
+            { title: "Work Items list", number: 244, state: "planned" },
+          ],
+        },
+      ],
+    });
+    const found = charterOf(item(), plan)!;
+    const titles = [
+      { number: 240, title: "M12e Phone: filters wrap" },
+      { number: 244, title: "M12a Work Items list and item" },
+    ];
+    expect(milestoneRows(found, titles, true).map((row) => row.label)).toEqual([
+      "M4",
+      "M5",
+      "M6",
+      "M7",
+      "M10",
+      "M12a",
+      "M12e",
+      null,
+    ]);
+    // Without the flag the plan's order and labels stand.
+    expect(milestoneRows(found, titles).map((row) => row.label)).toEqual([
+      "M4",
+      "M6",
+      "M5",
+      null,
+      "M10",
+      null,
+      "M7",
+      null,
+    ]);
+  });
 });
 
 describe("pagesOf", () => {
@@ -194,6 +243,12 @@ describe("crew", () => {
   it("counts only this item's helpers in the line", () => {
     expect(crewSummary("Dev platform", item(), crew)).toBe("Dev platform · 1 helper working");
     expect(crewSummary(null, item({ number: 9 }), crew)).toBe("no helper on it");
+  });
+
+  it("#244 names a helper only while it works on this item", () => {
+    expect(workingHelper(item(), crew)?.thread).toBe("t1");
+    expect(workingHelper(item({ number: 9 }), crew)).toBeNull();
+    expect(workingHelper(item(), [{ ...crew[0]!, state: "waiting" }])).toBeNull();
   });
 });
 

@@ -4,6 +4,7 @@ import { asksIn, groupPart, type ListGroup, type ListRepo } from "../needs/oneLi
 import { appForName } from "../repoAddress";
 import { releaseCount } from "../workItems/liveState";
 import { newestTime } from "../chatTimes";
+import { agentStatus } from "../agentStatus";
 
 /**
  * Fleet fork: the side panel's agent cards for one repo, built from what the panel already reads
@@ -179,6 +180,9 @@ const stateOf = (reported: string | null | undefined, needsYou: boolean): PanelC
   return "idle";
 };
 
+const panelState = (status: ReturnType<typeof agentStatus>): PanelCardState =>
+  status === "stopped" ? "none" : status;
+
 /** Every chat in the Work Items summary, by thread id. */
 function homeChatsById(itemsHome: ItemsHomeView | null): ReadonlyMap<string, HomeChat> {
   const map = new Map<string, HomeChat>();
@@ -197,6 +201,8 @@ export function repoAgentCards(
   nowMs: number,
   /** The repo's part of the one waiting-on-you list; with it, only that list counts. */
   list: ListRepo | null = null,
+  /** An agent card's state by the one agent status rule (a run going counts as Working). */
+  oneStatus = false,
 ): ReadonlyArray<PanelCard> {
   const chats = homeChatsById(itemsHome);
   const partOf = (key: string) => (list ? groupPart(list, key) : null);
@@ -232,11 +238,13 @@ export function repoAgentCards(
       },
       threadId: chat?.threadId ?? null,
       environmentId: chat?.environmentId ?? null,
-      state: list
-        ? listStateOf(chat?.state, asked.count)
-        : chat
-          ? stateOf(chat.state, question !== null)
-          : "none",
+      state: oneStatus
+        ? panelState(agentStatus(chat, list ? asked.count : question ? 1 : 0))
+        : list
+          ? listStateOf(chat?.state, asked.count)
+          : chat
+            ? stateOf(chat.state, question !== null)
+            : "none",
       lastAt: newestTime(chat?.activeAt, items?.activeAt, items?.lastAt),
       question,
       moreQuestions: Math.max(0, asked.count - (ask ? 0 : 1)),

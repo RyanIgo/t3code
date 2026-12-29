@@ -41,6 +41,7 @@ import { useConnectedEnvironmentIds } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useReleaseFlag } from "../releaseFlags";
 import { ONE_STATUS_FLAG } from "../workItems/liveState";
+import { ITEM_ONLY_FLAG } from "../workItems/itemOnlyFlag";
 import { WithRepoItems } from "./WithRepoItems";
 import {
   filterRepoItems,
@@ -242,6 +243,7 @@ function ItemsBody(props: {
   const onePage = !isMobile;
 
   const nextTest = nextToTest(listRows, openKey);
+  const itemOnly = useReleaseFlag(ITEM_ONLY_FLAG);
   const showList = !isMobile || open === null;
   const showItem = open !== null;
   const besideWide = wide && !isMobile;
@@ -286,17 +288,19 @@ function ItemsBody(props: {
             ]}
           />
         </h1>
-        <Button
-          size="sm"
-          disabled={nextTest === null}
-          onClick={() => nextTest && go(nextTest)}
-          title="Next item to test (N)"
-        >
-          <FlaskConicalIcon /> Next to test
-          {isMobile ? null : (
-            <kbd className="rounded border border-current/40 px-1 text-2xs ipad:hidden">N</kbd>
-          )}
-        </Button>
+        {itemOnly ? null : (
+          <Button
+            size="sm"
+            disabled={nextTest === null}
+            onClick={() => nextTest && go(nextTest)}
+            title="Next item to test (N)"
+          >
+            <FlaskConicalIcon /> Next to test
+            {isMobile ? null : (
+              <kbd className="rounded border border-current/40 px-1 text-2xs ipad:hidden">N</kbd>
+            )}
+          </Button>
+        )}
       </WorkspacePageHeader>
       <HubReadOnlyBanner />
       <div className="flex min-h-0 flex-1">
