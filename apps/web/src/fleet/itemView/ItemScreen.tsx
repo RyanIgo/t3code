@@ -32,8 +32,11 @@ import { imageUrl, openComments, type WorkItem } from "../workItems/workItems";
 import { changeWorkItems } from "../workItems/workItemsStore";
 import { AnswerStack } from "./AnswerStack";
 import { itemLines, itemThread, plainStart, type ThreadEntry } from "./itemScreen.logic";
+import { useReleaseFlag } from "../releaseFlags";
+import { ITEM_ONLY_FLAG } from "../workItems/itemOnlyFlag";
 import { TestingSection } from "./Testing";
-import { CharterPlace, ContextSlots } from "./WorkSlotFolds";
+import { itemTesting } from "./testing.logic";
+import { CharterPlace, ContextSlots, ItemArtifacts, ItemHelper } from "./WorkSlotFolds";
 import { withoutOwnPlace } from "./workSlots.logic";
 
 /** What one item waits on Rigo for; its own name is left off, since it is the screen's subject. */
@@ -102,6 +105,7 @@ export function ItemScreen(props: {
   }, [place, shown, onTurn]);
   const folds = useFolds(item.id, ask === undefined);
   const waitingOpen = folds.open("waiting");
+  const itemOnly = useReleaseFlag(ITEM_ONLY_FLAG);
   const answers = ask ? (
     <AnswerStack
       flow
@@ -150,36 +154,78 @@ export function ItemScreen(props: {
       <Thread key={item.id} {...props} now={now} flow />
     </Fold>
   );
+  const renderFold = (key: FoldKey, title: string, line: string, body: ReactNode) => (
+    <Fold
+      key={key}
+      title={title}
+      line={line}
+      open={folds.open(key)}
+      onToggle={() => folds.toggle(key)}
+    >
+      {body}
+    </Fold>
+  );
+  if (itemOnly) {
+    const tested = itemTesting(item);
+    const hasTesting = !item.general && (tested.proofs.length > 0 || tested.review.length > 0);
+    return (
+      <div
+        data-item-screen=""
+        data-item-only=""
+        className="group/item flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-background text-sm"
+      >
+        <ItemHeader {...props}>
+          <ItemHelper item={item} threadId={threadId} environmentId={props.environmentId} />
+        </ItemHeader>
+        <div className="flex shrink-0 flex-col divide-y border-b">
+          <ItemArtifacts
+            item={item}
+            threadId={threadId}
+            onOpenScreen={props.onOpenScreen}
+            renderFold={renderFold}
+          />
+          {answers ? (
+            <Fold
+              title={`Waiting on you · ${asks.length}`}
+              line=""
+              hot
+              open={waitingOpen}
+              onToggle={() => folds.toggle("waiting")}
+            >
+              <div className="-mx-3.5 -mb-3">{answers}</div>
+            </Fold>
+          ) : null}
+          <Fold
+            title="Progress"
+            line={itemLines(item, asks).stands}
+            open={folds.open("progress")}
+            onToggle={() => folds.toggle("progress")}
+          >
+            <div className="-mx-3.5 -mb-3 flex flex-col divide-y border-t">
+              {hasTesting ? (
+                <div className="px-3.5 py-2.5">
+                  <TestingSection
+                    item={item}
+                    now={now}
+                    open={folds.open("testing")}
+                    onToggle={() => folds.toggle("testing")}
+                  />
+                </div>
+              ) : null}
+              <Thread key={item.id} {...props} now={now} flow />
+            </div>
+          </Fold>
+        </div>
+        {ask && waitingOpen ? null : <div className="shrink-0 px-3.5 py-2.5">{props.box}</div>}
+      </div>
+    );
+  }
   return (
     <div
       data-item-screen=""
       className="group/item flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-background text-sm"
     >
-      <header
-        className={cn(
-          "flex shrink-0 flex-col gap-1 border-b px-3.5 py-2.5",
-          phone && "group-has-[textarea:focus]/item:hidden",
-        )}
-      >
-        <div className={cn("flex gap-2", phone ? "flex-wrap items-center" : "items-start")}>
-          <div className={cn("min-w-0 flex-1", phone && "contents")}>
-            <h2
-              className={cn(
-                "text-base leading-snug font-semibold",
-                phone && "line-clamp-2 basis-full",
-              )}
-            >
-              {item.title}
-              {item.urgent ? (
-                <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
-              ) : null}
-            </h2>
-            <PlaceLine {...props} />
-          </div>
-          {props.status}
-          {props.menu}
-        </div>
-      </header>
+      <ItemHeader {...props} />
       <div className="shrink-0 border-b">
         <Fold
           title={asks.length > 0 ? `Waiting on you · ${asks.length}` : "Waiting on you"}
@@ -213,21 +259,53 @@ export function ItemScreen(props: {
           threadId={threadId}
           environmentId={props.environmentId}
           onOpenScreen={props.onOpenScreen}
-          renderFold={(key, title, line, body) => (
-            <Fold
-              key={key}
-              title={title}
-              line={line}
-              open={folds.open(key)}
-              onToggle={() => folds.toggle(key)}
-            >
-              {body}
-            </Fold>
-          )}
+          renderFold={renderFold}
         />
       </div>
       {ask && waitingOpen ? null : <div className="shrink-0 px-3.5 py-2.5">{props.box}</div>}
     </div>
+  );
+}
+
+/** The item's title, where it belongs, its status and menu; `children` under the place line. */
+function ItemHeader(props: {
+  readonly item: WorkItem;
+  readonly threadId: string;
+  readonly environmentId: string | null;
+  readonly app: string | null;
+  readonly phone: boolean;
+  readonly status: ReactNode;
+  readonly menu: ReactNode;
+  readonly children?: ReactNode;
+}) {
+  const { item, phone } = props;
+  return (
+    <header
+      className={cn(
+        "flex shrink-0 flex-col gap-1 border-b px-3.5 py-2.5",
+        phone && "group-has-[textarea:focus]/item:hidden",
+      )}
+    >
+      <div className={cn("flex gap-2", phone ? "flex-wrap items-center" : "items-start")}>
+        <div className={cn("min-w-0 flex-1", phone && "contents")}>
+          <h2
+            className={cn(
+              "text-base leading-snug font-semibold",
+              phone && "line-clamp-2 basis-full",
+            )}
+          >
+            {item.title}
+            {item.urgent ? (
+              <span className="ms-1.5 text-xs font-semibold text-destructive">urgent</span>
+            ) : null}
+          </h2>
+          <PlaceLine {...props} />
+          {props.children}
+        </div>
+        {props.status}
+        {props.menu}
+      </div>
+    </header>
   );
 }
 

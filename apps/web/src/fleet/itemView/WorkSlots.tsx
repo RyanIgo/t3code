@@ -154,3 +154,22 @@ export function CrewSlot(props: {
     </ul>
   );
 }
+
+/** the header's one line while a helper works on this item, linked to its chat. */
+export function HelperLine(props: {
+  readonly member: CrewMember;
+  readonly environmentId: string | null;
+}) {
+  const { member } = props;
+  return (
+    <p className="flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground">
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT.working)} />
+      <span className="min-w-0 truncate">
+        <AppLink href={itemHref(member.thread, props.environmentId)}>
+          {crewKind(member.kind)}
+        </AppLink>{" "}
+        working on this item{member.on ? `: ${member.on}` : ""}
+      </span>
+    </p>
+  );
+}

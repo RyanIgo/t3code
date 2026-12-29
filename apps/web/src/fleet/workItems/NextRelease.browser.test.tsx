@@ -145,6 +145,43 @@ it("keeps old releases findable by either number, and never says batch", async (
   await using screen = await shown;
   await expect.element(screen.getByText("Release 47", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("was deploy #66")).toBeVisible();
-  await expect.element(screen.getByText("Nothing has passed yet.")).toBeVisible();
   expect(document.body.textContent).not.toMatch(/batch/i);
+});
+
+it("with nothing passed, says so plainly and shows no Deploy button (#243)", async () => {
+  const { screen: shown } = show({ items: [] });
+  await using screen = await shown;
+  await expect
+    .element(
+      screen.getByText("Nothing waiting to go out. Items join here once they pass your checks."),
+    )
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Deploy", exact: true }))
+    .not.toBeInTheDocument();
+});
+
+it("shows each past release in one line, with what went in folded under it (#243)", async () => {
+  const { screen: shown } = show(
+    { items: [] },
+    {
+      ...HISTORY,
+      deploys: [
+        {
+          ...HISTORY.deploys[0],
+          summary: "The live Deploys view",
+          prs: ["https://github.com/example/repo/pull/9"],
+          followUps: [{ machine: "zbook-host", installedAt: "2026-12-16T13:00:00.000Z" }],
+        },
+      ],
+    },
+  );
+  await using screen = await shown;
+  await expect.element(screen.getByText("The live Deploys view")).toBeVisible();
+  const fold = screen.getByText("1 item · 1 of 1 machines installed after");
+  await expect.element(fold).toBeVisible();
+  await expect.element(screen.getByText(`#181 ${TITLES[181]}`)).not.toBeVisible();
+  await fold.click();
+  await expect.element(screen.getByText(`#181 ${TITLES[181]}`)).toBeVisible();
+  await expect.element(screen.getByText("https://github.com/example/repo/pull/9")).toBeVisible();
 });

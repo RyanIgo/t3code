@@ -12,7 +12,17 @@ import {
 import { cn } from "~/lib/utils";
 
 import { OtherChatsList, SupportChatsList } from "../chatRole/ChatRoleSelect";
+import { linkClick } from "../fleetLinks";
+import { useMachines } from "../machines/MachineHealth";
 import { useHubUpdates } from "../machines/machineUpdates";
+import { useReleaseFlag } from "../releaseFlags";
+import { releaseCandidates, useDeploysLink } from "../workItems/RepoReleases";
+import {
+  RELEASE_SCREEN_FLAG,
+  releaseChatOf,
+  releaseLine,
+  releaseMachines,
+} from "../workItems/releaseScreen";
 import { type Agent, type AgentChat, agentChat, type RepoPage } from "../phoneRepos/phoneReposData";
 import { Linked } from "../workItems/LinkedText";
 import { type Deploy, timeAgo } from "../workItems/workItems";
@@ -31,7 +41,6 @@ import {
 import { useScreenNow } from "../useScreenNow";
 import { otherChatsLine } from "./repoGlance.logic";
 import { Tip } from "../TipButton";
-import { useReleaseFlag } from "../releaseFlags";
 import { openYourTurn, useTurnCount } from "../yourTurn/YourTurnDrawer";
 import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
@@ -105,7 +114,20 @@ function GlanceBody(props: {
     };
   });
   const deploys = deployGlance([...data.values()].map((entry) => entry.meta));
-  const machines = machineStates(useHubUpdates(), nowMs);
+  const updates = useHubUpdates();
+  const sidebarMachines = useMachines();
+  const oneScreen = useReleaseFlag(RELEASE_SCREEN_FLAG);
+  // The machines as the sidebar lists them, so both say the same.
+  const machines = oneScreen
+    ? releaseMachines(sidebarMachines, updates)
+    : machineStates(updates, nowMs);
+  const candidates = releaseCandidates(page, nowMs);
+  const releaseRead = releaseChatOf(
+    candidates.flatMap((chat) => {
+      const read = data.get(chat.threadId);
+      return read?.loaded ? [{ chat, meta: read.meta }] : [];
+    }),
+  );
   const glances = views.flatMap((view) => (view.glance ? [view.glance] : []));
   // This repo's part of the one list, the only count of what needs Rigo.
   const list = repoPart(useOneList(), page.app);
@@ -158,6 +180,14 @@ function GlanceBody(props: {
         machines={machines}
         now={now}
         toApprove={list ? batchesIn(list) : null}
+        release={
+          oneScreen
+            ? {
+                chat: releaseRead?.chat ?? candidates[0] ?? null,
+                line: releaseRead ? releaseLine(releaseRead.meta, now) : null,
+              }
+            : null
+        }
       />
     </section>
   );
@@ -304,6 +334,9 @@ const MACHINE_DOT: Record<MachineState["tone"], string> = {
   off: "bg-border",
 };
 
+const BOX =
+  "flex flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left hover:border-ring/60";
+
 const deployTime = (deploy: Deploy) => deploy.finishedAt ?? deploy.startedAt ?? deploy.requestedAt;
 
 /** The deploy box in row 1: the deploy going or the last one, approvals, and machines. */
@@ -313,70 +346,94 @@ function DeployBox(props: {
   readonly now: Date;
   /** The batches waiting on Rigo by the one list; null with it off. */
   readonly toApprove: number | null;
+  /** The box opens this chat's Deploys and says where releases stand; null with it off. */
+  readonly release: { readonly chat: AgentChat | null; readonly line: string | null } | null;
 }) {
-  const { deploys, machines } = props;
+  const { deploys, machines, release } = props;
   const toApprove = props.toApprove ?? deploys.toApprove.length;
   const [open, setOpen] = useState(false);
+  const link = useDeploysLink();
+  const target = release?.chat ?? null;
+  const env = target?.environmentId ?? null;
   const head = deploys.open ?? deploys.recent[0] ?? null;
   const batch = head ? deploys.batchOf(head) : null;
   const current = machines.filter((m) => m.tone === "ok").length;
   const others = machines.filter((m) => m.tone !== "ok");
-  return (
+  const body = (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex cursor-pointer flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left hover:border-ring/60"
-      >
-        <span className="flex items-center gap-2 text-sm">
-          <RocketIcon
+      <span className="flex items-center gap-2 text-sm">
+        <RocketIcon
+          className={cn(
+            "size-4 text-primary",
+            deploys.open?.status === "running" && "animate-pulse",
+          )}
+        />
+        <span className="font-semibold">Deploys</span>
+        {head && !release ? (
+          <span
             className={cn(
-              "size-4 text-primary",
-              deploys.open?.status === "running" && "animate-pulse",
+              "rounded-full px-2 text-2xs leading-5 font-semibold",
+              head.status === "failed"
+                ? "bg-destructive/12 text-destructive"
+                : head.status === "done"
+                  ? "bg-success/12 text-success-foreground"
+                  : "bg-info/12 text-info-foreground",
             )}
-          />
-          <span className="font-semibold">Deploys</span>
-          {head ? (
-            <span
-              className={cn(
-                "rounded-full px-2 text-2xs leading-5 font-semibold",
-                head.status === "failed"
-                  ? "bg-destructive/12 text-destructive"
-                  : head.status === "done"
-                    ? "bg-success/12 text-success-foreground"
-                    : "bg-info/12 text-info-foreground",
-              )}
-            >
-              {deploys.nameOf(head)} {STATUS_WORD[head.status]}{" "}
-              {timeAgo(deployTime(head), props.now)}
-            </span>
-          ) : null}
-          <span className="ms-auto text-2xs text-muted-foreground">
-            {toApprove > 0 ? `${toApprove} ready to deploy` : "nothing to deploy"} ›
+          >
+            {deploys.nameOf(head)} {STATUS_WORD[head.status]} {timeAgo(deployTime(head), props.now)}
           </span>
+        ) : null}
+        <span className="ms-auto text-2xs text-muted-foreground">
+          {release
+            ? target
+              ? "Open Deploys ›"
+              : ""
+            : `${toApprove > 0 ? `${toApprove} ready to deploy` : "nothing to deploy"} ›`}
         </span>
-        <span className="truncate text-xs text-muted-foreground">
-          {head
+      </span>
+      <span className="truncate text-xs text-muted-foreground">
+        {release?.line ??
+          (head
             ? batch
               ? batch.summary
               : (head.summary ?? head.steps.at(-1)?.text ?? "")
-            : "No deploys yet"}
-        </span>
-        {machines.length > 0 ? (
-          <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
-            <span className="flex items-center gap-1">
-              <span aria-hidden className="size-2 rounded-full bg-success" /> {current}{" "}
-              {current === 1 ? "machine" : "machines"} current
-            </span>
-            {others.map((m) => (
-              <span key={m.machine} className="flex items-center gap-1">
-                <span aria-hidden className={cn("size-2 rounded-full", MACHINE_DOT[m.tone])} />
-                {m.machine}: {m.text.toLowerCase()}
-              </span>
-            ))}
+            : "No deploys yet")}
+      </span>
+      {machines.length > 0 ? (
+        <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+          <span className="flex items-center gap-1">
+            <span aria-hidden className="size-2 rounded-full bg-success" /> {current}{" "}
+            {current === 1 ? "machine" : "machines"} current
           </span>
-        ) : null}
-      </button>
+          {others.map((m) => (
+            <span key={m.machine} className="flex items-center gap-1">
+              <span aria-hidden className={cn("size-2 rounded-full", MACHINE_DOT[m.tone])} />
+              {m.machine}: {m.text.toLowerCase()}
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </>
+  );
+  return (
+    <>
+      {release ? (
+        target ? (
+          <a
+            href={link.hrefOf(target.threadId, env)}
+            onClick={linkClick(() => link.open(target.threadId, env))}
+            className={BOX}
+          >
+            {body}
+          </a>
+        ) : (
+          <div className={BOX}>{body}</div>
+        )
+      ) : (
+        <button type="button" onClick={() => setOpen(true)} className={cn(BOX, "cursor-pointer")}>
+          {body}
+        </button>
+      )}
       <DeploysDialog
         open={open}
         onClose={() => setOpen(false)}

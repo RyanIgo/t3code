@@ -285,6 +285,50 @@ it.each([
   document.documentElement.classList.remove("dark");
 });
 
+it.each([false, true])(
+  "#240: on a 390px phone the filter chips wrap, none cut off (flag on: %s)",
+  async (on) => {
+    using _stub = await hub(
+      [
+        CHOICES,
+        STEPS,
+        WAITING,
+        need("rel", {
+          item: null,
+          kind: "approval",
+          batch: "b",
+          type: "pre-release",
+          text: "Release 57 is ready to deploy",
+          options: ["Deploy"],
+          release: { number: 57, items: [{ number: 4, title: "Bulk edit for requisitions" }] },
+        }),
+      ],
+      TESTS,
+    );
+    if (on) flags.add("d3343156e573-ok");
+    // The phone's own layout (bigger chips) applies below 768px.
+    await page.viewport(390, 844);
+    const container = document.createElement("div");
+    container.style.width = "390px";
+    container.className = "bg-background p-3 text-foreground";
+    await using screen = await render(list(false), { container });
+    const chips = screen.getByRole("group", { name: "What to do" });
+    await expect.element(chips.getByRole("button", { name: /^Test/ })).toBeInTheDocument();
+    const edge = container.getBoundingClientRect().right;
+    const rights = [...chips.element().querySelectorAll("button")].map(
+      (chip) => chip.getBoundingClientRect().right,
+    );
+    // Without the fix the row scrolls sideways and its last chip runs past the phone's edge.
+    expect(rights.every((right) => right <= edge + 1)).toBe(on);
+    const shots = import.meta.env.VITE_SHOTS as string | undefined;
+    if (shots)
+      await page.screenshot({
+        path: `${shots}/me-phone-chips-${on ? "after" : "before"}.png`,
+        element: container,
+      });
+  },
+);
+
 it("is one Your turn list, the most blocked first, each saying what it unblocks (#217)", async () => {
   const stopped = need("stopped", {
     threadId: "t2",
@@ -454,4 +498,23 @@ it("#241: with one count, a card's links are icons that say what they do, and se
   await expect.element(screen.getByText("Answered elsewhere?")).toBeVisible();
   await screen.getByRole("button", { name: "Yes, clear it" }).click();
   await expect.poll(() => stub.posted[0]?.body).toMatchObject({ op: "ask-settled", entry: "q-q1" });
+});
+
+it("opens Deploys from a release card on Your turn (#243)", async () => {
+  using _stub = await hub([RELEASE]);
+  flags.add("525dabdd1d64-ok");
+  await using screen = await render(list());
+  const open = screen.getByRole("link", { name: "Open Deploys" });
+  await expect.element(open).toBeVisible();
+  await open.click();
+  await expect
+    .poll(() => screen.router?.state.location.href)
+    .toMatch(/e1\/t1\?items=?&panel=deploys/);
+});
+
+it("has no Open Deploys with the one release screen off", async () => {
+  using _stub = await hub([RELEASE]);
+  await using screen = await render(list());
+  await expect.element(screen.getByText("Release 57 is ready to deploy")).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Open Deploys" })).not.toBeInTheDocument();
 });

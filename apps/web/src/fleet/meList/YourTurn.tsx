@@ -1,8 +1,12 @@
-import { CheckIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, ExternalLinkIcon, RocketIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 
 import { useOpenItem } from "../desktopHome/desktopParts";
+import { linkClick } from "../fleetLinks";
+import { useReleaseFlag } from "../releaseFlags";
+import { useDeploysLink } from "../workItems/RepoReleases";
+import { RELEASE_SCREEN_FLAG } from "../workItems/releaseScreen";
 import { chatName } from "../phoneNeeds/phoneNeedsData";
 import { Linked } from "../workItems/LinkedText";
 import { type CardOpeners, EntryCard } from "./EntryCard";
@@ -20,6 +24,8 @@ export function YourTurnList(props: {
 }) {
   // Always the item's own page, where the decision is made; never the phone's pop-up.
   const goToItem = useOpenItem();
+  const oneScreen = useReleaseFlag(RELEASE_SCREEN_FLAG);
+  const deploys = useDeploysLink();
   if (props.rows.length === 0)
     return (
       <p className="flex items-center gap-2 rounded-xl border bg-card p-3 text-sm text-muted-foreground">
@@ -64,6 +70,23 @@ export function YourTurnList(props: {
             />
           ) : row.sketch ? (
             <SketchCard row={row} />
+          ) : null}
+          {oneScreen && row.kind === "release" && row.card?.threadId ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="self-start ipad:h-11"
+              render={
+                <a
+                  href={deploys.hrefOf(row.card.threadId, row.card.environmentId)}
+                  onClick={linkClick(() =>
+                    deploys.open(row.card!.threadId!, row.card!.environmentId),
+                  )}
+                />
+              }
+            >
+              <RocketIcon aria-hidden /> Open Deploys
+            </Button>
           ) : null}
         </li>
       ))}
