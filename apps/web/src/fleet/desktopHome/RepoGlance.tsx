@@ -15,20 +15,14 @@ import { OtherChatsList, SupportChatsList } from "../chatRole/ChatRoleSelect";
 import { linkClick } from "../fleetLinks";
 import { useMachines } from "../machines/MachineHealth";
 import { useHubUpdates } from "../machines/machineUpdates";
-import { useReleaseFlag } from "../releaseFlags";
 import { releaseCandidates, useDeploysLink } from "../workItems/RepoReleases";
-import {
-  RELEASE_SCREEN_FLAG,
-  releaseChatOf,
-  releaseLine,
-  releaseMachines,
-} from "../workItems/releaseScreen";
+import { releaseChatOf, releaseLine, releaseMachines } from "../workItems/releaseScreen";
 import { type Agent, type AgentChat, agentChat, type RepoPage } from "../phoneRepos/phoneReposData";
 import { Linked } from "../workItems/LinkedText";
 import { type Deploy, timeAgo } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
 import { cardThreadIds, type ChatData, RepoCards } from "./RepoCards";
-import { useOneList, WordChips } from "../needs/OneList";
+import { useOneList } from "../needs/OneList";
 import { batchesIn, repoPart } from "../needs/oneList.logic";
 import {
   type AgentGlance,
@@ -36,13 +30,11 @@ import {
   type DeployGlance,
   deployGlance,
   type MachineState,
-  machineStates,
 } from "./repoGlance.logic";
 import { useScreenNow } from "../useScreenNow";
 import { otherChatsLine } from "./repoGlance.logic";
 import { Tip } from "../TipButton";
 import { openYourTurn, useTurnCount } from "../yourTurn/YourTurnDrawer";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 /**
  * Fleet fork: the agents-first repo page, behind its release flag. Row 1: the tickets, then
@@ -116,11 +108,8 @@ function GlanceBody(props: {
   const deploys = deployGlance([...data.values()].map((entry) => entry.meta));
   const updates = useHubUpdates();
   const sidebarMachines = useMachines();
-  const oneScreen = useReleaseFlag(RELEASE_SCREEN_FLAG);
   // The machines as the sidebar lists them, so both say the same.
-  const machines = oneScreen
-    ? releaseMachines(sidebarMachines, updates)
-    : machineStates(updates, nowMs);
+  const machines = releaseMachines(sidebarMachines, updates);
   const candidates = releaseCandidates(page, nowMs);
   const releaseRead = releaseChatOf(
     candidates.flatMap((chat) => {
@@ -132,10 +121,9 @@ function GlanceBody(props: {
   // This repo's part of the one list, the only count of what needs Rigo.
   const list = repoPart(useOneList(), page.app);
   // Your turn's own number for this repo, and a press opens Your turn.
-  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
   const turnHere = useTurnCount({ app: page.app });
   const stats = {
-    needsYou: oneCount ? turnHere : list.total,
+    needsYou: turnHere,
     helpers: glances.reduce((sum, g) => sum + g.helpers.length, 0),
     building: glances.reduce((sum, g) => sum + g.helpers.filter((h) => !h.waiting).length, 0),
     open: glances.reduce((sum, g) => sum + g.open, 0),
@@ -147,24 +135,15 @@ function GlanceBody(props: {
     <section className="flex min-w-0 flex-col gap-2" aria-label="Summary">
       <h2 className="text-sm font-semibold">Summary</h2>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {oneCount ? (
-          <Tip tip="Opens Your turn">
-            <button
-              type="button"
-              onClick={() => openYourTurn(null)}
-              className="cursor-pointer rounded-xl text-left hover:ring-1 hover:ring-ring/50"
-            >
-              <Stat value={stats.needsYou} label="waiting on you" tone="you" />
-            </button>
-          </Tip>
-        ) : (
-          <Stat
-            value={stats.needsYou}
-            label="waiting on you"
-            tone="you"
-            chips={<WordChips words={list.words} total={list.total} noNumber />}
-          />
-        )}
+        <Tip tip="Opens Your turn">
+          <button
+            type="button"
+            onClick={() => openYourTurn(null)}
+            className="cursor-pointer rounded-xl text-left hover:ring-1 hover:ring-ring/50"
+          >
+            <Stat value={stats.needsYou} label="waiting on you" tone="you" />
+          </button>
+        </Tip>
         <Stat
           value={stats.helpers}
           label={`helper${stats.helpers === 1 ? "" : "s"} · ${stats.building} building`}
@@ -180,14 +159,10 @@ function GlanceBody(props: {
         machines={machines}
         now={now}
         toApprove={list ? batchesIn(list) : null}
-        release={
-          oneScreen
-            ? {
-                chat: releaseRead?.chat ?? candidates[0] ?? null,
-                line: releaseRead ? releaseLine(releaseRead.meta, now) : null,
-              }
-            : null
-        }
+        release={{
+          chat: releaseRead?.chat ?? candidates[0] ?? null,
+          line: releaseRead ? releaseLine(releaseRead.meta, now) : null,
+        }}
       />
     </section>
   );
@@ -207,12 +182,7 @@ function GlanceBody(props: {
   );
 }
 
-function Stat(props: {
-  readonly value: number;
-  readonly label: string;
-  readonly tone?: "you";
-  readonly chips?: ReactNode;
-}) {
+function Stat(props: { readonly value: number; readonly label: string; readonly tone?: "you" }) {
   return (
     <div className="rounded-xl border bg-card px-3 py-2">
       <div
@@ -224,7 +194,6 @@ function Stat(props: {
         {props.value}
       </div>
       <div className="truncate text-xs text-muted-foreground">{props.label}</div>
-      {props.chips ? <div className="mt-1">{props.chips}</div> : null}
     </div>
   );
 }
@@ -269,7 +238,6 @@ function OtherChatsCard(props: { readonly page: RepoPage }) {
   const other = props.page.otherChats ?? [];
   const support = props.page.support ?? [];
   const working = other.filter((chat) => chat.working).length;
-  const named = useReleaseFlag(ONE_COUNT_FLAG);
   return (
     <>
       <button
@@ -282,9 +250,7 @@ function OtherChatsCard(props: { readonly page: RepoPage }) {
           <span className="min-w-0">
             <span className="block font-semibold">Other chats</span>
             <span className="block text-xs text-muted-foreground">
-              {named
-                ? otherChatsLine(other.length, support.length)
-                : `${other.length} other · ${support.length} support`}
+              {otherChatsLine(other.length, support.length)}
             </span>
           </span>
         </span>

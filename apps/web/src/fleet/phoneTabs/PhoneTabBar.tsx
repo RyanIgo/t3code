@@ -21,10 +21,9 @@ import { lastOpenedChat } from "../opening/lastOpenedChat";
 import { useOpenReposPanel } from "../phoneHome/PhoneHome";
 import { useFleetSidebarView } from "../sidebar/FleetSidebar";
 import { isChatPopup } from "../chatPopup/chatPopupMode";
-import { useReleaseFlag } from "../releaseFlags";
 import { claimBottom } from "./bottomArea";
 import { usePhoneFixes } from "./phoneFixes";
-import { isChatAddress, PHONE_ITEMS_TAB_FLAG, phoneTab } from "./phoneTabs";
+import { isChatAddress, phoneTab } from "./phoneTabs";
 import { usePhoneTyping } from "./usePhoneTyping";
 
 /** Set on <html> while the bar shows, so full-height screens leave room for it (index.css). */
@@ -49,7 +48,6 @@ export function PhoneTabBar() {
   const badge = useWaitingCount();
   const typing = usePhoneTyping();
   const fixes = usePhoneFixes();
-  const itemsTab = useReleaseFlag(PHONE_ITEMS_TAB_FLAG);
   // In a chat the composer owns the bottom, however the chat was opened; Quick look's
   // frame is a chat too, under the bar the page already shows.
   const composerOwns = fixes && (isChatPopup || isChatAddress(pathname));
@@ -72,7 +70,7 @@ export function PhoneTabBar() {
   }, [shown, fixes]);
 
   if (!shown) return null;
-  const active = phoneTab(pathname, itemsTab);
+  const active = phoneTab(pathname);
   const go = (to: () => void) => () => {
     setOpenMobile(false);
     to();
@@ -141,23 +139,21 @@ export function PhoneTabBar() {
         // #95: the Repos board retired; the left panel's repo list covers it.
         openRepos,
       )}
-      {itemsTab
-        ? tab(
-            "items",
-            "Items",
-            <ListChecksIcon />,
-            go(() => {
-              // The Work Items of the chat last open; with none yet, the Chats list to pick one.
-              if (lastChat)
-                void navigate({
-                  to: "/hub/$page",
-                  params: { page: "items" },
-                  search: { thread: lastChat.id, env: lastChat.environmentId },
-                });
-              else void navigate({ to: "/hub/$page", params: { page: "chats" } });
-            }),
-          )
-        : null}
+      {tab(
+        "items",
+        "Items",
+        <ListChecksIcon />,
+        go(() => {
+          // The Work Items of the chat last open; with none yet, the Chats list to pick one.
+          if (lastChat)
+            void navigate({
+              to: "/hub/$page",
+              params: { page: "items" },
+              search: { thread: lastChat.id, env: lastChat.environmentId },
+            });
+          else void navigate({ to: "/hub/$page", params: { page: "chats" } });
+        }),
+      )}
       {tab(
         "chat",
         fixes ? "Chats" : "Chat",

@@ -19,8 +19,3 @@ export function useWaitingCount(): number {
   const needs = useNeeds();
   return waitingTotal(meCards(needs), sketchCount(needs.review));
 }
-
-/** The sketches the Test count adds, so its tile says what the Test chip says. */
-export function useSketchesCounted(): number {
-  return sketchCount(useNeeds().review);
-}

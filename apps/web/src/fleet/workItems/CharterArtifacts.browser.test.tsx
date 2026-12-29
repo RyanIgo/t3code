@@ -112,52 +112,6 @@ const rightClick = (target: Element, keyboard = false) => {
   );
 };
 
-it("lists the open item's pages in the side bar, one named button each", async () => {
-  using sent = hub();
-  // Half of a laptop window.
-  await page.viewport(720, 900);
-  await using screen = await render(panel("side-artifacts"));
-  const slot = screen.getByRole("region", { name: "Charter & artifacts" });
-  // The chat's doc button holds the charter, so the slot lists only the open item's own pages.
-  await expect.element(slot.getByText("#230 M3 One work screen")).toBeVisible();
-  await expect
-    .element(slot.getByText("Charter #226 Rework the feedback cycle"))
-    .not.toBeInTheDocument();
-  const rows = slot.element().querySelectorAll("li");
-  expect(rows).toHaveLength(2);
-  // One button per page, its name (and the marked tag) on it; no other controls.
-  for (const row of rows) expect(row.querySelectorAll("button")).toHaveLength(1);
-  const sketch = slot.getByRole("button", { name: /^Sketch round 1/ });
-  expect(sketch.element().textContent).toMatch(/^Sketch round 1\s*marked$/);
-  await shoot("side-slot-720");
-
-  // A click opens it in the Work Item panel; its header sends it to the browser panel.
-  await sketch.click();
-  const framed = screen.getByRole("region", { name: "Sketch round 1" });
-  expect(framed.element().querySelector("iframe")?.getAttribute("src")).toBe(SKETCH);
-  await expect.element(framed.getByRole("button", { name: "Close" })).toBeVisible();
-  await framed.getByRole("button", { name: "Open in browser" }).click();
-  await vi.waitFor(() => expect(sent.opened).toEqual([SKETCH]));
-
-  // A right-click offers the other ways.
-  rightClick(slot.getByRole("button", { name: /^Charter and plan doc/ }).element());
-  const menu = page.getByRole("menu");
-  for (const name of ["Open here", "Open in the browser panel", "Open in a new tab", "Copy link"])
-    await expect.element(menu.getByRole("menuitem", { name })).toBeVisible();
-  await shoot("side-menu-720");
-  await menu.getByRole("menuitem", { name: "Open in the browser panel" }).click();
-  await vi.waitFor(() => expect(sent.opened).toEqual([SKETCH, DOC]));
-  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
-
-  // From the keyboard (Shift+F10 / the menu key fire the same event, with no pointer position).
-  rightClick(slot.getByRole("button", { name: /^Sketch round 1/ }).element(), true);
-  await page.getByRole("menuitem", { name: "Open here" }).click();
-  await expect.element(screen.getByRole("region", { name: "Sketch round 1" })).toBeVisible();
-  await screen.getByRole("button", { name: "Close", exact: true }).click();
-  await expect.element(screen.getByRole("button", { name: /^Artifacts Charter/ })).toBeVisible();
-  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(720);
-});
-
 it("gives the item screen's Artifacts slot the same named button and menu, in dark", async () => {
   using sent = hub();
   document.documentElement.classList.add("dark");

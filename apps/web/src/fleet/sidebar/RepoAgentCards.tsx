@@ -41,8 +41,7 @@ import {
   titleSetter,
 } from "./repoAgentCards.logic";
 import { useScreenNow } from "../useScreenNow";
-import { AGENT_STATUS_WORD, ONE_AGENT_STATUS_FLAG } from "../agentStatus";
-import { useReleaseFlag } from "../releaseFlags";
+import { AGENT_STATUS_WORD } from "../agentStatus";
 
 const TITLE_MAX = 60;
 
@@ -54,13 +53,6 @@ const DOT: Record<PanelCardState, string> = {
   working: LOOK_DOT.working,
   idle: LOOK_DOT.idle,
   none: LOOK_DOT.none,
-};
-
-const STATE_WORD: Record<PanelCardState, string> = {
-  you: "Waiting on you",
-  working: "Working",
-  idle: "Idle",
-  none: "No live chat",
 };
 
 /** The one agent status wording ("Stopped" for an agent with no live chat). */
@@ -238,13 +230,11 @@ function RepoCards(props: {
 }) {
   // Only the hub's Needs you list puts a card on Rigo.
   const list = useOneList();
-  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
   const cards = repoAgentCards(
     props.repo,
     useItemsHome(),
     props.now.getTime(),
     repoPart(list, props.repo.app),
-    oneStatus,
   );
   if (cards.length === 0)
     return <p className="px-2 py-4 text-xs text-muted-foreground">No agent chats in this repo.</p>;
@@ -264,7 +254,7 @@ function RepoCards(props: {
                   <AgentCard
                     app={props.repo.app}
                     card={card}
-                    words={oneStatus ? ONE_WORD : STATE_WORD}
+                    words={ONE_WORD}
                     now={props.now}
                     onOpenRepo={props.onOpenRepo}
                     onPicked={props.onPicked}
@@ -664,12 +654,11 @@ function CardMeta(props: {
   readonly when: string | null;
   readonly titled: boolean;
 }) {
-  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
   return (
     <>
       {props.running ? (
         <span className="shrink-0 rounded-full bg-info/15 px-1.5 text-3xs leading-4 font-semibold text-info-foreground">
-          {oneStatus ? AGENT_STATUS_WORD.working : "Running"}
+          {AGENT_STATUS_WORD.working}
         </span>
       ) : null}
       {props.when ? (

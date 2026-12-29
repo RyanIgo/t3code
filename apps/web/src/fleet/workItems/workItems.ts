@@ -1399,7 +1399,7 @@ export interface ItemDraft {
   urgent: boolean;
 }
 
-export const emptyDraft = (): ItemDraft => ({
+const emptyDraft = (): ItemDraft => ({
   type: "bug",
   title: "",
   details: "",

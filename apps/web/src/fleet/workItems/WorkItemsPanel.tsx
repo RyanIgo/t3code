@@ -19,24 +19,14 @@ import {
   PenToolIcon,
   PinIcon,
   PinOffIcon,
-  PlusIcon,
   RefreshCwIcon,
   SendIcon,
   TriangleAlertIcon,
   Undo2Icon,
   XIcon,
 } from "lucide-react";
-import {
-  createContext,
-  type ReactNode,
-  use,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { createContext, type ReactNode, use, useEffect, useRef, useState } from "react";
 
-import { AppBar, useReviewApp } from "../../components/review/ReviewGuidePane";
 import { linkClick } from "../fleetLinks";
 import { useTouchScreen } from "../touch/ipad";
 import { type ReviewView, useIsReview } from "../../components/review/reviewWindow";
@@ -54,7 +44,6 @@ import { ChatPopup } from "../chatPopup/ChatPopup";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { chatRoleOf } from "../chatRole/chatRole";
 import { useRepoPageIf } from "../phoneRepos/phoneReposData";
-import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
 import { uploadPicture } from "../markup/markupOutput";
@@ -81,23 +70,15 @@ import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFie
 
 import { ActivityList } from "./ActivityList";
 import { itemActivityRows, type ActivityRow } from "./activity";
-import { CreateItemForm } from "./CreateItemForm";
 import { ItemsBrowserPane } from "./ItemsBrowserPane";
 import { RichText } from "./LinkedText";
 import { AgentDot, ItemClosePopover, ItemStatusPopover, sendItemStatus } from "./ItemStatusPicker";
-import {
-  liveGroups,
-  liveTags,
-  nothingForYouLive,
-  ONE_STATUS_FLAG,
-  shownStatus,
-  type LiveTag,
-} from "./liveState";
+import { liveGroups, liveTags, ONE_STATUS_FLAG, shownStatus, type LiveTag } from "./liveState";
 import { ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { NextReleaseView } from "./NextRelease";
 import { RepoDeploysRow } from "./RepoReleases";
-import { holdsReleases, RELEASE_SCREEN_FLAG, releaseLines } from "./releaseScreen";
+import { holdsReleases, releaseLines } from "./releaseScreen";
 import { AgentAsksRow, AgentAsksView, useItemsOnMe } from "./AgentAsksView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { cardInBrowser, openInBrowser, openLinksBeside } from "./browserBeside";
@@ -136,16 +117,13 @@ import {
 import { EXACT_SCREEN_FLAG } from "./CardScreen";
 import { useItemsNotifier } from "./useItemsNotifier";
 import { WorkLineBar } from "./WorkLineBar";
-import { ITEM_ONLY_FLAG } from "./itemOnlyFlag";
 import { useRepoHref } from "../useRepoLinks";
 import { ItemScreen } from "../itemView/ItemScreen";
 import { ArtifactFrame, ArtifactOpenContext } from "../itemView/ArtifactOpen";
-import { CharterArtifactsSlot } from "../itemView/CharterArtifactsSlot";
 import type { SlotPage } from "../itemView/workSlots.logic";
 import { settle } from "../settle";
 import { Tip } from "../TipButton";
 import { ChatTurnCount } from "../yourTurn/YourTurnDrawer";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
   bug: { tag: "bg-orange-600/10 text-orange-600", edge: "border-t-orange-600" },
@@ -215,8 +193,6 @@ export function WorkItemsPanel(props: {
   readonly onPicked?: () => void;
   /** under the list (the repo's other chats' items). */
   readonly listFooter?: ReactNode;
-  /** above the list, given the item open in the card (Next to test). */
-  readonly renderListTop?: (open: number | null) => ReactNode;
   /** the one page's view and how its switch flips it. */
   readonly view?: ReviewView;
   readonly onView?: (view: ReviewView) => void;
@@ -258,7 +234,6 @@ function WorkItemsOnHub(props: {
   readonly listFolded?: boolean;
   readonly onPicked?: () => void;
   readonly listFooter?: ReactNode;
-  readonly renderListTop?: (open: number | null) => ReactNode;
   readonly view?: ReviewView;
   readonly onView?: (view: ReviewView) => void;
 }) {
@@ -266,7 +241,6 @@ function WorkItemsOnHub(props: {
   const onePage = props.onePage === true;
   const listOnly = onePage && props.listOnly === true;
   const picked = () => props.onPicked?.();
-  const pickedByKey = useEffectEvent(picked);
   const bare = props.bare === true;
   const offline = props.offline === true;
   const { items, loaded, app, meta, error, lastOkAt, misses } = useWorkItems(threadId);
@@ -292,16 +266,11 @@ function WorkItemsOnHub(props: {
   const selected = selectedFor(pick, visit);
   const setSelected = (id: string | null) => setPick({ visit: visitId(visit), id });
   const linked = visit.item;
-  // items come from the chat or a charter, and the item and Deploys hold the rest.
-  const itemOnly = useReleaseFlag(ITEM_ONLY_FLAG);
-  const [creating, setCreating] = useState(() => visit.panel === "create" && !itemOnly);
   const [now, setNow] = useState(() => new Date());
   const tags = liveTags(items, meta.runs ?? null, now, useItemsOnMe(threadId));
   const groups = liveGroups(items, tags);
   // the open card's pill follows the same rule as its row in the list.
   const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
-  const releaseScreen = useReleaseFlag(RELEASE_SCREEN_FLAG);
-  const calmLine = itemOnly ? null : nothingForYouLive(items, tags);
   // The one chat page: where the chat belongs, on its own line above the bar.
   const placeLine = useIsReview();
   const active = shownItem({ items, loaded, selected, linked });
@@ -348,7 +317,7 @@ function WorkItemsOnHub(props: {
     readonly on: ItemPickState | null;
     readonly page: SlotPage;
   } | null>(null);
-  const framedPage = !creating && framed !== null && framed.on === pick ? framed.page : null;
+  const framedPage = framed !== null && framed.on === pick ? framed.page : null;
   const opener = {
     inPanel: (page: SlotPage) => setFramed({ on: pick, page }),
     inBrowser: openLink,
@@ -417,20 +386,6 @@ function WorkItemsOnHub(props: {
       }),
     );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Alt+N opens Create wherever focus is in this window
-  useEffect(() => {
-    if (itemOnly) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyN") {
-        event.preventDefault();
-        setCreating(true);
-        pickedByKey();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [itemOnly]);
-
   return (
     <OpenLinkContext value={openLink}>
       <ArtifactOpenContext value={opener}>
@@ -480,16 +435,7 @@ function WorkItemsOnHub(props: {
               {OFFLINE_REASON}: the chat, sending to its agent and the app are off. Items, notes,
               status and Pass/Fail still work.
             </p>
-          ) : bare || itemOnly ? null : (
-            <BarSlot beside={onePage}>
-              <ItemsAppBar
-                threadRef={props.threadRef}
-                itemLink={active?.link ?? null}
-                agentWorking={props.working}
-                linksBeside={props.linksBeside === true}
-              />
-            </BarSlot>
-          )}
+          ) : null}
           <div className={cn("flex min-h-0 flex-1", onePage && "contents")}>
             <div
               data-side-list=""
@@ -504,21 +450,6 @@ function WorkItemsOnHub(props: {
                 <span className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                   Work Items
                 </span>
-                {itemOnly ? null : (
-                  <Tip tip="Create a work item (Alt+N)">
-                    <Button
-                      size="xs"
-                      className="ipad:h-11"
-                      onClick={() => {
-                        setCreating(true);
-                        picked();
-                      }}
-                      aria-label="Create a work item (Alt+N)"
-                    >
-                      <PlusIcon /> Create
-                    </Button>
-                  </Tip>
-                )}
               </div>
               <WorkLineBar
                 app={app}
@@ -527,19 +458,12 @@ function WorkItemsOnHub(props: {
                 onMode={switchMode}
                 saved={notifier.saved}
                 pickup={pickupLabel(notifier.pickupAt, notifier.now)}
-                compact={itemOnly}
+                compact
                 sendAll={{
                   canSend: notifier.canSend,
                   run: () => notifier.handOver().catch((error: unknown) => void fail(error)),
                 }}
               />
-              {itemOnly
-                ? null
-                : props.renderListTop?.(
-                    creating || selected === DEPLOYS_ID || selected === AGENT_ASKS_ID
-                      ? null
-                      : (active?.number ?? null),
-                  )}
               <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
                 <HubLoadState
                   className="px-1 py-2 text-xs"
@@ -558,18 +482,17 @@ function WorkItemsOnHub(props: {
                           items={items}
                           releaseReady={meta.releaseReady ?? null}
                           oneRelease={nextRelease !== null}
-                          lines={releaseScreen ? releaseLines(meta, now) : undefined}
+                          lines={releaseLines(meta, now)}
                           now={now}
-                          active={!creating && selected === DEPLOYS_ID}
+                          active={selected === DEPLOYS_ID}
                           onSelect={() => {
-                            setCreating(false);
                             setSelected(DEPLOYS_ID);
                             picked();
                           }}
                         />
                       );
                       // A chat with no release of its own opens the repo's release chat's Deploys.
-                      return releaseScreen && repoPage && !holdsReleases(meta) ? (
+                      return repoPage && !holdsReleases(meta) ? (
                         <RepoDeploysRow page={repoPage} threadId={threadId} now={now} own={own} />
                       ) : (
                         own
@@ -581,40 +504,26 @@ function WorkItemsOnHub(props: {
                     asks={meta.asks}
                     findings={meta.findings}
                     threadId={threadId}
-                    active={!creating && selected === AGENT_ASKS_ID}
+                    active={selected === AGENT_ASKS_ID}
                     onSelect={() => {
-                      setCreating(false);
                       setSelected(AGENT_ASKS_ID);
                       picked();
                     }}
                   />
                 ) : null}
-                {loaded && !itemOnly ? (
-                  <CharterArtifactsSlot
-                    threadId={threadId}
-                    items={items}
-                    active={creating || onEntry ? null : (active ?? null)}
-                  />
-                ) : null}
-                {loaded && calmLine ? (
-                  <p className="mt-2 px-1 text-sm text-muted-foreground">{calmLine}</p>
-                ) : null}
                 {loaded && items.length === 0 ? (
                   <p className="px-1 py-4 text-sm text-muted-foreground">
-                    {itemOnly
-                      ? "No items yet. Ask for one in the chat, or add milestones to a charter."
-                      : "No items yet. Create one (Alt+N); a screenshot can start it."}
+                    No items yet. Ask for one in the chat, or add milestones to a charter.
                   </p>
                 ) : null}
                 <ItemGroups
                   items={items}
                   threadId={props.threadRef.threadId}
                   now={now}
-                  activeId={creating || onEntry ? null : (active?.id ?? null)}
+                  activeId={onEntry ? null : (active?.id ?? null)}
                   working={props.working}
                   runs={meta.runs ?? null}
                   onSelect={(id) => {
-                    setCreating(false);
                     setSelected(id);
                     picked();
                   }}
@@ -637,12 +546,6 @@ function WorkItemsOnHub(props: {
                     setFramed(null);
                   }}
                   onClose={() => setFramed(null)}
-                />
-              ) : creating ? (
-                <CreateItemForm
-                  threadRef={props.threadRef}
-                  onClose={() => setCreating(false)}
-                  onCreated={(id) => setSelected(id)}
                 />
               ) : selected === AGENT_ASKS_ID ? (
                 <AgentAsksView
@@ -762,11 +665,9 @@ function WorkItemsOnHub(props: {
                   data-not-found={missing !== null ? "" : undefined}
                 >
                   {missing !== null
-                    ? `Work Item #${missing} isn't in this chat's list on this hub. It may belong to another chat, or have been removed. Pick an item${itemOnly ? "" : ", or create one"}.`
+                    ? `Work Item #${missing} isn't in this chat's list on this hub. It may belong to another chat, or have been removed. Pick an item.`
                     : loaded || linked === null
-                      ? itemOnly
-                        ? "Pick an item."
-                        : "Pick an item, or create one."
+                      ? "Pick an item."
                       : `Opening #${linked}…`}
                 </div>
               )}
@@ -812,7 +713,6 @@ export function OnePageBars(props: {
 }) {
   const { app } = useWorkItems(props.threadRef.threadId);
   const now = useScreenNow();
-  const itemOnly = useReleaseFlag(ITEM_ONLY_FLAG);
   return (
     <>
       <ChatPlaceLine
@@ -831,14 +731,6 @@ export function OnePageBars(props: {
         view={props.view}
         onView={props.onView}
       />
-      {itemOnly ? null : (
-        <ItemsAppBar
-          threadRef={props.threadRef}
-          itemLink={null}
-          agentWorking={props.working}
-          linksBeside={false}
-        />
-      )}
     </>
   );
 }
@@ -857,8 +749,6 @@ function ChatHeader(props: {
   readonly onView?: (view: ReviewView) => void;
 }) {
   const repoLinks = useRepoHref();
-  // One count: this chat's part of Your turn, in place of every chat's Needs you.
-  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
   // The repo page opens in place at /repos/<name>; the chat pop-up is a labelled Quick look.
   const router = useRouter();
   const [chatOpen, setChatOpen] = useState(false);
@@ -914,7 +804,7 @@ function ChatHeader(props: {
             disabled={props.offline}
             onClick={() => setChatOpen(true)}
           >
-            <EyeIcon /> {oneCount ? "Chat pop-up" : "Quick look"}
+            <EyeIcon /> Chat pop-up
           </Button>
         </Tip>
         {popup}
@@ -942,18 +832,10 @@ function ChatHeader(props: {
           />
         ) : null}
         <span className="min-w-0 flex-1" />
-        {oneCount ? (
-          <ChatTurnCount
-            threadId={props.threadRef.threadId}
-            labelClassName="@max-[38rem]/chat-bar:hidden"
-          />
-        ) : (
-          <NeedsAlert
-            now={props.now}
-            labelClassName="@max-[38rem]/chat-bar:hidden"
-            countClassName="hidden @max-[38rem]/chat-bar:inline"
-          />
-        )}
+        <ChatTurnCount
+          threadId={props.threadRef.threadId}
+          labelClassName="@max-[38rem]/chat-bar:hidden"
+        />
         <ReviewViewSwitch
           threadRef={props.threadRef}
           {...(props.view ? { view: props.view } : {})}
@@ -978,40 +860,6 @@ function ChatHeader(props: {
           quickLookInMenu={barNarrow}
         />
       </div>
-    </div>
-  );
-}
-
-/**
- * The app under review, as in the guide above the chat: Online / Offline light, open it beside,
- * and Start / Stop (asks this chat's agent). Shown here because Items can fold the chat away.
- */
-function ItemsAppBar(props: {
-  readonly threadRef: ScopedThreadRef;
-  /** The selected item's link: the app to show when the agent hasn't posted one. */
-  readonly itemLink: string | null;
-  readonly agentWorking: boolean;
-  readonly linksBeside: boolean;
-}) {
-  const openLink = use(OpenLinkContext);
-  const app = useReviewApp(props.threadRef);
-  const itemLink = props.itemLink && /^https?:\/\//.test(props.itemLink) ? props.itemLink : null;
-  const url = app.url ?? itemLink;
-  const open = () => {
-    if (url === null) return;
-    if (app.url && !props.linksBeside) app.open();
-    else openLink(url);
-  };
-  return (
-    <div className="shrink-0 bg-background">
-      <AppBar
-        url={url}
-        environmentId={props.threadRef.environmentId}
-        onOpen={open}
-        onAsk={app.ask}
-        trailing={null}
-        agentWorking={props.agentWorking}
-      />
     </div>
   );
 }

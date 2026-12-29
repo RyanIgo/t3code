@@ -274,7 +274,8 @@ describe("side panel agent cards", () => {
       roster: [agentOf("developer", "Developer", [chatOf({ threadId: "dev", state: "waiting" })])],
     });
     const [card] = repoAgentCards(repo, null, NOW);
-    expect(card).toMatchObject({ state: "you", question: null });
+    // A chat saying it waits doesn't put the card on Rigo; only his asks do.
+    expect(card).toMatchObject({ state: "idle", question: null });
     expect(stagesLine(card!.stages)).toBeNull();
   });
 });
@@ -556,8 +557,7 @@ describe("side panel agent cards with one agent status (#242)", () => {
       oneList([], [], { repos: [repo], chats: items.repos[0]!.chats }),
       "Precon",
     );
-    const cards = repoAgentCards(repo, items, NOW, list, true);
+    const cards = repoAgentCards(repo, items, NOW, list);
     expect(cards.map((card) => card.state)).toEqual(["working", "idle", "none"]);
-    expect(repoAgentCards(repo, items, NOW, list)[0]!.state).toBe("idle");
   });
 });

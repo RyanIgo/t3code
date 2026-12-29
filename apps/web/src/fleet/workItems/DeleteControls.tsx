@@ -26,8 +26,6 @@ import type { WorkItem } from "./workItems";
 import { changeWorkItems } from "./workItemsStore";
 import { settle } from "../settle";
 import { Tip } from "../TipButton";
-import { useReleaseFlag } from "../releaseFlags";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 /**
  * Fleet fork (#29): delete a Work Item, and archive or delete the chat, from the top of the Items
@@ -141,7 +139,6 @@ export function ChatMoreMenu(props: {
   readonly quickLookInMenu: boolean;
 }) {
   const { archiveThread, deleteThread } = useThreadActions();
-  const quickLook = useReleaseFlag(ONE_COUNT_FLAG) ? "Chat pop-up" : "Quick look";
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const remove = async () => {
@@ -160,7 +157,7 @@ export function ChatMoreMenu(props: {
   return (
     <>
       <Menu>
-        <Tip tip={`More: ${quickLook}, archive or delete this chat`}>
+        <Tip tip="More: Chat pop-up, archive or delete this chat">
           <MenuTrigger
             aria-label="More for this chat"
             render={<button type="button" className={cn(iconButton, "shrink-0")} />}
@@ -171,7 +168,7 @@ export function ChatMoreMenu(props: {
         <MenuPopup align="end">
           {props.quickLookInMenu ? (
             <MenuItem disabled={props.offline} onClick={props.onQuickLook}>
-              <EyeIcon /> {quickLook}
+              <EyeIcon /> Chat pop-up
             </MenuItem>
           ) : null}
           {props.offline ? null : (

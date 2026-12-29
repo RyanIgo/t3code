@@ -7,7 +7,7 @@ import { render } from "../../../test/render";
 import { parseWorkItems } from "../workItems/workItems";
 import { ItemScreen } from "./ItemScreen";
 
-// The item as it was, its trimmed view off (ItemOnly.browser.test.tsx has it on).
+// Release flags still being tried are off.
 vi.mock("../releaseFlags", async (original) => ({
   ...(await original<typeof import("../releaseFlags")>()),
   useReleaseFlag: () => false,
@@ -69,7 +69,12 @@ function hub(reads: Record<string, unknown> = {}) {
 }
 
 type Shown = Awaited<ReturnType<typeof show>>;
-const openTheItem = (screen: Shown) => screen.getByRole("button", { name: /^The item/ }).click();
+// Progress holds the thread and Testing; it opens by itself only when nothing waits.
+const openTheItem = async (screen: Shown) => {
+  const progress = screen.getByRole("button", { name: /^Progress/ });
+  await expect.element(progress).toBeVisible();
+  if (progress.element().getAttribute("aria-expanded") !== "true") await progress.click();
+};
 
 let chat = 0;
 function show(
@@ -140,7 +145,6 @@ it("sends feedback with one tap, on a question or a message, without answering",
   await ask.getByRole("button", { name: "Wrong direction" }).click();
   await vi.waitFor(() => expect(sent.posted.at(-1)?.text).toMatch(/Wrong direction/));
   await openTheItem(screen);
-  await screen.getByRole("button", { name: /Progress/ }).click();
   const thread = screen.getByRole("region", { name: "Thread" });
   await thread.getByRole("button", { name: "Feedback" }).click();
   await thread.getByRole("button", { name: "Too long" }).click();
@@ -277,9 +281,9 @@ it.each([
     await expect
       .element(screen.getByRole("button", { name: /^Waiting on you/ }))
       .toHaveAttribute("aria-expanded", "true");
-    // Folded: the item is one line, the thread out of the way.
+    // Folded: Progress is one line, the thread out of the way.
     await expect
-      .element(screen.getByRole("button", { name: /^The item/ }))
+      .element(screen.getByRole("button", { name: /^Progress/ }))
       .toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("region", { name: "Thread" }).elements()).toHaveLength(0);
     // Nothing scrolls in a box of its own: only the page does.
@@ -295,30 +299,6 @@ it.each([
     await shoot(`item-ask-first-${width}`);
   },
 );
-
-it("opens Progress by itself when nothing waits, and remembers what he opened (#222)", async () => {
-  using _hub = hub();
-  await page.viewport(720, 900);
-  {
-    await using screen = await show(talk);
-    await openTheItem(screen);
-    await expect
-      .element(screen.getByRole("button", { name: /Progress/ }))
-      .toHaveAttribute("aria-expanded", "true");
-    await expect
-      .element(screen.getByRole("region", { name: "Thread" }).getByText("Message 23."))
-      .toBeVisible();
-    await screen.getByRole("button", { name: /The story/ }).click();
-    await expect
-      .element(screen.getByRole("region", { name: "The story" }).getByText("Where it stands"))
-      .toBeVisible();
-    await shoot("item-nothing-waits-720");
-  }
-  await using again = await show(talk);
-  await expect
-    .element(again.getByRole("button", { name: /The story/ }))
-    .toHaveAttribute("aria-expanded", "true");
-});
 
 const counts = { needsYou: 0, test: 0, agent: 1, added: 0, done: 0, toDeploy: 0 };
 const slotReads = (thread: string) => ({
@@ -379,59 +359,6 @@ const slotReads = (thread: string) => ({
   },
 });
 
-it("opens with every slot closed to a line, at half width", async () => {
-  using _hub = hub(slotReads("slots-closed"));
-  await page.viewport(480, 900);
-  await using screen = await show(talk, false, {
-    thread: "slots-closed",
-    details: "Charter: #226. Pilot plan M3.",
-  });
-  await expect
-    .element(screen.getByRole("link", { name: "Charter #226 Rework the feedback cycle" }))
-    .toBeVisible();
-  await expect.element(screen.getByText(/› M3 of 4/)).toBeVisible();
-  for (const [slot, line] of [
-    ["Waiting on you", /Nothing right now/],
-    ["The item", /./],
-    ["Milestone & charter", /M3 of 4 · M1 done · M2 done · M4 in progress/],
-    ["Artifacts", /Charter · Sketch · 1 waiting on you/],
-    ["Agent & helpers", /1 helper working/],
-  ] as const) {
-    const button = screen.getByRole("button", { name: new RegExp(`^${slot}`) });
-    await expect.element(button).toHaveAttribute("aria-expanded", "false");
-    expect(button.element().textContent).toMatch(line);
-  }
-  expect(screen.container.querySelector('[aria-label="Thread"]')).toBeNull();
-  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(480);
-  await shoot("work-screen-closed-480");
-});
-
-it("opens the charter, pages and helpers on a tap", async () => {
-  using _hub = hub(slotReads("slots-open"));
-  await page.viewport(480, 1100);
-  await using screen = await show(talk, false, {
-    thread: "slots-open",
-    details: "Charter: #226.",
-  });
-  await screen.getByRole("button", { name: /^Milestone & charter/ }).click();
-  const charter = screen.getByRole("region", { name: "Milestone & charter" });
-  await expect.element(charter.getByText("One work screen (this one)")).toBeVisible();
-  await expect.element(charter.getByRole("link", { name: "Milestone check-ins" })).toBeVisible();
-  await screen.getByRole("button", { name: /^Artifacts/ }).click();
-  const pages = screen.getByRole("region", { name: "Artifacts" });
-  await expect
-    .element(pages.getByRole("button", { name: /^Charter: Rework the feedback cycle/ }))
-    .toBeVisible();
-  await expect.element(pages.getByText("For review")).toBeVisible();
-  await screen.getByRole("button", { name: /^Agent & helpers/ }).click();
-  const crew = screen.getByRole("region", { name: "Agent & helpers" });
-  await expect.element(crew.getByRole("link", { name: "Helper on this item" })).toBeVisible();
-  const rows = crew.element().querySelectorAll("li");
-  expect(rows[1]?.textContent).toMatch(/Building the screen/);
-  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(480);
-  await shoot("work-screen-context-480");
-});
-
 it("opens Waiting on you by itself and says it once", async () => {
   using sent = hub(slotReads("slots-ask"));
   await page.viewport(390, 844);
@@ -446,7 +373,7 @@ it("opens Waiting on you by itself and says it once", async () => {
     .element(screen.getByRole("button", { name: /^Waiting on you · 1/ }))
     .toHaveAttribute("aria-expanded", "true");
   await expect
-    .element(screen.getByRole("button", { name: /^The item/ }))
+    .element(screen.getByRole("button", { name: /^Progress/ }))
     .toHaveAttribute("aria-expanded", "false");
   await expect.element(screen.getByText("Two files can't be read")).toBeVisible();
   // Said once, by the slot's heading: no count mark, the card leads with what it is.
@@ -495,7 +422,6 @@ it("lists the item's doc and sketch, in dark, on the phone", async () => {
     await expect.element(pages.getByRole("button", { name: /^Sketch round 1/ })).toBeVisible();
     expect(pages.element().querySelectorAll("button[aria-haspopup]")).toHaveLength(0);
     await expect.element(pages.getByText("marked")).toBeVisible();
-    await screen.getByRole("button", { name: /^Milestone & charter/ }).click();
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
     await shoot("work-screen-dark-390");
   } finally {

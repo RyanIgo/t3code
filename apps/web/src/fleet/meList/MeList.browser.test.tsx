@@ -12,7 +12,6 @@ import { AgentAsksView } from "../workItems/AgentAsksView";
 import { setMeFilter } from "./meFilter";
 import { MeList } from "./MeList";
 import { NO_FILTER } from "./meList.logic";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 // Release flags this list reads: off unless a test turns one on.
 const flags = vi.hoisted(() => new Set<string>());
@@ -142,7 +141,7 @@ it("answers in the list, with what each choice does and the recommended one star
 it("keeps a skipped question to answer later", async () => {
   using stub = await hub([CHOICES]);
   await using screen = await render(list());
-  await screen.getByRole("button", { name: "Skip" }).click();
+  await screen.getByRole("button", { name: "Skip: decide later, it stays open" }).click();
   await expect
     .poll(() => stub.posted[0]?.body)
     .toMatchObject({ op: "answer", answer: "Skip / decide later" });
@@ -172,19 +171,20 @@ it("takes a settled ask off the list in one press, where the hub can", async () 
     need("b", { maybeSettled: true, text: "From an older hub" }),
   ]);
   await using screen = await render(list());
-  await expect.element(screen.getByText("may be settled").first()).toBeVisible();
+  await expect.element(screen.getByText("Answered elsewhere?").first()).toBeVisible();
   // An entry the hub gave no key can't be put away, so it only says so.
-  expect(screen.getByRole("button", { name: "Already answered" }).elements()).toHaveLength(1);
-  await screen.getByRole("button", { name: "Already answered" }).click();
+  expect(screen.getByRole("button", { name: "Yes, clear it" }).elements()).toHaveLength(1);
+  await screen.getByRole("button", { name: "Yes, clear it" }).click();
   await expect.poll(() => stub.posted[0]?.body).toMatchObject({ op: "ask-settled", entry: "q-q1" });
 });
 
-it("offers Already answered under More on an ask that isn't marked settled", async () => {
+it("offers Answered elsewhere under Details on an ask that isn't marked settled", async () => {
   using stub = await hub([need("a", { settleKey: "q-q1" })]);
   await using screen = await render(list());
-  expect(screen.getByRole("button", { name: "Already answered" }).elements()).toHaveLength(0);
-  await screen.getByRole("button", { name: "More" }).click();
-  await screen.getByRole("button", { name: "Already answered" }).click();
+  const clear = screen.getByRole("button", { name: "Answered elsewhere: clear it" });
+  expect(clear.elements()).toHaveLength(0);
+  await screen.getByRole("button", { name: "Details: background, links, feedback" }).click();
+  await clear.click();
   await expect.poll(() => stub.posted[0]?.body).toMatchObject({ op: "ask-settled", entry: "q-q1" });
 });
 
@@ -206,7 +206,7 @@ it("has filter counts that add up to the number, and lists the tests under Test"
     .getByRole("button")
     .elements()
     .map((button) => button.textContent);
-  expect(counts).toEqual(["All 5", "Fix 2", "Approve 0", "Answer 1", "Test 2"]);
+  expect(counts).toEqual(["All 5", "Fix 2", "Answer 1", "Test 2"]);
   await filters.getByRole("button", { name: /^Test/ }).click();
   // his review lives on the item: one line that opens it.
   await expect.element(screen.getByText("Your review is waiting on the item")).toBeVisible();
@@ -236,7 +236,7 @@ it("shows a chat's whole Me on its Work Items, and opens an item from its card",
       card.getAttribute("data-me-card"),
     ),
   ).not.toContain("need:wait");
-  await screen.getByRole("button", { name: "Open item" }).first().click();
+  await screen.getByRole("button", { name: "Open the Work Item" }).first().click();
   expect(onOpenItem).toHaveBeenCalledWith(CHOICES.item?.number);
 });
 
@@ -270,7 +270,10 @@ it.each([
   container.className = "bg-background p-3 text-foreground";
   document.body.className = "bg-background";
   await using screen = await render(list(computer), { container });
-  await screen.getByRole("button", { name: "More", exact: true }).first().click();
+  await screen
+    .getByRole("button", { name: "Details: background, links, feedback" })
+    .first()
+    .click();
   for (const element of container.querySelectorAll("*:not(.sr-only)"))
     if (element.closest(".overflow-x-auto") === null)
       expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(
@@ -285,49 +288,44 @@ it.each([
   document.documentElement.classList.remove("dark");
 });
 
-it.each([false, true])(
-  "#240: on a 390px phone the filter chips wrap, none cut off (flag on: %s)",
-  async (on) => {
-    using _stub = await hub(
-      [
-        CHOICES,
-        STEPS,
-        WAITING,
-        need("rel", {
-          item: null,
-          kind: "approval",
-          batch: "b",
-          type: "pre-release",
-          text: "Release 57 is ready to deploy",
-          options: ["Deploy"],
-          release: { number: 57, items: [{ number: 4, title: "Bulk edit for requisitions" }] },
-        }),
-      ],
-      TESTS,
-    );
-    if (on) flags.add("d3343156e573-ok");
-    // The phone's own layout (bigger chips) applies below 768px.
-    await page.viewport(390, 844);
-    const container = document.createElement("div");
-    container.style.width = "390px";
-    container.className = "bg-background p-3 text-foreground";
-    await using screen = await render(list(false), { container });
-    const chips = screen.getByRole("group", { name: "What to do" });
-    await expect.element(chips.getByRole("button", { name: /^Test/ })).toBeInTheDocument();
-    const edge = container.getBoundingClientRect().right;
-    const rights = [...chips.element().querySelectorAll("button")].map(
-      (chip) => chip.getBoundingClientRect().right,
-    );
-    // Without the fix the row scrolls sideways and its last chip runs past the phone's edge.
-    expect(rights.every((right) => right <= edge + 1)).toBe(on);
-    const shots = import.meta.env.VITE_SHOTS as string | undefined;
-    if (shots)
-      await page.screenshot({
-        path: `${shots}/me-phone-chips-${on ? "after" : "before"}.png`,
-        element: container,
-      });
-  },
-);
+it("#240: on a 390px phone the filter chips wrap, none cut off", async () => {
+  using _stub = await hub(
+    [
+      CHOICES,
+      STEPS,
+      WAITING,
+      need("rel", {
+        item: null,
+        kind: "approval",
+        batch: "b",
+        type: "pre-release",
+        text: "Release 57 is ready to deploy",
+        options: ["Deploy"],
+        release: { number: 57, items: [{ number: 4, title: "Bulk edit for requisitions" }] },
+      }),
+    ],
+    TESTS,
+  );
+  // The phone's own layout (bigger chips) applies below 768px.
+  await page.viewport(390, 844);
+  const container = document.createElement("div");
+  container.style.width = "390px";
+  container.className = "bg-background p-3 text-foreground";
+  await using screen = await render(list(false), { container });
+  const chips = screen.getByRole("group", { name: "What to do" });
+  await expect.element(chips.getByRole("button", { name: /^Test/ })).toBeInTheDocument();
+  const edge = container.getBoundingClientRect().right;
+  const rights = [...chips.element().querySelectorAll("button")].map(
+    (chip) => chip.getBoundingClientRect().right,
+  );
+  expect(rights.every((right) => right <= edge + 1)).toBe(true);
+  const shots = import.meta.env.VITE_SHOTS as string | undefined;
+  if (shots)
+    await page.screenshot({
+      path: `${shots}/me-phone-chips.png`,
+      element: container,
+    });
+});
 
 it("is one Your turn list, the most blocked first, each saying what it unblocks (#217)", async () => {
   const stopped = need("stopped", {
@@ -477,12 +475,11 @@ it("goes to a card's work item page from the line above it, on the phone too (#2
   await expect.poll(() => screen.router?.state.location.href).toMatch(/t1.*item=4/);
 });
 
-it("#241: with one count, a card's links are icons that say what they do, and settled asks are asked plainly", async () => {
+it("#241: a card's links are icons that say what they do, and settled asks are asked plainly", async () => {
   using stub = await hub([
     CHOICES,
     need("a", { maybeSettled: true, settleKey: "q-q1", text: "Ship the export as is?" }),
   ]);
-  flags.add(ONE_COUNT_FLAG);
   await using screen = await render(list());
   for (const name of [
     "Open the chat",
@@ -502,7 +499,6 @@ it("#241: with one count, a card's links are icons that say what they do, and se
 
 it("opens Deploys from a release card on Your turn (#243)", async () => {
   using _stub = await hub([RELEASE]);
-  flags.add("525dabdd1d64-ok");
   await using screen = await render(list());
   const open = screen.getByRole("link", { name: "Open Deploys" });
   await expect.element(open).toBeVisible();
@@ -510,11 +506,4 @@ it("opens Deploys from a release card on Your turn (#243)", async () => {
   await expect
     .poll(() => screen.router?.state.location.href)
     .toMatch(/e1\/t1\?items=?&panel=deploys/);
-});
-
-it("has no Open Deploys with the one release screen off", async () => {
-  using _stub = await hub([RELEASE]);
-  await using screen = await render(list());
-  await expect.element(screen.getByText("Release 57 is ready to deploy")).toBeVisible();
-  await expect.element(screen.getByRole("link", { name: "Open Deploys" })).not.toBeInTheDocument();
 });

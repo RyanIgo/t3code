@@ -6,8 +6,6 @@
 
 import { asksIn, groupPart, type ListRepo, type OneList, repoPart } from "./needs/oneList.logic";
 
-export const ONE_AGENT_STATUS_FLAG = "b9483f93ebed-ok";
-
 export type AgentStatus = "you" | "working" | "idle" | "stopped";
 
 export const AGENT_STATUS_WORD: Record<AgentStatus, string> = {

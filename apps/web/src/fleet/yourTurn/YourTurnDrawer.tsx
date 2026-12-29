@@ -8,8 +8,6 @@ import { cn } from "~/lib/utils";
 
 import { resetHomeView } from "../desktopHome/homeSidebar";
 import { setMeFilter, useMeFilter } from "../meList/meFilter";
-import { useReleaseFlag } from "../releaseFlags";
-import { ONE_COUNT_FLAG } from "./oneCountFlag";
 import { useSidebarView } from "../sidebar/SidebarViews";
 import { Tip } from "../TipButton";
 
@@ -103,12 +101,6 @@ export function ChatTurnCount(props: {
  * opens the drawer. `size` "touch" is the phone's 44px target.
  */
 export function YourTurnCount(props: { readonly size?: "bar" | "touch" }) {
-  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
-  return oneCount ? <OneCount {...props} /> : <SplitCount {...props} />;
-}
-
-/** The count as one number ("Your turn 11 · 3 now"), the same as the Your turn tab's. */
-function OneCount(props: { readonly size?: "bar" | "touch" }) {
   const groups = useTurnGroups();
   const total = turnTotal(groups);
   const urgent = groups.nowCount > 0;
@@ -145,35 +137,6 @@ function OneCount(props: { readonly size?: "bar" | "touch" }) {
   );
 }
 
-function SplitCount(props: { readonly size?: "bar" | "touch" }) {
-  const groups = useTurnGroups();
-  const label = turnCountLabel(groups);
-  const urgent = groups.nowCount > 0;
-  return (
-    <button
-      type="button"
-      onClick={openTurnDrawer}
-      aria-label={label ? `Your turn: ${label}` : "Your turn: all clear"}
-      className={cn(
-        "relative z-10 flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border text-xs font-semibold whitespace-nowrap tabular-nums outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-        props.size === "touch" ? "min-h-11 px-3" : "h-7 px-2",
-        urgent
-          ? "border-destructive/40 bg-destructive/8 text-destructive hover:bg-destructive/14"
-          : label
-            ? "border-info/40 bg-info/8 text-info-foreground hover:bg-info/14"
-            : "bg-card text-muted-foreground hover:bg-muted",
-      )}
-    >
-      {urgent ? <span aria-hidden className="size-1.5 rounded-full bg-destructive" /> : null}
-      {label ?? (
-        <>
-          <CheckIcon aria-hidden className="size-3.5 text-success" /> All clear
-        </>
-      )}
-    </button>
-  );
-}
-
 /** Mounted once in the app shell: the drawer over the left side, opened by any count. */
 export function YourTurnDrawerHost() {
   const shown = useSyncExternalStore(subscribe, () => open);
@@ -206,9 +169,8 @@ export function YourTurnDrawerHost() {
 }
 
 function DrawerBody() {
-  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
   const chatFilter = useMeFilter().chat;
-  const filtered = oneCount && chatFilter !== null;
+  const filtered = chatFilter !== null;
   const groups = useTurnGroups(filtered ? { threadId: chatFilter } : undefined);
   const { isMobile } = useSidebar();
   const computer = !isMobile;

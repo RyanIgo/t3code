@@ -9,7 +9,7 @@ import { SidebarProvider } from "~/components/ui/sidebar";
 import { render } from "../../../test/render";
 import { WorkItemsPanel } from "./WorkItemsPanel";
 
-const flags = vi.hoisted(() => new Set<string>(["525dabdd1d64-ok"]));
+const flags = vi.hoisted(() => new Set<string>());
 vi.mock("../releaseFlags", async (original) => ({
   ...(await original<typeof import("../releaseFlags")>()),
   useReleaseFlag: (name: string) => flags.has(name),

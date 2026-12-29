@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -11,15 +11,12 @@ import { needSourceText } from "../needs/needsData";
 import { NeedSheetContent } from "../phoneNow/NeedSheet";
 import { AnswerRun } from "../phoneNow/PhoneAnswerPage";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
-import { NewTicketPanel } from "../quickTicket/QuickTicketButton";
 import { InlinePanelProvider } from "../phoneNow/panelTitle";
 import { onMachine, type UrgentRow } from "../phoneNow/phoneNowData";
 import { AtComputerProvider, useChatOf, useMachineOf, useOpenChat } from "../phoneNow/phoneParts";
 import { useUrgentRows } from "../phoneNow/urgentRows";
 import {
   agentChat,
-  agentLine,
-  agentLook,
   type HomeRepo,
   repoAgentStatus,
   useHubHome,
@@ -38,15 +35,8 @@ import {
 } from "./desktopHomeData";
 import { DesktopRepoPage } from "./DesktopRepoPage";
 import { HomeItems } from "./ChatItemsPane";
-import { LOOK_DOT, PaneHeader } from "./desktopParts";
-import {
-  AGENT_STATUS_DOT,
-  agentAsks,
-  agentAsksIn,
-  agentStatusLine,
-  ONE_AGENT_STATUS_FLAG,
-} from "../agentStatus";
-import { useReleaseFlag } from "../releaseFlags";
+import { PaneHeader } from "./desktopParts";
+import { AGENT_STATUS_DOT, agentAsks, agentAsksIn, agentStatusLine } from "../agentStatus";
 import { FOR_YOU_LIST_ID, usePhonePanel } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
@@ -58,18 +48,10 @@ import { type ItemsHomeView, useItemsHome } from "../home/itemsHomeData";
 import { RepoAgentPanel } from "../sidebar/RepoAgentCards";
 import { RepoOrderList } from "../sidebar/RepoOrderList";
 import { useOneList, WordChips } from "../needs/OneList";
-import {
-  NEED_WORD,
-  type NeedWord,
-  wordChips,
-  type ListRepo,
-  type OneList,
-  repoPart,
-} from "../needs/oneList.logic";
+import { type ListRepo, repoPart } from "../needs/oneList.logic";
 import { MeList } from "../meList/MeList";
 import { usePortraitTouch } from "../touch/ipad";
-import { useSketchesCounted, useWaitingCount } from "../meList/waitingCount";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
+import { useWaitingCount } from "../meList/waitingCount";
 import { askOfNeed, type MeCard, openCardKey } from "../meList/meList.logic";
 import { useMeView } from "../meList/useMeView";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
@@ -165,7 +147,7 @@ type MeRows = ReturnType<typeof useHomeWalk>["me"];
  */
 export function DesktopHome(props: { readonly search: FleetHubSearch }) {
   const walk = useHomeWalk(props.search);
-  const { chats, chatOf, open, openKey, listed, keys, show, list, me } = walk;
+  const { chats, chatOf, open, openKey, listed, keys, show } = walk;
   const home = useHubHome();
   const machines = useMachines();
   const now = useScreenNow();
@@ -217,8 +199,6 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       repos={home.repos}
       nowMs={nowMs}
       rows={listed}
-      list={list}
-      me={me}
       asks={walk.data.asks}
       now={now}
       apps={apps}
@@ -227,7 +207,6 @@ export function DesktopHome(props: { readonly search: FleetHubSearch }) {
       workingThreads={working.map((chat) => chat.threadId)}
       chatTitle={(threadId) => chatOf(threadId)?.title ?? null}
       onShow={show}
-      onFirst={(key) => openByKey(key)}
       onDone={onDone}
     />
   );
@@ -283,8 +262,6 @@ export function FleetHomeColumn() {
     select: (location) => columnSearch(location.pathname, location.search as FleetHubSearch),
   });
   const { chats, me, openKey, show, openByKey } = useHomeWalk(search);
-  // New ticket opens beside the page you are on, not on the home.
-  const [filing, setFiling] = useState(false);
   const machines = useMachines();
   const now = useScreenNow();
   const working = chats.filter((chat) => chat.status === "working" || chat.status === "preparing");
@@ -292,11 +269,7 @@ export function FleetHomeColumn() {
   const waiting = useWaitingCount();
   return (
     <AtComputerProvider>
-      <LeftHeader
-        machines={machines.length}
-        working={working.length}
-        onNewTicket={() => setFiling(true)}
-      />
+      <LeftHeader machines={machines.length} working={working.length} />
       <ColumnViews
         waiting={waiting}
         me={me}
@@ -305,7 +278,6 @@ export function FleetHomeColumn() {
         onOpen={(key) => openByKey(key)}
         onShowRepo={(app) => show({ kind: "repo", app })}
       />
-      {filing ? <NewTicketPanel onClose={() => setFiling(false)} /> : null}
     </AtComputerProvider>
   );
 }
@@ -389,13 +361,7 @@ function ReposView(props: {
 }
 
 /** The column's top: Home, how many machines and chats, and the few things to start. */
-function LeftHeader(props: {
-  readonly machines: number;
-  readonly working: number;
-  readonly onNewTicket: () => void;
-}) {
-  // One New ticket: the top bar's +.
-  const oneTicket = useReleaseFlag(ONE_COUNT_FLAG);
+function LeftHeader(props: { readonly machines: number; readonly working: number }) {
   // The heading is a plain label (the brand is the one Home); the footer under the column has
   // every page the old ☰ had.
   const heading = (
@@ -410,18 +376,6 @@ function LeftHeader(props: {
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
       <div className="flex min-w-0 flex-1 flex-col">{heading}</div>
-      {/* The phone's home has its own New ticket button; the drawer leaves it there. */}
-      {oneTicket ? null : (
-        <TipButton
-          size="icon-sm"
-          variant="ghost"
-          label="New ticket"
-          onClick={props.onNewTicket}
-          className="in-data-[fleet-touch]:hidden"
-        >
-          <PlusIcon />
-        </TipButton>
-      )}
     </div>
   );
 }
@@ -432,8 +386,6 @@ function RightPane(props: {
   readonly repos: ReadonlyArray<HomeRepo>;
   readonly nowMs: number;
   readonly rows: ReadonlyArray<UrgentRow>;
-  readonly list: OneList;
-  readonly me: MeRows;
   readonly asks: ReturnType<typeof useHomeWalk>["data"]["asks"];
   readonly now: Date;
   readonly apps: ReadonlyArray<string>;
@@ -442,12 +394,9 @@ function RightPane(props: {
   readonly workingThreads: ReadonlyArray<string>;
   readonly chatTitle: (threadId: string) => string | null;
   readonly onShow: (open: HomeOpen | null, replace?: boolean) => void;
-  readonly onFirst: (key: string) => void;
   readonly onDone: (key: string) => void;
 }) {
   const { open } = props;
-  // The summary's New ticket opens the same side panel as the column's +.
-  const [filing, setFiling] = useState(false);
   // Close replaces the address, so Back never opens it again.
   const close = () => props.onShow(null, historyFor("close") === "replace");
   const closeButton = (
@@ -456,26 +405,14 @@ function RightPane(props: {
     </TipButton>
   );
   if (open === null) {
-    const summary = (
+    return (
       <HomeSummary
-        list={props.list}
-        cards={props.me.cards}
         machines={props.machines}
         working={props.working}
-        onNewTicket={() => setFiling(true)}
-        onFirst={props.onFirst}
         repos={props.repos}
         nowMs={props.nowMs}
         onOpenRepo={(app) => props.onShow({ kind: "repo", app })}
       />
-    );
-    return filing ? (
-      <>
-        {summary}
-        <NewTicketPanel onClose={() => setFiling(false)} />
-      </>
-    ) : (
-      summary
     );
   }
   // #15: a repo opens full width, in place of the whole home (DesktopHome).
@@ -564,41 +501,15 @@ function Pane(props: {
   );
 }
 
-const WORD_TEXT: Record<NeedWord, string> = {
-  fix: "text-destructive",
-  approve: "text-warning-foreground",
-  answer: "text-guest-foreground",
-  test: "text-info-foreground",
-};
-
-/** The summary's tiles on the one list: one per word with something, opening its first row. */
-function wordTiles(list: OneList, cards: ReadonlyArray<MeCard>, sketches: number) {
-  const firstOf = (word: NeedWord) => cards.find((card) => card.word === word)?.key ?? null;
-  return wordChips(list.words).map((chip) => ({
-    label: NEED_WORD[chip.word],
-    count: chip.word === "test" ? chip.n + sketches : chip.n,
-    tone: WORD_TEXT[chip.word],
-    first: chip.word === "test" ? null : firstOf(chip.word),
-  }));
-}
-
 /** Nothing picked: what is waiting by kind, and how to walk through it. */
 function HomeSummary(props: {
-  /** The one list: its number and one tile per word. */
-  readonly list: OneList;
-  readonly cards: ReadonlyArray<MeCard>;
   readonly machines: number;
   readonly working: number;
-  readonly onNewTicket: () => void;
-  readonly onFirst: (key: string) => void;
   readonly repos: ReadonlyArray<HomeRepo>;
   readonly nowMs: number;
   readonly onOpenRepo: (app: string) => void;
 }) {
   const waiting = useWaitingCount();
-  const sketches = useSketchesCounted();
-  // Your turn on the left is the one list: no count tiles or second New ticket here.
-  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
       <div className="flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
@@ -612,44 +523,7 @@ function HomeSummary(props: {
             <span className="ipad:hidden">, or press J to start at the top</span>.
           </p>
         </div>
-        {oneCount ? null : (
-          <div className="grid grid-cols-4 gap-3">
-            {wordTiles(props.list, props.cards, sketches).map((tile) => (
-              <button
-                key={tile.label}
-                type="button"
-                disabled={tile.first === null}
-                onClick={() => tile.first && props.onFirst(tile.first)}
-                className="flex cursor-pointer flex-col gap-1 rounded-xl border bg-card p-4 text-left hover:border-ring/50 disabled:cursor-default disabled:hover:border-border"
-              >
-                <span
-                  className={cn("text-3xl font-semibold tabular-nums", tile.count > 0 && tile.tone)}
-                >
-                  {tile.count}
-                </span>
-                <span className="text-sm text-muted-foreground">{tile.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <div
-          className={cn("grid gap-3", !oneCount && "md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]")}
-        >
-          {oneCount ? null : (
-            <button
-              type="button"
-              onClick={props.onNewTicket}
-              className="flex cursor-pointer flex-col items-start gap-2 self-start rounded-xl border border-dashed bg-card p-4 text-left hover:border-ring/50"
-            >
-              <span className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <PlusIcon className="size-4" />
-              </span>
-              <span className="text-sm font-semibold">New ticket</span>
-              <span className="text-xs text-muted-foreground">
-                A bug, a question or a change, with pictures. It goes on the repo's page.
-              </span>
-            </button>
-          )}
+        <div className="grid gap-3">
           <DeveloperAgents repos={props.repos} nowMs={props.nowMs} onOpenRepo={props.onOpenRepo} />
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground ipad:hidden">
@@ -675,7 +549,6 @@ function DeveloperAgents(props: {
   const openChat = useOpenChat();
   // each repo's Work Items page, one click from here (behind its flag).
   const itemsPage = useRepoItemsLinks();
-  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
   const list = useOneList();
   const itemsHome = useItemsHome();
   const toTest = (app: string) =>
@@ -723,11 +596,8 @@ function DeveloperAgents(props: {
                 const agent = repo.roster.find((entry) => entry.role === role);
                 if (!agent) return null;
                 const chat = agentChat(agent, props.nowMs);
-                const look = agentLook(agent, props.nowMs);
-                const one = oneStatus
-                  ? repoAgentStatus(agent, props.nowMs, agentAsks(list, repo.app, role))
-                  : null;
-                const line = one ? agentStatusLine(one, chat?.on) : agentLine(agent, props.nowMs);
+                const one = repoAgentStatus(agent, props.nowMs, agentAsks(list, repo.app, role));
+                const line = agentStatusLine(one, chat?.on);
                 return (
                   <Tip
                     key={role}
@@ -744,18 +614,7 @@ function DeveloperAgents(props: {
                     >
                       <span
                         aria-hidden
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          one
-                            ? AGENT_STATUS_DOT[one]
-                            : look === "waiting"
-                              ? "bg-warning"
-                              : look === "working"
-                                ? "bg-info"
-                                : look === "idle"
-                                  ? "bg-success"
-                                  : "bg-muted-foreground/30",
-                        )}
+                        className={cn("size-1.5 rounded-full", AGENT_STATUS_DOT[one])}
                       />
                       {roleShort(role)}
                     </button>
@@ -893,7 +752,6 @@ function RepoRow(props: {
   readonly onOpen: () => void;
 }) {
   const { repo } = props;
-  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
   // The sidebar's Repos view has no logos (Rigo's note on the sidebar card).
   return (
     <button
@@ -910,11 +768,9 @@ function RepoRow(props: {
                 key={agent.role}
                 className={cn(
                   "size-1.5 rounded-full",
-                  oneStatus
-                    ? AGENT_STATUS_DOT[
-                        repoAgentStatus(agent, props.nowMs, agentAsksIn(props.part, agent.role))
-                      ]
-                    : LOOK_DOT[agentLook(agent, props.nowMs)],
+                  AGENT_STATUS_DOT[
+                    repoAgentStatus(agent, props.nowMs, agentAsksIn(props.part, agent.role))
+                  ],
                 )}
               />
             ))}

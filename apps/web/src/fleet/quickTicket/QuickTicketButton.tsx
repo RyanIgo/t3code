@@ -27,9 +27,7 @@ import {
   ticketStartLine,
 } from "./quickTicket";
 import { PhoneNewTicket } from "../phoneNow/PhoneNewTicket";
-import { useReleaseFlag } from "../releaseFlags";
 import { appForName } from "../repoAddress";
-import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 /** The T3 project for a hub repo: the most recently used clone of its GitHub repo. */
 function projectFor(repo: HubRepo, projects: ReadonlyArray<EnvironmentProject>) {
@@ -171,7 +169,7 @@ export function QuickTicketButton() {
   const [open, setOpen] = useState(false);
   const here = useHereApp(repos);
   // The one New ticket says which repo it files on.
-  const label = useReleaseFlag(ONE_COUNT_FLAG) && here ? `New ticket for ${here}` : "New ticket";
+  const label = here ? `New ticket for ${here}` : "New ticket";
   if (repos.length === 0) return null;
   return (
     <>
@@ -195,7 +193,7 @@ export function QuickTicketButton() {
 }
 
 /** The new-ticket panel on a computer, starting with the repo of the chat you're in. */
-export function NewTicketPanel({ onClose }: { readonly onClose: () => void }) {
+function NewTicketPanel({ onClose }: { readonly onClose: () => void }) {
   const here = useHereApp(hubRepos.useValue());
   return <PhoneNewTicket panel {...(here ? { app: here } : {})} onClose={onClose} />;
 }
@@ -203,8 +201,7 @@ export function NewTicketPanel({ onClose }: { readonly onClose: () => void }) {
 /** The repo you're on, when it has a page: the chat's, or the repo page's. */
 function useHereApp(repos: ReadonlyArray<HubRepo>): string | undefined {
   const params = useParams({ strict: false });
-  const repoPages = useReleaseFlag(ONE_COUNT_FLAG);
-  const onPage = repoPages && params.repo ? appForName(repos, params.repo) : null;
+  const onPage = params.repo ? appForName(repos, params.repo) : null;
   const current = useThreadShell(resolveThreadRouteRef(params));
   const projects = useProjects();
   const here = current
