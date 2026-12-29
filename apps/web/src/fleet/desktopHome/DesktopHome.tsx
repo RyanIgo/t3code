@@ -21,6 +21,7 @@ import {
   agentLine,
   agentLook,
   type HomeRepo,
+  repoAgentStatus,
   useHubHome,
 } from "../phoneRepos/phoneReposData";
 import { timeAgo } from "../workItems/workItems";
@@ -38,6 +39,14 @@ import {
 import { DesktopRepoPage } from "./DesktopRepoPage";
 import { HomeItems } from "./ChatItemsPane";
 import { LOOK_DOT, PaneHeader } from "./desktopParts";
+import {
+  AGENT_STATUS_DOT,
+  agentAsks,
+  agentAsksIn,
+  agentStatusLine,
+  ONE_AGENT_STATUS_FLAG,
+} from "../agentStatus";
+import { useReleaseFlag } from "../releaseFlags";
 import { FOR_YOU_LIST_ID, usePhonePanel } from "./homeSidebar";
 import { Tip, TipButton } from "../TipButton";
 import { SteerInline } from "./SteerPanel";
@@ -653,6 +662,8 @@ function DeveloperAgents(props: {
   const openChat = useOpenChat();
   // each repo's Work Items page, one click from here (behind its flag).
   const itemsPage = useRepoItemsLinks();
+  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
+  const list = useOneList();
   const itemsHome = useItemsHome();
   const toTest = (app: string) =>
     (itemsHome?.repos.find((entry) => entry.app === app)?.chats ?? []).reduce(
@@ -700,10 +711,14 @@ function DeveloperAgents(props: {
                 if (!agent) return null;
                 const chat = agentChat(agent, props.nowMs);
                 const look = agentLook(agent, props.nowMs);
+                const one = oneStatus
+                  ? repoAgentStatus(agent, props.nowMs, agentAsks(list, repo.app, role))
+                  : null;
+                const line = one ? agentStatusLine(one, chat?.on) : agentLine(agent, props.nowMs);
                 return (
                   <Tip
                     key={role}
-                    tip={`${roleShort(role)}: ${agentLine(agent, props.nowMs)}${chat ? "" : " (opens the repo)"}`}
+                    tip={`${roleShort(role)}: ${line}${chat ? "" : " (opens the repo)"}`}
                   >
                     <button
                       type="button"
@@ -718,13 +733,15 @@ function DeveloperAgents(props: {
                         aria-hidden
                         className={cn(
                           "size-1.5 rounded-full",
-                          look === "waiting"
-                            ? "bg-warning"
-                            : look === "working"
-                              ? "bg-info"
-                              : look === "idle"
-                                ? "bg-success"
-                                : "bg-muted-foreground/30",
+                          one
+                            ? AGENT_STATUS_DOT[one]
+                            : look === "waiting"
+                              ? "bg-warning"
+                              : look === "working"
+                                ? "bg-info"
+                                : look === "idle"
+                                  ? "bg-success"
+                                  : "bg-muted-foreground/30",
                         )}
                       />
                       {roleShort(role)}
@@ -863,6 +880,7 @@ function RepoRow(props: {
   readonly onOpen: () => void;
 }) {
   const { repo } = props;
+  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
   // The sidebar's Repos view has no logos (Rigo's note on the sidebar card).
   return (
     <button
@@ -877,7 +895,14 @@ function RepoRow(props: {
             {repo.roster.map((agent) => (
               <span
                 key={agent.role}
-                className={cn("size-1.5 rounded-full", LOOK_DOT[agentLook(agent, props.nowMs)])}
+                className={cn(
+                  "size-1.5 rounded-full",
+                  oneStatus
+                    ? AGENT_STATUS_DOT[
+                        repoAgentStatus(agent, props.nowMs, agentAsksIn(props.part, agent.role))
+                      ]
+                    : LOOK_DOT[agentLook(agent, props.nowMs)],
+                )}
               />
             ))}
           </span>

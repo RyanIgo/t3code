@@ -34,6 +34,7 @@ import {
   agentChat,
   agentLine,
   agentLook,
+  repoAgentStatus,
   agentWhere,
   type BacklogItem,
   type BacklogLane,
@@ -51,6 +52,15 @@ import { Folded } from "../formParts";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { RepoReviewLine } from "../reviewQueue/ReviewQueue";
 import { useScreenNow } from "../useScreenNow";
+import {
+  AGENT_STATUS_DOT,
+  AGENT_STATUS_WORD,
+  agentAsks,
+  agentStatusLine,
+  ONE_AGENT_STATUS_FLAG,
+} from "../agentStatus";
+import { useOneList } from "../needs/OneList";
+import { useReleaseFlag } from "../releaseFlags";
 
 const LOOK_DOT = {
   waiting: "bg-warning",
@@ -115,28 +125,45 @@ function AgentCard(props: {
   const look = agentLook(agent);
   const where = agentWhere(agent);
   const start = startAgentLink(page, agent);
+  const list = useOneList();
+  const now = useScreenNow().getTime();
+  const one = useReleaseFlag(ONE_AGENT_STATUS_FLAG)
+    ? repoAgentStatus(agent, now, agentAsks(list, page.app, agent.role))
+    : null;
+  const onYou = one ? one === "you" : look === "waiting";
   return (
     <div
       className={cn(
         "flex flex-col gap-2 rounded-xl border bg-card p-3",
-        look === "waiting" && "border-warning/60",
+        onYou && "border-warning/60",
       )}
     >
       <div className="flex items-center gap-2">
-        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", LOOK_DOT[look])} />
+        <span
+          aria-label={one ? AGENT_STATUS_WORD[one] : undefined}
+          aria-hidden={one ? undefined : true}
+          className={cn(
+            "size-2 shrink-0 rounded-full",
+            one ? AGENT_STATUS_DOT[one] : LOOK_DOT[look],
+          )}
+        />
         <span className="font-semibold">{agent.name}</span>
         {agent.chats.length > 1 ? (
           <span className="text-xs text-muted-foreground">{agent.chats.length} chats</span>
         ) : null}
       </div>
       <p className="truncate text-xs text-muted-foreground">
-        {where ? `Chat: ${where}` : "No live chat: messages wait until you start one"}
+        {where
+          ? `Chat: ${where}`
+          : `${one ? "Stopped" : "No live chat"}: messages wait until you start one`}
       </p>
       <p className="line-clamp-3 text-sm">
-        {look === "waiting" && (chat?.ask ?? chat?.waitingFor) ? (
+        {onYou && (chat?.ask ?? chat?.waitingFor) ? (
           <span className="font-medium text-warning-foreground">
             {chat?.ask ?? chat?.waitingFor}
           </span>
+        ) : one ? (
+          agentStatusLine(one, chat?.on)
         ) : (
           agentLine(agent)
         )}

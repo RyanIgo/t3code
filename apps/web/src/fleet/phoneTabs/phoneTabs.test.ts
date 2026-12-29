@@ -21,6 +21,13 @@ describe("phoneTab", () => {
     expect(phoneTab("/")).toBeNull();
     expect(phoneTab("/linked/via/env-1/thread-1")).toBe("chat");
   });
+
+  it("#240: with the Items tab, Work Items light Items and Chats stays Chats", () => {
+    expect(phoneTab("/hub/items", true)).toBe("items");
+    expect(phoneTab("/hub/chats", true)).toBe("chat");
+    expect(phoneTab("/env-1/thread-1", true)).toBe("chat");
+    expect(phoneTab("/hub/overview", true)).toBe("now");
+  });
 });
 
 describe("isChatAddress", () => {

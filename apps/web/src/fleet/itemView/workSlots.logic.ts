@@ -28,8 +28,8 @@ export function charterOf(item: WorkItem, artifacts: ChatArtifacts): ItemCharter
   return { charter, label, place: index >= 0 ? index + 1 : null };
 }
 
-const labelIn = (title: string | undefined): string | null =>
-  /^(M\d+)\b/.exec(title ?? "")?.[1] ?? null;
+const labelIn = (title: string | undefined, lettered = false): string | null =>
+  (lettered ? /^(M\d+[a-z]?)\b/ : /^(M\d+)\b/).exec(title ?? "")?.[1] ?? null;
 
 export type MilestoneRow = CharterSet["milestones"][number];
 
@@ -40,12 +40,26 @@ export type MilestoneRow = CharterSet["milestones"][number];
 export function milestoneRows(
   found: ItemCharter,
   items: ReadonlyArray<Pick<WorkItem, "number" | "title">>,
+  inOrder = false,
 ): ReadonlyArray<MilestoneRow> {
-  return found.charter.milestones.map((m) => {
+  const rows = found.charter.milestones.map((m) => {
+    // inOrder: "M12a" counts as a label too, so lettered milestones sort and read alike.
     const label =
-      m.label ?? labelIn(m.title) ?? labelIn(items.find((i) => i.number === m.number)?.title);
-    return { ...m, label, title: m.title.replace(/^M\d+\s+/, "") };
+      m.label ??
+      labelIn(m.title, inOrder) ??
+      labelIn(items.find((i) => i.number === m.number)?.title, inOrder);
+    return { ...m, label, title: m.title.replace(inOrder ? /^M\d+[a-z]?\s+/ : /^M\d+\s+/, "") };
   });
+  return inOrder ? rows.toSorted(byMilestoneLabel) : rows;
+}
+
+/** M4, M5, M6 … M10, M12a, M12b; a row without a label keeps its place after them. */
+function byMilestoneLabel(a: MilestoneRow, b: MilestoneRow): number {
+  const key = (row: MilestoneRow) => /^M(\d+)([a-z]?)$/.exec(row.label ?? "");
+  const ka = key(a);
+  const kb = key(b);
+  if (!ka || !kb) return Number(!ka) - Number(!kb);
+  return Number(ka[1]) - Number(kb[1]) || ka[2]!.localeCompare(kb[2]!);
 }
 
 /** "M3 of 6", "M3", or "Milestone 3 of 6"; null with nothing to say. */

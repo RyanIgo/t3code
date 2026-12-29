@@ -50,10 +50,18 @@ import {
   cardStatus,
   cardSummary,
   lastActive,
+  summaryStatus,
 } from "./repoCards.logic";
 import { agentGlance } from "./repoGlance.logic";
 import { WordChips } from "../needs/OneList";
 import { asksIn, groupPart, type ListGroup, type ListRepo } from "../needs/oneList.logic";
+import {
+  AGENT_STATUS_WORD,
+  type AgentStatus,
+  agentStatus,
+  ONE_AGENT_STATUS_FLAG,
+} from "../agentStatus";
+import { useReleaseFlag } from "../releaseFlags";
 
 export interface ChatData {
   readonly items: ReadonlyArray<WorkItem>;
@@ -86,6 +94,8 @@ interface Card {
   readonly key: string;
   readonly title: string;
   readonly status: CardStatus;
+  /** Its status by the one agent status rule; null with that flag off. */
+  readonly one: AgentStatus | null;
   readonly summary: string;
   readonly lastActive: string | null;
   readonly chat: PreviewChat | null;
@@ -110,6 +120,13 @@ function listedOf(list: ListRepo | null, key: string) {
     },
   };
 }
+
+const ONE_TONE: Record<AgentStatus, string> = {
+  you: "bg-guest/15 text-guest-foreground",
+  working: "bg-info/12 text-info-foreground",
+  idle: "bg-muted text-muted-foreground",
+  stopped: "border border-dashed text-muted-foreground",
+};
 
 const STATUS_TONE: Record<CardStatus, string> = {
   you: "bg-guest/15 text-guest-foreground",
@@ -142,6 +159,7 @@ function agentCard(
   data: ReadonlyMap<string, ChatData>,
   now: Date,
   list: ListRepo | null,
+  oneStatus: boolean,
 ) {
   const key = `agent:${agent.role}`;
   const { part, listed } = listedOf(list, key);
@@ -159,13 +177,21 @@ function agentCard(
     glance,
     ...(listed ? { listed } : {}),
   };
-  const status = cardStatus(input);
+  const one = oneStatus ? agentStatus(chat, listed ? listed.asks : null) : null;
+  const status = one
+    ? summaryStatus(one, listed?.tests ?? glance?.counts.test ?? 0)
+    : cardStatus(input);
   return {
     key,
     waiting: part,
     title: agent.name,
     status,
-    summary: chat ? cardSummary(input, status) : agentLine(agent, now.getTime()),
+    one,
+    summary: chat
+      ? cardSummary(input, status)
+      : one === "stopped"
+        ? "Start a chat to give it work."
+        : agentLine(agent, now.getTime()),
     lastActive: lastActive(read?.items ?? [], [glance?.lastCheckIn, chat?.activeAt]),
     chat: chat ? { threadId: chat.threadId, environmentId: chat.environmentId ?? null } : null,
     ticket: null,
@@ -179,6 +205,7 @@ function ticketCard(
   data: ReadonlyMap<string, ChatData>,
   now: Date,
   list: ListRepo | null,
+  oneStatus: boolean,
 ) {
   const { part, listed } = listedOf(list, `ticket:${ticket.id}`);
   const facts = ticket.agent ? chatFacts(page, ticket.agent) : null;
@@ -195,13 +222,17 @@ function ticketCard(
     glance,
     ...(listed ? { listed } : {}),
   };
-  const status = cardStatus(input);
+  const one = oneStatus ? agentStatus(facts, listed ? listed.asks : null) : null;
+  const status = one
+    ? summaryStatus(one, listed?.tests ?? glance?.counts.test ?? 0)
+    : cardStatus(input);
   const said = cardSummary(input, status);
   return {
     key: `ticket:${ticket.id}`,
     waiting: part,
     title: `${ticket.id} · ${ticket.title}`,
     status,
+    one,
     summary: ticket.who ? `Asked by ${ticket.who}. ${said}` : said,
     lastActive: lastActive(read?.items ?? [], [
       ticket.updatedAt,
@@ -234,12 +265,13 @@ export function RepoCards(props: {
 }) {
   const { page, data, list } = props;
   const now = new Date(props.nowMs);
+  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
   const [ticketId, setTicket] = useRepoTicket();
   const [agentKey, setAgentKey] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const agents = page.roster.map((agent) => agentCard(page, agent, data, now, list));
+  const agents = page.roster.map((agent) => agentCard(page, agent, data, now, list, oneStatus));
   const open = page.tickets.filter((ticket) => ticket.state !== "closed");
-  const tickets = open.map((ticket) => ticketCard(page, ticket, data, now, list));
+  const tickets = open.map((ticket) => ticketCard(page, ticket, data, now, list, oneStatus));
   const closed = page.tickets.length - open.length;
   const addressed =
     ticketId && ticketId !== ALL_TICKETS
@@ -247,7 +279,7 @@ export function RepoCards(props: {
       : undefined;
   const preview =
     agents.find((card) => card.key === agentKey) ??
-    (addressed ? ticketCard(page, addressed, data, now, list) : null);
+    (addressed ? ticketCard(page, addressed, data, now, list, oneStatus) : null);
   const openCard = (card: Card) => {
     if (card.ticket) setTicket(card.ticket.id);
     else setAgentKey(card.key);
@@ -332,15 +364,16 @@ export function RepoCards(props: {
   );
 }
 
-function StatusChip(props: { readonly status: CardStatus }) {
+function StatusChip(props: { readonly card: Card }) {
+  const { one, status } = props.card;
   return (
     <span
       className={cn(
         "shrink-0 rounded-full px-2 text-2xs leading-5 font-semibold whitespace-nowrap",
-        STATUS_TONE[props.status],
+        one ? ONE_TONE[one] : STATUS_TONE[status],
       )}
     >
-      {CARD_STATUS[props.status]}
+      {one ? AGENT_STATUS_WORD[one] : CARD_STATUS[status]}
     </span>
   );
 }
@@ -372,7 +405,7 @@ function RepoCard(props: {
       )}
       <span className="flex items-start gap-2">
         <span className="min-w-0 flex-1 text-sm font-semibold">{card.title}</span>
-        {noChat ? null : <StatusChip status={card.status} />}
+        {noChat && !card.one ? null : <StatusChip card={card} />}
       </span>
       {card.waiting ? <WordChips words={card.waiting.words} total={card.waiting.total} /> : null}
       <span className="line-clamp-2 text-xs text-muted-foreground">{card.summary}</span>
@@ -482,7 +515,7 @@ function PreviewBody(props: {
         <h2 className="min-w-0 truncate text-sm font-semibold">
           {card.ticket ? `Ticket ${card.title}` : card.title}
         </h2>
-        <StatusChip status={card.status} />
+        <StatusChip card={card} />
         <span className="ms-auto flex shrink-0 items-center gap-1.5">
           {card.chat ? <PinButton chat={card.chat} /> : null}
           {href && card.chat ? (
