@@ -664,11 +664,12 @@ function CardMeta(props: {
   readonly when: string | null;
   readonly titled: boolean;
 }) {
+  const oneStatus = useReleaseFlag(ONE_AGENT_STATUS_FLAG);
   return (
     <>
       {props.running ? (
         <span className="shrink-0 rounded-full bg-info/15 px-1.5 text-3xs leading-4 font-semibold text-info-foreground">
-          Running
+          {oneStatus ? AGENT_STATUS_WORD.working : "Running"}
         </span>
       ) : null}
       {props.when ? (
