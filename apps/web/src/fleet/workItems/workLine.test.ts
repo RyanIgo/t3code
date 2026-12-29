@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { modeForRole, nextMaintenanceRun, runningMode, workLine } from "./workLine";
+import { itemsChangedMessage } from "./workItems";
+import { agentMode, modeForRole, nextMaintenanceRun, runningMode, workLine } from "./workLine";
 
 const at = (hours: number, minutes = 0) => new Date(2026, 11, 28, hours, minutes);
 
@@ -34,5 +35,22 @@ describe("work line by chat type (#239)", () => {
     expect(workLine("maintenance", { checkIn: null, now })?.next).toMatch(/^next run 5:00/);
     expect(workLine("support", { checkIn: null, now })?.type).toBe("Support");
     expect(workLine(null, { checkIn: "12:30", now })).toBeNull();
+  });
+});
+
+describe("typed chats still stored as Hands-on work as Realtime (#239)", () => {
+  it("reads a typed chat's Hands-on as Realtime; paused and untyped chats keep theirs", () => {
+    expect(agentMode("developer", "handson")).toBe("realtime");
+    expect(agentMode("support", "handson")).toBe("realtime");
+    expect(agentMode("frontend", "later")).toBe("later");
+    expect(agentMode(null, "handson")).toBe("handson");
+    expect(agentMode(undefined, "handson")).toBe("handson");
+    expect(agentMode(null, "realtime")).toBe("realtime");
+  });
+
+  it("tells the agent the Realtime words, the same text the hub sends", () => {
+    const items = [{ number: 1, title: "Fix header", unread: ["new item"], stashed: false }];
+    expect(itemsChangedMessage(items, agentMode("maintenance", "handson"))).toContain("Realtime:");
+    expect(itemsChangedMessage(items, agentMode(null, "handson"))).toContain("Hands-on:");
   });
 });

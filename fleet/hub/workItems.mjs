@@ -140,6 +140,24 @@ export const keepWakes = (wakes) => (wakes ?? []).map((wake) => ({ ...wake, kept
 export const sendOn = (wakes, at) =>
   (wakes ?? []).map((wake) => ({ ...wake, id: `${wake.id}~${at}` }));
 export const modeOf = (mode) => (WORK_MODES.includes(mode) ? mode : (OLD_MODES[mode] ?? "handson"));
+// Chat types that work the list with helpers (the repo page's roster types and Support,
+// as the web's chatRoleOf reads them); Project, Monitoring, plain and ticket chats are not.
+const TYPED_ROLES = ["frontend", "developer", "maintenance", "support"];
+let typedRealtime = false;
+/** The hub's flag, from hubFlags: a typed chat still stored as Hands-on works as Realtime. */
+export function setTypedRealtime(on) {
+  typedRealtime = on === true;
+}
+
+/**
+ * The mode a chat works in, from its stored mode and its type (`work[threadId].role`). A
+ * typed chat stored as Hands-on reads as Realtime; Later (paused) and untyped chats keep theirs.
+ * Read, never written back, so turning the flag off restores the stored mode.
+ */
+export function chatMode(mode, role, on = typedRealtime) {
+  const stored = modeOf(mode);
+  return on && stored === "handson" && TYPED_ROLES.includes(role) ? "realtime" : stored;
+}
 const MAX_CHANGES = 8;
 const FLAG_NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
 
@@ -2939,7 +2957,7 @@ function keepPending(state) {
  * pending wake (`state.wake`, collected by the chat's machine) and records what the agent was
  * told. Returns the state, or null when nothing was due.
  */
-export function planWake(state, threadId, at) {
+export function planWake(state, threadId, at, role = null) {
   const nowMs = Date.parse(at);
   const due = wakeDue(state, nowMs);
   if (due === null) return null;
@@ -2960,7 +2978,7 @@ export function planWake(state, threadId, at) {
   if (due === "pickup") {
     current = changeItems(state, { op: "handover" }, { at, by: "hub", id: "pickup" }).state;
   }
-  const view = itemsView(current);
+  const view = itemsView(current, role);
   const raw = new Map(withAsks(current).map((item) => [item.id, item]));
   // Each change is told once: a change already in an earlier wake isn't repeated, even when the
   // agent acted on that message without re-reading the list (backlog f8e2d365).
@@ -3785,14 +3803,14 @@ export function forYouView(item) {
   };
 }
 
-export function itemsView(state) {
+export function itemsView(state, role = null) {
   const current = state ?? emptyItems();
   const agentSeen = current.agentSeen ?? 0;
   return {
     version: current.version ?? 0,
     humanVersion: current.humanVersion ?? 0,
     agentSeen,
-    mode: modeOf(current.mode),
+    mode: chatMode(current.mode, role),
     laterTime: LATER_TIME.test(current.laterTime ?? "") ? current.laterTime : DEFAULT_LATER_TIME,
     laterZone: validZone(current.laterZone) ? current.laterZone : DEFAULT_LATER_ZONE,
     toldVersion: current.toldVersion ?? 0,

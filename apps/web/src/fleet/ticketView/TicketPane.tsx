@@ -4,7 +4,8 @@ import { useLocation, useRouter } from "@tanstack/react-router";
 import type { ReviewView } from "../../components/review/reviewWindow";
 import { ChatPlaceLine } from "../chatPage/PlaceCrumbs";
 import { chatHref } from "../fleetLinks";
-import { type RepoTicket, useRepoPage } from "../phoneRepos/phoneReposData";
+import { chatRoleOf } from "../chatRole/chatRole";
+import { type ChatRoleType, type RepoTicket, useRepoPage } from "../phoneRepos/phoneReposData";
 import { useFleetChat } from "../sidebar/fleetSidebarData";
 import { useItemsNotifier } from "../workItems/useItemsNotifier";
 import { useWorkItems } from "../workItems/workItemsStore";
@@ -85,13 +86,26 @@ export function TicketPane(props: {
 const Loading = () => <p className="p-4 text-sm text-muted-foreground">Loading the ticket…</p>;
 
 function PaneOfRepo(props: { readonly app: string; readonly threadRef: ScopedThreadRef }) {
-  const ticket = chatTicketRow(useRepoPage(props.app), props.threadRef.threadId);
-  return ticket ? <Pane ticket={ticket} threadRef={props.threadRef} /> : <Loading />;
+  const page = useRepoPage(props.app);
+  const ticket = chatTicketRow(page, props.threadRef.threadId);
+  return ticket && page ? (
+    <Pane
+      ticket={ticket}
+      threadRef={props.threadRef}
+      role={chatRoleOf(page, props.threadRef.threadId).role}
+    />
+  ) : (
+    <Loading />
+  );
 }
 
-function Pane(props: { readonly ticket: RepoTicket; readonly threadRef: ScopedThreadRef }) {
+function Pane(props: {
+  readonly ticket: RepoTicket;
+  readonly threadRef: ScopedThreadRef;
+  readonly role: ChatRoleType | null;
+}) {
   // As the Work Items panel does: this window tells the agent of a change when the hub can't.
   const { items, meta } = useWorkItems(props.threadRef.threadId);
-  useItemsNotifier(props.threadRef, items, meta, false);
+  useItemsNotifier(props.threadRef, items, meta, false, props.role);
   return <TicketScreen ticket={props.ticket} threadRef={props.threadRef} phone={false} beside />;
 }

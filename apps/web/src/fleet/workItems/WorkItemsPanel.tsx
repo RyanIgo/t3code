@@ -52,6 +52,8 @@ import {
 } from "./itemPick";
 import { ChatPopup } from "../chatPopup/ChatPopup";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
+import { chatRoleOf } from "../chatRole/chatRole";
+import { useRepoPageIf } from "../phoneRepos/phoneReposData";
 import { NeedsAlert } from "../needs/NeedsColumn";
 import { ReviewViewSwitch } from "../review/ReviewViewSwitch";
 import { pendingMarkup, setMarkupTarget } from "../markup/markupImage";
@@ -264,7 +266,14 @@ function WorkItemsOnHub(props: {
   const bare = props.bare === true;
   const offline = props.offline === true;
   const { items, loaded, app, meta, error, lastOkAt, misses } = useWorkItems(threadId);
-  const notifier = useItemsNotifier(props.threadRef, items, meta, offline);
+  const repoPage = useRepoPageIf(app);
+  const notifier = useItemsNotifier(
+    props.threadRef,
+    items,
+    meta,
+    offline,
+    repoPage ? chatRoleOf(repoPage, threadId).role : undefined,
+  );
   // The address says what to open (?item=N, item 0 = Agent asks; ?panel=deploys|create), read
   // live, so a link opened again re-opens its item even after another one was picked.
   const addressVisit = useLocation({

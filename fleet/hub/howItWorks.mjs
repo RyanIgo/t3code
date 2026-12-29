@@ -267,7 +267,7 @@ export function howItWorks({
 }) {
   const threads = threadIndex(reports, nowMs);
   const place = threads.get(threadId) ?? null;
-  const mode = modeOf(state?.mode);
+  const mode = modeOf(state?.mode, work?.[threadId]?.role ?? null);
   const helpers = helpersOf({ threadId, state, work, threads }).toSorted((a, b) => {
     const order = { running: 0, "needs-you": 1, error: 2, idle: 3, offline: 4, closed: 5 };
     const rank = (helper) => order[helper.run.state] ?? 6;
@@ -322,7 +322,7 @@ export function howItWorksIndex({ workItems, work, reports, nowMs, modeOf }) {
         title: place?.thread.title ?? null,
         environmentId: place?.environmentId ?? null,
         run: runState(place),
-        mode: modeOf(state.mode),
+        mode: modeOf(state.mode, work?.[threadId]?.role ?? null),
         openItems: state.items.filter((item) => item.status !== "done").length,
         helpers: helpers.length,
         helpersRunning: helpers.filter((helper) => helper.run.state === "running").length,
