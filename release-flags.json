@@ -62,7 +62,7 @@
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
     },
     "b239f0110a5e-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "A typed chat still stored as Hands-on works, and is told, as Realtime; paused, plain and ticket-only chats unchanged",
       "item": "#239 M11 Work modes: change Hands-on, Realtime and Later on the Work Items list, Steer and the phone"
     }
