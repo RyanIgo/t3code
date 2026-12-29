@@ -30,6 +30,9 @@ describe("review cards ask for judgment (#217)", () => {
 
   it("leads with one sentence of what he is judging", () => {
     expect(reviewGap(item(), { text: "Look at the county list" })).toMatch(/--judge/);
+    expect(reviewGap(item(), { text: "Look at the county list", judge: "--build" })).toMatch(
+      /option name "--build"/,
+    );
     expect(
       reviewGap(item(), { text: "Look at the county list", judge: "Two. Sentences here." }),
     ).toMatch(/one short sentence/);

@@ -73,8 +73,11 @@ Each finding is either:
 For each fix, in its own worktree next to `~/t3code` (`git -C ~/t3code worktree add ../t3code-maint-<date> -b maint/<date>-<slug> origin/fleet/dev`):
 make the change, run `vp run check:changed` and the tests for what changed (one at a time,
 `--maxWorkers=2`), then merge into `fleet/dev` (pull, merge, push; never force) and remove the
-worktree. A check that fails → drop the fix, remove the worktree, and propose it instead. The fix
-ships in the next release batch Rigo approves; say so.
+worktree. A check that fails → drop the fix, remove the worktree, and propose it instead. A fix
+can't hide in a batch: before merging, file it as its own Work Item (`desk items add fix "<what>"
+--status added`), mark it `items flag <#n> none "<why it can't be flagged>"` and record the tests as
+`items proof <#n> code`, so the release batch names it and waits for its pass (SKILL.md, rule 6).
+Say which item carries it.
 
 ## 4. Report
 

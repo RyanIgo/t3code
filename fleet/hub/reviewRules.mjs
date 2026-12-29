@@ -52,6 +52,8 @@ export function reviewGap(item, { text, judge }) {
   const sentence = String(judge ?? "").trim();
   if (!sentence)
     return 'Lead the card with what Rigo is judging, one sentence: --judge "<e.g. Whether the restored county reads clearly in the list>".';
+  if (/^-{1,2}[a-z]/i.test(sentence))
+    return `--judge got the option name "${sentence.split(/\s/)[0]}" instead of a sentence: --judge "<what Rigo is judging>".`;
   if (sentence.length > MAX_JUDGE || /[.!?]\s+\S/.test(sentence))
     return `--judge is one short sentence (at most ${MAX_JUDGE} characters).`;
   const steps = cardSteps(text);
