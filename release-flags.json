@@ -67,27 +67,27 @@
       "item": "#239 M11 Work modes: change Hands-on, Realtime and Later on the Work Items list, Steer and the phone"
     },
     "525dabdd1d64-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Deploys is the one release screen: its row shows the deploy going and what goes next, every chat of the repo reaches it, the Repo page box and a Your turn release card open it, machines as the sidebar shows them",
       "item": "#243 M12c Deploys is the one release screen, with progress and what's next"
     },
     "b9483f93ebed-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "One agent status everywhere: Waiting on you, Working, Idle or Stopped, by one rule (Rigo's asks on the one list, then the agent's live chat) on the sidebar cards, Repo page cards, Home and the phone",
       "item": "#242 M12d One agent status everywhere"
     },
     "d3343156e573-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Phone: Your turn's filter chips wrap instead of running off the edge; an Items tab opens the last chat's Work Items; an item's milestones list in number order (phone and desktop)",
       "item": "#240 M12e Phone: filters wrap, an Items tab, milestones in order"
     },
     "5b09fb451417-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "Work Items list and item show only what the item needs: no Create, Next to test or Charter & artifacts in the list, a one-line agent bar; the item has Artifacts under its header, Waiting on you only when something waits, and Progress (asked, proved, updates); no Milestone & charter or Agent & helpers (one header line while a helper works on it); no app bar over the chat",
       "item": "#244 M12a Work Items list and item: only what the item needs"
     },
     "ddba0422b1b4-ok": {
-      "stage": "dev",
+      "stage": "everyone",
       "what": "One count for what needs you: Your turn is the one list, every count says the same number and opens it (filtered to the chat where it sits); clear labels with hover text; one + in the top bar for New ticket",
       "item": "#241 M12b One count for what needs you, clear labels, one New ticket"
     }
