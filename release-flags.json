@@ -58,7 +58,7 @@
     },
     "1b4bd353d846-ok": {
       "stage": "dev",
-      "what": "Maintenance review at 5:00 am and 5:00 pm on the ZBook: security and health checks, small fixes merged into fleet/dev, the rest on the backlog; its two scheduled tasks run on the ZBook during the M6 trial (two on-time runs pass it) and are paused again if the trial fails",
+      "what": "Maintenance review at 5:00 am and 5:00 pm run by each repo's Maintenance agent on its own repo (two scheduled tasks bound to its chat, notes on its own Maintenance review item): security and health checks, small fixes merged into its dev branch, the rest on its backlog",
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
     },
     "b239f0110a5e-ok": {

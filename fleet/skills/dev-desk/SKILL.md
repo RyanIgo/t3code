@@ -16,7 +16,7 @@ Who hears what, where and once: `COMMUNICATION.md`. These are the core rules. **
 - **Helper**: a dev thread's background child (`delegate_task`, own worktree) building one item; merges into the dev branch only.
 - **Release helper**: a background child that deploys the one approved batch handed to it.
 - **Auditor**: one standing chat per fleet, read-only, set once by Rigo (`AUDITOR.md`). Every after-release pass and hourly run goes to that same chat (#98): `audit who` names it.
-- **Maintenance review** (#232): the Dev platform's security and health review, 5:00 am and 5:00 pm on the ZBook (two scheduled tasks), `MAINTENANCE.md`. It fixes small things in `fleet/dev`, puts the rest on the backlog, and never deploys.
+- **Maintenance review** (#232): each repo's Maintenance agent runs its own security and health review of its repo, 5:00 am and 5:00 pm on its home machine (two scheduled tasks bound to its chat, never a Front-end, Developer or helper chat), `MAINTENANCE.md`. It fixes small things in the dev branch, puts the rest on its backlog, notes each run on its own Maintenance review item, and never deploys.
 
 ## The three repo agents' ways of working (#211)
 
