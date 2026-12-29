@@ -140,6 +140,22 @@ describe("what is in the next release", () => {
   });
 });
 
+describe("a live item passed again", () => {
+  it("joins the next release with its follow-up, and not before the new pass", () => {
+    const live = passed(4, { deployedAt: at(2) });
+    expect(nextRelease(start({ items: [live] })).items).toEqual([]);
+    const again = {
+      ...live,
+      comments: [
+        ...live.comments,
+        { id: "t4b", kind: "test", by: "agent", at: at(3), text: "Look again" },
+        { id: "r4b", kind: "result", by: "Rigo", at: at(4), testId: "t4b", outcome: "pass" },
+      ],
+    };
+    expect(nextRelease(start({ items: [again] })).items).toEqual([4]);
+  });
+});
+
 describe("what passed before the flow was on", () => {
   const OLD = "2026-12-04T12:00:00.000Z";
   const old = (number, over = {}) => {

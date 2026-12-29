@@ -3709,7 +3709,7 @@ function changeDeploys(
       const carried = new Set(batch?.items ?? current.items);
       for (const item of state.items ?? [])
         if (carried.has(item.number)) {
-          item.deployedAt ??= at;
+          item.deployedAt = at;
           doneByHub(state, item, { at, id });
         }
       // #84: Rigo hears it went live (Needs you as an FYI that clears on view, and his phone).
