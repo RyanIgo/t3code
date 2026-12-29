@@ -12,6 +12,7 @@ import { AgentAsksView } from "../workItems/AgentAsksView";
 import { setMeFilter } from "./meFilter";
 import { MeList } from "./MeList";
 import { NO_FILTER } from "./meList.logic";
+import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 // Release flags this list reads: off unless a test turns one on.
 const flags = vi.hoisted(() => new Set<string>());
@@ -430,4 +431,27 @@ it("goes to a card's work item page from the line above it, on the phone too (#2
     .getByRole("button", { name: "Materials: bulk edit · #4 Bulk edit for requisitions" })
     .click();
   await expect.poll(() => screen.router?.state.location.href).toMatch(/t1.*item=4/);
+});
+
+it("#241: with one count, a card's links are icons that say what they do, and settled asks are asked plainly", async () => {
+  using stub = await hub([
+    CHOICES,
+    need("a", { maybeSettled: true, settleKey: "q-q1", text: "Ship the export as is?" }),
+  ]);
+  flags.add(ONE_COUNT_FLAG);
+  await using screen = await render(list());
+  for (const name of [
+    "Open the chat",
+    "Open the Work Item",
+    "Details: background, links, feedback",
+  ])
+    await expect.element(screen.getByRole("button", { name }).first()).toBeVisible();
+  expect(screen.getByRole("button", { name: "Open item", exact: true }).elements()).toHaveLength(0);
+  // A kind with nothing waiting takes no chip.
+  expect(screen.getByRole("button", { name: /^Fix \d/ }).elements()).toHaveLength(0);
+  const shots = import.meta.env.VITE_SHOTS as string | undefined;
+  if (shots) await page.screenshot({ path: `${shots}/me-one-count.png` });
+  await expect.element(screen.getByText("Answered elsewhere?")).toBeVisible();
+  await screen.getByRole("button", { name: "Yes, clear it" }).click();
+  await expect.poll(() => stub.posted[0]?.body).toMatchObject({ op: "ask-settled", entry: "q-q1" });
 });
