@@ -16,6 +16,14 @@ export const isPaused = (mode: WorkMode) => mode === "later";
 export const runningMode = (role: ChatRoleType | null): WorkMode =>
   role === null ? "handson" : "realtime";
 
+/**
+ * The mode the agent works in. A typed chat still stored as Hands-on works as Realtime;
+ * paused (Later) and plain or ticket chats keep theirs. Read only, so the flag going off restores
+ * the stored mode. The hub reads it the same way (fleet/hub/workItems.mjs chatMode).
+ */
+export const agentMode = (role: ChatRoleType | null | undefined, mode: WorkMode): WorkMode =>
+  mode === "handson" && role ? "realtime" : mode;
+
 /** After the chat's type changes, the mode word to store so the agent hears the new way; null keeps it. */
 export function modeForRole(role: ChatRoleType | null, mode: WorkMode): WorkMode | null {
   if (isPaused(mode)) return null;

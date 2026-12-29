@@ -146,12 +146,13 @@ import {
   planWake,
   resettleAll,
   setStatusRule,
+  setTypedRealtime,
+  chatMode,
   setDoneWhenLive,
   doneAllLive,
   closeAllAnswered,
   wakeDue,
   MODE_ASK,
-  modeOf,
   WAKE_KEEP_MS,
 } from "./workItems.mjs";
 import { DEFAULT_LIVE_APPS, DEFAULT_TEST_SITES } from "./liveCheck.mjs";
@@ -333,6 +334,8 @@ setDoneWhenLive(true);
 // Rigo's closing answers close items, with the flag on.
 // A Deploy press while one runs queues, with the flag on (deployPick.mjs).
 setDeployNext(HUB_FLAGS.deployNext);
+// Typed chats still stored as Hands-on work as Realtime, with the flag on.
+setTypedRealtime(HUB_FLAGS.typedRealtime);
 setAutoRelease(true);
 // Per-machine keys and per-chat tokens; HUB_CHAT_TOKENS=off turns them off.
 const CHAT_TOKENS_ON = chatTokensOn({
@@ -1864,7 +1867,7 @@ async function planWakes() {
     for (const [threadId] of due) {
       // Its items moved to another chat since this was worked out.
       if (!doc.workItems?.[threadId]) continue;
-      const next = planWake(doc.workItems?.[threadId], threadId, at);
+      const next = planWake(doc.workItems?.[threadId], threadId, at, doc.work?.[threadId]?.role);
       if (next) doc.workItems[threadId] = next;
       const settle = planSettleWake(
         doc.workItems?.[threadId],
@@ -2997,7 +3000,7 @@ async function handleWorkItems(pathname, req, res, login) {
       // as its repo page names it (#61: not the raw T3 project name).
       app: chatAppFor(doc, threadId) ?? itemsApp(doc.workItems?.[threadId], projectAppsNow()),
       agent: ROLE_NAMES[doc.work?.[threadId]?.role] ?? agentName(doc.workItems?.[threadId]) ?? null,
-      ...itemsView(doc.workItems?.[threadId]),
+      ...itemsView(doc.workItems?.[threadId], doc.work?.[threadId]?.role),
       // What is really running for the items now (the chat, each item's helpers).
       runs: itemRuns(threadId, doc.workItems?.[threadId], threads),
       // Which repo agent this chat (or a helper's dev thread) is, for the guard's role rules.
@@ -4248,7 +4251,7 @@ async function handleProjects(pathname, req, res, login) {
           work: doc.work,
           reports,
           nowMs: Date.now(),
-          modeOf,
+          modeOf: chatMode,
         }).map((chat) => ({
           ...chat,
           title: chat.title ?? reportedChats().get(chat.threadId)?.title ?? null,
@@ -4266,7 +4269,7 @@ async function handleProjects(pathname, req, res, login) {
       reports,
       nowMs: Date.now(),
       modeAsk: MODE_ASK,
-      modeOf,
+      modeOf: chatMode,
       roleNames: ROLE_NAMES,
     });
     view.chat.title ??= reportedChats().get(threadId)?.title ?? null;

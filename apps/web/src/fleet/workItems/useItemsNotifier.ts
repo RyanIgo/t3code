@@ -3,8 +3,11 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { useAppMessageSender } from "../../components/review/reviewWindow";
+import type { ChatRoleType } from "../phoneRepos/phoneReposData";
+import { useReleaseFlag } from "../releaseFlags";
 import { itemsChangedMessage, type ItemsMeta, nextPickup, type WorkItem } from "./workItems";
 import { changeWorkItems, freshWorkItems } from "./workItemsStore";
+import { agentMode, WORK_LINE_FLAG } from "./workLine";
 
 /** How long Rigo's changes must sit still before the agent is told, so a burst is one message. */
 const ITEMS_QUIET_MS = 10_000;
@@ -25,9 +28,12 @@ export function useItemsNotifier(
   meta: ItemsMeta,
   /** No machine has the chat (#61): nothing is sent. */
   offline = false,
+  /** The chat's type from its repo page (a typed chat is told Realtime); undefined while loading. */
+  role: ChatRoleType | null | undefined = null,
 ) {
   const key = scopedThreadKey(threadRef);
   const send = useAppMessageSender(offline ? null : key);
+  const workLineOn = useReleaseFlag(WORK_LINE_FLAG);
   const later = meta.mode === "later";
   // The change to tell about, or null when the agent is up to date; a new change restarts the wait.
   // When the chat's machine collects the hub's wakes, the hub tells the agent instead.
@@ -48,7 +54,8 @@ export function useItemsNotifier(
     const covered = Math.max(fresh.meta.agentSeen, fresh.meta.toldVersion);
     if (fresh.meta.mode === "later" || fresh.meta.hubWakes || covered >= version) return;
     if ((told.get(key) ?? 0) >= version) return;
-    const message = itemsChangedMessage(fresh.items, fresh.meta.mode);
+    const mode = workLineOn ? agentMode(role, fresh.meta.mode) : fresh.meta.mode;
+    const message = itemsChangedMessage(fresh.items, mode);
     if (message === null) return;
     told.set(key, version);
     try {

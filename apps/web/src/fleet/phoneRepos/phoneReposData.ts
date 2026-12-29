@@ -311,6 +311,14 @@ export const useTicketArchive = (app: string): ReadonlyArray<RepoTicket> | null 
 
 /** One repo's page; null until it loads (or off the hub). Refreshes every 10 s. */
 export const useRepoPage = (app: string): RepoPage | null => pageResource(app).useValue();
+const noListen = () => () => undefined;
+const noPage = () => null;
+/** useRepoPage where the repo may not be known yet: null until it is, and nothing is read. */
+export function useRepoPageIf(app: string | null): RepoPage | null {
+  const resource = app ? pageResource(app) : null;
+  const current = resource?.current ?? noPage;
+  return useSyncExternalStore(resource?.subscribe ?? noListen, current, current);
+}
 export const refreshRepoPage = (app: string) => pageResource(app).refresh();
 
 const backlogPath = (app: string, id?: string) =>
