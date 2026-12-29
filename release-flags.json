@@ -65,6 +65,11 @@
       "stage": "dev",
       "what": "A typed chat still stored as Hands-on works, and is told, as Realtime; paused, plain and ticket-only chats unchanged",
       "item": "#239 M11 Work modes: change Hands-on, Realtime and Later on the Work Items list, Steer and the phone"
+    },
+    "ddba0422b1b4-ok": {
+      "stage": "dev",
+      "what": "One count for what needs you: Your turn is the one list, every count says the same number and opens it (filtered to the chat where it sits); clear labels with hover text; one + in the top bar for New ticket",
+      "item": "#241 M12b One count for what needs you, clear labels, one New ticket"
     }
   }
 }

@@ -60,6 +60,8 @@ import {
 import { MeList } from "../meList/MeList";
 import { usePortraitTouch } from "../touch/ipad";
 import { useSketchesCounted, useWaitingCount } from "../meList/waitingCount";
+import { useReleaseFlag } from "../releaseFlags";
+import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 import { askOfNeed, type MeCard, openCardKey } from "../meList/meList.logic";
 import { useMeView } from "../meList/useMeView";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
@@ -384,6 +386,8 @@ function LeftHeader(props: {
   readonly working: number;
   readonly onNewTicket: () => void;
 }) {
+  // One New ticket: the top bar's +.
+  const oneTicket = useReleaseFlag(ONE_COUNT_FLAG);
   // The heading is a plain label (the brand is the one Home); the footer under the column has
   // every page the old ☰ had.
   const heading = (
@@ -399,15 +403,17 @@ function LeftHeader(props: {
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
       <div className="flex min-w-0 flex-1 flex-col">{heading}</div>
       {/* The phone's home has its own New ticket button; the drawer leaves it there. */}
-      <TipButton
-        size="icon-sm"
-        variant="ghost"
-        label="New ticket"
-        onClick={props.onNewTicket}
-        className="in-data-[fleet-touch]:hidden"
-      >
-        <PlusIcon />
-      </TipButton>
+      {oneTicket ? null : (
+        <TipButton
+          size="icon-sm"
+          variant="ghost"
+          label="New ticket"
+          onClick={props.onNewTicket}
+          className="in-data-[fleet-touch]:hidden"
+        >
+          <PlusIcon />
+        </TipButton>
+      )}
     </div>
   );
 }
@@ -583,6 +589,8 @@ function HomeSummary(props: {
 }) {
   const waiting = useWaitingCount();
   const sketches = useSketchesCounted();
+  // Your turn on the left is the one list: no count tiles or second New ticket here.
+  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
       <div className="flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
@@ -596,38 +604,44 @@ function HomeSummary(props: {
             <span className="ipad:hidden">, or press J to start at the top</span>.
           </p>
         </div>
-        <div className="grid grid-cols-4 gap-3">
-          {wordTiles(props.list, props.cards, sketches).map((tile) => (
-            <button
-              key={tile.label}
-              type="button"
-              disabled={tile.first === null}
-              onClick={() => tile.first && props.onFirst(tile.first)}
-              className="flex cursor-pointer flex-col gap-1 rounded-xl border bg-card p-4 text-left hover:border-ring/50 disabled:cursor-default disabled:hover:border-border"
-            >
-              <span
-                className={cn("text-3xl font-semibold tabular-nums", tile.count > 0 && tile.tone)}
+        {oneCount ? null : (
+          <div className="grid grid-cols-4 gap-3">
+            {wordTiles(props.list, props.cards, sketches).map((tile) => (
+              <button
+                key={tile.label}
+                type="button"
+                disabled={tile.first === null}
+                onClick={() => tile.first && props.onFirst(tile.first)}
+                className="flex cursor-pointer flex-col gap-1 rounded-xl border bg-card p-4 text-left hover:border-ring/50 disabled:cursor-default disabled:hover:border-border"
               >
-                {tile.count}
+                <span
+                  className={cn("text-3xl font-semibold tabular-nums", tile.count > 0 && tile.tone)}
+                >
+                  {tile.count}
+                </span>
+                <span className="text-sm text-muted-foreground">{tile.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div
+          className={cn("grid gap-3", !oneCount && "md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]")}
+        >
+          {oneCount ? null : (
+            <button
+              type="button"
+              onClick={props.onNewTicket}
+              className="flex cursor-pointer flex-col items-start gap-2 self-start rounded-xl border border-dashed bg-card p-4 text-left hover:border-ring/50"
+            >
+              <span className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <PlusIcon className="size-4" />
               </span>
-              <span className="text-sm text-muted-foreground">{tile.label}</span>
+              <span className="text-sm font-semibold">New ticket</span>
+              <span className="text-xs text-muted-foreground">
+                A bug, a question or a change, with pictures. It goes on the repo's page.
+              </span>
             </button>
-          ))}
-        </div>
-        <div className="grid gap-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-          <button
-            type="button"
-            onClick={props.onNewTicket}
-            className="flex cursor-pointer flex-col items-start gap-2 self-start rounded-xl border border-dashed bg-card p-4 text-left hover:border-ring/50"
-          >
-            <span className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <PlusIcon className="size-4" />
-            </span>
-            <span className="text-sm font-semibold">New ticket</span>
-            <span className="text-xs text-muted-foreground">
-              A bug, a question or a change, with pictures. It goes on the repo's page.
-            </span>
-          </button>
+          )}
           <DeveloperAgents repos={props.repos} nowMs={props.nowMs} onOpenRepo={props.onOpenRepo} />
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground ipad:hidden">

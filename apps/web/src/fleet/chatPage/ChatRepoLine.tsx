@@ -21,6 +21,9 @@ import { useRepoLinks } from "../useRepoLinks";
 import { chatItemCounts } from "../workItems/workItems";
 import { useWorkItems } from "../workItems/workItemsStore";
 import { useScreenNow } from "../useScreenNow";
+import { useReleaseFlag } from "../releaseFlags";
+import { ChatTurnCount } from "../yourTurn/YourTurnDrawer";
+import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 /**
  * Fleet fork (#59): the line under a repo chat's top bar, in place of T3's chat list: the repo
@@ -61,6 +64,8 @@ function RepoLine(props: {
   const raised = needsOfChat(useNeeds(), props.threadId);
   const raisedCount = raised.needs.length + (raised.reminders?.length ?? 0);
   const links = useRepoLinks();
+  // One count: this chat's part of Your turn, in place of its Needs you and items' "for you".
+  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
   const openRepo = (app: string) => links.open(app);
   // #60: another repo opens its chat for this chat's agent role, else that repo's page.
   const page = useRepoPage(props.app);
@@ -112,7 +117,7 @@ function RepoLine(props: {
           {counts.open === 0
             ? "No open Work Items"
             : `${counts.open} open Work Item${counts.open === 1 ? "" : "s"}`}
-          {counts.needsYou > 0 ? (
+          {counts.needsYou > 0 && !oneCount ? (
             <span className="ms-0.5 rounded-full bg-warning/15 px-1.5 text-2xs leading-4 font-semibold text-warning">
               {counts.needsYou} for you
             </span>
@@ -120,7 +125,9 @@ function RepoLine(props: {
         </a>
       ) : null}
       <span className="flex-1" />
-      {raisedCount > 0 ? (
+      {oneCount ? (
+        <ChatTurnCount threadId={props.threadId} />
+      ) : raisedCount > 0 ? (
         <span className="shrink-0">
           <NeedsAlert now={now} threadId={props.threadId} />
         </span>

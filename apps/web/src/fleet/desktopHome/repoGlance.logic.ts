@@ -269,3 +269,12 @@ export function machineStates(updates: Updates | null, now: number): ReadonlyArr
     .map(state)
     .toSorted((a, b) => a.machine.localeCompare(b.machine));
 }
+
+/** What the other chats are, counted, leaving out a kind with none. */
+export function otherChatsLine(other: number, support: number): string {
+  const parts = [
+    other > 0 ? `${other} chat${other === 1 ? "" : "s"} with no agent role` : null,
+    support > 0 ? `${support} support chat${support === 1 ? "" : "s"}` : null,
+  ].filter((part) => part !== null);
+  return parts.length > 0 ? `${parts.join(" · ")}. Open to set a role.` : "None yet";
+}

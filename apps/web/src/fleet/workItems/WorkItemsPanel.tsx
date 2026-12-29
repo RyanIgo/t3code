@@ -141,6 +141,8 @@ import { CharterArtifactsSlot } from "../itemView/CharterArtifactsSlot";
 import type { SlotPage } from "../itemView/workSlots.logic";
 import { settle } from "../settle";
 import { Tip } from "../TipButton";
+import { ChatTurnCount } from "../yourTurn/YourTurnDrawer";
+import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 const TYPE_STYLE: Record<ItemType, { readonly tag: string; readonly edge: string }> = {
   bug: { tag: "bg-orange-600/10 text-orange-600", edge: "border-t-orange-600" },
@@ -825,6 +827,8 @@ function ChatHeader(props: {
   readonly onView?: (view: ReviewView) => void;
 }) {
   const repoLinks = useRepoHref();
+  // One count: this chat's part of Your turn, in place of every chat's Needs you.
+  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
   // The repo page opens in place at /repos/<name>; the chat pop-up is a labelled Quick look.
   const router = useRouter();
   const [chatOpen, setChatOpen] = useState(false);
@@ -872,15 +876,17 @@ function ChatHeader(props: {
       className="@container/chat-bar h-11 shrink-0 border-b bg-background"
     >
       <div className="flex h-full min-w-0 items-center gap-2 px-2">
-        <Button
-          size="xs"
-          variant="outline"
-          className="shrink-0 @max-[44rem]/chat-bar:hidden"
-          disabled={props.offline}
-          onClick={() => setChatOpen(true)}
-        >
-          <EyeIcon /> Quick look
-        </Button>
+        <Tip tip="Read this chat in a pop-up, without leaving this page">
+          <Button
+            size="xs"
+            variant="outline"
+            className="shrink-0 @max-[44rem]/chat-bar:hidden"
+            disabled={props.offline}
+            onClick={() => setChatOpen(true)}
+          >
+            <EyeIcon /> {oneCount ? "Chat pop-up" : "Quick look"}
+          </Button>
+        </Tip>
         {popup}
         {props.named ? null : (
           <Tip tip={props.title || "This chat"}>
@@ -906,11 +912,18 @@ function ChatHeader(props: {
           />
         ) : null}
         <span className="min-w-0 flex-1" />
-        <NeedsAlert
-          now={props.now}
-          labelClassName="@max-[38rem]/chat-bar:hidden"
-          countClassName="hidden @max-[38rem]/chat-bar:inline"
-        />
+        {oneCount ? (
+          <ChatTurnCount
+            threadId={props.threadRef.threadId}
+            labelClassName="@max-[38rem]/chat-bar:hidden"
+          />
+        ) : (
+          <NeedsAlert
+            now={props.now}
+            labelClassName="@max-[38rem]/chat-bar:hidden"
+            countClassName="hidden @max-[38rem]/chat-bar:inline"
+          />
+        )}
         <ReviewViewSwitch
           threadRef={props.threadRef}
           {...(props.view ? { view: props.view } : {})}

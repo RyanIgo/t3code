@@ -2,7 +2,16 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Need, ReviewRow, ToTestRow } from "../needs/needsData";
 import { meCards } from "./meList.logic";
-import { reviewLine, turnCountLabel, turnGroups, turnTitle, yourTurn } from "./yourTurn.logic";
+import {
+  reviewLine,
+  turnCountLabel,
+  turnCountTip,
+  turnGroups,
+  turnRowsIn,
+  turnTitle,
+  turnTotal,
+  yourTurn,
+} from "./yourTurn.logic";
 
 const need = (id: string, fields: Partial<Need> = {}): Need => ({
   id,
@@ -168,5 +177,39 @@ describe("Your turn's drawer (#222)", () => {
       [],
     );
     expect(turnTitle(question!)).toBe("Keep 14 or 30 days?");
+  });
+});
+
+describe("One count for what needs you (#241)", () => {
+  const rows = yourTurn(
+    meCards({
+      needs: [
+        need("a"),
+        need("b", { threadId: "t2", chat: "Materials: bulk edit", app: "Materials" }),
+      ],
+      toTest: [{ ...toTest, toTest: 2 }],
+    }),
+    [review("sketch", "mockup", { threadId: "t3", app: "Precon" })],
+  );
+
+  it("is the same number the Your turn tab adds up: every ask, test card and sketch", () => {
+    expect(turnTotal(turnGroups(rows, null))).toBe(5);
+    expect(turnTotal(turnGroups(rows, "12:30"))).toBe(5);
+  });
+
+  it("counts one chat's or one repo's part from the same rows", () => {
+    expect(turnTotal(turnGroups(turnRowsIn(rows, { threadId: "t1" }), null))).toBe(3);
+    expect(turnTotal(turnGroups(turnRowsIn(rows, { threadId: "t2" }), null))).toBe(1);
+    expect(turnTotal(turnGroups(turnRowsIn(rows, { app: "Precon" }), null))).toBe(4);
+    expect(turnTotal(turnGroups(turnRowsIn(rows, { threadId: "nope" }), null))).toBe(0);
+  });
+
+  it("says on hover how the number splits and that it opens the list", () => {
+    expect(turnCountTip({ nowCount: 3, laterCount: 8, slot: "9:00" })).toBe(
+      "Your turn: 3 now, 8 at the 9:00 check-in. Opens the list.",
+    );
+    expect(turnCountTip({ nowCount: 0, laterCount: 0, slot: null })).toBe(
+      "Nothing is waiting on you. Opens Your turn.",
+    );
   });
 });

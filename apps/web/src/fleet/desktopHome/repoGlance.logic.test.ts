@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseItemsMeta, parseWorkItems } from "../workItems/workItems";
-import { agentGlance, deployGlance, machineStates, needReason } from "./repoGlance.logic";
+import {
+  agentGlance,
+  deployGlance,
+  machineStates,
+  needReason,
+  otherChatsLine,
+} from "./repoGlance.logic";
 
 const NOW = new Date("2026-12-14T15:30:00Z");
 
@@ -193,5 +199,15 @@ describe("machineStates", () => {
       ["zbook", "ok"],
     ]);
     expect(machineStates(null, now)).toEqual([]);
+  });
+});
+
+describe("Other chats line (#241)", () => {
+  it("says what the chats are and leaves out a kind with none", () => {
+    expect(otherChatsLine(4, 0)).toBe("4 chats with no agent role. Open to set a role.");
+    expect(otherChatsLine(1, 2)).toBe(
+      "1 chat with no agent role · 2 support chats. Open to set a role.",
+    );
+    expect(otherChatsLine(0, 0)).toBe("None yet");
   });
 });

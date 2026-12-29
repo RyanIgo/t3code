@@ -24,6 +24,8 @@ import type { MeCard, MeView } from "./meList.logic";
 import { useMeView } from "./useMeView";
 import { YourTurnList } from "./YourTurn";
 import { useWaitingCount } from "./waitingCount";
+import { useReleaseFlag } from "../releaseFlags";
+import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 /**
  * A line that stays at the top of the scrolling list while its cards go by. It takes the panel's
@@ -142,6 +144,7 @@ function MeHead(props: {
   const everything = props.total;
   const { chipSketches } = props;
   const pick = (chat: string | null) => setMeFilter({ ...filter, chat });
+  const hideEmpty = useReleaseFlag(ONE_COUNT_FLAG);
   return (
     <>
       <h2
@@ -182,6 +185,8 @@ function MeHead(props: {
       >
         {[{ word: null, n: view.total }, ...view.words].map(({ word, n: cardCount }) => {
           const n = word === null || word === "test" ? cardCount + chipSketches : cardCount;
+          // A kind with nothing waiting takes no chip, unless it is the one picked.
+          if (hideEmpty && word !== null && n === 0 && filter.word !== word) return null;
           return (
             <button
               key={word ?? "all"}

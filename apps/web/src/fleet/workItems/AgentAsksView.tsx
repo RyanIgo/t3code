@@ -11,7 +11,11 @@ import { useNeeds } from "../needs/needsData";
 import { groupCards } from "../phoneNeeds/phoneNeedsData";
 import { useRepoLinks } from "../useRepoLinks";
 import { Linked } from "./LinkedText";
-import { AgentFindings, findingsLine } from "./AgentFindings";
+import { AgentFindings, auditLine, findingsLine } from "./AgentFindings";
+import { useReleaseFlag } from "../releaseFlags";
+import { Tip } from "../TipButton";
+import { openYourTurn, useTurnCount } from "../yourTurn/YourTurnDrawer";
+import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 import { type AgentFinding, type ItemComment, openAgentAsks, type WorkItem } from "./workItems";
 
 /** What "Skip / decide later" sends: the hub keeps the question open, it is not a decision (#75). */
@@ -57,6 +61,8 @@ export function AgentAsksRow(props: {
 }) {
   const { total: open } = useChatAsks(props.asks, props.threadId);
   const findings = props.findings ?? NO_FINDINGS;
+  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
+  if (oneCount) return <ChatAsksRow {...props} findings={findings} />;
   return (
     <button
       type="button"
@@ -85,6 +91,63 @@ export function AgentAsksRow(props: {
         <span className="rounded-full bg-warning/15 px-1.5 text-2xs text-warning">{open}</span>
       ) : null}
     </button>
+  );
+}
+
+/**
+ * The pinned row as Your turn's part for this chat. It says Your turn's number for the chat
+ * and opens Your turn on it; the agent's audit findings, when any, still open here.
+ */
+function ChatAsksRow(props: {
+  readonly asks: WorkItem | null;
+  readonly findings: ReadonlyArray<AgentFinding>;
+  readonly threadId: string;
+  readonly active: boolean;
+  readonly onSelect: () => void;
+  readonly phone?: boolean;
+}) {
+  const open = useTurnCount({ threadId: props.threadId });
+  const { findings } = props;
+  return (
+    <div
+      className={cn(
+        "flex w-full items-center gap-2 border bg-background",
+        props.phone ? "min-h-11 rounded-xl bg-card px-3 py-2" : "mb-2 rounded-lg px-2.5 py-2",
+        open > 0 && "border-l-4 border-l-guest",
+        props.active && "border-primary ring-1 ring-primary",
+      )}
+    >
+      <Tip tip="Opens Your turn on this chat">
+        <button
+          type="button"
+          onClick={() => openYourTurn(props.threadId)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+        >
+          <CircleUserIcon className="size-4 shrink-0 text-primary" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">Asks from this chat</span>
+            <span className="block truncate text-2xs text-muted-foreground">
+              {open > 0 ? `${open} waiting on you` : "Nothing waiting on you"}
+            </span>
+          </span>
+          {open > 0 ? (
+            <span className="rounded-full bg-warning/15 px-1.5 text-2xs text-warning">{open}</span>
+          ) : null}
+        </button>
+      </Tip>
+      {findings.length > 0 ? (
+        <Tip tip="What the auditor found in this chat's work, for its agent to fix">
+          <button
+            type="button"
+            onClick={props.onSelect}
+            aria-current={props.active}
+            className="shrink-0 cursor-pointer rounded-full border px-1.5 text-2xs text-muted-foreground hover:bg-muted"
+          >
+            {auditLine(findings)}
+          </button>
+        </Tip>
+      ) : null}
+    </div>
   );
 }
 

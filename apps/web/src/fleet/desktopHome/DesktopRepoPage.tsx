@@ -76,6 +76,8 @@ import { RepoGlance } from "./RepoGlance";
 import { useRepoItemsLinks } from "../repoItems/useRepoItemsLinks";
 import { Folded } from "../formParts";
 import { useScreenNow } from "../useScreenNow";
+import { useReleaseFlag } from "../releaseFlags";
+import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 const laneLabel = (lane: BacklogLane) => LANES.find((entry) => entry.id === lane)?.label ?? lane;
 
@@ -124,6 +126,8 @@ export function DesktopRepoPage(props: {
   const [view, setView] = useState<"backlog" | null>(null);
   // Tickets are cards that open a preview; New ticket sits in the header.
   const [filing, setFiling] = useState(false);
+  // One New ticket: the top bar's +, which files on this repo.
+  const oneTicket = useReleaseFlag(ONE_COUNT_FLAG);
   // The page shows where it belongs, read like the chat page: Home › repo › ticket.
   const openTicket =
     ticket && ticket !== ALL_TICKETS
@@ -182,7 +186,7 @@ export function DesktopRepoPage(props: {
             </Button>
           </>
         ) : null}
-        {page ? (
+        {page && !oneTicket ? (
           <Button size="sm" onClick={() => setFiling(true)}>
             <TicketPlusIcon /> New ticket
           </Button>

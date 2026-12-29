@@ -180,3 +180,35 @@ export function turnTitle(row: TurnRow): string {
       : "Waiting in the chat for your answer";
   return source.ticket.title;
 }
+
+/** The one waiting number: everything Your turn counts, now and at the check-in. */
+export const turnTotal = (groups: Pick<TurnGroups, "nowCount" | "laterCount">): number =>
+  groups.nowCount + groups.laterCount;
+
+/** Where a count sits: one chat, one repo, or everything. */
+export interface TurnScope {
+  readonly threadId?: string | undefined;
+  readonly app?: string | undefined;
+}
+
+/** The rows of one chat or one repo, so a count there is Your turn's own number for it. */
+export function turnRowsIn(rows: ReadonlyArray<TurnRow>, scope: TurnScope): ReadonlyArray<TurnRow> {
+  return rows.filter((row) => {
+    const where = row.card ?? row.sketch;
+    if (!where) return false;
+    if (scope.threadId !== undefined && where.threadId !== scope.threadId) return false;
+    if (scope.app !== undefined && where.app !== scope.app) return false;
+    return true;
+  });
+}
+
+/** The count's hover text: how the number splits, and that it opens Your turn. */
+export function turnCountTip(groups: Pick<TurnGroups, "nowCount" | "laterCount" | "slot">) {
+  const parts = [
+    groups.nowCount > 0 ? `${groups.nowCount} now` : null,
+    groups.laterCount > 0 ? `${groups.laterCount} at the ${groups.slot ?? "next"} check-in` : null,
+  ].filter((part) => part !== null);
+  return parts.length > 0
+    ? `Your turn: ${parts.join(", ")}. Opens the list.`
+    : "Nothing is waiting on you. Opens Your turn.";
+}

@@ -1,10 +1,17 @@
-import { CheckIcon, ChevronRightIcon, FlagIcon } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { CheckIcon, ChevronRightIcon, FlagIcon, XIcon } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { useSidebar } from "~/components/ui/sidebar";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
+
+import { resetHomeView } from "../desktopHome/homeSidebar";
+import { setMeFilter, useMeFilter } from "../meList/meFilter";
+import { useReleaseFlag } from "../releaseFlags";
+import { ONE_COUNT_FLAG } from "./oneCountFlag";
+import { useSidebarView } from "../sidebar/SidebarViews";
+import { Tip } from "../TipButton";
 
 import { useOpenItem } from "../desktopHome/desktopParts";
 import { type EarlyFinish, useNeeds } from "../needs/needsData";
@@ -16,9 +23,13 @@ import { placeOf, SketchCard } from "../meList/YourTurn";
 import {
   TURN_LABEL,
   turnCountLabel,
+  turnCountTip,
   turnGroups,
   type TurnRow,
+  turnRowsIn,
+  type TurnScope,
   turnTitle,
+  turnTotal,
   yourTurn,
 } from "../meList/yourTurn.logic";
 
@@ -36,10 +47,55 @@ const subscribe = (listener: () => void) => {
 const openTurnDrawer = () => setOpen(true);
 export const closeTurnDrawer = () => setOpen(false);
 
-/** Every row on Your turn, with its Now and check-in groups. */
-function useTurnGroups() {
+/** Every row on Your turn (or one chat's or repo's), with its Now and check-in groups. */
+function useTurnGroups(scope?: TurnScope) {
   const needs = useNeeds();
-  return turnGroups(yourTurn(meCards(needs), needs.review ?? []), needs.checkIn?.next.time ?? null);
+  const rows = yourTurn(meCards(needs), needs.review ?? []);
+  return turnGroups(scope ? turnRowsIn(rows, scope) : rows, needs.checkIn?.next.time ?? null);
+}
+
+/** Your turn's number for one chat or repo, or all of it: the same count everywhere. */
+export function useTurnCount(scope?: TurnScope): number {
+  return turnTotal(useTurnGroups(scope));
+}
+
+/** How the app shell shows Your turn on this screen; the drawer when no shell is mounted. */
+let showYourTurn: (() => void) | null = null;
+
+/**
+ * Opens Your turn, filtered to one chat or showing every chat. At a computer it is the left
+ * column's Your turn tab; on the phone, the drawer.
+ */
+export function openYourTurn(threadId: string | null = null): void {
+  setMeFilter({ chat: threadId, word: null });
+  (showYourTurn ?? openTurnDrawer)();
+}
+
+/**
+ * A chat's own count, Your turn's number for it ("From this chat 4"); pressed, Your turn opens
+ * filtered to the chat. Nothing shows when nothing waits.
+ */
+export function ChatTurnCount(props: {
+  readonly threadId: string;
+  /** Classes that drop the words for the bare number when the bar is narrow. */
+  readonly labelClassName?: string;
+}) {
+  const count = useTurnCount({ threadId: props.threadId });
+  if (count === 0) return null;
+  const tip = `${count} waiting on you from this chat. Opens Your turn on this chat.`;
+  return (
+    <Tip tip={tip}>
+      <button
+        type="button"
+        aria-label={tip}
+        onClick={() => openYourTurn(props.threadId)}
+        className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-info/40 bg-info/8 px-2 text-xs font-semibold whitespace-nowrap text-info-foreground tabular-nums hover:bg-info/14"
+      >
+        <span className={props.labelClassName}>From this chat</span>
+        {count}
+      </button>
+    </Tip>
+  );
 }
 
 /**
@@ -47,6 +103,49 @@ function useTurnGroups() {
  * opens the drawer. `size` "touch" is the phone's 44px target.
  */
 export function YourTurnCount(props: { readonly size?: "bar" | "touch" }) {
+  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
+  return oneCount ? <OneCount {...props} /> : <SplitCount {...props} />;
+}
+
+/** The count as one number ("Your turn 11 · 3 now"), the same as the Your turn tab's. */
+function OneCount(props: { readonly size?: "bar" | "touch" }) {
+  const groups = useTurnGroups();
+  const total = turnTotal(groups);
+  const urgent = groups.nowCount > 0;
+  const tip = turnCountTip(groups);
+  return (
+    <Tip tip={tip}>
+      <button
+        type="button"
+        onClick={() => openYourTurn(null)}
+        aria-label={tip}
+        className={cn(
+          "relative z-10 flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border text-xs font-semibold whitespace-nowrap tabular-nums outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          props.size === "touch" ? "min-h-11 px-3" : "h-7 px-2",
+          urgent
+            ? "border-destructive/40 bg-destructive/8 text-destructive hover:bg-destructive/14"
+            : total > 0
+              ? "border-info/40 bg-info/8 text-info-foreground hover:bg-info/14"
+              : "bg-card text-muted-foreground hover:bg-muted",
+        )}
+      >
+        {urgent ? <span aria-hidden className="size-1.5 rounded-full bg-destructive" /> : null}
+        {total > 0 ? (
+          <>
+            Your turn {total}
+            {urgent ? <span className="font-normal">· {groups.nowCount} now</span> : null}
+          </>
+        ) : (
+          <>
+            <CheckIcon aria-hidden className="size-3.5 text-success" /> All clear
+          </>
+        )}
+      </button>
+    </Tip>
+  );
+}
+
+function SplitCount(props: { readonly size?: "bar" | "touch" }) {
   const groups = useTurnGroups();
   const label = turnCountLabel(groups);
   const urgent = groups.nowCount > 0;
@@ -78,6 +177,25 @@ export function YourTurnCount(props: { readonly size?: "bar" | "touch" }) {
 /** Mounted once in the app shell: the drawer over the left side, opened by any count. */
 export function YourTurnDrawerHost() {
   const shown = useSyncExternalStore(subscribe, () => open);
+  const sidebar = useSidebar();
+  const [, setView] = useSidebarView();
+  const show = useStableCallback(() => {
+    if (sidebar.isMobile) {
+      setOpen(true);
+      return;
+    }
+    resetHomeView();
+    setView("needs");
+    if (sidebar.overlay) sidebar.setOpenMobile(true);
+    else sidebar.setOpen(true);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands openYourTurn (module scope, called from any screen) this shell's sidebar
+  useEffect(() => {
+    showYourTurn = show;
+    return () => {
+      if (showYourTurn === show) showYourTurn = null;
+    };
+  }, [show]);
   return (
     <Sheet open={shown} onOpenChange={setOpen}>
       <SheetPopup side="left" className="max-w-[min(28rem,100vw)]">
@@ -88,7 +206,10 @@ export function YourTurnDrawerHost() {
 }
 
 function DrawerBody() {
-  const groups = useTurnGroups();
+  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
+  const chatFilter = useMeFilter().chat;
+  const filtered = oneCount && chatFilter !== null;
+  const groups = useTurnGroups(filtered ? { threadId: chatFilter } : undefined);
   const { isMobile } = useSidebar();
   const computer = !isMobile;
   const openThread = useOpenChat();
@@ -113,7 +234,9 @@ function DrawerBody() {
   const openers: CardOpeners = { chat, item, ticket, large: null };
   const toggle = (key: string) => setExpanded((was) => (was === key ? null : key));
   const empty = groups.now.length === 0 && groups.later.length === 0;
-  const early = useNeeds().checkIn?.early ?? [];
+  const early = (useNeeds().checkIn?.early ?? []).filter(
+    (finish) => !filtered || finish.threadId === chatFilter,
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b px-4 py-3 pe-12">
@@ -122,6 +245,25 @@ function DrawerBody() {
           {turnCountLabel(groups) ?? ""}
         </span>
       </div>
+      {filtered ? (
+        <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2 text-xs">
+          <span className="min-w-0 flex-1 truncate">
+            This chat:{" "}
+            <span className="font-semibold">
+              {groups.now[0]?.card?.chatName ??
+                groups.later[0]?.card?.chatName ??
+                "nothing waiting"}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setMeFilter({ chat: null, word: null })}
+            className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 hover:bg-muted"
+          >
+            <XIcon aria-hidden className="size-3" /> All chats
+          </button>
+        </div>
+      ) : null}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3 pb-safe">
         {empty ? (
           <p className="flex items-center gap-2 rounded-xl border bg-card p-3 text-sm text-muted-foreground">

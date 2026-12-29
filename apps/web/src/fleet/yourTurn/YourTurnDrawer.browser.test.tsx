@@ -7,7 +7,22 @@ import { SidebarProvider } from "~/components/ui/sidebar";
 
 import { render } from "../../../test/render";
 import { type Need, refreshNeeds, type ReviewRow } from "../needs/needsData";
-import { closeTurnDrawer, YourTurnCount, YourTurnDrawerHost } from "./YourTurnDrawer";
+import { setMeFilter } from "../meList/meFilter";
+import { NO_FILTER } from "../meList/meList.logic";
+import {
+  ChatTurnCount,
+  closeTurnDrawer,
+  YourTurnCount,
+  YourTurnDrawerHost,
+} from "./YourTurnDrawer";
+import { ONE_COUNT_FLAG } from "./oneCountFlag";
+
+// Release flags the count reads: off unless a test turns one on.
+const flags = vi.hoisted(() => new Set<string>());
+vi.mock("../releaseFlags", async (original) => ({
+  ...(await original<typeof import("../releaseFlags")>()),
+  useReleaseFlag: (name: string) => flags.has(name),
+}));
 
 const need = (id: string, fields: Partial<Need> = {}): Need => ({
   id,
@@ -94,6 +109,8 @@ async function hub(
   return {
     [Symbol.dispose]: () => {
       closeTurnDrawer();
+      flags.clear();
+      setMeFilter(NO_FILTER);
       vi.unstubAllGlobals();
     },
   };
@@ -196,4 +213,50 @@ it("shows a milestone that finished ahead of its check-in, without counting it a
   await shot("drawer-early-720");
   await page.viewport(390, 844);
   await shot("drawer-early-phone");
+});
+
+it("#241: says one number, the same as the Your turn tab, with what has stopped beside it", async () => {
+  using _hub = await hub(
+    [need("stopped", { type: "blocking" }), RELEASE, LATER],
+    [SKETCH],
+    CHECK_IN,
+  );
+  flags.add(ONE_COUNT_FLAG);
+  await using screen = await render(shell);
+  const count = screen.getByRole("button", {
+    name: "Your turn: 2 now, 2 at the 12:30 check-in. Opens the list.",
+  });
+  await expect.element(count).toHaveTextContent("Your turn 4· 2 now");
+});
+
+it("#241: a chat's count opens Your turn on that chat, and All chats shows the rest", async () => {
+  await page.viewport(390, 844);
+  using _hub = await hub([need("stopped"), RELEASE, LATER], [SKETCH], CHECK_IN);
+  flags.add(ONE_COUNT_FLAG);
+  await using screen = await render(
+    <SidebarProvider>
+      <ChatTurnCount threadId="t2" />
+      <YourTurnDrawerHost />
+    </SidebarProvider>,
+  );
+  const count = screen.getByRole("button", { name: /2 waiting on you from this chat/ });
+  await expect.element(count).toHaveTextContent("From this chat2");
+  await count.click();
+  await expect.element(screen.getByText("Approve release 97 (#221, #223)?")).toBeVisible();
+  await expect.element(screen.getByText("Mark the sketch, round 2 (4 screens)")).toBeVisible();
+  expect(screen.getByText(/Keep alternates/).elements()).toHaveLength(0);
+  await shot("drawer-one-chat-phone");
+  await screen.getByRole("button", { name: "All chats" }).click();
+  await expect.element(screen.getByText(/Keep alternates/)).toBeVisible();
+});
+
+it("#241: a chat with nothing waiting shows no count", async () => {
+  using _hub = await hub([need("stopped")]);
+  flags.add(ONE_COUNT_FLAG);
+  await using screen = await render(
+    <SidebarProvider>
+      <ChatTurnCount threadId="t9" />
+    </SidebarProvider>,
+  );
+  expect(screen.getByRole("button").elements()).toHaveLength(0);
 });

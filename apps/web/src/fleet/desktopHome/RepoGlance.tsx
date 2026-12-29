@@ -29,6 +29,11 @@ import {
   machineStates,
 } from "./repoGlance.logic";
 import { useScreenNow } from "../useScreenNow";
+import { otherChatsLine } from "./repoGlance.logic";
+import { Tip } from "../TipButton";
+import { useReleaseFlag } from "../releaseFlags";
+import { openYourTurn, useTurnCount } from "../yourTurn/YourTurnDrawer";
+import { ONE_COUNT_FLAG } from "../yourTurn/oneCountFlag";
 
 /**
  * Fleet fork: the agents-first repo page, behind its release flag. Row 1: the tickets, then
@@ -104,8 +109,11 @@ function GlanceBody(props: {
   const glances = views.flatMap((view) => (view.glance ? [view.glance] : []));
   // This repo's part of the one list, the only count of what needs Rigo.
   const list = repoPart(useOneList(), page.app);
+  // Your turn's own number for this repo, and a press opens Your turn.
+  const oneCount = useReleaseFlag(ONE_COUNT_FLAG);
+  const turnHere = useTurnCount({ app: page.app });
   const stats = {
-    needsYou: list.total,
+    needsYou: oneCount ? turnHere : list.total,
     helpers: glances.reduce((sum, g) => sum + g.helpers.length, 0),
     building: glances.reduce((sum, g) => sum + g.helpers.filter((h) => !h.waiting).length, 0),
     open: glances.reduce((sum, g) => sum + g.open, 0),
@@ -117,12 +125,24 @@ function GlanceBody(props: {
     <section className="flex min-w-0 flex-col gap-2" aria-label="Summary">
       <h2 className="text-sm font-semibold">Summary</h2>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat
-          value={stats.needsYou}
-          label="waiting on you"
-          tone="you"
-          chips={<WordChips words={list.words} total={list.total} noNumber />}
-        />
+        {oneCount ? (
+          <Tip tip="Opens Your turn">
+            <button
+              type="button"
+              onClick={() => openYourTurn(null)}
+              className="cursor-pointer rounded-xl text-left hover:ring-1 hover:ring-ring/50"
+            >
+              <Stat value={stats.needsYou} label="waiting on you" tone="you" />
+            </button>
+          </Tip>
+        ) : (
+          <Stat
+            value={stats.needsYou}
+            label="waiting on you"
+            tone="you"
+            chips={<WordChips words={list.words} total={list.total} noNumber />}
+          />
+        )}
         <Stat
           value={stats.helpers}
           label={`helper${stats.helpers === 1 ? "" : "s"} · ${stats.building} building`}
@@ -219,6 +239,7 @@ function OtherChatsCard(props: { readonly page: RepoPage }) {
   const other = props.page.otherChats ?? [];
   const support = props.page.support ?? [];
   const working = other.filter((chat) => chat.working).length;
+  const named = useReleaseFlag(ONE_COUNT_FLAG);
   return (
     <>
       <button
@@ -231,7 +252,9 @@ function OtherChatsCard(props: { readonly page: RepoPage }) {
           <span className="min-w-0">
             <span className="block font-semibold">Other chats</span>
             <span className="block text-xs text-muted-foreground">
-              {other.length} other · {support.length} support
+              {named
+                ? otherChatsLine(other.length, support.length)
+                : `${other.length} other · ${support.length} support`}
             </span>
           </span>
         </span>
