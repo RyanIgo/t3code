@@ -14,6 +14,7 @@ import {
   pagesOf,
   sideArtifacts,
   withoutOwnPlace,
+  workingHelper,
 } from "./workSlots.logic";
 
 const item = (over: Record<string, unknown> = {}): WorkItem =>
@@ -194,6 +195,12 @@ describe("crew", () => {
   it("counts only this item's helpers in the line", () => {
     expect(crewSummary("Dev platform", item(), crew)).toBe("Dev platform · 1 helper working");
     expect(crewSummary(null, item({ number: 9 }), crew)).toBe("no helper on it");
+  });
+
+  it("#244 names a helper only while it works on this item", () => {
+    expect(workingHelper(item(), crew)?.thread).toBe("t1");
+    expect(workingHelper(item({ number: 9 }), crew)).toBeNull();
+    expect(workingHelper(item(), [{ ...crew[0]!, state: "waiting" }])).toBeNull();
   });
 });
 

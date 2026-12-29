@@ -257,3 +257,8 @@ export function crewSummary(
           : "no helper on it";
   return [chat, helpers].filter(Boolean).join(" · ");
 }
+
+/** the helper working on this item right now, for the header's one line; else null. */
+export function workingHelper(item: WorkItem, crew: ReadonlyArray<CrewMember>): CrewMember | null {
+  return crew.find((member) => member.item === item.number && member.state === "working") ?? null;
+}

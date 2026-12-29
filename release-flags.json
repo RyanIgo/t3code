@@ -65,6 +65,11 @@
       "stage": "dev",
       "what": "A typed chat still stored as Hands-on works, and is told, as Realtime; paused, plain and ticket-only chats unchanged",
       "item": "#239 M11 Work modes: change Hands-on, Realtime and Later on the Work Items list, Steer and the phone"
+    },
+    "5b09fb451417-ok": {
+      "stage": "dev",
+      "what": "Work Items list and item show only what the item needs: no Create, Next to test or Charter & artifacts in the list, a one-line agent bar; the item has Artifacts under its header, Waiting on you only when something waits, and Progress (asked, proved, updates); no Milestone & charter or Agent & helpers (one header line while a helper works on it); no app bar over the chat",
+      "item": "#244 M12a Work Items list and item: only what the item needs"
     }
   }
 }

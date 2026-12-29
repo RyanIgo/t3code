@@ -22,6 +22,8 @@ type BarProps = {
   /** Hands saved notes over now; left out where this view can't reach the agent (the phone). */
   readonly sendAll?: { readonly canSend: boolean; readonly run: () => Promise<void> };
   readonly phone?: boolean;
+  /** one short line, its type and next check-in, the rest on hover; Pause an icon. */
+  readonly compact?: boolean;
 };
 
 /**
@@ -55,6 +57,8 @@ export function WorkLineView(props: BarProps & { readonly role: ChatRoleType | n
   const size = props.phone ? "lg" : "xs";
   const text = props.phone ? "text-sm" : "text-2xs";
   const { sendAll } = props;
+  const compact = props.compact === true && !props.phone;
+  if (compact) return <CompactLine {...props} line={line} paused={paused} role={role} />;
 
   return (
     <div
@@ -120,6 +124,91 @@ export function WorkLineView(props: BarProps & { readonly role: ChatRoleType | n
         <Tip tip="Save your notes and send nothing (no tokens used) until you press Send all or the daily pickup">
           <Button size={size} variant="outline" onClick={() => props.onMode("later")}>
             <PauseIcon /> Pause
+          </Button>
+        </Tip>
+      )}
+    </div>
+  );
+}
+
+/** the list's agent line in one row: its type and next check-in, Pause or Resume an icon. */
+function CompactLine(
+  props: BarProps & {
+    readonly line: ReturnType<typeof workLine> | null;
+    readonly paused: boolean;
+    readonly role: ChatRoleType | null | undefined;
+  },
+) {
+  const { line, paused, role, sendAll } = props;
+  const [sending, setSending] = useState(false);
+  const saved = `${props.saved} note${props.saved === 1 ? "" : "s"} saved`;
+  const text = paused
+    ? `Paused · ${props.saved > 0 ? saved : "nothing saved"}`
+    : line
+      ? [line.type, line.next].filter(Boolean).join(" · ")
+      : null;
+  const tip = paused
+    ? `Paused · ${props.saved > 0 ? saved : "nothing saved"} · daily pickup ${props.pickup}`
+    : line
+      ? `${line.type} ${line.how}${line.next ? ` · ${line.next}` : ""}`
+      : null;
+  return (
+    <div
+      data-work-line={paused ? "paused" : (role ?? "plain")}
+      className="mx-2 mb-1 flex h-6 shrink-0 items-center gap-1 text-2xs text-muted-foreground"
+    >
+      {text && tip ? (
+        <Tip tip={tip}>
+          <span className="min-w-0 flex-1 truncate">
+            <span className={cn(paused && "font-semibold text-foreground")}>{text}</span>
+          </span>
+        </Tip>
+      ) : (
+        <span className="flex-1" />
+      )}
+      {paused && sendAll && props.saved > 0 ? (
+        <Tip
+          tip={
+            sendAll.canSend
+              ? "Send all saved notes to the agent now"
+              : "Open this chat in T3 to send it"
+          }
+        >
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label="Send all saved notes"
+            disabled={!sendAll.canSend || sending}
+            onClick={() => {
+              setSending(true);
+              void sendAll.run().finally(() => setSending(false));
+            }}
+          >
+            <SendIcon />
+          </Button>
+        </Tip>
+      ) : null}
+      {paused ? (
+        <Tip tip="Resume: send your notes to the agent as you make them">
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label="Resume"
+            disabled={role === undefined}
+            onClick={() => props.onMode(runningMode(role ?? null))}
+          >
+            <PlayIcon />
+          </Button>
+        </Tip>
+      ) : (
+        <Tip tip="Pause: save your notes and send nothing (no tokens used) until you press Send all or the daily pickup">
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label="Pause"
+            onClick={() => props.onMode("later")}
+          >
+            <PauseIcon />
           </Button>
         </Tip>
       )}
