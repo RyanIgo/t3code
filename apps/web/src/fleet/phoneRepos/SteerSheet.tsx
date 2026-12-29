@@ -46,8 +46,6 @@ import { Tip } from "../TipButton";
 import { settle } from "../settle";
 import { Field } from "../formParts";
 import { useScreenNow } from "../useScreenNow";
-import { useReleaseFlag } from "../releaseFlags";
-import { WORK_LINE_FLAG } from "../workItems/workLine";
 
 /** What Steer steers: a whole repo, or one of its chats. */
 export interface SteerTarget {
@@ -215,7 +213,6 @@ export function SteerBody({
   const [text, setText] = useState(props.initialText ?? "");
   // Chips follow the words until Rigo edits one; then they're his until the words change again.
   const [edited, setEdited] = useState<ReadonlyArray<Kept> | null>(null);
-  const [mode, setMode] = useState<SteerMode | null>(null);
   const [busy, setBusy] = useState(false);
   const dictation = useDictation((spoken) => {
     setText((current) => (current ? `${current} ${spoken}` : spoken));
@@ -239,11 +236,8 @@ export function SteerBody({
   const chosen = kept
     .filter((entry) => entry.on && sendable(entry.chip))
     .map((entry) => entry.chip);
-  const twoButtons = useReleaseFlag(WORK_LINE_FLAG);
   // Send now and Save for later are two buttons; the chips read as Send now until one is pressed.
-  const current: SteerMode =
-    props.part?.mode ??
-    (twoButtons ? "realtime" : (mode ?? (props.meta?.mode === "later" ? "later" : "realtime")));
+  const current: SteerMode = props.part?.mode ?? "realtime";
   const pickup = props.meta
     ? pickupLabel(nextPickup(props.meta.laterTime, props.meta.lastPickupAt, now), now)
     : null;
@@ -284,7 +278,7 @@ export function SteerBody({
     onCount?.(chosen.length);
   }, [onCount, chosen.length]);
 
-  const send = async (how: SteerMode = current) => {
+  const send = async (how: SteerMode) => {
     if (chosen.length === 0 || busy) return;
     setBusy(true);
     await settle(
@@ -299,9 +293,7 @@ export function SteerBody({
                 : `Sent ${outcome.sent} to ${props.chat?.name ?? props.app}`,
             ...(outcome.switched > 0
               ? {
-                  description: twoButtons
-                    ? `${outcome.switched} chat${outcome.switched === 1 ? "" : "s"} paused.`
-                    : `${outcome.switched} chat${outcome.switched === 1 ? "" : "s"} switched to Later.`,
+                  description: `${outcome.switched} chat${outcome.switched === 1 ? "" : "s"} paused.`,
                 }
               : {}),
           });
@@ -400,7 +392,7 @@ export function SteerBody({
           until Friday"), answer ("front-end, ship it"), or tell an agent anything.
         </p>
       )}
-      {part ? null : twoButtons ? (
+      {part ? null : (
         <>
           <p className="text-xs text-muted-foreground">
             Send now: the agents get it now. Save for later: held, no tokens used, until the chat's
@@ -428,51 +420,12 @@ export function SteerBody({
             Cancel
           </Button>
         </>
-      ) : (
-        <>
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-muted-foreground uppercase">
-              How it goes
-            </span>
-            <Segmented
-              label="How it goes"
-              value={current}
-              options={[
-                { id: "realtime", label: "Realtime" },
-                {
-                  id: "later",
-                  label: pickup ? `Later (${pickup.replace(/^today at /, "")})` : "Later",
-                },
-              ]}
-              onChange={setMode}
-            />
-            <p className="text-xs text-muted-foreground">
-              {current === "realtime"
-                ? "Realtime: the agents get it now."
-                : "Later: saved, no tokens used, picked up at the chat's daily time. Chats it goes to switch to Later."}
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Button size="xl" variant="outline" onClick={props.onClose}>
-              Cancel
-            </Button>
-            <Button
-              size="xl"
-              disabled={chosen.length === 0 || busy}
-              onClick={() => void send(current)}
-            >
-              <SendIcon />
-              {current === "later" ? "Save" : "Send now"}
-              {chosen.length > 0 ? ` (${chosen.length})` : ""}
-            </Button>
-          </div>
-        </>
       )}
     </Frame>
   );
 }
 
-export function Segmented<T extends string>(props: {
+function Segmented<T extends string>(props: {
   readonly label: string;
   readonly value: T;
   readonly options: ReadonlyArray<{ readonly id: T; readonly label: string }>;

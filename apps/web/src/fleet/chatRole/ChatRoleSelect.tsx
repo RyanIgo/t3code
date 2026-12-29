@@ -13,8 +13,7 @@ import {
 import { type ChatRole, ROLE_CHOICES, chatRoleOf, plainLabel, roleHint } from "./chatRole";
 import { chatHref, linkClick } from "../fleetLinks";
 import { Tip } from "../TipButton";
-import { useReleaseFlag } from "../releaseFlags";
-import { modeForRole, WORK_LINE_FLAG } from "../workItems/workLine";
+import { modeForRole } from "../workItems/workLine";
 import { changeWorkItems, freshWorkItems } from "../workItems/workItemsStore";
 import { useScreenNow } from "../useScreenNow";
 
@@ -38,14 +37,13 @@ function ChatRoleSelect(props: {
   readonly className?: string;
 }) {
   const [pending, setPending] = useState<ChatRoleType | null | undefined>(undefined);
-  const workLineOn = useReleaseFlag(WORK_LINE_FLAG);
   const current = pending === undefined ? props.role.role : pending;
   const change = (value: string) => {
     const role = value === PLAIN ? null : (value as ChatRoleType);
     if (role === props.role.role) return;
     setPending(role);
     void setChatRole(props.app, props.threadId, role)
-      .then(() => (workLineOn ? followRole(props.threadId, role) : undefined))
+      .then(() => followRole(props.threadId, role))
       .catch(failToast)
       .finally(() => setPending(undefined));
   };

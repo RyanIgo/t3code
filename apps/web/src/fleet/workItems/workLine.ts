@@ -1,8 +1,8 @@
 import type { ChatRoleType } from "../phoneRepos/phoneReposData";
 import type { WorkMode } from "./workItems";
 
-/** The chat's type sets how its agent works; the mode switch becomes a line and Pause. */
-export const WORK_LINE_FLAG = "e3c5fc2a027f-ok";
+/** A typed chat still stored as Hands-on works, and is told, as Realtime. */
+export const TYPED_REALTIME_FLAG = "b239f0110a5e-ok";
 
 /** Maintenance runs on its own at 5:00 am and 5:00 pm, Rigo's local time. */
 const MAINTENANCE_HOURS = [5, 17] as const;

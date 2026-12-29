@@ -134,7 +134,6 @@ import {
 import { EXACT_SCREEN_FLAG } from "./CardScreen";
 import { useItemsNotifier } from "./useItemsNotifier";
 import { WorkLineBar } from "./WorkLineBar";
-import { WORK_LINE_FLAG } from "./workLine";
 import { useRepoHref } from "../useRepoLinks";
 import { ItemScreen } from "../itemView/ItemScreen";
 import { ArtifactFrame, ArtifactOpenContext } from "../itemView/ArtifactOpen";
@@ -401,14 +400,11 @@ function WorkItemsOnHub(props: {
     }
   };
 
-  const workLineOn = useReleaseFlag(WORK_LINE_FLAG);
   const switchMode = (mode: WorkMode) =>
     void changeWorkItems(threadId, { op: "mode", mode }).catch((error: unknown) =>
       toastManager.add({
         type: "error",
-        title: workLineOn
-          ? "Couldn't pause or resume the agent"
-          : "Couldn't switch how the agent works",
+        title: "Couldn't pause or resume the agent",
         description: error instanceof Error ? error.message : String(error),
       }),
     );
@@ -513,29 +509,18 @@ function WorkItemsOnHub(props: {
                   </Button>
                 </Tip>
               </div>
-              {workLineOn ? (
-                <WorkLineBar
-                  app={app}
-                  threadId={threadId}
-                  mode={meta.mode}
-                  onMode={switchMode}
-                  saved={notifier.saved}
-                  pickup={pickupLabel(notifier.pickupAt, notifier.now)}
-                  sendAll={{
-                    canSend: notifier.canSend,
-                    run: () => notifier.handOver().catch((error: unknown) => void fail(error)),
-                  }}
-                />
-              ) : (
-                <ModeSwitch
-                  saved={notifier.saved}
-                  pickup={pickupLabel(notifier.pickupAt, notifier.now)}
-                  canSend={notifier.canSend}
-                  onSendAll={() => notifier.handOver().catch((error: unknown) => void fail(error))}
-                  mode={meta.mode}
-                  onChange={switchMode}
-                />
-              )}
+              <WorkLineBar
+                app={app}
+                threadId={threadId}
+                mode={meta.mode}
+                onMode={switchMode}
+                saved={notifier.saved}
+                pickup={pickupLabel(notifier.pickupAt, notifier.now)}
+                sendAll={{
+                  canSend: notifier.canSend,
+                  run: () => notifier.handOver().catch((error: unknown) => void fail(error)),
+                }}
+              />
               {props.renderListTop?.(
                 creating || selected === DEPLOYS_ID || selected === AGENT_ASKS_ID
                   ? null
@@ -984,94 +969,6 @@ function ItemsAppBar(props: {
         trailing={null}
         agentWorking={props.agentWorking}
       />
-    </div>
-  );
-}
-
-const MODES = [
-  {
-    id: "handson",
-    label: "Hands-on",
-    tip: "The agent works each item itself, in the chat, one at a time, and waits for your answers.",
-  },
-  {
-    id: "realtime",
-    label: "Realtime",
-    tip: "Keep giving feedback: the agent plans, hands items to background helpers and stays free for your next note. Results come back on the items as checks to test.",
-  },
-  {
-    id: "later",
-    label: "Later",
-    tip: "Your feedback is saved and nothing is sent (no tokens used) until you send it, or the daily pickup does.",
-  },
-] as const;
-
-/** How the chat's agent works this list; it's told with every change. */
-function ModeSwitch(props: {
-  readonly mode: WorkMode;
-  readonly onChange: (mode: WorkMode) => void;
-  readonly saved: number;
-  readonly pickup: string;
-  readonly canSend: boolean;
-  readonly onSendAll: () => Promise<void>;
-}) {
-  const [sending, setSending] = useState(false);
-  return (
-    <div className="mx-2 mb-1 flex shrink-0 flex-col gap-1">
-      <div
-        role="radiogroup"
-        aria-label="How the agent works this list"
-        className="grid grid-cols-3 overflow-hidden rounded-md border text-xs"
-      >
-        {MODES.map((mode) => (
-          <Tip key={mode.id} tip={mode.tip}>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={props.mode === mode.id}
-              onClick={() => props.mode !== mode.id && props.onChange(mode.id)}
-              className={cn(
-                "cursor-pointer border-r py-1 last:border-r-0 ipad:min-h-11 ipad:text-sm",
-                props.mode === mode.id
-                  ? "bg-foreground font-medium text-background"
-                  : "bg-background text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {mode.label}
-            </button>
-          </Tip>
-        ))}
-      </div>
-      {props.mode === "later" ? (
-        <div className="flex items-center gap-1.5 px-0.5 text-2xs text-muted-foreground">
-          <span className="min-w-0 flex-1">
-            {props.saved > 0
-              ? `${props.saved} saved · picked up ${props.pickup}`
-              : `Nothing saved · pickup ${props.pickup}`}
-          </span>
-          {props.saved > 0 ? (
-            <Tip
-              tip={
-                props.canSend
-                  ? "Hand all saved feedback to the agent now"
-                  : "Open this chat in T3 to send it"
-              }
-            >
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={!props.canSend || sending}
-                onClick={() => {
-                  setSending(true);
-                  void props.onSendAll().finally(() => setSending(false));
-                }}
-              >
-                <SendIcon /> Send all
-              </Button>
-            </Tip>
-          ) : null}
-        </div>
-      ) : null}
     </div>
   );
 }

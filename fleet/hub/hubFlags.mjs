@@ -22,7 +22,7 @@ export const HUB_FLAG_IDS = {
   // on only once every machine has the desk.mjs that sends them.
   askContextRules: "77167126df2c_rules",
   // A typed chat still stored as Hands-on works (and is told) as Realtime.
-  typedRealtime: "e3c5fc2a027f-ok",
+  typedRealtime: "b239f0110a5e-ok",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
 };
 

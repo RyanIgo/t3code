@@ -61,9 +61,9 @@
       "what": "Maintenance review at 5:00 am and 5:00 pm on the ZBook: security and health checks, small fixes merged into fleet/dev, the rest on the backlog; its two scheduled tasks stay paused until this flag is on",
       "item": "#232 M6 Maintenance daily review: security and health checks at 5:00 am and 5:00 pm that fix what they can and list the rest"
     },
-    "e3c5fc2a027f-ok": {
-      "stage": "everyone",
-      "what": "Work modes by agent type: the Hands-on/Realtime/Later switch becomes the chat type's line with Pause (Work Items list and phone); Steer's choice becomes Send now / Save for later",
+    "b239f0110a5e-ok": {
+      "stage": "dev",
+      "what": "A typed chat still stored as Hands-on works, and is told, as Realtime; paused, plain and ticket-only chats unchanged",
       "item": "#239 M11 Work modes: change Hands-on, Realtime and Later on the Work Items list, Steer and the phone"
     }
   }

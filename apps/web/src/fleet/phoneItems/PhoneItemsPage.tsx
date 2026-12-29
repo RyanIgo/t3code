@@ -37,7 +37,6 @@ import {
   nothingForYou,
   pickupLabel,
   type WorkItem,
-  type WorkMode,
 } from "../workItems/workItems";
 import {
   changeWorkItems,
@@ -47,7 +46,6 @@ import {
 } from "../workItems/workItemsStore";
 import { HubLoadState, itemsLoadStatus } from "../workItems/HubLoadState";
 import { WorkLineBar } from "../workItems/WorkLineBar";
-import { WORK_LINE_FLAG } from "../workItems/workLine";
 import { ChatRoleLine } from "../chatRole/ChatRoleSelect";
 import { AgentAsksRow, AgentAsksView, useItemsOnMe } from "../workItems/AgentAsksView";
 import { type MovePlace, phoneOpenItem, rowMove } from "./phoneItemsData";
@@ -64,24 +62,6 @@ import {
   shownStatus,
   type LiveTag,
 } from "../workItems/liveState";
-
-const MODES: ReadonlyArray<{
-  readonly id: WorkMode;
-  readonly label: string;
-  readonly hint: string;
-}> = [
-  {
-    id: "handson",
-    label: "Hands-on",
-    hint: "The agent works each item in the chat, one at a time.",
-  },
-  {
-    id: "realtime",
-    label: "Realtime",
-    hint: "The agent hands items to helpers and stays free for your next note.",
-  },
-  { id: "later", label: "Later", hint: "Your notes wait until you send them or the daily pickup." },
-];
 
 const statusTarget = (threadId: string, item: WorkItem, tag?: LiveTag | null): StatusTarget => ({
   threadId,
@@ -363,10 +343,8 @@ export function PhoneItemsPage(props: {
     setLinked(null);
     setOwnOpenId(id);
   };
-  const mode = MODES.find((entry) => entry.id === meta.mode) ?? MODES[0]!;
   // the same status rule as the computer's list: pills and groups by what is happening.
   const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
-  const workLineOn = useReleaseFlag(WORK_LINE_FLAG);
   const [now] = useState(() => new Date());
   const onMe = useItemsOnMe(threadId);
   const tags = oneStatus
@@ -485,51 +463,17 @@ export function PhoneItemsPage(props: {
                   />
                 </div>
               ) : null}
-              {workLineOn ? (
-                <WorkLineBar
-                  phone
-                  app={app}
-                  threadId={threadId}
-                  mode={meta.mode}
-                  onMode={(next) =>
-                    void changeWorkItems(threadId, { op: "mode", mode: next }).catch(failToast)
-                  }
-                  saved={items.filter((item) => item.unread.length > 0 && !item.handedAt).length}
-                  pickup={pickupLabel(nextPickup(meta.laterTime, meta.lastPickupAt, now), now)}
-                />
-              ) : (
-                <div className="flex flex-col gap-1">
-                  <div
-                    role="radiogroup"
-                    aria-label="How the agent works this list"
-                    className="grid grid-cols-3 overflow-hidden rounded-xl border text-sm"
-                  >
-                    {MODES.map((entry) => (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={meta.mode === entry.id}
-                        onClick={() =>
-                          meta.mode !== entry.id &&
-                          void changeWorkItems(threadId, { op: "mode", mode: entry.id }).catch(
-                            failToast,
-                          )
-                        }
-                        className={cn(
-                          "min-h-11 cursor-pointer border-r font-medium last:border-r-0",
-                          meta.mode === entry.id
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-card text-muted-foreground",
-                        )}
-                      >
-                        {entry.label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-muted-foreground">{mode.hint}</p>
-                </div>
-              )}
+              <WorkLineBar
+                phone
+                app={app}
+                threadId={threadId}
+                mode={meta.mode}
+                onMode={(next) =>
+                  void changeWorkItems(threadId, { op: "mode", mode: next }).catch(failToast)
+                }
+                saved={items.filter((item) => item.unread.length > 0 && !item.handedAt).length}
+                pickup={pickupLabel(nextPickup(meta.laterTime, meta.lastPickupAt, now), now)}
+              />
               <Button
                 size="xl"
                 onClick={() => setMessage({ app: app ?? "", name: title, threadId })}
