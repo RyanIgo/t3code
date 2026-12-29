@@ -431,3 +431,22 @@ it("goes to a card's work item page from the line above it, on the phone too (#2
     .click();
   await expect.poll(() => screen.router?.state.location.href).toMatch(/t1.*item=4/);
 });
+
+it("opens Deploys from a release card on Your turn (#243)", async () => {
+  using _stub = await hub([RELEASE]);
+  flags.add("525dabdd1d64-ok");
+  await using screen = await render(list());
+  const open = screen.getByRole("link", { name: "Open Deploys" });
+  await expect.element(open).toBeVisible();
+  await open.click();
+  await expect
+    .poll(() => screen.router?.state.location.href)
+    .toMatch(/e1\/t1\?items=?&panel=deploys/);
+});
+
+it("has no Open Deploys with the one release screen off", async () => {
+  using _stub = await hub([RELEASE]);
+  await using screen = await render(list());
+  await expect.element(screen.getByText("Release 57 is ready to deploy")).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Open Deploys" })).not.toBeInTheDocument();
+});

@@ -65,6 +65,11 @@
       "stage": "dev",
       "what": "A typed chat still stored as Hands-on works, and is told, as Realtime; paused, plain and ticket-only chats unchanged",
       "item": "#239 M11 Work modes: change Hands-on, Realtime and Later on the Work Items list, Steer and the phone"
+    },
+    "525dabdd1d64-ok": {
+      "stage": "dev",
+      "what": "Deploys is the one release screen: its row shows the deploy going and what goes next, every chat of the repo reaches it, the Repo page box and a Your turn release card open it, machines as the sidebar shows them",
+      "item": "#243 M12c Deploys is the one release screen, with progress and what's next"
     }
   }
 }

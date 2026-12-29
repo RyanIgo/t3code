@@ -96,6 +96,8 @@ import {
 import { ChatMoreMenu, ItemDeletePopover } from "./DeleteControls";
 import { type DeployAnyway, DEPLOYS_ID, DeploysRow, DeploysView } from "./DeploysView";
 import { NextReleaseView } from "./NextRelease";
+import { RepoDeploysRow } from "./RepoReleases";
+import { holdsReleases, RELEASE_SCREEN_FLAG, releaseLines } from "./releaseScreen";
 import { AgentAsksRow, AgentAsksView, useItemsOnMe } from "./AgentAsksView";
 import { MarkupPrompt } from "./MarkupPrompt";
 import { cardInBrowser, openInBrowser, openLinksBeside } from "./browserBeside";
@@ -293,6 +295,7 @@ function WorkItemsOnHub(props: {
   const groups = liveGroups(items, tags);
   // the open card's pill follows the same rule as its row in the list.
   const oneStatus = useReleaseFlag(ONE_STATUS_FLAG);
+  const releaseScreen = useReleaseFlag(RELEASE_SCREEN_FLAG);
   const calmLine = nothingForYouLive(items, tags);
   // The one chat page: where the chat belongs, on its own line above the bar.
   const placeLine = useIsReview();
@@ -535,22 +538,33 @@ function WorkItemsOnHub(props: {
                 {meta.notice ? (
                   <p className="px-1 py-2 text-xs text-muted-foreground">{meta.notice}</p>
                 ) : null}
-                {loaded ? (
-                  <DeploysRow
-                    deploys={meta.deploys}
-                    batches={meta.batches}
-                    items={items}
-                    releaseReady={meta.releaseReady ?? null}
-                    oneRelease={nextRelease !== null}
-                    now={now}
-                    active={!creating && selected === DEPLOYS_ID}
-                    onSelect={() => {
-                      setCreating(false);
-                      setSelected(DEPLOYS_ID);
-                      picked();
-                    }}
-                  />
-                ) : null}
+                {loaded
+                  ? (() => {
+                      const own = (
+                        <DeploysRow
+                          deploys={meta.deploys}
+                          batches={meta.batches}
+                          items={items}
+                          releaseReady={meta.releaseReady ?? null}
+                          oneRelease={nextRelease !== null}
+                          lines={releaseScreen ? releaseLines(meta, now) : undefined}
+                          now={now}
+                          active={!creating && selected === DEPLOYS_ID}
+                          onSelect={() => {
+                            setCreating(false);
+                            setSelected(DEPLOYS_ID);
+                            picked();
+                          }}
+                        />
+                      );
+                      // A chat with no release of its own opens the repo's release chat's Deploys.
+                      return releaseScreen && repoPage && !holdsReleases(meta) ? (
+                        <RepoDeploysRow page={repoPage} threadId={threadId} now={now} own={own} />
+                      ) : (
+                        own
+                      );
+                    })()
+                  : null}
                 {loaded ? (
                   <AgentAsksRow
                     asks={meta.asks}

@@ -12,6 +12,8 @@ import { type ReactNode, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
+import { useReleaseFlag } from "../releaseFlags";
+import { RELEASE_SCREEN_FLAG } from "./releaseScreen";
 import {
   type Deploy,
   type NextRelease,
@@ -221,6 +223,7 @@ export function NextReleaseView(props: {
   readonly onOpenItem: (id: string) => void;
 }) {
   const { next, deploys, batches } = props;
+  const oneScreen = useReleaseFlag(RELEASE_SCREEN_FLAG);
   const [busy, setBusy] = useState(false);
   const [anyway, setAnyway] = useState(false);
   const byNumber = new Map(props.items.map((item) => [item.number, item]));
@@ -230,6 +233,7 @@ export function NextReleaseView(props: {
     void action().finally(() => setBusy(false));
   };
   const state = pressState(next, deploys, batches);
+  const nothingYet = next.items.length === 0 && next.blocked.length === 0;
   const free = !openDeploy(deploys) || openDeploy(deploys)?.status === "running";
   const queued = deploys.findLast((deploy) => deploy.status === "queued") ?? null;
   const going = [openDeploy(deploys), queued].filter((deploy) => deploy !== null);
@@ -272,15 +276,21 @@ export function NextReleaseView(props: {
         <div className="flex flex-wrap items-center gap-2">
           <PackageCheckIcon className="size-4 text-primary" />
           <h3 className="flex-1 text-sm font-semibold">Next: Release {next.number}</h3>
-          <Button
-            disabled={busy || !state.canPress}
-            aria-describedby={state.reason ? "release-reason" : undefined}
-            onClick={() => run(() => props.onPress({ release: next.number, items: next.items }))}
-          >
-            <RocketIcon /> {state.label}
-          </Button>
+          {oneScreen && nothingYet ? null : (
+            <Button
+              disabled={busy || !state.canPress}
+              aria-describedby={state.reason ? "release-reason" : undefined}
+              onClick={() => run(() => props.onPress({ release: next.number, items: next.items }))}
+            >
+              <RocketIcon /> {state.label}
+            </Button>
+          )}
         </div>
-        {state.reason ? (
+        {oneScreen && nothingYet ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Nothing waiting to go out. Items join here once they pass your checks.
+          </p>
+        ) : state.reason ? (
           <p className="mt-1 text-sm text-muted-foreground">
             <span id="release-reason">{state.reason}.</span>
             {state.canAnyway && !anyway ? (
@@ -463,24 +473,40 @@ export function NextReleaseView(props: {
                     <p className="mt-1">Stopped: {deploy.cancelReason}</p>
                   ) : null}
                   {deploy.summary ? <p className="mt-1">{deploy.summary}</p> : null}
-                  {label.batch?.bypass ? (
+                  {oneScreen ? (
+                    <HistoryDetails
+                      items={items.map(titleOf)}
+                      bypass={
+                        label.batch?.bypass
+                          ? (label.batch.bypass.reason ?? "no reason given")
+                          : null
+                      }
+                      followUps={deploy.followUps}
+                      prs={deploy.prs}
+                    />
+                  ) : null}
+                  {oneScreen ? null : label.batch?.bypass ? (
                     <p className="mt-0.5 text-muted-foreground">
                       You deployed it anyway: {label.batch.bypass.reason ?? "no reason given"}
                     </p>
                   ) : null}
-                  {deploy.followUps.map(({ machine, installedAt }) => (
-                    <p key={machine} className="mt-0.5 text-muted-foreground">
-                      {installedAt
-                        ? `${machine} installed ${clock(installedAt)}`
-                        : `${machine} installs when its chat is idle`}
-                    </p>
-                  ))}
-                  <ul className="mt-1 text-muted-foreground">
-                    {items.map((n) => (
-                      <li key={n}>{titleOf(n)}</li>
-                    ))}
-                  </ul>
-                  {deploy.prs.map((pr) => (
+                  {oneScreen
+                    ? null
+                    : deploy.followUps.map(({ machine, installedAt }) => (
+                        <p key={machine} className="mt-0.5 text-muted-foreground">
+                          {installedAt
+                            ? `${machine} installed ${clock(installedAt)}`
+                            : `${machine} installs when its chat is idle`}
+                        </p>
+                      ))}
+                  {oneScreen ? null : (
+                    <ul className="mt-1 text-muted-foreground">
+                      {items.map((n) => (
+                        <li key={n}>{titleOf(n)}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {(oneScreen ? [] : deploy.prs).map((pr) => (
                     <a
                       key={pr}
                       href={pr}
@@ -510,5 +536,51 @@ export function NextReleaseView(props: {
         ) : null}
       </section>
     </div>
+  );
+}
+
+/** A past release in one plain line; what went in, machines and links fold under it. */
+function HistoryDetails(props: {
+  readonly items: ReadonlyArray<string>;
+  readonly bypass: string | null;
+  readonly followUps: Deploy["followUps"];
+  readonly prs: ReadonlyArray<string>;
+}) {
+  const installed = props.followUps.filter((entry) => entry.installedAt).length;
+  const parts = [
+    `${props.items.length} item${props.items.length === 1 ? "" : "s"}`,
+    props.followUps.length > 0
+      ? `${installed} of ${props.followUps.length} machines installed after`
+      : null,
+    props.bypass ? "deployed anyway" : null,
+  ].filter(Boolean);
+  return (
+    <details className="mt-1 text-muted-foreground">
+      <summary className="cursor-pointer">{parts.join(" · ")}</summary>
+      <ul className="mt-1">
+        {props.items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+      {props.bypass ? <p className="mt-0.5">You deployed it anyway: {props.bypass}</p> : null}
+      {props.followUps.map(({ machine, installedAt }) => (
+        <p key={machine} className="mt-0.5">
+          {installedAt
+            ? `${machine} installed ${clock(installedAt)}`
+            : `${machine} installs when its chat is idle`}
+        </p>
+      ))}
+      {props.prs.map((pr) => (
+        <a
+          key={pr}
+          href={pr}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-0.5 block truncate text-primary hover:underline"
+        >
+          {pr}
+        </a>
+      ))}
+    </details>
   );
 }

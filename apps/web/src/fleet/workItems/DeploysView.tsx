@@ -336,6 +336,8 @@ export function DeploysRow(props: {
   readonly releaseReady?: ReadonlyArray<number> | null;
   /** One rolling release: passing is enough, so nothing here waits for an approval. */
   readonly oneRelease?: boolean;
+  /** The lines under Deploys (the deploy going, what goes next); else the older one. */
+  readonly lines?: ReadonlyArray<string> | undefined;
   readonly active: boolean;
   readonly now: Date;
   readonly onSelect: () => void;
@@ -356,16 +358,24 @@ export function DeploysRow(props: {
       <RocketIcon className={cn("size-4 shrink-0 text-primary", running && "animate-pulse")} />
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold">Deploys</span>
-        <span className="block truncate text-2xs text-muted-foreground">
-          {deployLine(props.deploys, props.now)}
-        </span>
+        {(props.lines ?? [deployLine(props.deploys, props.now)]).map((line) => (
+          <span
+            key={line}
+            className={cn(
+              "block text-2xs text-muted-foreground",
+              props.lines ? "leading-snug" : "truncate",
+            )}
+          >
+            {line}
+          </span>
+        ))}
       </span>
       {toApprove > 0 && !props.oneRelease ? (
         <span className="rounded-full bg-destructive/15 px-1.5 text-2xs text-destructive">
           approve
         </span>
       ) : null}
-      {waiting > 0 ? (
+      {waiting > 0 && props.lines === undefined ? (
         <span className="rounded-full bg-warning/15 px-1.5 text-2xs text-warning">
           {waiting} ready
         </span>
