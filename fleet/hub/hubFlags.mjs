@@ -21,13 +21,11 @@ export const HUB_FLAG_IDS = {
   // Refuses an ask, review or test card without its context lines. Its own flag, like cardRules:
   // on only once every machine has the desk.mjs that sends them.
   askContextRules: "77167126df2c_rules",
-  // An item names the flag its work is behind now (a follow-up's): the brief, cut and cleanup use it.
-  currentFlag: "a1003b6f6a71-ok",
   // Rigo's answer of Pass, Done or Close on the hub closes the items it names, like a card pass.
 };
 
 /** Flags everyone has, still sent: desk tools on machines not updated yet read them. */
-export const SHIPPED_FLAGS = { nextRelease: true, charterShape: true };
+export const SHIPPED_FLAGS = { nextRelease: true, charterShape: true, currentFlag: true };
 
 /**
  * Whether flag `id` is on for this hub.

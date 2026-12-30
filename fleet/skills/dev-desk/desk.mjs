@@ -1416,22 +1416,20 @@ async function items(sub, allArgs) {
       const names = batchFlags(answer.body.items, batch.items);
       // An item still naming a flag an earlier release shipped and removed would ship its
       // follow-up dark; refuse until it names the flag its work is behind now.
-      if (answer.body.hubFlags?.currentFlag) {
-        let baseFlags = null;
-        try {
-          baseFlags = NodeChildProcess.execFileSync("git", ["show", `${base}:${FLAGS_FILE}`], {
-            cwd,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-          });
-        } catch {}
-        const unnamed =
-          baseFlags === null ? [] : batchFlagsMissing(answer.body.items, batch.items, baseFlags);
-        if (unnamed.length)
-          fail(
-            `Not cut: ${FLAGS_FILE} at ${base.slice(0, 10)} has no flag ${unnamed.map((entry) => `${entry.name} (#${entry.number})`).join(", ")}, so the release would switch nothing on for ${unnamed.length === 1 ? "it" : "them"}. If its work is behind another flag (a follow-up after its first flag shipped), record that flag: ${unnamed.map((entry) => `items flag ${entry.number} name <flag>`).join("; ")}; then cut again.`,
-          );
-      }
+      let baseFlags = null;
+      try {
+        baseFlags = NodeChildProcess.execFileSync("git", ["show", `${base}:${FLAGS_FILE}`], {
+          cwd,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+        });
+      } catch {}
+      const unnamed =
+        baseFlags === null ? [] : batchFlagsMissing(answer.body.items, batch.items, baseFlags);
+      if (unnamed.length)
+        fail(
+          `Not cut: ${FLAGS_FILE} at ${base.slice(0, 10)} has no flag ${unnamed.map((entry) => `${entry.name} (#${entry.number})`).join(", ")}, so the release would switch nothing on for ${unnamed.length === 1 ? "it" : "them"}. If its work is behind another flag (a follow-up after its first flag shipped), record that flag: ${unnamed.map((entry) => `items flag ${entry.number} name <flag>`).join("; ")}; then cut again.`,
+        );
       // Staged rollout: each item ships at the stage Rigo approved on its card (or
       // --stage <item #>=dev|me|everyone), else everyone.
       let overrides = {};
@@ -1896,7 +1894,7 @@ async function items(sub, allArgs) {
         branch: options.branch,
         dev: options.dev,
         fix,
-        flagShipped: answer.body.hubFlags?.currentFlag ? flagShippedOf(item, answer.body) : null,
+        flagShipped: flagShippedOf(item, answer.body),
       }),
     );
     if (fix && !item.comments.some((c) => c.kind === "result" && c.outcome === "fail"))
